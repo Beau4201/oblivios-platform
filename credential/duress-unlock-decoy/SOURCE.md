@@ -61,6 +61,7 @@ fix below) so that the order of the package is the order of the build tree with 
 | `0031` | not landed | ADR-239, see the D10 section below |
 | `0032` to `0036` | `daec3d72ab60`, `2dbebf6c1434`, `a83ef9ed4dd2`, `41d009af25db`, `f14f297d88e1` | the kept gesture handle, its position and its end on a return, and the stage under the status bar (ADR-296, two sections below) |
 | `0037`, `0038` | `ee08be82668c`, `58b299cf759f` | the kept handle placed by a container, and the keyguard of a held exit hidden at the end of the hold (ADR-296, three sections below) |
+| `0039` to `0042` | `6e711c75ccc5`, `c44edce75068`, `c79f774acaee`, `64d5500760c3` | a failed authorized switch locks the device again (ADR-300); one Wi-Fi tracker outside headless system user mode, no region sample without its stop layer, a user change taken in after the pad flight (ADR-301); four sections below |
 
 Checked on 2026-11-22: the sha256 of the 20 files equal on the build server and in this package; in a disposable repository
 (`.worktrees/export-2611`) seeded with the 14 files the range and `0028` touch, read from the build tree at `7bc79c21e815`, the 20
@@ -214,6 +215,36 @@ Checked: `typecheck-duress-frameworks.sh <repo> 085ce47` on both fixes: `files: 
 in base and head, `typecheck: OK`; a planted `int probe = "x";` in `AuthorizedSwitchHandle.java` and `TC_PROBE=2` in
 `KeyguardViewMediator.java` each gave `typecheck: FAILED`. No JVM test: both changes act on surfaces and on the timing of the
 keyguard's hide; the evidence is the frames of a series (`DUR-057`, `DUR-058`, `DUR-047`). Reviewed: own reads only.
+
+## Fix 2026-11-22: a failed switch fails closed, and three switch defects (`frameworks-base/0039` to `0042`, ADR-300, ADR-301)
+
+Disposable repository `.worktrees/duress-fail-closed`, branch `land`: the eight touched files of `58b299cf759f` in three base commits
+(`8252c0c`, `7a66756`, `cb5f9a7`, blobs equal to the build tree), then the four fixes. Landed with `git am` on `58b299cf759f` (tree
+clean, no `soong_ui`, 39 GB free): `6e711c75ccc5`, `c44edce75068`, `c79f774acaee`, `64d5500760c3`; the eight files have the blobs of
+the disposable repository. Exported from the landed history with `git format-patch --start-number=39` (sha256 equal on both sides).
+
+- `0039` (ADR-300): a decoy switch whose credential already answered `OK` locks the device again when it does not happen:
+  `DecoyProfileHelper.performDecoySwitch` when `switchToUserSilently` fails (with or without the early hint),
+  `UserController.failAuthorizedSwitchClosed` when the started user cannot start, `ActivityTaskManagerService.expireHeldKeyguardGoingAway`
+  when the hold of the going-away runs out (2 s), and `KeyguardViewMediator.endAuthorizedSwitchExitForLock` clears the marks of an
+  authorized exit at a lock request.
+- `0040` (ADR-301, `DUR-056`): `WifiRepositoryImpl` uses the per-user tracker of `multiuser_wifi_picker_tracker_support` only in
+  headless system user mode. The per-user tracker is created again at every value of `selectedUserInfo` (twice per switch) and
+  reports `isDefault` false until its own default-network callback, which hid the Wi-Fi icon after the exit of a cold switch.
+- `0041` (ADR-301, `DUR-057`): `RegionSamplingHelper` (the shared Shell library `WindowManager-Shell-shared`, built into SystemUI and
+  Launcher3) unregisters and waits for the next draw instead of sampling without a stop layer, a sample that includes the sampled
+  view itself. Assumed, not proven, to be the light sample behind the grey handle; the device run of this build decides.
+- `0042` (ADR-301, `DUR-058`): `UserTrackerImpl` waits on its binder thread, before `onBeforeUserSwitching` and `onUserSwitching`,
+  while the keyguard's pad flight runs, at most 100 ms; `AuthorizedSwitchExit.setPadFlight` follows `mHideAnimationRunning` of
+  `KeyguardViewMediator` and is cleared at `handleShow` and by `endAuthorizedSwitchExitForLock`. Work that reaches SystemUI by
+  broadcast is not held.
+
+Checked: `typecheck-duress-frameworks.sh <repo> cb5f9a7` (extended to the shared Shell library): `files: services 3, systemui 2 java
+and 2 kotlin, shell-shared 1`, 0 errors in base and head, `typecheck: OK`; planted errors `TC_PROBE=4` (`RegionSamplingHelper`), `5`
+(`UserTrackerImpl.kt`) and `2` (`KeyguardViewMediator`) each `typecheck: FAILED`. The fail-closed paths of `0039` need a switch that
+fails, which no device step provokes: source and type-check only. Not run: the upstream tests `RegionSamplingHelperTest` and the
+tests of `WifiRepositoryImpl`, which may expect the old behaviour. Reviewed: own reads only. The module build needs
+`Launcher3QuickStep` beside `services` and `SystemUI`.
 Built: module build `modbuild-20261122-173948.log`, `MOD_EXIT_CODE:0` after 13 min; the dex of `services.jar` (sha256
 `c8bbdfbd71b3`) holds `AuthorizedSwitchHandle.keep`, that of `SystemUI.apk` (sha256 `302b2ed7ac2e`) no longer holds `held exit
 canceled during the fade`; the seven files were pushed to `lynx` (sha256 equal for 7 of 7), the phone rebooted, `boot_completed` 1,
