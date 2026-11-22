@@ -58,7 +58,8 @@ fix below) so that the order of the package is the order of the build tree with 
 | `0028` | `d51d94ab697f` | the stage deletes stored pictures of users that are not of the decoy type (ADR-295) |
 | `0029` | `5c229a93473a` | the return's early match at the first stage of the owner's check (ADR-295) |
 | `0030` | `e8a409514b01` | a typed credential skips the check that cannot match when the decoy credential is in memory (ADR-295) |
-| `0031` | not landed | ADR-239, see the section after the next |
+| `0031` | not landed | ADR-239, see the D10 section below |
+| `0032` to `0034` | `daec3d72ab60`, `2dbebf6c1434`, `a83ef9ed4dd2` | the kept gesture handle and the stage under the status bar (ADR-296, section below) |
 
 Checked on 2026-11-22: the sha256 of the 20 files equal on the build server and in this package; in a disposable repository
 (`.worktrees/export-2611`) seeded with the 14 files the range and `0028` touch, read from the build tree at `7bc79c21e815`, the 20
@@ -118,6 +119,44 @@ Checked: `typecheck-duress-frameworks.sh <worktree> 5bb40ab`: `files: services 3
 commit) each gave `typecheck: FAILED`. JVM harnesses on the real code: `storedPictureUser` passes and four mutants fail it;
 `DecoySessionCredential` passes and four of five mutants fail it (the fifth removes a null check that
 `MessageDigest.isEqual` already covers). The SystemUI and services wiring is covered by the type check only.
+
+## Landed 2026-11-22: the kept gesture handle and the stage under the status bar (`frameworks-base/0032` to `0034`, ADR-296)
+
+Three commits of the disposable repository `.worktrees/duress-handle-statusbar` (branch `handle-statusbar`, base commit `1c2962b` =
+the three touched files of `frameworks/base` `e8a409514b01`), landed with `git apply --check` and `git am` on `oblivios-2026110200`
+at `e8a409514b01` (tree clean, no `soong_ui`, 39 GB free): `daec3d72ab60`, `2dbebf6c1434`, `a83ef9ed4dd2`; the sha256 of the three
+patches equal on both sides before the landing; `git diff --stat e8a409514b01` 5 files, 264 insertions, 6 deletions; the five
+blobs equal those of the disposable repository. Exported from the landed history with `git format-patch --start-number=32`
+(sha256 equal on both sides); they differ from the disposable repository's patches only in the `From` line, the abbreviation
+length of the `index` lines and the git version line, and applied with plain `git am` on the base commit they give the tree of
+`handle-statusbar` (`239aafd7b11a`). All three touch only `services/core/java/com/android/server/wm/`, files that `0031` does not
+touch, so the order of the package does not matter between them.
+
+- `0032`: `AuthorizedSwitchRules`, the decisions as functions of plain values: whether the surface of a removed window is kept
+  (`shouldKeep`: hold active, a `TYPE_NAVIGATION_BAR` window, default display, the outgoing user's, surface shown, view visible),
+  whether a shown window ends the kept one (`isIncomingHandle`), whether a kept surface is from an earlier hold
+  (`isFromEarlierHold`) and whether a window is SystemUI's stage (`isStage`: type `TYPE_STATUS_BAR_ADDITIONAL` and the title
+  `SwitchStage`).
+- `0033`: `AuthorizedSwitchHandle` (new) and three hooks in `WindowStateAnimator` and one in `WallpaperController`. While the hold of
+  `DecoyWallpaperHold` is active, `destroySurface` does not remove the outgoing user's Taskbar surface: it replaces the window's
+  input info by one with no token, moves the surface to the display's overlay layer at the window's position, and removes it in
+  the transaction in which a navigation bar window of the incoming user is first shown, after `DecoyWallpaperHold.MAX_MS`, at the
+  next hold or at a rotation. Log lines on debuggable builds only.
+- `0034`: `WindowToken.assignLayer` gives the token of the stage a relative layer of -1 against the status bar's token surface
+  (`switchStageStatusBarToken`; the layer is assigned again when the stage window is added to its token), and the stage test in
+  `WindowStateAnimator.prepareSurfaceLocked` uses the shared `isStage`.
+
+Checked: a plain-JVM harness of `AuthorizedSwitchRules` (scratch directory, not committed) fails to compile before the class and
+prints `rules: PASS` after it; 10 of 10 mutants are killed. `typecheck-duress-frameworks.sh <repo> 1c2962b`: `files: services 4`
+after `0033` and `services 5` after `0034`, 0 errors in base and head, `typecheck: OK`; a planted error in
+`AuthorizedSwitchHandle.java` and one in `WindowToken.java` (detached commits) each gave `typecheck: FAILED`. The window-manager
+wiring is covered by the type check only. Built: module build `modbuild-20261122-154628.log` (`m -j6 services SystemUI`),
+`MOD_EXIT_CODE:0` after 13 min; `services.jar` (sha256 `fcb10034b675`) and the dex hold the strings `kept the handle of` and
+`dropped the kept handle`; the four files `services.jar` and `oat/arm64/services.{odex,vdex,art}` were pushed to `lynx`
+`2026111501` (sha256 equal for 4 of 4), the phone rebooted, `boot_completed` 1, crash log empty, and `system_server` maps the new
+files. Outputs in `modbuild-2026111501-a83ef9ed4dd2` next to the repositories; the rollback set is
+`modbuild-2026111501-e8a409514b01`. Reviewed: own reads only; no independent review. Not run on a device: the series of
+`DUR-057`, `DUR-058` and the new row `DUR-059` (foundation `docs/quality/validation-matrix.md`), so ADR-296 stays `Proposed`.
 
 ## Fix 2026-11-16: D10, the routing failure marker is cleared at the next real unlock (`frameworks-base/0031`, exported as `0008`, then `0028`)
 
