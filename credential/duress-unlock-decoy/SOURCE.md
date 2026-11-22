@@ -214,6 +214,13 @@ Checked: `typecheck-duress-frameworks.sh <repo> 085ce47` on both fixes: `files: 
 in base and head, `typecheck: OK`; a planted `int probe = "x";` in `AuthorizedSwitchHandle.java` and `TC_PROBE=2` in
 `KeyguardViewMediator.java` each gave `typecheck: FAILED`. No JVM test: both changes act on surfaces and on the timing of the
 keyguard's hide; the evidence is the frames of a series (`DUR-057`, `DUR-058`, `DUR-047`). Reviewed: own reads only.
+Built: module build `modbuild-20261122-173948.log`, `MOD_EXIT_CODE:0` after 13 min; the dex of `services.jar` (sha256
+`c8bbdfbd71b3`) holds `AuthorizedSwitchHandle.keep`, that of `SystemUI.apk` (sha256 `302b2ed7ac2e`) no longer holds `held exit
+canceled during the fade`; the seven files were pushed to `lynx` (sha256 equal for 7 of 7), the phone rebooted, `boot_completed` 1,
+crash log empty. Outputs in `modbuild-2026111501-58b299cf759f` next to the repositories. Device (series 7 of 2026-11-22, foundation
+rows `DUR-057` to `DUR-059` and ADR-298): the handle stays at the bottom of the display through every switch, but the incoming
+Taskbar turns it grey for about 0.1 s in three of seven switches (its colour sampling, not this package); the status bar icons come
+with the ordinary unlock's in the warm duress unlocks and the returns.
 
 ## Fix 2026-11-16: D10, the routing failure marker is cleared at the next real unlock (`frameworks-base/0031`, exported as `0008`, then `0028`)
 
