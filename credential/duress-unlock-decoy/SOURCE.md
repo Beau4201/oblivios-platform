@@ -39,7 +39,34 @@ build server branch `oblivios-2026110200`. Checked on 2026-11-15:
 Not built, not run on a device. The build server branch was not rewritten, so its SHAs differ from
 anything this package records.
 
-## Fix 2026-11-16: D10, the routing failure marker is cleared at the next real unlock (`frameworks-base/0008`)
+## Export 2026-11-22: the landed range `7bc79c21e815..f37fb2df8d95` (`frameworks-base/0008` to `0027`)
+
+The 20 `frameworks/base` commits landed on the build server branch `oblivios-2026110200` after the exported `0007`, exported
+with `git format-patch --start-number=8 7bc79c21e815..f37fb2df8d95` on the build server (tree clean, head `f37fb2df8d95`, no
+build running). The patch of ADR-239, exported as `0008` on 2026-11-16 and not landed, is renumbered `0028` so that the order of
+the package is the order of the build tree with the unlanded patch last.
+
+| Patches | Build server commits | Work (ADR-274 unless named) |
+| --- | --- | --- |
+| `0008` | `df45484fbd1a` | the early hint at the decoy's first-stage match; the exit is not held while the stage covers the display |
+| `0009` | `cb61636661c2` | the deadlock fix of `DUR-033`: the user switcher query reads the current user before it takes `mUsersLock` |
+| `0010` | `735725759547` | the early exit of a duress unlock is armed from `keyguardDone` and belongs to the decoy |
+| `0011` to `0017` | `af9ea1e51ff2` to `70532eddce4d` | the picture work: the stage shows the incoming home, the owner's layout for the decoy, the release by the drawn home |
+| `0018` to `0020` | `c86b249ab002` to `314b1bc66192` | module build 1: theme overlays registered only on a change (ADR-293), the stored decoy home picture (ADR-280) |
+| `0021` to `0023` | `a695858ed00c` to `139b017b5997` | module build 2: the decoy home releases the stage, the translucent stage, the return's early match |
+| `0024` to `0027` | `6e9f81f35f91` to `f37fb2df8d95` | build 3: `wrapToBitmap`, no switch time in the user records (ADR-294), the return timing log, the decoy's login time |
+| `0028` | not landed | ADR-239, see the next section |
+
+Checked on 2026-11-22: the sha256 of the 20 files equal on the build server and in this package; in a disposable repository
+(`.worktrees/export-2611`) seeded with the 14 files the range and `0028` touch, read from the build tree at `7bc79c21e815`, the 20
+patches apply with plain `git am` and give the blob of the build tree at `f37fb2df8d95` for every one of the 13 changed files;
+`0028` then applies with plain `git am` (its hunks are unchanged, only the blob index of `LockSettingsService.java` differs). The
+range was authored on the build tree with the other packages applied, so it applies after them, not on this package alone.
+Built: module builds 1 to 3 of 2026-11-21 (`0018` to `0027`) and the module build of `70532eddce4d` (2026-11-20); none is in an
+image. Reviewed: own reads only (foundation `docs/architecture/duress-engineering-notes.md`, rounds of 2026-11-20 and 2026-11-21);
+no independent review. Device evidence: foundation rows `DUR-019` and `DUR-047`.
+
+## Fix 2026-11-16: D10, the routing failure marker is cleared at the next real unlock (`frameworks-base/0028`, exported as `0008`)
 
 ADR-239 of the foundation repository; finding D10 in `docs/reviews/2026-11-duress-unlock-code-review.md`. The owner chose
 \"clear at the next real unlock\" on 2026-11-16. `DecoyRoutingFailureMarker.clear` (new) removes the key; `LockSettingsService`
@@ -50,7 +77,8 @@ are on the build server branch tip (`frameworks/base` `7bc79c21e815`, tree clean
 `LockSettingsStorage`, `UserHandle` and `Slog` fails to compile before the change and passes after it; two mutants (wrong user id,
 no removal) are killed; `typecheck-duress-frameworks.sh`: `typecheck: OK` (0 errors in base and head). The call site in
 `LockSettingsService` is covered by the type check only. Not landed, not built, not on a device. A finger unlock of the owner does not
-clear it (it is not a credential check); the first unlock after a boot always is one.
+clear it (it is not a credential check); the first unlock after a boot always is one. Renumbered `0028` on 2026-11-22 and moved
+onto the landed range; it applies with plain `git am` after `0027` (see the export above).
 
 ## Fix 2026-11-15, read of all Duress Unlock code: D1 to D9 (`frameworks-base/0050` to `0054`, `packages-apps-settings/0005`)
 
