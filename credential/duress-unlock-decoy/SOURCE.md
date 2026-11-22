@@ -59,7 +59,7 @@ fix below) so that the order of the package is the order of the build tree with 
 | `0029` | `5c229a93473a` | the return's early match at the first stage of the owner's check (ADR-295) |
 | `0030` | `e8a409514b01` | a typed credential skips the check that cannot match when the decoy credential is in memory (ADR-295) |
 | `0031` | not landed | ADR-239, see the D10 section below |
-| `0032` to `0034` | `daec3d72ab60`, `2dbebf6c1434`, `a83ef9ed4dd2` | the kept gesture handle and the stage under the status bar (ADR-296, section below) |
+| `0032` to `0036` | `daec3d72ab60`, `2dbebf6c1434`, `a83ef9ed4dd2`, `41d009af25db`, `f14f297d88e1` | the kept gesture handle, its position and its end on a return, and the stage under the status bar (ADR-296, two sections below) |
 
 Checked on 2026-11-22: the sha256 of the 20 files equal on the build server and in this package; in a disposable repository
 (`.worktrees/export-2611`) seeded with the 14 files the range and `0028` touch, read from the build tree at `7bc79c21e815`, the 20
@@ -141,7 +141,8 @@ touch, so the order of the package does not matter between them.
   `DecoyWallpaperHold` is active, `destroySurface` does not remove the outgoing user's Taskbar surface: it replaces the window's
   input info by one with no token, moves the surface to the display's overlay layer at the window's position, and removes it in
   the transaction in which a navigation bar window of the incoming user is first shown, after `DecoyWallpaperHold.MAX_MS`, at the
-  next hold or at a rotation. Log lines on debuggable builds only.
+  next hold or at a rotation. Log lines on debuggable builds only. `0035` and `0036` correct its position and its condition
+  (section below).
 - `0034`: `WindowToken.assignLayer` gives the token of the stage a relative layer of -1 against the status bar's token surface
   (`switchStageStatusBarToken`; the layer is assigned again when the stage window is added to its token), and the stage test in
   `WindowStateAnimator.prepareSurfaceLocked` uses the shared `isStage`.
@@ -155,8 +156,35 @@ wiring is covered by the type check only. Built: module build `modbuild-20261122
 `dropped the kept handle`; the four files `services.jar` and `oat/arm64/services.{odex,vdex,art}` were pushed to `lynx`
 `2026111501` (sha256 equal for 4 of 4), the phone rebooted, `boot_completed` 1, crash log empty, and `system_server` maps the new
 files. Outputs in `modbuild-2026111501-a83ef9ed4dd2` next to the repositories; the rollback set is
-`modbuild-2026111501-e8a409514b01`. Reviewed: own reads only; no independent review. Not run on a device: the series of
-`DUR-057`, `DUR-058` and the new row `DUR-059` (foundation `docs/quality/validation-matrix.md`), so ADR-296 stays `Proposed`.
+`modbuild-2026111501-e8a409514b01`. Reviewed: own reads only; no independent review. Run on `lynx` in a first series of the owner (foundation rows
+`DUR-056` to `DUR-058`): the Wi-Fi stays connected and the status bar icons of a duress unlock no longer wait for the stage, but
+the kept handle was drawn at the top left of the display and a return kept nothing: `0035` and `0036` below.
+
+## Fix 2026-11-22: the kept handle's position and its end on a return (`frameworks-base/0035` and `0036`, ADR-296)
+
+Two more commits of the same disposable repository, landed with `git apply --check` and `git am` on `a83ef9ed4dd2` (tree clean, no
+`soong_ui`): `41d009af25db`, `f14f297d88e1`; the sha256 of both patches equal on both sides; the two changed files have the blobs of
+the disposable repository. Exported from the landed history with `git format-patch --start-number=35` (sha256 equal on both
+sides); `0032` to `0036` applied with plain `git am` on the base commit give the tree of `handle-statusbar` (`899eab6b2972`).
+
+- `0035`: `AuthorizedSwitchHandle.keep` reads the window's own offset from `mSurfacePosition`, not from `mLastSurfacePosition`. The
+  Taskbar provides navigation insets, so its surface sits in an insets animation leash that carries the offset (SurfaceFlinger
+  tree: leash, `Taskbar`, `VRI-Taskbar`) and `resetSurfacePositionForAnimationLeash` leaves `mLastSurfacePosition` at 0,0. Before
+  it the log said `kept the handle ... at 0,0` and the bar was drawn at the top of the display; since it the log says `at 0,2337`
+  (display 1080 by 2400).
+- `0036`: `AuthorizedSwitchRules.isRecent` (new): an authorized switch began within `DecoyWallpaperHold.MAX_MS`; `keep` asks it
+  instead of `DecoyWallpaperHold.isActive()`. On a return the warm owner's home draws and ends the hold (`Decoy stage released by
+  the home`, +0.33 to +0.52 s after the check) 65 to 100 ms before SystemUI's unbind removes the decoy's Taskbar (+0.40 to
+  +0.62 s), so a return kept nothing and had no handle for 0.07 to 0.10 s.
+
+Checked: the `isRecent` cases of the harness fail to compile before the function and `rules: PASS` after it, 14 of 14 mutants
+killed; `typecheck-duress-frameworks.sh <repo> 1c2962b`: `typecheck: OK` (`files: services 5`, 0 errors in base and head) after each
+commit. Built: module build `modbuild-20261122-163141.log`, `MOD_EXIT_CODE:0` after 6 min; `services.jar` (sha256 `020ceb9eb0cd`)
+holds `isRecent`; the four files were pushed to `lynx` (sha256 equal for 4 of 4), the phone rebooted, `boot_completed` 1, crash
+log empty, `system_server` maps the new files. Outputs in `modbuild-2026111501-f14f297d88e1` next to the repositories; the rollback
+set is `modbuild-2026111501-a83ef9ed4dd2`. Reviewed: own reads only. Device: in the log of the second series every one of the four
+duress unlocks and four returns kept the handle at `0,2337`, but in the frames of the first duress unlock the handle bar is still at
+the top of the display during the kept interval; the cause is not read, so ADR-296 stays `Proposed` and `DUR-057` open.
 
 ## Fix 2026-11-16: D10, the routing failure marker is cleared at the next real unlock (`frameworks-base/0031`, exported as `0008`, then `0028`)
 
