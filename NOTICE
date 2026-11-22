@@ -56,7 +56,7 @@ binary images, and the licence of the project applies to them. One more
 ReferenceGlobalRootComponent.java, which exists at the pinned revision with an
 Apache-2.0 header; the evidence reads that header from the .java file.
 
-The patches create 157 files in these projects; the rule under "LICENCE" applies to
+The patches create 158 files in these projects; the rule under "LICENCE" applies to
 them.
 
 THIRD-PARTY MATERIAL
