@@ -69,6 +69,23 @@ Built: module builds 1 to 3 of 2026-11-21 (`0018` to `0027`) and the module buil
 image. Reviewed: own reads only (foundation `docs/architecture/duress-engineering-notes.md`, rounds of 2026-11-20 and 2026-11-21);
 no independent review. Device evidence: foundation rows `DUR-019` and `DUR-047`.
 
+## Fix 2026-11-22: the owner's Wi-Fi across a duress switch (`packages-modules-wifi/0001`, ADR-295)
+
+`WifiServiceImpl.handleUserSwitch` (`packages/modules/Wifi`, the `com.android.wifi` APEX) no longer calls
+`ActiveModeWarden.handleUserSwitch` for a switch between the system user and a user of the decoy type, in either direction
+(`isOwnerDecoySwitch`, `UserManager#getUserType` of the other user against `USER_TYPE_FULL_OBLIVIOS_DECOY`). Upstream that call
+sends `CMD_USER_SWITCH`, whose `EnabledState` runs `shutdownWifi()` and starts Wi-Fi again after the new user's unlock (behind
+the flag `multiUserWifiEnhancement`): on `lynx` on 2026-11-22 every duress unlock and return logged `Shutting down all mode
+managers`, a deauthentication (`DEAUTH_LEAVING`), the stop of DHCP and of the IMS stack, and the status bar showed no Wi-Fi icon
+until 2.5 s or later after the credential check. `ActiveModeWarden` keeps the owner as its user for the decoy session, so its
+handlers of the decoy's unlock and stop return at their `userId != mCurrentUserId` check; `WifiConfigManager`, the SoftAp
+configuration and the settings store still switch to the decoy. Authored in the disposable repository `.worktrees/duress-wifi`
+on `WifiServiceImpl.java` as on the build tree (`packages/modules/Wifi` `a92b10758b2c`, branch `freeholdos-2026110200`, tree
+clean), landed with `git apply --check` and `git am`: `1a62e118cd71`, 36 insertions, 1 deletion, the blob equal to the disposable
+repository; exported from the landed history (the sha256 equal on both sides). It applies after the Wi-Fi patches of
+`privacy/compartments-profiles` and `privacy/identity-surface`, which the build tree carries. Compiled by the module build of the
+APEX only; no host test.
+
 ## Fix 2026-11-22: the stored picture, the return's early match and the order of the checks (`frameworks-base/0028` to `0030`, ADR-295)
 
 Three commits of the disposable repository `.worktrees/duress-return-hint` (branch `return-hint` from the build tree state
@@ -772,6 +789,13 @@ HEAD (`8976d78feac337469081409228886065a4dfefab`, manifest tag
 ```sh
 cd build/release && git checkout -b aegisos-duress-decoy-switch && \
   git am ../../credential/duress-unlock-decoy/patches/build-release/*.patch
+```
+
+`packages/modules/Wifi` takes this package's patch after the Wi-Fi patches of `privacy/compartments-profiles` and
+`privacy/identity-surface`:
+
+```sh
+cd packages/modules/Wifi && git am ../../../credential/duress-unlock-decoy/patches/packages-modules-wifi/*.patch
 ```
 
 ## What the changes do
