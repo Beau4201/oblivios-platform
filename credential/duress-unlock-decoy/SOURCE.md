@@ -60,6 +60,7 @@ fix below) so that the order of the package is the order of the build tree with 
 | `0030` | `e8a409514b01` | a typed credential skips the check that cannot match when the decoy credential is in memory (ADR-295) |
 | `0031` | not landed | ADR-239, see the D10 section below |
 | `0032` to `0036` | `daec3d72ab60`, `2dbebf6c1434`, `a83ef9ed4dd2`, `41d009af25db`, `f14f297d88e1` | the kept gesture handle, its position and its end on a return, and the stage under the status bar (ADR-296, two sections below) |
+| `0037`, `0038` | `ee08be82668c`, `58b299cf759f` | the kept handle placed by a container, and the keyguard of a held exit hidden at the end of the hold (ADR-296, three sections below) |
 
 Checked on 2026-11-22: the sha256 of the 20 files equal on the build server and in this package; in a disposable repository
 (`.worktrees/export-2611`) seeded with the 14 files the range and `0028` touch, read from the build tree at `7bc79c21e815`, the 20
@@ -185,6 +186,34 @@ log empty, `system_server` maps the new files. Outputs in `modbuild-2026111501-f
 set is `modbuild-2026111501-a83ef9ed4dd2`. Reviewed: own reads only. Device: in the log of the second series every one of the four
 duress unlocks and four returns kept the handle at `0,2337`, but in the frames of the first duress unlock the handle bar is still at
 the top of the display during the kept interval; the cause is not read, so ADR-296 stays `Proposed` and `DUR-057` open.
+
+## Fix 2026-11-22: the kept handle placed by a container, the held exit without its fade (`frameworks-base/0037` and `0038`, ADR-296)
+
+Disposable repository `.worktrees/duress-handle-statusbar` (branch `handle-statusbar`; the three SystemUI files added at
+`f14f297d88e1` in a base commit of their own); the export branch `export-0037` holds the two fixes as single commits. Landed with
+`git apply --check` and `git am` on `f14f297d88e1` (tree clean, no `soong_ui`, 39 GB free): `ee08be82668c`, `58b299cf759f`; the two
+changed files have the blobs of the disposable repository. Exported from the landed history with `git format-patch
+--start-number=37` (sha256 equal on both sides); applied with plain `git am` after the base commit they give the tree of
+`handle-statusbar`.
+
+- `0037`: the client's `BLASTBufferQueue` sets a destination frame at 0,0 on the window's buffer surface with every buffer
+  (`ViewRootImpl` creates it with `updateDestinationFrame` true; with `use_client_surface` enabled on `lynx` the buffer surface is
+  the client's own `VRI-Taskbar`, which `WindowState.setClientSurface` puts under the window's surface), and SurfaceFlinger takes
+  a layer's offset from its destination frame and ignores its position (`RequestedLayerState::getTransform`). The position that
+  `0035` set on the kept surface was therefore never drawn. `AuthorizedSwitchHandle.keep` now builds a container layer in the
+  overlay (`DisplayContent.makeOverlay`, named `AuthorizedSwitchHandle`), positions it at the window's place and reparents the
+  kept surface into it; `drop` removes both. The container is built before the input info is replaced.
+- `0038`: the held exit of `KeyguardViewMediator` (an authorized switch with no app behind the keyguard) faded the shade root for
+  250 ms after its 500 ms hold, then hid the keyguard. The home status bar shows its icons only once the keyguard is hidden
+  (`StatusBarVisibilityInteractor.shouldHomeStatusBarBeVisible`: `!isKeyguardVisible` in the non-scene path), so a warm duress
+  unlock showed them 0.27 s late (`DUR-058`). The fade is removed and the keyguard is hidden at the end of the hold, 20 to 25 ms
+  before the bouncer to gone transition reports its end, as the ordinary exit hides before it. The fade covered a scrim that
+  stood still at the end of the hold on 2026-11-15, the draw held by the colour overlays registered again at a switch (ADR-293).
+
+Checked: `typecheck-duress-frameworks.sh <repo> 085ce47` on both fixes: `files: services 1, systemui 2 java and 1 kotlin`, 0 errors
+in base and head, `typecheck: OK`; a planted `int probe = "x";` in `AuthorizedSwitchHandle.java` and `TC_PROBE=2` in
+`KeyguardViewMediator.java` each gave `typecheck: FAILED`. No JVM test: both changes act on surfaces and on the timing of the
+keyguard's hide; the evidence is the frames of a series (`DUR-057`, `DUR-058`, `DUR-047`). Reviewed: own reads only.
 
 ## Fix 2026-11-16: D10, the routing failure marker is cleared at the next real unlock (`frameworks-base/0031`, exported as `0008`, then `0028`)
 
