@@ -43,8 +43,8 @@ anything this package records.
 
 The 20 `frameworks/base` commits landed on the build server branch `oblivios-2026110200` after the exported `0007`, exported
 with `git format-patch --start-number=8 7bc79c21e815..f37fb2df8d95` on the build server (tree clean, head `f37fb2df8d95`, no
-build running). The patch of ADR-239, exported as `0008` on 2026-11-16 and not landed, is renumbered `0028` so that the order of
-the package is the order of the build tree with the unlanded patch last.
+build running). The patch of ADR-239, exported as `0008` on 2026-11-16 and not landed, is renumbered (`0028`, and `0031` after the
+fix below) so that the order of the package is the order of the build tree with the unlanded patch last.
 
 | Patches | Build server commits | Work (ADR-274 unless named) |
 | --- | --- | --- |
@@ -55,7 +55,10 @@ the package is the order of the build tree with the unlanded patch last.
 | `0018` to `0020` | `c86b249ab002` to `314b1bc66192` | module build 1: theme overlays registered only on a change (ADR-293), the stored decoy home picture (ADR-280) |
 | `0021` to `0023` | `a695858ed00c` to `139b017b5997` | module build 2: the decoy home releases the stage, the translucent stage, the return's early match |
 | `0024` to `0027` | `6e9f81f35f91` to `f37fb2df8d95` | build 3: `wrapToBitmap`, no switch time in the user records (ADR-294), the return timing log, the decoy's login time |
-| `0028` | not landed | ADR-239, see the next section |
+| `0028` | `d51d94ab697f` | the stage deletes stored pictures of users that are not of the decoy type (ADR-295) |
+| `0029` | `5c229a93473a` | the return's early match at the first stage of the owner's check (ADR-295) |
+| `0030` | `e8a409514b01` | a typed credential skips the check that cannot match when the decoy credential is in memory (ADR-295) |
+| `0031` | not landed | ADR-239, see the section after the next |
 
 Checked on 2026-11-22: the sha256 of the 20 files equal on the build server and in this package; in a disposable repository
 (`.worktrees/export-2611`) seeded with the 14 files the range and `0028` touch, read from the build tree at `7bc79c21e815`, the 20
@@ -66,7 +69,38 @@ Built: module builds 1 to 3 of 2026-11-21 (`0018` to `0027`) and the module buil
 image. Reviewed: own reads only (foundation `docs/architecture/duress-engineering-notes.md`, rounds of 2026-11-20 and 2026-11-21);
 no independent review. Device evidence: foundation rows `DUR-019` and `DUR-047`.
 
-## Fix 2026-11-16: D10, the routing failure marker is cleared at the next real unlock (`frameworks-base/0028`, exported as `0008`)
+## Fix 2026-11-22: the stored picture, the return's early match and the order of the checks (`frameworks-base/0028` to `0030`, ADR-295)
+
+Three commits of the disposable repository `.worktrees/duress-return-hint` (branch `return-hint` from the build tree state
+`f37fb2df8d95`), landed with `git apply --check` and `git am` patch by patch on `oblivios-2026110200` at `f37fb2df8d95`
+(tree clean, no build running): `d51d94ab697f`, `5c229a93473a`, `e8a409514b01`; the sha256 of the three patches equal on
+both sides; `git diff --shortstat f37fb2df8d95 HEAD` 5 files, 349 insertions, 24 deletions; the five touched files have the
+blob of the disposable repository. Exported from the landed history with `git format-patch --start-number=28`; the 24 patches
+`0008` to `0031` apply with plain `git am` on the 14 files at `7bc79c21e815` and give the blobs of `e8a409514b01` after
+`0030`.
+
+- `0028`: `AuthorizedSwitchStage` deletes, on its disk thread when it is created and before any load, every file of the store
+  that is not the picture of a user of the decoy type (`storedPictureUser`, `home-<user>.png`); a picture whose user cannot be
+  read is kept. The reset receiver exists only from the first use of the stage in a SystemUI process, so a removal while
+  SystemUI was down left the file behind for a later decoy with the same user id.
+- `0029`: `verifyPrimaryCredentialNoRouting` passes a progress callback to the owner's check; `ReturnToRealUserHelper`'s
+  `ReturnHint` mints the switch back on a thread of its own at the first stage (Weaver) and then gives the early match, does
+  not mint again after the full check, and on a failure after the hint burns the grants for user 0, ends the in-flight mark
+  and the wallpaper hold and locks the device. `KeyguardViewMediator.maybeStartEarlyAuthorizedSwitch` redeems the grant for
+  user 0 when the unlocking user is the decoy and arms the exit and the stage at the hint.
+- `0030`: `DecoySessionCredential` (new, memory only) keeps the decoy credential from the decoy's match until the owner's
+  match, any `setLockCredentialInternal` or the removal of Duress Unlock. `doVerifyCredentialInner` routes a typed credential
+  equal to the decoy credential cached for the finger (ADR-217) straight to the decoy, and on the decoy's keyguard checks
+  any credential that is not the session's decoy credential against the owner first; the decoy's own check follows when that
+  fails. Gated by `oblivios_duress_fast`.
+
+Checked: `typecheck-duress-frameworks.sh <worktree> 5bb40ab`: `files: services 3, systemui 2`, 0 errors in base and head,
+`typecheck: OK`; a planted error in `KeyguardViewMediator` (`TC_PROBE=2`) and one in `ReturnToRealUserHelper` (a detached
+commit) each gave `typecheck: FAILED`. JVM harnesses on the real code: `storedPictureUser` passes and four mutants fail it;
+`DecoySessionCredential` passes and four of five mutants fail it (the fifth removes a null check that
+`MessageDigest.isEqual` already covers). The SystemUI and services wiring is covered by the type check only.
+
+## Fix 2026-11-16: D10, the routing failure marker is cleared at the next real unlock (`frameworks-base/0031`, exported as `0008`, then `0028`)
 
 ADR-239 of the foundation repository; finding D10 in `docs/reviews/2026-11-duress-unlock-code-review.md`. The owner chose
 \"clear at the next real unlock\" on 2026-11-16. `DecoyRoutingFailureMarker.clear` (new) removes the key; `LockSettingsService`
@@ -78,7 +112,8 @@ are on the build server branch tip (`frameworks/base` `7bc79c21e815`, tree clean
 no removal) are killed; `typecheck-duress-frameworks.sh`: `typecheck: OK` (0 errors in base and head). The call site in
 `LockSettingsService` is covered by the type check only. Not landed, not built, not on a device. A finger unlock of the owner does not
 clear it (it is not a credential check); the first unlock after a boot always is one. Renumbered `0028` on 2026-11-22 and moved
-onto the landed range; it applies with plain `git am` after `0027` (see the export above).
+onto the landed range, then `0031` the same day after `0028` to `0030` landed: the same ten lines, its call now stands before
+the clear of `DecoySessionCredential` in `LockSettingsService`; it applies with plain `git am` after `0030`.
 
 ## Fix 2026-11-15, read of all Duress Unlock code: D1 to D9 (`frameworks-base/0050` to `0054`, `packages-apps-settings/0005`)
 
