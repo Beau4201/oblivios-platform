@@ -25,6 +25,9 @@
 > service is offered and no device is supported ([ADR-171](https://github.com/Beau4201/oblivios-docs/blob/main/docs/governance/decision-log.md)).
 > Nothing here is a finished product or a security guarantee; each package says what was tested and what was not.
 
+> **Guides.** [Start here](https://oblivios.dev/guide/start) says what ObliviOS is and is not. [Build with it](https://oblivios.dev/guide/build)
+> is a build guide for a Pixel 7a and a Pixel 10a; each command in it is marked as verified or not run.
+
 ## What this is
 
 ObliviOS is an Android distribution based on [GrapheneOS](https://grapheneos.org). This repository holds everything ObliviOS
