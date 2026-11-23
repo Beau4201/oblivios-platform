@@ -62,6 +62,7 @@ fix below) so that the order of the package is the order of the build tree with 
 | `0032` to `0036` | `daec3d72ab60`, `2dbebf6c1434`, `a83ef9ed4dd2`, `41d009af25db`, `f14f297d88e1` | the kept gesture handle, its position and its end on a return, and the stage under the status bar (ADR-296, two sections below) |
 | `0037`, `0038` | `ee08be82668c`, `58b299cf759f` | the kept handle placed by a container, and the keyguard of a held exit hidden at the end of the hold (ADR-296, three sections below) |
 | `0039` to `0042` | `6e711c75ccc5`, `c44edce75068`, `c79f774acaee`, `64d5500760c3` | a failed authorized switch locks the device again (ADR-300); one Wi-Fi tracker outside headless system user mode, no region sample without its stop layer, a user change taken in after the pad flight (ADR-301); four sections below |
+| `0043`, `0044` | `e268f6ac236b`, `16e2102e12f0` | `RegionSamplingHelper` upstream again, and only `onUserSwitching` held during the pad flight (ADR-302); five sections below |
 
 Checked on 2026-11-22: the sha256 of the 20 files equal on the build server and in this package; in a disposable repository
 (`.worktrees/export-2611`) seeded with the 14 files the range and `0028` touch, read from the build tree at `7bc79c21e815`, the 20
@@ -252,6 +253,30 @@ crash log empty. Outputs in `modbuild-2026111501-58b299cf759f` next to the repos
 rows `DUR-057` to `DUR-059` and ADR-298): the handle stays at the bottom of the display through every switch, but the incoming
 Taskbar turns it grey for about 0.1 s in three of seven switches (its colour sampling, not this package); the status bar icons come
 with the ordinary unlock's in the warm duress unlocks and the returns.
+
+## Fix 2026-11-23: `0041` reverted, the hold of `0042` narrowed (`frameworks-base/0043` and `0044`, ADR-302)
+
+The module build of `0039` to `0042` (`modbuild-20261122-224944.log`, `services`, `SystemUI` and `Launcher3QuickStep`, ten files
+pushed to `lynx`, sha256 equal) ran on 2026-11-23 (series 12, foundation rows `DUR-056` to `DUR-058` and `DUR-060`): `0039` and `0040`
+held; the handle still turned grey in the cold duress unlock, so the assumption of `0041` is refuted; `0042` held
+`onBeforeUserSwitching` to its cap in every switch, which moved the window manager's switch of a return to the end of the pad flight,
+and in one return of five the going-away came first and the exit waited 5 s for the sync timeout.
+
+Disposable repository `.worktrees/duress-fail-closed`, branch `land`, two commits on `df24121`: `73c7b38` (`git revert` of `0041`, so
+`RegionSamplingHelper.java` has the blob of the base commit `7a66756` again) and `f137b92` (`UserTrackerImpl.kt`). Landed with
+`git am` on `64d5500760c3` (tree clean, no `soong_ui`, 39 GB free): `e268f6ac236b`, `16e2102e12f0`; both files have the blobs of the
+disposable repository. Exported with `git format-patch --start-number=43` (sha256 equal on both sides).
+
+- `0043` (ADR-302, `DUR-057`): `RegionSamplingHelper` as upstream again, in SystemUI and in Launcher3.
+- `0044` (ADR-302, `DUR-058`, `DUR-060`): `UserTrackerImpl` waits for the pad flight only before `onUserSwitching`.
+  `UserController.startUserInternal` posts `continueStartUserInternal`, which starts the window manager's switch transition
+  (`startUserSwitchTransition`), only after the replies to `onBeforeUserSwitching`, and posts `REPORT_USER_SWITCH_MSG`
+  (`dispatchUserSwitch`, which calls `onUserSwitching`) from it; the main-thread work that delayed the end of the flight comes with
+  `onUserSwitching`.
+
+Checked: `typecheck-duress-frameworks.sh <repo> df24121`: `files: services 0, systemui 0 java and 1 kotlin, shell-shared 1`, 0 errors
+in base and head, `typecheck: OK`; `TC_PROBE=5` (`UserTrackerImpl.kt`) gave `typecheck: FAILED`. The module build needs `SystemUI`
+alone; the launcher on the phone goes back to the image's (`Launcher3QuickStep.apk` `3a298289…`), which has the upstream helper.
 
 ## Fix 2026-11-16: D10, the routing failure marker is cleared at the next real unlock (`frameworks-base/0031`, exported as `0008`, then `0028`)
 
