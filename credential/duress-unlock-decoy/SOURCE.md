@@ -63,6 +63,7 @@ fix below) so that the order of the package is the order of the build tree with 
 | `0037`, `0038` | `ee08be82668c`, `58b299cf759f` | the kept handle placed by a container, and the keyguard of a held exit hidden at the end of the hold (ADR-296, three sections below) |
 | `0039` to `0042` | `6e711c75ccc5`, `c44edce75068`, `c79f774acaee`, `64d5500760c3` | a failed authorized switch locks the device again (ADR-300); one Wi-Fi tracker outside headless system user mode, no region sample without its stop layer, a user change taken in after the pad flight (ADR-301); four sections below |
 | `0043`, `0044` | `e268f6ac236b`, `16e2102e12f0` | `RegionSamplingHelper` upstream again, and only `onUserSwitching` held during the pad flight (ADR-302); five sections below |
+| `0045` to `0051` | `e3e0f99f1ef9`, `7bf6ed021e72`, `c324b16b0a13`, `050bcad0016d`, `0913799473c7`, `e89fc0d5d63e`, `4097b1b9040d` | the forensic round of Duress Unlock (ADR-304, ADR-309, ADR-310); the section "Landed 2026-11-25" below, with the Wi-Fi and Telecom patches of the same round |
 
 Checked on 2026-11-22: the sha256 of the 20 files equal on the build server and in this package; in a disposable repository
 (`.worktrees/export-2611`) seeded with the 14 files the range and `0028` touch, read from the build tree at `7bc79c21e815`, the 20
@@ -277,6 +278,40 @@ disposable repository. Exported with `git format-patch --start-number=43` (sha25
 Checked: `typecheck-duress-frameworks.sh <repo> df24121`: `files: services 0, systemui 0 java and 1 kotlin, shell-shared 1`, 0 errors
 in base and head, `typecheck: OK`; `TC_PROBE=5` (`UserTrackerImpl.kt`) gave `typecheck: FAILED`. The module build needs `SystemUI`
 alone; the launcher on the phone goes back to the image's (`Launcher3QuickStep.apk` `3a298289…`), which has the upstream helper.
+
+## Landed 2026-11-25: the forensic round of Duress Unlock (`frameworks-base/0045` to `0051`, `packages-modules-wifi/0003`, `packages-services-telecomm/0001`, ADR-304, ADR-309, ADR-310)
+
+The fixes of the forensic round of 2026-11-23 (foundation `docs/reviews/2026-11-duress-forensic-review.md`) were written in
+disposable repositories (`.worktrees/duress-adr304`, `duress-adr309-wifi`, `duress-adr309-telecom`), landed with `git am` on the
+emulator tree of ADR-305, built into the emulator image `emu64x` `2026112300` (`frameworks/base` `649771626818`) and run there.
+On 2026-11-25 the same nine patches were landed on the build server in one command: trees clean, no `soong_ui`, 39 GB free,
+`git apply --check` of the first patch of each repository, heads `16e2102e12f0` (`frameworks/base`), `1cb2f9416cf6`
+(`packages/modules/Wifi`) and `21585d350141` (`packages/services/Telecomm`), equal to the base of the emulator commits. The
+Telecomm repository was on a detached head; the branch `oblivios-2026110200` was created there before the landing. The authors
+and subjects of the emulator commits behind `0047` to `0051`, `packages-modules-wifi/0003` and `packages-services-telecomm/0001`
+were rewritten in the patch files (author, the `oblivios:` prefix, row ids); the diffs are equal by `git patch-id --stable`.
+The tree of every repository on the build server equals the emulator tree after the fixes (`frameworks/base` `11e47098f015`,
+`packages/modules/Wifi` `df1c3044fead`, `packages/services/Telecomm` `3586a6811f21`). Exported from the landed history with
+`git format-patch` (sha256 equal on both sides).
+
+| Patch | Build server commit | Work (foundation rows) |
+| --- | --- | --- |
+| `frameworks-base/0045` | `e3e0f99f1ef9` | ADR-304: a decoy match undoes the owner's software failure state (P1), a duplicate wrong guess takes the decoy route (P2), a switch during a switch fails closed (P3), a cleared finger link keeps a tombstone (P4), the verification lines name no user (P6), the decoy check runs without the return route (P7) (`DUR-028`, `DUR-068`, `DUR-089` to `DUR-092`) |
+| `0046` | `7bf6ed021e72` | ADR-309: no foreground-user event and no screen-off for a switch to or from a decoy-type user; a refused duress finger reports a failed touch (`DUR-097`, `DUR-098`, `DUR-104`) |
+| `0047` | `c324b16b0a13` | the fingerprint operation starts again after a refused duress finger (`DUR-104`) |
+| `0048` | `050bcad0016d` | the software rate limiter writes its counter at every success (`DUR-089`) |
+| `0049` | `0913799473c7` | fewer persisted traces of a switch: battery history uids, usage events, exit and start records, a settle window, stores written only when their bytes change, the zen etag without the user (`DUR-099`, `DUR-105` to `DUR-110`, `DUR-114`); creates `BatteryStatsHiddenUsers`, `UnchangedWrite` and their tests |
+| `0050` | `e89fc0d5d63e` | the decoy that a refused route left started is stopped (`DUR-091`) |
+| `0051` | `4097b1b9040d` | the switch stage draws a bitmap copy of its own (`DUR-115`) |
+| `packages-modules-wifi/0003` | `fa28b4dd6d64` | the Wi-Fi config store is not rewritten with the bytes it holds (`DUR-111`) |
+| `packages-services-telecomm/0001` | `e818fc57cbbc` | the phone account registrar is not rewritten with the bytes it holds (`DUR-112`) |
+
+Checked on 2026-11-24 and 2026-11-25: JVM tests `BatteryStatsHiddenUsersTest` (7 cases, 8 mutants fail it) and `UnchangedWriteTest`
+(11 cases, 7 mutants fail it); the rate limiter cases in a stub harness (8 cases, the new case fails on the old code); the
+type-check of the series ends `typecheck: OK` and, with `TC_PROBE_ALL=1`, `typecheck: FAILED`. The Wi-Fi and Telecom files have no
+host type-check: the module builds of the two APEXes on the emulator tree were their first compile. Not done: no module build on
+the build server, no image, no run on `lynx` (`DUR-090` and `DUR-093` need `lynx` or a `user` build), no independent review. The
+fixes of `DUR-116` and `DUR-119` (ADR-312) are not in this series.
 
 ## Fix 2026-11-16: D10, the routing failure marker is cleared at the next real unlock (`frameworks-base/0031`, exported as `0008`, then `0028`)
 
@@ -957,6 +992,13 @@ cd build/release && git checkout -b aegisos-duress-decoy-switch && \
 
 ```sh
 cd packages/modules/Wifi && git am ../../../credential/duress-unlock-decoy/patches/packages-modules-wifi/*.patch
+```
+
+`packages/services/Telecomm` has no prerequisite package; its repository is on a detached head in the manifest checkout, so apply on a branch:
+
+```sh
+cd packages/services/Telecomm && git checkout -b oblivios-2026110200 && \
+  git am ../../../credential/duress-unlock-decoy/patches/packages-services-telecomm/*.patch
 ```
 
 ## What the changes do
