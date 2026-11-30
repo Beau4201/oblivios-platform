@@ -19,9 +19,9 @@ UPSTREAM PROJECTS MODIFIED BY THE PATCHES
 
 Licences were read from the upstream sources at the revisions pinned in
 oblivios-manifest (manifest/upstream-2026100600.xml, tag 2026100600, the baseline
-the patches apply to), for every file that a patch modifies (236 files in 19
+the patches apply to), for every file that a patch modifies (263 files in 23
 projects). The licence files at the root of each project and the top of each
-modified file were read on 2026-11-22; the answers are in oblivios-docs,
+modified file were read on 2026-11-30; the answers are in oblivios-docs,
 sbom/evidence/upstream-licences.json. "Header" means the licence header at the top
 of the modified upstream files.
 
@@ -29,7 +29,7 @@ of the modified upstream files.
 | -------------------------------- | ------------------------ | ----- |
 | build/make                       | Apache-2.0               | no licence file in the project root; header on 1 of 2 modified files |
 | build/release                    | Not established          | no licence file in the project root; the patches modify no upstream file, they only create files (ObliviOS work, Apache-2.0) |
-| frameworks/base                  | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 106 of 116 modified files |
+| frameworks/base                  | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 119 of 129 modified files |
 | frameworks/native                | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 2 of 2 modified files |
 | packages/apps/Launcher3          | Apache-2.0               | no licence file in the project root; header on 7 of 8 modified files |
 | packages/apps/Multiuser          | Apache-2.0               | NOTICE in the project root; header on 2 of 2 modified files |
@@ -38,13 +38,17 @@ of the modified upstream files.
 | packages/inputmethods/LatinIME   | Apache-2.0               | NOTICE in the project root; header on 28 of 29 modified files |
 | packages/modules/Bluetooth       | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 20 of 22 modified files |
 | packages/modules/Connectivity    | Apache-2.0               | no licence file in the project root; header on 4 of 4 modified files |
-| packages/modules/DnsResolver     | Apache-2.0               | NOTICE in the project root; header on 1 of 2 modified files |
+| packages/modules/DnsResolver     | Apache-2.0               | NOTICE in the project root; header on 1 of 3 modified files |
+| packages/modules/Permission      | Apache-2.0               | no licence file in the project root; header on 3 of 3 modified files |
+| packages/modules/Uwb             | Apache-2.0               | NOTICE in the project root; header on 1 of 1 modified files |
 | packages/modules/Wifi            | Apache-2.0               | no licence file in the project root; header on 4 of 4 modified files |
-| packages/providers/MediaProvider | Apache-2.0               | no licence file in the project root; header on 1 of 1 modified files |
+| packages/providers/ContactsProvider | Apache-2.0               | no licence file in the project root; header on 1 of 4 modified files |
+| packages/providers/MediaProvider | Apache-2.0               | no licence file in the project root; header on 4 of 4 modified files |
 | packages/services/Telecomm       | Apache-2.0               | no licence file in the project root; header on 1 of 1 modified files |
 | packages/services/Telephony      | Apache-2.0               | no licence file in the project root; header on 1 of 1 modified files |
 | system/core                      | Apache-2.0               | MODULE_LICENSE_APACHE2 in the project root; header on 0 of 1 modified files |
 | system/sepolicy                  | Public domain            | MODULE_LICENSE_PUBLIC_DOMAIN and NOTICE in the project root; 1 of 14 modified files carry an Apache-2.0 header, the others none |
+| system/vold                      | Apache-2.0               | no licence file in the project root; header on 2 of 2 modified files |
 | vendor/adevtool                  | MIT                      | LICENSE in the project root; header on 0 of 5 modified files |
 
 The licence of packages/apps/Updater and vendor/adevtool is that of GrapheneOS, the
@@ -57,7 +61,7 @@ binary images, and the licence of the project applies to them. One more
 ReferenceGlobalRootComponent.java, which exists at the pinned revision with an
 Apache-2.0 header; the evidence reads that header from the .java file.
 
-The patches create 164 files in these projects; the rule under "LICENCE" applies to
+The patches create 180 files in these projects; the rule under "LICENCE" applies to
 them.
 
 THIRD-PARTY MATERIAL
