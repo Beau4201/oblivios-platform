@@ -33,6 +33,7 @@ final class Notifier {
     static final String EXTRA_UID = "uid";
     static final String EXTRA_COMPANY = "company";
     private static final int CONSENT_ID = 1;
+    private static final int TABLE_LIMIT_ID = 2;
 
     private final Context ctx;
     private final CompanyNames names;
@@ -121,6 +122,29 @@ final class Notifier {
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build());
+    }
+
+    /** Warns the user when policy table limits are exceeded so a fallback is never silent (audit M7). */
+    void postTableLimit() {
+        NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL, ctx.getString(R.string.notif_channel_name),
+                NotificationManager.IMPORTANCE_DEFAULT));
+        PendingIntent open = PendingIntent.getActivity(ctx, TABLE_LIMIT_ID, new Intent(ctx, ExitSettingsActivity.class),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        String text = ctx.getString(R.string.warn_masks_off);
+        nm.notify(TABLE_LIMIT_ID, new Notification.Builder(ctx, CHANNEL)
+                .setSmallIcon(R.drawable.ic_compartments)
+                .setVisibility(Notification.VISIBILITY_SECRET)
+                .setContentTitle(ctx.getString(R.string.notif_limit_title))
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build());
+    }
+
+    void cancelTableLimit() {
+        ctx.getSystemService(NotificationManager.class).cancel(TABLE_LIMIT_ID);
     }
 
     private static int idOf(int userId, String pkg, int company) {

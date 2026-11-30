@@ -306,6 +306,19 @@ final class AndroidPlatform implements PlatformApi {
     }
 
     @Override
+    public void notifyTableLimit(boolean active) {
+        try {
+            if (active) {
+                notifier.postTableLimit();
+            } else {
+                notifier.cancelTableLimit();
+            }
+        } catch (RuntimeException e) {
+            android.util.Log.w("ExitApp", "limit notification failed: " + e.getClass().getSimpleName());
+        }
+    }
+
+    @Override
     public void publish(Status status) {
         sink.accept(status);
     }

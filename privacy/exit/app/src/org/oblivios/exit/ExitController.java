@@ -67,6 +67,10 @@ public final class ExitController {
     /** The platform refused the last preference (or the clearing of it); tick() asks again from {@link #prefsRetryMs}. */
     private boolean prefsPending;
     private long prefsRetryMs;
+    /** True when TorNet registration was held because placeCountries() was unreadable; tick() retries (audit H5). */
+    private boolean countriesPending;
+    /** Whether a user-visible table-limit warning notification is currently posted (audit M7). */
+    private boolean tableLimitNotified;
     private final Map<Long, String> sentOverrides = new HashMap<>();
     /** The exit country the daemon holds for each app uid (the place of an Isolated app on Tor). */
     private final Map<Long, String> sentCountries = new HashMap<>();
@@ -127,11 +131,14 @@ public final class ExitController {
             return;
         }
         if (phase == Status.Phase.RUNNING) {
-            if (netId != 0 && nowMs >= nextNetworkMs && !platform.torNetworkLive()) {
-                // The platform took the Tor network down (NET-009: a second change of the apps on Tor within about 35 s left
-                // them without a network for minutes): register it again. The apps stay closed meanwhile (preference + guard).
+            boolean needRetryNet = (netId != 0 && !platform.torNetworkLive()) || (countriesPending && netId == 0);
+            if (needRetryNet && nowMs >= nextNetworkMs) {
+                // Re-register TorNet if the platform tore it down (NET-009) or retry deferred country/TorNet registration
+                // once placeCountries() becomes readable after early boot (audit H5).
                 nextNetworkMs = nowMs + NETWORK_RETRY_MS;
-                netId = 0;
+                if (netId != 0 && !platform.torNetworkLive()) {
+                    netId = 0;
+                }
                 try {
                     push(false);
                     publish();
@@ -271,6 +278,8 @@ public final class ExitController {
         phase = Status.Phase.IDLE;
         daemonState = -1;
         applied = null;
+        countriesPending = false;
+        updateTableLimitNotification(null);
         sentOverrides.clear();
         sentCountries.clear();
         promoted.clear();
@@ -325,9 +334,11 @@ public final class ExitController {
         }
         sendOverrides(choices);
         boolean countriesReady = sendCountries(choices);
+        countriesPending = needNetwork && !countriesReady;
         // 4. the Tor network, once, and the rules with its id.
         // Audit H5: hold TorNet registration while placeCountries() is unreadable (early boot / service restart) so
-        // foreign-persona apps fail closed via tor_guard instead of opening circuits with country == None.
+        // foreign-persona apps fail closed via tor_guard instead of opening circuits with country == None; Masked tier
+        // rules and classes above still apply, and tick() retries TorNet registration once placeCountries() answers.
         if (needNetwork && netId == 0 && countriesReady) {
             netId = platform.registerTorNetwork(iface);
             route.apply(iface, netId, out.steer, out.guard);
@@ -339,6 +350,17 @@ public final class ExitController {
             route.apply(iface, 0, out.steer, out.guard);
         }
         applied = out;
+        updateTableLimitNotification(out);
+    }
+
+    private void updateTableLimitNotification(Policy.Out out) {
+        boolean limitHit = out != null && (out.warnings.contains(Policy.Warning.MASK_TIER_OFF_TOO_MANY_APPS)
+                || out.warnings.contains(Policy.Warning.TOO_MANY_TOR_APPS)
+                || out.warnings.contains(Policy.Warning.TOO_MANY_OPEN_APPS));
+        if (limitHit != tableLimitNotified) {
+            tableLimitNotified = limitHit;
+            platform.notifyTableLimit(limitHit);
+        }
     }
 
     /** Sends the override list of every app uid that has one, and an empty list for a uid that had one and has none now. */
@@ -417,6 +439,7 @@ public final class ExitController {
         lastError = cause.getClass().getSimpleName();
         platform.unregisterTorNetwork();
         netId = 0;
+        countriesPending = false;
         daemon.close();
         route.close();
         daemonState = -1;

@@ -12,9 +12,9 @@ import java.util.List;
  * cannot drift. A decoder checks the claimed length first and never allocates from it. Pure Java.
  */
 public final class ControlCodec {
-    public static final int MAX_FRAME = 4096;
-    public static final int DAEMON_PROTOCOL = 5;
-    public static final int ROUTE_PROTOCOL = 1;
+    public static final int MAX_FRAME = 16384;
+    public static final int DAEMON_PROTOCOL = 6;
+    public static final int ROUTE_PROTOCOL = 2;
     public static final int IFNAME_MAX = 15;
 
     private static final int TAG_HELLO = 0x01;
@@ -112,6 +112,11 @@ public final class ControlCodec {
         return o.toByteArray();
     }
 
+    private static void putU16(ByteArrayOutputStream o, int v) {
+        o.write((v >>> 8) & 0xff);
+        o.write(v & 0xff);
+    }
+
     private static void putU32(ByteArrayOutputStream o, long v) {
         o.write((int) (v >>> 24) & 0xff);
         o.write((int) (v >>> 16) & 0xff);
@@ -172,7 +177,7 @@ public final class ControlCodec {
         }
         ByteArrayOutputStream o = new ByteArrayOutputStream();
         o.write(seq);
-        o.write(classes.size());
+        putU16(o, classes.size());
         for (Policy.Cls c : classes) {
             putU32(o, c.start);
             putU32(o, c.end);
@@ -262,7 +267,7 @@ public final class ControlCodec {
         o.write(name, 0, name.length);
         putU32(o, netId);
         for (List<int[]> list : java.util.Arrays.asList(steer, guard)) {
-            o.write(list.size());
+            putU16(o, list.size());
             for (int[] r : list) {
                 putU32(o, r[0]);
                 putU32(o, r[1]);

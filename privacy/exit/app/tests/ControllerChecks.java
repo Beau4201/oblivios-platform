@@ -208,6 +208,11 @@ public final class ControllerChecks {
             }
 
             @Override
+            public void notifyTableLimit(boolean active) {
+                log.add("tableLimit:" + active);
+            }
+
+            @Override
             public void publish(Status s) {
                 log.add("status:" + s.phase);
                 last = s;
@@ -439,18 +444,18 @@ public final class ControllerChecks {
         w.choices.set("org.a.one", Choices.Choice.TOR);
         w.controller.start(0);
         w.controller.tick(0);
-        check(w.last.phase == Status.Phase.RUNNING && w.indexOf("route.apply:net=101 steer=0 guard=2", 0) >= 0, "Tor does not wait for the consent: " + w.log);
+        check(w.last.phase == Status.Phase.RUNNING && w.indexOf("route.apply:net=101 steer=0 guard=1", 0) >= 0, "Tor does not wait for the consent: " + w.log);
         // A second Tor app changes the guard although the steer list stays empty.
         w.choices.set("org.a.two", Choices.Choice.TOR);
         int mark = w.log.size();
         w.controller.changed(1000);
-        check(w.indexOf("route.apply:net=101 steer=0 guard=2", mark) >= 0, "the rules follow a change of the guard alone: " + w.log.subList(mark, w.log.size()));
+        check(w.indexOf("route.apply:net=101 steer=0 guard=1", mark) >= 0, "the rules follow a change of the guard alone: " + w.log.subList(mark, w.log.size()));
         check(w.indexOf("daemon.setPolicy", mark) >= 0 && w.indexOf("prefs:{0/org.a.one=4, 0/org.a.two=4}", mark) >= 0, "table and preferences follow");
         // The consent comes later: the steer list changes and the guard does not, and the rules follow.
         w.consent = Consent.ON;
         mark = w.log.size();
         w.controller.changed(2000);
-        check(w.indexOf("route.apply:net=101 steer=5 guard=2", mark) >= 0, "the rules follow a change of the steer list alone: " + w.log.subList(mark, w.log.size()));
+        check(w.indexOf("route.apply:net=101 steer=3 guard=1", mark) >= 0, "the rules follow a change of the steer list alone: " + w.log.subList(mark, w.log.size()));
     }
 
     private static void maskedOnly() {
@@ -459,7 +464,7 @@ public final class ControllerChecks {
         w.controller.tick(0);
         check(w.indexOf("daemon.connect", 0) >= 0 && w.last.phase == Status.Phase.RUNNING, "consent alone brings up the daemon");
         check(w.indexOf("net.register", 0) < 0, "no Tor network without an app on Tor");
-        check(w.indexOf("route.apply:net=0 steer=3 guard=0", 0) >= 0, "masked ranges are steered: " + w.log);
+        check(w.indexOf("route.apply:net=0 steer=2 guard=0", 0) >= 0, "masked ranges are steered: " + w.log);
         check(w.indexOf("prefs:{}", 0) >= 0, "no preference");
     }
 
@@ -593,6 +598,23 @@ public final class ControllerChecks {
         f.controller.start(0);
         f.controller.tick(0);
         check(f.last.phase != Status.Phase.RUNNING && f.indexOf("net.register", 0) < 0, "a refused country leaves the app closed: " + f.log);
+
+        // Audit H5: if placeCountries() is unreadable at boot, Masked tier still runs, TorNet stays closed (fail-closed),
+        // and as soon as placeCountries() becomes readable on a later tick, SetCountry runs and TorNet registers automatically.
+        World boot = world();
+        boot.choices.set("org.a.one", Choices.Choice.TOR);
+        boot.places.put("org.a.one", "ES");
+        boot.placesUnreadable = true;
+        boot.controller.start(0);
+        boot.controller.tick(0);
+        check(boot.last.phase == Status.Phase.RUNNING, "H5: masked tier reaches RUNNING while places unreadable: " + boot.last);
+        check(boot.indexOf("route.apply:net=0", 0) >= 0 && boot.indexOf("daemon.setPolicy", 0) >= 0,
+                "H5: masked rules and classes applied: " + boot.log);
+        check(boot.indexOf("net.register", 0) < 0, "H5: TorNet held until countries readable: " + boot.log);
+        boot.placesUnreadable = false;
+        int bootMark = boot.log.size();
+        boot.controller.tick(ExitController.NETWORK_RETRY_MS);
+        inOrder(boot, bootMark, "daemon.setCountry:10100/ES", "net.register:exit0", "route.apply:net=101");
     }
 
     private static void choiceWhileDaemonIsNotRunning() {
@@ -900,6 +922,26 @@ public final class ControllerChecks {
         w.controller.start(0);
         w.controller.tick(0);
         check(w.last.warnings.contains(Policy.Warning.VPN_ACTIVE) && w.last.warnings.contains(Policy.Warning.PRIVATE_DNS_LIMITED), "warnings reach the status: " + w.last);
+
+        // Audit M7: hitting a table limit posts a user-visible warning notification once, and clearing it cancels it.
+        World lim = world();
+        lim.users = new int[] {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+        List<Policy.App> many = new ArrayList<>();
+        for (int u : lim.users) {
+            for (int i = 0; i < 48; i++) {
+                lim.choices.set(u, "org.lim.p" + i, Choices.Choice.TOR);
+                many.add(new Policy.App("org.lim.p" + i, u * 100000 + 10100 + 2 * i));
+            }
+        }
+        lim.apps = many;
+        lim.controller.start(0);
+        lim.controller.tick(0);
+        check(lim.count("tableLimit:true") == 1, "M7: table limit posts notification once: " + lim.log);
+        lim.controller.changed(100);
+        check(lim.count("tableLimit:true") == 1, "M7: repeated push does not spam notification");
+        lim.apps = java.util.Collections.emptyList();
+        lim.controller.changed(200);
+        check(lim.count("tableLimit:false") == 1, "M7: clearing limit cancels notification: " + lim.log);
     }
 
     // ---- the clients ----------------------------------------------------------------------------------------------
@@ -1036,7 +1078,7 @@ public final class ControllerChecks {
     private static void daemonClient() throws IOException {
         List<Policy.Cls> classes = Arrays.asList(new Policy.Cls(10000, 19999, Policy.Kind.MASKED));
         // Hello, a policy, overrides and a poll with reports after the state; each request carries the next sequence number.
-        Script s = new Script().reply(ready(5, "exit0"), frame(0x84, 1), frame(0x84, 2), frame(0x84, 3),
+        Script s = new Script().reply(ready(6, "exit0"), frame(0x84, 1), frame(0x84, 2), frame(0x84, 3),
                 frame(0x82, 1), cat(frame(0x83, 0, 0, 0x27, 0x8b, 0, 0, 0, 7, 0, 0, 0, 3)), cat(frame(0x83, 0, 0, 0x27, 0x8c, 0, 0, 0, 8, 0, 0, 0, 4)));
         DaemonClient c = new DaemonClient(s);
         check("exit0".equals(c.connect()), "interface name");
@@ -1051,20 +1093,20 @@ public final class ControllerChecks {
         check(Arrays.equals(s.sent.toByteArray(), want), "the requests, byte for byte");
 
         // Shutdown is a request like the others.
-        s = new Script().reply(ready(5, "exit0"), frame(0x84, 1));
+        s = new Script().reply(ready(6, "exit0"), frame(0x84, 1));
         c = new DaemonClient(s);
         c.connect();
         c.shutdown();
         check(Arrays.equals(s.sent.toByteArray(), cat(ControlCodec.hello(), ControlCodec.shutdown(1))), "shutdown request");
 
         // A shutdown that is not acknowledged is a failure.
-        c = new DaemonClient(new Script().reply(ready(5, "exit0")));
+        c = new DaemonClient(new Script().reply(ready(6, "exit0")));
         c.connect();
         DaemonClient noAck = c;
         expectIo(noAck::shutdown, "a shutdown without an Ack");
 
         // A refusal carries its code and is an IOException.
-        s = new Script().reply(ready(5, "exit0"), frame(0x85, 1, 2));
+        s = new Script().reply(ready(6, "exit0"), frame(0x85, 1, 2));
         c = new DaemonClient(s);
         c.connect();
         try {
@@ -1075,10 +1117,10 @@ public final class ControllerChecks {
         }
         // A wrong sequence number, a reply of the wrong kind, a wrong version, a closed link and garbage.
         for (Script bad : new Script[] {
-                new Script().reply(ready(5, "exit0"), frame(0x84, 9)),
-                new Script().reply(ready(5, "exit0"), frame(0x82, 1)),
-                new Script().reply(ready(5, "exit0")),
-                new Script().reply(ready(5, "exit0"), new byte[] {0, 0, 0, 2, 0x7f, 1})}) {
+                new Script().reply(ready(6, "exit0"), frame(0x84, 9)),
+                new Script().reply(ready(6, "exit0"), frame(0x82, 1)),
+                new Script().reply(ready(6, "exit0")),
+                new Script().reply(ready(6, "exit0"), new byte[] {0, 0, 0, 2, 0x7f, 1})}) {
             DaemonClient d = new DaemonClient(bad);
             d.connect();
             expectIo(() -> d.setPolicy(classes), "a bad answer to a request");
@@ -1088,20 +1130,20 @@ public final class ControllerChecks {
             expectIo(d::connect, "a bad answer to hello");
         }
         // Reports that arrive before an Ack are kept for the next poll.
-        s = new Script().reply(ready(5, "exit0"), frame(0x83, 0, 0, 0x27, 0x8b, 0, 0, 0, 7, 0, 0, 0, 3), frame(0x84, 1), frame(0x82, 1));
+        s = new Script().reply(ready(6, "exit0"), frame(0x83, 0, 0, 0x27, 0x8b, 0, 0, 0, 7, 0, 0, 0, 3), frame(0x84, 1), frame(0x82, 1));
         c = new DaemonClient(s);
         c.connect();
         c.setPolicy(classes);
         p = c.poll();
         check(p.failures.size() == 1 && p.failures.get(0).company == 7, "a report before an Ack is not lost");
         // After a poll the queue is empty.
-        s = new Script().reply(ready(5, "exit0")).then().reply(frame(0x83, 0, 0, 0x27, 0x8b, 0, 0, 0, 7, 0, 0, 0, 3), frame(0x82, 1)).then().reply(frame(0x82, 0));
+        s = new Script().reply(ready(6, "exit0")).then().reply(frame(0x83, 0, 0, 0x27, 0x8b, 0, 0, 0, 7, 0, 0, 0, 3), frame(0x82, 1)).then().reply(frame(0x82, 0));
         c = new DaemonClient(s);
         c.connect();
         check(c.poll().failures.size() == 1, "a report before the state is returned with it");
         check(c.poll().failures.isEmpty(), "and is not returned again");
         // The sequence number wraps after 255 and never becomes 0.
-        Script many = new Script().reply(ready(5, "exit0"));
+        Script many = new Script().reply(ready(6, "exit0"));
         for (int i = 1; i <= 256; i++) {
             many.reply(frame(0x84, i % 255 == 0 ? 255 : i % 255));
         }
@@ -1138,8 +1180,8 @@ public final class ControllerChecks {
     private static void daemonClientPromotions() throws IOException {
         // What the old connection queued is forgotten with it: a new connection starts without it.
         byte[] promotedFrame = frame(0x86, 0, 0, 0x27, 0x8b, 0, 0, 0, 7, 1);
-        Script first = new Script().reply(ready(5, "exit0")).then().reply(promotedFrame, frame(0x84, 1));
-        Script later = new Script().reply(ready(5, "exit0")).then().reply(frame(0x82, 1));
+        Script first = new Script().reply(ready(6, "exit0")).then().reply(promotedFrame, frame(0x84, 1));
+        Script later = new Script().reply(ready(6, "exit0")).then().reply(frame(0x82, 1));
         DaemonClient fresh = new DaemonClient(twice(first, later));
         fresh.connect();
         fresh.setPolicy(Arrays.asList(new Policy.Cls(10000, 19999, Policy.Kind.MASKED)));
@@ -1149,7 +1191,7 @@ public final class ControllerChecks {
         // Promotions ride on the reply to GetState, after the state; a frame that has not arrived yet comes with the next reply.
         byte[] promoted = frame(0x86, 0, 0, 0x27, 0x8b, 0, 0, 0, 7, 1);
         byte[] again = frame(0x86, 0, 0, 0x27, 0x8b, 0, 0, 0, 7, 0);
-        Script s = new Script().reply(ready(5, "exit0")).then().reply(frame(0x82, 1), promoted).then().reply(frame(0x82, 1), again);
+        Script s = new Script().reply(ready(6, "exit0")).then().reply(frame(0x82, 1), promoted).then().reply(frame(0x82, 1), again);
         DaemonClient c = new DaemonClient(s);
         c.connect();
         DaemonApi.Poll p = c.poll();
@@ -1157,26 +1199,26 @@ public final class ControllerChecks {
         p = c.poll();
         check(p.promotions.size() == 1 && !p.promotions.get(0).fresh, "a listed promotion is not fresh");
         // A promotion that arrives while a request waits for its Ack is kept for the next poll.
-        s = new Script().reply(ready(5, "exit0"), promoted, frame(0x84, 1), frame(0x82, 1));
+        s = new Script().reply(ready(6, "exit0"), promoted, frame(0x84, 1), frame(0x82, 1));
         c = new DaemonClient(s);
         c.connect();
         c.setPolicy(Arrays.asList(new Policy.Cls(10000, 19999, Policy.Kind.MASKED)));
         p = c.poll();
         check(p.promotions.size() == 1 && p.promotions.get(0).company == 7, "a promotion before an Ack is not lost");
         // The queue is empty after a poll and after a new connection.
-        s = new Script().reply(ready(5, "exit0")).then().reply(frame(0x82, 1), promoted).then().reply(frame(0x82, 1));
+        s = new Script().reply(ready(6, "exit0")).then().reply(frame(0x82, 1), promoted).then().reply(frame(0x82, 1));
         c = new DaemonClient(s);
         c.connect();
         c.poll();
         check(c.poll().promotions.isEmpty(), "not returned again");
         // A release is a request like the others and is acknowledged.
-        s = new Script().reply(ready(5, "exit0"), frame(0x84, 1));
+        s = new Script().reply(ready(6, "exit0"), frame(0x84, 1));
         c = new DaemonClient(s);
         c.connect();
         c.release(10123, 7);
         check(Arrays.equals(s.sent.toByteArray(), cat(ControlCodec.hello(), ControlCodec.release(1, 10123, 7))), "release request, byte for byte");
         // A refused release carries its code; an unacknowledged one is a failure.
-        s = new Script().reply(ready(5, "exit0"), frame(0x85, 1, 1));
+        s = new Script().reply(ready(6, "exit0"), frame(0x85, 1, 1));
         c = new DaemonClient(s);
         c.connect();
         try {
@@ -1185,7 +1227,7 @@ public final class ControllerChecks {
         } catch (Link.ProtocolException e) {
             check(e.code == ControlCodec.ERR_BAD_VALUE, "the code of the refusal");
         }
-        DaemonClient noAck = new DaemonClient(new Script().reply(ready(5, "exit0")));
+        DaemonClient noAck = new DaemonClient(new Script().reply(ready(6, "exit0")));
         noAck.connect();
         expectIo(() -> noAck.release(10123, 7), "a release without an Ack");
     }
@@ -1193,14 +1235,14 @@ public final class ControllerChecks {
     private static void routeClient() throws IOException {
         List<int[]> steer = Arrays.asList(new int[] {10000, 10099});
         List<int[]> guard = Arrays.asList(new int[] {10100, 10100});
-        Script s = new Script().reply(frame(0x81, 1), frame(0x84, 1), frame(0x84, 2));
+        Script s = new Script().reply(frame(0x81, 2), frame(0x84, 1), frame(0x84, 2));
         RouteClient r = new RouteClient(s);
         r.connect();
         r.apply("exit0", 101, steer, guard);
         r.clear();
         byte[] want = cat(ControlCodec.routeHello(), ControlCodec.routeApply(1, "exit0", 101, steer, guard), ControlCodec.routeClear(2));
         check(Arrays.equals(s.sent.toByteArray(), want), "route requests, byte for byte");
-        s = new Script().reply(frame(0x81, 1), frame(0x85, 1, 5));
+        s = new Script().reply(frame(0x81, 2), frame(0x85, 1, 5));
         r = new RouteClient(s);
         r.connect();
         try {
@@ -1209,23 +1251,23 @@ public final class ControllerChecks {
         } catch (Link.ProtocolException e) {
             check(e.code == ControlCodec.ERR_FAILED, "the helper's refusal");
         }
-        for (Script bad : new Script[] {new Script().reply(frame(0x81, 2)), new Script().reply(frame(0x85, 0, 4)), new Script()}) {
+        for (Script bad : new Script[] {new Script().reply(frame(0x81, 1)), new Script().reply(frame(0x85, 0, 4)), new Script()}) {
             RouteClient b = new RouteClient(bad);
             expectIo(b::connect, "a bad hello");
         }
-        s = new Script().reply(frame(0x81, 1), frame(0x84, 7));
+        s = new Script().reply(frame(0x81, 2), frame(0x84, 7));
         RouteClient c = new RouteClient(s);
         c.connect();
         expectIo(() -> c.clear(), "a wrong sequence number");
         // Reconnecting starts the numbers again from 1.
-        s = new Script().reply(frame(0x81, 1), frame(0x84, 1));
+        s = new Script().reply(frame(0x81, 2), frame(0x84, 1));
         RouteClient again = new RouteClient(s);
         again.connect();
         again.clear();
         again.connect();
         again.clear();
         // A closed link ends with an EOF.
-        s = new Script().reply(frame(0x81, 1));
+        s = new Script().reply(frame(0x81, 2));
         RouteClient e = new RouteClient(s);
         e.connect();
         try {

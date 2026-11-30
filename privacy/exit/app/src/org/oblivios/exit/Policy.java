@@ -29,11 +29,11 @@ public final class Policy {
     /** Packages that are never routed through Tor or masked. */
     public static final Set<String> EXEMPT_PACKAGES =
             Collections.unmodifiableSet(new TreeSet<>(java.util.Arrays.asList("org.oblivios.exit", "app.seamlessupdate.client")));
-    /** The limits of the daemon's class table and of the route helper's lists (control.rs MAX_CLASSES, spec.rs MAX_RANGES). */
-    public static final int MAX_CLASSES = 255; // the count is one byte on the wire: 256 would be written as 0
-    public static final int MAX_RANGES = 128;
-    /** The most Exempt ranges: the two system packages and the open apps, so that the three lists fit the daemon's 255. */
-    public static final int MAX_EXEMPT_RANGES = 64;
+    /** The limits of the daemon's class table and of the route helper's lists (control.rs MAX_CLASSES, spec.rs MAX_RANGES, audit M7). */
+    public static final int MAX_CLASSES = 1024;
+    public static final int MAX_RANGES = 512;
+    /** The most Exempt ranges: the two system packages and the open apps, leaving headroom inside MAX_CLASSES. */
+    public static final int MAX_EXEMPT_RANGES = 256;
 
     private Policy() {}
 
@@ -126,17 +126,15 @@ public final class Policy {
                 continue;
             }
             int userId = UidRanges.userIdOf(a.uid);
-            int sandboxUid = UidRanges.sandboxOf(a.uid);
+            // SDK sandboxes (+10000) are mapped automatically by exitd (policy.rs), mirrored onto kernel rules by
+            // exitd_route (routes/spec.rs), and included in OemNetworkPreferences by ConnectivityService (audit H4 + M7).
             if (EXEMPT_PACKAGES.contains(a.pkg)) {
                 exemptUids.add(a.uid);
-                exemptUids.add(sandboxUid);
             } else if (choices.choiceOf(userId, a.pkg) == Choices.Choice.TOR) {
                 torUids.add(a.uid);
-                torUids.add(sandboxUid);
                 prefs.put(userId + "/" + a.pkg, OEM_PRIVATE_ONLY);
             } else if (choices.choiceOf(userId, a.pkg) == Choices.Choice.OPEN) {
                 openUids.add(a.uid);
-                openUids.add(sandboxUid);
             }
         }
         List<int[]> tor = UidRanges.coalesce(toArray(torUids));
@@ -161,7 +159,7 @@ public final class Policy {
         if (consent == Consent.ON) {
             List<int[]> all = new ArrayList<>();
             for (int user : sortedUnique(users)) {
-                all.add(UidRanges.forUserWithSandbox(user));
+                all.add(UidRanges.forUser(user));
             }
             masked = UidRanges.subtract(UidRanges.subtract(UidRanges.subtract(all, tor), exempt), open);
             // The class table has at most 128 Tor ranges, 64 Exempt ranges (the system packages and the open apps) and the

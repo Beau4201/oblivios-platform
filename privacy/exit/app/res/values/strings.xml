@@ -19,6 +19,7 @@
     <string name="notif_promo_text">%2$s sees your address in this app for 30 minutes; hiding it would be slow.</string>
     <string name="notif_action_rehide">Hide again</string>
     <string name="notif_consent_text">Choose whether advertising and tracking companies can see your address.</string>
+    <string name="notif_limit_title">Address protection limit reached</string>
 
     <string name="owner_only">Compartments is set up by the owner of this phone.</string>
 
