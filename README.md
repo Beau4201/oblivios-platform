@@ -57,7 +57,7 @@ flowchart LR
 
 ## Packages
 
-There are 19 patch packages (as of 2026-11-17). Each has a `README.md` or `SOURCE.md` with its provenance, its patches and the
+There are 25 patch packages (as of 2026-11-30). Each has a `README.md` or `SOURCE.md` with its provenance, its patches and the
 decisions behind them.
 
 ### Privacy and network
@@ -69,6 +69,19 @@ decisions behind them.
 | [`privacy/identity-surface`](privacy/identity-surface/README.md) | Five patches that reduce the unit-specific values apps can read or derive: boot properties, sensor bias estimates, EUI-64 addresses (ADR-167, ADR-173). |
 | [`privacy/linkability`](privacy/linkability/README.md) | Fourteen patches that close listed channels through which two apps of one user can link themselves to one device: loopback, clipboard, settings tables, vibrator calibration (ADR-174). |
 | [`privacy/screenshot-detection`](privacy/screenshot-detection/README.md) | One patch that stops the system from telling apps that the user took a screenshot. |
+
+### App Profiles
+
+Per-app multi-instance profiles in stripped profile slots (ADR-371, ADR-373), one package for each upstream project it patches.
+
+| Package | What it does |
+| --- | --- |
+| [`privacy/app-profiles/patches/frameworks-base`](privacy/app-profiles/patches/frameworks-base/SOURCE.md) | Six patches: the `APP_SLOT` user type, the `AppProfilesService` with its AIDL and permissions, the shared-parent wiring, Contacts redirection, Duress quiescing and the Compartments policy delete hook. |
+| [`privacy/app-profiles/patches/packages-modules-permission`](privacy/app-profiles/patches/packages-modules-permission/SOURCE.md) | One patch: `PermissionController` treats `APP_SLOT` users as profiles, like clone profiles. |
+| [`privacy/app-profiles/patches/packages-providers-contactsprovider`](privacy/app-profiles/patches/packages-providers-contactsprovider/SOURCE.md) | One patch: `ContactsProvider` enforces the calling user's contact scopes. |
+| [`privacy/app-profiles/patches/packages-providers-mediaprovider`](privacy/app-profiles/patches/packages-providers-mediaprovider/SOURCE.md) | One patch: `FuseUtils.containsMount` recognizes the per-slot `Android/media` bind mount. |
+| [`privacy/app-profiles/patches/system-sepolicy`](privacy/app-profiles/patches/system-sepolicy/SOURCE.md) | One patch: SELinux registration of the `oblivios_app_profiles_service` service with a `neverallow` for other app domains. |
+| [`privacy/app-profiles/patches/system-vold`](privacy/app-profiles/patches/system-vold/SOURCE.md) | One patch: per-slot `Android/media` bind mounts, and shared-storage mounts tracked for several slots. |
 
 ### Duress Unlock and passwords
 
