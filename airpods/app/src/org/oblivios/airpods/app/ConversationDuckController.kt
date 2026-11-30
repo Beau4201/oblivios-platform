@@ -5,10 +5,11 @@ import android.bluetooth.BluetoothDevice
 import android.content.Context
 import android.media.AudioManager
 import android.util.Log
-import java.util.concurrent.Executors
-import java.util.concurrent.ScheduledFuture
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.oblivios.airpods.ui.AirPodsUiState
 import org.oblivios.airpods.ui.ConversationAwarenessPolicy
 import org.oblivios.airpods.ui.ConversationAwarenessPolicy.Action
@@ -30,9 +31,11 @@ internal class ConversationDuckController(
 ) : AirPodsStateStore.Listener {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val policy = ConversationAwarenessPolicy(enabled)
-    private val worker = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "AirPodsDuck").apply { isDaemon = true } }
+    private val worker = ScheduledThreadPoolExecutor(1) { r -> Thread(r, "AirPodsDuck").apply { isDaemon = true } }.apply {
+        executeExistingDelayedTasksAfterShutdownPolicy = false
+    }
 
-    @Volatile private var ended = false
+    private val ended = AtomicBoolean(false)
 
     // Worker thread only.
     private var ducked = false
@@ -64,15 +67,22 @@ internal class ConversationDuckController(
 
     /** The session is over: give the volume back, then stop. */
     fun end() {
-        if (ended) return
-        ended = true
+        if (!ended.compareAndSet(false, true)) return
         AirPodsStateStore.removeListener(this)
-        worker.execute { execute(policy.end()) }
+        try {
+            worker.execute {
+                silence?.cancel(false)
+                silence = null
+                execute(policy.end())
+            }
+        } catch (e: RejectedExecutionException) {
+            // already shut down
+        }
         worker.shutdown()
     }
 
     private fun submit(task: Runnable) {
-        if (ended) return
+        if (ended.get()) return
         try {
             worker.execute(task)
         } catch (e: RejectedExecutionException) {
@@ -113,13 +123,21 @@ internal class ConversationDuckController(
     }
 
     private fun lower() {
-        if (ducked || !audio.isMusicActive) return
+        if (ducked) return
+        if (!audio.isMusicActive) {
+            policy.onDuckFailed()
+            return
+        }
         val percent = AirPodsStateStore.state.duckPercent
-        ducked = call(true, percent)
+        val ok = call(true, percent)
+        ducked = ok
+        if (!ok) policy.onDuckFailed()
         if (isDebuggableBuild()) Log.d(TAG, "lower to $percent percent: $ducked")
     }
 
     private fun giveBack() {
+        silence?.cancel(false)
+        silence = null
         if (!ducked) return
         ducked = false
         val ok = call(false, 0)

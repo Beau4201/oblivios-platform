@@ -53,16 +53,24 @@ internal class AirPodsSession(
     /** Set by the watchdog when it closes a channel that stayed silent. */
     @Volatile private var silent = false
     @Volatile private var socket: BluetoothSocket? = null
+    @Volatile private var sessionThread: Thread? = null
+    @Volatile private var refreshThread: Thread? = null
+    @Volatile private var watchdogThread: Thread? = null
     private var startedAt = 0L
     private var output: OutputStream? = null
     private val writeLock = Any()
 
     fun start() {
-        Thread({ run() }, "AirPodsSession").start()
+        val t = Thread({ run() }, "AirPodsSession")
+        sessionThread = t
+        t.start()
     }
 
     fun close() {
         closed = true
+        refreshThread?.interrupt()
+        watchdogThread?.interrupt()
+        sessionThread?.interrupt()
         try {
             socket?.close()
         } catch (e: IOException) {
@@ -113,16 +121,32 @@ internal class AirPodsSession(
                 return
             }
             s.connect()
-            output = s.outputStream
+            synchronized(writeLock) {
+                if (closed) {
+                    reason = Reason.CLOSED_BY_US
+                    return
+                }
+                output = s.outputStream
+            }
             sendOpeningFrames()
-            Thread({ requestAgainUntilComplete() }, "AirPodsSession-refresh").apply { isDaemon = true }.start()
-            Thread({ closeIfSilent() }, "AirPodsSession-watchdog").apply { isDaemon = true }.start()
+            if (closed) {
+                reason = Reason.CLOSED_BY_US
+                return
+            }
+            refreshThread = Thread({ requestAgainUntilComplete() }, "AirPodsSession-refresh")
+                .apply { isDaemon = true }
+                .also { it.start() }
+            watchdogThread = Thread({ closeIfSilent() }, "AirPodsSession-watchdog")
+                .apply { isDaemon = true }
+                .also { it.start() }
             reason = readLoop(s.inputStream)
         } catch (e: IOException) {
             reason = if (closed) Reason.CLOSED_BY_US else Reason.CONNECT_FAILED
         } catch (e: RuntimeException) {
             reason = if (closed) Reason.CLOSED_BY_US else Reason.CONNECT_FAILED
         } finally {
+            refreshThread?.interrupt()
+            watchdogThread?.interrupt()
             synchronized(writeLock) { output = null }
             try {
                 socket?.close()
@@ -165,10 +189,13 @@ internal class AirPodsSession(
      * settings but never sent the battery (found on the device on 2026-10-02: no rings on the page).
      */
     private fun sendOpeningFrames() {
+        if (closed) return
         send(AapCodec.handshake())
         pause()
+        if (closed) return
         send(AapCodec.hostCapabilities())
         pause()
+        if (closed) return
         send(AapCodec.requestNotifications())
     }
 

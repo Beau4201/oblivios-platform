@@ -147,7 +147,7 @@ class AirPodsSettingsFragment : SettingsBasePreferenceFragment() {
             setTextEnd(R.string.airpods_mode_noise_cancel)
             setOnPreferenceChangeListener { _, value ->
                 if (!rendering) command { AirPodsCommands.sink.setAdaptiveStrength(AdaptiveSteps.percentOf(value as Int)) }
-                true
+                false
             }
         }
         listeningGroup.addPreference(adaptive)
@@ -173,7 +173,7 @@ class AirPodsSettingsFragment : SettingsBasePreferenceFragment() {
             setLabelFormater { value -> getString(R.string.airpods_duck_option, value.toInt()) }
             setOnPreferenceChangeListener { _, value ->
                 if (!rendering) command { AirPodsCommands.sink.setDuckPercent(value as Int) }
-                true
+                false
             }
         }
         duckGroup.addPreference(duck)
@@ -349,7 +349,6 @@ class AirPodsSettingsFragment : SettingsBasePreferenceFragment() {
             soundGroup.isVisible = connected && (Feature.PRESS_AND_HOLD in state.supported || anyVisible(ControlRows.Group.SOUND))
             pressHold.isVisible = Feature.PRESS_AND_HOLD in state.supported
             pressHold.setSummary(pressHoldSummary(state))
-            comfortGroup.isVisible = connected
             stemsGroup.isVisible = connected && anyVisible(ControlRows.Group.STEMS)
             callsGroup.isVisible = connected && anyVisible(ControlRows.Group.CALLS)
             caseGroup.isVisible = connected && anyVisible(ControlRows.Group.CASE)
@@ -426,7 +425,7 @@ class AirPodsSettingsFragment : SettingsBasePreferenceFragment() {
                 showSliderValue = true
                 setOnPreferenceChangeListener { _, value ->
                     if (!rendering) command { AirPodsCommands.sink.setControl(control, ControlRows.snapped(row, value as Int)) }
-                    true
+                    false
                 }
             }
         }
@@ -453,10 +452,8 @@ class AirPodsSettingsFragment : SettingsBasePreferenceFragment() {
                 // A value below the slider's lowest (a stored value the pair ignored) or between two steps (another
                 // phone set 47 on a slider of steps of 5) is shown as the nearest step: the slider refuses a value off
                 // its grid.
-                if (value >= 0) {
-                    val shown = ControlRows.snapped(row, value)
-                    if (slider.value != shown) slider.value = shown
-                }
+                val shown = if (value >= 0) ControlRows.snapped(row, value) else row.lowest()
+                if (slider.value != shown) slider.value = shown
             }
         }
     }
@@ -490,15 +487,31 @@ class AirPodsSettingsFragment : SettingsBasePreferenceFragment() {
         val offered = PressAndHoldChoices.offered(state)
         val labels = offered.map { getString(labelOf(it)) }.toTypedArray()
         val checked = BooleanArray(offered.size) { offered[it] in state.pressHoldModes }
+        // Track the dialog's selection locally on the main thread so rapid taps do not read a stale store before io finishes.
+        var selected = state.pressHoldModes
         AlertDialog.Builder(requireContext())
             .setTitle(R.string.airpods_press_hold_dialog_title)
             .setMultiChoiceItems(labels, checked) { dialog, which, isChecked ->
-                val next = PressAndHoldChoices.next(AirPodsStateStore.state.pressHoldModes, offered[which], isChecked)
+                val alert = dialog as AlertDialog
+                val next = PressAndHoldChoices.next(selected, offered[which], isChecked)
                 if (next == null) {
                     // Fewer than two would be left: put the box back.
-                    (dialog as AlertDialog).listView.setItemChecked(which, true)
+                    alert.listView.setItemChecked(which, true)
                 } else {
-                    command { AirPodsCommands.sink.setPressAndHold(next) }
+                    selected = next
+                    command {
+                        if (!AirPodsCommands.sink.setPressAndHold(next)) {
+                            activity?.runOnUiThread {
+                                val actual = AirPodsStateStore.state.pressHoldModes
+                                selected = actual
+                                if (alert.isShowing) {
+                                    for (i in offered.indices) {
+                                        alert.listView.setItemChecked(i, offered[i] in actual)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             .setPositiveButton(R.string.airpods_done, null)
@@ -542,8 +555,10 @@ class AirPodsSettingsFragment : SettingsBasePreferenceFragment() {
     /** The phone's name for the pair (the alias, else the name): the page shows what Settings shows. */
     private fun currentName(state: AirPodsUiState): String {
         val address = state.address ?: return getString(R.string.airpods_unknown)
+        val adapter = requireContext().getSystemService(BluetoothManager::class.java)?.adapter
+            ?: return getString(R.string.airpods_unknown)
         return try {
-            val device = requireContext().getSystemService(BluetoothManager::class.java).adapter.getRemoteDevice(address)
+            val device = adapter.getRemoteDevice(address)
             device.alias ?: device.name ?: getString(R.string.airpods_unknown)
         } catch (e: IllegalArgumentException) {
             getString(R.string.airpods_unknown)

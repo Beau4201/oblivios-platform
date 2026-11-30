@@ -30,6 +30,7 @@ class AirPodsSessionService : Service() {
         } catch (e: RuntimeException) {
             // For example BLUETOOTH_CONNECT is not granted: no session, no crash.
             Log.w(TAG, "startForeground refused: " + e.javaClass.simpleName)
+            AirPodsSessionHost.onServiceStartFailed()
             stopSelf()
             return START_NOT_STICKY
         }

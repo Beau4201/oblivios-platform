@@ -18,6 +18,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import org.oblivios.airpods.ui.AirPodsUiState
 import org.oblivios.airpods.ui.EarDetectionPolicy
@@ -36,13 +37,13 @@ internal class EarDetectionController(
     context: Context,
     private val device: BluetoothDevice,
     enabled: Boolean,
+    initiallyRoutedAway: Boolean = false,
 ) : AirPodsStateStore.Listener {
     private val audio = context.getSystemService(AudioManager::class.java)
-    private val policy = EarDetectionPolicy(enabled)
+    private val policy = EarDetectionPolicy(enabled, initiallyRoutedAway)
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "AirPodsEars").apply { isDaemon = true } }
     private val latest = AtomicInteger(NONE)
-
-    @Volatile private var ended = false
+    private val ended = AtomicBoolean(false)
 
     // Worker thread only.
     private var lastPlayKeyMs = -PLAY_SETTLE_MS
@@ -86,7 +87,7 @@ internal class EarDetectionController(
      * [endFind]. Waits for the route call, at most [FIND_WAIT_S] seconds; false when it did not finish.
      */
     fun beginFind(): Boolean {
-        if (ended) return false
+        if (ended.get()) return false
         return try {
             worker.submit(Callable { execute(policy.startFind()); true }).get(FIND_WAIT_S, TimeUnit.SECONDS)
         } catch (e: InterruptedException) {
@@ -108,16 +109,41 @@ internal class EarDetectionController(
 
     /** The session is over: restore a route we removed, then stop. */
     fun end() {
-        if (ended) return
-        ended = true
+        if (!ended.compareAndSet(false, true)) return
         AirPodsStateStore.removeListener(this)
-        appContext.unregisterReceiver(activeDeviceReceiver)
-        worker.execute { execute(policy.end()) }
+        try {
+            appContext.unregisterReceiver(activeDeviceReceiver)
+        } catch (e: IllegalArgumentException) {
+            // already unregistered
+        }
+        try {
+            worker.execute { execute(policy.end()) }
+        } catch (e: RejectedExecutionException) {
+            // already shut down
+        }
         worker.shutdown()
     }
 
+    /**
+     * The session is closing for an immediate restart (thinCheck): stop without putting out-of-ear
+     * pods back on audio, and return whether the stack currently holds a route-away for them.
+     */
+    fun endForRestart(): Boolean {
+        if (!ended.compareAndSet(false, true)) return false
+        AirPodsStateStore.removeListener(this)
+        try {
+            appContext.unregisterReceiver(activeDeviceReceiver)
+        } catch (e: IllegalArgumentException) {
+            // already unregistered
+        }
+        val wasRouted = policy.isRoutedAway()
+        policy.endForRestart()
+        worker.shutdownNow()
+        return wasRouted
+    }
+
     private fun submit(task: Runnable) {
-        if (ended) return
+        if (ended.get()) return
         try {
             worker.execute(task)
         } catch (e: RejectedExecutionException) {
@@ -218,7 +244,10 @@ internal class EarDetectionController(
         } catch (e: SecurityException) {
             false
         }
-        if (!ok) Log.w(TAG, "audio route change refused, away=$away")
+        if (!ok) {
+            Log.w(TAG, "audio route change refused, away=$away")
+            if (away) policy.onRouteAwayFailed() else policy.onRouteBackFailed()
+        }
     }
 
     private companion object {

@@ -4,6 +4,7 @@ package org.oblivios.airpods.ui;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import org.oblivios.airpods.ui.AirPodsUiState.Feature;
 
 /**
@@ -74,6 +75,32 @@ public final class NativePageLayout {
         out.add(new Item(ID_PROFILES, Kind.BUILTIN, "bluetooth_profiles", GROUP_AUDIO));
         out.add(builtin(ID_FOOTER, "device_details_footer"));
         return Collections.unmodifiableList(out);
+    }
+
+    /**
+     * True when any field rendered by Settings' native device page changed between {@code old} and
+     * {@code next}. Battery, charging and own-page-only updates return false so the provider does
+     * not rebuild bitmaps or push Binder callbacks on every battery tick.
+     */
+    public static boolean settingsChanged(AirPodsUiState old, AirPodsUiState next) {
+        if (old.isConnected() != next.isConnected()
+                || !Objects.equals(old.address, next.address)
+                || old.listeningMode != next.listeningMode
+                || old.earDetection != next.earDetection
+                || old.conversationAwareness != next.conversationAwareness) {
+            return true;
+        }
+        return hasFeature(old, Feature.LISTENING_MODE) != hasFeature(next, Feature.LISTENING_MODE)
+                || hasFeature(old, Feature.ADAPTIVE_MODE) != hasFeature(next, Feature.ADAPTIVE_MODE)
+                || hasFeature(old, Feature.EAR_DETECTION) != hasFeature(next, Feature.EAR_DETECTION)
+                || hasFeature(old, Feature.CONVERSATION_AWARENESS)
+                        != hasFeature(next, Feature.CONVERSATION_AWARENESS)
+                || hasFeature(old, Feature.ALL_SETTINGS_PAGE)
+                        != hasFeature(next, Feature.ALL_SETTINGS_PAGE);
+    }
+
+    private static boolean hasFeature(AirPodsUiState s, Feature f) {
+        return s.supported.contains(f);
     }
 
     private static Item builtin(int id, String key) {

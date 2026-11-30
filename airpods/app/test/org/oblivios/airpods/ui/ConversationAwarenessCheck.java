@@ -98,6 +98,15 @@ public final class ConversationAwarenessCheck {
         is(p.onSilence(), "silence after the end changes nothing");
         is(p.onLevel(0x01), "a new conversation after a silence restore lowers again", Action.DUCK);
 
+        // Failed duck (no music active or IPC refused) resets lowered so the next speech event ducks again.
+        p = new ConversationAwarenessPolicy(true);
+        is(p.onLevel(0x01), "speech starts", Action.DUCK);
+        p.onDuckFailed();
+        is(p.onLevel(0x01), "retry after failed duck lowers again", Action.DUCK);
+        is(p.onLevel(0x04), "restore after successful duck", Action.RESTORE);
+        p.onDuckFailed();
+        is(p.end(), "onDuckFailed when not lowered is a no-op");
+
         for (int bad : new int[] {-1, 256}) {
             boolean threw = false;
             try {

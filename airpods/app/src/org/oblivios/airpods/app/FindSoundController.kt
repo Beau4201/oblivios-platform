@@ -30,7 +30,8 @@ internal class FindSoundController(
     private val lock = Any()
 
     @Volatile private var inEar = NO_REPORT
-    @Volatile private var starting = false
+    private var starting = false
+    private var ended = false
     private var track: AudioTrack? = null
     private var startedAt = 0L
 
@@ -40,46 +41,52 @@ internal class FindSoundController(
 
     /** The number of pods in the ears (0 to 2), from the session. A pod in an ear ends a running sound at once. */
     fun onEars(count: Int) {
-        inEar = count
-        if (playing && count != 0) stop()
+        val mustStop = synchronized(lock) {
+            inEar = count
+            playing && count != 0
+        }
+        if (mustStop) stop()
     }
 
     /** True when a sound may start now (the page shows it). */
-    fun available(): Boolean = FindSoundPolicy.allowed(AirPodsStateStore.state.isConnected, inEar)
+    fun available(): Boolean = synchronized(lock) { availableLocked() }
+
+    private fun availableLocked(): Boolean =
+        !ended && FindSoundPolicy.allowed(AirPodsStateStore.state.isConnected, inEar)
 
     /** Starts the sound; false when it may not. Waits for the route, so call it off the main thread. */
     fun start(): Boolean {
         synchronized(lock) {
-            if (playing || starting || !available()) return false
+            if (playing || starting || !availableLocked()) return false
             starting = true
         }
         var routed = false
+        var unstartedTrack: AudioTrack? = null
         try {
             if (ears != null) {
                 routed = true
                 if (!ears.beginFind()) return false
             }
             SystemClock.sleep(ROUTE_SETTLE_MS)
-            // A pod may have gone into an ear while the route was changing.
+            // A pod may have gone into an ear or the session may have ended while the route was changing.
             if (!available()) return false
             val t = buildTrack()
+            unstartedTrack = t
             synchronized(lock) {
+                if (!availableLocked()) return false
                 track = t
                 startedAt = SystemClock.elapsedRealtime()
                 playing = true
-            }
-            try {
-                t.setVolume(FindSoundPolicy.gainAt(0))
-                t.play()
-            } catch (e: RuntimeException) {
-                // Not playing: leave no "playing" state and no track behind (the page would offer "Stop sound" for a
-                // sound that never started, with no tick to end it).
-                synchronized(lock) {
+                try {
+                    t.setVolume(FindSoundPolicy.gainAt(0))
+                    t.play()
+                } catch (e: RuntimeException) {
+                    // Not playing: leave no "playing" state and no track behind.
                     playing = false
                     track = null
+                    throw e
                 }
-                t.release()
-                throw e
+                unstartedTrack = null
             }
             main.postDelayed(tick, TICK_MS)
             routed = false
@@ -88,6 +95,7 @@ internal class FindSoundController(
             Log.w(TAG, "the sound could not start: " + e.javaClass.simpleName)
             return false
         } finally {
+            unstartedTrack?.release()
             if (routed) ears?.endFind()
             synchronized(lock) { starting = false }
         }
@@ -112,18 +120,23 @@ internal class FindSoundController(
     }
 
     /** The session is over. */
-    fun end() = stop()
+    fun end() {
+        synchronized(lock) { ended = true }
+        stop()
+    }
 
     private val tick = object : Runnable {
         override fun run() {
             val t: AudioTrack?
             val elapsed: Long
+            val earsNow: Int
             synchronized(lock) {
-                if (!playing) return
+                if (!playing || ended) return
                 t = track
                 elapsed = SystemClock.elapsedRealtime() - startedAt
+                earsNow = inEar
             }
-            if (FindSoundPolicy.mustStop(AirPodsStateStore.state.isConnected, inEar, elapsed)) {
+            if (FindSoundPolicy.mustStop(AirPodsStateStore.state.isConnected, earsNow, elapsed)) {
                 stop()
                 return
             }

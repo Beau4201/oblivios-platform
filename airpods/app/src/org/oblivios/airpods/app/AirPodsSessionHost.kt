@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import java.util.concurrent.Executors
 import org.oblivios.airpods.ui.AirPodsRecognition
 import org.oblivios.airpods.ui.AirPodsUiState
 import org.oblivios.airpods.ui.Backoff
@@ -30,14 +31,19 @@ internal object AirPodsSessionHost {
     private const val THIN_CHECK_MS = 10_000L
 
     private val main = Handler(Looper.getMainLooper())
+    private val seedIo = Executors.newSingleThreadExecutor { r -> Thread(r, "AirPodsSeed").apply { isDaemon = true } }
     private val opener: AirPodsSocketOpener = HiddenL2capOpener
 
+    private var appContext: Context? = null
     private var service: AirPodsSessionService? = null
     private var target: BluetoothDevice? = null
+    private var connecting: BluetoothDevice? = null
     private var session: AirPodsSession? = null
     private var attempt = 0
     private var publishedAt = 0L
     private var audioRestartDone = false
+    private var restartingForThin = false
+    private var pendingRoutedAway = false
     private var sinkBeforeSession: AirPodsCommandSink? = null
     private var ears: EarDetectionController? = null
     private var duck: ConversationDuckController? = null
@@ -50,11 +56,24 @@ internal object AirPodsSessionHost {
         private set
 
     /** A bonded device that lists the accessory-protocol service. Only a candidate test. */
-    fun recognised(device: BluetoothDevice): Boolean {
-        if (device.bondState != BluetoothDevice.BOND_BONDED) return false
-        val uuids = device.uuids?.map { it.toString() }
-        return AirPodsRecognition.matches(uuids)
-    }
+    fun recognised(device: BluetoothDevice): Boolean =
+        try {
+            if (device.bondState != BluetoothDevice.BOND_BONDED) {
+                false
+            } else {
+                val uuids = device.uuids?.map { it.toString() }
+                AirPodsRecognition.matches(uuids)
+            }
+        } catch (e: SecurityException) {
+            false
+        }
+
+    private fun safeIsConnected(device: BluetoothDevice): Boolean =
+        try {
+            device.isConnected
+        } catch (e: SecurityException) {
+            false
+        }
 
     /** True when the address is a bonded AirPods (the candidate test of [recognised]); false for anything else or without the grant. */
     fun recognisedAddress(context: Context, address: String): Boolean {
@@ -110,18 +129,34 @@ internal object AirPodsSessionHost {
 
     /** The BR/EDR link of a bonded device came up (receiver). */
     fun onLinkUp(context: Context, device: BluetoothDevice, resetRestart: Boolean = true) {
+        appContext = context.applicationContext
         if (!recognised(device)) return
+        val current = target
+        if (current != null && !current.address.equals(device.address, ignoreCase = true)) {
+            if (session != null || connecting != null || safeIsConnected(current)) {
+                Log.i(TAG, "link up ignored: another pair is active")
+                return
+            }
+        }
         Log.i(TAG, "link up, session " + (if (session != null) "exists" else "none"))
+        val previous = target
         target = device
         attempt = 0
         if (resetRestart) audioRestartDone = false
+        if (!startForegroundHost(context.applicationContext) && session == null && connecting == null) {
+            target = previous
+        }
+    }
+
+    private fun startForegroundHost(context: Context): Boolean =
         try {
             context.startForegroundService(Intent(context, AirPodsSessionService::class.java))
+            true
         } catch (e: RuntimeException) {
             // For example the foreground-service start rule or a missing BLUETOOTH_CONNECT grant.
             Log.w(TAG, "foreground service not started: " + e.javaClass.simpleName)
+            false
         }
-    }
 
     /**
      * An audio profile (A2DP or hands-free) of this address connected (receiver). The pair sends its full settings
@@ -152,6 +187,7 @@ internal object AirPodsSessionHost {
             return@Runnable
         }
         audioRestartDone = true
+        restartingForThin = true
         Log.i(TAG, "audio connected, the session still has no settings: restarting it")
         s.close()
     }
@@ -162,6 +198,9 @@ internal object AirPodsSessionHost {
         if (!t.address.equals(address, ignoreCase = true)) return
         Log.i(TAG, "link down, session " + (if (session != null) "open, closing" else "none"))
         target = null
+        connecting = null
+        restartingForThin = false
+        pendingRoutedAway = false
         main.removeCallbacks(retry)
         main.removeCallbacks(thinCheck)
         val s = session
@@ -170,18 +209,36 @@ internal object AirPodsSessionHost {
 
     /** A process start finds the AirPods already connected (for example after the process was killed). */
     fun resume(context: Context) {
+        appContext = context.applicationContext
+        if (target != null || session != null || connecting != null) return
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
         val bonded = try {
             adapter.bondedDevices
         } catch (e: SecurityException) {
             return
         }
-        for (device in bonded) if (device.isConnected) onLinkUp(context, device)
+        for (device in bonded) {
+            if (safeIsConnected(device)) {
+                onLinkUp(context, device)
+                if (target != null) break
+            }
+        }
     }
 
     fun onServiceStarted(svc: AirPodsSessionService) {
+        appContext = svc.applicationContext
         service = svc
         connect()
+    }
+
+    fun onServiceStartFailed() {
+        if (session == null && connecting == null) {
+            target = null
+            restartingForThin = false
+            pendingRoutedAway = false
+            main.removeCallbacks(retry)
+            main.removeCallbacks(thinCheck)
+        }
     }
 
     fun onServiceStopped(svc: AirPodsSessionService) {
@@ -194,43 +251,79 @@ internal object AirPodsSessionHost {
             stopService()
             return
         }
-        if (session != null) return
-        // The platform serves the L2CAP mode and the Device-ID answer of this peer only once it is
-        // registered, so the registration comes before the first connection attempt.
-        val registered = try {
-            device.setAirPodsIdentity(true)
-        } catch (e: SecurityException) {
-            // A revoked BLUETOOTH_CONNECT: no grant, no session (the exception would reach the main looper).
-            Log.w(TAG, "identity registration not allowed")
-            target = null
-            stopService()
+        if (session != null || connecting != null) return
+        val svc = service
+        if (svc == null) {
+            // Never start a session without controllers: re-request the foreground service first.
+            val ctx = appContext
+            if (ctx == null || !startForegroundHost(ctx)) {
+                target = null
+                pendingRoutedAway = false
+            }
             return
         }
-        if (!registered) {
-            retryOrStop(device)
-            return
-        }
+        val ctx = svc.applicationContext
         val address = device.address.uppercase()
-        val earDetection = service?.let { EarDetectionStore.read(it.applicationContext, address) } ?: true
-        val ctx = service?.applicationContext
-        val seed = if (ctx == null) {
-            SessionSeed.fresh(earDetection)
-        } else {
+        connecting = device
+        seedIo.execute {
+            // Register the identity and read the five SharedPreferences files off the main thread.
+            val registered = try {
+                device.setAirPodsIdentity(true)
+            } catch (e: SecurityException) {
+                main.post {
+                    if (connecting === device) connecting = null
+                    if (target === device) {
+                        Log.w(TAG, "identity registration not allowed")
+                        target = null
+                        pendingRoutedAway = false
+                        stopService()
+                    }
+                }
+                return@execute
+            }
+            if (!registered) {
+                main.post {
+                    if (connecting === device) connecting = null
+                    if (target === device) retryOrStop(device)
+                }
+                return@execute
+            }
+            val earDetection = EarDetectionStore.read(ctx, address)
             val case = CaseBatteryStore.read(ctx, address)
-            SessionSeed(
-                earDetection, DuckLevelStore.read(ctx), case.first, case.second, PressAndHoldStore.read(ctx, address),
+            val seed = SessionSeed(
+                earDetection,
+                DuckLevelStore.read(ctx),
+                case.first,
+                case.second,
+                PressAndHoldStore.read(ctx, address),
                 ControlStore.readAll(ctx, address),
             )
+            main.post {
+                if (connecting !== device) return@post
+                connecting = null
+                if (target !== device || session != null) return@post
+                val liveSvc = service
+                if (liveSvc == null) {
+                    if (!startForegroundHost(ctx)) {
+                        target = null
+                        pendingRoutedAway = false
+                    }
+                    return@post
+                }
+                val appCtx = liveSvc.applicationContext
+                if (isDebuggableBuild()) Log.d(TAG, "seeded controls " + seed.controls())
+                val s = AirPodsSession(device, address, opener, seed, listener)
+                session = s
+                val carryRoute = pendingRoutedAway
+                pendingRoutedAway = false
+                ears = EarDetectionController(appCtx, device, earDetection, carryRoute)
+                // The conversation awareness switch value arrives with the AirPods' first reports; the controller
+                // follows the state store from then on, so it starts with the switch off.
+                duck = ConversationDuckController(appCtx, device, false)
+                find = FindSoundController(appCtx, ears)
+                s.start()
+            }
         }
-        if (isDebuggableBuild()) Log.d(TAG, "seeded controls " + seed.controls())
-        val s = AirPodsSession(device, address, opener, seed, listener)
-        session = s
-        service?.let { ears = EarDetectionController(it.applicationContext, device, earDetection) }
-        // The conversation awareness switch value arrives with the AirPods' first reports; the controller
-        // follows the state store from then on, so it starts with the switch off.
-        service?.let { duck = ConversationDuckController(it.applicationContext, device, false) }
-        service?.let { find = FindSoundController(it.applicationContext, ears) }
-        s.start()
     }
 
     private val listener = object : AirPodsSession.Listener {
@@ -269,8 +362,18 @@ internal object AirPodsSessionHost {
 
     private fun ended(ended: AirPodsSession, reason: AirPodsSession.Reason) {
         if (session !== ended) return
+        main.removeCallbacks(thinCheck)
+        main.removeCallbacks(retry)
         if (live && SystemClock.elapsedRealtime() - publishedAt >= STABLE_SESSION_MS) attempt = 0
-        ears?.end()
+        val device = target
+        val preserveRoute = restartingForThin && reason == AirPodsSession.Reason.CLOSED_BY_US && device != null
+        restartingForThin = false
+        if (preserveRoute) {
+            pendingRoutedAway = ears?.endForRestart() ?: false
+        } else {
+            pendingRoutedAway = false
+            ears?.end()
+        }
         ears = null
         duck?.end()
         duck = null
@@ -283,12 +386,15 @@ internal object AirPodsSessionHost {
         }
         AirPodsStateStore.update(AirPodsUiState.DISCONNECTED)
         Log.i(TAG, "session ended: $reason")
-        val device = target
         when (reason) {
-            // We closed it because the link went down; if the link came up again meanwhile, start over.
+            // We closed it because the link went down or thinCheck restarted it; if target is still set, reconnect.
             AirPodsSession.Reason.CLOSED_BY_US -> if (device == null) stopService() else connect()
             AirPodsSession.Reason.UNSUPPORTED,
-            AirPodsSession.Reason.PEER_MISBEHAVED -> stopService()
+            AirPodsSession.Reason.PEER_MISBEHAVED -> {
+                target = null
+                pendingRoutedAway = false
+                stopService()
+            }
             AirPodsSession.Reason.CONNECT_FAILED,
             AirPodsSession.Reason.NO_FRAME,
             AirPodsSession.Reason.STREAM_ENDED -> if (device == null) stopService() else retryOrStop(device)

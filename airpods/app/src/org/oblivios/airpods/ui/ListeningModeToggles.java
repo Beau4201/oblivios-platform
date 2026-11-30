@@ -27,4 +27,13 @@ public final class ListeningModeToggles {
     public static ListeningMode modeAt(List<ListeningMode> modes, int index) {
         return index >= 0 && index < modes.size() ? modes.get(index) : null;
     }
+
+    /**
+     * Non-negative state index for SettingsLib {@code MultiTogglePreference}: when {@code mode} is
+     * unknown, returns {@code modes.size()} (valid for {@code state >= 0}, matches no button).
+     */
+    public static int multiToggleState(List<ListeningMode> modes, ListeningMode mode) {
+        int index = indexOf(modes, mode);
+        return index >= 0 ? index : modes.size();
+    }
 }

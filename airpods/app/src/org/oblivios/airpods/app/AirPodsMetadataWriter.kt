@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import java.util.concurrent.Executors
 import org.oblivios.airpods.app.AirPodsContract.ICON_CASE
 import org.oblivios.airpods.app.AirPodsContract.ICON_LEFT
 import org.oblivios.airpods.app.AirPodsContract.ICON_RIGHT
@@ -38,38 +39,94 @@ import org.oblivios.airpods.ui.MetadataEncoder
  * next state change and on every connection or bond event (retry()).
  */
 internal class AirPodsMetadataWriter(private val context: Context) : AirPodsStateStore.Listener {
+    // Runs all Bluetooth and URI-grant IPC off the main/receiver thread in strict FIFO order.
+    private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "AirPodsMetadata").apply { isDaemon = true } }
     private var initializedFor: String? = null
     private var written: AirPodsUiState = AirPodsUiState.DISCONNECTED
 
     override fun onStateChanged(old: AirPodsUiState, new: AirPodsUiState) {
-        // Listeners of two threads can be called out of order; the store holds the newest state, which is the one to write.
-        sync(AirPodsStateStore.state)
+        val disconnectedAddress = if (!new.isConnected) old.address else null
+        io.execute {
+            val current = AirPodsStateStore.state
+            if (!current.isConnected && disconnectedAddress != null) {
+                clearBattery(disconnectedAddress)
+            } else {
+                sync(current)
+            }
+        }
     }
 
     /**
      * The bond of this address is gone and the platform dropped its metadata with it: a later pairing of the same
      * address must set everything up again (icons, untethered flag, provider tags), not only the changed battery keys.
      */
-    @Synchronized
     fun forget(address: String) {
-        if (initializedFor.equals(address, ignoreCase = true)) {
-            initializedFor = null
-            written = AirPodsUiState.DISCONNECTED
+        io.execute {
+            val wasOurs = initializedFor.equals(address, ignoreCase = true)
+            if (wasOurs) {
+                initializedFor = null
+                written = AirPodsUiState.DISCONNECTED
+            }
+            if (wasOurs || (initializedFor == null && !hasRecognisedBondedAirPods())) {
+                revokeIconAccess()
+            }
         }
     }
 
-    /** Called on connection and bond events: repeats whatever did not succeed before. */
+    /** Called on connection and bond events: repeats whatever did not succeed before, off the main thread. */
     fun retry() {
-        sync(AirPodsStateStore.state)
+        if (AirPodsStateStore.state.address == null) return
+        io.execute { sync(AirPodsStateStore.state) }
     }
 
-    @Synchronized
     private fun sync(state: AirPodsUiState) {
         val address = state.address ?: return
         try {
             write(state, address)
         } catch (e: RuntimeException) {
             Log.w(TAG, "metadata write failed: " + e.javaClass.simpleName)
+        }
+    }
+
+    private fun clearBattery(address: String) {
+        if (!initializedFor.equals(address, ignoreCase = true) && written == AirPodsUiState.DISCONNECTED) return
+        try {
+            val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
+            val device = adapter.getRemoteDevice(address)
+            putPercent(device, KEY_LEFT_BATTERY, -1)
+            putPercent(device, KEY_RIGHT_BATTERY, -1)
+            putPercent(device, KEY_CASE_BATTERY, -1)
+            putFlag(device, KEY_LEFT_CHARGING, false)
+            putFlag(device, KEY_RIGHT_CHARGING, false)
+            putFlag(device, KEY_CASE_CHARGING, false)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "battery metadata clear failed: " + e.javaClass.simpleName)
+        } finally {
+            written = AirPodsUiState.DISCONNECTED
+        }
+    }
+
+    private fun hasRecognisedBondedAirPods(): Boolean {
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return false
+        val bonded = try {
+            adapter.bondedDevices
+        } catch (e: SecurityException) {
+            return true
+        }
+        return bonded.any { AirPodsSessionHost.recognised(it) }
+    }
+
+    private fun revokeIconAccess() {
+        for (uri in listOf(ICON_LEFT, ICON_RIGHT, ICON_CASE)) {
+            try {
+                context.revokeUriPermission(
+                    AirPodsContract.SETTINGS_PACKAGE,
+                    Uri.parse(uri),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "icon URI revoke failed: " + e.javaClass.simpleName)
+            }
         }
     }
 

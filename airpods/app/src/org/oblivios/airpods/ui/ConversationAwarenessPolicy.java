@@ -54,6 +54,11 @@ public final class ConversationAwarenessPolicy {
         return giveBack();
     }
 
+    /** A {@link Action#DUCK} action did not lower the volume (no music playing or IPC refused). */
+    public synchronized void onDuckFailed() {
+        lowered = false;
+    }
+
     /** The session ended. */
     public synchronized List<Action> end() {
         return giveBack();

@@ -98,6 +98,10 @@ public final class UiLogicCheck {
         check(ListeningModeToggles.indexOf(three, null) == -1, "null mode");
         check(ListeningModeToggles.modeAt(three, 1) == ListeningMode.TRANSPARENCY, "modeAt");
         check(ListeningModeToggles.modeAt(three, 3) == null && ListeningModeToggles.modeAt(three, -1) == null, "modeAt bounds");
+        check(ListeningModeToggles.multiToggleState(three, ListeningMode.OFF) == 0, "multiToggleState OFF");
+        check(ListeningModeToggles.multiToggleState(three, ListeningMode.ANC) == 2, "multiToggleState ANC");
+        check(ListeningModeToggles.multiToggleState(three, null) == three.size(), "multiToggleState null does not select OFF");
+        check(ListeningModeToggles.multiToggleState(ListeningModeToggles.modes(ad), null) == 4, "multiToggleState null with adaptive");
 
         // ---- NativePageLayout
         List<NativePageLayout.Item> items = NativePageLayout.items(st);
@@ -124,6 +128,15 @@ public final class UiLogicCheck {
         check(NativePageLayout.items(bare).size() == 4, "no features: only builtins");
         AirPodsUiState onlyEar = full().features(Feature.EAR_DETECTION).build();
         check(NativePageLayout.items(onlyEar).stream().noneMatch(i -> i.settingId == NativePageLayout.ID_CONVERSATION), "unsupported switch hidden, not disabled");
+        // Battery ticks and unrelated fields must not trigger NativePageLayout/AirPodsSettingsService rebuilds.
+        check(!NativePageLayout.settingsChanged(st, full().percents(79, 82, 100).build()), "battery tick does not change settings");
+        check(!NativePageLayout.settingsChanged(st, full().charging(true, false, false).build()), "charging tick does not change settings");
+        check(!NativePageLayout.settingsChanged(st, full().duckPercent(30).build()), "duck percent does not change native settings");
+        check(NativePageLayout.settingsChanged(st, full().listeningMode(ListeningMode.TRANSPARENCY).build()), "listening mode change updates settings");
+        check(NativePageLayout.settingsChanged(st, full().earDetection(false).build()), "ear detection toggle updates settings");
+        check(NativePageLayout.settingsChanged(st, full().conversationAwareness(true).build()), "conversation awareness toggle updates settings");
+        check(NativePageLayout.settingsChanged(st, full().feature(Feature.ADAPTIVE_MODE).build()), "supported feature change updates settings");
+        check(NativePageLayout.settingsChanged(st, AirPodsUiState.DISCONNECTED), "disconnect updates settings");
 
         // ---- DebugStateParser
         AirPodsUiState p = DebugStateParser.parse("addr=AA:BB:CC:DD:EE:FF;l=80;r=82;c=100;lc=0;rc=0;cc=1;mode=ANC;ear=1;conv=0;feat=LISTENING_MODE,EAR_DETECTION,CONVERSATION_AWARENESS");

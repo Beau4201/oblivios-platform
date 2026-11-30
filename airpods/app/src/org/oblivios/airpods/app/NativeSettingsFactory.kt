@@ -27,6 +27,10 @@ import org.oblivios.airpods.validation.ListeningModeState.ListeningMode
 /** Builds the config (what Settings lays out) and the per-item settings (what it shows). */
 internal class NativeSettingsFactory(private val context: Context) {
     private val iconPx = (ICON_DP * context.resources.displayMetrics.density).toInt()
+    private val blankIcon: Bitmap by lazy { Bitmap.createBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888) }
+    private val earIcon: Bitmap by lazy { drawableBitmap(R.drawable.ic_airpods_ear) }
+    private val voiceIcon: Bitmap by lazy { drawableBitmap(R.drawable.ic_airpods_voice) }
+    private val tuneIcon: Bitmap by lazy { drawableBitmap(R.drawable.ic_airpods_tune) }
 
     fun config(state: AirPodsUiState): DeviceSettingsConfig {
         val items = NativePageLayout.items(state).map { item ->
@@ -69,13 +73,13 @@ internal class NativeSettingsFactory(private val context: Context) {
             NativePageLayout.Kind.EAR_DETECTION_SWITCH -> switchRow(
                 R.string.airpods_ear_detection_title,
                 R.string.airpods_ear_detection_summary,
-                R.drawable.ic_airpods_ear,
+                earIcon,
                 state.earDetection,
             )
             NativePageLayout.Kind.CONVERSATION_SWITCH -> switchRow(
                 R.string.airpods_conversation_title,
                 R.string.airpods_conversation_summary,
-                R.drawable.ic_airpods_voice,
+                voiceIcon,
                 state.conversationAwareness,
             )
             NativePageLayout.Kind.ALL_SETTINGS_LINK -> linkRow()
@@ -86,17 +90,19 @@ internal class NativeSettingsFactory(private val context: Context) {
 
     private fun listeningToggle(state: AirPodsUiState): MultiTogglePreference {
         val modes = ListeningModeToggles.modes(state)
+        val known = ListeningModeToggles.indexOf(modes, state.listeningMode) >= 0
         val builder = MultiTogglePreference.Builder()
             .setTitle(context.getString(R.string.airpods_group_listening))
-            // Unknown mode: the buttons are disabled and Settings shows no selection.
-            .setAllowChangingState(state.listeningMode != null)
-            .setState(maxOf(0, ListeningModeToggles.indexOf(modes, state.listeningMode)))
+            // Unknown mode: disabled, inactive, and state past the last index (SettingsLib requires >= 0).
+            .setAllowChangingState(known)
+            .setIsActive(known)
+            .setState(ListeningModeToggles.multiToggleState(modes, state.listeningMode))
         for (mode in modes) {
             builder.addToggleInfo(
                 ToggleInfo.Builder()
                     .setLabel(context.getString(labelOf(mode)))
                     // Settings requires an icon; with the opt-in below it is not drawn.
-                    .setIcon(Bitmap.createBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888))
+                    .setIcon(blankIcon)
                     .setExtras(Bundle().apply {
                         putBoolean(DeviceSettingContract.TOGGLE_LABEL_IN_BUTTON, true)
                     })
@@ -117,13 +123,13 @@ internal class NativeSettingsFactory(private val context: Context) {
     private fun switchRow(
         @StringRes title: Int,
         @StringRes summary: Int,
-        @DrawableRes icon: Int,
+        icon: Bitmap,
         checked: Boolean,
     ): ActionSwitchPreference =
         ActionSwitchPreference.Builder()
             .setTitle(context.getString(title))
             .setSummary(context.getString(summary))
-            .setIcon(drawableBitmap(icon))
+            .setIcon(icon)
             .setHasSwitch(true)
             .setChecked(checked)
             .setAllowedChangingState(true)
@@ -133,7 +139,7 @@ internal class NativeSettingsFactory(private val context: Context) {
         ActionSwitchPreference.Builder()
             .setTitle(context.getString(R.string.airpods_all_settings_title))
             .setSummary(context.getString(R.string.airpods_all_settings_summary))
-            .setIcon(drawableBitmap(R.drawable.ic_airpods_tune))
+            .setIcon(tuneIcon)
             .setHasSwitch(false)
             .setAction(
                 DeviceSettingIntentAction.Builder()

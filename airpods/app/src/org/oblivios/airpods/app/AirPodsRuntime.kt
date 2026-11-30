@@ -105,17 +105,25 @@ class ConnectionReceiver : BroadcastReceiver() {
         // action from another app must not run binder calls on the main thread.
         if (intent.action !in HANDLED_ACTIONS) return
         AirPodsRuntime.start(context)
-        AirPodsRuntime.onConnectionEvent()
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+            AirPodsSessionHost.resume(context.applicationContext)
+            AirPodsRuntime.onConnectionEvent()
+            return
+        }
         val device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
         when (intent.action) {
             BluetoothDevice.ACTION_ACL_CONNECTED ->
-                if (isBredr(intent)) AirPodsSessionHost.onLinkUp(context.applicationContext, device)
+                if (isBredr(intent)) {
+                    AirPodsSessionHost.onLinkUp(context.applicationContext, device)
+                    AirPodsRuntime.onConnectionEvent()
+                }
             BluetoothDevice.ACTION_ACL_DISCONNECTED ->
                 if (isBredr(intent)) AirPodsSessionHost.onLinkDown(device.address)
             BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED,
             BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED ->
                 if (intent.getIntExtra(BluetoothProfile.EXTRA_STATE, BluetoothProfile.STATE_DISCONNECTED) == BluetoothProfile.STATE_CONNECTED) {
                     AirPodsSessionHost.onAudioConnected(context.applicationContext, device)
+                    AirPodsRuntime.onConnectionEvent()
                 }
         }
     }

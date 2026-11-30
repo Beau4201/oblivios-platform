@@ -48,7 +48,13 @@ public final class EarDetectionPolicy {
     private boolean finding;
 
     public EarDetectionPolicy(boolean enabled) {
+        this(enabled, false);
+    }
+
+    /** Creates a policy carrying an existing stack-side route-away hold across a session restart. */
+    public EarDetectionPolicy(boolean enabled, boolean initiallyRoutedAway) {
         this.enabled = enabled;
+        this.routedAway = initiallyRoutedAway;
     }
 
     /** The user turned the switch on or off. */
@@ -68,7 +74,7 @@ public final class EarDetectionPolicy {
         int before = inEar;
         inEar = count;
         if (!enabled) return List.of();
-        if (before == UNKNOWN) return count == 0 ? routeAway() : List.of();
+        if (before == UNKNOWN) return count == 0 ? routeAway() : routeBack();
         if (before >= 1 && count == 0) {
             pausedByUs = false;
             List<Action> actions = new ArrayList<>();
@@ -103,6 +109,21 @@ public final class EarDetectionPolicy {
         pausedByUs = true;
     }
 
+    /** True while this policy considers the AirPods routed away from audio. */
+    public synchronized boolean isRoutedAway() {
+        return routedAway;
+    }
+
+    /** A {@link Action#ROUTE_AWAY} call was refused or failed; allow the next trigger to retry. */
+    public synchronized void onRouteAwayFailed() {
+        routedAway = false;
+    }
+
+    /** A {@link Action#ROUTE_BACK} call was refused or failed; keep the hold so later exits retry. */
+    public synchronized void onRouteBackFailed() {
+        routedAway = true;
+    }
+
     /** The session ended: restore a route we removed, if the link is still up. */
     public synchronized List<Action> end() {
         pausedByUs = false;
@@ -110,6 +131,17 @@ public final class EarDetectionPolicy {
         if (!routedAway) return List.of();
         routedAway = false;
         return List.of(Action.ROUTE_BACK_IF_LINKED);
+    }
+
+    /**
+     * The session is closing for an immediate restart while the link stays up: do not put
+     * out-of-ear pods back on audio. The caller carries {@link #isRoutedAway()} to the next policy.
+     */
+    public synchronized List<Action> endForRestart() {
+        pausedByUs = false;
+        finding = false;
+        routedAway = false;
+        return List.of();
     }
 
     /**

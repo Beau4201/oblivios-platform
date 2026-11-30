@@ -126,6 +126,35 @@ public final class EarDetectionCheck {
         p.onEars(2);
         is(p.end(), "end when not routed away");
 
+        // Restarting a session (thinCheck) must not emit ROUTE_BACK_IF_LINKED for out-of-ear pods,
+        // and the replacement policy must remember that the stack is still holding the route away.
+        p = new EarDetectionPolicy(true);
+        is(p.onEars(0), "out of ear before restart", Action.ROUTE_AWAY);
+        check(p.isRoutedAway(), "routedAway set before restart");
+        is(p.endForRestart(), "endForRestart keeps pods off audio");
+        check(!p.isRoutedAway(), "old policy cleared on restart");
+        EarDetectionPolicy restarted = new EarDetectionPolicy(true, true);
+        check(restarted.isRoutedAway(), "restarted policy carries routedAway");
+        is(restarted.onEars(0), "still out after restart does not re-emit");
+        is(restarted.onAudioActive(), "active audio while still out re-routes away", Action.ROUTE_AWAY);
+        is(restarted.onEars(1), "pod put in after restart routes back", Action.ROUTE_BACK);
+        EarDetectionPolicy restartedToEar = new EarDetectionPolicy(true, true);
+        is(restartedToEar.onEars(1), "baseline pod in ear after restart routes back", Action.ROUTE_BACK);
+        EarDetectionPolicy restartedThenEnded = new EarDetectionPolicy(true, true);
+        is(restartedThenEnded.end(), "normal end after restart restores route if linked", Action.ROUTE_BACK_IF_LINKED);
+
+        // Route failures roll back routedAway so the next event can retry.
+        p = new EarDetectionPolicy(true);
+        is(p.onEars(0), "route away requested", Action.ROUTE_AWAY);
+        p.onRouteAwayFailed();
+        check(!p.isRoutedAway(), "failed route away clears routedAway");
+        is(p.setEnabled(false), "disabling after failed route away does not route back");
+        is(p.setEnabled(true), "re-enabling while still out retries route away", Action.ROUTE_AWAY);
+        is(p.onEars(1), "route back requested", Action.ROUTE_BACK);
+        p.onRouteBackFailed();
+        check(p.isRoutedAway(), "failed route back keeps routedAway so end retries");
+        is(p.end(), "end retries failed route back", Action.ROUTE_BACK_IF_LINKED);
+
         // Out of range counts are a programming error, not input to act on.
         for (int bad : new int[] {-1, 3}) {
             boolean threw = false;

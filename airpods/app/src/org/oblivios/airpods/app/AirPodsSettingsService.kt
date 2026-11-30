@@ -6,6 +6,8 @@ import android.content.Intent
 import android.os.IBinder
 import android.os.RemoteCallbackList
 import android.os.RemoteException
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import com.android.settingslib.bluetooth.devicesettings.ActionSwitchPreferenceState
 import com.android.settingslib.bluetooth.devicesettings.DeviceInfo
 import com.android.settingslib.bluetooth.devicesettings.DeviceSetting
@@ -26,9 +28,11 @@ import org.oblivios.airpods.ui.NativePageLayout
 class AirPodsSettingsService : Service() {
     private val factory by lazy { NativeSettingsFactory(this) }
     private val listeners = RemoteCallbackList<IDeviceSettingsListener>()
+    private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "AirPodsSettings").apply { isDaemon = true } }
     // While the session is up the settings carry its values; when it ends an empty list hides the rows again, so the
-    // page never shows a value that is no longer true (AIR-194, AIR-156).
+    // page never shows a value that is no longer true (AIR-194, AIR-156). Ignore battery-only ticks.
     private val storeListener = AirPodsStateStore.Listener { old, new ->
+        if (!NativePageLayout.settingsChanged(old, new)) return@Listener
         if (new.isConnected) push(new) else old.address?.let { pushTo(it, emptyList()) }
     }
 
@@ -39,6 +43,7 @@ class AirPodsSettingsService : Service() {
 
     override fun onDestroy() {
         AirPodsStateStore.removeListener(storeListener)
+        io.shutdown()
         listeners.kill()
         super.onDestroy()
     }
@@ -79,21 +84,36 @@ class AirPodsSettingsService : Service() {
                 device.bluetoothAddress?.let { pushTo(it.uppercase(), emptyList()) }
                 return
             }
-            val sink = AirPodsCommands.sink
+            val settingId = params.settingId
             val pref = params.preferenceState
-            when (params.settingId) {
-                NativePageLayout.ID_LISTENING -> if (pref is MultiTogglePreferenceState) {
-                    ListeningModeToggles.modeAt(ListeningModeToggles.modes(state), pref.state)
-                        ?.let { sink.setListeningMode(it) }
+            val requestedAddress = device.bluetoothAddress?.uppercase()
+            // Keep L2CAP socket writes and sleep gaps off the Binder thread.
+            try {
+                io.execute {
+                    val live = AirPodsStateStore.state
+                    if (live.address == null || !live.address.equals(requestedAddress, ignoreCase = true)) {
+                        requestedAddress?.let { pushTo(it, emptyList()) }
+                        return@execute
+                    }
+                    val sink = AirPodsCommands.sink
+                    when (settingId) {
+                        NativePageLayout.ID_LISTENING -> if (pref is MultiTogglePreferenceState) {
+                            ListeningModeToggles.modeAt(ListeningModeToggles.modes(live), pref.state)
+                                ?.let { sink.setListeningMode(it) }
+                        }
+                        NativePageLayout.ID_EAR -> if (pref is ActionSwitchPreferenceState) {
+                            sink.setFeature(AirPodsUiState.Feature.EAR_DETECTION, pref.checked)
+                        }
+                        NativePageLayout.ID_CONVERSATION -> if (pref is ActionSwitchPreferenceState) {
+                            sink.setFeature(AirPodsUiState.Feature.CONVERSATION_AWARENESS, pref.checked)
+                        }
+                    }
+                    val after = AirPodsStateStore.state
+                    if (after.isConnected) push(after) else requestedAddress?.let { pushTo(it, emptyList()) }
                 }
-                NativePageLayout.ID_EAR -> if (pref is ActionSwitchPreferenceState) {
-                    sink.setFeature(AirPodsUiState.Feature.EAR_DETECTION, pref.checked)
-                }
-                NativePageLayout.ID_CONVERSATION -> if (pref is ActionSwitchPreferenceState) {
-                    sink.setFeature(AirPodsUiState.Feature.CONVERSATION_AWARENESS, pref.checked)
-                }
+            } catch (e: RejectedExecutionException) {
+                // service shutting down
             }
-            push(AirPodsStateStore.state)
         }
     }
 
