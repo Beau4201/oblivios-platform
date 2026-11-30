@@ -1,4 +1,4 @@
-From 6e78d3acdd0bdfaff32ae964fe45355e79a1fb4c Mon Sep 17 00:00:00 2001
+From 67f07b9de1c44437a97179850121ee0a6c17eef4 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 18:00:19 +0100
 Subject: [PATCH] uwb: refuse ranging for persona apps (H9)

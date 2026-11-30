@@ -1,4 +1,4 @@
-From ef330d6d2893d150ec0104a5a0a62003b8b532fe Mon Sep 17 00:00:00 2001
+From bddb9bfd81aac8a601555217c2a6377f2dc3d743 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 18:00:19 +0100
 Subject: [PATCH] connectivity: sync PersonaFile and PersonaReader (L1)

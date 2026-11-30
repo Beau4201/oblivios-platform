@@ -1,4 +1,4 @@
-From a4c9629834cebfa338e0ce47e4e964ce2254bcf7 Mon Sep 17 00:00:00 2001
+From 59bb9332ac3b2766473c8f67d7fc62e07450f385 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 18:00:18 +0100
 Subject: [PATCH] compartments: fix audit findings C1, H1, H6, H8, H9, M2, M4,
@@ -26,8 +26,8 @@ Trusted-loopback default/header/clamps (M4, M5, M8, L1, L4).
  .../server/compartments/PolicyStore.java      | 24 +++---
  .../android/server/compartments/Profiles.java |  5 +-
  .../server/compartments/StandingFix.java      |  4 +-
- .../location/geofence/GeofenceManager.java    | 44 ++++++++++-
- 16 files changed, 314 insertions(+), 92 deletions(-)
+ .../location/geofence/GeofenceManager.java    | 47 +++++++++++-
+ 16 files changed, 317 insertions(+), 92 deletions(-)
 
 diff --git a/core/java/android/os/SystemProperties.java b/core/java/android/os/SystemProperties.java
 index 738f63d..3803310 100644
@@ -261,7 +261,7 @@ index a45ee1d..60ca5ce 100644
              mGenerationRegistry.incrementGeneration(key, name);
  
 diff --git a/services/companion/java/com/android/server/companion/association/AssociationRequestsProcessor.java b/services/companion/java/com/android/server/companion/association/AssociationRequestsProcessor.java
-index 697572c..f82145b 100644
+index 697572c..9bb54a4 100644
 --- a/services/companion/java/com/android/server/companion/association/AssociationRequestsProcessor.java
 +++ b/services/companion/java/com/android/server/companion/association/AssociationRequestsProcessor.java
 @@ -188,6 +188,20 @@ public class AssociationRequestsProcessor {
@@ -275,7 +275,7 @@ index 697572c..f82145b 100644
 +                        com.android.server.compartments.CompartmentsInternal.class);
 +        if (compartments != null && compartments.hasPersona(packageUid)) {
 +            try {
-+                callback.onFailure("Companion device discovery is not available");
++                callback.onFailure(RESULT_SECURITY_ERROR, "Companion device discovery is not available");
 +            } catch (RemoteException ignored) {
 +                // caller gone
 +            }
@@ -819,10 +819,18 @@ index a6962ba..fac8997 100644
          float speed = 0f;
          float speedAcc = 0f;
 diff --git a/services/core/java/com/android/server/location/geofence/GeofenceManager.java b/services/core/java/com/android/server/location/geofence/GeofenceManager.java
-index d3ceddd..69cac9b 100644
+index d3ceddd..e8a0c5a 100644
 --- a/services/core/java/com/android/server/location/geofence/GeofenceManager.java
 +++ b/services/core/java/com/android/server/location/geofence/GeofenceManager.java
-@@ -216,9 +216,42 @@ public class GeofenceManager extends
+@@ -43,6 +43,7 @@ import com.android.internal.annotations.GuardedBy;
+ import com.android.server.FgThread;
+ import com.android.server.PendingIntentUtils;
+ import com.android.server.location.LocationPermissions;
++import com.android.server.location.injector.EmergencyHelper;
+ import com.android.server.location.injector.Injector;
+ import com.android.server.location.injector.LocationPermissionsHelper;
+ import com.android.server.location.injector.LocationUsageLogger;
+@@ -216,9 +217,42 @@ public class GeofenceManager extends
              return false;
          }
  
@@ -845,7 +853,7 @@ index d3ceddd..69cac9b 100644
 +            if (persona == null) {
 +                return location;
 +            }
-+            if (mInjector != null && mInjector.getEmergencyHelper().isInEmergency(0)) {
++            if (mEmergencyHelper.isInEmergency(0)) {
 +                return location;
 +            }
 +            double[] xy = persona.track.apply(location.getLatitude(), location.getLongitude());
@@ -867,7 +875,7 @@ index d3ceddd..69cac9b 100644
                  mCachedLocationDistanceM = mCenter.distanceTo(mCachedLocation);
              }
  
-@@ -232,7 +265,12 @@ public class GeofenceManager extends
+@@ -232,7 +266,12 @@ public class GeofenceManager extends
                  return null;
              }
  
@@ -881,6 +889,22 @@ index d3ceddd..69cac9b 100644
              mCachedLocationDistanceM = mCenter.distanceTo(mCachedLocation);
  
              int oldState = mGeofenceState;
+@@ -314,6 +353,7 @@ public class GeofenceManager extends
+     protected final LocationPermissionsHelper mLocationPermissionsHelper;
+     protected final SettingsHelper mSettingsHelper;
+     protected final LocationUsageLogger mLocationUsageLogger;
++    private final EmergencyHelper mEmergencyHelper;
+ 
+     @GuardedBy("mLock")
+     @Nullable private LocationManager mLocationManager;
+@@ -327,6 +367,7 @@ public class GeofenceManager extends
+         mSettingsHelper = injector.getSettingsHelper();
+         mLocationPermissionsHelper = injector.getLocationPermissionsHelper();
+         mLocationUsageLogger = injector.getLocationUsageLogger();
++        mEmergencyHelper = injector.getEmergencyHelper(); // ObliviOS (audit C1): the persona is lifted in an emergency
+     }
+ 
+     private LocationManager getLocationManager() {
 -- 
 2.47.3
 
