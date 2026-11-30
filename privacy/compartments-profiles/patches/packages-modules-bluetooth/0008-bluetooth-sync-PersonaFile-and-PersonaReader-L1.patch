@@ -1,0 +1,130 @@
+From 65b12785aa2571fecf3569ee2cc432e978e96ea5 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 30 Nov 2026 18:00:19 +0100
+Subject: [PATCH] bluetooth: sync PersonaFile and PersonaReader (L1)
+
+Drops the unused salt header from PersonaFile and caches fstat metadata in
+PersonaReader (audit L1).
+---
+ .../bluetooth/le_scan/PersonaFile.java        | 27 +++++--------------
+ .../bluetooth/le_scan/PersonaReader.java      | 17 +++++++++++-
+ 2 files changed, 23 insertions(+), 21 deletions(-)
+
+diff --git a/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java b/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java
+index 6af0a49..ddec47b 100644
+--- a/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java
++++ b/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java
+@@ -28,16 +28,14 @@ final class PersonaFile {
+     private static final int LAST_APP_ID = 19999;
+     private static final int USER_OFFSET = 100000;
+     private static final int SANDBOX_OFFSET = 10000;
+-    private static final Pattern SALT = Pattern.compile("s [0-9a-f]{16}");
++    private static final String HEADER = "v 1";
+     private static final Pattern LINE = Pattern.compile("p (0|[1-9][0-9]{0,9}) (0|[1-9][0-9]{0,9})");
+     private static final Pattern NONE_LINE = Pattern.compile("n (0|[1-9][0-9]{0,9})");
+ 
+-    private final long salt;
+     private final Map<Integer, Integer> places;
+     private final Set<Integer> noPlace;
+ 
+-    private PersonaFile(long salt, Map<Integer, Integer> places, Set<Integer> noPlace) {
+-        this.salt = salt;
++    private PersonaFile(Map<Integer, Integer> places, Set<Integer> noPlace) {
+         this.places = places;
+         this.noPlace = noPlace;
+     }
+@@ -77,13 +75,8 @@ final class PersonaFile {
+             }
+             sorted.put(uid, place);
+         }
+-        // Sixteen hex digits, padded with zeros: String.format is refused by the Bluetooth build (AndroidFrameworkEfficientStrings).
+-        String hex = Long.toHexString(salt);
+-        StringBuilder b = new StringBuilder("s ");
+-        for (int i = hex.length(); i < 16; i++) {
+-            b.append('0');
+-        }
+-        b.append(hex).append('\n');
++        // Dedicated version header only; the master salt is never written to the 0644 persona file (audit L1).
++        StringBuilder b = new StringBuilder(HEADER).append('\n');
+         for (Map.Entry<Integer, Integer> e : sorted.entrySet()) {
+             b.append("p ").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
+         }
+@@ -100,7 +93,6 @@ final class PersonaFile {
+         }
+         Map<Integer, Integer> out = new HashMap<>();
+         Set<Integer> none = new HashSet<>();
+-        long salt = 0;
+         int start = 0;
+         int lines = 0;
+         while (start < text.length()) {
+@@ -111,10 +103,9 @@ final class PersonaFile {
+                 throw new IllegalArgumentException("too many lines");
+             }
+             if (lines == 1) {
+-                if (!SALT.matcher(line).matches()) {
+-                    throw new IllegalArgumentException("the salt line must come first");
++                if (!HEADER.equals(line)) {
++                    throw new IllegalArgumentException("the header line must come first");
+                 }
+-                salt = Long.parseUnsignedLong(line.substring(2), 16);
+                 continue;
+             }
+             if (NONE_LINE.matcher(line).matches()) {
+@@ -140,11 +131,7 @@ final class PersonaFile {
+                 throw new IllegalArgumentException("a uid is repeated");
+             }
+         }
+-        return new PersonaFile(salt, Collections.unmodifiableMap(out), Collections.unmodifiableSet(none));
+-    }
+-
+-    long salt() {
+-        return salt;
++        return new PersonaFile(Collections.unmodifiableMap(out), Collections.unmodifiableSet(none));
+     }
+ 
+     /**
+diff --git a/android/app/src/com/android/bluetooth/le_scan/PersonaReader.java b/android/app/src/com/android/bluetooth/le_scan/PersonaReader.java
+index 298182f..5d650a9 100644
+--- a/android/app/src/com/android/bluetooth/le_scan/PersonaReader.java
++++ b/android/app/src/com/android/bluetooth/le_scan/PersonaReader.java
+@@ -30,6 +30,11 @@ public final class PersonaReader {
+     private PersonaFile mFile;
+     private long mLoadedAtMs;
+     private boolean mLoaded;
++    private boolean mHaveStat;
++    private long mIno;
++    private long mMtimeSec;
++    private long mMtimeNsec;
++    private long mSize;
+ 
+     public PersonaReader() {
+         this(PATH, SYSTEM_UID);
+@@ -80,6 +85,10 @@ public final class PersonaReader {
+                     || st.st_size < 0 || st.st_size > MAX_BYTES) {
+                 return null;
+             }
++            if (mHaveStat && st.st_ino == mIno && st.st_mtim.tv_sec == mMtimeSec
++                    && st.st_mtim.tv_nsec == mMtimeNsec && st.st_size == mSize) {
++                return null;  // unchanged on disk: keep mFile without re-reading or re-parsing (audit L1)
++            }
+             byte[] buf = new byte[(int) st.st_size];
+             int n = 0;
+             while (n < buf.length) {
+@@ -89,7 +98,13 @@ public final class PersonaReader {
+                 }
+                 n += r;
+             }
+-            return PersonaFile.parse(new String(buf, StandardCharsets.UTF_8));
++            PersonaFile parsed = PersonaFile.parse(new String(buf, StandardCharsets.UTF_8));
++            mHaveStat = true;
++            mIno = st.st_ino;
++            mMtimeSec = st.st_mtim.tv_sec;
++            mMtimeNsec = st.st_mtim.tv_nsec;
++            mSize = st.st_size;
++            return parsed;
+         } catch (ErrnoException | IOException | RuntimeException e) {
+             return null;
+         } finally {
+-- 
+2.47.3
+

@@ -1,0 +1,341 @@
+From fcafaac73c035557033a89afff7b7c85d84ea9c0 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 30 Nov 2026 18:00:19 +0100
+Subject: [PATCH] uwb: refuse ranging for persona apps (H9)
+
+Refuses UwbServiceImpl.openRanging for callers with a Compartments persona
+using PersonaReader/PersonaFile (audit H9).
+---
+ .../com/android/server/uwb/PersonaFile.java   | 167 ++++++++++++++++++
+ .../com/android/server/uwb/PersonaReader.java | 120 +++++++++++++
+ .../android/server/uwb/UwbServiceImpl.java    |   6 +
+ 3 files changed, 293 insertions(+)
+ create mode 100644 service/java/com/android/server/uwb/PersonaFile.java
+ create mode 100644 service/java/com/android/server/uwb/PersonaReader.java
+
+diff --git a/service/java/com/android/server/uwb/PersonaFile.java b/service/java/com/android/server/uwb/PersonaFile.java
+new file mode 100644
+index 0000000..922c98d
+--- /dev/null
++++ b/service/java/com/android/server/uwb/PersonaFile.java
+@@ -0,0 +1,167 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.server.uwb;
++
++import java.util.Collections;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.Map;
++import java.util.Set;
++import java.util.TreeMap;
++import java.util.TreeSet;
++import java.util.regex.Pattern;
++
++/**
++ * The file that tells the processes which place an Isolated app is in (ADR-208, ADR-371). The system server writes it; the
++ * telephony, Wi-Fi, Bluetooth and connectivity code read it, each with its own copy of this class, because they are other class
++ * loaders or processes (a check of the package keeps the copies equal). Pure Java, no import beyond {@code java.util}.
++ *
++ * <p>Format: {@code s} and the 16 lower-case hex digits of the salt, then one line {@code p UID PLACE} for each ordinary app
++ * uid that has a persona, in uid order, then one line {@code n UID} for each Isolated app uid that has a persona but no place
++ * (no place data, or no country to choose a place in), in uid order, every line ended by a newline, at most 8192 lines. A uid
++ * belongs to an ordinary app of some user ({@code uid % 100000} in 10000..19999) and a place is a positive number of
++ * {@link Places}. A uid is on one line only. A reader that gets anything else refuses the whole file. An {@code n} uid is given
++ * nothing of the real radio, scans or network names, as a uid with a place is, but no place to take the invented data from.
++ */
++final class PersonaFile {
++    static final int MAX_LINES = 8192;
++    private static final int FIRST_APP_ID = 10000;
++    private static final int LAST_APP_ID = 19999;
++    private static final int USER_OFFSET = 100000;
++    private static final int SANDBOX_OFFSET = 10000;
++    private static final String HEADER = "v 1";
++    private static final Pattern LINE = Pattern.compile("p (0|[1-9][0-9]{0,9}) (0|[1-9][0-9]{0,9})");
++    private static final Pattern NONE_LINE = Pattern.compile("n (0|[1-9][0-9]{0,9})");
++
++    private final Map<Integer, Integer> places;
++    private final Set<Integer> noPlace;
++
++    private PersonaFile(Map<Integer, Integer> places, Set<Integer> noPlace) {
++        this.places = places;
++        this.noPlace = noPlace;
++    }
++
++    /** True when {@code uid} is an ordinary host app uid in some non-negative Android user. */
++    static boolean isOrdinaryAppUid(long uid) {
++        if (uid < FIRST_APP_ID || uid > Integer.MAX_VALUE) {
++            return false;
++        }
++        long appId = uid % USER_OFFSET;
++        return appId >= FIRST_APP_ID && appId <= LAST_APP_ID;
++    }
++
++    /** The text of the file for the app uids that have a place. */
++    static String format(long salt, Map<Integer, Integer> uidToPlace) {
++        return format(salt, uidToPlace, new TreeSet<>());
++    }
++
++    /** The text of the file for the app uids that have a place and the app uids that have a persona without one. */
++    static String format(long salt, Map<Integer, Integer> uidToPlace, Set<Integer> uidsWithoutPlace) {
++        if (uidToPlace == null || uidsWithoutPlace == null || uidToPlace.size() + uidsWithoutPlace.size() > MAX_LINES - 1) {
++            throw new IllegalArgumentException("too many apps");
++        }
++        Set<Integer> none = new TreeSet<>();
++        for (Integer uid : uidsWithoutPlace) {
++            if (uid == null || !isOrdinaryAppUid(uid) || uidToPlace.containsKey(uid)) {
++                throw new IllegalArgumentException("a uid is out of range or has a place as well");
++            }
++            none.add(uid);
++        }
++        Map<Integer, Integer> sorted = new TreeMap<>();
++        for (Map.Entry<Integer, Integer> e : uidToPlace.entrySet()) {
++            Integer uid = e.getKey();
++            Integer place = e.getValue();
++            if (uid == null || place == null || !isOrdinaryAppUid(uid) || place < 1) {
++                throw new IllegalArgumentException("a uid or a place is out of range");
++            }
++            sorted.put(uid, place);
++        }
++        // Dedicated version header only; the master salt is never written to the 0644 persona file (audit L1).
++        StringBuilder b = new StringBuilder(HEADER).append('\n');
++        for (Map.Entry<Integer, Integer> e : sorted.entrySet()) {
++            b.append("p ").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
++        }
++        for (Integer uid : none) {
++            b.append("n ").append(uid).append('\n');
++        }
++        return b.toString();
++    }
++
++    /** @throws IllegalArgumentException for any text that is not exactly a file of the format */
++    static PersonaFile parse(String text) {
++        if (text == null || text.isEmpty() || text.charAt(text.length() - 1) != '\n') {
++            throw new IllegalArgumentException("not a persona file");
++        }
++        Map<Integer, Integer> out = new HashMap<>();
++        Set<Integer> none = new HashSet<>();
++        int start = 0;
++        int lines = 0;
++        while (start < text.length()) {
++            int end = text.indexOf('\n', start);
++            String line = text.substring(start, end);
++            start = end + 1;
++            if (++lines > MAX_LINES) {
++                throw new IllegalArgumentException("too many lines");
++            }
++            if (lines == 1) {
++                if (!HEADER.equals(line)) {
++                    throw new IllegalArgumentException("the header line must come first");
++                }
++                continue;
++            }
++            if (NONE_LINE.matcher(line).matches()) {
++                long uid = Long.parseLong(line.substring(2));
++                if (!isOrdinaryAppUid(uid)) {
++                    throw new IllegalArgumentException("a uid is out of range");
++                }
++                if (out.containsKey((int) uid) || !none.add((int) uid)) {
++                    throw new IllegalArgumentException("a uid is repeated");
++                }
++                continue;
++            }
++            if (!LINE.matcher(line).matches()) {
++                throw new IllegalArgumentException("not a place line");
++            }
++            int space = line.indexOf(' ', 2);
++            long uid = Long.parseLong(line.substring(2, space));
++            long place = Long.parseLong(line.substring(space + 1));
++            if (!isOrdinaryAppUid(uid) || place < 1 || place > Integer.MAX_VALUE) {
++                throw new IllegalArgumentException("a uid or a place is out of range");
++            }
++            if (none.contains((int) uid) || out.put((int) uid, (int) place) != null) {
++                throw new IllegalArgumentException("a uid is repeated");
++            }
++        }
++        return new PersonaFile(Collections.unmodifiableMap(out), Collections.unmodifiableSet(none));
++    }
++
++    /**
++     * The place of this uid (and its SDK sandbox in the same user, app id 20000 to 29999, which answers for the host app 10000
++     * below it), or 0 when the uid has no persona.
++     */
++    int placeOf(int uid) {
++        Integer place = places.get(hostUidOf(uid));
++        return place == null ? 0 : place;
++    }
++
++    /**
++     * Whether this uid has a persona: a place, or a line {@code n} (a persona without a place). The checks of the Wi-Fi,
++     * Bluetooth, connectivity and telephony code ask this, not {@link #placeOf}, which is 0 for both an app without a persona
++     * and an app with one that has no place.
++     */
++    boolean hasPersona(int uid) {
++        int hostUid = hostUidOf(uid);
++        return places.containsKey(hostUid) || noPlace.contains(hostUid);
++    }
++
++    /** The host app uid in the same user, the SDK sandbox answering for the app 10000 below it; -1 for a negative uid. */
++    private static int hostUidOf(int uid) {
++        if (uid < 0) {
++            return -1;
++        }
++        int appId = uid % USER_OFFSET;
++        if (appId >= FIRST_APP_ID + SANDBOX_OFFSET && appId <= LAST_APP_ID + SANDBOX_OFFSET) {
++            return uid - SANDBOX_OFFSET;
++        }
++        return uid;
++    }
++}
+diff --git a/service/java/com/android/server/uwb/PersonaReader.java b/service/java/com/android/server/uwb/PersonaReader.java
+new file mode 100644
+index 0000000..15a55d7
+--- /dev/null
++++ b/service/java/com/android/server/uwb/PersonaReader.java
+@@ -0,0 +1,120 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.server.uwb;
++
++import android.system.ErrnoException;
++import android.system.Os;
++import android.system.OsConstants;
++import android.system.StructStat;
++
++import java.io.FileDescriptor;
++import java.io.IOException;
++import java.nio.charset.StandardCharsets;
++
++/**
++ * Reads the persona file of the system server for another process (ADR-208): the Telephony app, the Wi-Fi code and the
++ * Bluetooth app each have a copy of this class and of {@link PersonaFile}, and ask which place an app is in. The rules are those
++ * of the sensor service for {@code sensor_modes}: the file is opened without following a link, it must be a regular file owned
++ * by the system user and not writable by group or others, it must not be larger than {@link #MAX_BYTES}, and it is parsed
++ * strictly. A file that cannot be used keeps the table that was last read (a file that is unreadable for a moment must not
++ * give every Isolated app the real data); before a first table is read the answer is 0, no persona. The file is looked at
++ * again at most once a second, however often the question is asked.
++ */
++public final class PersonaReader {
++    static final String PATH = "/data/system/compartments/persona";
++    static final int SYSTEM_UID = 1000;
++    static final long INTERVAL_MS = 1000;
++    static final int MAX_BYTES = 262144;
++
++    private final String mPath;
++    private final int mOwnerUid;
++    private PersonaFile mFile;
++    private long mLoadedAtMs;
++    private boolean mLoaded;
++    private boolean mHaveStat;
++    private long mIno;
++    private long mMtimeSec;
++    private long mMtimeNsec;
++    private long mSize;
++
++    public PersonaReader() {
++        this(PATH, SYSTEM_UID);
++    }
++
++    PersonaReader(String path, int ownerUid) {
++        mPath = path;
++        mOwnerUid = ownerUid;
++    }
++
++    /** The place of the app of this uid, or 0 when it has none (also a persona without a place) or the file cannot be used. */
++    public int placeOf(int uid) {
++        return placeOf(uid, System.nanoTime() / 1_000_000L);
++    }
++
++    /** Whether the app of this uid has a persona, with or without a place; false when the file cannot be used. */
++    public boolean hasPersona(int uid) {
++        return hasPersona(uid, System.nanoTime() / 1_000_000L);
++    }
++
++    synchronized int placeOf(int uid, long nowMs) {
++        refresh(nowMs);
++        return mFile == null ? 0 : mFile.placeOf(uid);
++    }
++
++    synchronized boolean hasPersona(int uid, long nowMs) {
++        refresh(nowMs);
++        return mFile != null && mFile.hasPersona(uid);
++    }
++
++    private void refresh(long nowMs) {
++        if (!mLoaded || nowMs - mLoadedAtMs >= INTERVAL_MS) {
++            PersonaFile fresh = load();
++            if (fresh != null) {
++                mFile = fresh;  // a file that cannot be used now leaves the last table in force: it is never read as "no persona"
++            }
++            mLoadedAtMs = nowMs;
++            mLoaded = true;
++        }
++    }
++
++    private PersonaFile load() {
++        FileDescriptor fd = null;
++        try {
++            fd = Os.open(mPath, OsConstants.O_RDONLY | OsConstants.O_NOFOLLOW | OsConstants.O_CLOEXEC, 0);
++            StructStat st = Os.fstat(fd);
++            if (!OsConstants.S_ISREG(st.st_mode) || st.st_uid != mOwnerUid || (st.st_mode & 0022) != 0
++                    || st.st_size < 0 || st.st_size > MAX_BYTES) {
++                return null;
++            }
++            if (mHaveStat && st.st_ino == mIno && st.st_mtim.tv_sec == mMtimeSec
++                    && st.st_mtim.tv_nsec == mMtimeNsec && st.st_size == mSize) {
++                return null;  // unchanged on disk: keep mFile without re-reading or re-parsing (audit L1)
++            }
++            byte[] buf = new byte[(int) st.st_size];
++            int n = 0;
++            while (n < buf.length) {
++                int r = Os.read(fd, buf, n, buf.length - n);
++                if (r <= 0) {
++                    return null;
++                }
++                n += r;
++            }
++            PersonaFile parsed = PersonaFile.parse(new String(buf, StandardCharsets.UTF_8));
++            mHaveStat = true;
++            mIno = st.st_ino;
++            mMtimeSec = st.st_mtim.tv_sec;
++            mMtimeNsec = st.st_mtim.tv_nsec;
++            mSize = st.st_size;
++            return parsed;
++        } catch (ErrnoException | IOException | RuntimeException e) {
++            return null;
++        } finally {
++            if (fd != null) {
++                try {
++                    Os.close(fd);
++                } catch (ErrnoException ignored) {
++                    // nothing to do for a descriptor that did not close
++                }
++            }
++        }
++    }
++}
+diff --git a/service/java/com/android/server/uwb/UwbServiceImpl.java b/service/java/com/android/server/uwb/UwbServiceImpl.java
+index 75cc9af..58a172e 100644
+--- a/service/java/com/android/server/uwb/UwbServiceImpl.java
++++ b/service/java/com/android/server/uwb/UwbServiceImpl.java
+@@ -336,6 +336,8 @@ public class UwbServiceImpl extends IUwbAdapter.Stub {
+         return mUwbServiceCore.queryUwbsTimestampMicros();
+     }
+ 
++    private final PersonaReader mPersona = new PersonaReader();
++
+     @Override
+     public void openRanging(AttributionSource attributionSource,
+             SessionHandle sessionHandle,
+@@ -343,6 +345,10 @@ public class UwbServiceImpl extends IUwbAdapter.Stub {
+             PersistableBundle parameters,
+             String chipId) throws RemoteException {
+         enforceUwbPrivilegedPermission();
++        // Audit H9: refuse UWB ranging sessions for apps with a Compartments persona.
++        if (attributionSource != null && mPersona.hasPersona(attributionSource.getUid())) {
++            throw new SecurityException("UWB ranging permission denied");
++        }
+         chipId = validateChipId(chipId);
+         mUwbInjector.enforceUwbRangingPermissionForPreflight(attributionSource);
+         mUwbServiceCore.openRanging(attributionSource,
+-- 
+2.47.3
+

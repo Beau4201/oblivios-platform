@@ -1,0 +1,898 @@
+From ddc037a3a60f07c4f95f093703a297d13717c027 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 30 Nov 2026 18:00:18 +0100
+Subject: [PATCH] compartments: fix audit findings C1, H1, H6, H8, H9, M2, M4,
+ M5, M8, L1, L4
+
+Enforces Compartments persona/withheld checks in GeofenceManager (C1) and
+CompanionDeviceManager (H9), sets native TZ and user.timezone in PersonaProcess
+(H1), handles placeless personas (H6), tightens SettingsProvider hardening (H8),
+adds policy.bin.bak fail-closed recovery and unconfigured Isolated+BLOCKED
+handling (M2), fixes roaming/MNC/small-country/Trusted-loopback/header/clamps
+(M4, M5, M8, L1, L4).
+---
+ core/java/android/os/SystemProperties.java    | 12 ++-
+ core/java/android/os/VibratorInfo.java        |  9 ++-
+ .../internal/compartments/PersonaProcess.java | 70 +++++++++++++++--
+ .../providers/settings/SettingsProvider.java  | 11 ++-
+ .../AssociationRequestsProcessor.java         | 14 ++++
+ .../server/am/ActivityManagerService.java     |  9 ++-
+ .../server/compartments/CellSubset.java       | 34 +++++++--
+ .../compartments/CompartmentsInternal.java    |  5 ++
+ .../CompartmentsPolicyService.java            | 50 ++++++++++--
+ .../server/compartments/MirrorPlan.java       | 17 ++++-
+ .../server/compartments/PersonaFile.java      | 27 ++-----
+ .../android/server/compartments/Places.java   | 76 ++++++++++++-------
+ .../server/compartments/PolicyStore.java      | 24 +++---
+ .../android/server/compartments/Profiles.java |  5 +-
+ .../server/compartments/StandingFix.java      |  4 +-
+ .../location/geofence/GeofenceManager.java    | 44 ++++++++++-
+ 16 files changed, 317 insertions(+), 94 deletions(-)
+
+diff --git a/core/java/android/os/SystemProperties.java b/core/java/android/os/SystemProperties.java
+index 738f63d..0eb32a8 100644
+--- a/core/java/android/os/SystemProperties.java
++++ b/core/java/android/os/SystemProperties.java
+@@ -149,8 +149,10 @@ public class SystemProperties {
+     @SystemApi
+     public static String get(@NonNull String key) {
+         if (TRACK_KEY_ACCESS) onKeyAccess(key);
+-        // ObliviOS (ADR-208): an app with a persona reads the time zone and network operator of its place
+-        String persona = PersonaProcess.property(key);
++        // ObliviOS (ADR-208, audit M4): an app with a persona reads the time zone and network operator of its place
++        String persona = "gsm.operator.isroaming".equals(key)
++                ? PersonaProcess.property(key, native_get("gsm.sim.operator.iso-country", ""))
++                : PersonaProcess.property(key);
+         if (persona != null) return persona;
+         return native_get(key);
+     }
+@@ -168,8 +170,10 @@ public class SystemProperties {
+     @SystemApi
+     public static String get(@NonNull String key, @Nullable String def) {
+         if (TRACK_KEY_ACCESS) onKeyAccess(key);
+-        // ObliviOS (ADR-208): as in get(String)
+-        String persona = PersonaProcess.property(key);
++        // ObliviOS (ADR-208, audit M4): as in get(String)
++        String persona = "gsm.operator.isroaming".equals(key)
++                ? PersonaProcess.property(key, native_get("gsm.sim.operator.iso-country", ""))
++                : PersonaProcess.property(key);
+         if (persona != null) return persona;
+         return native_get(key, def);
+     }
+diff --git a/core/java/android/os/VibratorInfo.java b/core/java/android/os/VibratorInfo.java
+index 100b087..847f554 100644
+--- a/core/java/android/os/VibratorInfo.java
++++ b/core/java/android/os/VibratorInfo.java
+@@ -673,10 +673,13 @@ public class VibratorInfo implements Parcelable {
+             if (isEmpty()) {
+                 return this;
+             }
+-            final float acceleration = VibratorCoarse.coarse(mMaxOutputAccelerationGs, 0.5f);
++            // Audit L4: clamp rounded acceleration >= 0.5 G and max >= min + 10 Hz so narrow-band
++            // or low-output vibrators never collapse to min == max or zero acceleration.
++            final float acceleration = Math.max(0.5f, VibratorCoarse.coarse(mMaxOutputAccelerationGs, 0.5f));
++            final float minHz = VibratorCoarse.coarse(mMinFrequencyHz, 10f);
++            final float maxHz = Math.max(minHz + 10f, VibratorCoarse.coarse(mMaxFrequencyHz, 10f));
+             return new FrequencyProfile(VibratorCoarse.resonant(mResonantFrequencyHz),
+-                    new float[] {VibratorCoarse.coarse(mMinFrequencyHz, 10f),
+-                            VibratorCoarse.coarse(mMaxFrequencyHz, 10f)},
++                    new float[] {minHz, maxHz},
+                     new float[] {acceleration, acceleration});
+         }
+ 
+diff --git a/core/java/com/android/internal/compartments/PersonaProcess.java b/core/java/com/android/internal/compartments/PersonaProcess.java
+index 8308002..6615aa1 100644
+--- a/core/java/com/android/internal/compartments/PersonaProcess.java
++++ b/core/java/com/android/internal/compartments/PersonaProcess.java
+@@ -6,6 +6,8 @@ package com.android.internal.compartments;
+ 
+ import android.content.Intent;
+ import android.os.Bundle;
++import android.system.ErrnoException;
++import android.system.Os;
+ 
+ import java.util.Arrays;
+ import java.util.HashSet;
+@@ -25,6 +27,7 @@ public final class PersonaProcess {
+     public static final String KEY_TIME_ZONE = "oblivios_persona_tz";
+     public static final String KEY_COUNTRY = "oblivios_persona_country";
+     public static final String KEY_OPERATOR = "oblivios_persona_operator";
++    public static final String KEY_PLACELESS = "oblivios_persona_placeless";
+ 
+     /**
+      * Apps that schedule by the clock on the wall and so must keep the real time zone of the phone under a persona: an alarm
+@@ -37,6 +40,7 @@ public final class PersonaProcess {
+ 
+     private static final Object LOCK = new Object();
+     private static boolean sSet;
++    private static volatile boolean sHasPersona;
+     private static volatile String sTimeZone;
+     private static volatile String sCountry;
+     private static volatile String sOperator;
+@@ -50,9 +54,14 @@ public final class PersonaProcess {
+         coreSettings.putString(KEY_OPERATOR, operator);
+     }
+ 
++    /** Marks the process as having a persona without a place (audit H6): hides real radio properties and defaults zone to UTC. */
++    public static void putPlacelessInto(Bundle coreSettings) {
++        coreSettings.putString(KEY_PLACELESS, "1");
++    }
++
+     /**
+-     * Reads the persona from the core settings of the process, once. Without all three keys the process has no persona. A
+-     * second call throws: a process is bound once.
++     * Reads the persona from the core settings of the process, once. Without all three keys (or {@link #KEY_PLACELESS}) the
++     * process has no persona. A second call throws: a process is bound once.
+      */
+     public static void setFrom(Bundle coreSettings) {
+         setFrom(coreSettings, null);
+@@ -63,6 +72,10 @@ public final class PersonaProcess {
+      * time zone of the phone and is given the network country and the operator of its persona all the same (A13).
+      */
+     public static void setFrom(Bundle coreSettings, String packageName) {
++        if (coreSettings != null && "1".equals(coreSettings.getString(KEY_PLACELESS))) {
++            set("UTC", "", "", packageName);
++            return;
++        }
+         String timeZone = coreSettings == null ? null : coreSettings.getString(KEY_TIME_ZONE);
+         String country = coreSettings == null ? null : coreSettings.getString(KEY_COUNTRY);
+         String operator = coreSettings == null ? null : coreSettings.getString(KEY_OPERATOR);
+@@ -79,18 +92,24 @@ public final class PersonaProcess {
+             if (timeZone == null || country == null || operator == null) {
+                 return;
+             }
++            sHasPersona = true;
+             sTimeZone = REAL_ZONE_PACKAGES.contains(packageName) ? null : timeZone;
+             sCountry = country;
+             sOperator = operator;
+         }
+     }
+ 
++    /** Whether this process has a persona (with or without a place). */
++    public static boolean hasPersona() {
++        return sHasPersona;
++    }
++
+     /** The time zone id of the persona, or null. */
+     public static String timeZone() {
+         return sTimeZone;
+     }
+ 
+-    /** The network country of the persona, a lower-case ISO 3166-1 alpha-2 code, or null. */
++    /** The network country of the persona, a lower-case ISO 3166-1 alpha-2 code, "" when placeless, or null when no persona. */
+     public static String country() {
+         return sCountry;
+     }
+@@ -104,10 +123,17 @@ public final class PersonaProcess {
+      * The value of a system property that an app with a persona reads in its own place, or null when the property is not one of
+      * those or the process has no persona (P7): the network operator properties of the telephony stack and the time zone. The
+      * hook in {@code SystemProperties.get} calls this on every read, so a process without a persona costs one volatile read.
+-     * Native reads (bionic, a shell) do not pass here; they stay a residual channel.
+      */
+     public static String property(String key) {
+-        if (sOperator == null || key == null) {  // the operator is set exactly when the process has a persona
++        return property(key, null);
++    }
++
++    /**
++     * As {@link #property(String)}, also taking the real {@code gsm.sim.operator.iso-country} value so {@code gsm.operator.isroaming}
++     * reports {@code "true"} whenever a real SIM country is present and differs from the persona's network country (audit M4).
++     */
++    public static String property(String key, String simCountry) {
++        if (!sHasPersona || key == null) {
+             return null;
+         }
+         switch (key) {
+@@ -120,12 +146,35 @@ public final class PersonaProcess {
+             case "gsm.operator.alpha":
+                 return "";
+             case "gsm.operator.isroaming":
+-                return "false";
++                return isRoamingFor(sCountry, simCountry) ? "true" : "false";
+             default:
+                 return null;
+         }
+     }
+ 
++    private static boolean isRoamingFor(String netCountry, String simCountry) {
++        if (netCountry == null || netCountry.isEmpty() || simCountry == null || simCountry.isEmpty()) {
++            return false;
++        }
++        boolean anySim = false;
++        int start = 0;
++        while (start <= simCountry.length()) {
++            int comma = simCountry.indexOf(',', start);
++            String part = (comma < 0 ? simCountry.substring(start) : simCountry.substring(start, comma)).trim();
++            if (!part.isEmpty()) {
++                anySim = true;
++                if (part.equalsIgnoreCase(netCountry)) {
++                    return false;
++                }
++            }
++            if (comma < 0) {
++                break;
++            }
++            start = comma + 1;
++        }
++        return anySim;
++    }
++
+     /**
+      * A TIMEZONE_CHANGED broadcast reports the real time zone of the phone in its extra (P7); an app with a persona is told the
+      * zone of its persona instead. Called on the copy of the intent that this process received, before the receiver sees it.
+@@ -139,7 +188,8 @@ public final class PersonaProcess {
+ 
+     /**
+      * Makes the default time zone of the process the one of the persona, when there is one and it is a time zone that this
+-     * system knows; otherwise the default is left as it is.
++     * system knows; otherwise the default is left as it is. Also sets {@code user.timezone} and native {@code TZ} (audit H1)
++     * so bionic, WebView/V8, Flutter and native libraries observe the persona time zone instead of {@code persist.sys.timezone}.
+      */
+     public static void applyTimeZone() {
+         String id = sTimeZone;
+@@ -149,6 +199,12 @@ public final class PersonaProcess {
+         Set<String> known = new HashSet<>(Arrays.asList(TimeZone.getAvailableIDs()));
+         if (known.contains(id)) {
+             TimeZone.setDefault(TimeZone.getTimeZone(id));
++            System.setProperty("user.timezone", id);
++            try {
++                Os.setenv("TZ", id, true);
++            } catch (ErrnoException ignored) {
++                // best effort on host or restricted environment
++            }
+         }
+     }
+ }
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+index a45ee1d..b9ad412 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+@@ -2582,8 +2582,9 @@ public class SettingsProvider extends ContentProvider {
+             return false;
+         }
+         final ApplicationInfo ai = getCallingApplicationInfoOrThrow();
+-        if (ai.isSystemApp() || ai.isSignedWithPlatformKey()
+-                || (ai.flags & ApplicationInfo.FLAG_TEST_ONLY) != 0) {
++        // Audit H8: per ADR-211 only platform-signed apps are exempt; non-platform system apps
++        // (e.g. Vanadium) and FLAG_TEST_ONLY apps stay hardened.
++        if (ai.isSignedWithPlatformKey()) {
+             return false;
+         }
+         if ("1".equals(getFreeholdGlobalValue(SettingsHardening.OPEN_SETTING))) {
+@@ -4447,6 +4448,12 @@ public class SettingsProvider extends ContentProvider {
+         }
+ 
+         private void notifyForSettingsChange(long key, String name) {
++            // Audit H8: never broadcast ContentObserver / GenerationRegistry notifications for
++            // Compartments hardening control keys (read synchronously inside SettingsProvider).
++            if (SettingsHardening.REAL_PACKAGES_SETTING.equals(name)
++                    || SettingsHardening.OPEN_SETTING.equals(name)) {
++                return;
++            }
+             // Increment the generation first, so observers always see the new value
+             mGenerationRegistry.incrementGeneration(key, name);
+ 
+diff --git a/services/companion/java/com/android/server/companion/association/AssociationRequestsProcessor.java b/services/companion/java/com/android/server/companion/association/AssociationRequestsProcessor.java
+index 697572c..f82145b 100644
+--- a/services/companion/java/com/android/server/companion/association/AssociationRequestsProcessor.java
++++ b/services/companion/java/com/android/server/companion/association/AssociationRequestsProcessor.java
+@@ -188,6 +188,20 @@ public class AssociationRequestsProcessor {
+         enforcePermissionForCreatingAssociation(mContext, request, packageUid);
+         enforceUsesCompanionDeviceFeature(mContext, userId, packageName);
+ 
++        // Audit H9: CompanionDeviceManager performs BLE/Wi-Fi scanning inside system_server,
++        // bypassing PersonaReader checks in Bluetooth/Wi-Fi; refuse association for persona apps.
++        com.android.server.compartments.CompartmentsInternal compartments =
++                com.android.server.LocalServices.getService(
++                        com.android.server.compartments.CompartmentsInternal.class);
++        if (compartments != null && compartments.hasPersona(packageUid)) {
++            try {
++                callback.onFailure("Companion device discovery is not available");
++            } catch (RemoteException ignored) {
++                // caller gone
++            }
++            return;
++        }
++
+         final boolean shouldSkipAddRoleHolderCheck =
+                 AssociationRequest.DEVICE_PROFILE_AUTOMOTIVE_PROJECTION.equals(request.getDeviceProfile())
+                         && isAndroidAutoWithGrantedBasePrivPerms(packageName, userId);
+diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
+index c788068..6205434 100644
+--- a/services/core/java/com/android/server/am/ActivityManagerService.java
++++ b/services/core/java/com/android/server/am/ActivityManagerService.java
+@@ -3357,9 +3357,16 @@ public class ActivityManagerService extends IActivityManager.Stub
+     private Bundle coreSettingsFor(ProcessRecord app) {
+         Bundle core = mCoreSettingsObserver.getCoreSettings(app.userId);
+         CompartmentsInternal compartments = LocalServices.getService(CompartmentsInternal.class);
++        int appUid = app.getApplicationUid();
+         CompartmentsInternal.PersonaView persona =
+-                compartments == null ? null : compartments.personaFor(app.getApplicationUid());
++                compartments == null ? null : compartments.personaFor(appUid);
+         if (persona == null) {
++            // Audit H6: mark placeless Isolated apps so PersonaProcess hides real radio properties and defaults TZ to UTC.
++            if (compartments != null && compartments.hasPersona(appUid)) {
++                Bundle withPersona = new Bundle(core);
++                PersonaProcess.putPlacelessInto(withPersona);
++                return withPersona;
++            }
+             return core;
+         }
+         Bundle withPersona = new Bundle(core);
+diff --git a/services/core/java/com/android/server/compartments/CellSubset.java b/services/core/java/com/android/server/compartments/CellSubset.java
+index 336c847..6b4af7a 100644
+--- a/services/core/java/com/android/server/compartments/CellSubset.java
++++ b/services/core/java/com/android/server/compartments/CellSubset.java
+@@ -29,12 +29,18 @@ final class CellSubset {
+     static final class Cell {
+         final int mcc;
+         final int mnc;
++        final String mncStr;
+         final int tac;
+         final long cid;
+ 
+         Cell(int mcc, int mnc, int tac, long cid) {
++            this(mcc, mnc, (mnc < 10 ? "0" : "") + mnc, tac, cid);
++        }
++
++        Cell(int mcc, int mnc, String mncStr, int tac, long cid) {
+             this.mcc = mcc;
+             this.mnc = mnc;
++            this.mncStr = mncStr;
+             this.tac = tac;
+             this.cid = cid;
+         }
+@@ -59,8 +65,8 @@ final class CellSubset {
+             if (++lines > MAX_LINES) {
+                 throw new IllegalArgumentException("too many lines");
+             }
+-            // five fields, each of the grammar 0|[1-9][0-9]{0,9} (ASCII digits, no sign, no leading zero), the first four
+-            // ended by a tab and the fifth by the newline; the file ends in a newline, so the inner loop always stops
++            // five fields: ASCII digits, no sign; leading zeros allowed only on field 2 (MNC, 2- or 3-digit codes like 010)
++            String mncStr = null;
+             for (int k = 0; k < 5; k++) {
+                 int s = p;
+                 long n = 0;
+@@ -72,7 +78,16 @@ final class CellSubset {
+                     n = n * 10 + (c - '0');
+                     p++;
+                 }
+-                if (p == s || (p - s > 1 && tsv.charAt(s) == '0')) {
++                int len = p - s;
++                if (len == 0) {
++                    throw new IllegalArgumentException("not a number");
++                }
++                if (k == 2) {
++                    if (len > 3) {
++                        throw new IllegalArgumentException("not a number");
++                    }
++                    mncStr = len >= 2 ? tsv.substring(s, p) : ("0" + tsv.substring(s, p));
++                } else if (len > 1 && tsv.charAt(s) == '0') {
+                     throw new IllegalArgumentException("not a number");
+                 }
+                 if (c != (k < 4 ? '\t' : '\n')) {
+@@ -93,7 +108,7 @@ final class CellSubset {
+             if (list.size() >= MAX_PER_PLACE) {
+                 throw new IllegalArgumentException("too many cells for one place");
+             }
+-            list.add(new Cell((int) mcc, (int) mnc, (int) tac, cid));
++            list.add(new Cell((int) mcc, (int) mnc, mncStr, (int) tac, cid));
+         }
+         return new CellSubset(out);
+     }
+@@ -108,7 +123,7 @@ final class CellSubset {
+             return "";
+         }
+         Cell first = all.get(0);
+-        return first.mcc + (first.mnc < 10 ? "0" : "") + first.mnc;  // not String.format: the digits would follow the locale
++        return first.mcc + first.mncStr;  // preserves 3-digit leading-zero MNCs such as 010 (audit M4)
+     }
+ 
+     /** The ids of the places that have at least one cell. */
+@@ -116,6 +131,15 @@ final class CellSubset {
+         return Collections.unmodifiableSet(byPlace.keySet());
+     }
+ 
++    /** All cells of the place in file order (at most {@link #MAX_PER_PLACE}); empty for a place without cells. */
++    List<Cell> allCellsFor(int placeId) {
++        List<Cell> all = byPlace.get(placeId);
++        if (all == null) {
++            return Collections.emptyList();
++        }
++        return Collections.unmodifiableList(new ArrayList<>(all));
++    }
++
+     /** At most 8 cells of the place in file order; empty for a place without cells. */
+     List<Cell> cellsFor(int placeId) {
+         List<Cell> all = byPlace.get(placeId);
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsInternal.java b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
+index 580b8e1..6408a76 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsInternal.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
+@@ -12,6 +12,11 @@ public interface CompartmentsInternal {
+      */
+     PersonaView personaFor(int uid);
+ 
++    /**
++     * Whether the app of this uid has a Compartments persona (with or without a place, audit H6/H9).
++     */
++    boolean hasPersona(int uid);
++
+     /**
+      * Whether this uid is given no position at all: its location is Blocked, or Substituted without a
+      * persona. The location permissions of such an app are taken, but a permission can be given again, so the delivery paths ask
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+index ff5c22e..10dfab3 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+@@ -100,6 +100,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+     private final Object mLock = new Object();
+     private final File mDir;
+     private final AtomicFile mPolicyFile;
++    private final AtomicFile mPolicyBackupFile;
+     private final AtomicFile mSensorFile;
+     private final AtomicFile mPersonaFile;
+     private final AtomicFile mRevokedFile;
+@@ -168,6 +169,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         // here is 0600, and SELinux (system-sepolicy 0002) limits the persona file to those two domains.
+         FileUtils.setPermissions(mDir.getPath(), 0711, -1, -1);
+         mPolicyFile = new AtomicFile(new File(mDir, "policy.bin"));
++        mPolicyBackupFile = new AtomicFile(new File(mDir, "policy.bin.bak"));
+         mSensorFile = new AtomicFile(new File(mDir, "sensor_modes"));
+         mPersonaFile = new AtomicFile(new File(mDir, "persona"));
+         mRevokedFile = new AtomicFile(new File(mDir, "revoked"));
+@@ -412,7 +414,13 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+                 if (next == previous) {
+                     return;
+                 }
+-                writeAtomic(mPolicyFile, next.encode(), -1);
++                byte[] encoded = next.encode();
++                writeAtomic(mPolicyFile, encoded, -1);
++                try {
++                    writeAtomic(mPolicyBackupFile, encoded, -1);
++                } catch (RuntimeException e) {
++                    Slog.w(TAG, "policy backup write failed: " + e.getClass().getSimpleName());
++                }
+                 mStore = next;
+                 EventLogTags.writeCompartmentsChanged(cls, value);
+                 // Stopped at once in every case (a stop drops the channels an app holds); when a mirror failed they are stopped
+@@ -553,7 +561,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         PersonaFile table = PersonaFile.parse(file);
+         mPersona = table;
+         mTracks.keySet().removeIf(uid -> table.placeOf(uid) == 0);
+-        Set<AppKey> deny = new TreeSet<>(MirrorPlan.locationBlockedApps(next));
++        Set<AppKey> deny = new TreeSet<>(MirrorPlan.locationBlockedApps(next, mResolver));
+         deny.addAll(MirrorPlan.locationUnresolvedApps(next, mResolver, mSalt, places, country, lat, lon, previous, last));
+         mWithheld = MirrorPlan.locationWithheldAppIds(next, mResolver, mSalt, places, country, lat, lon, previous, last);
+         try {
+@@ -1182,6 +1190,13 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+             return new PersonaView(placeId, place.lat, place.lon, place.timeZone, place.country, place.mcc, t.operator, t.track);
+         }
+ 
++        @Override
++        public boolean hasPersona(int uid) {
++            PersonaFile table = mPersona;
++            uid = appUidOf(uid);
++            return table != null && UserHandle.isApp(uid) && table.hasPersona(uid);
++        }
++
+         @Override
+         public boolean locationWithheld(int uid) {
+             uid = appUidOf(uid);
+@@ -1206,15 +1221,34 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+     // ---------------------------------------------------------------- files
+ 
+     private PolicyStore loadStore() {
++        boolean primaryExists = mPolicyFile.exists();
++        boolean backupExists = mPolicyBackupFile.exists();
++        if (!primaryExists && !backupExists) {
++            return PolicyStore.EMPTY;
++        }
++        PolicyStore primary = readStrictStore(mPolicyFile);
++        if (primary != null) {
++            return primary;
++        }
++        Slog.e(TAG, "policy.bin corrupt or unreadable; attempting recovery from policy.bin.bak (audit M2)");
++        PolicyStore backup = readStrictStore(mPolicyBackupFile);
++        if (backup != null) {
++            Slog.w(TAG, "recovered Compartments policy from policy.bin.bak");
++            return backup;
++        }
++        Slog.e(TAG, "both policy.bin and policy.bin.bak corrupt; failing closed to Isolated default (audit M2)");
++        return PolicyStore.EMPTY.withDefaults(AppPolicy.PROTECTED.withProfile(Profile.ISOLATED));
++    }
++
++    private static PolicyStore readStrictStore(AtomicFile file) {
+         try {
+-            if (!mPolicyFile.exists()) {
+-                return PolicyStore.EMPTY;
++            if (!file.exists()) {
++                return null;
+             }
+-            byte[] data = mPolicyFile.readFully();
+-            return data.length > PolicyStore.MAX_ENCODED_BYTES ? PolicyStore.EMPTY : PolicyStore.decode(data);
++            byte[] data = file.readFully();
++            return data.length > PolicyStore.MAX_ENCODED_BYTES ? null : PolicyStore.decodeStrict(data);
+         } catch (IOException | RuntimeException e) {
+-            Slog.w(TAG, "policy store unreadable, every app is Protected: " + e.getClass().getSimpleName());
+-            return PolicyStore.EMPTY;
++            return null;
+         }
+     }
+ 
+diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
+index 7892e61..8ca4f21 100644
+--- a/services/core/java/com/android/server/compartments/MirrorPlan.java
++++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
+@@ -186,14 +186,27 @@ final class MirrorPlan {
+         return out.toString();
+     }
+ 
+-    /** The {@code (userId, pkg)} apps whose location is blocked: the service takes the location permissions of these in their user. */
++    /** The {@code (userId, pkg)} apps whose location is blocked: configured apps plus unconfigured apps under Isolated+BLOCKED default (audit M2). */
+     static Set<AppKey> locationBlockedApps(PolicyStore s) {
++        return locationBlockedApps(s, null);
++    }
++
++    static Set<AppKey> locationBlockedApps(PolicyStore s, UidResolver r) {
+         Set<AppKey> out = new TreeSet<>();
+         for (AppKey k : s.configuredApps()) {
+             if (s.value(k.userId, k.pkg, Cls.LOCATION) == Value.BLOCKED) {
+                 out.add(k);
+             }
+         }
++        if (r != null && s.defaults.profile == Profiles.Profile.ISOLATED && s.defaults.value(Cls.LOCATION) == Value.BLOCKED) {
++            Set<AppKey> platform = new TreeSet<>(r.platformApps());
++            Set<AppKey> configured = s.configuredApps();
++            for (AppKey k : r.installedApps()) {
++                if (!platform.contains(k) && !configured.contains(k)) {
++                    out.add(k);
++                }
++            }
++        }
+         return out;
+     }
+ 
+@@ -387,7 +400,7 @@ final class MirrorPlan {
+      */
+     static Set<Integer> locationWithheldAppIds(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
+             double lon, PolicyStore before, PersonaFile table) {
+-        Set<AppKey> apps = new TreeSet<>(locationBlockedApps(s));
++        Set<AppKey> apps = new TreeSet<>(locationBlockedApps(s, r));
+         apps.addAll(personaLessApps(s, r, salt, places, country, lat, lon, before, table));
+         return uidsOf(apps, r);
+     }
+diff --git a/services/core/java/com/android/server/compartments/PersonaFile.java b/services/core/java/com/android/server/compartments/PersonaFile.java
+index 215051c..80183e3 100644
+--- a/services/core/java/com/android/server/compartments/PersonaFile.java
++++ b/services/core/java/com/android/server/compartments/PersonaFile.java
+@@ -28,16 +28,14 @@ final class PersonaFile {
+     private static final int LAST_APP_ID = 19999;
+     private static final int USER_OFFSET = 100000;
+     private static final int SANDBOX_OFFSET = 10000;
+-    private static final Pattern SALT = Pattern.compile("s [0-9a-f]{16}");
++    private static final String HEADER = "v 1";
+     private static final Pattern LINE = Pattern.compile("p (0|[1-9][0-9]{0,9}) (0|[1-9][0-9]{0,9})");
+     private static final Pattern NONE_LINE = Pattern.compile("n (0|[1-9][0-9]{0,9})");
+ 
+-    private final long salt;
+     private final Map<Integer, Integer> places;
+     private final Set<Integer> noPlace;
+ 
+-    private PersonaFile(long salt, Map<Integer, Integer> places, Set<Integer> noPlace) {
+-        this.salt = salt;
++    private PersonaFile(Map<Integer, Integer> places, Set<Integer> noPlace) {
+         this.places = places;
+         this.noPlace = noPlace;
+     }
+@@ -77,13 +75,8 @@ final class PersonaFile {
+             }
+             sorted.put(uid, place);
+         }
+-        // Sixteen hex digits, padded with zeros: String.format is refused by the Bluetooth build (AndroidFrameworkEfficientStrings).
+-        String hex = Long.toHexString(salt);
+-        StringBuilder b = new StringBuilder("s ");
+-        for (int i = hex.length(); i < 16; i++) {
+-            b.append('0');
+-        }
+-        b.append(hex).append('\n');
++        // Dedicated version header only; the master salt is never written to the 0644 persona file (audit L1).
++        StringBuilder b = new StringBuilder(HEADER).append('\n');
+         for (Map.Entry<Integer, Integer> e : sorted.entrySet()) {
+             b.append("p ").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
+         }
+@@ -100,7 +93,6 @@ final class PersonaFile {
+         }
+         Map<Integer, Integer> out = new HashMap<>();
+         Set<Integer> none = new HashSet<>();
+-        long salt = 0;
+         int start = 0;
+         int lines = 0;
+         while (start < text.length()) {
+@@ -111,10 +103,9 @@ final class PersonaFile {
+                 throw new IllegalArgumentException("too many lines");
+             }
+             if (lines == 1) {
+-                if (!SALT.matcher(line).matches()) {
+-                    throw new IllegalArgumentException("the salt line must come first");
++                if (!HEADER.equals(line)) {
++                    throw new IllegalArgumentException("the header line must come first");
+                 }
+-                salt = Long.parseUnsignedLong(line.substring(2), 16);
+                 continue;
+             }
+             if (NONE_LINE.matcher(line).matches()) {
+@@ -140,11 +131,7 @@ final class PersonaFile {
+                 throw new IllegalArgumentException("a uid is repeated");
+             }
+         }
+-        return new PersonaFile(salt, Collections.unmodifiableMap(out), Collections.unmodifiableSet(none));
+-    }
+-
+-    long salt() {
+-        return salt;
++        return new PersonaFile(Collections.unmodifiableMap(out), Collections.unmodifiableSet(none));
+     }
+ 
+     /**
+diff --git a/services/core/java/com/android/server/compartments/Places.java b/services/core/java/com/android/server/compartments/Places.java
+index 90d9ba5..fb4d0fa 100644
+--- a/services/core/java/com/android/server/compartments/Places.java
++++ b/services/core/java/com/android/server/compartments/Places.java
+@@ -291,43 +291,65 @@ final class Places {
+             return 0;
+         }
+         boolean known = !Double.isNaN(realLat) && !Double.isInfinite(realLat) && !Double.isNaN(realLon) && !Double.isInfinite(realLon);
+-        List<Place> far = new ArrayList<>();
+-        Place farthest = null;
+-        double farthestM = -1.0;
+-        List<Place> farWith = new ArrayList<>();
+-        Place farthestWith = null;
+-        double farthestWithM = -1.0;
++        List<Place> all = new ArrayList<>();
++        List<Place> allWith = new ArrayList<>();
+         for (Place p : places) {
+             if (!p.country.equals(countryIso)) {
+                 continue;
+             }
+-            double d = known ? Geo.distanceM(realLat, realLon, p.lat, p.lon) : Double.MAX_VALUE;
+-            boolean has = withCells != null && withCells.contains(p.id);
+-            if (d >= MIN_AUTOMATIC_DISTANCE_M) {
+-                far.add(p);
+-                if (has) {
+-                    farWith.add(p);
++            all.add(p);
++            if (withCells != null && withCells.contains(p.id)) {
++                allWith.add(p);
++            }
++        }
++        List<Place> pool = allWith.isEmpty() ? all : allWith;
++        if (pool.isEmpty()) {
++            return 0;
++        }
++        List<Place> candidates;
++        if (!known) {
++            candidates = pool;
++        } else {
++            double[] dists = new double[pool.size()];
++            double maxD = 0.0;
++            for (int i = 0; i < pool.size(); i++) {
++                Place p = pool.get(i);
++                double d = Geo.distanceM(realLat, realLon, p.lat, p.lon);
++                dists[i] = d;
++                if (d > maxD) {
++                    maxD = d;
+                 }
+             }
+-            if (d > farthestM) {
+-                farthestM = d;
+-                farthest = p;
++            // Adaptive exclusion radius for small countries (audit M5): avoids collapsing all apps to one border city.
++            double minDist = Math.min(MIN_AUTOMATIC_DISTANCE_M, Math.max(25_000.0, 0.35 * maxD));
++            candidates = new ArrayList<>();
++            for (int i = 0; i < pool.size(); i++) {
++                if (dists[i] >= minDist) {
++                    candidates.add(pool.get(i));
++                }
+             }
+-            if (has && d > farthestWithM) {
+-                farthestWithM = d;
+-                farthestWith = p;
++            int minPool = Math.min(4, pool.size());
++            if (candidates.isEmpty() || (maxD < 300_000.0 && candidates.size() < minPool)) {
++                Integer[] order = new Integer[pool.size()];
++                for (int i = 0; i < pool.size(); i++) {
++                    order[i] = i;
++                }
++                java.util.Arrays.sort(order, (a, b) -> {
++                    int c = Double.compare(dists[b], dists[a]);
++                    return c != 0 ? c : Integer.compare(pool.get(a).id, pool.get(b).id);
++                });
++                int take = Math.max(minPool, (pool.size() + 1) / 2);
++                candidates = new ArrayList<>(take);
++                for (int i = 0; i < take; i++) {
++                    Place p = pool.get(order[i]);
++                    if (dists[order[i]] >= 10_000.0 || candidates.isEmpty()) {
++                        candidates.add(p);
++                    }
++                }
+             }
+         }
+-        if (farthestWith != null) {
+-            // the country has places with cells: choose among those only
+-            far = farWith;
+-            farthest = farthestWith;
+-        }
+-        if (far.isEmpty()) {
+-            return farthest == null ? 0 : farthest.id;
+-        }
+         long countryHash = countryIso.charAt(0) * 31L + countryIso.charAt(1);
+-        return far.get((int) Math.floorMod(mix(seed ^ countryHash), (long) far.size())).id;
++        return candidates.get((int) Math.floorMod(mix(seed ^ countryHash), (long) candidates.size())).id;
+     }
+ 
+     /** splitmix64, the function of SensorModeTable::mix, so that the choice is stable per app and phone. */
+diff --git a/services/core/java/com/android/server/compartments/PolicyStore.java b/services/core/java/com/android/server/compartments/PolicyStore.java
+index 897e68c..e9956b7 100644
+--- a/services/core/java/com/android/server/compartments/PolicyStore.java
++++ b/services/core/java/com/android/server/compartments/PolicyStore.java
+@@ -302,24 +302,30 @@ final class PolicyStore {
+ 
+     /** The store that {@code data} holds, or {@link #EMPTY} for anything that is not a valid v1, v2 or v3 store. */
+     static PolicyStore decode(byte[] data) {
++        PolicyStore s = decodeStrict(data);
++        return s != null ? s : EMPTY;
++    }
++
++    /** The store that {@code data} holds, or {@code null} on any corruption/format error (audit M2). */
++    static PolicyStore decodeStrict(byte[] data) {
+         if (data == null) {
+-            return EMPTY;
++            return null;
+         }
+         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data))) {
+             if (in.readInt() != MAGIC) {
+-                return EMPTY;
++                return null;
+             }
+             int version = in.readByte();
+             if (version != 1 && version != 2 && version != VERSION) {
+-                return EMPTY;
++                return null;
+             }
+             AppPolicy d = readPolicy(in, version);
+             if (d == null || !validDefaults(d)) {
+-                return EMPTY;
++                return null;
+             }
+             int n = in.readInt();
+             if (n < 0 || n > MAX_APPS) {
+-                return EMPTY;
++                return null;
+             }
+             TreeMap<AppKey, AppPolicy> apps = new TreeMap<>();
+             for (int i = 0; i < n; i++) {
+@@ -327,16 +333,16 @@ final class PolicyStore {
+                 String pkg = in.readUTF();
+                 AppPolicy p = readPolicy(in, version);
+                 if (p == null || !validUserId(userId) || !validPackage(pkg)) {
+-                    return EMPTY;
++                    return null;
+                 }
+                 AppKey key = new AppKey(userId, pkg);
+                 if (apps.put(key, p) != null) {
+-                    return EMPTY;
++                    return null;
+                 }
+             }
+-            return in.read() == -1 ? new PolicyStore(d, apps) : EMPTY;
++            return in.read() == -1 ? new PolicyStore(d, apps) : null;
+         } catch (IOException e) {
+-            return EMPTY;
++            return null;
+         }
+     }
+ 
+diff --git a/services/core/java/com/android/server/compartments/Profiles.java b/services/core/java/com/android/server/compartments/Profiles.java
+index d948859..84218ac 100644
+--- a/services/core/java/com/android/server/compartments/Profiles.java
++++ b/services/core/java/com/android/server/compartments/Profiles.java
+@@ -24,11 +24,14 @@ final class Profiles {
+         return c == Cls.SENSORS || c == Cls.LOCATION || v != Value.SUBSTITUTE;
+     }
+ 
+-    /** The value a profile gives a class when the user has not set that class (spec section 3). */
++    /** The value a profile gives a class when the user has not set that class (spec section 3, audit M8). */
+     static Value defaultValue(Profile p, Cls c) {
+         if (c == Cls.SENSORS || c == Cls.LOCATION) {
+             return p == Profile.ISOLATED ? Value.SUBSTITUTE : Value.REAL;
+         }
++        if (c == Cls.LOOPBACK) {
++            return Value.BLOCKED;  // Trusted defaults to BLOCKED too; explicit per-app override opens loopback
++        }
+         return p == Profile.TRUSTED ? Value.REAL : Value.BLOCKED;
+     }
+ 
+diff --git a/services/core/java/com/android/server/compartments/StandingFix.java b/services/core/java/com/android/server/compartments/StandingFix.java
+index a6962ba..fac8997 100644
+--- a/services/core/java/com/android/server/compartments/StandingFix.java
++++ b/services/core/java/com/android/server/compartments/StandingFix.java
+@@ -122,10 +122,10 @@ public final class StandingFix {
+         long latencyMs = MIN_LATENCY_MS + rnd.nextInt(LATENCY_SPAN_MS);
+         long elapsed = nowNs - latencyMs * NANOS_PER_MS;
+         if (elapsed <= lastElapsedNs) {
+-            elapsed = lastElapsedNs + NANOS_PER_MS;
++            elapsed = Math.min(nowNs, lastElapsedNs + NANOS_PER_MS);
+         }
+         lastElapsedNs = elapsed;
+-        long timeMs = wallMs - (nowNs - elapsed) / NANOS_PER_MS;
++        long timeMs = wallMs - Math.max(0L, (nowNs - elapsed) / NANOS_PER_MS);
+ 
+         float speed = 0f;
+         float speedAcc = 0f;
+diff --git a/services/core/java/com/android/server/location/geofence/GeofenceManager.java b/services/core/java/com/android/server/location/geofence/GeofenceManager.java
+index d3ceddd..69cac9b 100644
+--- a/services/core/java/com/android/server/location/geofence/GeofenceManager.java
++++ b/services/core/java/com/android/server/location/geofence/GeofenceManager.java
+@@ -216,9 +216,42 @@ public class GeofenceManager extends
+             return false;
+         }
+ 
++        // ObliviOS (audit C1): enforce Compartments withheld location and persona translation
++        // before computing geofence distance or firing proximity alerts.
++        @Nullable
++        private Location resolveForCompartments(Location location) {
++            com.android.server.compartments.CompartmentsInternal compartments =
++                    com.android.server.LocalServices.getService(
++                            com.android.server.compartments.CompartmentsInternal.class);
++            if (compartments == null) {
++                return location;
++            }
++            int uid = mIdentity.getUid();
++            if (compartments.locationWithheld(uid)) {
++                return null;
++            }
++            com.android.server.compartments.CompartmentsInternal.PersonaView persona =
++                    compartments.personaFor(uid);
++            if (persona == null) {
++                return location;
++            }
++            if (mInjector != null && mInjector.getEmergencyHelper().isInEmergency(0)) {
++                return location;
++            }
++            double[] xy = persona.track.apply(location.getLatitude(), location.getLongitude());
++            Location translated = new Location(location);
++            translated.setLatitude(xy[0]);
++            translated.setLongitude(xy[1]);
++            return translated;
++        }
++
+         double getDistanceToBoundary(Location location) {
+-            if (!location.equals(mCachedLocation)) {
+-                mCachedLocation = location;
++            Location effective = resolveForCompartments(location);
++            if (effective == null) {
++                return Double.MAX_VALUE;
++            }
++            if (!effective.equals(mCachedLocation)) {
++                mCachedLocation = effective;
+                 mCachedLocationDistanceM = mCenter.distanceTo(mCachedLocation);
+             }
+ 
+@@ -232,7 +265,12 @@ public class GeofenceManager extends
+                 return null;
+             }
+ 
+-            mCachedLocation = location;
++            Location effective = resolveForCompartments(location);
++            if (effective == null) {
++                return null;
++            }
++
++            mCachedLocation = effective;
+             mCachedLocationDistanceM = mCenter.distanceTo(mCachedLocation);
+ 
+             int oldState = mGeofenceState;
+-- 
+2.47.3
+

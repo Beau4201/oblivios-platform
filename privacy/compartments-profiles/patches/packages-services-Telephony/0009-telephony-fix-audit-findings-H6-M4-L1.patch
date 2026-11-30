@@ -1,0 +1,411 @@
+From 131429cb55ba8195fa539c9791c375579241d888 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 30 Nov 2026 18:00:18 +0100
+Subject: [PATCH] telephony: fix audit findings H6, M4, L1
+
+Guards ITelephony.getNetworkCountryIsoForPhone server-side (H6), uses per-app
+seeded cells and differentiated signal strengths with preserved MNC width (M4),
+and syncs PersonaFile/PersonaReader (L1).
+---
+ src/com/android/phone/CellSubset.java         |  34 +++++-
+ src/com/android/phone/PersonaCells.java       | 108 ++++++++++++++++--
+ src/com/android/phone/PersonaFile.java        |  27 ++---
+ src/com/android/phone/PersonaReader.java      |  17 ++-
+ .../android/phone/PhoneInterfaceManager.java  |  14 ++-
+ 5 files changed, 164 insertions(+), 36 deletions(-)
+
+diff --git a/src/com/android/phone/CellSubset.java b/src/com/android/phone/CellSubset.java
+index 28b9fc4..fdbcecc 100644
+--- a/src/com/android/phone/CellSubset.java
++++ b/src/com/android/phone/CellSubset.java
+@@ -29,12 +29,18 @@ final class CellSubset {
+     static final class Cell {
+         final int mcc;
+         final int mnc;
++        final String mncStr;
+         final int tac;
+         final long cid;
+ 
+         Cell(int mcc, int mnc, int tac, long cid) {
++            this(mcc, mnc, (mnc < 10 ? "0" : "") + mnc, tac, cid);
++        }
++
++        Cell(int mcc, int mnc, String mncStr, int tac, long cid) {
+             this.mcc = mcc;
+             this.mnc = mnc;
++            this.mncStr = mncStr;
+             this.tac = tac;
+             this.cid = cid;
+         }
+@@ -59,8 +65,8 @@ final class CellSubset {
+             if (++lines > MAX_LINES) {
+                 throw new IllegalArgumentException("too many lines");
+             }
+-            // five fields, each of the grammar 0|[1-9][0-9]{0,9} (ASCII digits, no sign, no leading zero), the first four
+-            // ended by a tab and the fifth by the newline; the file ends in a newline, so the inner loop always stops
++            // five fields: ASCII digits, no sign; leading zeros allowed only on field 2 (MNC, 2- or 3-digit codes like 010)
++            String mncStr = null;
+             for (int k = 0; k < 5; k++) {
+                 int s = p;
+                 long n = 0;
+@@ -72,7 +78,16 @@ final class CellSubset {
+                     n = n * 10 + (c - '0');
+                     p++;
+                 }
+-                if (p == s || (p - s > 1 && tsv.charAt(s) == '0')) {
++                int len = p - s;
++                if (len == 0) {
++                    throw new IllegalArgumentException("not a number");
++                }
++                if (k == 2) {
++                    if (len > 3) {
++                        throw new IllegalArgumentException("not a number");
++                    }
++                    mncStr = len >= 2 ? tsv.substring(s, p) : ("0" + tsv.substring(s, p));
++                } else if (len > 1 && tsv.charAt(s) == '0') {
+                     throw new IllegalArgumentException("not a number");
+                 }
+                 if (c != (k < 4 ? '\t' : '\n')) {
+@@ -93,7 +108,7 @@ final class CellSubset {
+             if (list.size() >= MAX_PER_PLACE) {
+                 throw new IllegalArgumentException("too many cells for one place");
+             }
+-            list.add(new Cell((int) mcc, (int) mnc, (int) tac, cid));
++            list.add(new Cell((int) mcc, (int) mnc, mncStr, (int) tac, cid));
+         }
+         return new CellSubset(out);
+     }
+@@ -108,7 +123,7 @@ final class CellSubset {
+             return "";
+         }
+         Cell first = all.get(0);
+-        return first.mcc + (first.mnc < 10 ? "0" : "") + first.mnc;  // not String.format: the digits would follow the locale
++        return first.mcc + first.mncStr;  // preserves 3-digit leading-zero MNCs such as 010 (audit M4)
+     }
+ 
+     /** The ids of the places that have at least one cell. */
+@@ -116,6 +131,15 @@ final class CellSubset {
+         return Collections.unmodifiableSet(byPlace.keySet());
+     }
+ 
++    /** All cells of the place in file order (at most {@link #MAX_PER_PLACE}); empty for a place without cells. */
++    List<Cell> allCellsFor(int placeId) {
++        List<Cell> all = byPlace.get(placeId);
++        if (all == null) {
++            return Collections.emptyList();
++        }
++        return Collections.unmodifiableList(new ArrayList<>(all));
++    }
++
+     /** At most 8 cells of the place in file order; empty for a place without cells. */
+     List<Cell> cellsFor(int placeId) {
+         List<Cell> all = byPlace.get(placeId);
+diff --git a/src/com/android/phone/PersonaCells.java b/src/com/android/phone/PersonaCells.java
+index fcebf4e..89ab162 100644
+--- a/src/com/android/phone/PersonaCells.java
++++ b/src/com/android/phone/PersonaCells.java
+@@ -45,31 +45,101 @@ final class PersonaCells {
+         return mReader.hasPersona(uid);
+     }
+ 
++    private static final int[] LTE_EARFCNS = {1300, 1850, 3100, 6300};
++
+     /** The cells of the place, the first one serving; an empty list for a place without cells. */
+     List<CellInfo> infos(int placeId) {
+-        List<CellSubset.Cell> cells = cellsFor(placeId);
++        return infos(0, placeId);
++    }
++
++    /**
++     * A per-app seeded subset of cells for the place with differentiated serving vs neighbour signal strengths (audit M4);
++     * an empty list for a place without cells.
++     */
++    List<CellInfo> infos(int uid, int placeId) {
++        List<CellSubset.Cell> cells = cellsFor(uid, placeId);
+         List<CellInfo> out = new ArrayList<>(cells.size());
+         long now = SystemClock.elapsedRealtimeNanos();
++        long baseSeed = mix(((long) uid << 32) ^ (placeId * 0x9E3779B97F4A7C15L));
+         for (int i = 0; i < cells.size(); i++) {
++            long h = mix(baseSeed ^ (i * 0xBF58476D1CE4E5B9L));
++            CellSignalStrengthLte sig;
++            if (i == 0) {
++                int rssi = -63 - (int) (Math.floorMod(h, 11));
++                int rsrp = -84 - (int) (Math.floorMod(h >>> 8, 15));
++                int rsrq = -7 - (int) (Math.floorMod(h >>> 16, 5));
++                int rssnr = 8 + (int) (Math.floorMod(h >>> 24, 11));
++                int cqi = 9 + (int) (Math.floorMod(h >>> 32, 5));
++                int ta = 1 + (int) (Math.floorMod(h >>> 40, 8));
++                sig = new CellSignalStrengthLte(rssi, rsrp, rsrq, rssnr, cqi, ta);
++            } else {
++                int rsrp = -96 - (i * 2) - (int) (Math.floorMod(h, 9));
++                int rsrq = -10 - (int) (Math.floorMod(h >>> 8, 7));
++                sig = new CellSignalStrengthLte(CellInfo.UNAVAILABLE, rsrp, rsrq,
++                        CellInfo.UNAVAILABLE, CellInfo.UNAVAILABLE, CellInfo.UNAVAILABLE);
++            }
+             out.add(new CellInfoLte(i == 0 ? CellInfo.CONNECTION_PRIMARY_SERVING : CellInfo.CONNECTION_NONE, i == 0, now,
+-                    identity(cells.get(i)), new CellSignalStrengthLte(-65, -95, -10, 10, 10, 0), new CellConfigLte(false)));
++                    identity(cells.get(i)), sig, new CellConfigLte(false)));
+         }
+         return out;
+     }
+ 
+     /** The identity of the first cell of the place; the empty identity of a phone without service for a place without cells. */
+     CellIdentity location(int placeId) {
+-        List<CellSubset.Cell> cells = cellsFor(placeId);
++        return location(0, placeId);
++    }
++
++    private volatile java.util.Map<Integer, String> mPlaceCountries;
++
++    /** Lowercase ISO country code for the persona place, or "" when placeless or unknown (audit H6). */
++    String countryOf(int placeId) {
++        if (placeId <= 0) {
++            return "";
++        }
++        java.util.Map<Integer, String> map = mPlaceCountries;
++        if (map == null) {
++            java.util.Map<Integer, String> loaded = new java.util.HashMap<>();
++            File f = new File("/product/etc/compartments/places.tsv");
++            if (f.isFile() && f.length() <= MAX_FILE_BYTES) {
++                try {
++                    for (String line : Files.readAllLines(f.toPath(), StandardCharsets.UTF_8)) {
++                        int t1 = line.indexOf('\t');
++                        int t2 = t1 < 0 ? -1 : line.indexOf('\t', t1 + 1);
++                        int t3 = t2 < 0 ? -1 : line.indexOf('\t', t2 + 1);
++                        if (t1 > 0 && t3 > t2 + 1) {
++                            try {
++                                int id = Integer.parseInt(line.substring(0, t1));
++                                loaded.put(id, line.substring(t2 + 1, t3).toLowerCase(java.util.Locale.ROOT));
++                            } catch (NumberFormatException ignored) {
++                                // ignore malformed row
++                            }
++                        }
++                    }
++                } catch (IOException ignored) {
++                    // empty map
++                }
++            }
++            mPlaceCountries = loaded;
++            map = loaded;
++        }
++        String c = map.get(placeId);
++        return c == null ? "" : c;
++    }
++
++    /** The identity of the per-app serving cell of the place; empty identity for a place without cells. */
++    CellIdentity location(int uid, int placeId) {
++        List<CellSubset.Cell> cells = cellsFor(uid, placeId);
+         return cells.isEmpty() ? new CellIdentityGsm() : identity(cells.get(0));
+     }
+ 
+     private static CellIdentityLte identity(CellSubset.Cell c) {
+         int ci = (int) (c.cid & LTE_CI_MASK);
+-        return new CellIdentityLte(ci, ci % LTE_PCI_COUNT, c.tac, CellInfo.UNAVAILABLE, new int[0], CellInfo.UNAVAILABLE,
+-                String.valueOf(c.mcc), (c.mnc < 10 ? "0" : "") + c.mnc, "", "", Collections.<String>emptyList(), null);
++        int earfcn = LTE_EARFCNS[Math.floorMod(ci, LTE_EARFCNS.length)];
++        return new CellIdentityLte(ci, ci % LTE_PCI_COUNT, c.tac, earfcn, new int[0], CellInfo.UNAVAILABLE,
++                String.valueOf(c.mcc), c.mncStr, "", "", Collections.<String>emptyList(), null);
+     }
+ 
+-    private List<CellSubset.Cell> cellsFor(int placeId) {
++    private List<CellSubset.Cell> cellsFor(int uid, int placeId) {
+         CellSubset cells;
+         synchronized (mLock) {
+             if (!mRead) {
+@@ -78,7 +148,31 @@ final class PersonaCells {
+             }
+             cells = mCells;
+         }
+-        return cells == null ? Collections.<CellSubset.Cell>emptyList() : cells.cellsFor(placeId);
++        if (cells == null) {
++            return Collections.emptyList();
++        }
++        List<CellSubset.Cell> all = cells.allCellsFor(placeId);
++        if (all.size() <= 1 || uid == 0) {
++            return all.size() <= CellSubset.RETURNED ? all : all.subList(0, CellSubset.RETURNED);
++        }
++        List<CellSubset.Cell> copy = new ArrayList<>(all);
++        long seed = mix(((long) uid << 32) ^ (placeId * 0x9E3779B97F4A7C15L));
++        int take = Math.min(CellSubset.RETURNED, copy.size());
++        for (int i = 0; i < take; i++) {
++            seed = mix(seed);
++            int j = i + (int) Math.floorMod(seed, (long) (copy.size() - i));
++            CellSubset.Cell tmp = copy.get(i);
++            copy.set(i, copy.get(j));
++            copy.set(j, tmp);
++        }
++        return copy.subList(0, take);
++    }
++
++    private static long mix(long z) {
++        z += 0x9E3779B97F4A7C15L;
++        z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
++        z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
++        return z ^ (z >>> 31);
+     }
+ 
+     /** The cell data of the image; no cells at all when it has none or the file is not exactly a file of the format. */
+diff --git a/src/com/android/phone/PersonaFile.java b/src/com/android/phone/PersonaFile.java
+index fa18e70..360121b 100644
+--- a/src/com/android/phone/PersonaFile.java
++++ b/src/com/android/phone/PersonaFile.java
+@@ -28,16 +28,14 @@ final class PersonaFile {
+     private static final int LAST_APP_ID = 19999;
+     private static final int USER_OFFSET = 100000;
+     private static final int SANDBOX_OFFSET = 10000;
+-    private static final Pattern SALT = Pattern.compile("s [0-9a-f]{16}");
++    private static final String HEADER = "v 1";
+     private static final Pattern LINE = Pattern.compile("p (0|[1-9][0-9]{0,9}) (0|[1-9][0-9]{0,9})");
+     private static final Pattern NONE_LINE = Pattern.compile("n (0|[1-9][0-9]{0,9})");
+ 
+-    private final long salt;
+     private final Map<Integer, Integer> places;
+     private final Set<Integer> noPlace;
+ 
+-    private PersonaFile(long salt, Map<Integer, Integer> places, Set<Integer> noPlace) {
+-        this.salt = salt;
++    private PersonaFile(Map<Integer, Integer> places, Set<Integer> noPlace) {
+         this.places = places;
+         this.noPlace = noPlace;
+     }
+@@ -77,13 +75,8 @@ final class PersonaFile {
+             }
+             sorted.put(uid, place);
+         }
+-        // Sixteen hex digits, padded with zeros: String.format is refused by the Bluetooth build (AndroidFrameworkEfficientStrings).
+-        String hex = Long.toHexString(salt);
+-        StringBuilder b = new StringBuilder("s ");
+-        for (int i = hex.length(); i < 16; i++) {
+-            b.append('0');
+-        }
+-        b.append(hex).append('\n');
++        // Dedicated version header only; the master salt is never written to the 0644 persona file (audit L1).
++        StringBuilder b = new StringBuilder(HEADER).append('\n');
+         for (Map.Entry<Integer, Integer> e : sorted.entrySet()) {
+             b.append("p ").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
+         }
+@@ -100,7 +93,6 @@ final class PersonaFile {
+         }
+         Map<Integer, Integer> out = new HashMap<>();
+         Set<Integer> none = new HashSet<>();
+-        long salt = 0;
+         int start = 0;
+         int lines = 0;
+         while (start < text.length()) {
+@@ -111,10 +103,9 @@ final class PersonaFile {
+                 throw new IllegalArgumentException("too many lines");
+             }
+             if (lines == 1) {
+-                if (!SALT.matcher(line).matches()) {
+-                    throw new IllegalArgumentException("the salt line must come first");
++                if (!HEADER.equals(line)) {
++                    throw new IllegalArgumentException("the header line must come first");
+                 }
+-                salt = Long.parseUnsignedLong(line.substring(2), 16);
+                 continue;
+             }
+             if (NONE_LINE.matcher(line).matches()) {
+@@ -140,11 +131,7 @@ final class PersonaFile {
+                 throw new IllegalArgumentException("a uid is repeated");
+             }
+         }
+-        return new PersonaFile(salt, Collections.unmodifiableMap(out), Collections.unmodifiableSet(none));
+-    }
+-
+-    long salt() {
+-        return salt;
++        return new PersonaFile(Collections.unmodifiableMap(out), Collections.unmodifiableSet(none));
+     }
+ 
+     /**
+diff --git a/src/com/android/phone/PersonaReader.java b/src/com/android/phone/PersonaReader.java
+index 74da082..21fbd92 100644
+--- a/src/com/android/phone/PersonaReader.java
++++ b/src/com/android/phone/PersonaReader.java
+@@ -30,6 +30,11 @@ public final class PersonaReader {
+     private PersonaFile mFile;
+     private long mLoadedAtMs;
+     private boolean mLoaded;
++    private boolean mHaveStat;
++    private long mIno;
++    private long mMtimeSec;
++    private long mMtimeNsec;
++    private long mSize;
+ 
+     public PersonaReader() {
+         this(PATH, SYSTEM_UID);
+@@ -80,6 +85,10 @@ public final class PersonaReader {
+                     || st.st_size < 0 || st.st_size > MAX_BYTES) {
+                 return null;
+             }
++            if (mHaveStat && st.st_ino == mIno && st.st_mtim.tv_sec == mMtimeSec
++                    && st.st_mtim.tv_nsec == mMtimeNsec && st.st_size == mSize) {
++                return null;  // unchanged on disk: keep mFile without re-reading or re-parsing (audit L1)
++            }
+             byte[] buf = new byte[(int) st.st_size];
+             int n = 0;
+             while (n < buf.length) {
+@@ -89,7 +98,13 @@ public final class PersonaReader {
+                 }
+                 n += r;
+             }
+-            return PersonaFile.parse(new String(buf, StandardCharsets.UTF_8));
++            PersonaFile parsed = PersonaFile.parse(new String(buf, StandardCharsets.UTF_8));
++            mHaveStat = true;
++            mIno = st.st_ino;
++            mMtimeSec = st.st_mtim.tv_sec;
++            mMtimeNsec = st.st_mtim.tv_nsec;
++            mSize = st.st_size;
++            return parsed;
+         } catch (ErrnoException | IOException | RuntimeException e) {
+             return null;
+         } finally {
+diff --git a/src/com/android/phone/PhoneInterfaceManager.java b/src/com/android/phone/PhoneInterfaceManager.java
+index 8d85b71..484f8bd 100644
+--- a/src/com/android/phone/PhoneInterfaceManager.java
++++ b/src/com/android/phone/PhoneInterfaceManager.java
+@@ -3362,7 +3362,8 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+ 
+         // FreeholdOS (ADR-208): an app with a persona is told the first cell of its place, or no cell when it has no place
+         if (mPersonaCells.hasPersona(Binder.getCallingUid())) {
+-            return mPersonaCells.location(mPersonaCells.placeOf(Binder.getCallingUid()));
++            int uid = Binder.getCallingUid();
++            return mPersonaCells.location(uid, mPersonaCells.placeOf(uid));
+         }
+ 
+         WorkSource workSource = getWorkSource(Binder.getCallingUid());
+@@ -3383,6 +3384,11 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+             enforceTelephonyFeatureWithException(getCurrentPackageName(),
+                     PackageManager.FEATURE_TELEPHONY_RADIO_ACCESS, "getNetworkCountryIsoForPhone");
+         }
++        // Audit H6: server-side guard so direct ITelephony Binder calls cannot bypass PersonaProcess.
++        final int callingUid = Binder.getCallingUid();
++        if (mPersonaCells.hasPersona(callingUid)) {
++            return mPersonaCells.countryOf(mPersonaCells.placeOf(callingUid));
++        }
+ 
+         // Reporting the correct network country is ambiguous when IWLAN could conflict with
+         // registered cell info, so return a NULL country instead.
+@@ -3516,7 +3522,8 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+ 
+         // FreeholdOS (ADR-208): an app with a persona is told the cells of its place (none without a place), never the cells of the radio
+         if (mPersonaCells.hasPersona(Binder.getCallingUid())) {
+-            return mPersonaCells.infos(mPersonaCells.placeOf(Binder.getCallingUid()));
++            int uid = Binder.getCallingUid();
++            return mPersonaCells.infos(uid, mPersonaCells.placeOf(uid));
+         }
+ 
+         final int targetSdk = TelephonyPermissions.getTargetSdk(mApp, callingPackage);
+@@ -3603,7 +3610,8 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+         // FreeholdOS (ADR-208): an app with a persona is told the cells of its place (none without a place), never the cells of the radio
+         if (mPersonaCells.hasPersona(Binder.getCallingUid())) {
+             try {
+-                cb.onCellInfo(mPersonaCells.infos(mPersonaCells.placeOf(Binder.getCallingUid())));
++                int uid = Binder.getCallingUid();
++                cb.onCellInfo(mPersonaCells.infos(uid, mPersonaCells.placeOf(uid)));
+             } catch (RemoteException re) {
+                 // Drop without consequences
+             }
+-- 
+2.47.3
+

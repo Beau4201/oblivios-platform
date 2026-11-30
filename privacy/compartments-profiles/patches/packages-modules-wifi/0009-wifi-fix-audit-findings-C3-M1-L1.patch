@@ -1,0 +1,310 @@
+From 825ea8f0044e13591e739281e35b8ef735f294e9 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 30 Nov 2026 18:00:18 +0100
+Subject: [PATCH] wifi: fix audit findings C3, M1, L1
+
+Enforces persona checks centrally in checkCallers*LocationPermission, returns
+persona country in getCountryCode (C3), replaces persona-disclosing exception
+messages with upstream strings (M1), and syncs PersonaFile/PersonaReader (L1).
+---
+ .../com/android/server/wifi/PersonaFile.java  | 27 +++------
+ .../android/server/wifi/PersonaReader.java    | 17 +++++-
+ .../android/server/wifi/WifiServiceImpl.java  | 55 +++++++++++++++++--
+ .../server/wifi/util/WifiPermissionsUtil.java | 37 ++++++++++---
+ 4 files changed, 103 insertions(+), 33 deletions(-)
+
+diff --git a/service/java/com/android/server/wifi/PersonaFile.java b/service/java/com/android/server/wifi/PersonaFile.java
+index 1a852d1..cdbd0ac 100644
+--- a/service/java/com/android/server/wifi/PersonaFile.java
++++ b/service/java/com/android/server/wifi/PersonaFile.java
+@@ -28,16 +28,14 @@ final class PersonaFile {
+     private static final int LAST_APP_ID = 19999;
+     private static final int USER_OFFSET = 100000;
+     private static final int SANDBOX_OFFSET = 10000;
+-    private static final Pattern SALT = Pattern.compile("s [0-9a-f]{16}");
++    private static final String HEADER = "v 1";
+     private static final Pattern LINE = Pattern.compile("p (0|[1-9][0-9]{0,9}) (0|[1-9][0-9]{0,9})");
+     private static final Pattern NONE_LINE = Pattern.compile("n (0|[1-9][0-9]{0,9})");
+ 
+-    private final long salt;
+     private final Map<Integer, Integer> places;
+     private final Set<Integer> noPlace;
+ 
+-    private PersonaFile(long salt, Map<Integer, Integer> places, Set<Integer> noPlace) {
+-        this.salt = salt;
++    private PersonaFile(Map<Integer, Integer> places, Set<Integer> noPlace) {
+         this.places = places;
+         this.noPlace = noPlace;
+     }
+@@ -77,13 +75,8 @@ final class PersonaFile {
+             }
+             sorted.put(uid, place);
+         }
+-        // Sixteen hex digits, padded with zeros: String.format is refused by the Bluetooth build (AndroidFrameworkEfficientStrings).
+-        String hex = Long.toHexString(salt);
+-        StringBuilder b = new StringBuilder("s ");
+-        for (int i = hex.length(); i < 16; i++) {
+-            b.append('0');
+-        }
+-        b.append(hex).append('\n');
++        // Dedicated version header only; the master salt is never written to the 0644 persona file (audit L1).
++        StringBuilder b = new StringBuilder(HEADER).append('\n');
+         for (Map.Entry<Integer, Integer> e : sorted.entrySet()) {
+             b.append("p ").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
+         }
+@@ -100,7 +93,6 @@ final class PersonaFile {
+         }
+         Map<Integer, Integer> out = new HashMap<>();
+         Set<Integer> none = new HashSet<>();
+-        long salt = 0;
+         int start = 0;
+         int lines = 0;
+         while (start < text.length()) {
+@@ -111,10 +103,9 @@ final class PersonaFile {
+                 throw new IllegalArgumentException("too many lines");
+             }
+             if (lines == 1) {
+-                if (!SALT.matcher(line).matches()) {
+-                    throw new IllegalArgumentException("the salt line must come first");
++                if (!HEADER.equals(line)) {
++                    throw new IllegalArgumentException("the header line must come first");
+                 }
+-                salt = Long.parseUnsignedLong(line.substring(2), 16);
+                 continue;
+             }
+             if (NONE_LINE.matcher(line).matches()) {
+@@ -140,11 +131,7 @@ final class PersonaFile {
+                 throw new IllegalArgumentException("a uid is repeated");
+             }
+         }
+-        return new PersonaFile(salt, Collections.unmodifiableMap(out), Collections.unmodifiableSet(none));
+-    }
+-
+-    long salt() {
+-        return salt;
++        return new PersonaFile(Collections.unmodifiableMap(out), Collections.unmodifiableSet(none));
+     }
+ 
+     /**
+diff --git a/service/java/com/android/server/wifi/PersonaReader.java b/service/java/com/android/server/wifi/PersonaReader.java
+index 036d396..983b1eb 100644
+--- a/service/java/com/android/server/wifi/PersonaReader.java
++++ b/service/java/com/android/server/wifi/PersonaReader.java
+@@ -30,6 +30,11 @@ public final class PersonaReader {
+     private PersonaFile mFile;
+     private long mLoadedAtMs;
+     private boolean mLoaded;
++    private boolean mHaveStat;
++    private long mIno;
++    private long mMtimeSec;
++    private long mMtimeNsec;
++    private long mSize;
+ 
+     public PersonaReader() {
+         this(PATH, SYSTEM_UID);
+@@ -80,6 +85,10 @@ public final class PersonaReader {
+                     || st.st_size < 0 || st.st_size > MAX_BYTES) {
+                 return null;
+             }
++            if (mHaveStat && st.st_ino == mIno && st.st_mtim.tv_sec == mMtimeSec
++                    && st.st_mtim.tv_nsec == mMtimeNsec && st.st_size == mSize) {
++                return null;  // unchanged on disk: keep mFile without re-reading or re-parsing (audit L1)
++            }
+             byte[] buf = new byte[(int) st.st_size];
+             int n = 0;
+             while (n < buf.length) {
+@@ -89,7 +98,13 @@ public final class PersonaReader {
+                 }
+                 n += r;
+             }
+-            return PersonaFile.parse(new String(buf, StandardCharsets.UTF_8));
++            PersonaFile parsed = PersonaFile.parse(new String(buf, StandardCharsets.UTF_8));
++            mHaveStat = true;
++            mIno = st.st_ino;
++            mMtimeSec = st.st_mtim.tv_sec;
++            mMtimeNsec = st.st_mtim.tv_nsec;
++            mSize = st.st_size;
++            return parsed;
+         } catch (ErrnoException | IOException | RuntimeException e) {
+             return null;
+         } finally {
+diff --git a/service/java/com/android/server/wifi/WifiServiceImpl.java b/service/java/com/android/server/wifi/WifiServiceImpl.java
+index c9e4d8d..0379143 100644
+--- a/service/java/com/android/server/wifi/WifiServiceImpl.java
++++ b/service/java/com/android/server/wifi/WifiServiceImpl.java
+@@ -5874,14 +5874,61 @@ public class WifiServiceImpl extends IWifiManager.Stub {
+      * not.
+      * Returns null when there is no country code available.
+      */
++    private volatile java.util.Map<Integer, String> mPersonaPlaceCountries;
++
++    private String personaCountryOf(int placeId) {
++        if (placeId <= 0) {
++            return null;
++        }
++        java.util.Map<Integer, String> map = mPersonaPlaceCountries;
++        if (map == null) {
++            java.util.Map<Integer, String> loaded = new java.util.HashMap<>();
++            java.io.File f = new java.io.File("/product/etc/compartments/places.tsv");
++            if (f.isFile() && f.length() <= 16 * 1024 * 1024) {
++                try (java.io.BufferedReader br = new java.io.BufferedReader(
++                        new java.io.FileReader(f, java.nio.charset.StandardCharsets.UTF_8))) {
++                    String line;
++                    while ((line = br.readLine()) != null) {
++                        int t1 = line.indexOf('\t');
++                        int t2 = t1 < 0 ? -1 : line.indexOf('\t', t1 + 1);
++                        int t3 = t2 < 0 ? -1 : line.indexOf('\t', t2 + 1);
++                        if (t1 > 0 && t3 > t2 + 1) {
++                            try {
++                                int id = Integer.parseInt(line.substring(0, t1));
++                                loaded.put(id, line.substring(t2 + 1, t3));
++                            } catch (NumberFormatException ignored) {
++                                // ignore malformed row
++                            }
++                        }
++                    }
++                } catch (java.io.IOException ignored) {
++                    // fall through with empty map
++                }
++            }
++            mPersonaPlaceCountries = loaded;
++            map = loaded;
++        }
++        return map.get(placeId);
++    }
++
+     @Override
+     public String getCountryCode(String packageName, String featureId) {
+         int uid = Binder.getCallingUid();
+         mWifiPermissionsUtil.checkPackage(uid, packageName);
+-        if (!mWifiPermissionsUtil.checkNetworkSettingsPermission(uid)
+-                && !mWifiPermissionsUtil.checkCallersCoarseLocationPermission(
+-                        packageName, featureId, uid, "getCountryCode")) {
+-            throw new SecurityException("Caller has no permission to get country code.");
++        if (!mWifiPermissionsUtil.checkNetworkSettingsPermission(uid)) {
++            // Audit C3: for a caller with a Compartments persona that holds coarse location,
++            // return its persona country code instead of the real 802.11d regulatory country.
++            if (mWifiPermissionsUtil.hasPersona(uid)) {
++                if (mContext.checkPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION,
++                        Binder.getCallingPid(), uid) != PackageManager.PERMISSION_GRANTED) {
++                    throw new SecurityException("Caller has no permission to get country code.");
++                }
++                return personaCountryOf(mWifiPermissionsUtil.personaPlaceOf(uid));
++            }
++            if (!mWifiPermissionsUtil.checkCallersCoarseLocationPermission(
++                    packageName, featureId, uid, "getCountryCode")) {
++                throw new SecurityException("Caller has no permission to get country code.");
++            }
+         }
+         if (mVerboseLoggingEnabled) {
+             mLog.info("getCountryCode uid=%").c(Binder.getCallingUid()).flush();
+diff --git a/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java b/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java
+index c83c4d0..e7ec58c 100644
+--- a/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java
++++ b/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java
+@@ -168,9 +168,20 @@ public class WifiPermissionsUtil {
+      * @param featureId The feature in the package
+      * @param uid The uid of the package
+      */
++    /** Whether the app of this uid has a Compartments persona (audit C3). */
++    public boolean hasPersona(int uid) {
++        return mPersona.hasPersona(uid);
++    }
++
++    /** The persona place id of this uid, or 0 when none (audit C3). */
++    public int personaPlaceOf(int uid) {
++        return mPersona.placeOf(uid);
++    }
++
+     public void enforceLocationPermission(String pkgName, @Nullable String featureId, int uid) {
+         if (mPersona.hasPersona(uid)) {
+-            throw new SecurityException("UID " + uid + " has a persona: no location access");
++            throw new SecurityException(
++                    "UID " + uid + " does not have Coarse/Fine Location permission");
+         }
+         if (!checkCallersLocationPermission(pkgName, featureId,
+                 uid, /* coarseForTargetSdkLessThanQ */ true, null)) {
+@@ -226,10 +237,10 @@ public class WifiPermissionsUtil {
+         String packageName = attributionSource.getPackageName();
+         int uid = attributionSource.getUid();
+         checkPackage(uid, packageName);
+-        // Compartments (D6): also an app that renounces location (neverForLocation) is refused; ranging, Aware and Wi-Fi Direct
+-        // would still give it distances to access points whose place it knows.
++        // Compartments (D6, audit M1): also an app that renounces location (neverForLocation) is refused; use upstream message.
+         if (mPersona.hasPersona(uid)) {
+-            throw new SecurityException("UID " + uid + " has a persona: no nearby Wi-Fi devices");
++            throw new SecurityException("package=" + packageName + " UID=" + uid
++                    + " does not have nearby devices permission.");
+         }
+         // Apps with NETWORK_SETTINGS, NETWORK_SETUP_WIZARD, NETWORK_MANAGED_PROVISIONING,
+         // NETWORK_STACK & MAINLINE_NETWORK_STACK, RADIO_SCAN_WITHOUT_LOCATION are granted a bypass.
+@@ -416,6 +427,9 @@ public class WifiPermissionsUtil {
+      */
+     public boolean checkCallersLocationPermission(String pkgName, @Nullable String featureId,
+             int uid, boolean coarseForTargetSdkLessThanQ, @Nullable String message) {
++        if (mPersona.hasPersona(uid)) {
++            return false;
++        }
+         boolean isTargetSdkLessThanQ = isTargetSdkLessThan(pkgName, Build.VERSION_CODES.Q, uid);
+ 
+         String permissionType = ACCESS_FINE_LOCATION;
+@@ -472,7 +486,7 @@ public class WifiPermissionsUtil {
+     public void enforceFineLocationPermission(String pkgName, @Nullable String featureId,
+             int uid) {
+         if (mPersona.hasPersona(uid)) {
+-            throw new SecurityException("UID " + uid + " has a persona: no location access");
++            throw new SecurityException("UID " + uid + " does not have Fine Location permission");
+         }
+         if (!checkCallersFineLocationPermission(pkgName, featureId, uid, false, false)) {
+             throw new SecurityException("UID " + uid + " does not have Fine Location permission");
+@@ -493,6 +507,9 @@ public class WifiPermissionsUtil {
+      */
+     private boolean checkCallersFineLocationPermission(String pkgName, @Nullable String featureId,
+             int uid, boolean hideFromAppOps, boolean ignoreLocationSettings) {
++        if (mPersona.hasPersona(uid)) {
++            return false;
++        }
+         // Having FINE permission implies having COARSE permission (but not the reverse)
+         if (mWifiPermissionsWrapper.getUidPermission(
+                 ACCESS_FINE_LOCATION, uid)
+@@ -523,7 +540,8 @@ public class WifiPermissionsUtil {
+     public void enforceCoarseLocationPermission(String pkgName, @Nullable String featureId,
+             int uid) {
+         if (mPersona.hasPersona(uid)) {
+-            throw new SecurityException("UID " + uid + " has a persona: no location access");
++            throw new SecurityException(
++                    "UID " + uid + " does not have Coarse Location permission");
+         }
+         if (!checkCallersCoarseLocationPermission(pkgName, featureId,
+                 uid, null)) {
+@@ -544,6 +562,9 @@ public class WifiPermissionsUtil {
+      */
+     public boolean checkCallersCoarseLocationPermission(String pkgName, @Nullable String featureId,
+             int uid, @Nullable String message) {
++        if (mPersona.hasPersona(uid)) {
++            return false;
++        }
+         if (mWifiPermissionsWrapper.getUidPermission(ACCESS_COARSE_LOCATION, uid)
+                 == PackageManager.PERMISSION_DENIED) {
+             if (mVerboseLoggingEnabled) {
+@@ -586,7 +607,7 @@ public class WifiPermissionsUtil {
+             throws SecurityException {
+         checkPackage(uid, pkgName);
+         if (mPersona.hasPersona(uid)) {
+-            throw new SecurityException("UID " + uid + " has a persona: no location access");
++            throw new SecurityException("UID " + uid + " has no location permission");
+         }
+ 
+         // Apps with NETWORK_SETTINGS, NETWORK_SETUP_WIZARD, NETWORK_MANAGED_PROVISIONING,
+@@ -668,7 +689,7 @@ public class WifiPermissionsUtil {
+             boolean hideFromAppOps) throws SecurityException {
+         checkPackage(uid, pkgName);
+         if (mPersona.hasPersona(uid)) {
+-            throw new SecurityException("UID " + uid + " has a persona: no location access");
++            throw new SecurityException("UID " + uid + " has no location permission");
+         }
+ 
+         // Apps with NETWORK_SETTINGS or NETWORK_SETUP_WIZARD get a bypass
+-- 
+2.47.3
+
