@@ -174,9 +174,14 @@ final class AndroidPlatform implements PlatformApi {
 
     @Override
     public boolean vpnActive() {
-        Network n = cm.getActiveNetwork();
-        NetworkCapabilities nc = n == null ? null : cm.getNetworkCapabilities(n);
-        return nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+        // Audit M7: inspect all active networks, not only User 0's default active network, so per-user and split-tunnel VPNs are detected.
+        for (Network n : cm.getAllNetworks()) {
+            NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+            if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

@@ -28,16 +28,14 @@ final class PersonaFile {
     private static final int LAST_APP_ID = 19999;
     private static final int USER_OFFSET = 100000;
     private static final int SANDBOX_OFFSET = 10000;
-    private static final Pattern SALT = Pattern.compile("s [0-9a-f]{16}");
+    private static final String HEADER = "v 1";
     private static final Pattern LINE = Pattern.compile("p (0|[1-9][0-9]{0,9}) (0|[1-9][0-9]{0,9})");
     private static final Pattern NONE_LINE = Pattern.compile("n (0|[1-9][0-9]{0,9})");
 
-    private final long salt;
     private final Map<Integer, Integer> places;
     private final Set<Integer> noPlace;
 
-    private PersonaFile(long salt, Map<Integer, Integer> places, Set<Integer> noPlace) {
-        this.salt = salt;
+    private PersonaFile(Map<Integer, Integer> places, Set<Integer> noPlace) {
         this.places = places;
         this.noPlace = noPlace;
     }
@@ -77,13 +75,8 @@ final class PersonaFile {
             }
             sorted.put(uid, place);
         }
-        // Sixteen hex digits, padded with zeros: String.format is refused by the Bluetooth build (AndroidFrameworkEfficientStrings).
-        String hex = Long.toHexString(salt);
-        StringBuilder b = new StringBuilder("s ");
-        for (int i = hex.length(); i < 16; i++) {
-            b.append('0');
-        }
-        b.append(hex).append('\n');
+        // Dedicated version header only; the master salt is never written to the 0644 persona file (audit L1).
+        StringBuilder b = new StringBuilder(HEADER).append('\n');
         for (Map.Entry<Integer, Integer> e : sorted.entrySet()) {
             b.append("p ").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
         }
@@ -100,7 +93,6 @@ final class PersonaFile {
         }
         Map<Integer, Integer> out = new HashMap<>();
         Set<Integer> none = new HashSet<>();
-        long salt = 0;
         int start = 0;
         int lines = 0;
         while (start < text.length()) {
@@ -111,10 +103,9 @@ final class PersonaFile {
                 throw new IllegalArgumentException("too many lines");
             }
             if (lines == 1) {
-                if (!SALT.matcher(line).matches()) {
-                    throw new IllegalArgumentException("the salt line must come first");
+                if (!HEADER.equals(line)) {
+                    throw new IllegalArgumentException("the header line must come first");
                 }
-                salt = Long.parseUnsignedLong(line.substring(2), 16);
                 continue;
             }
             if (NONE_LINE.matcher(line).matches()) {
@@ -140,11 +131,7 @@ final class PersonaFile {
                 throw new IllegalArgumentException("a uid is repeated");
             }
         }
-        return new PersonaFile(salt, Collections.unmodifiableMap(out), Collections.unmodifiableSet(none));
-    }
-
-    long salt() {
-        return salt;
+        return new PersonaFile(Collections.unmodifiableMap(out), Collections.unmodifiableSet(none));
     }
 
     /**

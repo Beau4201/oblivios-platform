@@ -29,12 +29,18 @@ final class CellSubset {
     static final class Cell {
         final int mcc;
         final int mnc;
+        final String mncStr;
         final int tac;
         final long cid;
 
         Cell(int mcc, int mnc, int tac, long cid) {
+            this(mcc, mnc, (mnc < 10 ? "0" : "") + mnc, tac, cid);
+        }
+
+        Cell(int mcc, int mnc, String mncStr, int tac, long cid) {
             this.mcc = mcc;
             this.mnc = mnc;
+            this.mncStr = mncStr;
             this.tac = tac;
             this.cid = cid;
         }
@@ -59,8 +65,8 @@ final class CellSubset {
             if (++lines > MAX_LINES) {
                 throw new IllegalArgumentException("too many lines");
             }
-            // five fields, each of the grammar 0|[1-9][0-9]{0,9} (ASCII digits, no sign, no leading zero), the first four
-            // ended by a tab and the fifth by the newline; the file ends in a newline, so the inner loop always stops
+            // five fields: ASCII digits, no sign; leading zeros allowed only on field 2 (MNC, 2- or 3-digit codes like 010)
+            String mncStr = null;
             for (int k = 0; k < 5; k++) {
                 int s = p;
                 long n = 0;
@@ -72,7 +78,16 @@ final class CellSubset {
                     n = n * 10 + (c - '0');
                     p++;
                 }
-                if (p == s || (p - s > 1 && tsv.charAt(s) == '0')) {
+                int len = p - s;
+                if (len == 0) {
+                    throw new IllegalArgumentException("not a number");
+                }
+                if (k == 2) {
+                    if (len > 3) {
+                        throw new IllegalArgumentException("not a number");
+                    }
+                    mncStr = len >= 2 ? tsv.substring(s, p) : ("0" + tsv.substring(s, p));
+                } else if (len > 1 && tsv.charAt(s) == '0') {
                     throw new IllegalArgumentException("not a number");
                 }
                 if (c != (k < 4 ? '\t' : '\n')) {
@@ -93,7 +108,7 @@ final class CellSubset {
             if (list.size() >= MAX_PER_PLACE) {
                 throw new IllegalArgumentException("too many cells for one place");
             }
-            list.add(new Cell((int) mcc, (int) mnc, (int) tac, cid));
+            list.add(new Cell((int) mcc, (int) mnc, mncStr, (int) tac, cid));
         }
         return new CellSubset(out);
     }
@@ -108,12 +123,21 @@ final class CellSubset {
             return "";
         }
         Cell first = all.get(0);
-        return first.mcc + (first.mnc < 10 ? "0" : "") + first.mnc;  // not String.format: the digits would follow the locale
+        return first.mcc + first.mncStr;  // preserves 3-digit leading-zero MNCs such as 010 (audit M4)
     }
 
     /** The ids of the places that have at least one cell. */
     Set<Integer> placeIds() {
         return Collections.unmodifiableSet(byPlace.keySet());
+    }
+
+    /** All cells of the place in file order (at most {@link #MAX_PER_PLACE}); empty for a place without cells. */
+    List<Cell> allCellsFor(int placeId) {
+        List<Cell> all = byPlace.get(placeId);
+        if (all == null) {
+            return Collections.emptyList();
+        }
+        return Collections.unmodifiableList(new ArrayList<>(all));
     }
 
     /** At most 8 cells of the place in file order; empty for a place without cells. */

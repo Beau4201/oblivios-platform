@@ -439,18 +439,18 @@ public final class ControllerChecks {
         w.choices.set("org.a.one", Choices.Choice.TOR);
         w.controller.start(0);
         w.controller.tick(0);
-        check(w.last.phase == Status.Phase.RUNNING && w.indexOf("route.apply:net=101 steer=0 guard=1", 0) >= 0, "Tor does not wait for the consent: " + w.log);
+        check(w.last.phase == Status.Phase.RUNNING && w.indexOf("route.apply:net=101 steer=0 guard=2", 0) >= 0, "Tor does not wait for the consent: " + w.log);
         // A second Tor app changes the guard although the steer list stays empty.
         w.choices.set("org.a.two", Choices.Choice.TOR);
         int mark = w.log.size();
         w.controller.changed(1000);
-        check(w.indexOf("route.apply:net=101 steer=0 guard=1", mark) >= 0, "the rules follow a change of the guard alone: " + w.log.subList(mark, w.log.size()));
+        check(w.indexOf("route.apply:net=101 steer=0 guard=2", mark) >= 0, "the rules follow a change of the guard alone: " + w.log.subList(mark, w.log.size()));
         check(w.indexOf("daemon.setPolicy", mark) >= 0 && w.indexOf("prefs:{0/org.a.one=4, 0/org.a.two=4}", mark) >= 0, "table and preferences follow");
         // The consent comes later: the steer list changes and the guard does not, and the rules follow.
         w.consent = Consent.ON;
         mark = w.log.size();
         w.controller.changed(2000);
-        check(w.indexOf("route.apply:net=101 steer=3 guard=1", mark) >= 0, "the rules follow a change of the steer list alone: " + w.log.subList(mark, w.log.size()));
+        check(w.indexOf("route.apply:net=101 steer=5 guard=2", mark) >= 0, "the rules follow a change of the steer list alone: " + w.log.subList(mark, w.log.size()));
     }
 
     private static void maskedOnly() {
@@ -459,7 +459,7 @@ public final class ControllerChecks {
         w.controller.tick(0);
         check(w.indexOf("daemon.connect", 0) >= 0 && w.last.phase == Status.Phase.RUNNING, "consent alone brings up the daemon");
         check(w.indexOf("net.register", 0) < 0, "no Tor network without an app on Tor");
-        check(w.indexOf("route.apply:net=0 steer=2 guard=0", 0) >= 0, "masked ranges are steered: " + w.log);
+        check(w.indexOf("route.apply:net=0 steer=3 guard=0", 0) >= 0, "masked ranges are steered: " + w.log);
         check(w.indexOf("prefs:{}", 0) >= 0, "no preference");
     }
 

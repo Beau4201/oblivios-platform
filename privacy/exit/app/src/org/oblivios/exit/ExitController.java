@@ -324,9 +324,11 @@ public final class ExitController {
             daemon.setPolicy(out.classes);
         }
         sendOverrides(choices);
-        sendCountries(choices);
-        // 4. the Tor network, once, and the rules with its id
-        if (needNetwork && netId == 0) {
+        boolean countriesReady = sendCountries(choices);
+        // 4. the Tor network, once, and the rules with its id.
+        // Audit H5: hold TorNet registration while placeCountries() is unreadable (early boot / service restart) so
+        // foreign-persona apps fail closed via tor_guard instead of opening circuits with country == None.
+        if (needNetwork && netId == 0 && countriesReady) {
             netId = platform.registerTorNetwork(iface);
             route.apply(iface, netId, out.steer, out.guard);
         }
@@ -372,13 +374,13 @@ public final class ExitController {
      * Sends the exit country of every app uid whose persona is abroad and that is on Tor ({@link Presenter#exitFor}), and
      * removes it for a uid that had one and has none now. The place is the service's, so this runs on every poll too.
      */
-    private void sendCountries(Choices choices) throws IOException {
+    private boolean sendCountries(Choices choices) throws IOException {
         Map<String, String> places = platform.placeCountries();
         if (places == null) {
-            return; // the service could not be read: keep every country already sent
+            return false; // the service could not be read: keep every country already sent, hold new TorNet registration (H5)
         }
         if (places.isEmpty() && sentCountries.isEmpty()) {
-            return; // the common case: no persona abroad, and the poll does not list every package for nothing
+            return true; // the common case: no persona abroad, and the poll does not list every package for nothing
         }
         String own = platform.ownCountry();
         Map<Long, String> want = new HashMap<>();
@@ -407,6 +409,7 @@ public final class ExitController {
                 sentCountries.remove(uid);
             }
         }
+        return true;
     }
 
     /** A link failed: the Tor network goes, the preferences stay, and the connection is tried again later. */

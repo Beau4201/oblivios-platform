@@ -24,10 +24,13 @@ final class Profiles {
         return c == Cls.SENSORS || c == Cls.LOCATION || v != Value.SUBSTITUTE;
     }
 
-    /** The value a profile gives a class when the user has not set that class (spec section 3). */
+    /** The value a profile gives a class when the user has not set that class (spec section 3, audit M8). */
     static Value defaultValue(Profile p, Cls c) {
         if (c == Cls.SENSORS || c == Cls.LOCATION) {
             return p == Profile.ISOLATED ? Value.SUBSTITUTE : Value.REAL;
+        }
+        if (c == Cls.LOOPBACK) {
+            return Value.BLOCKED;  // Trusted defaults to BLOCKED too; explicit per-app override opens loopback
         }
         return p == Profile.TRUSTED ? Value.REAL : Value.BLOCKED;
     }

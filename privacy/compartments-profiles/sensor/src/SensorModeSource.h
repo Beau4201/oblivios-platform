@@ -14,6 +14,7 @@
 
 #include "SensorModes.h"
 
+#include <cerrno>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -60,22 +61,38 @@ private:
         const int fd = open(mPath.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
         struct stat st;
         if (fd < 0 || fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != mOwner ||
-            (st.st_mode & (S_IWGRP | S_IWOTH)) != 0 || st.st_size > kMaxFileBytes) {
+            (st.st_mode & (S_IWGRP | S_IWOTH)) != 0 || st.st_size < 0 || st.st_size > kMaxFileBytes) {
             if (fd >= 0) close(fd);
-            return;  // the table of the last good read stays
+            return;  // the table of the last good read stays (audit M6: also guard st_size < 0)
         }
-        if (mHaveSignature && st.st_mtim.tv_sec == mSec && st.st_mtim.tv_nsec == mNsec && st.st_size == mSize) {
+        if (mHaveSignature && st.st_ino == mIno && st.st_mtim.tv_sec == mSec && st.st_mtim.tv_nsec == mNsec &&
+            st.st_size == mSize) {
             close(fd);
             return;
         }
-        std::string text(static_cast<size_t>(st.st_size), '\0');
-        const ssize_t got = st.st_size == 0 ? 0 : pread(fd, &text[0], text.size(), 0);
+        const size_t expected = static_cast<size_t>(st.st_size);
+        std::string text(expected, '\0');
+        size_t total = 0;
+        while (total < expected) {
+            const ssize_t r = pread(fd, &text[total], expected - total, static_cast<off_t>(total));
+            if (r < 0) {
+                if (errno == EINTR) continue;
+                close(fd);
+                return;
+            }
+            if (r == 0) {
+                close(fd);
+                return;
+            }
+            total += static_cast<size_t>(r);
+        }
         close(fd);
         auto next = std::make_shared<SensorModeTable>();
-        if (got != st.st_size || !next->parse(text)) {
+        if (!next->parse(text)) {
             return;
         }
         mHaveSignature = true;
+        mIno = st.st_ino;
         mSec = st.st_mtim.tv_sec;
         mNsec = st.st_mtim.tv_nsec;
         mSize = st.st_size;
@@ -88,6 +105,7 @@ private:
     std::mutex mLock;
     std::atomic<std::chrono::steady_clock::rep> mNextCheckTicks{std::numeric_limits<std::chrono::steady_clock::rep>::min()};
     bool mHaveSignature = false;
+    ino_t mIno = 0;
     time_t mSec = 0;
     long mNsec = 0;
     off_t mSize = 0;

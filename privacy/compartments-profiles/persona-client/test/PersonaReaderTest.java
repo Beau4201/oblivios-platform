@@ -96,11 +96,13 @@ public final class PersonaReaderTest {
         long t0 = 100_000;
         PersonaReader timed = new PersonaReader(good.toString(), me);
         check(timed.placeOf(uid, t0) == 7, "the first look");
-        Files.write(good, file(10123, 9).getBytes(StandardCharsets.UTF_8));
+        Path tmp1 = write(dir, "good.tmp", file(10123, 9), "rw-r--r--");
+        Files.move(tmp1, good, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         check(timed.placeOf(uid, t0 + PersonaReader.INTERVAL_MS - 1) == 7, "no new read inside the second");
         check(timed.placeOf(uid, t0 + PersonaReader.INTERVAL_MS) == 9, "a new read after the second");
         check(timed.placeOf(uid, t0 + PersonaReader.INTERVAL_MS + 1) == 9, "and the time of that read is kept");
-        Files.write(good, file(10123, 7).getBytes(StandardCharsets.UTF_8));
+        Path tmp2 = write(dir, "good.tmp", file(10123, 7), "rw-r--r--");
+        Files.move(tmp2, good, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         check(timed.placeOf(uid, t0 + 2 * PersonaReader.INTERVAL_MS - 1) == 9, "the second counts from the last read");
         check(timed.placeOf(uid, t0 + 2 * PersonaReader.INTERVAL_MS) == 7, "and a read follows");
 
@@ -152,8 +154,11 @@ public final class PersonaReaderTest {
         check(r.placeOf(uid, 5 * PersonaReader.INTERVAL_MS) == 7, "a file that turns bad keeps the last table");
         Files.delete(good);
         check(r.placeOf(uid, 6 * PersonaReader.INTERVAL_MS) == 7, "a file that is gone keeps the last table");
-        Files.write(good, file(10123, 3).getBytes(StandardCharsets.UTF_8));
+        write(dir, "good", file(10123, 3), "rw-r--r--");
         check(r.placeOf(uid, 7 * PersonaReader.INTERVAL_MS) == 3, "and turns good again");
+        int readsAfter = Os.readCount;
+        check(r.placeOf(uid, 8 * PersonaReader.INTERVAL_MS) == 3 && Os.readCount == readsAfter,
+                "unchanged file is not re-read on next interval (L1)");
 
         check(Os.openCount() == 0, "every descriptor is closed, also after a refused file");
     }

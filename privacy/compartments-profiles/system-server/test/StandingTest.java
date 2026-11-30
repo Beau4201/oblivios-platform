@@ -30,6 +30,7 @@ public final class StandingTest {
 
     /** A Random whose draws the test sets: every gaussian, int and boolean is the same, the doubles come in order and the last repeats. */
     private static final class Scripted extends Random {
+        private static final long serialVersionUID = 1L;
         private final double gauss;
         private final int anInt;
         private final boolean aBool;

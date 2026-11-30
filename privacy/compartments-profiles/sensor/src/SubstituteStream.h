@@ -32,6 +32,13 @@ inline float noise(uint64_t seed, int64_t t, uint32_t channel) {
     return static_cast<float>(static_cast<double>(h >> 11) / 4503599627370496.0 - 1.0);
 }
 
+// Approximate zero-mean Gaussian noise (Irwin-Hall sum of 4 uniform draws, std ~ 1.0, audit M3).
+inline float gauss(uint64_t seed, int64_t t, uint32_t channel) {
+    const float sum = noise(seed, t, channel) + noise(seed, t, channel + 32)
+                    + noise(seed, t, channel + 64) + noise(seed, t, channel + 96);
+    return sum * 0.8660254f;
+}
+
 // The phase in radians of a sine of `hz` Hertz at event time `ts` (nanoseconds). The cycles are reduced in double before the
 // float conversion: a float of seconds has 24 bits, so after a day of uptime a 3.6 Hz sine would step in 8 ms jumps (SN4).
 inline float phase(int64_t ts, double hz) {
@@ -45,14 +52,13 @@ inline float perSeed(uint64_t seed, uint32_t slot, float lo, float hi) {
     return lo + (hi - lo) * u;
 }
 
-// The air pressure in hPa of an invented place: the standard atmosphere at a height fixed for the seed (0 to 600 m), a slow swing
-// of a few hPa for the weather, and the noise of a real sensor. It is no function of the real reading, so it says nothing of the
-// real place. ponytail: no link to the height of the persona's city (the sensor file holds no place), add when places.tsv gets one.
+// The air pressure in hPa of an invented place: the standard atmosphere at a height fixed for the seed (0 to 600 m), a slow
+// multi-day weather swing (±2.5 hPa over 48 h, audit M3), and Gaussian sensor noise.
 inline float pressure(uint64_t seed, int64_t ts) {
     const float height = perSeed(seed, 6, 0.0f, 600.0f);
     const float standard = 1013.25f * std::pow(1.0f - height / 44330.0f, 5.255f);
-    const float weather = 6.0f * std::sin(phase(ts, 1.0 / 21600.0) + perSeed(seed, 7, 0.0f, 6.28f));
-    return standard + weather + 0.03f * noise(seed, ts, 10);
+    const float weather = 2.5f * std::sin(phase(ts, 1.0 / 172800.0) + perSeed(seed, 7, 0.0f, 6.28f));
+    return standard + weather + 0.03f * gauss(seed, ts, 10);
 }
 
 }  // namespace substitute_detail
@@ -80,30 +86,40 @@ inline bool substituteEvent(sensors_event_t* e, uint64_t seed, Activity a) {
             const float tx = perSeed(seed, 0, -0.08f, 0.08f);   // tilt of a held phone, radians
             const float ty = perSeed(seed, 1, -0.08f, 0.08f);
             const float sigma = 0.035f + 0.4f * drive + 0.6f * walk;
-            const float step = 2.5f * std::sin(phase(e->timestamp, 1.8)) + 1.0f * std::sin(phase(e->timestamp, 3.6));
-            const float sway = 0.8f * std::sin(phase(e->timestamp, 0.25));
-            v[0] = kGravity * std::sin(ty) + sigma * noise(seed, e->timestamp, 1) + drive * sway;
-            v[1] = -kGravity * std::sin(tx) * std::cos(ty) + sigma * noise(seed, e->timestamp, 2);
-            v[2] = kGravity * std::cos(tx) * std::cos(ty) + sigma * noise(seed, e->timestamp, 3) + walk * step;
+            // Per-seed frequency jitter and phase offset prevent cross-app correlation (audit M3).
+            const double stepHz = 1.8 + static_cast<double>(perSeed(seed, 8, -0.15f, 0.15f));
+            const float stepPhi = perSeed(seed, 9, 0.0f, 6.283185f);
+            const double swayHz = 0.25 + static_cast<double>(perSeed(seed, 10, -0.04f, 0.04f));
+            const float swayPhi = perSeed(seed, 11, 0.0f, 6.283185f);
+            const float step = 2.5f * std::sin(phase(e->timestamp, stepHz) + stepPhi)
+                             + 1.0f * std::sin(phase(e->timestamp, 2.0 * stepHz) + 2.0f * stepPhi);
+            const float sway = 0.8f * std::sin(phase(e->timestamp, swayHz) + swayPhi);
+            v[0] = kGravity * std::sin(ty) + sigma * gauss(seed, e->timestamp, 1) + drive * sway;
+            v[1] = -kGravity * std::sin(tx) * std::cos(ty) + sigma * gauss(seed, e->timestamp, 2);
+            v[2] = kGravity * std::cos(tx) * std::cos(ty) + sigma * gauss(seed, e->timestamp, 3) + walk * step;
             break;
         }
         case SENSOR_TYPE_GYROSCOPE:
         case SENSOR_TYPE_GYROSCOPE_UNCALIBRATED: {
             const float sigma = 0.002f + 0.03f * drive + 0.05f * walk;
-            const float swing = 0.4f * std::sin(phase(e->timestamp, 1.8) + perSeed(seed, 2, 0.0f, 6.28f));
-            v[0] = sigma * noise(seed, e->timestamp, 4) + walk * swing;
-            v[1] = sigma * noise(seed, e->timestamp, 5) + walk * 0.5f * swing;
-            v[2] = sigma * noise(seed, e->timestamp, 6);
+            const double swingHz = 1.8 + static_cast<double>(perSeed(seed, 8, -0.15f, 0.15f));
+            const float swing = 0.4f * std::sin(phase(e->timestamp, swingHz) + perSeed(seed, 2, 0.0f, 6.283185f));
+            v[0] = sigma * gauss(seed, e->timestamp, 4) + walk * swing;
+            v[1] = sigma * gauss(seed, e->timestamp, 5) + walk * 0.5f * swing;
+            v[2] = sigma * gauss(seed, e->timestamp, 6);
             break;
         }
         default: {  // magnetic field, calibrated and uncalibrated
             const float magnitude = perSeed(seed, 3, 32.0f, 52.0f);          // microtesla
-            const float inclination = perSeed(seed, 4, 0.70f, 1.10f);        // radians
-            const float azimuth = perSeed(seed, 5, 0.0f, 6.28f);
+            // shortcut: the dip is the northern one (positive) for every place; the sensor file holds no place, so the
+            // southern-hemisphere sign of audit M3 waits until `sensor_modes` carries a hemisphere per app. A seed-random sign
+            // is worse than this (half the apps of a northern persona would show a southern dip).
+            const float inclination = perSeed(seed, 4, 0.70f, 1.10f);  // radians
+            const float azimuth = perSeed(seed, 5, 0.0f, 6.283185f);
             const float sigma = 0.15f + 0.2f * drive + 0.1f * walk;
-            v[0] = magnitude * std::cos(inclination) * std::cos(azimuth) + sigma * noise(seed, e->timestamp, 7);
-            v[1] = magnitude * std::cos(inclination) * std::sin(azimuth) + sigma * noise(seed, e->timestamp, 8);
-            v[2] = -magnitude * std::sin(inclination) + sigma * noise(seed, e->timestamp, 9);
+            v[0] = magnitude * std::cos(inclination) * std::cos(azimuth) + sigma * gauss(seed, e->timestamp, 7);
+            v[1] = magnitude * std::cos(inclination) * std::sin(azimuth) + sigma * gauss(seed, e->timestamp, 8);
+            v[2] = -magnitude * std::sin(inclination) + sigma * gauss(seed, e->timestamp, 9);
             break;
         }
     }
@@ -122,14 +138,15 @@ inline bool applyMode(sensors_event_t* e, SensorMode m, uint64_t seed, Activity 
         case SensorMode::RAW:
             return true;
         case SensorMode::FOLDED:
+            if (isAdditionalInfoType(e->type)) return false;
             if (eventCarriesBias(e->type)) foldBiasIntoReadings(e);
             return true;
         case SensorMode::SUBSTITUTE:
-            if (isDerivedMotionType(e->type)) return false;
+            if (isDerivedMotionType(e->type) || isAdditionalInfoType(e->type)) return false;
             substituteEvent(e, seed, a);
             return true;
         case SensorMode::BLOCKED:
-            return !isMotionType(e->type) && !isDerivedMotionType(e->type);
+            return !isMotionType(e->type) && !isDerivedMotionType(e->type) && !isAdditionalInfoType(e->type);
     }
     return true;
 }
@@ -138,9 +155,11 @@ inline bool applyMode(sensors_event_t* e, SensorMode m, uint64_t seed, Activity 
 inline bool modeTouches(SensorMode m, int32_t type) {
     switch (m) {
         case SensorMode::RAW: return false;
-        case SensorMode::FOLDED: return eventCarriesBias(type);
-        case SensorMode::SUBSTITUTE: return isMotionType(type) || isDerivedMotionType(type) || isPressureType(type);
-        case SensorMode::BLOCKED: return isMotionType(type) || isDerivedMotionType(type);
+        case SensorMode::FOLDED: return eventCarriesBias(type) || isAdditionalInfoType(type);
+        case SensorMode::SUBSTITUTE:
+            return isMotionType(type) || isDerivedMotionType(type) || isPressureType(type) || isAdditionalInfoType(type);
+        case SensorMode::BLOCKED:
+            return isMotionType(type) || isDerivedMotionType(type) || isAdditionalInfoType(type);
     }
     return false;
 }

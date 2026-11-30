@@ -126,13 +126,17 @@ public final class Policy {
                 continue;
             }
             int userId = UidRanges.userIdOf(a.uid);
+            int sandboxUid = UidRanges.sandboxOf(a.uid);
             if (EXEMPT_PACKAGES.contains(a.pkg)) {
                 exemptUids.add(a.uid);
+                exemptUids.add(sandboxUid);
             } else if (choices.choiceOf(userId, a.pkg) == Choices.Choice.TOR) {
                 torUids.add(a.uid);
+                torUids.add(sandboxUid);
                 prefs.put(userId + "/" + a.pkg, OEM_PRIVATE_ONLY);
             } else if (choices.choiceOf(userId, a.pkg) == Choices.Choice.OPEN) {
                 openUids.add(a.uid);
+                openUids.add(sandboxUid);
             }
         }
         List<int[]> tor = UidRanges.coalesce(toArray(torUids));
@@ -157,7 +161,7 @@ public final class Policy {
         if (consent == Consent.ON) {
             List<int[]> all = new ArrayList<>();
             for (int user : sortedUnique(users)) {
-                all.add(UidRanges.forUser(user));
+                all.add(UidRanges.forUserWithSandbox(user));
             }
             masked = UidRanges.subtract(UidRanges.subtract(UidRanges.subtract(all, tor), exempt), open);
             // The class table has at most 128 Tor ranges, 64 Exempt ranges (the system packages and the open apps) and the

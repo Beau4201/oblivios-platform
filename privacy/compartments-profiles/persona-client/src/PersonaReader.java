@@ -30,6 +30,11 @@ public final class PersonaReader {
     private PersonaFile mFile;
     private long mLoadedAtMs;
     private boolean mLoaded;
+    private boolean mHaveStat;
+    private long mIno;
+    private long mMtimeSec;
+    private long mMtimeNsec;
+    private long mSize;
 
     public PersonaReader() {
         this(PATH, SYSTEM_UID);
@@ -80,6 +85,10 @@ public final class PersonaReader {
                     || st.st_size < 0 || st.st_size > MAX_BYTES) {
                 return null;
             }
+            if (mHaveStat && st.st_ino == mIno && st.st_mtim.tv_sec == mMtimeSec
+                    && st.st_mtim.tv_nsec == mMtimeNsec && st.st_size == mSize) {
+                return null;  // unchanged on disk: keep mFile without re-reading or re-parsing (audit L1)
+            }
             byte[] buf = new byte[(int) st.st_size];
             int n = 0;
             while (n < buf.length) {
@@ -89,7 +98,13 @@ public final class PersonaReader {
                 }
                 n += r;
             }
-            return PersonaFile.parse(new String(buf, StandardCharsets.UTF_8));
+            PersonaFile parsed = PersonaFile.parse(new String(buf, StandardCharsets.UTF_8));
+            mHaveStat = true;
+            mIno = st.st_ino;
+            mMtimeSec = st.st_mtim.tv_sec;
+            mMtimeNsec = st.st_mtim.tv_nsec;
+            mSize = st.st_size;
+            return parsed;
         } catch (ErrnoException | IOException | RuntimeException e) {
             return null;
         } finally {

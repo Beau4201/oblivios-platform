@@ -53,6 +53,8 @@ public final class PersonaProcessTest {
                         && PersonaProcess.property(null) == null, "other properties are not touched");
                 PersonaProcess.applyTimeZone();
                 check(TimeZone.getDefault().getID().equals("Europe/Madrid"), "the persona time zone is the default");
+                check("Europe/Madrid".equals(System.getProperty("user.timezone")), "user.timezone is set (H1)");
+                check("Europe/Madrid".equals(android.system.Os.ENV.get("TZ")), "native TZ env is set (H1)");
                 TimeZone.setDefault(null); // what a time zone change does
                 PersonaProcess.applyTimeZone();
                 check(TimeZone.getDefault().getID().equals("Europe/Madrid"), "and stays after a time zone change");
@@ -95,6 +97,27 @@ public final class PersonaProcessTest {
                 PersonaProcess.setFrom(persona("Europe/Madrid"), "com.example.app");
                 PersonaProcess.applyTimeZone();
                 check(TimeZone.getDefault().getID().equals("Europe/Madrid") && "Europe/Madrid".equals(PersonaProcess.timeZone()), "the persona zone");
+                break;
+            case "placeless": // H6: placeless Isolated persona hides real radio properties and defaults TZ to UTC
+                Bundle pb = new Bundle();
+                PersonaProcess.putPlacelessInto(pb);
+                PersonaProcess.setFrom(pb, "com.example.app");
+                check(PersonaProcess.hasPersona(), "placeless has persona");
+                check("UTC".equals(PersonaProcess.property("persist.sys.timezone")), "placeless tz is UTC");
+                check("".equals(PersonaProcess.property("gsm.operator.numeric")), "placeless operator is empty");
+                check("".equals(PersonaProcess.property("gsm.operator.iso-country")), "placeless country is empty");
+                check("".equals(PersonaProcess.property("gsm.operator.alpha")), "placeless alpha is empty");
+                check("false".equals(PersonaProcess.property("gsm.operator.isroaming")), "placeless not roaming");
+                PersonaProcess.applyTimeZone();
+                check("UTC".equals(android.system.Os.ENV.get("TZ")), "placeless native TZ is UTC");
+                break;
+            case "roaming": // M4: roaming is true when SIM country differs from persona country
+                PersonaProcess.setFrom(persona("Europe/Madrid"));
+                check("true".equals(PersonaProcess.property("gsm.operator.isroaming", "nl")), "foreign persona + NL SIM is roaming");
+                check("false".equals(PersonaProcess.property("gsm.operator.isroaming", "es")), "matching SIM is not roaming");
+                check("false".equals(PersonaProcess.property("gsm.operator.isroaming", "nl,es")), "dual SIM with match is not roaming");
+                check("true".equals(PersonaProcess.property("gsm.operator.isroaming", "nl,de")), "dual SIM without match is roaming");
+                check("false".equals(PersonaProcess.property("gsm.operator.isroaming", "")), "no SIM is not roaming");
                 break;
             case "twice": // a second push of the core settings does not replace the values
                 PersonaProcess.setFrom(persona("Europe/Madrid"));

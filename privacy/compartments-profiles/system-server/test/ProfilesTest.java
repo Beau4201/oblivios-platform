@@ -57,7 +57,7 @@ public final class ProfilesTest {
         check(Profiles.defaultValue(Profile.TRUSTED, Cls.SENSORS) == Value.REAL, "trusted sensors");
         check(Profiles.defaultValue(Profile.PROTECTED, Cls.SENSORS) == Value.REAL, "protected sensors");
         check(Profiles.defaultValue(Profile.ISOLATED, Cls.SENSORS) == Value.SUBSTITUTE, "isolated sensors");
-        check(Profiles.defaultValue(Profile.TRUSTED, Cls.LOOPBACK) == Value.REAL, "trusted loopback");
+        check(Profiles.defaultValue(Profile.TRUSTED, Cls.LOOPBACK) == Value.BLOCKED, "trusted loopback blocked by default (M8)");
         check(Profiles.defaultValue(Profile.PROTECTED, Cls.LOOPBACK) == Value.BLOCKED, "protected loopback");
         check(Profiles.defaultValue(Profile.ISOLATED, Cls.LOOPBACK) == Value.BLOCKED, "isolated loopback");
         check(Profiles.defaultValue(Profile.TRUSTED, Cls.SETTINGS) == Value.REAL, "trusted settings");
@@ -104,7 +104,9 @@ public final class ProfilesTest {
 
         AppPolicy bank = AppPolicy.PROTECTED.withProfile(Profile.TRUSTED);
         s = s.withApp("com.bank.app", bank);
-        check(s.value("com.bank.app", Cls.LOOPBACK) == Value.REAL, "trusted app loopback");
+        check(s.value("com.bank.app", Cls.LOOPBACK) == Value.BLOCKED, "trusted app loopback defaults to blocked (M8)");
+        check(s.withApp("com.proxy.app", bank.withValue(Cls.LOOPBACK, Value.REAL)).value("com.proxy.app", Cls.LOOPBACK) == Value.REAL,
+                "explicit loopback override opens loopback");
 
         // defaults: Isolated for unconfigured apps, the configured app keeps its own
         s = s.withDefaults(AppPolicy.PROTECTED.withProfile(Profile.ISOLATED));
@@ -284,19 +286,35 @@ public final class ProfilesTest {
                 .withApp("com.gone.app", AppPolicy.PROTECTED.withProfile(Profile.TRUSTED));
         check(MirrorPlan.settingsRealPackages(s).equals("com.bank.app,com.gone.app"), "settings list is sorted, Real only");
         check(MirrorPlan.settingsRealPackages(PolicyStore.EMPTY).isEmpty(), "no list when nobody is trusted");
-        check(MirrorPlan.loopbackAllowed(s).toString().equals("[com.a.app, com.bank.app, com.gone.app]"), "loopback holders");
+        check(MirrorPlan.loopbackAllowed(s).isEmpty(), "bare Trusted apps do not hold loopback (M8)");
+        PolicyStore sLoop = s
+                .withApp("com.bank.app", AppPolicy.PROTECTED.withProfile(Profile.TRUSTED).withValue(Cls.LOOPBACK, Value.REAL))
+                .withApp("com.a.app", AppPolicy.PROTECTED.withProfile(Profile.TRUSTED).withValue(Cls.SETTINGS, Value.BLOCKED).withValue(Cls.LOOPBACK, Value.REAL))
+                .withApp("com.gone.app", AppPolicy.PROTECTED.withProfile(Profile.TRUSTED).withValue(Cls.LOOPBACK, Value.REAL));
+        check(MirrorPlan.loopbackAllowed(sLoop).toString().equals("[com.a.app, com.bank.app, com.gone.app]"), "explicit loopback holders");
 
         Map<String, Integer> uids = Map.of("com.bank.app", 10200, "com.a.app", 10100, "com.z.app", 10300);
         String file = MirrorPlan.sensorModeFile(s, pkg -> uids.getOrDefault(pkg, -1), 0xABCDEF0123456789L);
         // default is Isolated -> SUBSTITUTE; com.a.app and com.bank.app are Trusted -> RAW; com.z.app is Protected -> FOLDED;
         // com.gone.app is not installed and has no line
         check(file.equals("s abcdef0123456789\nd SUBSTITUTE\na 10100 RAW\na 10200 RAW\na 10300 FOLDED\n"), "sensor file: " + file);
-        // the loopback list: the Trusted apps that are installed (com.gone.app is not), ascending; a Protected app is not in it
-        check(MirrorPlan.loopbackAppIds(s, pkg -> uids.getOrDefault(pkg, -1)).equals("10100,10200"), "loopback app ids");
-        check(MirrorPlan.loopbackAppIds(PolicyStore.EMPTY, pkg -> 10100).isEmpty(), "no Trusted app, no loopback ids");
-        check(MirrorPlan.loopbackAppIds(s, pkg -> 1000).isEmpty() && MirrorPlan.loopbackAppIds(s, pkg -> 20000).isEmpty(),
+        // the loopback list: explicitly allowed apps that are installed (com.gone.app is not), ascending; bare Trusted/Protected are not in it
+        check(MirrorPlan.loopbackAppIds(sLoop, pkg -> uids.getOrDefault(pkg, -1)).equals("10100,10200"), "loopback app ids");
+        check(MirrorPlan.loopbackAppIds(s, pkg -> uids.getOrDefault(pkg, -1)).isEmpty(), "bare Trusted has no loopback ids (M8)");
+        check(MirrorPlan.loopbackAppIds(PolicyStore.EMPTY, pkg -> 10100).isEmpty(), "no explicit app, no loopback ids");
+        check(MirrorPlan.loopbackAppIds(sLoop, pkg -> 1000).isEmpty() && MirrorPlan.loopbackAppIds(sLoop, pkg -> 20000).isEmpty(),
                 "a platform uid or a sandbox uid is no loopback id");
-        check(MirrorPlan.loopbackAppIds(s, pkg -> 1010100).equals("1010100"), "loopback writes the full uid");
+        check(MirrorPlan.loopbackAppIds(sLoop, pkg -> 1010100).equals("1010100"), "loopback writes the full uid");
+
+        // M2: Isolated + LOCATION=BLOCKED default withholds location for unconfigured apps; decodeStrict returns null on corrupt bytes
+        PolicyStore isoBlk = PolicyStore.EMPTY.withDefaults(AppPolicy.PROTECTED.withProfile(Profile.ISOLATED).withValue(Cls.LOCATION, Value.BLOCKED));
+        MirrorPlan.UidResolver rUnconf = new MirrorPlan.UidResolver() {
+            public int uidOf(String pkg) { return "com.unconf.app".equals(pkg) ? 10555 : -1; }
+            public java.util.Collection<String> installedPackages() { return java.util.List.of("com.unconf.app"); }
+        };
+        check(MirrorPlan.locationWithheldAppIds(isoBlk, rUnconf, 1L, null, "NL", 52.37, 4.89, null, null).contains(10555),
+                "Isolated+BLOCKED default withholds location for unconfigured apps (M2)");
+        check(PolicyStore.decodeStrict(new byte[] {1, 2, 3}) == null, "decodeStrict returns null on corrupt store (M2)");
 
         String plain = MirrorPlan.sensorModeFile(PolicyStore.EMPTY, pkg -> -1, 1L);
         check(plain.equals("s 0000000000000001\nd FOLDED\n"), "an empty store gives the status quo: " + plain);
@@ -513,7 +531,7 @@ public final class ProfilesTest {
         long salt = 0xABCDEF0123456789L;
         String file = MirrorPlan.personaFile(s, pkg -> uids.getOrDefault(pkg, -1), salt, places, "NL", 52.37, 4.89);
         PersonaFile pf = PersonaFile.parse(file);
-        check(pf.salt() == salt, "the persona file carries the salt");
+        check(file.startsWith("v 1\n") && !file.contains("abcdef0123456789"), "persona file uses version header, no salt (L1)");
         check(far(pf.placeOf(10100)), "an Automatic place is far from the real position: " + pf.placeOf(10100));
         check(pf.placeOf(10200) == 1, "the place the user chose is kept, even close to the real position");
         check(pf.placeOf(10300) == 0, "a Protected app has no persona");
@@ -565,8 +583,8 @@ public final class ProfilesTest {
         check(noDataChosen.placeOf(10200) == 0 && noDataChosen.hasPersona(10200), "no place data, no chosen place either, still a persona");
         check(!PersonaFile.parse(MirrorPlan.personaFile(PolicyStore.EMPTY.withApp("com.c.app", AppPolicy.PROTECTED), pkg -> 10300, salt,
                 null, "NL", 52.37, 4.89)).hasPersona(10300), "a Protected app has no persona, with or without place data");
-        check(MirrorPlan.personaFile(PolicyStore.EMPTY, pkg -> -1, 1L, places, "NL", 0, 0).equals("s 0000000000000001\n"),
-                "an empty store has a file with the salt only");
+        check(MirrorPlan.personaFile(PolicyStore.EMPTY, pkg -> -1, 1L, places, "NL", 0, 0).equals("v 1\n"),
+                "an empty store has a file with the version header only (L1)");
 
         // two packages with one app id: the lower place wins, and a substituted package gives the id its persona
         PolicyStore shared = PolicyStore.EMPTY
@@ -921,8 +939,13 @@ public final class ProfilesTest {
         String sensor = MirrorPlan.sensorModeFile(back, resolver, salt);
         check(sensor.equals("s abcdef0123456789\nd FOLDED\na 10123 RAW\na 1110123 SUBSTITUTE\na 1110200 RAW\n"),
                 "per-UID sensor file: " + sensor);
-        check(MirrorPlan.loopbackAppIds(back, resolver).equals("10123,1110200"),
-                "per-UID loopback excludes slot 11 whatsapp: " + MirrorPlan.loopbackAppIds(back, resolver));
+        check(MirrorPlan.loopbackAppIds(back, resolver).isEmpty(),
+                "bare Trusted has no loopback (M8): " + MirrorPlan.loopbackAppIds(back, resolver));
+        PolicyStore backLoop = back
+                .withApp(0, "com.whatsapp", back.policyOf(0, "com.whatsapp").withValue(Cls.LOOPBACK, Value.REAL))
+                .withApp(11, "com.other", back.policyOf(11, "com.other").withValue(Cls.LOOPBACK, Value.REAL));
+        check(MirrorPlan.loopbackAppIds(backLoop, resolver).equals("10123,1110200"),
+                "per-UID loopback excludes slot 11 whatsapp: " + MirrorPlan.loopbackAppIds(backLoop, resolver));
         check(MirrorPlan.settingsRealPackages(back).equals("11/com.other,com.whatsapp"),
                 "per-user settings real packages: " + MirrorPlan.settingsRealPackages(back));
 

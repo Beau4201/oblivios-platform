@@ -64,15 +64,28 @@ inline bool isPressureType(int32_t type) {
     return type == SENSOR_TYPE_PRESSURE;
 }
 
-// The types that the HAL derives from the same real motion (gravity, linear acceleration, the rotation vectors, the old
-// orientation, the steps and the detectors): the stream that SUBSTITUTE invents has no counterpart for them, and the real values
-// would contradict it, so SUBSTITUTE and BLOCKED both deliver none of them.
+// Additional info frames carry factory calibration matrices, internal temperature and local geomagnetic field (audit H7).
+inline bool isAdditionalInfoType(int32_t type) {
+    return type == SENSOR_TYPE_ADDITIONAL_INFO;
+}
+
+// The types that the HAL derives from the same real motion (gravity, linear acceleration, the rotation vectors, orientation,
+// steps, detectors, gestures, limited-axes IMUs, pose/hinge/head-tracker, and vendor-private sensors, audit H7): the stream
+// that SUBSTITUTE invents has no counterpart for them, and the real values would contradict it, so SUBSTITUTE and BLOCKED both
+// deliver none of them.
 inline bool isDerivedMotionType(int32_t type) {
     return type == SENSOR_TYPE_GRAVITY || type == SENSOR_TYPE_LINEAR_ACCELERATION || type == SENSOR_TYPE_ROTATION_VECTOR ||
            type == SENSOR_TYPE_GAME_ROTATION_VECTOR || type == SENSOR_TYPE_GEOMAGNETIC_ROTATION_VECTOR ||
            type == SENSOR_TYPE_ORIENTATION || type == SENSOR_TYPE_DEVICE_ORIENTATION || type == SENSOR_TYPE_HEADING ||
            type == SENSOR_TYPE_STEP_COUNTER || type == SENSOR_TYPE_STEP_DETECTOR || type == SENSOR_TYPE_SIGNIFICANT_MOTION ||
-           type == SENSOR_TYPE_STATIONARY_DETECT || type == SENSOR_TYPE_MOTION_DETECT;
+           type == SENSOR_TYPE_STATIONARY_DETECT || type == SENSOR_TYPE_MOTION_DETECT ||
+           type == SENSOR_TYPE_TILT_DETECTOR || type == SENSOR_TYPE_WAKE_GESTURE || type == SENSOR_TYPE_GLANCE_GESTURE ||
+           type == SENSOR_TYPE_PICK_UP_GESTURE || type == SENSOR_TYPE_WRIST_TILT_GESTURE || type == SENSOR_TYPE_POSE_6DOF ||
+           type == SENSOR_TYPE_HINGE_ANGLE || type == SENSOR_TYPE_HEAD_TRACKER ||
+           type == SENSOR_TYPE_ACCELEROMETER_LIMITED_AXES || type == SENSOR_TYPE_GYROSCOPE_LIMITED_AXES ||
+           type == SENSOR_TYPE_ACCELEROMETER_LIMITED_AXES_UNCALIBRATED ||
+           type == SENSOR_TYPE_GYROSCOPE_LIMITED_AXES_UNCALIBRATED ||
+           type >= SENSOR_TYPE_DEVICE_PRIVATE_BASE;
 }
 
 // A direct channel hands the HAL's own events to the app, so it must not exist where the app is not meant to see them:
@@ -80,9 +93,11 @@ inline bool isDerivedMotionType(int32_t type) {
 // air pressure.
 inline bool directChannelRefused(SensorMode m, int32_t type) {
     switch (m) {
-        case SensorMode::FOLDED: return eventCarriesBias(type);
-        case SensorMode::SUBSTITUTE: return isMotionType(type) || isDerivedMotionType(type) || isPressureType(type);
-        case SensorMode::BLOCKED: return isMotionType(type) || isDerivedMotionType(type);
+        case SensorMode::FOLDED: return eventCarriesBias(type) || isAdditionalInfoType(type);
+        case SensorMode::SUBSTITUTE:
+            return isMotionType(type) || isDerivedMotionType(type) || isPressureType(type) || isAdditionalInfoType(type);
+        case SensorMode::BLOCKED:
+            return isMotionType(type) || isDerivedMotionType(type) || isAdditionalInfoType(type);
         default: return false;
     }
 }
@@ -101,17 +116,17 @@ public:
         size_t pos = 0, lines = 0;
         while (pos < text.size()) {
             const size_t nl = text.find('\n', pos);
-            if (nl == std::string::npos || ++lines > kMaxLines) { reset(); return false; }
+            if (nl == std::string::npos || ++lines > kMaxLines) { return false; }
             const std::string line = text.substr(pos, nl - pos);
             pos = nl + 1;
             if (line.size() >= 3 && line[0] == 's' && line[1] == ' ' && !haveSalt && !haveDefault && perApp.empty()) {
-                if (!parseHex(line.substr(2), &salt)) { reset(); return false; }
+                if (!parseHex(line.substr(2), &salt)) { return false; }
                 haveSalt = true;
             } else if (line.size() >= 3 && line[0] == 'd' && line[1] == ' ' && haveSalt && !haveDefault && perApp.empty()) {
-                if (!parseMode(line.substr(2), &dflt)) { reset(); return false; }
+                if (!parseMode(line.substr(2), &dflt)) { return false; }
                 haveDefault = true;
             } else if (line.size() >= 3 && line[0] == 't' && line[1] == ' ' && haveDefault && !haveActivity && perApp.empty()) {
-                if (!parseActivity(line.substr(2), &activity)) { reset(); return false; }
+                if (!parseActivity(line.substr(2), &activity)) { return false; }
                 haveActivity = true;
             } else if (line.size() >= 3 && line[0] == 'a' && line[1] == ' ' && haveDefault) {
                 const size_t sp = line.find(' ', 2);
@@ -121,15 +136,13 @@ public:
                     !isOrdinaryAppUid(uid) ||
                     !parseMode(line.substr(sp + 1), &m) ||
                     !perApp.emplace(static_cast<uint32_t>(uid), m).second) {
-                    reset();
                     return false;
                 }
             } else {
-                reset();
                 return false;
             }
         }
-        if (!haveDefault) { reset(); return false; }
+        if (!haveDefault) { return false; }
         mSalt = salt;
         mDefault = dflt;
         mActivity = activity;

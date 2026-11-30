@@ -15,8 +15,12 @@ public final class UidRanges {
     /** The app ids of ordinary apps (the daemon and the route helper refuse a range below the first). */
     public static final int FIRST_APP = 10000;
     public static final int LAST_APP = 19999;
-    /** The largest user id whose app range still fits an int. */
-    public static final int MAX_USER = (Integer.MAX_VALUE - LAST_APP) / PER_USER;
+    /** Android SDK Sandbox UID range (app id 20000..29999, 10000 above the host app, audit H4). */
+    public static final int FIRST_SANDBOX = 20000;
+    public static final int LAST_SANDBOX = 29999;
+    public static final int SANDBOX_OFFSET = FIRST_SANDBOX - FIRST_APP;
+    /** The largest user id whose app + sandbox range still fits an int. */
+    public static final int MAX_USER = (Integer.MAX_VALUE - LAST_SANDBOX) / PER_USER;
 
     private UidRanges() {}
 
@@ -38,6 +42,20 @@ public final class UidRanges {
         }
         int base = userId * PER_USER;
         return new int[] {base + FIRST_APP, base + LAST_APP};
+    }
+
+    /** The contiguous app + SDK sandbox uid range of one user (10000..29999, audit H4). */
+    public static int[] forUserWithSandbox(int userId) {
+        if (userId < 0 || userId > MAX_USER) {
+            throw new IllegalArgumentException("user id out of range");
+        }
+        int base = userId * PER_USER;
+        return new int[] {base + FIRST_APP, base + LAST_SANDBOX};
+    }
+
+    /** The SDK sandbox uid paired with an ordinary app uid in the same user (audit H4). */
+    public static int sandboxOf(int appUid) {
+        return appUid + SANDBOX_OFFSET;
     }
 
     /** Sorted, disjoint ranges that cover exactly the given uids; adjacent uids join. Duplicates are one. */

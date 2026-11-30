@@ -15,7 +15,7 @@ The two offline files of the Isolated persona, `places.tsv` and `cells.tsv`, are
 | `cells.tsv` | 400374 | 11 707 497 | 22171 places have cells, 11754 have none (they are kept; the persona has no operator there) |
 
 - The builder gave the same two files in two runs (byte-identical, `cmp`), the first in 491 s. `Places.parse` and `CellSubset.parse` of the package accept both files; every time zone is known to the JDK; every cell belongs to a listed place.
-- Places without cells are concentrated where OpenCelliD has little LTE coverage near a city centre (for example India 3769, China 1023, Brazil 920 of the places). Every city of the Netherlands, Germany and France has cells; Spain (4 places), Italy (5) and the United Kingdom (3) have a few without. `Places.automaticFor` does not look at cells, so an Automatic place can be one without an operator; whether it should prefer places with cells is an open choice for the owner.
+- Places without cells are concentrated where OpenCelliD has little LTE coverage near a city centre (for example India 3769, China 1023, Brazil 920 of the places). Every city of the Netherlands, Germany and France has cells; Spain (4 places), Italy (5) and the United Kingdom (3) have a few without. `Places.automaticFor` prefers places with cells via `Places.preferring(cells.placeIds())`, falling back to places without cells only in countries where no place has cells.
 - The size is about 13.7 MB, close to the estimate of the design (about 25000 places, 15 MB).
 
 ## Licences read on 2026-10-30 (publishers' own pages)

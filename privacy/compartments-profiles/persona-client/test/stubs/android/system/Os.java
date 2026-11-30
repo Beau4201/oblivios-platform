@@ -24,8 +24,15 @@ public final class Os {
     public static long statSizeOverride = -1;
     public static int readChunk = 0;
     public static int readCount = 0;
+    public static final Map<String, String> ENV = new HashMap<>();
 
     private Os() {}
+
+    public static void setenv(String name, String value, boolean overwrite) throws ErrnoException {
+        if (overwrite || !ENV.containsKey(name)) {
+            ENV.put(name, value);
+        }
+    }
 
     public static FileDescriptor open(String path, int flags, int mode) throws ErrnoException {
         Path p = Paths.get(path);
@@ -48,7 +55,11 @@ public final class Os {
             Path p = PATHS.get(fd);
             int uid = (Integer) Files.getAttribute(p, "unix:uid");
             int mode = statModeOverride >= 0 ? statModeOverride : (Integer) Files.getAttribute(p, "unix:mode");
-            return new StructStat(mode, uid, statSizeOverride >= 0 ? statSizeOverride : CHANNELS.get(fd).size());
+            long ino = ((Number) Files.getAttribute(p, "unix:ino")).longValue();
+            java.nio.file.attribute.FileTime mtime = Files.getLastModifiedTime(p);
+            java.time.Instant inst = mtime.toInstant();
+            StructTimespec mtim = new StructTimespec(inst.getEpochSecond(), inst.getNano());
+            return new StructStat(mode, uid, statSizeOverride >= 0 ? statSizeOverride : CHANNELS.get(fd).size(), ino, mtim);
         } catch (IOException e) {
             throw new ErrnoException("fstat", 5);
         }

@@ -186,12 +186,25 @@ final class MirrorPlan {
         return out.toString();
     }
 
-    /** The {@code (userId, pkg)} apps whose location is blocked: the service takes the location permissions of these in their user. */
+    /** The {@code (userId, pkg)} apps whose location is blocked: configured apps plus unconfigured apps under Isolated+BLOCKED default (audit M2). */
     static Set<AppKey> locationBlockedApps(PolicyStore s) {
+        return locationBlockedApps(s, null);
+    }
+
+    static Set<AppKey> locationBlockedApps(PolicyStore s, UidResolver r) {
         Set<AppKey> out = new TreeSet<>();
         for (AppKey k : s.configuredApps()) {
             if (s.value(k.userId, k.pkg, Cls.LOCATION) == Value.BLOCKED) {
                 out.add(k);
+            }
+        }
+        if (r != null && s.defaults.profile == Profiles.Profile.ISOLATED && s.defaults.value(Cls.LOCATION) == Value.BLOCKED) {
+            Set<AppKey> platform = new TreeSet<>(r.platformApps());
+            Set<AppKey> configured = s.configuredApps();
+            for (AppKey k : r.installedApps()) {
+                if (!platform.contains(k) && !configured.contains(k)) {
+                    out.add(k);
+                }
             }
         }
         return out;
@@ -387,7 +400,7 @@ final class MirrorPlan {
      */
     static Set<Integer> locationWithheldAppIds(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
             double lon, PolicyStore before, PersonaFile table) {
-        Set<AppKey> apps = new TreeSet<>(locationBlockedApps(s));
+        Set<AppKey> apps = new TreeSet<>(locationBlockedApps(s, r));
         apps.addAll(personaLessApps(s, r, salt, places, country, lat, lon, before, table));
         return uidsOf(apps, r);
     }

@@ -291,43 +291,65 @@ final class Places {
             return 0;
         }
         boolean known = !Double.isNaN(realLat) && !Double.isInfinite(realLat) && !Double.isNaN(realLon) && !Double.isInfinite(realLon);
-        List<Place> far = new ArrayList<>();
-        Place farthest = null;
-        double farthestM = -1.0;
-        List<Place> farWith = new ArrayList<>();
-        Place farthestWith = null;
-        double farthestWithM = -1.0;
+        List<Place> all = new ArrayList<>();
+        List<Place> allWith = new ArrayList<>();
         for (Place p : places) {
             if (!p.country.equals(countryIso)) {
                 continue;
             }
-            double d = known ? Geo.distanceM(realLat, realLon, p.lat, p.lon) : Double.MAX_VALUE;
-            boolean has = withCells != null && withCells.contains(p.id);
-            if (d >= MIN_AUTOMATIC_DISTANCE_M) {
-                far.add(p);
-                if (has) {
-                    farWith.add(p);
+            all.add(p);
+            if (withCells != null && withCells.contains(p.id)) {
+                allWith.add(p);
+            }
+        }
+        List<Place> pool = allWith.isEmpty() ? all : allWith;
+        if (pool.isEmpty()) {
+            return 0;
+        }
+        List<Place> candidates;
+        if (!known) {
+            candidates = pool;
+        } else {
+            double[] dists = new double[pool.size()];
+            double maxD = 0.0;
+            for (int i = 0; i < pool.size(); i++) {
+                Place p = pool.get(i);
+                double d = Geo.distanceM(realLat, realLon, p.lat, p.lon);
+                dists[i] = d;
+                if (d > maxD) {
+                    maxD = d;
                 }
             }
-            if (d > farthestM) {
-                farthestM = d;
-                farthest = p;
+            // Adaptive exclusion radius for small countries (audit M5): avoids collapsing all apps to one border city.
+            double minDist = Math.min(MIN_AUTOMATIC_DISTANCE_M, Math.max(25_000.0, 0.35 * maxD));
+            candidates = new ArrayList<>();
+            for (int i = 0; i < pool.size(); i++) {
+                if (dists[i] >= minDist) {
+                    candidates.add(pool.get(i));
+                }
             }
-            if (has && d > farthestWithM) {
-                farthestWithM = d;
-                farthestWith = p;
+            int minPool = Math.min(4, pool.size());
+            if (candidates.isEmpty() || (maxD < 300_000.0 && candidates.size() < minPool)) {
+                Integer[] order = new Integer[pool.size()];
+                for (int i = 0; i < pool.size(); i++) {
+                    order[i] = i;
+                }
+                java.util.Arrays.sort(order, (a, b) -> {
+                    int c = Double.compare(dists[b], dists[a]);
+                    return c != 0 ? c : Integer.compare(pool.get(a).id, pool.get(b).id);
+                });
+                int take = Math.max(minPool, (pool.size() + 1) / 2);
+                candidates = new ArrayList<>(take);
+                for (int i = 0; i < take; i++) {
+                    Place p = pool.get(order[i]);
+                    if (dists[order[i]] >= 10_000.0 || candidates.isEmpty()) {
+                        candidates.add(p);
+                    }
+                }
             }
-        }
-        if (farthestWith != null) {
-            // the country has places with cells: choose among those only
-            far = farWith;
-            farthest = farthestWith;
-        }
-        if (far.isEmpty()) {
-            return farthest == null ? 0 : farthest.id;
         }
         long countryHash = countryIso.charAt(0) * 31L + countryIso.charAt(1);
-        return far.get((int) Math.floorMod(mix(seed ^ countryHash), (long) far.size())).id;
+        return candidates.get((int) Math.floorMod(mix(seed ^ countryHash), (long) candidates.size())).id;
     }
 
     /** splitmix64, the function of SensorModeTable::mix, so that the choice is stable per app and phone. */

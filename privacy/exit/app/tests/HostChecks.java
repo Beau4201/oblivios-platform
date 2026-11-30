@@ -211,23 +211,25 @@ public final class HostChecks {
         int[] users = {0};
 
         // No consent: nothing masked, no steering. Tor does not wait for the consent: it is the user's own choice.
+        // Audit H4: each app's SDK sandbox UID (uid + 10000) shares its host app's class and guard.
         Policy.Out out = Policy.compute(tor("org.a.one"), apps, users, Consent.UNSET, false, false);
-        check(str(out.classes, true).equals("E[10050-10050]E[10060-10060]T[10100-10100]"), "no consent: Tor and Exempt only: " + str(out.classes, true));
+        check(str(out.classes, true).equals("E[10050-10050]E[10060-10060]T[10100-10100]E[20050-20050]E[20060-20060]T[20100-20100]"),
+                "no consent: Tor and Exempt only (with SDK sandboxes): " + str(out.classes, true));
         check(out.steer.isEmpty(), "no consent: no steering");
-        check(str(out.guard).equals("[10100-10100]"), "no consent: the Tor guard stays");
+        check(str(out.guard).equals("[10100-10100][20100-20100]"), "no consent: the Tor guard stays (with SDK sandbox)");
         check(out.oemPrefs.size() == 1 && out.oemPrefs.get("0/org.a.one") == Policy.OEM_PRIVATE_ONLY && Policy.OEM_PRIVATE_ONLY == 4, "preference for the Tor app");
         for (Consent c : new Consent[] {Consent.OFF}) {
             check(Policy.compute(tor(), apps, users, c, false, false).steer.isEmpty(), "consent OFF: no steering");
         }
 
-        // Consent ON, two Tor apps: Tor (two ranges, adjacent uids join), Masked is the user range minus them and the
-        // exempt apps, Exempt are the exit app and the updater.
+        // Consent ON, Tor apps + SDK sandboxes: Masked covers 10000..29999 minus Tor and Exempt host+sandbox UIDs.
         out = Policy.compute(tor("org.a.one", "org.a.two", "org.a.three"), apps, users, Consent.ON, false, false);
         check(str(out.classes, true).equals(
-                "M[10000-10049]E[10050-10050]M[10051-10059]E[10060-10060]M[10061-10099]T[10100-10101]M[10102-10199]T[10200-10200]M[10201-19999]"),
+                "M[10000-10049]E[10050-10050]M[10051-10059]E[10060-10060]M[10061-10099]T[10100-10101]M[10102-10199]T[10200-10200]M[10201-20049]"
+                + "E[20050-20050]M[20051-20059]E[20060-20060]M[20061-20099]T[20100-20101]M[20102-20199]T[20200-20200]M[20201-29999]"),
                 "classes: " + str(out.classes, true));
-        check(str(out.guard).equals("[10100-10101][10200-10200]"), "guard: " + str(out.guard));
-        check(str(out.steer).equals("[10000-10049][10051-10059][10061-10099][10102-10199][10201-19999]"), "steer: " + str(out.steer));
+        check(str(out.guard).equals("[10100-10101][10200-10200][20100-20101][20200-20200]"), "guard: " + str(out.guard));
+        check(str(out.steer).equals("[10000-10049][10051-10059][10061-10099][10102-10199][10201-20049][20051-20059][20061-20099][20102-20199][20201-29999]"), "steer: " + str(out.steer));
         // Sorted and disjoint, as the daemon requires.
         int next = 10000;
         for (Policy.Cls c : out.classes) {
@@ -247,32 +249,34 @@ public final class HostChecks {
         // A package that shares its uid with the exit app (a shared user id) is exempt, whatever else is chosen for it.
         List<Policy.App> shared = Arrays.asList(app("org.oblivios.exit", 10050), app("org.shared.tor", 10050), app("org.a.one", 10100));
         out = Policy.compute(tor("org.shared.tor", "org.a.one"), shared, users, Consent.ON, false, false);
-        check(str(out.guard).equals("[10100-10100]"), "a shared uid with an exempt app is never Tor: " + str(out.guard));
+        check(str(out.guard).equals("[10100-10100][20100-20100]"), "a shared uid with an exempt app is never Tor: " + str(out.guard));
 
         // A package installed later extends the Tor range only when chosen; the masked range already covers its uid.
         List<Policy.App> later = new ArrayList<>(apps);
         later.add(app("org.a.new", 10102));
         Policy.Out before = Policy.compute(tor("org.a.one"), later, users, Consent.ON, false, false);
-        check(str(before.guard).equals("[10100-10100]"), "an unchosen new package is not Tor");
+        check(str(before.guard).equals("[10100-10100][20100-20100]"), "an unchosen new package is not Tor");
         Policy.Out chosen = Policy.compute(tor("org.a.one", "org.a.new"), later, users, Consent.ON, false, false);
-        check(str(chosen.guard).equals("[10100-10100][10102-10102]"), "a chosen new package is Tor: " + str(chosen.guard));
+        check(str(chosen.guard).equals("[10100-10100][10102-10102][20100-20100][20102-20102]"), "a chosen new package is Tor: " + str(chosen.guard));
 
-        // Several users: each has its own app range, and Tor is set per (userId, pkg).
+        // Several users: each has its own app + sandbox range, and Tor is set per (userId, pkg).
         List<Policy.App> two = Arrays.asList(app("org.a.one", 10100), app("org.a.one", 1010100), app("org.oblivios.exit", 10050), app("org.oblivios.exit", 1010050));
         Choices bothTor = new Choices();
         bothTor.set(0, "org.a.one", Choices.Choice.TOR);
         bothTor.set(10, "org.a.one", Choices.Choice.TOR);
         out = Policy.compute(bothTor, two, new int[] {10, 0}, Consent.ON, false, false);
-        check(str(out.guard).equals("[10100-10100][1010100-1010100]"), "Tor in both users: " + str(out.guard));
-        check(str(out.steer).equals("[10000-10049][10051-10099][10101-19999][1010000-1010049][1010051-1010099][1010101-1019999]"), "masked in both users: " + str(out.steer));
+        check(str(out.guard).equals("[10100-10100][20100-20100][1010100-1010100][1020100-1020100]"), "Tor in both users: " + str(out.guard));
+        check(str(out.steer).equals("[10000-10049][10051-10099][10101-20049][20051-20099][20101-29999][1010000-1010049][1010051-1010099][1010101-1020049][1020051-1020099][1020101-1029999]"),
+                "masked in both users: " + str(out.steer));
         out = Policy.compute(bothTor, two, new int[] {0, 0, 10}, Consent.ON, false, false);
-        check(str(out.steer).equals("[10000-10049][10051-10099][10101-19999][1010000-1010049][1010051-1010099][1010101-1019999]"), "a repeated user is one");
+        check(str(out.steer).equals("[10000-10049][10051-10099][10101-20049][20051-20099][20101-29999][1010000-1010049][1010051-1010099][1010101-1020049][1020051-1020099][1020101-1029999]"),
+                "a repeated user is one");
 
         // A package with a system uid has no place in the table.
         out = Policy.compute(tor("org.sys.app", "org.hi.app"), Arrays.asList(app("org.sys.app", 1000), app("org.neg.app", -5), app("org.hi.app", 20000)),
                 users, Consent.ON, false, false);
         check(out.guard.isEmpty() && out.oemPrefs.isEmpty(), "a system uid and a uid above the app ids are never in a range");
-        check(out.classes.size() == 1 && out.classes.get(0).start == 10000 && out.classes.get(0).end == 19999, "the whole range is masked");
+        check(out.classes.size() == 1 && out.classes.get(0).start == 10000 && out.classes.get(0).end == 29999, "the whole app+sandbox range is masked");
 
         // Warnings.
         out = Policy.compute(tor(), apps, users, Consent.ON, true, true);
@@ -290,7 +294,7 @@ public final class HostChecks {
             manyTor.set("org.m.p" + i, Choices.Choice.TOR);
         }
         out = Policy.compute(manyTor, many, users, Consent.ON, false, false);
-        check(out.guard.size() == 48 && !out.warnings.contains(Policy.Warning.MASK_TIER_OFF_TOO_MANY_APPS), "48 Tor apps fit");
+        check(out.guard.size() == 96 && !out.warnings.contains(Policy.Warning.MASK_TIER_OFF_TOO_MANY_APPS), "48 Tor apps + sandboxes fit");
         check(out.classes.size() <= Policy.MAX_CLASSES && out.steer.size() <= Policy.MAX_RANGES, "within the limits");
         // Three users with 48 non-adjacent Tor apps each: 144 guard ranges, past 128.
         List<Policy.App> three = new ArrayList<>();
@@ -306,12 +310,11 @@ public final class HostChecks {
         check(out.steer.isEmpty() && out.warnings.contains(Policy.Warning.MASK_TIER_OFF_TOO_MANY_APPS), "and the masked tier goes off");
         // The table the daemon gets is within its limit.
         check(out.classes.size() <= Policy.MAX_CLASSES, "classes within limit");
-        // The steer limit is 128 ranges. Three users, every app in each: 42 Tor apps give 126 guard ranges and 129 masked
-        // ranges (one more than each Tor uid, plus the stretch above the last in each user): the masked tier goes off. With
-        // two apps in two users only, 125 guard ranges give 128 masked ranges: it stays on.
+        // The steer limit is 128 ranges. Three users, 21 non-adjacent Tor apps each (each app + its SDK sandbox = 2 ranges):
+        // 126 guard ranges and 129 masked ranges -> masked tier goes off. With 124 guard ranges -> 127 masked ranges -> stays on.
         Choices edge = new Choices();
         List<Policy.App> edgeApps = new ArrayList<>();
-        for (int i = 0; i < 42; i++) {
+        for (int i = 0; i < 21; i++) {
             for (int u = 0; u < 3; u++) {
                 edge.set(u, "org.e.p" + i, Choices.Choice.TOR);
                 edgeApps.add(app("org.e.p" + i, u * 100000 + 10100 + 2 * i));
@@ -320,17 +323,13 @@ public final class HostChecks {
         out = Policy.compute(edge, edgeApps, new int[] {0, 1, 2}, Consent.ON, false, false);
         check(out.guard.size() == 126 && out.steer.isEmpty() && out.warnings.contains(Policy.Warning.MASK_TIER_OFF_TOO_MANY_APPS), "129 masked ranges: off");
         edgeApps.remove(edgeApps.size() - 1);
-        edgeApps.remove(edgeApps.size() - 1);
-        edgeApps.remove(edgeApps.size() - 1);
-        edgeApps.add(app("org.e.p41", 10100 + 82));
-        edgeApps.add(app("org.e.p41", 100000 + 10100 + 82));
         out = Policy.compute(edge, edgeApps, new int[] {0, 1, 2}, Consent.ON, false, false);
-        check(out.guard.size() == 125 && out.steer.size() == 128 && out.warnings.isEmpty(), "128 masked ranges: on: guard=" + out.guard.size() + " steer=" + out.steer.size());
+        check(out.guard.size() == 124 && out.steer.size() == 127 && out.warnings.isEmpty(), "127 masked ranges: on: guard=" + out.guard.size() + " steer=" + out.steer.size());
 
-        // 48 Tor apps in two users: 96 guard ranges and 98 masked ranges, both inside the limits, so the tier stays on.
+        // 24 Tor apps in two users (with sandboxes): 96 guard ranges and 98 masked ranges, both inside the limits.
         Choices c2 = new Choices();
         List<Policy.App> holes = new ArrayList<>();
-        for (int i = 0; i < 48; i++) {
+        for (int i = 0; i < 24; i++) {
             c2.set(0, "org.h.p" + i, Choices.Choice.TOR);
             c2.set(1, "org.h.p" + i, Choices.Choice.TOR);
             holes.add(app("org.h.p" + i, 10100 + 2 * i));
@@ -349,17 +348,18 @@ public final class HostChecks {
         Choices c = new Choices();
         c.set("org.a.two", Choices.Choice.OPEN);
         Policy.Out out = Policy.compute(c, apps, users, Consent.ON, false, false);
-        check(str(out.classes, true).equals("M[10000-10049]E[10050-10050]M[10051-10059]E[10060-10060]M[10061-10100]E[10101-10101]M[10102-19999]"),
-                "an open app is Exempt: " + str(out.classes, true));
-        check(str(out.steer).equals("[10000-10049][10051-10059][10061-10100][10102-19999]"), "and is not steered: " + str(out.steer));
+        check(str(out.classes, true).equals("M[10000-10049]E[10050-10050]M[10051-10059]E[10060-10060]M[10061-10100]E[10101-10101]M[10102-20049]E[20050-20050]M[20051-20059]E[20060-20060]M[20061-20100]E[20101-20101]M[20102-29999]"),
+                "an open app is Exempt (with sandbox): " + str(out.classes, true));
+        check(str(out.steer).equals("[10000-10049][10051-10059][10061-10100][10102-20049][20051-20059][20061-20100][20102-29999]"), "and is not steered: " + str(out.steer));
         check(out.guard.isEmpty() && out.oemPrefs.isEmpty() && out.warnings.isEmpty(), "no Tor, no warning");
         // Without the consent nothing is masked, and an open app is still Exempt (the daemon does nothing for it).
         out = Policy.compute(c, apps, users, Consent.UNSET, false, false);
-        check(str(out.classes, true).equals("E[10050-10050]E[10060-10060]E[10101-10101]") && out.steer.isEmpty(), "no consent: Exempt only: " + str(out.classes, true));
+        check(str(out.classes, true).equals("E[10050-10050]E[10060-10060]E[10101-10101]E[20050-20050]E[20060-20060]E[20101-20101]") && out.steer.isEmpty(),
+                "no consent: Exempt only: " + str(out.classes, true));
         // Tor, Open and Direct together; the table is sorted and disjoint.
         c.set("org.a.one", Choices.Choice.TOR);
         out = Policy.compute(c, apps, users, Consent.ON, false, false);
-        check(str(out.classes, true).equals("M[10000-10049]E[10050-10050]M[10051-10059]E[10060-10060]M[10061-10099]T[10100-10100]E[10101-10101]M[10102-19999]"),
+        check(str(out.classes, true).equals("M[10000-10049]E[10050-10050]M[10051-10059]E[10060-10060]M[10061-10099]T[10100-10100]E[10101-10101]M[10102-20049]E[20050-20050]M[20051-20059]E[20060-20060]M[20061-20099]T[20100-20100]E[20101-20101]M[20102-29999]"),
                 "Tor, Open and Masked: " + str(out.classes, true));
         int next = 10000;
         for (Policy.Cls k : out.classes) {
@@ -373,14 +373,16 @@ public final class HostChecks {
         s2.set("org.shared.open2", Choices.Choice.OPEN);
         s2.set("org.b.tor", Choices.Choice.TOR);
         out = Policy.compute(s2, shared, users, Consent.ON, false, false);
-        check(str(out.guard).equals("[10100-10100]") && out.classes.stream().filter(k -> k.kind == Policy.Kind.EXEMPT).count() == 1, "a shared uid keeps its stronger stand: " + str(out.classes, true));
+        check(str(out.guard).equals("[10100-10100][20100-20100]") && out.classes.stream().filter(k -> k.kind == Policy.Kind.EXEMPT).count() == 2,
+                "a shared uid keeps its stronger stand: " + str(out.classes, true));
         // Several users: each user's open app is Exempt in its own range.
         List<Policy.App> two = Arrays.asList(app("org.a.one", 10100), app("org.a.one", 1010100));
         Choices o2 = new Choices();
         o2.set(0, "org.a.one", Choices.Choice.OPEN);
         o2.set(10, "org.a.one", Choices.Choice.OPEN);
         out = Policy.compute(o2, two, new int[] {0, 10}, Consent.ON, false, false);
-        check(str(out.classes, true).equals("M[10000-10099]E[10100-10100]M[10101-19999]M[1010000-1010099]E[1010100-1010100]M[1010101-1019999]"), "open in both users: " + str(out.classes, true));
+        check(str(out.classes, true).equals("M[10000-10099]E[10100-10100]M[10101-20099]E[20100-20100]M[20101-29999]M[1010000-1010099]E[1010100-1010100]M[1010101-1020099]E[1020100-1020100]M[1020101-1029999]"),
+                "open in both users: " + str(out.classes, true));
         // The limits: the open ranges are cut at the room that the system packages leave, and the table stays inside 256.
         Choices lots = new Choices();
         List<Policy.App> lotsApps = new ArrayList<>();
@@ -469,18 +471,19 @@ public final class HostChecks {
                 "the masked tier goes off when the table would be too long: steer=" + out.steer.size() + " classes=" + out.classes.size());
         check(out.classes.size() <= Policy.MAX_CLASSES, "and the table stays inside the daemon's limit: " + out.classes.size());
 
-        // Exactly one open range more than the room: 63 open ranges fit next to one system range, the 64th is cut and said.
+        // Exactly one open range more than the room: 31 open apps (62 ranges with sandboxes) fit next to one system app (2 ranges); the 32nd is cut.
         Choices cut = new Choices();
         List<Policy.App> cutApps = new ArrayList<>();
         cutApps.add(app("org.oblivios.exit", 10050));
         for (int u = 0; u < 3; u++) {
-            for (int k = 0; k < 21; k++) {
+            int limit = (u == 2) ? 11 : 10;
+            for (int k = 0; k < limit; k++) {
                 cut.set(u, "org.c.o" + k, Choices.Choice.OPEN);
                 cutApps.add(app("org.c.o" + k, u * 100000 + 10100 + 2 * k));
             }
         }
         out = Policy.compute(cut, cutApps, new int[] {0, 1, 2}, Consent.ON, false, false);
-        check(!out.warnings.contains(Policy.Warning.TOO_MANY_OPEN_APPS), "63 open ranges and one system range fit");
+        check(!out.warnings.contains(Policy.Warning.TOO_MANY_OPEN_APPS), "62 open ranges and two system ranges fit");
         cut.set("org.c.extra", Choices.Choice.OPEN);
         cutApps.add(app("org.c.extra", 10400));
         out = Policy.compute(cut, cutApps, new int[] {0, 1, 2}, Consent.ON, false, false);
@@ -576,7 +579,7 @@ public final class HostChecks {
             installed.add(new Policy.App(l.pkg, l.uid));
         }
         Policy.Out out = Policy.compute(c, installed, new int[] {0}, Consent.ON, false, false);
-        check(str(out.guard).equals("[10100-10100]") && out.oemPrefs.containsKey("0/org.a.alpha"), "selecting Tor gives the expected policy: " + str(out.guard));
+        check(str(out.guard).equals("[10100-10100][20100-20100]") && out.oemPrefs.containsKey("0/org.a.alpha"), "selecting Tor gives the expected policy: " + str(out.guard));
 
         // The hosts that see the address.
         CompanyNames names = CompanyNames.parse("exit-mask-list\t1\nads.example.com\t7\tExample Ads\nx.example\t0\tprotected\nbad\tx\tN\nlong.example\t9\t" + "n".repeat(65) + "\ny.example\t300\tTwo\tcolumns\ne.example\t11\t\nbig.example\t70000\tBig\nd.example\t4\tFirst\nd2.example\t4\tSecond\n");
@@ -947,8 +950,8 @@ public final class HostChecks {
         check(c.choiceOf(0, "com.whatsapp") == Choices.Choice.DIRECT, "user 0 stays Direct");
         check(c.choiceOf(11, "com.whatsapp") == Choices.Choice.TOR, "slot 11 is Tor");
         Policy.Out out = Policy.compute(c, installed, users, Consent.ON, false, false);
-        check(str(out.guard).equals("[" + slot11Uid + "-" + slot11Uid + "]"),
-                "only slot 11 uid is in Tor guard: " + str(out.guard));
+        check(str(out.guard).equals("[" + slot11Uid + "-" + slot11Uid + "][" + UidRanges.sandboxOf(slot11Uid) + "-" + UidRanges.sandboxOf(slot11Uid) + "]"),
+                "only slot 11 uid (and its SDK sandbox) is in Tor guard: " + str(out.guard));
         check(out.oemPrefs.size() == 1 && out.oemPrefs.get("11/com.whatsapp") == Policy.OEM_PRIVATE_ONLY
                 && !out.oemPrefs.containsKey("0/com.whatsapp") && !out.oemPrefs.containsKey("com.whatsapp"),
                 "oemPrefs scopes Tor to slot 11 only: " + out.oemPrefs);
@@ -964,19 +967,21 @@ public final class HostChecks {
                 && !UidRanges.isAppUid(11 * UidRanges.PER_USER + 20000) && UidRanges.isAppUid(slot11Uid),
                 "slot 11 system and sandbox uids excluded, app uid included");
         for (int[] r : out.steer) {
-            check(r[0] >= UidRanges.FIRST_APP && UidRanges.isAppUid(r[0]) && UidRanges.isAppUid(r[1]),
-                    "every steer range bound is an ordinary app uid >= 10000");
+            int a0 = r[0] % UidRanges.PER_USER, a1 = r[1] % UidRanges.PER_USER;
+            check(r[0] >= UidRanges.FIRST_APP && a0 >= UidRanges.FIRST_APP && a1 <= UidRanges.LAST_SANDBOX,
+                    "every steer range bound is an app or SDK sandbox uid");
         }
         for (int[] r : out.guard) {
-            check(r[0] >= UidRanges.FIRST_APP && UidRanges.isAppUid(r[0]) && UidRanges.isAppUid(r[1]),
-                    "every guard range bound is an ordinary app uid >= 10000");
+            int a0 = r[0] % UidRanges.PER_USER, a1 = r[1] % UidRanges.PER_USER;
+            check(r[0] >= UidRanges.FIRST_APP && a0 >= UidRanges.FIRST_APP && a1 <= UidRanges.LAST_SANDBOX,
+                    "every guard range bound is an app or SDK sandbox uid");
         }
 
         // 3. slotCopyDoesNotInheritUserZeroChoice
         Choices u0Only = new Choices();
         check(u0Only.set(0, "com.whatsapp", Choices.Choice.TOR), "only user 0 whatsapp on Tor");
         Policy.Out u0Out = Policy.compute(u0Only, installed, users, Consent.ON, false, false);
-        check(str(u0Out.guard).equals("[" + u0Uid + "-" + u0Uid + "]"),
+        check(str(u0Out.guard).equals("[" + u0Uid + "-" + u0Uid + "][" + UidRanges.sandboxOf(u0Uid) + "-" + UidRanges.sandboxOf(u0Uid) + "]"),
                 "slot 11 does not inherit user 0 Tor: " + str(u0Out.guard));
         check(u0Out.oemPrefs.size() == 1 && u0Out.oemPrefs.get("0/com.whatsapp") == Policy.OEM_PRIVATE_ONLY,
                 "oemPrefs targets 0/com.whatsapp only: " + u0Out.oemPrefs);

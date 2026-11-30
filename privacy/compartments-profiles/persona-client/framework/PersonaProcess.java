@@ -6,6 +6,8 @@ package com.android.internal.compartments;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.system.ErrnoException;
+import android.system.Os;
 
 import java.util.Arrays;
 import java.util.HashSet;
@@ -25,6 +27,7 @@ public final class PersonaProcess {
     public static final String KEY_TIME_ZONE = "oblivios_persona_tz";
     public static final String KEY_COUNTRY = "oblivios_persona_country";
     public static final String KEY_OPERATOR = "oblivios_persona_operator";
+    public static final String KEY_PLACELESS = "oblivios_persona_placeless";
 
     /**
      * Apps that schedule by the clock on the wall and so must keep the real time zone of the phone under a persona: an alarm
@@ -37,6 +40,7 @@ public final class PersonaProcess {
 
     private static final Object LOCK = new Object();
     private static boolean sSet;
+    private static volatile boolean sHasPersona;
     private static volatile String sTimeZone;
     private static volatile String sCountry;
     private static volatile String sOperator;
@@ -50,9 +54,14 @@ public final class PersonaProcess {
         coreSettings.putString(KEY_OPERATOR, operator);
     }
 
+    /** Marks the process as having a persona without a place (audit H6): hides real radio properties and defaults zone to UTC. */
+    public static void putPlacelessInto(Bundle coreSettings) {
+        coreSettings.putString(KEY_PLACELESS, "1");
+    }
+
     /**
-     * Reads the persona from the core settings of the process, once. Without all three keys the process has no persona. A
-     * second call throws: a process is bound once.
+     * Reads the persona from the core settings of the process, once. Without all three keys (or {@link #KEY_PLACELESS}) the
+     * process has no persona. A second call throws: a process is bound once.
      */
     public static void setFrom(Bundle coreSettings) {
         setFrom(coreSettings, null);
@@ -63,6 +72,10 @@ public final class PersonaProcess {
      * time zone of the phone and is given the network country and the operator of its persona all the same (A13).
      */
     public static void setFrom(Bundle coreSettings, String packageName) {
+        if (coreSettings != null && "1".equals(coreSettings.getString(KEY_PLACELESS))) {
+            set("UTC", "", "", packageName);
+            return;
+        }
         String timeZone = coreSettings == null ? null : coreSettings.getString(KEY_TIME_ZONE);
         String country = coreSettings == null ? null : coreSettings.getString(KEY_COUNTRY);
         String operator = coreSettings == null ? null : coreSettings.getString(KEY_OPERATOR);
@@ -79,10 +92,16 @@ public final class PersonaProcess {
             if (timeZone == null || country == null || operator == null) {
                 return;
             }
+            sHasPersona = true;
             sTimeZone = REAL_ZONE_PACKAGES.contains(packageName) ? null : timeZone;
             sCountry = country;
             sOperator = operator;
         }
+    }
+
+    /** Whether this process has a persona (with or without a place). */
+    public static boolean hasPersona() {
+        return sHasPersona;
     }
 
     /** The time zone id of the persona, or null. */
@@ -90,7 +109,7 @@ public final class PersonaProcess {
         return sTimeZone;
     }
 
-    /** The network country of the persona, a lower-case ISO 3166-1 alpha-2 code, or null. */
+    /** The network country of the persona, a lower-case ISO 3166-1 alpha-2 code, "" when placeless, or null when no persona. */
     public static String country() {
         return sCountry;
     }
@@ -104,10 +123,17 @@ public final class PersonaProcess {
      * The value of a system property that an app with a persona reads in its own place, or null when the property is not one of
      * those or the process has no persona (P7): the network operator properties of the telephony stack and the time zone. The
      * hook in {@code SystemProperties.get} calls this on every read, so a process without a persona costs one volatile read.
-     * Native reads (bionic, a shell) do not pass here; they stay a residual channel.
      */
     public static String property(String key) {
-        if (sOperator == null || key == null) {  // the operator is set exactly when the process has a persona
+        return property(key, null);
+    }
+
+    /**
+     * As {@link #property(String)}, also taking the real {@code gsm.sim.operator.iso-country} value so {@code gsm.operator.isroaming}
+     * reports {@code "true"} whenever a real SIM country is present and differs from the persona's network country (audit M4).
+     */
+    public static String property(String key, String simCountry) {
+        if (!sHasPersona || key == null) {
             return null;
         }
         switch (key) {
@@ -120,10 +146,33 @@ public final class PersonaProcess {
             case "gsm.operator.alpha":
                 return "";
             case "gsm.operator.isroaming":
-                return "false";
+                return isRoamingFor(sCountry, simCountry) ? "true" : "false";
             default:
                 return null;
         }
+    }
+
+    private static boolean isRoamingFor(String netCountry, String simCountry) {
+        if (netCountry == null || netCountry.isEmpty() || simCountry == null || simCountry.isEmpty()) {
+            return false;
+        }
+        boolean anySim = false;
+        int start = 0;
+        while (start <= simCountry.length()) {
+            int comma = simCountry.indexOf(',', start);
+            String part = (comma < 0 ? simCountry.substring(start) : simCountry.substring(start, comma)).trim();
+            if (!part.isEmpty()) {
+                anySim = true;
+                if (part.equalsIgnoreCase(netCountry)) {
+                    return false;
+                }
+            }
+            if (comma < 0) {
+                break;
+            }
+            start = comma + 1;
+        }
+        return anySim;
     }
 
     /**
@@ -139,7 +188,8 @@ public final class PersonaProcess {
 
     /**
      * Makes the default time zone of the process the one of the persona, when there is one and it is a time zone that this
-     * system knows; otherwise the default is left as it is.
+     * system knows; otherwise the default is left as it is. Also sets {@code user.timezone} and native {@code TZ} (audit H1)
+     * so bionic, WebView/V8, Flutter and native libraries observe the persona time zone instead of {@code persist.sys.timezone}.
      */
     public static void applyTimeZone() {
         String id = sTimeZone;
@@ -149,6 +199,12 @@ public final class PersonaProcess {
         Set<String> known = new HashSet<>(Arrays.asList(TimeZone.getAvailableIDs()));
         if (known.contains(id)) {
             TimeZone.setDefault(TimeZone.getTimeZone(id));
+            System.setProperty("user.timezone", id);
+            try {
+                Os.setenv("TZ", id, true);
+            } catch (ErrnoException ignored) {
+                // best effort on host or restricted environment
+            }
         }
     }
 }

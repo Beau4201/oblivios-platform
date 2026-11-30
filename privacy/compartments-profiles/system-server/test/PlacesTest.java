@@ -387,9 +387,8 @@ public final class PlacesTest {
 
     private static void personaFile() {
         String text = PersonaFile.format(5, map(10200, 3, 10100, 7));
-        check(text.equals("s 0000000000000005\np 10100 7\np 10200 3\n"), "the format: " + text.replace("\n", "|"));
+        check(text.equals("v 1\np 10100 7\np 10200 3\n"), "the format: " + text.replace("\n", "|"));
         PersonaFile f = PersonaFile.parse(text);
-        check(f.salt() == 5, "the salt");
         check(f.placeOf(10100) == 7 && f.placeOf(10200) == 3, "the places of two apps");
         check(f.placeOf(110100) == 0, "user 0 line does not match another user");
         check(f.placeOf(20100) == 7, "the SDK sandbox of an app in the same user");
@@ -400,29 +399,26 @@ public final class PlacesTest {
         check(multiUser.placeOf(110100) == 0 && multiUser.placeOf(101000) == 0, "other user and system uid have no place");
         check(f.placeOf(10300) == 0 && f.placeOf(1000) == 0 && f.placeOf(90001) == 0 && f.placeOf(-1) == 0 && f.placeOf(0) == 0, "no place");
         check(f.placeOf(19999) == 0 && f.placeOf(29999) == 0, "the last app id without a line");
-        check(PersonaFile.parse(PersonaFile.format(-1L, map())).salt() == -1L, "a negative salt");
-        check(PersonaFile.format(-1L, map()).equals("s ffffffffffffffff\n"), "a salt of all ones");
-        check(PersonaFile.format(0L, map()).equals("s 0000000000000000\n"), "a salt of zero is padded to sixteen digits");
-        check(PersonaFile.format(0xabcL, map()).equals("s 0000000000000abc\n"), "a short salt is padded to sixteen digits");
+        check(PersonaFile.format(0L, map()).equals("v 1\n"), "header only for empty map");
         check(PersonaFile.parse(PersonaFile.format(0, map(10000, 1, 19999, 2147483647))).placeOf(19999) == 2147483647, "the limits of an app id and a place");
         check(PersonaFile.parse(PersonaFile.format(1, map(10000, 1))).placeOf(20000) == 1, "the first sandbox answers to the first app");
         check(PersonaFile.parse(PersonaFile.format(1, map(19999, 1))).placeOf(29999) == 1, "the last sandbox answers to the last app");
 
         // an app with a persona but no place: a line n
         String withNone = PersonaFile.format(5, map(10100, 7), new java.util.LinkedHashSet<>(java.util.List.of(10300, 10200)));
-        check(withNone.equals("s 0000000000000005\np 10100 7\nn 10200\nn 10300\n"), "the format with n lines: " + withNone.replace("\n", "|"));
+        check(withNone.equals("v 1\np 10100 7\nn 10200\nn 10300\n"), "the format with n lines: " + withNone.replace("\n", "|"));
         PersonaFile n = PersonaFile.parse(withNone);
         check(n.hasPersona(10100) && n.hasPersona(10200) && n.hasPersona(10300), "a place and an n line both give a persona");
         check(n.placeOf(10200) == 0 && n.placeOf(10300) == 0 && n.placeOf(10100) == 7, "an n line gives no place");
         check(!n.hasPersona(110200) && n.hasPersona(20200) && !n.hasPersona(120200), "user 0 n line matches its sandbox only, not another user");
         PersonaFile nMulti = PersonaFile.parse(PersonaFile.format(5, map(), new java.util.TreeSet<>(java.util.List.of(10200, 1110200))));
         check(nMulti.hasPersona(1110200) && nMulti.hasPersona(1120200) && !nMulti.hasPersona(110200), "slot 11 n line and its sandbox");
-        check(throwsIllegal(() -> PersonaFile.parse("s 0000000000000005\np 101000 7\n")), "system uid in user 1 refused");
-        check(throwsIllegal(() -> PersonaFile.parse("s 0000000000000005\np 1120100 7\n")), "sandbox uid in user 11 refused");
-        check(throwsIllegal(() -> PersonaFile.parse("s 0000000000000005\nn 101000\n")), "n system uid in user 1 refused");
-        check(throwsIllegal(() -> PersonaFile.parse("s 0000000000000005\np 109999 7\n")), "appId 9999 in user 1 refused");
-        check(throwsIllegal(() -> PersonaFile.parse("s 0000000000000005\np 2147483648 7\n")), "uid beyond int refused");
-        check(throwsIllegal(() -> PersonaFile.parse("s 0000000000000005\np 2147510100 7\n")), "uid beyond int with valid mod refused");
+        check(throwsIllegal(() -> PersonaFile.parse("v 1\np 101000 7\n")), "system uid in user 1 refused");
+        check(throwsIllegal(() -> PersonaFile.parse("v 1\np 1120100 7\n")), "sandbox uid in user 11 refused");
+        check(throwsIllegal(() -> PersonaFile.parse("v 1\nn 101000\n")), "n system uid in user 1 refused");
+        check(throwsIllegal(() -> PersonaFile.parse("v 1\np 109999 7\n")), "appId 9999 in user 1 refused");
+        check(throwsIllegal(() -> PersonaFile.parse("v 1\np 2147483648 7\n")), "uid beyond int refused");
+        check(throwsIllegal(() -> PersonaFile.parse("v 1\np 2147510100 7\n")), "uid beyond int with valid mod refused");
         check(!n.hasPersona(10400) && !n.hasPersona(1000) && !n.hasPersona(-1) && !n.hasPersona(0) && !n.hasPersona(19999), "no line, no persona");
         check(!f.hasPersona(10300) && f.hasPersona(10100), "a file without n lines: a place is a persona, nothing else is");
         check(PersonaFile.format(5, map(10100, 7)).equals(PersonaFile.format(5, map(10100, 7), new java.util.TreeSet<>())), "no n lines by default");
@@ -432,16 +428,15 @@ public final class PlacesTest {
         check(throwsIllegal(() -> PersonaFile.format(1, map(), new java.util.TreeSet<>(java.util.List.of(20000)))), "format: n app id 20000");
         check(throwsIllegal(() -> PersonaFile.format(1, map(), null)), "format: null set");
         java.util.Set<Integer> many = new java.util.TreeSet<>();
-        for (int i = 10000; i < 10000 + PersonaFile.MAX_LINES - 1; i++) {
-            many.add(i);
+        for (int i = 0; i < 8191; i++) {
+            many.add(10000 + i);
         }
         check(!throwsIllegal(() -> PersonaFile.format(1, map(), many)), "format: as many n lines as fit");
-        many.add(19999);
+        many.add(18191);
         check(throwsIllegal(() -> PersonaFile.format(1, map(), many)), "format: one n line too many");
         check(throwsIllegal(() -> PersonaFile.format(1, map(10000, 1), new java.util.TreeSet<>(java.util.List.of(10001)))) == false
                 && PersonaFile.format(1, map(10000, 1), new java.util.TreeSet<>(java.util.List.of(10001))).split("\n").length == 3, "format: one of each");
-
-        String sn = "s 0000000000000005\n";
+        String sn = "v 1\n";
         check(!throwsIllegal(() -> PersonaFile.parse(sn + "n 10100\n")), "an n line alone");
         check(!throwsIllegal(() -> PersonaFile.parse(sn + "n 10100\np 10200 7\n")), "an n line before a place line is read");
         check(throwsIllegal(() -> PersonaFile.parse(sn + "n 10100\nn 10100\n")), "an n app id repeated");
@@ -463,8 +458,9 @@ public final class PlacesTest {
         check(throwsIllegal(() -> PersonaFile.format(1, map(10100, -1))), "format: place -1");
         check(throwsIllegal(() -> PersonaFile.format(1, null)), "format: null");
 
-        String s = "s 0000000000000005\n";
-        check(!throwsIllegal(() -> PersonaFile.parse(s)), "a file with only the salt");
+        String s = "v 1\n";
+        check(!throwsIllegal(() -> PersonaFile.parse(s)), "a file with only the header");
+        check(throwsIllegal(() -> PersonaFile.parse("s 0000000000000005\n")), "old salt header rejected (L1)");
         check(throwsIllegal(() -> PersonaFile.parse(s + "p 10100 7\np 10100 8\n")), "a repeated app id");
         check(throwsIllegal(() -> PersonaFile.parse(s + "p 9999 7\n")), "app id 9999");
         check(throwsIllegal(() -> PersonaFile.parse(s + "p 20000 7\n")), "app id 20000");
@@ -476,17 +472,14 @@ public final class PlacesTest {
         check(throwsIllegal(() -> PersonaFile.parse(s + "p 010100 3\n")), "an app id with a leading zero");
         check(throwsIllegal(() -> PersonaFile.parse(s + "p 10100 03\n")), "a place with a leading zero");
         check(throwsIllegal(() -> PersonaFile.parse(s + "x 10100 3\n")), "another line type");
-        check(throwsIllegal(() -> PersonaFile.parse(s + "s 0000000000000006\n")), "a second salt line");
+        check(throwsIllegal(() -> PersonaFile.parse(s + "v 1\n")), "a second header line");
         check(throwsIllegal(() -> PersonaFile.parse(s + "p 10100\n")), "a line with too few fields");
         check(throwsIllegal(() -> PersonaFile.parse(s + "p 10100 3 4\n")), "a line with too many fields");
         check(throwsIllegal(() -> PersonaFile.parse(s + "p  10100 3\n")), "two spaces");
-        check(throwsIllegal(() -> PersonaFile.parse("p 10100 3\n" + s)), "the salt is not first");
-        check(throwsIllegal(() -> PersonaFile.parse("p 10100 3\n")), "no salt");
+        check(throwsIllegal(() -> PersonaFile.parse("p 10100 3\n" + s)), "the header is not first");
+        check(throwsIllegal(() -> PersonaFile.parse("p 10100 3\n")), "no header");
         check(throwsIllegal(() -> PersonaFile.parse("")), "an empty file");
-        check(throwsIllegal(() -> PersonaFile.parse("s 000000000000005\n")), "15 hex digits");
-        check(throwsIllegal(() -> PersonaFile.parse("s 00000000000000005\n")), "17 hex digits");
-        check(throwsIllegal(() -> PersonaFile.parse("s 000000000000000A\n")), "upper-case hex");
-        check(throwsIllegal(() -> PersonaFile.parse("s 000000000000000g\n")), "a character that is not hex");
+        check(throwsIllegal(() -> PersonaFile.parse("v 2\n")), "unknown version");
         check(throwsIllegal(() -> PersonaFile.parse(s.substring(0, s.length() - 1))), "no final newline");
         check(throwsIllegal(() -> PersonaFile.parse(s.replace("\n", "\r\n"))), "CRLF");
         check(throwsIllegal(() -> PersonaFile.parse(s + "\n")), "an empty line");

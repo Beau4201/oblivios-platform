@@ -122,10 +122,10 @@ public final class StandingFix {
         long latencyMs = MIN_LATENCY_MS + rnd.nextInt(LATENCY_SPAN_MS);
         long elapsed = nowNs - latencyMs * NANOS_PER_MS;
         if (elapsed <= lastElapsedNs) {
-            elapsed = lastElapsedNs + NANOS_PER_MS;
+            elapsed = Math.min(nowNs, lastElapsedNs + NANOS_PER_MS);
         }
         lastElapsedNs = elapsed;
-        long timeMs = wallMs - (nowNs - elapsed) / NANOS_PER_MS;
+        long timeMs = wallMs - Math.max(0L, (nowNs - elapsed) / NANOS_PER_MS);
 
         float speed = 0f;
         float speedAcc = 0f;

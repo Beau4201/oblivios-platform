@@ -139,9 +139,12 @@ static void lists() {
     // the characters of a label, at both ends of each range, as a row and as a name
     CHECK(l.parse("exit-mask-list\t1\naz-09.zz-z.com\t5\tx\n"));
     CHECK(l.masksName("az-09.zz-z.com") && l.masksName("AZ-09.ZZ-Z.COM") && l.masksName("x.Az-09.zZ-z.com"));
-    for (const char* bad : {"`z.", "{z.", "/9.", ":9.", "[z.", "@z.", "_z.", "x-.", "-x.", ".", "z_."}) {
+    for (const char* bad : {"`z.", "{z.", "/9.", ":9.", "[z.", "@z.", "x-.", "-x.", "."}) {
         CHECK(!l.masksName(std::string(bad) + "az-09.zz-z.com"));
     }
+    // Audit H3: valid DNS query names containing underscores are masked; list-file rows stay strict.
+    CHECK(l.masksName("_z.az-09.zz-z.com") && l.masksName("z_.az-09.zz-z.com") && l.masksName("_443._https.az-09.zz-z.com"));
+    CHECK(!l.parse("exit-mask-list\t1\n_a.com\t1\tA\n"));
     // a domain of 253 bytes is a row, one of 254 is not
     const std::string d253 = std::string(63, 'a') + "." + std::string(63, 'b') + "." + std::string(63, 'c') + "." + std::string(61, 'd');
     CHECK(d253.size() == 253);

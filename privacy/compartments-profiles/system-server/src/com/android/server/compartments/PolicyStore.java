@@ -302,24 +302,30 @@ final class PolicyStore {
 
     /** The store that {@code data} holds, or {@link #EMPTY} for anything that is not a valid v1, v2 or v3 store. */
     static PolicyStore decode(byte[] data) {
+        PolicyStore s = decodeStrict(data);
+        return s != null ? s : EMPTY;
+    }
+
+    /** The store that {@code data} holds, or {@code null} on any corruption/format error (audit M2). */
+    static PolicyStore decodeStrict(byte[] data) {
         if (data == null) {
-            return EMPTY;
+            return null;
         }
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data))) {
             if (in.readInt() != MAGIC) {
-                return EMPTY;
+                return null;
             }
             int version = in.readByte();
             if (version != 1 && version != 2 && version != VERSION) {
-                return EMPTY;
+                return null;
             }
             AppPolicy d = readPolicy(in, version);
             if (d == null || !validDefaults(d)) {
-                return EMPTY;
+                return null;
             }
             int n = in.readInt();
             if (n < 0 || n > MAX_APPS) {
-                return EMPTY;
+                return null;
             }
             TreeMap<AppKey, AppPolicy> apps = new TreeMap<>();
             for (int i = 0; i < n; i++) {
@@ -327,16 +333,16 @@ final class PolicyStore {
                 String pkg = in.readUTF();
                 AppPolicy p = readPolicy(in, version);
                 if (p == null || !validUserId(userId) || !validPackage(pkg)) {
-                    return EMPTY;
+                    return null;
                 }
                 AppKey key = new AppKey(userId, pkg);
                 if (apps.put(key, p) != null) {
-                    return EMPTY;
+                    return null;
                 }
             }
-            return in.read() == -1 ? new PolicyStore(d, apps) : EMPTY;
+            return in.read() == -1 ? new PolicyStore(d, apps) : null;
         } catch (IOException e) {
-            return EMPTY;
+            return null;
         }
     }
 
