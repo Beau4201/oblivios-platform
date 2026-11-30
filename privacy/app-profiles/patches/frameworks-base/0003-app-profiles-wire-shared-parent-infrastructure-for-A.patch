@@ -1,0 +1,117 @@
+From ef70518b365ec3fb04ca5a7ad8f6c45205d10f41 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 30 Nov 2026 03:11:02 +0100
+Subject: [PATCH] app-profiles: wire shared parent infrastructure for APP_SLOT
+ profiles
+
+---
+ packages/SettingsLib/src/com/android/settingslib/Utils.java | 2 +-
+ .../screenshot/data/repository/ProfileTypeRepositoryImpl.kt | 3 ++-
+ .../core/java/com/android/server/StorageManagerService.java | 6 +++---
+ .../java/com/android/server/am/BroadcastController.java     | 2 +-
+ .../java/com/android/server/am/ContentProviderHelper.java   | 4 ++--
+ .../core/java/com/android/server/pm/ComputerEngine.java     | 2 +-
+ 6 files changed, 10 insertions(+), 9 deletions(-)
+
+diff --git a/packages/SettingsLib/src/com/android/settingslib/Utils.java b/packages/SettingsLib/src/com/android/settingslib/Utils.java
+index a7cff08..469f238 100644
+--- a/packages/SettingsLib/src/com/android/settingslib/Utils.java
++++ b/packages/SettingsLib/src/com/android/settingslib/Utils.java
+@@ -738,7 +738,7 @@ public class Utils {
+             UserInfo ui =
+                     context.getSystemService(UserManager.class).getUserInfo(user.getIdentifier());
+             if (ui != null) {
+-                if (ui.isCloneProfile()) {
++                if (ui.usesSharedParentInfrastructure()) {
+                     userType = UserType.CLONED;
+                 } else if (ui.isManagedProfile()) {
+                     userType = UserType.WORK;
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/data/repository/ProfileTypeRepositoryImpl.kt b/packages/SystemUI/src/com/android/systemui/screenshot/data/repository/ProfileTypeRepositoryImpl.kt
+index 17ddf80..575c063 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/data/repository/ProfileTypeRepositoryImpl.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/data/repository/ProfileTypeRepositoryImpl.kt
+@@ -46,7 +46,8 @@ constructor(
+                         when (userType) {
+                             UserManager.USER_TYPE_PROFILE_MANAGED -> ProfileType.WORK
+                             UserManager.USER_TYPE_PROFILE_PRIVATE -> ProfileType.PRIVATE
+-                            UserManager.USER_TYPE_PROFILE_CLONE -> ProfileType.CLONE
++                            UserManager.USER_TYPE_PROFILE_CLONE,
++                            UserManager.USER_TYPE_PROFILE_APP_SLOT -> ProfileType.CLONE
+                             UserManager.USER_TYPE_PROFILE_COMMUNAL -> ProfileType.COMMUNAL
+                             else -> ProfileType.NONE
+                         }
+diff --git a/services/core/java/com/android/server/StorageManagerService.java b/services/core/java/com/android/server/StorageManagerService.java
+index 5b44261..8f6b0c7 100644
+--- a/services/core/java/com/android/server/StorageManagerService.java
++++ b/services/core/java/com/android/server/StorageManagerService.java
+@@ -913,8 +913,8 @@ class StorageManagerService extends IStorageManager.Stub
+                     final UserManager um = mContext.getSystemService(UserManager.class);
+                     final int userSerialNumber = um.getUserSerialNumber(userId);
+                     final UserInfo userInfo = um.getUserInfo(userId);
+-                    if (userInfo.isCloneProfile()) {
+-                        // Only clone profiles share storage with their parent
++                    if (userInfo.usesSharedParentInfrastructure()) {
++                        // Clone profiles and ObliviOS APP_SLOT profiles share storage with their parent
+                         mVold.onUserAdded(userId, userSerialNumber,
+                                 userInfo.profileGroupId /* sharesStorageWithUserId */);
+                     } else {
+@@ -1191,7 +1191,7 @@ class StorageManagerService extends IStorageManager.Stub
+ 
+                 // Tell vold about all existing and started users
+                 for (UserInfo user : users) {
+-                    if (user.isCloneProfile()) {
++                    if (user.usesSharedParentInfrastructure()) {
+                         mVold.onUserAdded(user.id, user.serialNumber, user.profileGroupId);
+                     } else {
+                         mVold.onUserAdded(user.id, user.serialNumber, -1);
+diff --git a/services/core/java/com/android/server/am/BroadcastController.java b/services/core/java/com/android/server/am/BroadcastController.java
+index ef95ad5..18c227b 100644
+--- a/services/core/java/com/android/server/am/BroadcastController.java
++++ b/services/core/java/com/android/server/am/BroadcastController.java
+@@ -1203,7 +1203,7 @@ class BroadcastController {
+                     UserManagerInternal umInternal = LocalServices.getService(
+                             UserManagerInternal.class);
+                     UserInfo userInfo = umInternal.getUserInfo(userId);
+-                    if (userInfo != null && userInfo.isCloneProfile()) {
++                    if (userInfo != null && userInfo.usesSharedParentInfrastructure()) {
+                         userId = umInternal.getProfileParentId(userId);
+                     }
+                     break;
+diff --git a/services/core/java/com/android/server/am/ContentProviderHelper.java b/services/core/java/com/android/server/am/ContentProviderHelper.java
+index e48a384..ee00c6d 100644
+--- a/services/core/java/com/android/server/am/ContentProviderHelper.java
++++ b/services/core/java/com/android/server/am/ContentProviderHelper.java
+@@ -1145,7 +1145,7 @@ public class ContentProviderHelper {
+         final UserManagerInternal umInternal = LocalServices.getService(UserManagerInternal.class);
+         final UserInfo userInfo = umInternal.getUserInfo(userId);
+ 
+-        if (userInfo == null || !userInfo.isCloneProfile()) {
++        if (userInfo == null || !userInfo.usesSharedParentInfrastructure()) {
+             return userId;
+         }
+ 
+@@ -1168,7 +1168,7 @@ public class ContentProviderHelper {
+             UserManagerInternal umInternal = LocalServices.getService(UserManagerInternal.class);
+             UserInfo userInfo = umInternal.getUserInfo(userId);
+ 
+-            if (userInfo != null && userInfo.isCloneProfile()) {
++            if (userInfo != null && userInfo.usesSharedParentInfrastructure()) {
+                 userId = umInternal.getProfileParentId(userId);
+                 checkUser = false;
+             }
+diff --git a/services/core/java/com/android/server/pm/ComputerEngine.java b/services/core/java/com/android/server/pm/ComputerEngine.java
+index 231e80b..68a6b1f 100644
+--- a/services/core/java/com/android/server/pm/ComputerEngine.java
++++ b/services/core/java/com/android/server/pm/ComputerEngine.java
+@@ -4870,7 +4870,7 @@ public class ComputerEngine implements Computer {
+                 final UserManagerInternal umInternal = mInjector.getUserManagerInternal();
+ 
+                 UserInfo userInfo = umInternal.getUserInfo(UserHandle.getUserId(callingUid));
+-                if (userInfo != null && userInfo.isCloneProfile()
++                if (userInfo != null && userInfo.usesSharedParentInfrastructure()
+                         && userInfo.profileGroupId == userId) {
+                     enforceCrossUser = false;
+                 }
+-- 
+2.47.3
+

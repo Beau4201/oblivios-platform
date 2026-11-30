@@ -10,6 +10,7 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | --- | --- | --- |
 | `0001-app-profiles-add-USER_TYPE_PROFILE_APP_SLOT-and-zero.patch` | Task 2 | Define `USER_TYPE_PROFILE_APP_SLOT` (`@SystemApi`, `core/api/system-current.txt`), `UserInfo.isAppSlotProfile()` / `usesSharedParentInfrastructure()`, `UserTypeFactory.getDefaultTypeProfileAppSlot()` (`maxAllowedPerParent=8`, `deleteAppWithParent=false`), and strict zero-bloat allowlist branch in `UserSystemPackageInstaller`. |
 | `0002-app-profiles-add-AppProfilesService-AIDL-permissions.patch` | Task 3 | Add `IAppProfilesService` AIDL, `AppProfileInfo`/`SlotInfo` Parcelables, `AppProfilesInternal`, `AppProfilesController`/`AppProfilesService` (`oblivios_app_profiles`), `MANAGE_APP_PROFILES`/`READ_APP_PROFILES` (`signature|privileged` + privapp allowlists), and `SystemServer` startup. |
+| `0003-app-profiles-wire-shared-parent-infrastructure-for-A.patch` | Task 4 | Replace `isCloneProfile()` with `usesSharedParentInfrastructure()` at verified parent-delegation sites (`StorageManagerService`, `ContentProviderHelper`, `ComputerEngine`, `BroadcastController`, `SettingsLib/Utils`) and map `USER_TYPE_PROFILE_APP_SLOT` in SystemUI `ProfileTypeRepositoryImpl`. |
 
 ## Apply
 
