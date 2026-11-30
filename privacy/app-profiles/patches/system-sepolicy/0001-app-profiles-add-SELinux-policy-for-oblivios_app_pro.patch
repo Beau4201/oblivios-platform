@@ -1,0 +1,76 @@
+From bba1665c5f4bc603badf1abfcb0b84bc225c1e37 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 30 Nov 2026 03:07:19 +0100
+Subject: [PATCH] app-profiles: add SELinux policy for
+ oblivios_app_profiles_service
+
+---
+ private/app_profiles_service.te | 17 +++++++++++++++++
+ private/service.te              |  1 +
+ private/service_contexts        |  1 +
+ private/traceur_app.te          |  1 +
+ 4 files changed, 20 insertions(+)
+ create mode 100644 private/app_profiles_service.te
+
+diff --git a/private/app_profiles_service.te b/private/app_profiles_service.te
+new file mode 100644
+index 0000000..b415086
+--- /dev/null
++++ b/private/app_profiles_service.te
+@@ -0,0 +1,17 @@
++# SPDX-License-Identifier: Apache-2.0
++# App Profiles service (ADR-371) in system_server.
++# Only Settings (system_app), SystemUI (platform_app), Launcher3 (priv_app), and the
++# ObliviOS exit app (exit_app) may find oblivios_app_profiles_service; untrusted_app
++# and all other app domains are forbidden by neverallow.
++allow system_app oblivios_app_profiles_service:service_manager find;
++allow platform_app oblivios_app_profiles_service:service_manager find;
++allow priv_app oblivios_app_profiles_service:service_manager find;
++allow exit_app oblivios_app_profiles_service:service_manager find;
++
++neverallow {
++    appdomain
++    -system_app
++    -platform_app
++    -priv_app
++    -exit_app
++} oblivios_app_profiles_service:service_manager find;
+diff --git a/private/service.te b/private/service.te
+index 47b28b6..6c3001c 100644
+--- a/private/service.te
++++ b/private/service.te
+@@ -26,6 +26,7 @@ type logd_service,                   service_manager_type;
+ type mediacodeclist_generator_service,  service_manager_type;
+ type mediatuner_service,             app_api_service, service_manager_type;
+ type mmd_service,                    service_manager_type;
++type oblivios_app_profiles_service,  system_server_service, service_manager_type;
+ type on_device_intelligence_service, app_api_service, system_server_service, service_manager_type, isolated_compute_allowed_service;
+ type content_safety_service,         app_api_service, system_server_service, service_manager_type, isolated_compute_allowed_service;
+ type pcc_sandbox_native_service,     app_api_service, system_server_service, service_manager_type;
+diff --git a/private/service_contexts b/private/service_contexts
+index 6b3aa22..34d3e3a 100644
+--- a/private/service_contexts
++++ b/private/service_contexts
+@@ -413,6 +413,7 @@ network_time_update_service               u:object_r:network_time_update_service
+ nfc                                       u:object_r:nfc_service:s0
+ notification                              u:object_r:notification_service:s0
+ npu                                       u:object_r:npu_service:s0
++oblivios_app_profiles                     u:object_r:oblivios_app_profiles_service:s0
+ oem_lock                                  u:object_r:oem_lock_service:s0
+ ondevicepersonalization_system_service    u:object_r:ondevicepersonalization_system_service:s0
+ on_device_intelligence                    u:object_r:on_device_intelligence_service:s0
+diff --git a/private/traceur_app.te b/private/traceur_app.te
+index 4b45033..b0d387b 100644
+--- a/private/traceur_app.te
++++ b/private/traceur_app.te
+@@ -40,6 +40,7 @@ allow traceur_app {
+   -lpdump_service
+   -mdns_service
+   -netd_service
++  -oblivios_app_profiles_service
+   -virtual_touchpad_service
+   -vold_service
+   -default_android_service
+-- 
+2.47.3
+

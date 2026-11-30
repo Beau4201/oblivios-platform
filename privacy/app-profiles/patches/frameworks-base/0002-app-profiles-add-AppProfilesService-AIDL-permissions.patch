@@ -1,0 +1,2363 @@
+From 2bfb734de4c86de0634d58af076dd9a71449fd11 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 30 Nov 2026 03:07:19 +0100
+Subject: [PATCH] app-profiles: add AppProfilesService, AIDL, permissions and
+ SystemServer wiring
+
+---
+ .../app/appprofiles/AppProfileInfo.aidl       |   7 +
+ .../app/appprofiles/AppProfileInfo.java       |  68 ++
+ .../app/appprofiles/IAppProfilesService.aidl  |  44 ++
+ .../android/app/appprofiles/SlotInfo.aidl     |   7 +
+ .../android/app/appprofiles/SlotInfo.java     |  59 ++
+ core/res/AndroidManifest.xml                  |  16 +
+ core/res/res/values/strings.xml               |   5 +
+ data/etc/com.android.launcher3.xml            |   2 +
+ data/etc/com.android.settings.xml             |   2 +
+ data/etc/com.android.systemui.xml             |   1 +
+ data/etc/privapp-permissions-platform.xml     |   2 +
+ .../appprofiles/AppProfilesController.java    | 298 ++++++++
+ .../appprofiles/AppProfilesInternal.java      |  21 +
+ .../appprofiles/AppProfilesService.java       | 640 ++++++++++++++++++
+ .../server/appprofiles/AppProfilesStore.java  | 554 +++++++++++++++
+ .../server/appprofiles/SlotAllocator.java     |  83 +++
+ .../java/com/android/server/SystemServer.java |   5 +
+ .../AppProfilesControllerTest.java            | 361 ++++++++++
+ 18 files changed, 2175 insertions(+)
+ create mode 100644 core/java/android/app/appprofiles/AppProfileInfo.aidl
+ create mode 100644 core/java/android/app/appprofiles/AppProfileInfo.java
+ create mode 100644 core/java/android/app/appprofiles/IAppProfilesService.aidl
+ create mode 100644 core/java/android/app/appprofiles/SlotInfo.aidl
+ create mode 100644 core/java/android/app/appprofiles/SlotInfo.java
+ create mode 100644 services/core/java/com/android/server/appprofiles/AppProfilesController.java
+ create mode 100644 services/core/java/com/android/server/appprofiles/AppProfilesInternal.java
+ create mode 100644 services/core/java/com/android/server/appprofiles/AppProfilesService.java
+ create mode 100644 services/core/java/com/android/server/appprofiles/AppProfilesStore.java
+ create mode 100644 services/core/java/com/android/server/appprofiles/SlotAllocator.java
+ create mode 100644 services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+
+diff --git a/core/java/android/app/appprofiles/AppProfileInfo.aidl b/core/java/android/app/appprofiles/AppProfileInfo.aidl
+new file mode 100644
+index 0000000..28f0049
+--- /dev/null
++++ b/core/java/android/app/appprofiles/AppProfileInfo.aidl
+@@ -0,0 +1,7 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package android.app.appprofiles;
++
++parcelable AppProfileInfo;
+diff --git a/core/java/android/app/appprofiles/AppProfileInfo.java b/core/java/android/app/appprofiles/AppProfileInfo.java
+new file mode 100644
+index 0000000..8d48f30
+--- /dev/null
++++ b/core/java/android/app/appprofiles/AppProfileInfo.java
+@@ -0,0 +1,68 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package android.app.appprofiles;
++
++import android.annotation.NonNull;
++import android.os.Parcel;
++import android.os.Parcelable;
++
++/**
++ * Metadata for one per-app profile instance (ADR-371).
++ * @hide
++ */
++public final class AppProfileInfo implements Parcelable {
++    public final long profileId;
++    public final @NonNull String packageName;
++    public final int slotUserId;
++    public final @NonNull String label;
++    public final byte badgeColor;
++    public final byte badgeIcon;
++
++    public AppProfileInfo(long profileId, @NonNull String packageName, int slotUserId,
++            @NonNull String label, byte badgeColor, byte badgeIcon) {
++        this.profileId = profileId;
++        this.packageName = packageName;
++        this.slotUserId = slotUserId;
++        this.label = label;
++        this.badgeColor = badgeColor;
++        this.badgeIcon = badgeIcon;
++    }
++
++    private AppProfileInfo(Parcel in) {
++        this.profileId = in.readLong();
++        this.packageName = in.readString8();
++        this.slotUserId = in.readInt();
++        this.label = in.readString8();
++        this.badgeColor = in.readByte();
++        this.badgeIcon = in.readByte();
++    }
++
++    @Override
++    public int describeContents() {
++        return 0;
++    }
++
++    @Override
++    public void writeToParcel(@NonNull Parcel dest, int flags) {
++        dest.writeLong(profileId);
++        dest.writeString8(packageName);
++        dest.writeInt(slotUserId);
++        dest.writeString8(label);
++        dest.writeByte(badgeColor);
++        dest.writeByte(badgeIcon);
++    }
++
++    public static final @NonNull Creator<AppProfileInfo> CREATOR = new Creator<AppProfileInfo>() {
++        @Override
++        public AppProfileInfo createFromParcel(Parcel in) {
++            return new AppProfileInfo(in);
++        }
++
++        @Override
++        public AppProfileInfo[] newArray(int size) {
++            return new AppProfileInfo[size];
++        }
++    };
++}
+diff --git a/core/java/android/app/appprofiles/IAppProfilesService.aidl b/core/java/android/app/appprofiles/IAppProfilesService.aidl
+new file mode 100644
+index 0000000..2487cdc
+--- /dev/null
++++ b/core/java/android/app/appprofiles/IAppProfilesService.aidl
+@@ -0,0 +1,44 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package android.app.appprofiles;
++
++import android.app.appprofiles.AppProfileInfo;
++import android.app.appprofiles.SlotInfo;
++
++/**
++ * Binder interface for ObliviOS App Profiles ({@code oblivios_app_profiles}, ADR-371).
++ * Every call enforces {@code callingUserId == UserHandle.USER_SYSTEM} plus either
++ * {@code org.oblivios.permission.MANAGE_APP_PROFILES} or
++ * {@code org.oblivios.permission.READ_APP_PROFILES}.
++ * @hide
++ */
++interface IAppProfilesService {
++    const int RESULT_OK = 0;
++    const int ERROR_GMS_NOT_INSTALLED = -1;
++    const int ERROR_SLOTS_FULL = -2;
++    const int ERROR_SLOT_CREATE_FAILED = -3;
++    const int ERROR_INSTALL_FAILED = -4;
++    const int ERROR_GMS_INSTALL_FAILED = -5;
++    const int ERROR_NOT_FOUND = -6;
++
++    AppProfileInfo createProfile(String packageName, String label, byte badgeColor,
++            byte badgeIcon, boolean wantsGms, boolean sharedFiles, boolean allowContacts,
++            int compartmentsProfile);
++
++    AppProfileInfo updateProfileMetadata(long profileId, String label, byte badgeColor,
++            byte badgeIcon);
++
++    void deleteProfile(long profileId);
++
++    int setSlotGmsEnabled(int slotUserId, boolean enabled);
++
++    List<AppProfileInfo> listProfiles();
++
++    List<AppProfileInfo> listProfilesForPackage(String packageName);
++
++    AppProfileInfo getProfile(String packageName, int slotUserId);
++
++    List<SlotInfo> listSlots();
++}
+diff --git a/core/java/android/app/appprofiles/SlotInfo.aidl b/core/java/android/app/appprofiles/SlotInfo.aidl
+new file mode 100644
+index 0000000..a4ca897
+--- /dev/null
++++ b/core/java/android/app/appprofiles/SlotInfo.aidl
+@@ -0,0 +1,7 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package android.app.appprofiles;
++
++parcelable SlotInfo;
+diff --git a/core/java/android/app/appprofiles/SlotInfo.java b/core/java/android/app/appprofiles/SlotInfo.java
+new file mode 100644
+index 0000000..4c5210c
+--- /dev/null
++++ b/core/java/android/app/appprofiles/SlotInfo.java
+@@ -0,0 +1,59 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package android.app.appprofiles;
++
++import android.annotation.NonNull;
++import android.os.Parcel;
++import android.os.Parcelable;
++
++/**
++ * Status of one stripped APP_SLOT user (ADR-371).
++ * @hide
++ */
++public final class SlotInfo implements Parcelable {
++    public final int slotUserId;
++    public final boolean gmsEnabled;
++    public final int profileCount;
++    public final long totalPssKb;
++
++    public SlotInfo(int slotUserId, boolean gmsEnabled, int profileCount, long totalPssKb) {
++        this.slotUserId = slotUserId;
++        this.gmsEnabled = gmsEnabled;
++        this.profileCount = profileCount;
++        this.totalPssKb = totalPssKb;
++    }
++
++    private SlotInfo(Parcel in) {
++        this.slotUserId = in.readInt();
++        this.gmsEnabled = in.readBoolean();
++        this.profileCount = in.readInt();
++        this.totalPssKb = in.readLong();
++    }
++
++    @Override
++    public int describeContents() {
++        return 0;
++    }
++
++    @Override
++    public void writeToParcel(@NonNull Parcel dest, int flags) {
++        dest.writeInt(slotUserId);
++        dest.writeBoolean(gmsEnabled);
++        dest.writeInt(profileCount);
++        dest.writeLong(totalPssKb);
++    }
++
++    public static final @NonNull Creator<SlotInfo> CREATOR = new Creator<SlotInfo>() {
++        @Override
++        public SlotInfo createFromParcel(Parcel in) {
++            return new SlotInfo(in);
++        }
++
++        @Override
++        public SlotInfo[] newArray(int size) {
++            return new SlotInfo[size];
++        }
++    };
++}
+diff --git a/core/res/AndroidManifest.xml b/core/res/AndroidManifest.xml
+index 8765222..7ed11ae 100644
+--- a/core/res/AndroidManifest.xml
++++ b/core/res/AndroidManifest.xml
+@@ -973,6 +973,22 @@
+         android:description="@string/permdesc_obliviosReadCompartmentProfile"
+         android:protectionLevel="signature|privileged" />
+ 
++    <!-- Allows Settings and Launcher3 in user 0 to create, rename, rebadge, and delete App Profiles
++         and toggle per-slot Sandboxed Google Play (ADR-371).
++         @hide -->
++    <permission android:name="org.oblivios.permission.MANAGE_APP_PROFILES"
++        android:label="@string/permlab_obliviosManageAppProfiles"
++        android:description="@string/permdesc_obliviosManageAppProfiles"
++        android:protectionLevel="signature|privileged" />
++
++    <!-- Allows Settings, Launcher3, SystemUI, and the exit app in user 0 to read App Profiles
++         labels, badges, and slot mappings (ADR-371).
++         @hide -->
++    <permission android:name="org.oblivios.permission.READ_APP_PROFILES"
++        android:label="@string/permlab_obliviosReadAppProfiles"
++        android:description="@string/permdesc_obliviosReadAppProfiles"
++        android:protectionLevel="signature|privileged" />
++
+     <!-- Allows an app to update the verification status of E2EE contact keys owned by other apps.
+         <p>This permission is only granted to system apps.
+         <p>Protection level: signature|privileged
+diff --git a/core/res/res/values/strings.xml b/core/res/res/values/strings.xml
+index 4435b5e..b359be5 100644
+--- a/core/res/res/values/strings.xml
++++ b/core/res/res/values/strings.xml
+@@ -1317,6 +1317,11 @@
+     <string name="permdesc_obliviosReadDataMap">Allows the Data Map app to read the names and counts of the services that apps of the same user contact.</string>
+ 
+     <!-- Title of an application permission, listed so the user can choose whether they want to allow the application to do this. -->
++    <string name="permlab_obliviosManageAppProfiles">manage app profiles</string>
++    <string name="permdesc_obliviosManageAppProfiles">Allows creating, editing, and deleting isolated app profiles and profile slots.</string>
++    <string name="permlab_obliviosReadAppProfiles">read app profiles</string>
++    <string name="permdesc_obliviosReadAppProfiles">Allows reading app profile labels, badges, and slot assignments.</string>
++
+     <string name="permlab_obliviosManageCompartments">manage how apps are kept apart</string>
+     <!-- Description of an application permission. Only the ObliviOS exit app holds it.
+      [CHAR LIMIT=NONE] -->
+diff --git a/data/etc/com.android.launcher3.xml b/data/etc/com.android.launcher3.xml
+index 9594194..f01887b 100644
+--- a/data/etc/com.android.launcher3.xml
++++ b/data/etc/com.android.launcher3.xml
+@@ -34,5 +34,7 @@
+         <permission name="android.permission.PERSONAL_CONTEXT_RECEIVE_INSIGHTS"/>
+         <permission name="android.permission.PERSONAL_CONTEXT_HOST_INSIGHT_SURFACE"/>
+         <permission name="android.permission.PERSONAL_CONTEXT_READ_SETTINGS"/>
++        <permission name="org.oblivios.permission.MANAGE_APP_PROFILES"/>
++        <permission name="org.oblivios.permission.READ_APP_PROFILES"/>
+     </privapp-permissions>
+ </permissions>
+diff --git a/data/etc/com.android.settings.xml b/data/etc/com.android.settings.xml
+index c081450..ddbf268 100644
+--- a/data/etc/com.android.settings.xml
++++ b/data/etc/com.android.settings.xml
+@@ -73,5 +73,7 @@
+         <permission name="android.permission.MANAGE_SAFETY_CENTER" />
+         <permission name="android.permission.CONTROL_SIM_AUTO_PIN_MANAGEMENT"/>
+         <permission name="org.oblivios.permission.READ_COMPARTMENT_PROFILE"/>
++        <permission name="org.oblivios.permission.MANAGE_APP_PROFILES"/>
++        <permission name="org.oblivios.permission.READ_APP_PROFILES"/>
+     </privapp-permissions>
+ </permissions>
+diff --git a/data/etc/com.android.systemui.xml b/data/etc/com.android.systemui.xml
+index eb873ef..3ae9ff6 100644
+--- a/data/etc/com.android.systemui.xml
++++ b/data/etc/com.android.systemui.xml
+@@ -102,5 +102,6 @@
+         <permission name="android.permission.OVERRIDE_SYSTEM_KEY_BEHAVIOR_IN_FOCUSED_WINDOW"/>
+         <permission name="android.permission.SUBSCRIBE_TO_KEYGUARD_LOCKED_STATE" />
+         <permission name="android.permission.SET_UNRESTRICTED_GESTURE_EXCLUSION" />
++        <permission name="org.oblivios.permission.READ_APP_PROFILES"/>
+     </privapp-permissions>
+ </permissions>
+diff --git a/data/etc/privapp-permissions-platform.xml b/data/etc/privapp-permissions-platform.xml
+index 593c84d..b7098eb 100644
+--- a/data/etc/privapp-permissions-platform.xml
++++ b/data/etc/privapp-permissions-platform.xml
+@@ -55,6 +55,8 @@ applications that come with the platform
+ 
+     <privapp-permissions package="com.android.launcher3">
+         <permission name="android.permission.WRITE_SECURE_SETTINGS"/>
++        <permission name="org.oblivios.permission.MANAGE_APP_PROFILES"/>
++        <permission name="org.oblivios.permission.READ_APP_PROFILES"/>
+         <permission name="android.permission.READ_SYSTEM_GRAMMATICAL_GENDER"/>
+         <permission name="android.permission.READ_REMOTE_TASKS"/>
+         <permission name="android.permission.REQUEST_TASK_HANDOFF"/>
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+new file mode 100644
+index 0000000..c7fa39d
+--- /dev/null
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -0,0 +1,298 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.server.appprofiles;
++
++import com.android.server.appprofiles.AppProfilesStore.AppProfileRecord;
++import com.android.server.appprofiles.AppProfilesStore.SlotRecord;
++import com.android.server.appprofiles.SlotAllocator.Allocation;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Locale;
++import java.util.Map;
++import java.util.Set;
++
++/**
++ * Pure orchestration core for {@code AppProfilesService}, isolated behind {@link Ports}
++ * so rollback, permission/user-0 gates, platform-signed exclusions, and boot reconciliation
++ * run deterministically on the host JVM.
++ */
++public final class AppProfilesController {
++    public static final int RESULT_OK = 0;
++    public static final int ERROR_GMS_NOT_INSTALLED = -1;
++    public static final int ERROR_SLOTS_FULL = -2;
++    public static final int ERROR_SLOT_CREATE_FAILED = -3;
++    public static final int ERROR_INSTALL_FAILED = -4;
++    public static final int ERROR_GMS_INSTALL_FAILED = -5;
++    public static final int ERROR_NOT_FOUND = -6;
++
++    /** Typed service error returned across the controller boundary without mutating state. */
++    public static final class ServiceException extends RuntimeException {
++        private static final long serialVersionUID = 1L;
++        public final int errorCode;
++
++        public ServiceException(int errorCode, String message) {
++            super(message);
++            this.errorCode = errorCode;
++        }
++    }
++
++    /** Injectable platform boundary implemented by {@code AppProfilesService}. */
++    public interface Ports {
++        boolean isInstalledInUser0(String packageName);
++        boolean isPlatformSigned(String packageName);
++        boolean isGmsInstalledInUser0();
++        int createAppSlotUser(String name);
++        boolean startAndUnlockSlotUser(int slotUserId);
++        boolean stopAndRemoveSlotUser(int slotUserId);
++        boolean installExistingPackageInSlot(String packageName, int slotUserId);
++        boolean uninstallPackageFromSlot(String packageName, int slotUserId);
++        boolean installGmsInSlot(int slotUserId);
++        boolean uninstallGmsFromSlot(int slotUserId);
++        void applyInitialStoragePolicy(String packageName, int slotUserId, boolean sharedFiles);
++        void applyInitialContactsPolicy(String packageName, int slotUserId, boolean allowContacts);
++        void applyInitialCompartmentsPolicy(String packageName, int slotUserId, int compartmentsProfile);
++        void removeCompartmentsPolicy(String packageName, int slotUserId);
++        void persistStore(byte[] encoded);
++        byte[] loadStore();
++        Map<Integer, Boolean> listLiveSlotsGms();
++        Map<Integer, Set<String>> listInstalledThirdPartyBySlot();
++        void notifyProfilesChanged();
++        long nextProfileId();
++        long nowMs();
++    }
++
++    private final Ports mPorts;
++    private AppProfilesStore mStore = AppProfilesStore.EMPTY;
++
++    public AppProfilesController(Ports ports) {
++        if (ports == null) {
++            throw new IllegalArgumentException("ports must not be null");
++        }
++        mPorts = ports;
++    }
++
++    private static void enforceSystemUser(int callingUserId) {
++        if (callingUserId != 0) {
++            throw new SecurityException("App Profiles operations require user 0; caller=" + callingUserId);
++        }
++    }
++
++    public synchronized void reconcileOnBoot() {
++        byte[] raw = mPorts.loadStore();
++        AppProfilesStore loaded = AppProfilesStore.decode(raw);
++        AppProfilesStore reconciled = AppProfilesStore.reconcile(
++                loaded,
++                mPorts.listLiveSlotsGms(),
++                mPorts.listInstalledThirdPartyBySlot(),
++                mPorts::nextProfileId,
++                mPorts.nowMs());
++
++        List<Integer> emptyNonGmsSlots = new ArrayList<>();
++        for (SlotRecord slot : reconciled.slots()) {
++            if (!slot.gmsEnabled && reconciled.profilesInSlot(slot.slotUserId).isEmpty()) {
++                emptyNonGmsSlots.add(slot.slotUserId);
++            }
++        }
++        for (int slotUserId : emptyNonGmsSlots) {
++            if (mPorts.stopAndRemoveSlotUser(slotUserId)) {
++                reconciled = reconciled.withoutSlot(slotUserId);
++            }
++        }
++
++        mStore = reconciled;
++        mPorts.persistStore(mStore.encode());
++        mPorts.notifyProfilesChanged();
++    }
++
++    public synchronized AppProfileRecord createProfile(
++            int callingUserId,
++            String packageName,
++            String label,
++            byte badgeColor,
++            byte badgeIcon,
++            boolean wantsGms,
++            boolean sharedFiles,
++            boolean allowContacts,
++            int compartmentsProfile) {
++        enforceSystemUser(callingUserId);
++        if (!AppProfilesStore.validPackage(packageName)) {
++            throw new IllegalArgumentException("Invalid package name: " + packageName);
++        }
++        String cleanLabel = AppProfilesStore.sanitizeLabel(label);
++        if (badgeColor < 0 || badgeColor > AppProfilesStore.MAX_BADGE_COLOR) {
++            throw new IllegalArgumentException("badgeColor out of range: " + badgeColor);
++        }
++        if (badgeIcon < 0 || badgeIcon > AppProfilesStore.MAX_BADGE_ICON) {
++            throw new IllegalArgumentException("badgeIcon out of range: " + badgeIcon);
++        }
++        if (!mPorts.isInstalledInUser0(packageName)) {
++            throw new IllegalArgumentException("Package is not installed in user 0: " + packageName);
++        }
++        if (mPorts.isPlatformSigned(packageName)) {
++            throw new IllegalArgumentException("Platform-signed packages cannot be profiled: " + packageName);
++        }
++        String labelLower = cleanLabel.toLowerCase(Locale.ROOT);
++        for (AppProfileRecord existing : mStore.profilesForPackage(packageName)) {
++            if (existing.label.toLowerCase(Locale.ROOT).equals(labelLower)) {
++                throw new IllegalArgumentException("Duplicate profile label for " + packageName + ": " + cleanLabel);
++            }
++        }
++        if (wantsGms && !mPorts.isGmsInstalledInUser0()) {
++            throw new ServiceException(ERROR_GMS_NOT_INSTALLED,
++                    "Sandboxed Google Play must be installed in user 0 first");
++        }
++
++        Allocation alloc = SlotAllocator.pickSlot(mStore, packageName, wantsGms);
++        if (alloc.kind == Allocation.Kind.SLOTS_FULL) {
++            throw new ServiceException(ERROR_SLOTS_FULL, "Maximum number of profile slots reached");
++        }
++
++        int slotUserId;
++        boolean createdSlot = false;
++        long now = mPorts.nowMs();
++        if (alloc.kind == Allocation.Kind.CREATE_NEW) {
++            int slotNumber = mStore.slotCount() + 1;
++            slotUserId = mPorts.createAppSlotUser("App Slot " + slotNumber);
++            if (slotUserId <= 0) {
++                throw new ServiceException(ERROR_SLOT_CREATE_FAILED, "Failed to create APP_SLOT user");
++            }
++            createdSlot = true;
++            if (!mPorts.startAndUnlockSlotUser(slotUserId)) {
++                mPorts.stopAndRemoveSlotUser(slotUserId);
++                throw new ServiceException(ERROR_SLOT_CREATE_FAILED, "Failed to start APP_SLOT user " + slotUserId);
++            }
++            if (wantsGms && !mPorts.installGmsInSlot(slotUserId)) {
++                mPorts.stopAndRemoveSlotUser(slotUserId);
++                throw new ServiceException(ERROR_GMS_INSTALL_FAILED, "Failed to install Sandboxed Google Play in slot");
++            }
++        } else {
++            slotUserId = alloc.slotUserId;
++        }
++
++        if (!mPorts.installExistingPackageInSlot(packageName, slotUserId)) {
++            if (createdSlot) {
++                mPorts.stopAndRemoveSlotUser(slotUserId);
++            }
++            throw new ServiceException(ERROR_INSTALL_FAILED,
++                    "Failed to install " + packageName + " into slot " + slotUserId);
++        }
++
++        // Apply initial isolation defaults BEFORE exposing the profile to Launcher/SystemUI.
++        mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);
++        mPorts.applyInitialContactsPolicy(packageName, slotUserId, allowContacts);
++        mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);
++
++        long profileId = nextUniqueId();
++        AppProfileRecord record = new AppProfileRecord(
++                profileId, packageName, slotUserId, cleanLabel, badgeColor, badgeIcon, now);
++        AppProfilesStore next = createdSlot
++                ? mStore.withSlot(new SlotRecord(slotUserId, wantsGms, now))
++                : mStore;
++        next = next.withProfile(record);
++        mStore = next;
++        mPorts.persistStore(mStore.encode());
++        mPorts.notifyProfilesChanged();
++        return record;
++    }
++
++    public synchronized AppProfileRecord updateProfileMetadata(
++            int callingUserId, long profileId, String label, byte badgeColor, byte badgeIcon) {
++        enforceSystemUser(callingUserId);
++        mStore = mStore.withUpdatedMetadata(profileId, label, badgeColor, badgeIcon);
++        mPorts.persistStore(mStore.encode());
++        mPorts.notifyProfilesChanged();
++        return mStore.profile(profileId);
++    }
++
++    public synchronized void deleteProfile(int callingUserId, long profileId) {
++        enforceSystemUser(callingUserId);
++        AppProfileRecord rec = mStore.profile(profileId);
++        if (rec == null) {
++            throw new ServiceException(ERROR_NOT_FOUND, "Unknown profileId: " + profileId);
++        }
++        mPorts.uninstallPackageFromSlot(rec.packageName, rec.slotUserId);
++        mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
++
++        AppProfilesStore next = mStore.withoutProfile(profileId);
++        if (next.profilesInSlot(rec.slotUserId).isEmpty()) {
++            mPorts.stopAndRemoveSlotUser(rec.slotUserId);
++            next = next.withoutSlot(rec.slotUserId);
++        }
++        mStore = next;
++        mPorts.persistStore(mStore.encode());
++        mPorts.notifyProfilesChanged();
++    }
++
++    public synchronized int setSlotGmsEnabled(int callingUserId, int slotUserId, boolean enabled) {
++        enforceSystemUser(callingUserId);
++        SlotRecord slot = mStore.slot(slotUserId);
++        if (slot == null) {
++            return ERROR_NOT_FOUND;
++        }
++        if (slot.gmsEnabled == enabled) {
++            return RESULT_OK;
++        }
++        if (enabled) {
++            if (!mPorts.isGmsInstalledInUser0()) {
++                return ERROR_GMS_NOT_INSTALLED;
++            }
++            if (!mPorts.installGmsInSlot(slotUserId)) {
++                return ERROR_GMS_INSTALL_FAILED;
++            }
++        } else {
++            mPorts.uninstallGmsFromSlot(slotUserId);
++        }
++        mStore = mStore.withSlot(new SlotRecord(slotUserId, enabled, slot.createdAtEpochMs));
++        mPorts.persistStore(mStore.encode());
++        mPorts.notifyProfilesChanged();
++        return RESULT_OK;
++    }
++
++    public synchronized List<AppProfileRecord> listProfiles(int callingUserId) {
++        enforceSystemUser(callingUserId);
++        return new ArrayList<>(mStore.profiles());
++    }
++
++    public synchronized List<AppProfileRecord> listProfilesForPackage(int callingUserId, String packageName) {
++        enforceSystemUser(callingUserId);
++        return mStore.profilesForPackage(packageName);
++    }
++
++    public synchronized AppProfileRecord getProfile(int callingUserId, String packageName, int slotUserId) {
++        enforceSystemUser(callingUserId);
++        return mStore.profileFor(packageName, slotUserId);
++    }
++
++    public synchronized List<SlotRecord> listSlots(int callingUserId) {
++        enforceSystemUser(callingUserId);
++        return new ArrayList<>(mStore.slots());
++    }
++
++    /** In-process lookup for {@code AppProfilesInternal} (system_server callers only). */
++    public synchronized int[] getActiveSlotUserIds() {
++        int[] ids = new int[mStore.slotCount()];
++        int i = 0;
++        for (SlotRecord slot : mStore.slots()) {
++            ids[i++] = slot.slotUserId;
++        }
++        return ids;
++    }
++
++    public synchronized boolean isAppSlotUser(int userId) {
++        return userId > 0 && mStore.slot(userId) != null;
++    }
++
++    public synchronized AppProfileRecord getProfileInternal(String packageName, int slotUserId) {
++        return mStore.profileFor(packageName, slotUserId);
++    }
++
++    private long nextUniqueId() {
++        for (int attempt = 0; attempt < 1024; attempt++) {
++            long candidate = mPorts.nextProfileId();
++            if (candidate != 0L && mStore.profile(candidate) == null) {
++                return candidate;
++            }
++        }
++        throw new IllegalStateException("Failed to generate unique profileId");
++    }
++}
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java b/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java
+new file mode 100644
+index 0000000..02fef2e
+--- /dev/null
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java
+@@ -0,0 +1,21 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.server.appprofiles;
++
++import android.annotation.Nullable;
++import android.app.appprofiles.AppProfileInfo;
++
++/**
++ * In-process {@code system_server} interface for App Profiles (ADR-371).
++ * Registered via {@code LocalServices}; never exposed over Binder.
++ */
++public interface AppProfilesInternal {
++    /** Returns the user IDs of all active APP_SLOT profile users owned by user 0. */
++    int[] getActiveSlotUserIds();
++
++    /** Returns true iff {@code userId} is a registered APP_SLOT profile user. */
++    boolean isAppSlotUser(int userId);
++
++    /** Returns profile metadata for {@code (packageName, slotUserId)}, or null if absent. */
++    @Nullable
++    AppProfileInfo getProfile(String packageName, int slotUserId);
++}
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+new file mode 100644
+index 0000000..b2430fd
+--- /dev/null
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -0,0 +1,640 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.server.appprofiles;
++
++import android.Manifest;
++import android.annotation.NonNull;
++import android.annotation.Nullable;
++import android.app.ActivityManager;
++import android.app.AppGlobals;
++import android.app.appprofiles.AppProfileInfo;
++import android.app.appprofiles.IAppProfilesService;
++import android.app.appprofiles.SlotInfo;
++import android.content.Context;
++import android.content.Intent;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.GosPackageState;
++import android.content.pm.GosPackageStateFlag;
++import android.content.pm.IPackageManager;
++import android.content.pm.PackageManager;
++import android.content.pm.UserInfo;
++import android.ext.PackageId;
++import android.os.Binder;
++import android.os.Debug;
++import android.os.Environment;
++import android.os.ParcelFileDescriptor;
++import android.os.Process;
++import android.os.RemoteException;
++import android.os.ResultReceiver;
++import android.os.ShellCallback;
++import android.os.ShellCommand;
++import android.os.UserHandle;
++import android.os.UserManager;
++import android.util.AtomicFile;
++import android.util.Slog;
++
++import com.android.server.LocalServices;
++import com.android.server.SystemService;
++import com.android.server.appprofiles.AppProfilesController.ServiceException;
++import com.android.server.appprofiles.AppProfilesStore.AppProfileRecord;
++import com.android.server.appprofiles.AppProfilesStore.SlotRecord;
++import com.android.server.pm.UserManagerInternal;
++
++import java.io.File;
++import java.io.FileDescriptor;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.io.PrintWriter;
++import java.security.SecureRandom;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++
++/**
++ * {@code system_server} service managing ObliviOS App Profiles ({@code oblivios_app_profiles},
++ * ADR-371). Persists metadata in {@code /data/system/app_profiles.bin} using {@link AtomicFile}.
++ */
++public final class AppProfilesService extends IAppProfilesService.Stub {
++    private static final String TAG = "AppProfilesService";
++    public static final String SERVICE_NAME = "oblivios_app_profiles";
++    public static final String PERMISSION_MANAGE = "org.oblivios.permission.MANAGE_APP_PROFILES";
++    public static final String PERMISSION_READ = "org.oblivios.permission.READ_APP_PROFILES";
++    public static final String ACTION_PROFILES_CHANGED =
++            "org.oblivios.appprofiles.ACTION_PROFILES_CHANGED";
++
++    private static final String[] GMS_PACKAGES = new String[] {
++            PackageId.GSF_NAME,
++            PackageId.GMS_CORE_NAME,
++            PackageId.PLAY_STORE_NAME,
++    };
++
++    private final Context mContext;
++    private final AtomicFile mStoreFile;
++    private final SecureRandom mRandom = new SecureRandom();
++    private final AppProfilesController mController;
++
++    public AppProfilesService(Context context) {
++        mContext = context;
++        mStoreFile = new AtomicFile(new File(Environment.getDataSystemDirectory(), "app_profiles.bin"));
++        mController = new AppProfilesController(new PlatformPorts());
++    }
++
++    /** {@link SystemService} lifecycle wrapper started from {@code SystemServer}. */
++    public static final class Lifecycle extends SystemService {
++        private AppProfilesService mService;
++
++        public Lifecycle(Context context) {
++            super(context);
++        }
++
++        @Override
++        public void onStart() {
++            mService = new AppProfilesService(getContext());
++            publishBinderService(SERVICE_NAME, mService);
++            LocalServices.addService(AppProfilesInternal.class, mService.new LocalService());
++        }
++
++        @Override
++        public void onBootPhase(int phase) {
++            if (phase == PHASE_THIRD_PARTY_APPS_CAN_START) {
++                mService.onBootReady();
++            }
++        }
++    }
++
++    private void onBootReady() {
++        final long token = Binder.clearCallingIdentity();
++        try {
++            mController.reconcileOnBoot();
++        } catch (Throwable t) {
++            Slog.e(TAG, "Failed to reconcile app profiles at boot", t);
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
++    private int enforcePermissionAndSystemUser(String permission) {
++        mContext.enforceCallingOrSelfPermission(permission, TAG);
++        final int callingUserId = UserHandle.getCallingUserId();
++        if (callingUserId != UserHandle.USER_SYSTEM) {
++            throw new SecurityException("App Profiles require user 0; caller=" + callingUserId);
++        }
++        return callingUserId;
++    }
++
++    private static AppProfileInfo toInfo(AppProfileRecord rec) {
++        return rec == null ? null : new AppProfileInfo(
++                rec.profileId, rec.packageName, rec.slotUserId,
++                rec.label, rec.badgeColor, rec.badgeIcon);
++    }
++
++    @Override
++    public AppProfileInfo createProfile(String packageName, String label, byte badgeColor,
++            byte badgeIcon, boolean wantsGms, boolean sharedFiles, boolean allowContacts,
++            int compartmentsProfile) {
++        final int callingUserId = enforcePermissionAndSystemUser(PERMISSION_MANAGE);
++        final long token = Binder.clearCallingIdentity();
++        try {
++            return toInfo(mController.createProfile(callingUserId, packageName, label,
++                    badgeColor, badgeIcon, wantsGms, sharedFiles, allowContacts,
++                    compartmentsProfile));
++        } catch (ServiceException e) {
++            throw new IllegalStateException("code=" + e.errorCode + ": " + e.getMessage(), e);
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
++    @Override
++    public AppProfileInfo updateProfileMetadata(long profileId, String label, byte badgeColor,
++            byte badgeIcon) {
++        final int callingUserId = enforcePermissionAndSystemUser(PERMISSION_MANAGE);
++        final long token = Binder.clearCallingIdentity();
++        try {
++            return toInfo(mController.updateProfileMetadata(
++                    callingUserId, profileId, label, badgeColor, badgeIcon));
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
++    @Override
++    public void deleteProfile(long profileId) {
++        final int callingUserId = enforcePermissionAndSystemUser(PERMISSION_MANAGE);
++        final long token = Binder.clearCallingIdentity();
++        try {
++            mController.deleteProfile(callingUserId, profileId);
++        } catch (ServiceException e) {
++            throw new IllegalStateException("code=" + e.errorCode + ": " + e.getMessage(), e);
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
++    @Override
++    public int setSlotGmsEnabled(int slotUserId, boolean enabled) {
++        final int callingUserId = enforcePermissionAndSystemUser(PERMISSION_MANAGE);
++        final long token = Binder.clearCallingIdentity();
++        try {
++            return mController.setSlotGmsEnabled(callingUserId, slotUserId, enabled);
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
++    @Override
++    public List<AppProfileInfo> listProfiles() {
++        final int callingUserId = enforcePermissionAndSystemUser(PERMISSION_READ);
++        final List<AppProfileRecord> recs = mController.listProfiles(callingUserId);
++        final List<AppProfileInfo> out = new ArrayList<>(recs.size());
++        for (AppProfileRecord r : recs) {
++            out.add(toInfo(r));
++        }
++        return out;
++    }
++
++    @Override
++    public List<AppProfileInfo> listProfilesForPackage(String packageName) {
++        final int callingUserId = enforcePermissionAndSystemUser(PERMISSION_READ);
++        final List<AppProfileRecord> recs =
++                mController.listProfilesForPackage(callingUserId, packageName);
++        final List<AppProfileInfo> out = new ArrayList<>(recs.size());
++        for (AppProfileRecord r : recs) {
++            out.add(toInfo(r));
++        }
++        return out;
++    }
++
++    @Override
++    public AppProfileInfo getProfile(String packageName, int slotUserId) {
++        final int callingUserId = enforcePermissionAndSystemUser(PERMISSION_READ);
++        return toInfo(mController.getProfile(callingUserId, packageName, slotUserId));
++    }
++
++    @Override
++    public List<SlotInfo> listSlots() {
++        final int callingUserId = enforcePermissionAndSystemUser(PERMISSION_READ);
++        final long token = Binder.clearCallingIdentity();
++        try {
++            final List<SlotRecord> slots = mController.listSlots(callingUserId);
++            final Map<Integer, Long> pssBySlot = computeSlotPssKb(slots);
++            final List<SlotInfo> out = new ArrayList<>(slots.size());
++            for (SlotRecord s : slots) {
++                int count = 0;
++                for (AppProfileRecord r : mController.listProfiles(callingUserId)) {
++                    if (r.slotUserId == s.slotUserId) {
++                        count++;
++                    }
++                }
++                long pss = pssBySlot.getOrDefault(s.slotUserId, 0L);
++                out.add(new SlotInfo(s.slotUserId, s.gmsEnabled, count, pss));
++            }
++            return out;
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
++    private Map<Integer, Long> computeSlotPssKb(List<SlotRecord> slots) {
++        final Map<Integer, Long> totals = new HashMap<>();
++        if (slots.isEmpty()) {
++            return totals;
++        }
++        final Set<Integer> slotIds = new HashSet<>();
++        for (SlotRecord s : slots) {
++            slotIds.add(s.slotUserId);
++        }
++        try {
++            final ActivityManager am = mContext.getSystemService(ActivityManager.class);
++            if (am == null) {
++                return totals;
++            }
++            final List<ActivityManager.RunningAppProcessInfo> procs = am.getRunningAppProcesses();
++            if (procs == null || procs.isEmpty()) {
++                return totals;
++            }
++            final List<Integer> pids = new ArrayList<>();
++            final List<Integer> uids = new ArrayList<>();
++            for (ActivityManager.RunningAppProcessInfo p : procs) {
++                int uidUser = UserHandle.getUserId(p.uid);
++                if (slotIds.contains(uidUser)) {
++                    pids.add(p.pid);
++                    uids.add(uidUser);
++                }
++            }
++            if (pids.isEmpty()) {
++                return totals;
++            }
++            int[] pidArr = new int[pids.size()];
++            for (int i = 0; i < pids.size(); i++) {
++                pidArr[i] = pids.get(i);
++            }
++            final Debug.MemoryInfo[] mem = am.getProcessMemoryInfo(pidArr);
++            if (mem != null) {
++                for (int i = 0; i < mem.length && i < uids.size(); i++) {
++                    if (mem[i] != null) {
++                        int u = uids.get(i);
++                        totals.put(u, totals.getOrDefault(u, 0L) + mem[i].getTotalPss());
++                    }
++                }
++            }
++        } catch (Throwable t) {
++            Slog.w(TAG, "Unable to read slot PSS", t);
++        }
++        return totals;
++    }
++
++    @Override
++    public void onShellCommand(FileDescriptor in, FileDescriptor out, FileDescriptor err,
++            String[] args, ShellCallback callback, ResultReceiver resultReceiver) {
++        final int uid = Binder.getCallingUid();
++        if (uid != Process.ROOT_UID && uid != Process.SHELL_UID) {
++            throw new SecurityException("Shell command requires root or shell UID");
++        }
++        new AppProfilesShellCommand().exec(this, in, out, err, args, callback, resultReceiver);
++    }
++
++    private final class AppProfilesShellCommand extends ShellCommand {
++        @Override
++        public int onCommand(String cmd) {
++            if (cmd == null) {
++                return handleDefaultCommands(null);
++            }
++            final PrintWriter pw = getOutPrintWriter();
++            final long token = Binder.clearCallingIdentity();
++            try {
++                switch (cmd) {
++                    case "list":
++                        for (AppProfileRecord r : mController.listProfiles(UserHandle.USER_SYSTEM)) {
++                            pw.println(r.profileId + " " + r.packageName + " slot=" + r.slotUserId
++                                    + " label=" + r.label + " color=" + r.badgeColor
++                                    + " icon=" + r.badgeIcon);
++                        }
++                        return 0;
++                    case "slots":
++                        for (SlotRecord s : mController.listSlots(UserHandle.USER_SYSTEM)) {
++                            pw.println("slot=" + s.slotUserId + " gms=" + s.gmsEnabled);
++                        }
++                        return 0;
++                    case "create": {
++                        String pkg = getNextArgRequired();
++                        String label = getNextArgRequired();
++                        byte color = Byte.parseByte(getNextArgRequired());
++                        byte icon = Byte.parseByte(getNextArgRequired());
++                        boolean wantsGms = Boolean.parseBoolean(getNextArgRequired());
++                        AppProfileRecord r = mController.createProfile(
++                                UserHandle.USER_SYSTEM, pkg, label, color, icon,
++                                wantsGms, false, false, 1);
++                        pw.println("created id=" + r.profileId + " slot=" + r.slotUserId);
++                        return 0;
++                    }
++                    case "delete": {
++                        long id = Long.parseLong(getNextArgRequired());
++                        mController.deleteProfile(UserHandle.USER_SYSTEM, id);
++                        pw.println("deleted id=" + id);
++                        return 0;
++                    }
++                    default:
++                        return handleDefaultCommands(cmd);
++                }
++            } catch (Exception e) {
++                getErrPrintWriter().println("Error: " + e.getMessage());
++                return 1;
++            } finally {
++                Binder.restoreCallingIdentity(token);
++            }
++        }
++
++        @Override
++        public void onHelp() {
++            final PrintWriter pw = getOutPrintWriter();
++            pw.println("App Profiles commands:");
++            pw.println("  list");
++            pw.println("  slots");
++            pw.println("  create <package> <label> <color> <icon> <wantsGms>");
++            pw.println("  delete <profileId>");
++        }
++    }
++
++    private final class LocalService implements AppProfilesInternal {
++        @Override
++        public int[] getActiveSlotUserIds() {
++            return mController.getActiveSlotUserIds();
++        }
++
++        @Override
++        public boolean isAppSlotUser(int userId) {
++            return mController.isAppSlotUser(userId);
++        }
++
++        @Override
++        public @Nullable AppProfileInfo getProfile(String packageName, int slotUserId) {
++            return toInfo(mController.getProfileInternal(packageName, slotUserId));
++        }
++    }
++
++    private final class PlatformPorts implements AppProfilesController.Ports {
++        @Override
++        public boolean isInstalledInUser0(String packageName) {
++            try {
++                return AppGlobals.getPackageManager().getPackageInfo(
++                        packageName, 0, UserHandle.USER_SYSTEM) != null;
++            } catch (RemoteException e) {
++                return false;
++            }
++        }
++
++        @Override
++        public boolean isPlatformSigned(String packageName) {
++            return mContext.getPackageManager().checkSignatures(packageName, "android")
++                    == PackageManager.SIGNATURE_MATCH;
++        }
++
++        @Override
++        public boolean isGmsInstalledInUser0() {
++            return isInstalledInUser0(PackageId.GMS_CORE_NAME);
++        }
++
++        @Override
++        public int createAppSlotUser(String name) {
++            final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++            if (umi == null) {
++                return -1;
++            }
++            try {
++                final UserInfo info = umi.createProfileForUserEvenWhenDisallowed(
++                        name, UserManager.USER_TYPE_PROFILE_APP_SLOT, 0,
++                        UserHandle.USER_SYSTEM, null, null, null);
++                return info != null ? info.id : -1;
++            } catch (UserManager.CheckedUserOperationException e) {
++                Slog.w(TAG, "createAppSlotUser failed", e);
++                return -1;
++            }
++        }
++
++        @Override
++        public boolean startAndUnlockSlotUser(int slotUserId) {
++            try {
++                return ActivityManager.getService().startUserInBackground(slotUserId);
++            } catch (RemoteException e) {
++                return false;
++            }
++        }
++
++        @Override
++        public boolean stopAndRemoveSlotUser(int slotUserId) {
++            final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++            return umi != null && umi.removeUserEvenWhenDisallowed(slotUserId);
++        }
++
++        @Override
++        public boolean installExistingPackageInSlot(String packageName, int slotUserId) {
++            try {
++                final int res = AppGlobals.getPackageManager().installExistingPackageAsUser(
++                        packageName, slotUserId, 0, PackageManager.INSTALL_REASON_USER, null);
++                return res == PackageManager.INSTALL_SUCCEEDED;
++            } catch (RemoteException e) {
++                return false;
++            }
++        }
++
++        @Override
++        public boolean uninstallPackageFromSlot(String packageName, int slotUserId) {
++            try {
++                AppGlobals.getPackageManager().deletePackageAsUser(
++                        packageName, PackageManager.VERSION_CODE_HIGHEST, null, slotUserId, 0);
++                return true;
++            } catch (RemoteException e) {
++                return false;
++            }
++        }
++
++        @Override
++        public boolean installGmsInSlot(int slotUserId) {
++            if (!isGmsInstalledInUser0()) {
++                return false;
++            }
++            boolean installedCore = false;
++            for (String pkg : GMS_PACKAGES) {
++                if (isInstalledInUser0(pkg)) {
++                    boolean ok = installExistingPackageInSlot(pkg, slotUserId);
++                    if (PackageId.GMS_CORE_NAME.equals(pkg)) {
++                        installedCore = ok;
++                    }
++                }
++            }
++            return installedCore;
++        }
++
++        @Override
++        public boolean uninstallGmsFromSlot(int slotUserId) {
++            for (String pkg : GMS_PACKAGES) {
++                uninstallPackageFromSlot(pkg, slotUserId);
++            }
++            return true;
++        }
++
++        @Override
++        public void applyInitialStoragePolicy(String packageName, int slotUserId,
++                boolean sharedFiles) {
++            try {
++                GosPackageState.edit(packageName, slotUserId)
++                        .setFlagState(GosPackageStateFlag.STORAGE_SCOPES_ENABLED, !sharedFiles)
++                        .setStorageScopes(sharedFiles ? null : new byte[0])
++                        .apply();
++            } catch (Throwable t) {
++                Slog.w(TAG, "Failed to apply initial Storage Scopes for "
++                        + packageName + "@" + slotUserId, t);
++            }
++        }
++
++        @Override
++        public void applyInitialContactsPolicy(String packageName, int slotUserId,
++                boolean allowContacts) {
++            final UserHandle user = UserHandle.of(slotUserId);
++            final PackageManager pm = mContext.getPackageManager();
++            try {
++                pm.revokeRuntimePermission(packageName, Manifest.permission.READ_CONTACTS, user);
++            } catch (Throwable ignored) {
++                // Package may not declare READ_CONTACTS.
++            }
++            try {
++                pm.revokeRuntimePermission(packageName, Manifest.permission.WRITE_CONTACTS, user);
++            } catch (Throwable ignored) {
++                // Package may not declare WRITE_CONTACTS.
++            }
++            try {
++                GosPackageState.edit(packageName, slotUserId)
++                        .setFlagState(GosPackageStateFlag.CONTACT_SCOPES_ENABLED, allowContacts)
++                        .setContactScopes(null)
++                        .apply();
++            } catch (Throwable t) {
++                Slog.w(TAG, "Failed to apply initial Contact Scopes for "
++                        + packageName + "@" + slotUserId, t);
++            }
++        }
++
++        @Override
++        public void applyInitialCompartmentsPolicy(String packageName, int slotUserId,
++                int compartmentsProfile) {
++            // Wired to per-user CompartmentsInternal in Task 8 (PolicyStore v3).
++            Slog.i(TAG, "Initial Compartments policy requested: slot=" + slotUserId
++                    + " profile=" + compartmentsProfile);
++        }
++
++        @Override
++        public void removeCompartmentsPolicy(String packageName, int slotUserId) {
++            // Wired to per-user CompartmentsInternal in Task 8 (PolicyStore v3).
++        }
++
++        @Override
++        public void persistStore(byte[] encoded) {
++            FileOutputStream fos = null;
++            try {
++                fos = mStoreFile.startWrite();
++                fos.write(encoded);
++                mStoreFile.finishWrite(fos);
++            } catch (IOException e) {
++                if (fos != null) {
++                    mStoreFile.failWrite(fos);
++                }
++                Slog.e(TAG, "Failed to persist app_profiles.bin", e);
++            }
++        }
++
++        @Override
++        public byte[] loadStore() {
++            if (!mStoreFile.exists()) {
++                return null;
++            }
++            try {
++                return mStoreFile.readFully();
++            } catch (IOException e) {
++                Slog.w(TAG, "Failed to read app_profiles.bin; will reconcile", e);
++                return null;
++            }
++        }
++
++        @Override
++        public Map<Integer, Boolean> listLiveSlotsGms() {
++            final Map<Integer, Boolean> out = new LinkedHashMap<>();
++            final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++            if (umi == null) {
++                return out;
++            }
++            for (UserInfo info : umi.getUsers(true)) {
++                if (info.isAppSlotProfile()) {
++                    boolean hasGms = false;
++                    try {
++                        hasGms = AppGlobals.getPackageManager().getPackageInfo(
++                                PackageId.GMS_CORE_NAME, 0, info.id) != null;
++                    } catch (RemoteException ignored) {
++                    }
++                    out.put(info.id, hasGms);
++                }
++            }
++            return out;
++        }
++
++        @Override
++        public Map<Integer, Set<String>> listInstalledThirdPartyBySlot() {
++            final Map<Integer, Set<String>> out = new LinkedHashMap<>();
++            final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++            if (umi == null) {
++                return out;
++            }
++            final IPackageManager ipm = AppGlobals.getPackageManager();
++            for (UserInfo info : umi.getUsers(true)) {
++                if (!info.isAppSlotProfile()) {
++                    continue;
++                }
++                final Set<String> pkgs = new HashSet<>();
++                try {
++                    final List<ApplicationInfo> apps = ipm.getInstalledApplications(0, info.id)
++                            .getList();
++                    for (ApplicationInfo ai : apps) {
++                        boolean isSystem = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
++                        if (!isSystem && !isGmsPackage(ai.packageName)
++                                && !isPlatformSigned(ai.packageName)) {
++                            pkgs.add(ai.packageName);
++                        }
++                    }
++                } catch (RemoteException e) {
++                    Slog.w(TAG, "Failed to list packages for slot " + info.id, e);
++                }
++                out.put(info.id, pkgs);
++            }
++            return out;
++        }
++
++        private boolean isGmsPackage(String pkg) {
++            for (String g : GMS_PACKAGES) {
++                if (g.equals(pkg)) {
++                    return true;
++                }
++            }
++            return false;
++        }
++
++        @Override
++        public void notifyProfilesChanged() {
++            final Intent intent = new Intent(ACTION_PROFILES_CHANGED);
++            intent.addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY);
++            mContext.sendBroadcastAsUser(intent, UserHandle.SYSTEM, PERMISSION_READ);
++        }
++
++        @Override
++        public long nextProfileId() {
++            long v = mRandom.nextLong();
++            return v == 0L ? 1L : v;
++        }
++
++        @Override
++        public long nowMs() {
++            return System.currentTimeMillis();
++        }
++    }
++}
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesStore.java b/services/core/java/com/android/server/appprofiles/AppProfilesStore.java
+new file mode 100644
+index 0000000..abc45e2
+--- /dev/null
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesStore.java
+@@ -0,0 +1,554 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.server.appprofiles;
++
++import java.io.ByteArrayInputStream;
++import java.io.ByteArrayOutputStream;
++import java.io.DataInputStream;
++import java.io.DataOutputStream;
++import java.io.IOException;
++import java.nio.charset.StandardCharsets;
++import java.util.ArrayList;
++import java.util.Collection;
++import java.util.Collections;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Locale;
++import java.util.Map;
++import java.util.Objects;
++import java.util.Set;
++import java.util.TreeMap;
++import java.util.TreeSet;
++import java.util.function.LongSupplier;
++import java.util.regex.Pattern;
++import java.util.zip.CRC32C;
++
++/**
++ * Immutable store and binary codec for App Profiles metadata (/data/system/app_profiles.bin).
++ * Pure Java with zero Android framework imports so it runs on the host JVM.
++ */
++public final class AppProfilesStore {
++    public static final int MAGIC = 0x41505231; // "APR1"
++    public static final int VERSION = 1;
++    public static final int MAX_SLOTS = 8;
++    public static final int MAX_PROFILES = 512;
++    public static final int MAX_LABEL_CHARS = 24;
++    public static final int MAX_ENCODED_BYTES = 131072;
++    public static final byte MAX_BADGE_COLOR = 7;
++    public static final byte MAX_BADGE_ICON = 11;
++
++    private static final int MIN_ENCODED_BYTES = 4 + 1 + 4 + 4 + 4;
++    private static final int MAX_PACKAGE_CHARS = 255;
++    private static final Pattern PACKAGE_PATTERN =
++            Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+");
++
++    public static final AppProfilesStore EMPTY =
++            new AppProfilesStore(new TreeMap<>(), new TreeMap<>());
++
++    /** Metadata for one stripped profile slot user (USER_TYPE_PROFILE_APP_SLOT). */
++    public static final class SlotRecord {
++        public final int slotUserId;
++        public final boolean gmsEnabled;
++        public final long createdAtEpochMs;
++
++        public SlotRecord(int slotUserId, boolean gmsEnabled, long createdAtEpochMs) {
++            if (slotUserId <= 0) {
++                throw new IllegalArgumentException("slotUserId must be positive: " + slotUserId);
++            }
++            if (createdAtEpochMs < 0) {
++                throw new IllegalArgumentException("createdAtEpochMs must be non-negative");
++            }
++            this.slotUserId = slotUserId;
++            this.gmsEnabled = gmsEnabled;
++            this.createdAtEpochMs = createdAtEpochMs;
++        }
++
++        @Override
++        public boolean equals(Object o) {
++            if (this == o) return true;
++            if (!(o instanceof SlotRecord)) return false;
++            SlotRecord that = (SlotRecord) o;
++            return slotUserId == that.slotUserId
++                    && gmsEnabled == that.gmsEnabled
++                    && createdAtEpochMs == that.createdAtEpochMs;
++        }
++
++        @Override
++        public int hashCode() {
++            return Objects.hash(slotUserId, gmsEnabled, createdAtEpochMs);
++        }
++    }
++
++    /** Metadata for one per-app profile instance installed in an APP_SLOT user. */
++    public static final class AppProfileRecord {
++        public final long profileId;
++        public final String packageName;
++        public final int slotUserId;
++        public final String label;
++        public final byte badgeColor;
++        public final byte badgeIcon;
++        public final long createdAtEpochMs;
++
++        public AppProfileRecord(long profileId, String packageName, int slotUserId,
++                String label, byte badgeColor, byte badgeIcon, long createdAtEpochMs) {
++            if (profileId == 0L) {
++                throw new IllegalArgumentException("profileId must be non-zero");
++            }
++            if (!validPackage(packageName)) {
++                throw new IllegalArgumentException("invalid packageName: " + packageName);
++            }
++            if (slotUserId <= 0) {
++                throw new IllegalArgumentException("slotUserId must be positive: " + slotUserId);
++            }
++            String cleanLabel = sanitizeLabel(label);
++            if (badgeColor < 0 || badgeColor > MAX_BADGE_COLOR) {
++                throw new IllegalArgumentException("badgeColor out of range: " + badgeColor);
++            }
++            if (badgeIcon < 0 || badgeIcon > MAX_BADGE_ICON) {
++                throw new IllegalArgumentException("badgeIcon out of range: " + badgeIcon);
++            }
++            if (createdAtEpochMs < 0) {
++                throw new IllegalArgumentException("createdAtEpochMs must be non-negative");
++            }
++            this.profileId = profileId;
++            this.packageName = packageName;
++            this.slotUserId = slotUserId;
++            this.label = cleanLabel;
++            this.badgeColor = badgeColor;
++            this.badgeIcon = badgeIcon;
++            this.createdAtEpochMs = createdAtEpochMs;
++        }
++
++        @Override
++        public boolean equals(Object o) {
++            if (this == o) return true;
++            if (!(o instanceof AppProfileRecord)) return false;
++            AppProfileRecord that = (AppProfileRecord) o;
++            return profileId == that.profileId
++                    && slotUserId == that.slotUserId
++                    && badgeColor == that.badgeColor
++                    && badgeIcon == that.badgeIcon
++                    && createdAtEpochMs == that.createdAtEpochMs
++                    && packageName.equals(that.packageName)
++                    && label.equals(that.label);
++        }
++
++        @Override
++        public int hashCode() {
++            return Objects.hash(profileId, packageName, slotUserId, label,
++                    badgeColor, badgeIcon, createdAtEpochMs);
++        }
++    }
++
++    private final TreeMap<Integer, SlotRecord> slots;
++    private final TreeMap<Long, AppProfileRecord> profiles;
++
++    private AppProfilesStore(TreeMap<Integer, SlotRecord> slots,
++            TreeMap<Long, AppProfileRecord> profiles) {
++        this.slots = slots;
++        this.profiles = profiles;
++    }
++
++    /** Trims a profile label and rejects empty, over-length, or control/newline text. */
++    public static String sanitizeLabel(String raw) {
++        if (raw == null) {
++            throw new IllegalArgumentException("label must not be null");
++        }
++        String trimmed = raw.trim();
++        if (trimmed.isEmpty()) {
++            throw new IllegalArgumentException("label must not be blank");
++        }
++        int codePoints = trimmed.codePointCount(0, trimmed.length());
++        if (codePoints > MAX_LABEL_CHARS) {
++            throw new IllegalArgumentException("label exceeds " + MAX_LABEL_CHARS + " code points");
++        }
++        for (int i = 0; i < trimmed.length(); ) {
++            int cp = trimmed.codePointAt(i);
++            if (Character.isISOControl(cp) || cp == 0x2028 || cp == 0x2029) {
++                throw new IllegalArgumentException("label contains forbidden control character");
++            }
++            i += Character.charCount(cp);
++        }
++        return trimmed;
++    }
++
++    /** Returns true iff {@code pkg} is a valid Android application package name. */
++    public static boolean validPackage(String pkg) {
++        return pkg != null
++                && pkg.length() <= MAX_PACKAGE_CHARS
++                && PACKAGE_PATTERN.matcher(pkg).matches();
++    }
++
++    private static String labelKey(String label) {
++        return label.toLowerCase(Locale.ROOT);
++    }
++
++    public int slotCount() {
++        return slots.size();
++    }
++
++    public int profileCount() {
++        return profiles.size();
++    }
++
++    public Collection<SlotRecord> slots() {
++        return Collections.unmodifiableCollection(slots.values());
++    }
++
++    public SlotRecord slot(int slotUserId) {
++        return slots.get(slotUserId);
++    }
++
++    public Collection<AppProfileRecord> profiles() {
++        return Collections.unmodifiableCollection(profiles.values());
++    }
++
++    public AppProfileRecord profile(long profileId) {
++        return profiles.get(profileId);
++    }
++
++    public AppProfileRecord profileFor(String packageName, int slotUserId) {
++        for (AppProfileRecord rec : profiles.values()) {
++            if (rec.slotUserId == slotUserId && rec.packageName.equals(packageName)) {
++                return rec;
++            }
++        }
++        return null;
++    }
++
++    public List<AppProfileRecord> profilesForPackage(String packageName) {
++        List<AppProfileRecord> out = new ArrayList<>();
++        for (AppProfileRecord rec : profiles.values()) {
++            if (rec.packageName.equals(packageName)) {
++                out.add(rec);
++            }
++        }
++        return Collections.unmodifiableList(out);
++    }
++
++    public List<AppProfileRecord> profilesInSlot(int slotUserId) {
++        List<AppProfileRecord> out = new ArrayList<>();
++        for (AppProfileRecord rec : profiles.values()) {
++            if (rec.slotUserId == slotUserId) {
++                out.add(rec);
++            }
++        }
++        return Collections.unmodifiableList(out);
++    }
++
++    /** Adds a new slot (enforcing {@link #MAX_SLOTS}) or replaces an existing slot record. */
++    public AppProfilesStore withSlot(SlotRecord slot) {
++        if (slot == null) {
++            throw new IllegalArgumentException("slot must not be null");
++        }
++        if (!slots.containsKey(slot.slotUserId) && slots.size() >= MAX_SLOTS) {
++            throw new IllegalStateException("slot limit reached: " + MAX_SLOTS);
++        }
++        TreeMap<Integer, SlotRecord> nextSlots = new TreeMap<>(slots);
++        nextSlots.put(slot.slotUserId, slot);
++        return new AppProfilesStore(nextSlots, new TreeMap<>(profiles));
++    }
++
++    /** Removes an empty slot. Throws {@link IllegalStateException} if profiles still reference it. */
++    public AppProfilesStore withoutSlot(int slotUserId) {
++        for (AppProfileRecord rec : profiles.values()) {
++            if (rec.slotUserId == slotUserId) {
++                throw new IllegalStateException("slot still has profiles: " + slotUserId);
++            }
++        }
++        if (!slots.containsKey(slotUserId)) {
++            return this;
++        }
++        TreeMap<Integer, SlotRecord> nextSlots = new TreeMap<>(slots);
++        nextSlots.remove(slotUserId);
++        return new AppProfilesStore(nextSlots, new TreeMap<>(profiles));
++    }
++
++    /** Adds a new profile record, enforcing slot presence, capacity, and uniqueness invariants. */
++    public AppProfilesStore withProfile(AppProfileRecord rec) {
++        if (rec == null) {
++            throw new IllegalArgumentException("profile record must not be null");
++        }
++        if (!slots.containsKey(rec.slotUserId)) {
++            throw new IllegalArgumentException("unknown slotUserId: " + rec.slotUserId);
++        }
++        if (profiles.size() >= MAX_PROFILES) {
++            throw new IllegalStateException("profile limit reached: " + MAX_PROFILES);
++        }
++        if (profiles.containsKey(rec.profileId)) {
++            throw new IllegalArgumentException("duplicate profileId: " + rec.profileId);
++        }
++        String key = labelKey(rec.label);
++        for (AppProfileRecord existing : profiles.values()) {
++            if (existing.packageName.equals(rec.packageName)) {
++                if (existing.slotUserId == rec.slotUserId) {
++                    throw new IllegalArgumentException("package already exists in slot " + rec.slotUserId);
++                }
++                if (labelKey(existing.label).equals(key)) {
++                    throw new IllegalArgumentException("duplicate label for package: " + rec.label);
++                }
++            }
++        }
++        TreeMap<Long, AppProfileRecord> nextProfiles = new TreeMap<>(profiles);
++        nextProfiles.put(rec.profileId, rec);
++        return new AppProfilesStore(new TreeMap<>(slots), nextProfiles);
++    }
++
++    /** Updates label and badge metadata for an existing profile without changing its slot. */
++    public AppProfilesStore withUpdatedMetadata(long profileId, String label,
++            byte badgeColor, byte badgeIcon) {
++        AppProfileRecord current = profiles.get(profileId);
++        if (current == null) {
++            throw new IllegalArgumentException("unknown profileId: " + profileId);
++        }
++        AppProfileRecord updated = new AppProfileRecord(
++                current.profileId, current.packageName, current.slotUserId,
++                label, badgeColor, badgeIcon, current.createdAtEpochMs);
++        String key = labelKey(updated.label);
++        for (AppProfileRecord existing : profiles.values()) {
++            if (existing.profileId != profileId
++                    && existing.packageName.equals(current.packageName)
++                    && labelKey(existing.label).equals(key)) {
++                throw new IllegalArgumentException("duplicate label for package: " + updated.label);
++            }
++        }
++        TreeMap<Long, AppProfileRecord> nextProfiles = new TreeMap<>(profiles);
++        nextProfiles.put(profileId, updated);
++        return new AppProfilesStore(new TreeMap<>(slots), nextProfiles);
++    }
++
++    /** Removes a profile by id, returning {@code this} if absent. */
++    public AppProfilesStore withoutProfile(long profileId) {
++        if (!profiles.containsKey(profileId)) {
++            return this;
++        }
++        TreeMap<Long, AppProfileRecord> nextProfiles = new TreeMap<>(profiles);
++        nextProfiles.remove(profileId);
++        return new AppProfilesStore(new TreeMap<>(slots), nextProfiles);
++    }
++
++    /** Serializes the store in deterministic order with a trailing CRC-32C checksum. */
++    public byte[] encode() {
++        try {
++            ByteArrayOutputStream baos = new ByteArrayOutputStream();
++            DataOutputStream out = new DataOutputStream(baos);
++            out.writeInt(MAGIC);
++            out.writeByte(VERSION);
++            out.writeInt(slots.size());
++            for (SlotRecord s : slots.values()) {
++                out.writeInt(s.slotUserId);
++                out.writeByte(s.gmsEnabled ? 1 : 0);
++                out.writeLong(s.createdAtEpochMs);
++            }
++            out.writeInt(profiles.size());
++            for (AppProfileRecord p : profiles.values()) {
++                out.writeLong(p.profileId);
++                writeUtf8(out, p.packageName);
++                out.writeInt(p.slotUserId);
++                writeUtf8(out, p.label);
++                out.writeByte(p.badgeColor);
++                out.writeByte(p.badgeIcon);
++                out.writeLong(p.createdAtEpochMs);
++            }
++            out.flush();
++            byte[] payload = baos.toByteArray();
++            if (payload.length + 4 > MAX_ENCODED_BYTES) {
++                throw new IllegalStateException("encoded store exceeds " + MAX_ENCODED_BYTES + " bytes");
++            }
++            CRC32C crc = new CRC32C();
++            crc.update(payload, 0, payload.length);
++            int checksum = (int) crc.getValue();
++            byte[] result = new byte[payload.length + 4];
++            System.arraycopy(payload, 0, result, 0, payload.length);
++            result[payload.length] = (byte) (checksum >>> 24);
++            result[payload.length + 1] = (byte) (checksum >>> 16);
++            result[payload.length + 2] = (byte) (checksum >>> 8);
++            result[payload.length + 3] = (byte) checksum;
++            return result;
++        } catch (IOException e) {
++            throw new IllegalStateException("unexpected ByteArrayOutputStream error", e);
++        }
++    }
++
++    private static void writeUtf8(DataOutputStream out, String value) throws IOException {
++        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
++        out.writeShort(bytes.length);
++        out.write(bytes);
++    }
++
++    /** Decodes a store image; returns {@link #EMPTY} on any corruption or invariant violation. */
++    public static AppProfilesStore decode(byte[] bytes) {
++        if (bytes == null || bytes.length < MIN_ENCODED_BYTES || bytes.length > MAX_ENCODED_BYTES) {
++            return EMPTY;
++        }
++        int payloadLen = bytes.length - 4;
++        CRC32C crc = new CRC32C();
++        crc.update(bytes, 0, payloadLen);
++        int expectedCrc = ((bytes[payloadLen] & 0xFF) << 24)
++                | ((bytes[payloadLen + 1] & 0xFF) << 16)
++                | ((bytes[payloadLen + 2] & 0xFF) << 8)
++                | (bytes[payloadLen + 3] & 0xFF);
++        if ((int) crc.getValue() != expectedCrc) {
++            return EMPTY;
++        }
++
++        try {
++            ByteArrayInputStream bais = new ByteArrayInputStream(bytes, 0, payloadLen);
++            DataInputStream in = new DataInputStream(bais);
++            int magic = in.readInt();
++            if (magic != MAGIC) {
++                return EMPTY;
++            }
++            int version = in.readUnsignedByte();
++            if (version != VERSION) {
++                return EMPTY;
++            }
++            int slotCount = in.readInt();
++            if (slotCount < 0 || slotCount > MAX_SLOTS) {
++                return EMPTY;
++            }
++            AppProfilesStore store = EMPTY;
++            for (int i = 0; i < slotCount; i++) {
++                int slotUserId = in.readInt();
++                int gmsByte = in.readUnsignedByte();
++                if (gmsByte != 0 && gmsByte != 1) {
++                    return EMPTY;
++                }
++                long createdAt = in.readLong();
++                if (store.slot(slotUserId) != null) {
++                    return EMPTY;
++                }
++                store = store.withSlot(new SlotRecord(slotUserId, gmsByte == 1, createdAt));
++            }
++            int profileCount = in.readInt();
++            if (profileCount < 0 || profileCount > MAX_PROFILES) {
++                return EMPTY;
++            }
++            for (int i = 0; i < profileCount; i++) {
++                long profileId = in.readLong();
++                String pkg = readUtf8(in, bais.available());
++                int slotUserId = in.readInt();
++                String label = readUtf8(in, bais.available());
++                byte badgeColor = in.readByte();
++                byte badgeIcon = in.readByte();
++                long createdAt = in.readLong();
++                store = store.withProfile(new AppProfileRecord(
++                        profileId, pkg, slotUserId, label, badgeColor, badgeIcon, createdAt));
++            }
++            if (bais.available() != 0) {
++                return EMPTY;
++            }
++            return store;
++        } catch (Exception e) {
++            return EMPTY;
++        }
++    }
++
++    private static String readUtf8(DataInputStream in, int maxRemaining) throws IOException {
++        int len = in.readUnsignedShort();
++        if (len > maxRemaining - 2) {
++            throw new IOException("string length exceeds payload");
++        }
++        byte[] buf = new byte[len];
++        in.readFully(buf);
++        return new String(buf, StandardCharsets.UTF_8);
++    }
++
++    /**
++     * Reconciles a loaded (or empty/corrupt) store against live APP_SLOT users and installed
++     * third-party packages. Prunes stale records and reconstructs orphaned installs with
++     * deterministic fallback labels ("Profile 2", "Profile 3", ...) without deleting user data.
++     */
++    public static AppProfilesStore reconcile(
++            AppProfilesStore loaded,
++            Map<Integer, Boolean> liveSlotsGms,
++            Map<Integer, Set<String>> installedThirdPartyBySlot,
++            LongSupplier idGenerator,
++            long nowMs) {
++        AppProfilesStore base = loaded != null ? loaded : EMPTY;
++        long safeNow = Math.max(0L, nowMs);
++
++        // 1. Rebuild surviving slots in ascending slotUserId order.
++        TreeMap<Integer, Boolean> sortedLive = new TreeMap<>();
++        if (liveSlotsGms != null) {
++            for (Map.Entry<Integer, Boolean> e : liveSlotsGms.entrySet()) {
++                if (e.getKey() != null && e.getKey() > 0 && e.getValue() != null) {
++                    sortedLive.put(e.getKey(), e.getValue());
++                }
++            }
++        }
++        AppProfilesStore result = EMPTY;
++        for (Map.Entry<Integer, Boolean> e : sortedLive.entrySet()) {
++            if (result.slotCount() >= MAX_SLOTS) {
++                break;
++            }
++            int slotId = e.getKey();
++            SlotRecord prev = base.slot(slotId);
++            long createdAt = prev != null ? prev.createdAtEpochMs : safeNow;
++            result = result.withSlot(new SlotRecord(slotId, e.getValue(), createdAt));
++        }
++
++        // 2. Keep surviving profiles whose slot is live and whose package is still installed there.
++        Set<Long> usedIds = new HashSet<>();
++        for (AppProfileRecord rec : base.profiles()) {
++            if (result.slot(rec.slotUserId) == null) {
++                continue;
++            }
++            Set<String> pkgs = installedThirdPartyBySlot != null
++                    ? installedThirdPartyBySlot.get(rec.slotUserId)
++                    : null;
++            if (pkgs == null || !pkgs.contains(rec.packageName)) {
++                continue;
++            }
++            result = result.withProfile(rec);
++            usedIds.add(rec.profileId);
++        }
++
++        // 3. Reconstruct any installed third-party package in a live slot missing from the store.
++        for (SlotRecord slot : result.slots()) {
++            Set<String> pkgs = installedThirdPartyBySlot != null
++                    ? installedThirdPartyBySlot.get(slot.slotUserId)
++                    : null;
++            if (pkgs == null || pkgs.isEmpty()) {
++                continue;
++            }
++            TreeSet<String> sortedPkgs = new TreeSet<>(pkgs);
++            for (String pkg : sortedPkgs) {
++                if (result.profileCount() >= MAX_PROFILES) {
++                    break;
++                }
++                if (!validPackage(pkg) || result.profileFor(pkg, slot.slotUserId) != null) {
++                    continue;
++                }
++                long id = nextUniqueId(idGenerator, usedIds);
++                String label = nextFallbackLabel(result, pkg);
++                result = result.withProfile(new AppProfileRecord(
++                        id, pkg, slot.slotUserId, label, (byte) 0, (byte) 0, safeNow));
++                usedIds.add(id);
++            }
++        }
++        return result;
++    }
++
++    private static long nextUniqueId(LongSupplier idGenerator, Set<Long> usedIds) {
++        for (int attempt = 0; attempt < 1024; attempt++) {
++            long candidate = idGenerator.getAsLong();
++            if (candidate != 0L && !usedIds.contains(candidate)) {
++                return candidate;
++            }
++        }
++        throw new IllegalStateException("idGenerator failed to yield a unique non-zero id");
++    }
++
++    private static String nextFallbackLabel(AppProfilesStore store, String pkg) {
++        Set<String> existing = new HashSet<>();
++        for (AppProfileRecord rec : store.profilesForPackage(pkg)) {
++            existing.add(labelKey(rec.label));
++        }
++        for (int n = 2; ; n++) {
++            String candidate = "Profile " + n;
++            if (!existing.contains(labelKey(candidate))) {
++                return candidate;
++            }
++        }
++    }
++}
+diff --git a/services/core/java/com/android/server/appprofiles/SlotAllocator.java b/services/core/java/com/android/server/appprofiles/SlotAllocator.java
+new file mode 100644
+index 0000000..b2c2ea6
+--- /dev/null
++++ b/services/core/java/com/android/server/appprofiles/SlotAllocator.java
+@@ -0,0 +1,83 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.server.appprofiles;
++
++import com.android.server.appprofiles.AppProfilesStore.SlotRecord;
++
++import java.util.Objects;
++
++/**
++ * Pure slot-pooling allocator for App Profiles.
++ * Reuses the lowest-ID slot matching {@code wantsGms} that does not yet contain
++ * {@code packageName}; otherwise allocates a new slot up to {@link AppProfilesStore#MAX_SLOTS}.
++ */
++public final class SlotAllocator {
++    private SlotAllocator() {}
++
++    public static final class Allocation {
++        public enum Kind {
++            REUSE,
++            CREATE_NEW,
++            SLOTS_FULL
++        }
++
++        public final Kind kind;
++        public final int slotUserId;
++
++        private Allocation(Kind kind, int slotUserId) {
++            this.kind = kind;
++            this.slotUserId = slotUserId;
++        }
++
++        public static Allocation reuse(int slotUserId) {
++            if (slotUserId <= 0) {
++                throw new IllegalArgumentException("slotUserId must be positive: " + slotUserId);
++            }
++            return new Allocation(Kind.REUSE, slotUserId);
++        }
++
++        public static Allocation createNew() {
++            return new Allocation(Kind.CREATE_NEW, -1);
++        }
++
++        public static Allocation slotsFull() {
++            return new Allocation(Kind.SLOTS_FULL, -1);
++        }
++
++        @Override
++        public boolean equals(Object o) {
++            if (this == o) return true;
++            if (!(o instanceof Allocation)) return false;
++            Allocation that = (Allocation) o;
++            return kind == that.kind && slotUserId == that.slotUserId;
++        }
++
++        @Override
++        public int hashCode() {
++            return Objects.hash(kind, slotUserId);
++        }
++
++        @Override
++        public String toString() {
++            return kind == Kind.REUSE ? "REUSE(" + slotUserId + ")" : kind.name();
++        }
++    }
++
++    public static Allocation pickSlot(AppProfilesStore store, String packageName, boolean wantsGms) {
++        if (store == null) {
++            throw new IllegalArgumentException("store must not be null");
++        }
++        if (!AppProfilesStore.validPackage(packageName)) {
++            throw new IllegalArgumentException("invalid packageName: " + packageName);
++        }
++        // AppProfilesStore.slots() iterates in ascending slotUserId order (TreeMap).
++        for (SlotRecord slot : store.slots()) {
++            if (slot.gmsEnabled == wantsGms && store.profileFor(packageName, slot.slotUserId) == null) {
++                return Allocation.reuse(slot.slotUserId);
++            }
++        }
++        if (store.slotCount() >= AppProfilesStore.MAX_SLOTS) {
++            return Allocation.slotsFull();
++        }
++        return Allocation.createNew();
++    }
++}
+diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
+index 8e698dd..c8b4394 100644
+--- a/services/java/com/android/server/SystemServer.java
++++ b/services/java/com/android/server/SystemServer.java
+@@ -159,6 +159,7 @@ import com.android.server.clipboard.ClipboardService;
+ import com.android.server.companion.CompanionDeviceManagerService;
+ import com.android.server.companion.datatransfer.continuity.TaskContinuityManagerService;
+ import com.android.server.companion.virtual.VirtualDeviceManagerService;
++import com.android.server.appprofiles.AppProfilesService;
+ import com.android.server.compartments.CompartmentsPolicyService;
+ import com.android.server.compat.PlatformCompat;
+ import com.android.server.compat.PlatformCompatNative;
+@@ -1838,6 +1839,10 @@ public final class SystemServer implements Dumpable {
+             mSystemServiceManager.startService(CompartmentsPolicyService.Lifecycle.class);
+             t.traceEnd();
+ 
++            t.traceBegin("AppProfilesService");
++            mSystemServiceManager.startService(AppProfilesService.Lifecycle.class);
++            t.traceEnd();
++
+             t.traceBegin("PinnerService");
+             mSystemServiceManager.startService(PinnerService.class);
+             t.traceEnd();
+diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+new file mode 100644
+index 0000000..f447217
+--- /dev/null
++++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+@@ -0,0 +1,361 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.server.appprofiles;
++
++import com.android.server.appprofiles.AppProfilesController.Ports;
++import com.android.server.appprofiles.AppProfilesController.ServiceException;
++import com.android.server.appprofiles.AppProfilesStore.AppProfileRecord;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++
++/** Host unit tests for {@link AppProfilesController}. */
++public final class AppProfilesControllerTest {
++    private static int passed;
++
++    private static void check(boolean cond, String msg) {
++        if (!cond) {
++            throw new AssertionError("FAIL: " + msg);
++        }
++        passed++;
++    }
++
++    private static void checkThrows(Class<? extends Throwable> type, Runnable r, String msg) {
++        try {
++            r.run();
++        } catch (Throwable t) {
++            if (type.isInstance(t)) {
++                passed++;
++                return;
++            }
++            throw new AssertionError("FAIL: " + msg + " (expected " + type.getSimpleName()
++                    + ", got " + t + ")", t);
++        }
++        throw new AssertionError("FAIL: " + msg + " (none thrown)");
++    }
++
++    private static final class FakePorts implements Ports {
++        final Set<String> user0Installed = new HashSet<>();
++        final Set<String> platformSigned = new HashSet<>();
++        final Map<Integer, Boolean> liveSlots = new LinkedHashMap<>();
++        final Map<Integer, Set<String>> slotApps = new LinkedHashMap<>();
++        final List<String> events = new ArrayList<>();
++        boolean gmsInUser0 = false;
++        boolean failSlotCreate = false;
++        boolean failSlotStart = false;
++        boolean failInstall = false;
++        boolean failGmsInstall = false;
++        int nextSlotId = 11;
++        long nextId = 100L;
++        long clock = 10_000L;
++        byte[] persisted;
++        int notifyCount;
++
++        @Override public boolean isInstalledInUser0(String pkg) { return user0Installed.contains(pkg); }
++        @Override public boolean isPlatformSigned(String pkg) { return platformSigned.contains(pkg); }
++        @Override public boolean isGmsInstalledInUser0() { return gmsInUser0; }
++
++        @Override public int createAppSlotUser(String name) {
++            if (failSlotCreate) return -1;
++            int id = nextSlotId++;
++            liveSlots.put(id, false);
++            slotApps.put(id, new HashSet<>());
++            events.add("createSlot:" + id);
++            return id;
++        }
++
++        @Override public boolean startAndUnlockSlotUser(int slotUserId) {
++            events.add("startSlot:" + slotUserId);
++            return !failSlotStart;
++        }
++
++        @Override public boolean stopAndRemoveSlotUser(int slotUserId) {
++            liveSlots.remove(slotUserId);
++            slotApps.remove(slotUserId);
++            events.add("removeSlot:" + slotUserId);
++            return true;
++        }
++
++        @Override public boolean installExistingPackageInSlot(String pkg, int slotUserId) {
++            events.add("install:" + pkg + "@" + slotUserId);
++            if (failInstall) return false;
++            slotApps.computeIfAbsent(slotUserId, k -> new HashSet<>()).add(pkg);
++            return true;
++        }
++
++        @Override public boolean uninstallPackageFromSlot(String pkg, int slotUserId) {
++            events.add("uninstall:" + pkg + "@" + slotUserId);
++            Set<String> s = slotApps.get(slotUserId);
++            if (s != null) s.remove(pkg);
++            return true;
++        }
++
++        @Override public boolean installGmsInSlot(int slotUserId) {
++            events.add("installGms:" + slotUserId);
++            if (failGmsInstall) return false;
++            liveSlots.put(slotUserId, true);
++            return true;
++        }
++
++        @Override public boolean uninstallGmsFromSlot(int slotUserId) {
++            events.add("uninstallGms:" + slotUserId);
++            liveSlots.put(slotUserId, false);
++            return true;
++        }
++
++        @Override public void applyInitialStoragePolicy(String pkg, int slotUserId, boolean sharedFiles) {
++            events.add("storage:" + pkg + "@" + slotUserId + ":" + sharedFiles);
++        }
++
++        @Override public void applyInitialContactsPolicy(String pkg, int slotUserId, boolean allowContacts) {
++            events.add("contacts:" + pkg + "@" + slotUserId + ":" + allowContacts);
++        }
++
++        @Override public void applyInitialCompartmentsPolicy(String pkg, int slotUserId, int compartmentsProfile) {
++            events.add("compartments:" + pkg + "@" + slotUserId + ":" + compartmentsProfile);
++        }
++
++        @Override public void removeCompartmentsPolicy(String pkg, int slotUserId) {
++            events.add("removeCompartments:" + pkg + "@" + slotUserId);
++        }
++
++        @Override public void persistStore(byte[] encoded) { persisted = encoded.clone(); }
++        @Override public byte[] loadStore() { return persisted; }
++        @Override public Map<Integer, Boolean> listLiveSlotsGms() { return new LinkedHashMap<>(liveSlots); }
++        @Override public Map<Integer, Set<String>> listInstalledThirdPartyBySlot() {
++            Map<Integer, Set<String>> copy = new LinkedHashMap<>();
++            for (Map.Entry<Integer, Set<String>> e : slotApps.entrySet()) {
++                copy.put(e.getKey(), new HashSet<>(e.getValue()));
++            }
++            return copy;
++        }
++        @Override public void notifyProfilesChanged() { notifyCount++; }
++        @Override public long nextProfileId() { return nextId++; }
++        @Override public long nowMs() { return clock; }
++    }
++
++    private static void rejectsNonSystemCaller() {
++        FakePorts ports = new FakePorts();
++        ports.user0Installed.add("com.whatsapp");
++        AppProfilesController ctrl = new AppProfilesController(ports);
++
++        checkThrows(SecurityException.class,
++                () -> ctrl.createProfile(10, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1),
++                "createProfile rejects user 10");
++        checkThrows(SecurityException.class,
++                () -> ctrl.updateProfileMetadata(10, 1L, "Work", (byte) 0, (byte) 0),
++                "updateProfileMetadata rejects user 10");
++        checkThrows(SecurityException.class,
++                () -> ctrl.deleteProfile(10, 1L),
++                "deleteProfile rejects user 10");
++        checkThrows(SecurityException.class,
++                () -> ctrl.setSlotGmsEnabled(10, 11, true),
++                "setSlotGmsEnabled rejects user 10");
++        checkThrows(SecurityException.class,
++                () -> ctrl.listProfiles(10),
++                "listProfiles rejects user 10");
++        checkThrows(SecurityException.class,
++                () -> ctrl.listProfilesForPackage(10, "com.whatsapp"),
++                "listProfilesForPackage rejects user 10");
++        checkThrows(SecurityException.class,
++                () -> ctrl.getProfile(10, "com.whatsapp", 11),
++                "getProfile rejects user 10");
++        checkThrows(SecurityException.class,
++                () -> ctrl.listSlots(10),
++                "listSlots rejects user 10");
++    }
++
++    private static void rejectsPlatformSignedAndUninstalledPackage() {
++        FakePorts ports = new FakePorts();
++        ports.user0Installed.add("com.android.settings");
++        ports.platformSigned.add("com.android.settings");
++        AppProfilesController ctrl = new AppProfilesController(ports);
++
++        checkThrows(IllegalArgumentException.class,
++                () -> ctrl.createProfile(0, "com.android.settings", "Work", (byte) 0, (byte) 0, false, false, false, 1),
++                "rejects platform-signed package");
++        checkThrows(IllegalArgumentException.class,
++                () -> ctrl.createProfile(0, "com.not.installed", "Work", (byte) 0, (byte) 0, false, false, false, 1),
++                "rejects uninstalled package");
++        check(ports.liveSlots.isEmpty() && ctrl.listSlots(0).isEmpty(), "no slot created on rejection");
++    }
++
++    private static void rollsBackSlotWhenInstallFails() {
++        FakePorts ports = new FakePorts();
++        ports.user0Installed.add("com.whatsapp");
++        ports.failInstall = true;
++        AppProfilesController ctrl = new AppProfilesController(ports);
++
++        ServiceException ex = null;
++        try {
++            ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 1, (byte) 2, false, false, false, 1);
++        } catch (ServiceException e) {
++            ex = e;
++        }
++        check(ex != null && ex.errorCode == AppProfilesController.ERROR_INSTALL_FAILED, "install error code");
++        check(ports.liveSlots.isEmpty(), "fresh slot rolled back and removed");
++        check(ports.events.contains("removeSlot:11"), "removeSlot called on rollback");
++        check(ctrl.listSlots(0).isEmpty() && ctrl.listProfiles(0).isEmpty(), "store unchanged on rollback");
++        check(ports.persisted == null && ports.notifyCount == 0, "not persisted or notified on failure");
++
++        // Also verify rollback when startAndUnlockSlotUser fails.
++        FakePorts p2 = new FakePorts();
++        p2.user0Installed.add("com.whatsapp");
++        p2.failSlotStart = true;
++        AppProfilesController c2 = new AppProfilesController(p2);
++        ServiceException ex2 = null;
++        try {
++            c2.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++        } catch (ServiceException e) {
++            ex2 = e;
++        }
++        check(ex2 != null && ex2.errorCode == AppProfilesController.ERROR_SLOT_CREATE_FAILED, "start fail code");
++        check(p2.liveSlots.isEmpty() && p2.events.contains("removeSlot:11"), "slot rolled back on start failure");
++
++        // Also verify rollback when GMS install fails on new slot.
++        FakePorts p3 = new FakePorts();
++        p3.user0Installed.add("com.whatsapp");
++        p3.gmsInUser0 = true;
++        p3.failGmsInstall = true;
++        AppProfilesController c3 = new AppProfilesController(p3);
++        ServiceException ex3 = null;
++        try {
++            c3.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, true, false, false, 1);
++        } catch (ServiceException e) {
++            ex3 = e;
++        }
++        check(ex3 != null && ex3.errorCode == AppProfilesController.ERROR_GMS_INSTALL_FAILED, "gms fail code");
++        check(p3.liveSlots.isEmpty() && p3.events.contains("removeSlot:11"), "slot rolled back on gms failure");
++
++        // When reusing an existing slot and install fails, existing slot MUST NOT be removed!
++        FakePorts p4 = new FakePorts();
++        p4.user0Installed.add("com.whatsapp");
++        p4.user0Installed.add("org.signal");
++        AppProfilesController c4 = new AppProfilesController(p4);
++        c4.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++        p4.failInstall = true;
++        checkThrows(ServiceException.class,
++                () -> c4.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1),
++                "second app install fails");
++        check(p4.liveSlots.containsKey(11) && !p4.events.contains("removeSlot:11"),
++                "reused slot not removed on install failure");
++    }
++
++    private static void removesEmptySlotOnLastProfileDelete() {
++        FakePorts ports = new FakePorts();
++        ports.user0Installed.add("com.whatsapp");
++        ports.user0Installed.add("org.signal");
++        AppProfilesController ctrl = new AppProfilesController(ports);
++
++        AppProfileRecord wa = ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 2, (byte) 4, false, false, false, 1);
++        AppProfileRecord sig = ctrl.createProfile(0, "org.signal", "Work", (byte) 3, (byte) 5, false, true, true, 2);
++        check(wa.slotUserId == 11 && sig.slotUserId == 11, "both share slot 11");
++        check(ports.events.contains("storage:com.whatsapp@11:false"), "storage default applied");
++        check(ports.events.contains("contacts:com.whatsapp@11:false"), "contacts default applied");
++        check(ports.events.contains("compartments:com.whatsapp@11:1"), "compartments default applied");
++        check(ports.events.contains("storage:org.signal@11:true"), "sharedFiles true applied");
++        check(ports.events.contains("contacts:org.signal@11:true"), "allowContacts true applied");
++        check(ports.events.contains("compartments:org.signal@11:2"), "compartments isolated applied");
++
++        // Delete 1 of 2 profiles -> slot 11 stays intact.
++        ctrl.deleteProfile(0, wa.profileId);
++        check(ports.events.contains("uninstall:com.whatsapp@11"), "wa uninstalled");
++        check(ports.events.contains("removeCompartments:com.whatsapp@11"), "wa compartments cleared");
++        check(ports.liveSlots.containsKey(11) && ctrl.listSlots(0).size() == 1, "slot 11 stays alive");
++        check(ctrl.listProfiles(0).size() == 1, "1 profile left");
++
++        // Delete last profile in slot 11 -> slot 11 removed.
++        ctrl.deleteProfile(0, sig.profileId);
++        check(ports.events.contains("removeSlot:11"), "empty slot 11 removed");
++        check(ports.liveSlots.isEmpty() && ctrl.listSlots(0).isEmpty() && ctrl.listProfiles(0).isEmpty(),
++                "slot 11 and all profiles gone");
++
++        // Deleting unknown profile throws NOT_FOUND.
++        ServiceException nf = null;
++        try {
++            ctrl.deleteProfile(0, 9999L);
++        } catch (ServiceException e) {
++            nf = e;
++        }
++        check(nf != null && nf.errorCode == AppProfilesController.ERROR_NOT_FOUND, "delete unknown throws NOT_FOUND");
++    }
++
++    private static void setSlotGmsEnabledFailsWhenUser0LacksGms() {
++        FakePorts ports = new FakePorts();
++        ports.user0Installed.add("com.whatsapp");
++        ports.gmsInUser0 = false;
++        AppProfilesController ctrl = new AppProfilesController(ports);
++
++        // Creating with wantsGms=true fails cleanly without creating a slot.
++        ServiceException ce = null;
++        try {
++            ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, true, false, false, 1);
++        } catch (ServiceException e) {
++            ce = e;
++        }
++        check(ce != null && ce.errorCode == AppProfilesController.ERROR_GMS_NOT_INSTALLED, "create wantsGms fails");
++        check(ports.liveSlots.isEmpty(), "no slot created when user 0 lacks gms");
++
++        // Create non-GMS profile, then attempt to enable GMS on slot 11 while user 0 lacks GMS.
++        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++        int rc = ctrl.setSlotGmsEnabled(0, 11, true);
++        check(rc == AppProfilesController.ERROR_GMS_NOT_INSTALLED, "setSlotGmsEnabled returns ERROR_GMS_NOT_INSTALLED");
++        check(!ctrl.listSlots(0).get(0).gmsEnabled, "slot gmsEnabled remains false");
++
++        // Once user 0 has GMS, toggling on succeeds and toggling off uninstalls GMS.
++        ports.gmsInUser0 = true;
++        check(ctrl.setSlotGmsEnabled(0, 11, true) == AppProfilesController.RESULT_OK, "enable gms ok");
++        check(ctrl.listSlots(0).get(0).gmsEnabled && ports.events.contains("installGms:11"), "gms installed");
++        check(ctrl.setSlotGmsEnabled(0, 11, true) == AppProfilesController.RESULT_OK, "enable gms idempotent");
++        check(ctrl.setSlotGmsEnabled(0, 11, false) == AppProfilesController.RESULT_OK, "disable gms ok");
++        check(!ctrl.listSlots(0).get(0).gmsEnabled && ports.events.contains("uninstallGms:11"), "gms uninstalled");
++        check(ctrl.setSlotGmsEnabled(0, 99, true) == AppProfilesController.ERROR_NOT_FOUND, "unknown slot returns NOT_FOUND");
++    }
++
++    private static void metadataUpdateAndBootReconcile() {
++        FakePorts ports = new FakePorts();
++        ports.user0Installed.add("com.whatsapp");
++        AppProfilesController ctrl = new AppProfilesController(ports);
++        AppProfileRecord wa = ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 1, (byte) 2, false, false, false, 1);
++        AppProfileRecord renamed = ctrl.updateProfileMetadata(0, wa.profileId, "Office", (byte) 6, (byte) 9);
++        check(renamed.label.equals("Office") && renamed.badgeColor == 6 && renamed.badgeIcon == 9, "metadata updated");
++        check(ctrl.getProfile(0, "com.whatsapp", 11).label.equals("Office"), "getProfile reflects update");
++        check(ctrl.isAppSlotUser(11) && !ctrl.isAppSlotUser(0), "isAppSlotUser check");
++        check(ctrl.getActiveSlotUserIds().length == 1 && ctrl.getActiveSlotUserIds()[0] == 11, "active slot ids");
++
++        // Simulate reboot with corrupt persisted bytes and an extra empty non-GMS slot 12.
++        ports.persisted = new byte[] { 1, 2, 3 };
++        ports.liveSlots.put(12, false);
++        ports.slotApps.put(12, new HashSet<>());
++        AppProfilesController afterBoot = new AppProfilesController(ports);
++        afterBoot.reconcileOnBoot();
++        check(afterBoot.listSlots(0).size() == 1 && afterBoot.isAppSlotUser(11), "empty non-gms slot 12 pruned");
++        check(!ports.liveSlots.containsKey(12), "slot 12 removed from UserManager");
++        check(afterBoot.getProfile(0, "com.whatsapp", 11).label.equals("Profile 2"), "reconstructed fallback label");
++
++        // Duplicate label fails BEFORE creating a new slot.
++        FakePorts p2 = new FakePorts();
++        p2.user0Installed.add("com.whatsapp");
++        AppProfilesController c2 = new AppProfilesController(p2);
++        c2.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++        checkThrows(IllegalArgumentException.class,
++                () -> c2.createProfile(0, "com.whatsapp", "work", (byte) 0, (byte) 0, false, false, false, 1),
++                "duplicate label rejected early");
++        check(p2.liveSlots.size() == 1, "no second slot created on duplicate label");
++    }
++
++    public static void main(String[] args) {
++        rejectsNonSystemCaller();
++        rejectsPlatformSignedAndUninstalledPackage();
++        rollsBackSlotWhenInstallFails();
++        removesEmptySlotOnLastProfileDelete();
++        setSlotGmsEnabledFailsWhenUser0LacksGms();
++        metadataUpdateAndBootReconcile();
++        System.out.println("AppProfilesControllerTest: " + passed + " checks passed");
++    }
++}
+-- 
+2.47.3
+

@@ -6,3 +6,4 @@ OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 javac -Xlint:all -d "$OUT" "$T"/../src/com/android/server/appprofiles/*.java "$T"/*.java
 java -ea -cp "$OUT" com.android.server.appprofiles.AppProfilesStoreTest
+java -ea -cp "$OUT" com.android.server.appprofiles.AppProfilesControllerTest

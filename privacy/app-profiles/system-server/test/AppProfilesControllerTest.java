@@ -1,0 +1,361 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.server.appprofiles;
+
+import com.android.server.appprofiles.AppProfilesController.Ports;
+import com.android.server.appprofiles.AppProfilesController.ServiceException;
+import com.android.server.appprofiles.AppProfilesStore.AppProfileRecord;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Host unit tests for {@link AppProfilesController}. */
+public final class AppProfilesControllerTest {
+    private static int passed;
+
+    private static void check(boolean cond, String msg) {
+        if (!cond) {
+            throw new AssertionError("FAIL: " + msg);
+        }
+        passed++;
+    }
+
+    private static void checkThrows(Class<? extends Throwable> type, Runnable r, String msg) {
+        try {
+            r.run();
+        } catch (Throwable t) {
+            if (type.isInstance(t)) {
+                passed++;
+                return;
+            }
+            throw new AssertionError("FAIL: " + msg + " (expected " + type.getSimpleName()
+                    + ", got " + t + ")", t);
+        }
+        throw new AssertionError("FAIL: " + msg + " (none thrown)");
+    }
+
+    private static final class FakePorts implements Ports {
+        final Set<String> user0Installed = new HashSet<>();
+        final Set<String> platformSigned = new HashSet<>();
+        final Map<Integer, Boolean> liveSlots = new LinkedHashMap<>();
+        final Map<Integer, Set<String>> slotApps = new LinkedHashMap<>();
+        final List<String> events = new ArrayList<>();
+        boolean gmsInUser0 = false;
+        boolean failSlotCreate = false;
+        boolean failSlotStart = false;
+        boolean failInstall = false;
+        boolean failGmsInstall = false;
+        int nextSlotId = 11;
+        long nextId = 100L;
+        long clock = 10_000L;
+        byte[] persisted;
+        int notifyCount;
+
+        @Override public boolean isInstalledInUser0(String pkg) { return user0Installed.contains(pkg); }
+        @Override public boolean isPlatformSigned(String pkg) { return platformSigned.contains(pkg); }
+        @Override public boolean isGmsInstalledInUser0() { return gmsInUser0; }
+
+        @Override public int createAppSlotUser(String name) {
+            if (failSlotCreate) return -1;
+            int id = nextSlotId++;
+            liveSlots.put(id, false);
+            slotApps.put(id, new HashSet<>());
+            events.add("createSlot:" + id);
+            return id;
+        }
+
+        @Override public boolean startAndUnlockSlotUser(int slotUserId) {
+            events.add("startSlot:" + slotUserId);
+            return !failSlotStart;
+        }
+
+        @Override public boolean stopAndRemoveSlotUser(int slotUserId) {
+            liveSlots.remove(slotUserId);
+            slotApps.remove(slotUserId);
+            events.add("removeSlot:" + slotUserId);
+            return true;
+        }
+
+        @Override public boolean installExistingPackageInSlot(String pkg, int slotUserId) {
+            events.add("install:" + pkg + "@" + slotUserId);
+            if (failInstall) return false;
+            slotApps.computeIfAbsent(slotUserId, k -> new HashSet<>()).add(pkg);
+            return true;
+        }
+
+        @Override public boolean uninstallPackageFromSlot(String pkg, int slotUserId) {
+            events.add("uninstall:" + pkg + "@" + slotUserId);
+            Set<String> s = slotApps.get(slotUserId);
+            if (s != null) s.remove(pkg);
+            return true;
+        }
+
+        @Override public boolean installGmsInSlot(int slotUserId) {
+            events.add("installGms:" + slotUserId);
+            if (failGmsInstall) return false;
+            liveSlots.put(slotUserId, true);
+            return true;
+        }
+
+        @Override public boolean uninstallGmsFromSlot(int slotUserId) {
+            events.add("uninstallGms:" + slotUserId);
+            liveSlots.put(slotUserId, false);
+            return true;
+        }
+
+        @Override public void applyInitialStoragePolicy(String pkg, int slotUserId, boolean sharedFiles) {
+            events.add("storage:" + pkg + "@" + slotUserId + ":" + sharedFiles);
+        }
+
+        @Override public void applyInitialContactsPolicy(String pkg, int slotUserId, boolean allowContacts) {
+            events.add("contacts:" + pkg + "@" + slotUserId + ":" + allowContacts);
+        }
+
+        @Override public void applyInitialCompartmentsPolicy(String pkg, int slotUserId, int compartmentsProfile) {
+            events.add("compartments:" + pkg + "@" + slotUserId + ":" + compartmentsProfile);
+        }
+
+        @Override public void removeCompartmentsPolicy(String pkg, int slotUserId) {
+            events.add("removeCompartments:" + pkg + "@" + slotUserId);
+        }
+
+        @Override public void persistStore(byte[] encoded) { persisted = encoded.clone(); }
+        @Override public byte[] loadStore() { return persisted; }
+        @Override public Map<Integer, Boolean> listLiveSlotsGms() { return new LinkedHashMap<>(liveSlots); }
+        @Override public Map<Integer, Set<String>> listInstalledThirdPartyBySlot() {
+            Map<Integer, Set<String>> copy = new LinkedHashMap<>();
+            for (Map.Entry<Integer, Set<String>> e : slotApps.entrySet()) {
+                copy.put(e.getKey(), new HashSet<>(e.getValue()));
+            }
+            return copy;
+        }
+        @Override public void notifyProfilesChanged() { notifyCount++; }
+        @Override public long nextProfileId() { return nextId++; }
+        @Override public long nowMs() { return clock; }
+    }
+
+    private static void rejectsNonSystemCaller() {
+        FakePorts ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        AppProfilesController ctrl = new AppProfilesController(ports);
+
+        checkThrows(SecurityException.class,
+                () -> ctrl.createProfile(10, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1),
+                "createProfile rejects user 10");
+        checkThrows(SecurityException.class,
+                () -> ctrl.updateProfileMetadata(10, 1L, "Work", (byte) 0, (byte) 0),
+                "updateProfileMetadata rejects user 10");
+        checkThrows(SecurityException.class,
+                () -> ctrl.deleteProfile(10, 1L),
+                "deleteProfile rejects user 10");
+        checkThrows(SecurityException.class,
+                () -> ctrl.setSlotGmsEnabled(10, 11, true),
+                "setSlotGmsEnabled rejects user 10");
+        checkThrows(SecurityException.class,
+                () -> ctrl.listProfiles(10),
+                "listProfiles rejects user 10");
+        checkThrows(SecurityException.class,
+                () -> ctrl.listProfilesForPackage(10, "com.whatsapp"),
+                "listProfilesForPackage rejects user 10");
+        checkThrows(SecurityException.class,
+                () -> ctrl.getProfile(10, "com.whatsapp", 11),
+                "getProfile rejects user 10");
+        checkThrows(SecurityException.class,
+                () -> ctrl.listSlots(10),
+                "listSlots rejects user 10");
+    }
+
+    private static void rejectsPlatformSignedAndUninstalledPackage() {
+        FakePorts ports = new FakePorts();
+        ports.user0Installed.add("com.android.settings");
+        ports.platformSigned.add("com.android.settings");
+        AppProfilesController ctrl = new AppProfilesController(ports);
+
+        checkThrows(IllegalArgumentException.class,
+                () -> ctrl.createProfile(0, "com.android.settings", "Work", (byte) 0, (byte) 0, false, false, false, 1),
+                "rejects platform-signed package");
+        checkThrows(IllegalArgumentException.class,
+                () -> ctrl.createProfile(0, "com.not.installed", "Work", (byte) 0, (byte) 0, false, false, false, 1),
+                "rejects uninstalled package");
+        check(ports.liveSlots.isEmpty() && ctrl.listSlots(0).isEmpty(), "no slot created on rejection");
+    }
+
+    private static void rollsBackSlotWhenInstallFails() {
+        FakePorts ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        ports.failInstall = true;
+        AppProfilesController ctrl = new AppProfilesController(ports);
+
+        ServiceException ex = null;
+        try {
+            ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 1, (byte) 2, false, false, false, 1);
+        } catch (ServiceException e) {
+            ex = e;
+        }
+        check(ex != null && ex.errorCode == AppProfilesController.ERROR_INSTALL_FAILED, "install error code");
+        check(ports.liveSlots.isEmpty(), "fresh slot rolled back and removed");
+        check(ports.events.contains("removeSlot:11"), "removeSlot called on rollback");
+        check(ctrl.listSlots(0).isEmpty() && ctrl.listProfiles(0).isEmpty(), "store unchanged on rollback");
+        check(ports.persisted == null && ports.notifyCount == 0, "not persisted or notified on failure");
+
+        // Also verify rollback when startAndUnlockSlotUser fails.
+        FakePorts p2 = new FakePorts();
+        p2.user0Installed.add("com.whatsapp");
+        p2.failSlotStart = true;
+        AppProfilesController c2 = new AppProfilesController(p2);
+        ServiceException ex2 = null;
+        try {
+            c2.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        } catch (ServiceException e) {
+            ex2 = e;
+        }
+        check(ex2 != null && ex2.errorCode == AppProfilesController.ERROR_SLOT_CREATE_FAILED, "start fail code");
+        check(p2.liveSlots.isEmpty() && p2.events.contains("removeSlot:11"), "slot rolled back on start failure");
+
+        // Also verify rollback when GMS install fails on new slot.
+        FakePorts p3 = new FakePorts();
+        p3.user0Installed.add("com.whatsapp");
+        p3.gmsInUser0 = true;
+        p3.failGmsInstall = true;
+        AppProfilesController c3 = new AppProfilesController(p3);
+        ServiceException ex3 = null;
+        try {
+            c3.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, true, false, false, 1);
+        } catch (ServiceException e) {
+            ex3 = e;
+        }
+        check(ex3 != null && ex3.errorCode == AppProfilesController.ERROR_GMS_INSTALL_FAILED, "gms fail code");
+        check(p3.liveSlots.isEmpty() && p3.events.contains("removeSlot:11"), "slot rolled back on gms failure");
+
+        // When reusing an existing slot and install fails, existing slot MUST NOT be removed!
+        FakePorts p4 = new FakePorts();
+        p4.user0Installed.add("com.whatsapp");
+        p4.user0Installed.add("org.signal");
+        AppProfilesController c4 = new AppProfilesController(p4);
+        c4.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        p4.failInstall = true;
+        checkThrows(ServiceException.class,
+                () -> c4.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1),
+                "second app install fails");
+        check(p4.liveSlots.containsKey(11) && !p4.events.contains("removeSlot:11"),
+                "reused slot not removed on install failure");
+    }
+
+    private static void removesEmptySlotOnLastProfileDelete() {
+        FakePorts ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        ports.user0Installed.add("org.signal");
+        AppProfilesController ctrl = new AppProfilesController(ports);
+
+        AppProfileRecord wa = ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 2, (byte) 4, false, false, false, 1);
+        AppProfileRecord sig = ctrl.createProfile(0, "org.signal", "Work", (byte) 3, (byte) 5, false, true, true, 2);
+        check(wa.slotUserId == 11 && sig.slotUserId == 11, "both share slot 11");
+        check(ports.events.contains("storage:com.whatsapp@11:false"), "storage default applied");
+        check(ports.events.contains("contacts:com.whatsapp@11:false"), "contacts default applied");
+        check(ports.events.contains("compartments:com.whatsapp@11:1"), "compartments default applied");
+        check(ports.events.contains("storage:org.signal@11:true"), "sharedFiles true applied");
+        check(ports.events.contains("contacts:org.signal@11:true"), "allowContacts true applied");
+        check(ports.events.contains("compartments:org.signal@11:2"), "compartments isolated applied");
+
+        // Delete 1 of 2 profiles -> slot 11 stays intact.
+        ctrl.deleteProfile(0, wa.profileId);
+        check(ports.events.contains("uninstall:com.whatsapp@11"), "wa uninstalled");
+        check(ports.events.contains("removeCompartments:com.whatsapp@11"), "wa compartments cleared");
+        check(ports.liveSlots.containsKey(11) && ctrl.listSlots(0).size() == 1, "slot 11 stays alive");
+        check(ctrl.listProfiles(0).size() == 1, "1 profile left");
+
+        // Delete last profile in slot 11 -> slot 11 removed.
+        ctrl.deleteProfile(0, sig.profileId);
+        check(ports.events.contains("removeSlot:11"), "empty slot 11 removed");
+        check(ports.liveSlots.isEmpty() && ctrl.listSlots(0).isEmpty() && ctrl.listProfiles(0).isEmpty(),
+                "slot 11 and all profiles gone");
+
+        // Deleting unknown profile throws NOT_FOUND.
+        ServiceException nf = null;
+        try {
+            ctrl.deleteProfile(0, 9999L);
+        } catch (ServiceException e) {
+            nf = e;
+        }
+        check(nf != null && nf.errorCode == AppProfilesController.ERROR_NOT_FOUND, "delete unknown throws NOT_FOUND");
+    }
+
+    private static void setSlotGmsEnabledFailsWhenUser0LacksGms() {
+        FakePorts ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        ports.gmsInUser0 = false;
+        AppProfilesController ctrl = new AppProfilesController(ports);
+
+        // Creating with wantsGms=true fails cleanly without creating a slot.
+        ServiceException ce = null;
+        try {
+            ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, true, false, false, 1);
+        } catch (ServiceException e) {
+            ce = e;
+        }
+        check(ce != null && ce.errorCode == AppProfilesController.ERROR_GMS_NOT_INSTALLED, "create wantsGms fails");
+        check(ports.liveSlots.isEmpty(), "no slot created when user 0 lacks gms");
+
+        // Create non-GMS profile, then attempt to enable GMS on slot 11 while user 0 lacks GMS.
+        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        int rc = ctrl.setSlotGmsEnabled(0, 11, true);
+        check(rc == AppProfilesController.ERROR_GMS_NOT_INSTALLED, "setSlotGmsEnabled returns ERROR_GMS_NOT_INSTALLED");
+        check(!ctrl.listSlots(0).get(0).gmsEnabled, "slot gmsEnabled remains false");
+
+        // Once user 0 has GMS, toggling on succeeds and toggling off uninstalls GMS.
+        ports.gmsInUser0 = true;
+        check(ctrl.setSlotGmsEnabled(0, 11, true) == AppProfilesController.RESULT_OK, "enable gms ok");
+        check(ctrl.listSlots(0).get(0).gmsEnabled && ports.events.contains("installGms:11"), "gms installed");
+        check(ctrl.setSlotGmsEnabled(0, 11, true) == AppProfilesController.RESULT_OK, "enable gms idempotent");
+        check(ctrl.setSlotGmsEnabled(0, 11, false) == AppProfilesController.RESULT_OK, "disable gms ok");
+        check(!ctrl.listSlots(0).get(0).gmsEnabled && ports.events.contains("uninstallGms:11"), "gms uninstalled");
+        check(ctrl.setSlotGmsEnabled(0, 99, true) == AppProfilesController.ERROR_NOT_FOUND, "unknown slot returns NOT_FOUND");
+    }
+
+    private static void metadataUpdateAndBootReconcile() {
+        FakePorts ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        AppProfilesController ctrl = new AppProfilesController(ports);
+        AppProfileRecord wa = ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 1, (byte) 2, false, false, false, 1);
+        AppProfileRecord renamed = ctrl.updateProfileMetadata(0, wa.profileId, "Office", (byte) 6, (byte) 9);
+        check(renamed.label.equals("Office") && renamed.badgeColor == 6 && renamed.badgeIcon == 9, "metadata updated");
+        check(ctrl.getProfile(0, "com.whatsapp", 11).label.equals("Office"), "getProfile reflects update");
+        check(ctrl.isAppSlotUser(11) && !ctrl.isAppSlotUser(0), "isAppSlotUser check");
+        check(ctrl.getActiveSlotUserIds().length == 1 && ctrl.getActiveSlotUserIds()[0] == 11, "active slot ids");
+
+        // Simulate reboot with corrupt persisted bytes and an extra empty non-GMS slot 12.
+        ports.persisted = new byte[] { 1, 2, 3 };
+        ports.liveSlots.put(12, false);
+        ports.slotApps.put(12, new HashSet<>());
+        AppProfilesController afterBoot = new AppProfilesController(ports);
+        afterBoot.reconcileOnBoot();
+        check(afterBoot.listSlots(0).size() == 1 && afterBoot.isAppSlotUser(11), "empty non-gms slot 12 pruned");
+        check(!ports.liveSlots.containsKey(12), "slot 12 removed from UserManager");
+        check(afterBoot.getProfile(0, "com.whatsapp", 11).label.equals("Profile 2"), "reconstructed fallback label");
+
+        // Duplicate label fails BEFORE creating a new slot.
+        FakePorts p2 = new FakePorts();
+        p2.user0Installed.add("com.whatsapp");
+        AppProfilesController c2 = new AppProfilesController(p2);
+        c2.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        checkThrows(IllegalArgumentException.class,
+                () -> c2.createProfile(0, "com.whatsapp", "work", (byte) 0, (byte) 0, false, false, false, 1),
+                "duplicate label rejected early");
+        check(p2.liveSlots.size() == 1, "no second slot created on duplicate label");
+    }
+
+    public static void main(String[] args) {
+        rejectsNonSystemCaller();
+        rejectsPlatformSignedAndUninstalledPackage();
+        rollsBackSlotWhenInstallFails();
+        removesEmptySlotOnLastProfileDelete();
+        setSlotGmsEnabledFailsWhenUser0LacksGms();
+        metadataUpdateAndBootReconcile();
+        System.out.println("AppProfilesControllerTest: " + passed + " checks passed");
+    }
+}

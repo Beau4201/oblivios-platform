@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-TEST_CLASSES = ("AppProfilesStoreTest",)
+TEST_CLASSES = ("AppProfilesStoreTest", "AppProfilesControllerTest")
 
 MUTANTS = [
     # AppProfilesStore: validation bounds
@@ -114,6 +114,46 @@ MUTANTS = [
      "if (store.slotCount() >= AppProfilesStore.MAX_SLOTS)", "if (store.slotCount() > AppProfilesStore.MAX_SLOTS)"),
     ("SlotAllocator.java", "pickSlot skips validPackage check",
      "if (!AppProfilesStore.validPackage(packageName))", "if (false)"),
+    # AppProfilesController
+    ("AppProfilesController.java", "enforceSystemUser allows non-zero caller",
+     "if (callingUserId != 0)", "if (false)"),
+    ("AppProfilesController.java", "createProfile skips installed-in-user-0 check",
+     "if (!mPorts.isInstalledInUser0(packageName))", "if (false)"),
+    ("AppProfilesController.java", "createProfile allows platform-signed package",
+     "if (mPorts.isPlatformSigned(packageName))", "if (false)"),
+    ("AppProfilesController.java", "createProfile skips early duplicate label check",
+     "if (existing.label.toLowerCase(Locale.ROOT).equals(labelLower))", "if (false)"),
+    ("AppProfilesController.java", "createProfile skips GMS user-0 check",
+     "if (wantsGms && !mPorts.isGmsInstalledInUser0())", "if (false)"),
+    ("AppProfilesController.java", "createProfile skips rollback on start failure",
+     "if (!mPorts.startAndUnlockSlotUser(slotUserId)) {\n                mPorts.stopAndRemoveSlotUser(slotUserId);",
+     "if (!mPorts.startAndUnlockSlotUser(slotUserId)) {"),
+    ("AppProfilesController.java", "createProfile skips rollback on GMS install failure",
+     "if (wantsGms && !mPorts.installGmsInSlot(slotUserId)) {\n                mPorts.stopAndRemoveSlotUser(slotUserId);",
+     "if (wantsGms && !mPorts.installGmsInSlot(slotUserId)) {"),
+    ("AppProfilesController.java", "createProfile skips rollback on package install failure",
+     "if (createdSlot) {\n                mPorts.stopAndRemoveSlotUser(slotUserId);\n            }",
+     "if (false) {\n                mPorts.stopAndRemoveSlotUser(slotUserId);\n            }"),
+    ("AppProfilesController.java", "createProfile removes reused slot on package install failure",
+     "if (createdSlot) {\n                mPorts.stopAndRemoveSlotUser(slotUserId);\n            }",
+     "if (true) {\n                mPorts.stopAndRemoveSlotUser(slotUserId);\n            }"),
+    ("AppProfilesController.java", "createProfile skips storage policy default",
+     "mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);", ""),
+    ("AppProfilesController.java", "createProfile skips contacts policy default",
+     "mPorts.applyInitialContactsPolicy(packageName, slotUserId, allowContacts);", ""),
+    ("AppProfilesController.java", "createProfile skips compartments policy default",
+     "mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);", ""),
+    ("AppProfilesController.java", "deleteProfile skips compartments cleanup",
+     "mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);", ""),
+    ("AppProfilesController.java", "deleteProfile fails to remove empty slot",
+     "if (next.profilesInSlot(rec.slotUserId).isEmpty())", "if (false)"),
+    ("AppProfilesController.java", "deleteProfile removes non-empty slot",
+     "if (next.profilesInSlot(rec.slotUserId).isEmpty())", "if (true)"),
+    ("AppProfilesController.java", "setSlotGmsEnabled skips user-0 GMS check",
+     "if (!mPorts.isGmsInstalledInUser0()) {\n                return ERROR_GMS_NOT_INSTALLED;",
+     "if (false) {\n                return ERROR_GMS_NOT_INSTALLED;"),
+    ("AppProfilesController.java", "reconcileOnBoot fails to prune empty non-GMS slot",
+     "if (!slot.gmsEnabled && reconciled.profilesInSlot(slot.slotUserId).isEmpty())", "if (false)"),
 ]
 
 if len(sys.argv) > 1:
