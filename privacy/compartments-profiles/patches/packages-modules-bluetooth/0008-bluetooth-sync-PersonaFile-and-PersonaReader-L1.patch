@@ -1,4 +1,4 @@
-From 65b12785aa2571fecf3569ee2cc432e978e96ea5 Mon Sep 17 00:00:00 2001
+From 4603deb4f2a87650e173a7924f419832eb8773b7 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 18:00:19 +0100
 Subject: [PATCH] bluetooth: sync PersonaFile and PersonaReader (L1)

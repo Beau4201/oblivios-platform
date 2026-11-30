@@ -1,18 +1,18 @@
-From 8ef8e46717a699305a4fac20545f759c5587d85b Mon Sep 17 00:00:00 2001
+From c3618866c2ca50b370bcbea5067524fc48e50582 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 18:00:18 +0100
 Subject: [PATCH] sensorservice: fix audit findings H7, M3, M6
 
 Folds bias for limited-axes uncalibrated sensors (40, 41), drops ADDITIONAL_INFO
-and derived/vendor-private motion sensors (H7), improves synthetic stream
-randomness/hemisphere/barometric realism (M3), and hardens SensorModeSource
-st_ino/st_size/EINTR handling and parse() preservation (M6).
+and derived/vendor-private motion sensors (H7), gives the synthetic streams a
+phase and frequency per seed, Gaussian noise and a slow barometer (M3), and
+hardens SensorModeSource (st_ino, st_size, EINTR) and parse() (M6).
 ---
  services/sensorservice/SensorBiasFold.h   |  4 +-
- services/sensorservice/SensorModeSource.h | 30 ++++++++---
+ services/sensorservice/SensorModeSource.h | 30 ++++++++--
  services/sensorservice/SensorModes.h      | 41 +++++++++-----
- services/sensorservice/SubstituteStream.h | 65 ++++++++++++++---------
- 4 files changed, 95 insertions(+), 45 deletions(-)
+ services/sensorservice/SubstituteStream.h | 67 +++++++++++++++--------
+ 4 files changed, 97 insertions(+), 45 deletions(-)
 
 diff --git a/services/sensorservice/SensorBiasFold.h b/services/sensorservice/SensorBiasFold.h
 index 03af489..05172dd 100644
@@ -186,7 +186,7 @@ index 460feee..768a4d3 100644
          mDefault = dflt;
          mActivity = activity;
 diff --git a/services/sensorservice/SubstituteStream.h b/services/sensorservice/SubstituteStream.h
-index 3593228..29064d3 100644
+index 3593228..c06fb64 100644
 --- a/services/sensorservice/SubstituteStream.h
 +++ b/services/sensorservice/SubstituteStream.h
 @@ -32,6 +32,13 @@ inline float noise(uint64_t seed, int64_t t, uint32_t channel) {
@@ -222,7 +222,7 @@ index 3593228..29064d3 100644
  }
  
  }  // namespace substitute_detail
-@@ -80,30 +86,38 @@ inline bool substituteEvent(sensors_event_t* e, uint64_t seed, Activity a) {
+@@ -80,30 +86,40 @@ inline bool substituteEvent(sensors_event_t* e, uint64_t seed, Activity a) {
              const float tx = perSeed(seed, 0, -0.08f, 0.08f);   // tilt of a held phone, radians
              const float ty = perSeed(seed, 1, -0.08f, 0.08f);
              const float sigma = 0.035f + 0.4f * drive + 0.6f * walk;
@@ -262,8 +262,10 @@ index 3593228..29064d3 100644
              const float magnitude = perSeed(seed, 3, 32.0f, 52.0f);          // microtesla
 -            const float inclination = perSeed(seed, 4, 0.70f, 1.10f);        // radians
 -            const float azimuth = perSeed(seed, 5, 0.0f, 6.28f);
-+            const float hemiSign = (seed & 1ull) ? 1.0f : -1.0f;             // northern or southern hemisphere (audit M3)
-+            const float inclination = hemiSign * perSeed(seed, 4, 0.70f, 1.10f);  // radians
++            // shortcut: the dip is the northern one (positive) for every place; the sensor file holds no place, so the
++            // southern-hemisphere sign of audit M3 waits until `sensor_modes` carries a hemisphere per app. A seed-random sign
++            // is worse than this (half the apps of a northern persona would show a southern dip).
++            const float inclination = perSeed(seed, 4, 0.70f, 1.10f);  // radians
 +            const float azimuth = perSeed(seed, 5, 0.0f, 6.283185f);
              const float sigma = 0.15f + 0.2f * drive + 0.1f * walk;
 -            v[0] = magnitude * std::cos(inclination) * std::cos(azimuth) + sigma * noise(seed, e->timestamp, 7);
@@ -275,7 +277,7 @@ index 3593228..29064d3 100644
              break;
          }
      }
-@@ -122,14 +136,15 @@ inline bool applyMode(sensors_event_t* e, SensorMode m, uint64_t seed, Activity
+@@ -122,14 +138,15 @@ inline bool applyMode(sensors_event_t* e, SensorMode m, uint64_t seed, Activity
          case SensorMode::RAW:
              return true;
          case SensorMode::FOLDED:
@@ -293,7 +295,7 @@ index 3593228..29064d3 100644
      }
      return true;
  }
-@@ -138,9 +153,11 @@ inline bool applyMode(sensors_event_t* e, SensorMode m, uint64_t seed, Activity
+@@ -138,9 +155,11 @@ inline bool applyMode(sensors_event_t* e, SensorMode m, uint64_t seed, Activity
  inline bool modeTouches(SensorMode m, int32_t type) {
      switch (m) {
          case SensorMode::RAW: return false;

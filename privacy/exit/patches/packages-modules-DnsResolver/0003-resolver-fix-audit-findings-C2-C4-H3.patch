@@ -1,17 +1,17 @@
-From 8590e7e4fc83a7b1015dc9fe014da8fa3bd62b20 Mon Sep 17 00:00:00 2001
+From 705b8e1efa8280a4a4280137e1a4e248c456c176 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 18:00:18 +0100
 Subject: [PATCH] resolver: fix audit findings C2, C4, H3
 
-Skips Private DNS for ExitMaskList queries so Masked Destinations always take
-the per-UID port-53 path intercepted by exitd (C2), prevents caching on TorNet
-and rejects fake-range answers from cache (C4), and allows underscores in DNS
-query names (H3).
+Skips Private DNS for names of the exit mask list unless the mode is strict, so
+that Masked Destinations take the per-uid port-53 path of exitd (C2), never
+caches on TorNet and rejects fake-range answers (C4), and accepts underscores
+in query names (H3).
 ---
  ExitMaskList.cpp | 25 ++++++++++++++++++---
  res_cache.cpp    | 57 +++++++++++++++++++++++++++++++++++++++++++-----
- res_send.cpp     |  8 +++++--
- 3 files changed, 79 insertions(+), 11 deletions(-)
+ res_send.cpp     | 13 +++++++++--
+ 3 files changed, 84 insertions(+), 11 deletions(-)
 
 diff --git a/ExitMaskList.cpp b/ExitMaskList.cpp
 index 6c44969..a148345 100644
@@ -160,21 +160,33 @@ index 55c7cde..f1c002d 100644
      lookup = _cache_lookup_p(cache, key);
      e = *lookup;
 diff --git a/res_send.cpp b/res_send.cpp
-index 4a479ed..48e2376 100644
+index 4a479ed..c50b930 100644
 --- a/res_send.cpp
 +++ b/res_send.cpp
-@@ -533,8 +533,12 @@ int res_nsend(ResState* statp, span<const uint8_t> msg, span<uint8_t> ans, int*
+@@ -142,6 +142,9 @@ using android::net::NsRcode;
+ using android::net::NsType;
+ using android::net::PrivateDnsConfiguration;
+ using android::net::PrivateDnsMode;
++
++// Defined in res_cache.cpp: true when the query asks for a name of the exit mask list (audit C2).
++bool resolv_exit_masks_query(std::span<const uint8_t> query);
+ using android::net::PrivateDnsStatus;
+ using android::net::PROTO_DOH;
+ using android::net::PROTO_MDNS;
+@@ -533,8 +536,14 @@ int res_nsend(ResState* statp, span<const uint8_t> msg, span<uint8_t> ans, int*
          return -ESRCH;
      }
  
 -    // Private DNS
 -    if (!(statp->netcontext_flags & NET_CONTEXT_FLAG_USE_LOCAL_NAMESERVERS)) {
-+    // Private DNS (audit C2: skip Private DNS for names on the exit mask list so Masked
-+    // Destinations queries always use the per-UID port-53 path intercepted by exitd, while
-+    // unlisted queries retain Private DNS encryption).
-+    extern bool resolv_exit_masks_query(std::span<const uint8_t> query);
++    // Private DNS. Audit C2: a name of the exit mask list is not sent over Private DNS unless the
++    // mode is strict, so that the masked tier sees it on port 53, where exitd steers it per uid.
++    // Strict Private DNS is the user's own choice and stays in force (the exit app shows
++    // PRIVATE_DNS_LIMITED); in the automatic mode the resolver may fall back to clear text anyway.
 +    if (!(statp->netcontext_flags & NET_CONTEXT_FLAG_USE_LOCAL_NAMESERVERS) &&
-+        !resolv_exit_masks_query(msg)) {
++        !(resolv_exit_masks_query(msg) &&
++          PrivateDnsConfiguration::getInstance().getStatus(statp->netid).mode !=
++                  PrivateDnsMode::STRICT)) {
          bool fallback = false;
          int resplen =
                  res_private_dns_send(statp, Slice(const_cast<uint8_t*>(msg.data()), msg.size()),

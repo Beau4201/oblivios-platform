@@ -1,4 +1,4 @@
-From ddc037a3a60f07c4f95f093703a297d13717c027 Mon Sep 17 00:00:00 2001
+From a4c9629834cebfa338e0ce47e4e964ce2254bcf7 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 18:00:18 +0100
 Subject: [PATCH] compartments: fix audit findings C1, H1, H6, H8, H9, M2, M4,
@@ -6,15 +6,15 @@ Subject: [PATCH] compartments: fix audit findings C1, H1, H6, H8, H9, M2, M4,
 
 Enforces Compartments persona/withheld checks in GeofenceManager (C1) and
 CompanionDeviceManager (H9), sets native TZ and user.timezone in PersonaProcess
-(H1), handles placeless personas (H6), tightens SettingsProvider hardening (H8),
-adds policy.bin.bak fail-closed recovery and unconfigured Isolated+BLOCKED
-handling (M2), fixes roaming/MNC/small-country/Trusted-loopback/header/clamps
-(M4, M5, M8, L1, L4).
+(H1), handles placeless personas (H6), hides the persona settings keys from
+ContentObserver notifications (H8), adds policy.bin.bak fail-closed recovery and
+unconfigured Isolated+BLOCKED handling (M2), fixes roaming/MNC/small-country/
+Trusted-loopback default/header/clamps (M4, M5, M8, L1, L4).
 ---
  core/java/android/os/SystemProperties.java    | 12 ++-
  core/java/android/os/VibratorInfo.java        |  9 ++-
  .../internal/compartments/PersonaProcess.java | 70 +++++++++++++++--
- .../providers/settings/SettingsProvider.java  | 11 ++-
+ .../providers/settings/SettingsProvider.java  |  6 ++
  .../AssociationRequestsProcessor.java         | 14 ++++
  .../server/am/ActivityManagerService.java     |  9 ++-
  .../server/compartments/CellSubset.java       | 34 +++++++--
@@ -27,10 +27,10 @@ handling (M2), fixes roaming/MNC/small-country/Trusted-loopback/header/clamps
  .../android/server/compartments/Profiles.java |  5 +-
  .../server/compartments/StandingFix.java      |  4 +-
  .../location/geofence/GeofenceManager.java    | 44 ++++++++++-
- 16 files changed, 317 insertions(+), 94 deletions(-)
+ 16 files changed, 314 insertions(+), 92 deletions(-)
 
 diff --git a/core/java/android/os/SystemProperties.java b/core/java/android/os/SystemProperties.java
-index 738f63d..0eb32a8 100644
+index 738f63d..3803310 100644
 --- a/core/java/android/os/SystemProperties.java
 +++ b/core/java/android/os/SystemProperties.java
 @@ -149,8 +149,10 @@ public class SystemProperties {
@@ -40,7 +40,7 @@ index 738f63d..0eb32a8 100644
 -        // ObliviOS (ADR-208): an app with a persona reads the time zone and network operator of its place
 -        String persona = PersonaProcess.property(key);
 +        // ObliviOS (ADR-208, audit M4): an app with a persona reads the time zone and network operator of its place
-+        String persona = "gsm.operator.isroaming".equals(key)
++        String persona = PersonaProcess.hasPersona() && "gsm.operator.isroaming".equals(key)
 +                ? PersonaProcess.property(key, native_get("gsm.sim.operator.iso-country", ""))
 +                : PersonaProcess.property(key);
          if (persona != null) return persona;
@@ -53,7 +53,7 @@ index 738f63d..0eb32a8 100644
 -        // ObliviOS (ADR-208): as in get(String)
 -        String persona = PersonaProcess.property(key);
 +        // ObliviOS (ADR-208, audit M4): as in get(String)
-+        String persona = "gsm.operator.isroaming".equals(key)
++        String persona = PersonaProcess.hasPersona() && "gsm.operator.isroaming".equals(key)
 +                ? PersonaProcess.property(key, native_get("gsm.sim.operator.iso-country", ""))
 +                : PersonaProcess.property(key);
          if (persona != null) return persona;
@@ -244,22 +244,10 @@ index 8308002..6615aa1 100644
      }
  }
 diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-index a45ee1d..b9ad412 100644
+index a45ee1d..60ca5ce 100644
 --- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
 +++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-@@ -2582,8 +2582,9 @@ public class SettingsProvider extends ContentProvider {
-             return false;
-         }
-         final ApplicationInfo ai = getCallingApplicationInfoOrThrow();
--        if (ai.isSystemApp() || ai.isSignedWithPlatformKey()
--                || (ai.flags & ApplicationInfo.FLAG_TEST_ONLY) != 0) {
-+        // Audit H8: per ADR-211 only platform-signed apps are exempt; non-platform system apps
-+        // (e.g. Vanadium) and FLAG_TEST_ONLY apps stay hardened.
-+        if (ai.isSignedWithPlatformKey()) {
-             return false;
-         }
-         if ("1".equals(getFreeholdGlobalValue(SettingsHardening.OPEN_SETTING))) {
-@@ -4447,6 +4448,12 @@ public class SettingsProvider extends ContentProvider {
+@@ -4447,6 +4447,12 @@ public class SettingsProvider extends ContentProvider {
          }
  
          private void notifyForSettingsChange(long key, String name) {

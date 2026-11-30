@@ -1,42 +1,15 @@
-From 66a913a7da885668e3832786e83c59e9e65b9ba5 Mon Sep 17 00:00:00 2001
+From ef330d6d2893d150ec0104a5a0a62003b8b532fe Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 18:00:19 +0100
-Subject: [PATCH] connectivity: require both sides for loopback and sync
- PersonaReader (M8, L1)
+Subject: [PATCH] connectivity: sync PersonaFile and PersonaReader (L1)
 
-Requires both sender and receiver to hold USE_LOOPBACK_INTERFACE in BPF
-uids_have_loopback_permissions (M8) and syncs PersonaFile/PersonaReader (L1).
+Drops the unused salt header from PersonaFile and caches fstat metadata in
+PersonaReader (audit L1). The BPF check of the loopback stays as it is (D8).
 ---
- bpf/progs/netd.c                              | 13 ++++-----
  .../server/connectivity/PersonaFile.java      | 27 +++++--------------
  .../server/connectivity/PersonaReader.java    | 17 +++++++++++-
- 3 files changed, 28 insertions(+), 29 deletions(-)
+ 2 files changed, 23 insertions(+), 21 deletions(-)
 
-diff --git a/bpf/progs/netd.c b/bpf/progs/netd.c
-index 3e21018..bbfe975 100644
---- a/bpf/progs/netd.c
-+++ b/bpf/progs/netd.c
-@@ -510,15 +510,12 @@ function bool uids_have_loopback_permissions(const uint32_t sender_uid,
-     bool same_profile =
-         sender_uid / AID_USER_OFFSET == receiver_uid / AID_USER_OFFSET;
-     if (same_profile) {
--        // FreeholdOS: two different apps of one user may not talk over the loopback interface
--        // (127.0.0.0/8 and ::1). It is a channel by which two apps link themselves to one
--        // device without any permission; the upstream check only covers traffic between
--        // profiles. Either side holding
--        // USE_LOOPBACK_INTERFACE lets the pair through, which is how a user admits a local
--        // server app (a proxy, a sync tool). Two uids of one user that are not two apps never
--        // reach this branch (system uids returned above, equal uids are not judged).
-+        // ObliviOS (audit M8): two different apps of one user may not talk over the loopback
-+        // interface (127.0.0.0/8 and ::1) unless BOTH sides explicitly hold
-+        // USE_LOOPBACK_INTERFACE, preventing Isolated/Protected apps from probing or connecting
-+        // to localhost ports of an explicitly exempted app.
-         return (sender_perms & PERMISSION_BIT_USE_LOOPBACK_INTERFACE) != 0
--            || (receiver_perms & PERMISSION_BIT_USE_LOOPBACK_INTERFACE) != 0;
-+            && (receiver_perms & PERMISSION_BIT_USE_LOOPBACK_INTERFACE) != 0;
-     }
- 
-     // TODO: check loopback interface permissions for both sender and receiver
 diff --git a/service/src/com/android/server/connectivity/PersonaFile.java b/service/src/com/android/server/connectivity/PersonaFile.java
 index ec8fae7..b554ef6 100644
 --- a/service/src/com/android/server/connectivity/PersonaFile.java

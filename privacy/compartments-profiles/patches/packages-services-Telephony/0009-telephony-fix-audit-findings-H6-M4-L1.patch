@@ -1,11 +1,11 @@
-From 131429cb55ba8195fa539c9791c375579241d888 Mon Sep 17 00:00:00 2001
+From 2c6ef6885a2ada80960a9166df972420774959c8 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 18:00:18 +0100
 Subject: [PATCH] telephony: fix audit findings H6, M4, L1
 
 Guards ITelephony.getNetworkCountryIsoForPhone server-side (H6), uses per-app
-seeded cells and differentiated signal strengths with preserved MNC width (M4),
-and syncs PersonaFile/PersonaReader (L1).
+seeded cells and differentiated signal strengths (M4), and syncs
+PersonaFile/PersonaReader (L1).
 ---
  src/com/android/phone/CellSubset.java         |  34 +++++-
  src/com/android/phone/PersonaCells.java       | 108 ++++++++++++++++--

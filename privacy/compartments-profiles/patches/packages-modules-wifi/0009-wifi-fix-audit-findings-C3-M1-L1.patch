@@ -1,4 +1,4 @@
-From 825ea8f0044e13591e739281e35b8ef735f294e9 Mon Sep 17 00:00:00 2001
+From 6843e8098bb9ac29945f31820d37ee728e182a14 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
 Date: Mon, 30 Nov 2026 18:00:18 +0100
 Subject: [PATCH] wifi: fix audit findings C3, M1, L1
