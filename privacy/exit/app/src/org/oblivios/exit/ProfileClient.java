@@ -316,4 +316,110 @@ final class ProfileClient {
             return false;
         }
     }
+
+    /** Configured entries across all users as "userId/packageName", or null on failure (ADR-371). */
+    String[] getConfiguredApps() {
+        try {
+            ICompartmentsPolicy s = service();
+            return s == null ? null : s.getConfiguredApps();
+        } catch (RemoteException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    CompartmentsAppPolicy getAppForUser(int userId, String packageName) {
+        try {
+            ICompartmentsPolicy s = service();
+            return s == null ? null : s.getAppForUser(userId, packageName);
+        } catch (RemoteException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    int getPersonaPlaceIdForUser(int userId, String packageName) {
+        try {
+            ICompartmentsPolicy s = service();
+            return s == null ? -1 : s.getPersonaPlaceIdForUser(userId, packageName);
+        } catch (RemoteException | RuntimeException e) {
+            return -1;
+        }
+    }
+
+    int getProfileForUser(int userId, String packageName) {
+        try {
+            ICompartmentsPolicy s = service();
+            return s == null ? -1 : s.getProfileForUser(userId, packageName);
+        } catch (RemoteException | RuntimeException e) {
+            return -1;
+        }
+    }
+
+    int getPlaceIdForUser(int userId, String packageName) {
+        try {
+            ICompartmentsPolicy s = service();
+            return s == null ? -1 : s.getPlaceIdForUser(userId, packageName);
+        } catch (RemoteException | RuntimeException e) {
+            return -1;
+        }
+    }
+
+    boolean setProfileForUser(int userId, String packageName, int profile) {
+        try {
+            ICompartmentsPolicy s = service();
+            if (s == null) {
+                return false;
+            }
+            s.setProfileForUser(userId, packageName, profile);
+            mRefusal = null;
+            return true;
+        } catch (RemoteException | RuntimeException e) {
+            note(e);
+            return false;
+        }
+    }
+
+    boolean setClassValueForUser(int userId, String packageName, int cls, int value) {
+        try {
+            ICompartmentsPolicy s = service();
+            if (s == null) {
+                return false;
+            }
+            s.setClassValueForUser(userId, packageName, cls, value);
+            mRefusal = null;
+            return true;
+        } catch (RemoteException | RuntimeException e) {
+            note(e);
+            return false;
+        }
+    }
+
+    boolean setPlaceForUser(int userId, String packageName, int placeId) {
+        try {
+            ICompartmentsPolicy s = service();
+            if (s == null) {
+                return false;
+            }
+            s.setPlaceForUser(userId, packageName, placeId);
+            mRefusal = null;
+            return true;
+        } catch (RemoteException | RuntimeException e) {
+            note(e);
+            return false;
+        }
+    }
+
+    boolean clearAppForUser(int userId, String packageName) {
+        try {
+            ICompartmentsPolicy s = service();
+            if (s == null) {
+                return false;
+            }
+            s.clearAppForUser(userId, packageName);
+            mRefusal = null;
+            return true;
+        } catch (RemoteException | RuntimeException e) {
+            note(e);
+            return false;
+        }
+    }
 }

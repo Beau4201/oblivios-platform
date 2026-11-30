@@ -275,10 +275,10 @@ public final class ControllerChecks {
         w.choices.set("org.a.one", Choices.Choice.TOR);
         w.controller.start(0);
         // Deny by default: the preference is set and the daemon is asked for before anything connects.
-        int up = inOrder(w, 0, "prefs:{org.a.one=4}", "status:CONNECTING");
+        int up = inOrder(w, 0, "prefs:{0/org.a.one=4}", "status:CONNECTING");
         check(w.indexOf("daemon.connect", 0) < 0, "nothing connects inside start(): " + w.log);
         w.controller.tick(0);
-        int end = inOrder(w, up + 1, "daemon.connect", "route.connect", "prefs:{org.a.one=4}", "route.apply:net=0",
+        int end = inOrder(w, up + 1, "daemon.connect", "route.connect", "prefs:{0/org.a.one=4}", "route.apply:net=0",
                 "daemon.setPolicy:", "net.register:exit0", "route.apply:net=101", "status:RUNNING");
         // The "ready for apps" status is the last thing, and it comes once.
         check(w.count("status:RUNNING") == 1 && w.log.get(w.log.size() - 1).equals("status:RUNNING") && end == w.log.size() - 1,
@@ -313,7 +313,7 @@ public final class ControllerChecks {
         check(w.log.size() == after, "no retry before 1 s");
         w.controller.tick(6000);
         // The same order again, and the overrides are sent again (a fresh daemon knows nothing).
-        inOrder(w, after, "daemon.connect", "route.connect", "prefs:{org.a.one=4}", "route.apply:net=0", "daemon.setPolicy",
+        inOrder(w, after, "daemon.connect", "route.connect", "prefs:{0/org.a.one=4}", "route.apply:net=0", "daemon.setPolicy",
                 "daemon.setOverrides:10100[7]", "net.register", "route.apply:net=101", "status:RUNNING");
         check(w.last.phase == Status.Phase.RUNNING && w.last.lastError == null, "running again");
         // A run in between starts the schedule again from one second.
@@ -445,7 +445,7 @@ public final class ControllerChecks {
         int mark = w.log.size();
         w.controller.changed(1000);
         check(w.indexOf("route.apply:net=101 steer=0 guard=1", mark) >= 0, "the rules follow a change of the guard alone: " + w.log.subList(mark, w.log.size()));
-        check(w.indexOf("daemon.setPolicy", mark) >= 0 && w.indexOf("prefs:{org.a.one=4, org.a.two=4}", mark) >= 0, "table and preferences follow");
+        check(w.indexOf("daemon.setPolicy", mark) >= 0 && w.indexOf("prefs:{0/org.a.one=4, 0/org.a.two=4}", mark) >= 0, "table and preferences follow");
         // The consent comes later: the steer list changes and the guard does not, and the rules follow.
         w.consent = Consent.ON;
         mark = w.log.size();
@@ -471,12 +471,12 @@ public final class ControllerChecks {
         w.choices.set("org.a.one", Choices.Choice.TOR);
         int mark = w.log.size();
         w.controller.changed(1000);
-        inOrder(w, mark, "prefs:{org.a.one=4}", "route.apply:net=0", "daemon.setPolicy", "net.register", "route.apply:net=101", "status:RUNNING");
+        inOrder(w, mark, "prefs:{0/org.a.one=4}", "route.apply:net=0", "daemon.setPolicy", "net.register", "route.apply:net=101", "status:RUNNING");
         // A second app: only the rules, the table and the preferences change; the network stays.
         w.choices.set("org.a.two", Choices.Choice.TOR);
         mark = w.log.size();
         w.controller.changed(2000);
-        inOrder(w, mark, "prefs:{org.a.one=4, org.a.two=4}", "route.apply:net=101", "daemon.setPolicy");
+        inOrder(w, mark, "prefs:{0/org.a.one=4, 0/org.a.two=4}", "route.apply:net=101", "daemon.setPolicy");
         check(w.indexOf("net.register", mark) < 0, "one network for all");
         // Nothing changed: nothing is sent.
         mark = w.log.size();
@@ -603,7 +603,7 @@ public final class ControllerChecks {
         w.choices.set("org.a.one", Choices.Choice.TOR);
         int mark = w.log.size();
         w.controller.changed(10);
-        check(w.indexOf("prefs:{org.a.one=4}", mark) >= 0, "Tor in CONNECTING reaches the platform: " + w.log.subList(mark, w.log.size()));
+        check(w.indexOf("prefs:{0/org.a.one=4}", mark) >= 0, "Tor in CONNECTING reaches the platform: " + w.log.subList(mark, w.log.size()));
         check(w.indexOf("daemon.", mark) < 0 && w.indexOf("route.", mark) < 0 && w.indexOf("net.", mark) < 0,
                 "no daemon, helper or network call while it is not running: " + w.log.subList(mark, w.log.size()));
         check(w.last.phase == Status.Phase.CONNECTING, "still connecting");
@@ -621,7 +621,7 @@ public final class ControllerChecks {
         w.choices.set("org.a.two", Choices.Choice.TOR);
         mark = w.log.size();
         w.controller.changed(5100);
-        check(w.indexOf("prefs:{org.a.two=4}", mark) >= 0, "Tor in PAUSED reaches the platform: " + w.log.subList(mark, w.log.size()));
+        check(w.indexOf("prefs:{0/org.a.two=4}", mark) >= 0, "Tor in PAUSED reaches the platform: " + w.log.subList(mark, w.log.size()));
         check(w.indexOf("daemon.", mark) < 0, "the daemon is not touched before the retry");
         w.choices.set("org.a.two", Choices.Choice.DIRECT);
         mark = w.log.size();
@@ -632,7 +632,7 @@ public final class ControllerChecks {
         w.controller.changed(5300);
         mark = w.log.size();
         w.controller.tick(6000);
-        inOrder(w, mark, "daemon.connect", "route.connect", "prefs:{org.a.one=4}", "net.register", "status:RUNNING");
+        inOrder(w, mark, "daemon.connect", "route.connect", "prefs:{0/org.a.one=4}", "net.register", "status:RUNNING");
     }
 
     /** Review of 2026-10-23, C2-01: a preference the platform or a step before it refused is not lost while the daemon is down. */
@@ -649,11 +649,11 @@ public final class ControllerChecks {
         int mark = w.log.size();
         w.controller.changed(1000);
         check(w.last.phase == Status.Phase.PAUSED, "the failed step pauses: " + w.last);
-        check(w.indexOf("prefs:{org.a.one=4}", mark) >= 0, "the preference is set before the step that failed: " + w.log.subList(mark, w.log.size()));
+        check(w.indexOf("prefs:{0/org.a.one=4}", mark) >= 0, "the preference is set before the step that failed: " + w.log.subList(mark, w.log.size()));
         for (long t = 2000; t <= 120000; t += 1000) {
             w.controller.tick(t);
         }
-        check(w.count("prefs:{org.a.one=4}") == 1, "and is not set again while nothing changed: " + w.log);
+        check(w.count("prefs:{0/org.a.one=4}") == 1, "and is not set again while nothing changed: " + w.log);
 
         // The platform refuses the preference inside the push of a running controller: the lost link asks it once more at
         // once (a refusal inside push() throws, the controller pauses), so the app is not left on the Wi-Fi.
@@ -666,7 +666,7 @@ public final class ControllerChecks {
         mark = w.log.size();
         w.controller.changed(1000);
         check(w.last.phase == Status.Phase.PAUSED, "paused after the refusal: " + w.last);
-        check(w.count("prefs:{org.a.one=4}") == 2, "refused in push, set by the lost link: " + w.log.subList(mark, w.log.size()));
+        check(w.count("prefs:{0/org.a.one=4}") == 2, "refused in push, set by the lost link: " + w.log.subList(mark, w.log.size()));
 
         // The platform refuses the preference twice: it is asked again every PREFS_RETRY_MS, not before (the lost link of a
         // failed connect does not ask earlier), and no more once it worked.
@@ -677,15 +677,15 @@ public final class ControllerChecks {
         w.controller.start(0);
         w.controller.tick(0);
         w.controller.tick(4999);
-        check(w.count("prefs:{org.a.one=4}") == 1, "refused at start(), no retry before the delay of 5 s: " + w.log);
+        check(w.count("prefs:{0/org.a.one=4}") == 1, "refused at start(), no retry before the delay of 5 s: " + w.log);
         w.controller.tick(5000);
-        check(w.count("prefs:{org.a.one=4}") == 2, "retried after the delay, with the daemon down: " + w.log);
+        check(w.count("prefs:{0/org.a.one=4}") == 2, "retried after the delay, with the daemon down: " + w.log);
         w.controller.tick(10000);
-        check(w.count("prefs:{org.a.one=4}") == 3, "and once more: " + w.log);
+        check(w.count("prefs:{0/org.a.one=4}") == 3, "and once more: " + w.log);
         for (long t = 11000; t <= 120000; t += 1000) {
             w.controller.tick(t);
         }
-        check(w.count("prefs:{org.a.one=4}") == 3, "and not again once it worked: " + w.log);
+        check(w.count("prefs:{0/org.a.one=4}") == 3, "and not again once it worked: " + w.log);
 
         // A refusal that never ends is retried, but no faster than the delay.
         w = world();
@@ -696,7 +696,7 @@ public final class ControllerChecks {
         for (long t = 0; t <= 60000; t += 1000) {
             w.controller.tick(t);
         }
-        check(w.count("prefs:{org.a.one=4}") <= 3 + 60000 / ExitController.PREFS_RETRY_MS + 20, "a permanent refusal is retried at the delay, not every tick: " + w.count("prefs:"));
+        check(w.count("prefs:{0/org.a.one=4}") <= 3 + 60000 / ExitController.PREFS_RETRY_MS + 20, "a permanent refusal is retried at the delay, not every tick: " + w.count("prefs:"));
 
         // The last app leaves Tor and the platform refuses to clear the preference: the clearing is retried, so an app set
         // back to Direct does not stay without a network until the next reboot.
@@ -1236,6 +1236,59 @@ public final class ControllerChecks {
         }
     }
 
+    /** ADR-371: same package across User 0 and an APP_SLOT keeps choices, OEM prefs, overrides and exit countries isolated. */
+    private static void perUserAppProfiles() {
+        World w = world();
+        w.users = new int[]{0, 11};
+        w.apps = List.of(
+                new Policy.App("com.whatsapp", 10100),
+                new Policy.App("com.whatsapp", 1110100));
+        w.choices.set(11, "com.whatsapp", Choices.Choice.TOR);
+        w.choices.setShowsAddress(0, "com.whatsapp", 7, true);
+        w.choices.setShowsAddress(11, "com.whatsapp", 9, true);
+        w.places.put("0/com.whatsapp", "ES");
+        w.places.put("11/com.whatsapp", "JP");
+        w.controller.start(0);
+        w.controller.tick(0);
+        check(w.indexOf("prefs:{11/com.whatsapp=4}", 0) >= 0, "only slot 11 gets OEM pref: " + w.log);
+        check(w.indexOf("daemon.setOverrides:10100[7]", 0) >= 0, "user 0 override sent to user 0 uid: " + w.log);
+        check(w.indexOf("daemon.setOverrides:1110100[9]", 0) >= 0, "slot 11 override sent to slot 11 uid: " + w.log);
+        check(w.indexOf("daemon.setCountry:1110100/JP", 0) >= 0, "slot 11 country sent: " + w.log);
+        check(w.count("daemon.setCountry:10100/") == 0, "user 0 not on Tor gets no country: " + w.log);
+
+        // User 0 switches to Tor with its own country; slot 11 stays independent.
+        int mark = w.log.size();
+        w.choices.set(0, "com.whatsapp", Choices.Choice.TOR);
+        w.places.put("0/com.whatsapp", "DE");
+        w.controller.changed(1000);
+        check(w.indexOf("prefs:{0/com.whatsapp=4, 11/com.whatsapp=4}", mark) >= 0, "both users get distinct prefs: " + w.log.subList(mark, w.log.size()));
+        check(w.indexOf("daemon.setCountry:10100/DE", mark) >= 0, "user 0 country sent: " + w.log.subList(mark, w.log.size()));
+        check(w.indexOf("daemon.setCountry:1110100/", mark) < 0, "slot 11 country untouched: " + w.log.subList(mark, w.log.size()));
+
+        // Slot 11 leaves Tor and drops its override; user 0 keeps both.
+        mark = w.log.size();
+        w.choices.set(11, "com.whatsapp", Choices.Choice.OPEN);
+        w.choices.setShowsAddress(11, "com.whatsapp", 9, false);
+        w.controller.changed(2000);
+        check(w.indexOf("prefs:{0/com.whatsapp=4}", mark) >= 0, "user 0 pref remains: " + w.log.subList(mark, w.log.size()));
+        check(w.indexOf("daemon.setCountry:1110100/none", mark) >= 0, "slot 11 country cleared: " + w.log.subList(mark, w.log.size()));
+        check(w.indexOf("daemon.setCountry:10100/", mark) < 0, "user 0 country untouched: " + w.log.subList(mark, w.log.size()));
+        check(w.indexOf("daemon.setOverrides:1110100[]", mark) >= 0, "slot 11 override cleared: " + w.log.subList(mark, w.log.size()));
+        check(w.indexOf("daemon.setOverrides:10100", mark) < 0, "user 0 override untouched: " + w.log.subList(mark, w.log.size()));
+
+        // A bare User 0 place key must never leak to a non-zero user on Tor.
+        World bare = world();
+        bare.users = new int[]{0, 11};
+        bare.apps = List.of(
+                new Policy.App("com.whatsapp", 10100),
+                new Policy.App("com.whatsapp", 1110100));
+        bare.choices.set(11, "com.whatsapp", Choices.Choice.TOR);
+        bare.places.put("com.whatsapp", "ES");
+        bare.controller.start(0);
+        bare.controller.tick(0);
+        check(bare.count("daemon.setCountry:1110100/") == 0, "bare user 0 place does not apply to slot 11: " + bare.log);
+    }
+
     public static void run() throws Exception {
         bootOrder();
         daemonRestart();
@@ -1246,6 +1299,7 @@ public final class ControllerChecks {
         torOnlyWithoutConsent();
         changesWhileRunning();
         exitCountries();
+        perUserAppProfiles();
         choiceWhileDaemonIsNotRunning();
         preferenceFailuresAreRetried();
         failuresAndLadder();

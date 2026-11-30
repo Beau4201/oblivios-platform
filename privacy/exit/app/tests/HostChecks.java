@@ -215,7 +215,7 @@ public final class HostChecks {
         check(str(out.classes, true).equals("E[10050-10050]E[10060-10060]T[10100-10100]"), "no consent: Tor and Exempt only: " + str(out.classes, true));
         check(out.steer.isEmpty(), "no consent: no steering");
         check(str(out.guard).equals("[10100-10100]"), "no consent: the Tor guard stays");
-        check(out.oemPrefs.size() == 1 && out.oemPrefs.get("org.a.one") == Policy.OEM_PRIVATE_ONLY && Policy.OEM_PRIVATE_ONLY == 4, "preference for the Tor app");
+        check(out.oemPrefs.size() == 1 && out.oemPrefs.get("0/org.a.one") == Policy.OEM_PRIVATE_ONLY && Policy.OEM_PRIVATE_ONLY == 4, "preference for the Tor app");
         for (Consent c : new Consent[] {Consent.OFF}) {
             check(Policy.compute(tor(), apps, users, c, false, false).steer.isEmpty(), "consent OFF: no steering");
         }
@@ -257,12 +257,15 @@ public final class HostChecks {
         Policy.Out chosen = Policy.compute(tor("org.a.one", "org.a.new"), later, users, Consent.ON, false, false);
         check(str(chosen.guard).equals("[10100-10100][10102-10102]"), "a chosen new package is Tor: " + str(chosen.guard));
 
-        // Several users: each has its own app range, and a package on Tor is Tor in every user where it is installed.
+        // Several users: each has its own app range, and Tor is set per (userId, pkg).
         List<Policy.App> two = Arrays.asList(app("org.a.one", 10100), app("org.a.one", 1010100), app("org.oblivios.exit", 10050), app("org.oblivios.exit", 1010050));
-        out = Policy.compute(tor("org.a.one"), two, new int[] {10, 0}, Consent.ON, false, false);
+        Choices bothTor = new Choices();
+        bothTor.set(0, "org.a.one", Choices.Choice.TOR);
+        bothTor.set(10, "org.a.one", Choices.Choice.TOR);
+        out = Policy.compute(bothTor, two, new int[] {10, 0}, Consent.ON, false, false);
         check(str(out.guard).equals("[10100-10100][1010100-1010100]"), "Tor in both users: " + str(out.guard));
         check(str(out.steer).equals("[10000-10049][10051-10099][10101-19999][1010000-1010049][1010051-1010099][1010101-1019999]"), "masked in both users: " + str(out.steer));
-        out = Policy.compute(tor("org.a.one"), two, new int[] {0, 0, 10}, Consent.ON, false, false);
+        out = Policy.compute(bothTor, two, new int[] {0, 0, 10}, Consent.ON, false, false);
         check(str(out.steer).equals("[10000-10049][10051-10099][10101-19999][1010000-1010049][1010051-1010099][1010101-1019999]"), "a repeated user is one");
 
         // A package with a system uid has no place in the table.
@@ -293,6 +296,7 @@ public final class HostChecks {
         List<Policy.App> three = new ArrayList<>();
         for (int u = 0; u < 3; u++) {
             for (int i = 0; i < 48; i++) {
+                manyTor.set(u, "org.m.p" + i, Choices.Choice.TOR);
                 three.add(app("org.m.p" + i, u * 100000 + 10100 + 2 * i));
             }
         }
@@ -308,8 +312,8 @@ public final class HostChecks {
         Choices edge = new Choices();
         List<Policy.App> edgeApps = new ArrayList<>();
         for (int i = 0; i < 42; i++) {
-            edge.set("org.e.p" + i, Choices.Choice.TOR);
             for (int u = 0; u < 3; u++) {
+                edge.set(u, "org.e.p" + i, Choices.Choice.TOR);
                 edgeApps.add(app("org.e.p" + i, u * 100000 + 10100 + 2 * i));
             }
         }
@@ -327,7 +331,8 @@ public final class HostChecks {
         Choices c2 = new Choices();
         List<Policy.App> holes = new ArrayList<>();
         for (int i = 0; i < 48; i++) {
-            c2.set("org.h.p" + i, Choices.Choice.TOR);
+            c2.set(0, "org.h.p" + i, Choices.Choice.TOR);
+            c2.set(1, "org.h.p" + i, Choices.Choice.TOR);
             holes.add(app("org.h.p" + i, 10100 + 2 * i));
             holes.add(app("org.h.p" + i, 100000 + 10100 + 2 * i));
         }
@@ -372,7 +377,8 @@ public final class HostChecks {
         // Several users: each user's open app is Exempt in its own range.
         List<Policy.App> two = Arrays.asList(app("org.a.one", 10100), app("org.a.one", 1010100));
         Choices o2 = new Choices();
-        o2.set("org.a.one", Choices.Choice.OPEN);
+        o2.set(0, "org.a.one", Choices.Choice.OPEN);
+        o2.set(10, "org.a.one", Choices.Choice.OPEN);
         out = Policy.compute(o2, two, new int[] {0, 10}, Consent.ON, false, false);
         check(str(out.classes, true).equals("M[10000-10099]E[10100-10100]M[10101-19999]M[1010000-1010099]E[1010100-1010100]M[1010101-1019999]"), "open in both users: " + str(out.classes, true));
         // The limits: the open ranges are cut at the room that the system packages leave, and the table stays inside 256.
@@ -381,7 +387,7 @@ public final class HostChecks {
         lotsApps.add(app("org.oblivios.exit", 10050));
         for (int u = 0; u < 3; u++) {
             for (int i = 0; i < 24; i++) {
-                lots.set("org.l.p" + i, Choices.Choice.OPEN);
+                lots.set(u, "org.l.p" + i, Choices.Choice.OPEN);
                 lotsApps.add(app("org.l.p" + i, u * 100000 + 10100 + 2 * i));
             }
         }
@@ -409,11 +415,11 @@ public final class HostChecks {
         List<Policy.App> worstApps = new ArrayList<>();
         for (int u = 0; u < 3; u++) {
             for (int i = 0; i < 48; i++) {
-                worst.set("org.w.t" + i, Choices.Choice.TOR);
+                worst.set(u, "org.w.t" + i, Choices.Choice.TOR);
                 worstApps.add(app("org.w.t" + i, u * 100000 + 10100 + 2 * i));
             }
             for (int i = 0; i < 24; i++) {
-                worst.set("org.w.o" + i, Choices.Choice.OPEN);
+                worst.set(u, "org.w.o" + i, Choices.Choice.OPEN);
                 worstApps.add(app("org.w.o" + i, u * 100000 + 11100 + 2 * i));
             }
         }
@@ -423,14 +429,14 @@ public final class HostChecks {
         Choices edge = new Choices();
         List<Policy.App> edgeApps = new ArrayList<>();
         for (int i = 0; i < 48; i++) {
-            edge.set("org.x.t" + i, Choices.Choice.TOR);
             for (int u = 0; u < 2; u++) {
+                edge.set(u, "org.x.t" + i, Choices.Choice.TOR);
                 edgeApps.add(app("org.x.t" + i, u * 100000 + 10100 + 4 * i));
             }
         }
         for (int i = 0; i < 24; i++) {
-            edge.set("org.x.o" + i, Choices.Choice.OPEN);
             for (int u = 0; u < 2; u++) {
+                edge.set(u, "org.x.o" + i, Choices.Choice.OPEN);
                 edgeApps.add(app("org.x.o" + i, u * 100000 + 10102 + 4 * i));
             }
         }
@@ -447,14 +453,14 @@ public final class HostChecks {
             rowApps.add(app("org.oblivios.exit", base + 10050));
             for (int k = 0; k < 21; k++) {
                 int x = base + 10100 + 4 * k;
-                rows.set("org.q.t" + (2 * k), Choices.Choice.TOR);
-                rows.set("org.q.t" + (2 * k + 1), Choices.Choice.TOR);
-                rows.set("org.q.o" + k, Choices.Choice.OPEN);
+                rows.set(u, "org.q.t" + (2 * k), Choices.Choice.TOR);
+                rows.set(u, "org.q.t" + (2 * k + 1), Choices.Choice.TOR);
+                rows.set(u, "org.q.o" + k, Choices.Choice.OPEN);
                 rowApps.add(app("org.q.t" + (2 * k), x));
                 rowApps.add(app("org.q.o" + k, x + 1));
                 rowApps.add(app("org.q.t" + (2 * k + 1), x + 2));
             }
-            rows.set("org.q.t42", Choices.Choice.TOR);
+            rows.set(u, "org.q.t42", Choices.Choice.TOR);
             rowApps.add(app("org.q.t42", base + 10300));
         }
         out = Policy.compute(rows, rowApps, new int[] {0, 1, 2}, Consent.ON, false, false);
@@ -469,7 +475,7 @@ public final class HostChecks {
         cutApps.add(app("org.oblivios.exit", 10050));
         for (int u = 0; u < 3; u++) {
             for (int k = 0; k < 21; k++) {
-                cut.set("org.c.o" + k, Choices.Choice.OPEN);
+                cut.set(u, "org.c.o" + k, Choices.Choice.OPEN);
                 cutApps.add(app("org.c.o" + k, u * 100000 + 10100 + 2 * k));
             }
         }
@@ -570,7 +576,7 @@ public final class HostChecks {
             installed.add(new Policy.App(l.pkg, l.uid));
         }
         Policy.Out out = Policy.compute(c, installed, new int[] {0}, Consent.ON, false, false);
-        check(str(out.guard).equals("[10100-10100]") && out.oemPrefs.containsKey("org.a.alpha"), "selecting Tor gives the expected policy: " + str(out.guard));
+        check(str(out.guard).equals("[10100-10100]") && out.oemPrefs.containsKey("0/org.a.alpha"), "selecting Tor gives the expected policy: " + str(out.guard));
 
         // The hosts that see the address.
         CompanyNames names = CompanyNames.parse("exit-mask-list\t1\nads.example.com\t7\tExample Ads\nx.example\t0\tprotected\nbad\tx\tN\nlong.example\t9\t" + "n".repeat(65) + "\ny.example\t300\tTwo\tcolumns\ne.example\t11\t\nbig.example\t70000\tBig\nd.example\t4\tFirst\nd2.example\t4\tSecond\n");
@@ -923,6 +929,110 @@ public final class HostChecks {
 
     }
 
+    /** ADR-371 Task 9: per-(userId, pkg) routing, slot UID bounds, and no User 0 inheritance into APP_SLOT. */
+    static void perUserAppProfiles() {
+        int appId = 10123;
+        int u0Uid = appId;
+        int slot11Uid = 11 * UidRanges.PER_USER + appId;
+        List<Policy.App> installed = Arrays.asList(
+                app("com.whatsapp", u0Uid),
+                app("com.whatsapp", slot11Uid),
+                app("org.oblivios.exit", 10050));
+        int[] users = {0, 11};
+
+        // 1. samePackageDifferentUsersRouteToDistinctExitClasses
+        Choices c = new Choices();
+        check(c.set(0, "com.whatsapp", Choices.Choice.DIRECT), "set user 0 Direct");
+        check(c.set(11, "com.whatsapp", Choices.Choice.TOR), "set slot 11 Tor");
+        check(c.choiceOf(0, "com.whatsapp") == Choices.Choice.DIRECT, "user 0 stays Direct");
+        check(c.choiceOf(11, "com.whatsapp") == Choices.Choice.TOR, "slot 11 is Tor");
+        Policy.Out out = Policy.compute(c, installed, users, Consent.ON, false, false);
+        check(str(out.guard).equals("[" + slot11Uid + "-" + slot11Uid + "]"),
+                "only slot 11 uid is in Tor guard: " + str(out.guard));
+        check(out.oemPrefs.size() == 1 && out.oemPrefs.get("11/com.whatsapp") == Policy.OEM_PRIVATE_ONLY
+                && !out.oemPrefs.containsKey("0/com.whatsapp") && !out.oemPrefs.containsKey("com.whatsapp"),
+                "oemPrefs scopes Tor to slot 11 only: " + out.oemPrefs);
+        // Verify RouteSpec wire encoding succeeds with slot 11 guard and steer ranges
+        byte[] spec = ControlCodec.routeApply(1, "tun0", 101L, out.steer, out.guard);
+        check(spec.length > 0, "RouteSpec encodes cleanly for slot 11");
+
+        // 2. slotUidRangesRespectMinimumAppUidBound
+        int[] slotRange = UidRanges.forUser(11);
+        check(slotRange[0] == 1110000 && slotRange[1] == 1119999 && slotRange[0] >= UidRanges.FIRST_APP,
+                "slot 11 range starts at 1110000 >= 10000");
+        check(!UidRanges.isAppUid(11 * UidRanges.PER_USER + 1000) && !UidRanges.isAppUid(11 * UidRanges.PER_USER + 9999)
+                && !UidRanges.isAppUid(11 * UidRanges.PER_USER + 20000) && UidRanges.isAppUid(slot11Uid),
+                "slot 11 system and sandbox uids excluded, app uid included");
+        for (int[] r : out.steer) {
+            check(r[0] >= UidRanges.FIRST_APP && UidRanges.isAppUid(r[0]) && UidRanges.isAppUid(r[1]),
+                    "every steer range bound is an ordinary app uid >= 10000");
+        }
+        for (int[] r : out.guard) {
+            check(r[0] >= UidRanges.FIRST_APP && UidRanges.isAppUid(r[0]) && UidRanges.isAppUid(r[1]),
+                    "every guard range bound is an ordinary app uid >= 10000");
+        }
+
+        // 3. slotCopyDoesNotInheritUserZeroChoice
+        Choices u0Only = new Choices();
+        check(u0Only.set(0, "com.whatsapp", Choices.Choice.TOR), "only user 0 whatsapp on Tor");
+        Policy.Out u0Out = Policy.compute(u0Only, installed, users, Consent.ON, false, false);
+        check(str(u0Out.guard).equals("[" + u0Uid + "-" + u0Uid + "]"),
+                "slot 11 does not inherit user 0 Tor: " + str(u0Out.guard));
+        check(u0Out.oemPrefs.size() == 1 && u0Out.oemPrefs.get("0/com.whatsapp") == Policy.OEM_PRIVATE_ONLY,
+                "oemPrefs targets 0/com.whatsapp only: " + u0Out.oemPrefs);
+        boolean slot11Masked = false;
+        for (Policy.Cls k : u0Out.classes) {
+            if (k.kind == Policy.Kind.MASKED && slot11Uid >= k.start && slot11Uid <= k.end) {
+                slot11Masked = true;
+            }
+        }
+        check(slot11Masked, "slot 11 falls into default Masked tier when consent ON");
+
+        // Per-user Choices persistence, backward-compatible migration ("pkg" and "0/pkg"), overrides, and invalid keys
+        c.set(11, "org.browser.app", Choices.Choice.OPEN);
+        c.setShowsAddress(0, "com.whatsapp", 7, true);
+        c.setShowsAddress(11, "com.whatsapp", 9, true);
+        check(Arrays.equals(c.shownCompanies(0, "com.whatsapp"), new int[] {7}), "user 0 overrides isolated");
+        check(Arrays.equals(c.shownCompanies(11, "com.whatsapp"), new int[] {9}), "slot 11 overrides isolated");
+        Choices round = Choices.parse(c.serialize());
+        check(!round.damaged() && round.serialize().equals(c.serialize()), "per-user choices round-trip clean");
+        check(round.choiceOf(0, "com.whatsapp") == Choices.Choice.DIRECT
+                && round.choiceOf(11, "com.whatsapp") == Choices.Choice.TOR
+                && round.choiceOf(11, "org.browser.app") == Choices.Choice.OPEN
+                && round.showsAddress(0, "com.whatsapp", 7) && !round.showsAddress(11, "com.whatsapp", 7)
+                && round.showsAddress(11, "com.whatsapp", 9) && !round.showsAddress(0, "com.whatsapp", 9),
+                "per-user choices round-trip content");
+        Choices legacy = Choices.parse(Choices.HEADER + "\ntor\t0/com.whatsapp\nopen\torg.legacy.open\nshow\t0/com.whatsapp\t5\n");
+        check(!legacy.damaged() && legacy.choiceOf(0, "com.whatsapp") == Choices.Choice.TOR
+                && legacy.choiceOf(11, "com.whatsapp") == Choices.Choice.DIRECT
+                && legacy.choiceOf(0, "org.legacy.open") == Choices.Choice.OPEN
+                && legacy.showsAddress(0, "com.whatsapp", 5),
+                "0/pkg and bare pkg both map to user 0 without leaking to slot 11");
+        check(Choices.parse(Choices.HEADER + "\ntor\t01/com.whatsapp\n").damaged(), "leading zero userId is damage");
+        check(Choices.parse(Choices.HEADER + "\ntor\t-1/com.whatsapp\n").damaged(), "negative userId is damage");
+        check(Choices.parse(Choices.HEADER + "\ntor\t999999/com.whatsapp\n").damaged(), "out-of-range userId is damage");
+        check(!c.set(-1, "com.whatsapp", Choices.Choice.TOR) && !c.set(UidRanges.MAX_USER + 1, "com.whatsapp", Choices.Choice.TOR),
+                "invalid userIds refused by set()");
+        check(UidRanges.userIdOf(-1) == -1 && UidRanges.userIdOf(-100000) == -1 && UidRanges.userIdOf(slot11Uid) == 11,
+                "userIdOf rejects negative uids");
+
+        // Slot 11 Open choice stays isolated from user 0 Direct for the same package
+        Choices openSlot = new Choices();
+        check(openSlot.set(11, "com.whatsapp", Choices.Choice.OPEN), "slot 11 whatsapp Open");
+        Policy.Out openOut = Policy.compute(openSlot, installed, users, Consent.ON, false, false);
+        boolean slot11Exempt = false;
+        boolean u0Masked = false;
+        for (Policy.Cls k : openOut.classes) {
+            if (k.kind == Policy.Kind.EXEMPT && slot11Uid >= k.start && slot11Uid <= k.end) {
+                slot11Exempt = true;
+            }
+            if (k.kind == Policy.Kind.MASKED && u0Uid >= k.start && u0Uid <= k.end) {
+                u0Masked = true;
+            }
+        }
+        check(slot11Exempt && u0Masked, "slot 11 Open is Exempt while user 0 remains Masked");
+    }
+
     public static void main(String[] args) throws Exception {
         profileRows();
         uidRanges();
@@ -930,6 +1040,7 @@ public final class HostChecks {
         consent();
         policy();
         policyOpen();
+        perUserAppProfiles();
         ladder();
         presenter();
         codec();

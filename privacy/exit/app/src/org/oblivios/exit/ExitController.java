@@ -344,7 +344,11 @@ public final class ExitController {
         Map<Long, String> want = new HashMap<>();
         Map<Long, int[]> lists = new HashMap<>();
         for (Policy.App a : platform.installedApps()) {
-            int[] companies = choices.shownCompanies(a.pkg);
+            int userId = UidRanges.userIdOf(a.uid);
+            if (userId < 0) {
+                continue;
+            }
+            int[] companies = choices.shownCompanies(userId, a.pkg);
             if (companies.length > 0) {
                 want.put((long) a.uid, java.util.Arrays.toString(companies));
                 lists.put((long) a.uid, companies);
@@ -379,8 +383,15 @@ public final class ExitController {
         String own = platform.ownCountry();
         Map<Long, String> want = new HashMap<>();
         for (Policy.App a : platform.installedApps()) {
-            String country = places.get(a.pkg);
-            if (country != null && Presenter.exitFor(country, own, choices.choiceOf(a.pkg)) == Presenter.Exit.COUNTRY) {
+            int userId = UidRanges.userIdOf(a.uid);
+            if (userId < 0) {
+                continue;
+            }
+            String country = places.get(userId + "/" + a.pkg);
+            if (country == null && userId == 0) {
+                country = places.get(a.pkg);
+            }
+            if (country != null && Presenter.exitFor(country, own, choices.choiceOf(userId, a.pkg)) == Presenter.Exit.COUNTRY) {
                 want.put((long) a.uid, country);
             }
         }

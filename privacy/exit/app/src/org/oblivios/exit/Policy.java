@@ -125,12 +125,13 @@ public final class Policy {
             if (!UidRanges.isAppUid(a.uid)) {
                 continue;
             }
+            int userId = UidRanges.userIdOf(a.uid);
             if (EXEMPT_PACKAGES.contains(a.pkg)) {
                 exemptUids.add(a.uid);
-            } else if (choices.choiceOf(a.pkg) == Choices.Choice.TOR) {
+            } else if (choices.choiceOf(userId, a.pkg) == Choices.Choice.TOR) {
                 torUids.add(a.uid);
-                prefs.put(a.pkg, OEM_PRIVATE_ONLY);
-            } else if (choices.choiceOf(a.pkg) == Choices.Choice.OPEN) {
+                prefs.put(userId + "/" + a.pkg, OEM_PRIVATE_ONLY);
+            } else if (choices.choiceOf(userId, a.pkg) == Choices.Choice.OPEN) {
                 openUids.add(a.uid);
             }
         }

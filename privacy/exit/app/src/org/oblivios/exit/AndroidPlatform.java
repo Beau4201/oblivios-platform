@@ -103,12 +103,26 @@ final class AndroidPlatform implements PlatformApi {
         if (profiles == null || !profiles.available()) {
             profiles = ProfileClient.find();
         }
-        String[] configured = profiles.getConfigured();
+        String[] configured = profiles.getConfiguredApps();
         if (configured == null) {
             return null; // unreadable now: the controller keeps what it sent, a failed read must not remove every country
         }
-        for (String pkg : configured) {
-            CompartmentsAppPolicy app = profiles.getApp(pkg);
+        for (String entry : configured) {
+            int slash = entry.indexOf('/');
+            int userId;
+            String pkg;
+            if (slash > 0 && slash + 1 < entry.length()) {
+                try {
+                    userId = Integer.parseInt(entry.substring(0, slash));
+                } catch (NumberFormatException e) {
+                    continue;
+                }
+                pkg = entry.substring(slash + 1);
+            } else {
+                userId = 0;
+                pkg = entry;
+            }
+            CompartmentsAppPolicy app = profiles.getAppForUser(userId, pkg);
             if (app == null) {
                 return null;
             }
@@ -116,13 +130,13 @@ final class AndroidPlatform implements PlatformApi {
                 continue;
             }
             // the place the persona has now, also for an Automatic app (X5): the exit must follow the position it is given
-            int id = profiles.getPersonaPlaceId(pkg);
+            int id = profiles.getPersonaPlaceIdForUser(userId, pkg);
             if (id < 0) {
                 return null;
             }
             String country = id == 0 ? "" : countryOfPlace(id);
             if (ControlCodec.validCountry(country)) {
-                out.put(pkg, country);
+                out.put(userId + "/" + pkg, country);
             }
         }
         return out;
@@ -263,7 +277,7 @@ final class AndroidPlatform implements PlatformApi {
         try {
             for (Policy.App a : installedApps()) {
                 if (a.uid == uid) {
-                    notifier.post(a.pkg, company);
+                    notifier.post(UidRanges.userIdOf(a.uid), a.pkg, company);
                     return;
                 }
             }

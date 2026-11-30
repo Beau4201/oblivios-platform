@@ -209,16 +209,24 @@ final class ExitRuntime {
     }
 
     void setChoice(String pkg, Choices.Choice choice) {
+        setChoice(0, pkg, choice);
+    }
+
+    void setChoice(int userId, String pkg, Choices.Choice choice) {
         post(() -> {
-            if (store.choices().set(pkg, choice)) {
+            if (store.choices().set(userId, pkg, choice)) {
                 save();
             }
         });
     }
 
     void setShowsAddress(String pkg, int company, boolean show) {
+        setShowsAddress(0, pkg, company, show);
+    }
+
+    void setShowsAddress(int userId, String pkg, int company, boolean show) {
         post(() -> {
-            if (store.choices().setShowsAddress(pkg, company, show)) {
+            if (store.choices().setShowsAddress(userId, pkg, company, show)) {
                 save();
             }
         });
