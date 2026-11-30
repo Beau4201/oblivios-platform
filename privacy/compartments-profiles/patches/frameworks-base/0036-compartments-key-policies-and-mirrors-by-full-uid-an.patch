@@ -1,0 +1,2016 @@
+From d6e984073e766d5e88f16d79e67633ca445e8beb Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 30 Nov 2026 16:40:06 +0100
+Subject: [PATCH] compartments: key policies and mirrors by full uid and
+ resolve all users (ADR-371, H2)
+
+---
+ .../compartments/ICompartmentsPolicy.aidl     |  30 ++
+ .../providers/settings/SettingsHardening.java |  15 +-
+ .../providers/settings/SettingsProvider.java  |   3 +-
+ .../compartments/CompartmentsInternal.java    |   8 +-
+ .../CompartmentsPolicyService.java            | 434 ++++++++++++------
+ .../server/compartments/LoopbackAppIds.java   |  46 +-
+ .../server/compartments/MirrorPlan.java       | 351 ++++++++------
+ .../server/compartments/PersonaFile.java      | 105 +++--
+ .../server/compartments/PolicyStore.java      | 186 ++++++--
+ .../server/compartments/RevokedLedger.java    |  11 +
+ 10 files changed, 809 insertions(+), 380 deletions(-)
+
+diff --git a/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl b/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl
+index 77ec25d..0cc4729 100644
+--- a/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl
++++ b/core/java/com/android/internal/compartments/ICompartmentsPolicy.aidl
+@@ -97,4 +97,34 @@ interface ICompartmentsPolicy {
+      * key. Nothing else about the app.
+      */
+     int getIdentity(String packageName);
++
++    /** The policy of one package in userId; the defaults if the user has not set it (ADR-371). */
++    CompartmentsAppPolicy getAppForUser(int userId, String packageName);
++
++    /** Configured entries across all users as "userId/packageName". */
++    String[] getConfiguredApps();
++
++    /** Sets the profile of one app in userId and resets its values to that profile's defaults. */
++    void setProfileForUser(int userId, String packageName, int profile);
++
++    /** Sets one class of one app in userId; the value must be valid for the class. */
++    void setClassValueForUser(int userId, String packageName, int cls, int value);
++
++    /** Forgets what the user set for one app in userId: it follows the defaults again. */
++    void clearAppForUser(int userId, String packageName);
++
++    /** The profile of one package in userId, as one of PROFILE_*. Accepts MANAGE or READ_PROFILE. */
++    int getProfileForUser(int userId, String packageName);
++
++    /** Sets the persona place of one app in userId (0 for Automatic). */
++    void setPlaceForUser(int userId, String packageName, int placeId);
++
++    /** The place id that the user chose for one app in userId, 0 for Automatic. */
++    int getPlaceIdForUser(int userId, String packageName);
++
++    /** The active persona place id of one app in userId, 0 when none. */
++    int getPersonaPlaceIdForUser(int userId, String packageName);
++
++    /** The identity of one package in userId (PROFILE_*, IDENTITY_CUSTOM, or IDENTITY_SYSTEM). Accepts MANAGE or READ_PROFILE. */
++    int getIdentityForUser(int userId, String packageName);
+ }
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
+index 1919b72..55a7441 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
+@@ -96,16 +96,23 @@ final class SettingsHardening {
+         return name != null && ALLOWED_FOR_APPS.contains(name);
+     }
+ 
+-    /** True if the comma-separated list names the package exactly. */
+-    static boolean listContains(String commaSeparated, String packageName) {
+-        if (commaSeparated == null || packageName == null) {
++    /** True if the comma-separated list names (userId, packageName): bare package matches user 0 only; userId/package matches userId. */
++    static boolean listContains(String commaSeparated, int userId, String packageName) {
++        if (commaSeparated == null || packageName == null || userId < 0) {
+             return false;
+         }
++        final String qualified = userId + "/" + packageName;
+         for (String entry : commaSeparated.split(",")) {
+-            if (entry.trim().equals(packageName)) {
++            final String trimmed = entry.trim();
++            if (trimmed.equals(qualified) || (userId == 0 && trimmed.equals(packageName))) {
+                 return true;
+             }
+         }
+         return false;
+     }
++
++    /** True if the comma-separated list names the package in user 0. */
++    static boolean listContains(String commaSeparated, String packageName) {
++        return listContains(commaSeparated, 0, packageName);
++    }
+ }
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+index e3da197..a45ee1d 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+@@ -2590,7 +2590,8 @@ public class SettingsProvider extends ContentProvider {
+             return false;
+         }
+         return !SettingsHardening.listContains(
+-                getFreeholdGlobalValue(SettingsHardening.REAL_PACKAGES_SETTING), ai.packageName);
++                getFreeholdGlobalValue(SettingsHardening.REAL_PACKAGES_SETTING),
++                UserHandle.getUserId(Binder.getCallingUid()), ai.packageName);
+     }
+ 
+     private String getFreeholdGlobalValue(String key) {
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsInternal.java b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
+index 3236f7c..580b8e1 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsInternal.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
+@@ -13,12 +13,18 @@ public interface CompartmentsInternal {
+     PersonaView personaFor(int uid);
+ 
+     /**
+-     * Whether the app that this uid belongs to is given no position at all: its location is Blocked, or Substituted without a
++     * Whether this uid is given no position at all: its location is Blocked, or Substituted without a
+      * persona. The location permissions of such an app are taken, but a permission can be given again, so the delivery paths ask
+      * this as well (the emergency exception does not apply: an emergency call does not need the position of an app that is blocked).
+      */
+     boolean locationWithheld(int uid);
+ 
++    /**
++     * Removes any stored Compartments policy entry for {@code (userId, packageName)} (for example, when an App Profile is
++     * deleted, ADR-371). No-op when no entry exists or arguments are invalid.
++     */
++    void removeAppPolicy(int userId, String packageName);
++
+     /** The place of one app and the track that moves its real fixes there. The values never change after the view is made. */
+     final class PersonaView {
+         public final int placeId;
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+index e9da0f9..ff5c22e 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+@@ -36,6 +36,7 @@ import com.android.server.EventLogTags;
+ import com.android.server.LocalServices;
+ import com.android.server.SystemService;
+ import com.android.server.compartments.ActivityEstimator.Activity;
++import com.android.server.compartments.PolicyStore.AppKey;
+ import com.android.server.compartments.PolicyStore.AppPolicy;
+ import com.android.server.compartments.Profiles.Cls;
+ import com.android.server.compartments.Profiles.Profile;
+@@ -52,8 +53,10 @@ import java.util.ArrayList;
+ import java.util.Arrays;
+ import java.util.Collection;
+ import java.util.Collections;
++import java.util.HashMap;
+ import java.util.List;
+ import java.util.Locale;
++import java.util.Map;
+ import java.util.Set;
+ import java.util.TreeSet;
+ import java.util.concurrent.ConcurrentHashMap;
+@@ -108,8 +111,8 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+     /** The wait before the mirrors are written again after a failed write; 0 when the last write went through. Guarded by mLock. */
+     private int mRetryMs;
+     private final Runnable mRetry = this::reapply;
+-    /** The packages that were stopped while a mirror failed: they are stopped again once the mirrors are written, because the first stop started them again with the old files. Guarded by mLock. */
+-    private final Set<String> mPendingStop = new TreeSet<>();
++    /** The (userId, pkg) apps that were stopped while a mirror failed: stopped again once the mirrors are written. Guarded by mLock. */
++    private final Set<AppKey> mPendingStop = new TreeSet<>();
+ 
+     /** The place data, read once and lazily; null when the file is missing or is not exactly a file of the format. */
+     private final Object mPlacesLock = new Object();
+@@ -179,10 +182,17 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+ 
+     @Override
+     public CompartmentsAppPolicy getApp(String packageName) {
++        return getAppForUser(UserHandle.USER_SYSTEM, packageName);
++    }
++
++    @Override
++    public CompartmentsAppPolicy getAppForUser(int userId, String packageName) {
+         enforceManage();
++        requireValidUserId(userId);
+         requireValidName(packageName);
+         PolicyStore s = mStore;
+-        return toParcel(s.policyOf(packageName), s.hasEntry(packageName), s.value(packageName, Cls.LOCATION));
++        return toParcel(s.policyOf(userId, packageName), s.hasEntry(userId, packageName),
++                s.value(userId, packageName, Cls.LOCATION));
+     }
+ 
+     @Override
+@@ -198,6 +208,18 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         return mStore.configured().toArray(new String[0]);
+     }
+ 
++    @Override
++    public String[] getConfiguredApps() {
++        enforceManage();
++        Set<AppKey> configured = mStore.configuredApps();
++        String[] out = new String[configured.size()];
++        int i = 0;
++        for (AppKey k : configured) {
++            out[i++] = k.userId + "/" + k.pkg;
++        }
++        return out;
++    }
++
+     @Override
+     public void setDefaultProfile(int profile) {
+         enforceManage();
+@@ -217,55 +239,87 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+ 
+     @Override
+     public void setProfile(String packageName, int profile) {
++        setProfileForUser(UserHandle.USER_SYSTEM, packageName, profile);
++    }
++
++    @Override
++    public void setProfileForUser(int userId, String packageName, int profile) {
+         enforceManage();
+         Profile p = profileOf(profile);
+-        requireSettableApp(packageName);
+-        change(-1, profile, s -> s.withApp(packageName, s.policyOf(packageName).withProfile(p)));
++        requireSettableApp(userId, packageName);
++        change(-1, profile, s -> s.withApp(userId, packageName, s.policyOf(userId, packageName).withProfile(p)));
+     }
+ 
+     @Override
+     public void setClassValue(String packageName, int cls, int value) {
++        setClassValueForUser(UserHandle.USER_SYSTEM, packageName, cls, value);
++    }
++
++    @Override
++    public void setClassValueForUser(int userId, String packageName, int cls, int value) {
+         enforceManage();
+         Cls c = clsOf(cls);
+         Value v = valueOf(value);
+-        requireSettableApp(packageName);
++        requireSettableApp(userId, packageName);
+         if (c == Cls.LOCATION && v == Value.SUBSTITUTE) {
+-            requirePersonaPossible(packageName);
++            requirePersonaPossible(userId, packageName);
+         }
+-        change(cls, value, s -> s.withApp(packageName, s.policyOf(packageName).withValue(c, v)));
++        change(cls, value, s -> s.withApp(userId, packageName, s.policyOf(userId, packageName).withValue(c, v)));
+     }
+ 
+     @Override
+     public void clearApp(String packageName) {
++        clearAppForUser(UserHandle.USER_SYSTEM, packageName);
++    }
++
++    @Override
++    public void clearAppForUser(int userId, String packageName) {
+         enforceManage();
++        requireValidUserId(userId);
+         requireValidName(packageName);
+-        change(-1, Profile.PROTECTED.ordinal(), s -> s.without(packageName));
++        change(-1, Profile.PROTECTED.ordinal(), s -> s.without(userId, packageName));
+     }
+ 
+     @Override
+     public int getProfile(String packageName) {
+-        enforceManageOrReadProfile();
++        return getProfileForUser(UserHandle.USER_SYSTEM, packageName);
++    }
++
++    @Override
++    public int getProfileForUser(int userId, String packageName) {
++        enforceManageOrReadProfile(userId);
++        requireValidUserId(userId);
+         requireValidName(packageName);
+-        return mStore.policyOf(packageName).profile.ordinal();
++        return mStore.policyOf(userId, packageName).profile.ordinal();
+     }
+ 
+     @Override
+     public int getIdentity(String packageName) {
+-        enforceManageOrReadProfile();
++        return getIdentityForUser(UserHandle.USER_SYSTEM, packageName);
++    }
++
++    @Override
++    public int getIdentityForUser(int userId, String packageName) {
++        enforceManageOrReadProfile(userId);
++        requireValidUserId(userId);
+         requireValidName(packageName);
+-        // the rule of MirrorPlan.UidResolver.platformPackages: a platform-signed package is the system and follows no profile
++        // the rule of MirrorPlan.UidResolver.platformApps: a platform-signed package is the system and follows no profile
+         if (mContext.getPackageManager().checkSignatures(packageName, "android") == PackageManager.SIGNATURE_MATCH) {
+             return IDENTITY_SYSTEM;
+         }
+-        AppPolicy p = mStore.policyOf(packageName);
++        AppPolicy p = mStore.policyOf(userId, packageName);
+         return p.isCustom() ? IDENTITY_CUSTOM : p.profile.ordinal();
+     }
+ 
+-    private void enforceManageOrReadProfile() {
++    private void enforceManageOrReadProfile(int targetUserId) {
+         if (mContext.checkCallingPermission(MANAGE) != PackageManager.PERMISSION_GRANTED
+                 && mContext.checkCallingPermission(READ_PROFILE) != PackageManager.PERMISSION_GRANTED) {
+             throw new SecurityException("needs " + MANAGE + " or " + READ_PROFILE);
+         }
++        int callingUser = UserHandle.getCallingUserId();
++        if (callingUser != UserHandle.USER_SYSTEM && callingUser != targetUserId) {
++            throw new SecurityException("cannot read Compartments policy of another user");
++        }
+     }
+ 
+     @Override
+@@ -292,32 +346,49 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+ 
+     @Override
+     public void setPlace(String packageName, int placeId) {
++        setPlaceForUser(UserHandle.USER_SYSTEM, packageName, placeId);
++    }
++
++    @Override
++    public void setPlaceForUser(int userId, String packageName, int placeId) {
+         enforceManage();
+-        requireSettableApp(packageName);
++        requireSettableApp(userId, packageName);
+         Places places = places();
+         if (placeId < 0 || (placeId != 0 && (places == null || places.byId(placeId) == null))) {
+             throw new IllegalArgumentException("not a place");
+         }
+-        if (mStore.value(packageName, Cls.LOCATION) != Value.SUBSTITUTE) {
++        if (mStore.value(userId, packageName, Cls.LOCATION) != Value.SUBSTITUTE) {
+             throw new IllegalStateException("the location of this app is not substituted");
+         }
+         change(Cls.LOCATION.ordinal(), Value.SUBSTITUTE.ordinal(),
+-                s -> s.withApp(packageName, s.policyOf(packageName).withPlace(placeId)));
++                s -> s.withApp(userId, packageName, s.policyOf(userId, packageName).withPlace(placeId)));
+     }
+ 
+     @Override
+     public int getPlaceId(String packageName) {
++        return getPlaceIdForUser(UserHandle.USER_SYSTEM, packageName);
++    }
++
++    @Override
++    public int getPlaceIdForUser(int userId, String packageName) {
+         enforceManage();
++        requireValidUserId(userId);
+         requireValidName(packageName);
+-        return mStore.policyOf(packageName).place;
++        return mStore.policyOf(userId, packageName).place;
+     }
+ 
+     @Override
+     public int getPersonaPlaceId(String packageName) {
++        return getPersonaPlaceIdForUser(UserHandle.USER_SYSTEM, packageName);
++    }
++
++    @Override
++    public int getPersonaPlaceIdForUser(int userId, String packageName) {
+         enforceManage();
++        requireValidUserId(userId);
+         requireValidName(packageName);
+         PersonaFile table = mPersona;
+-        int uid = ownerUidOf(packageName);
++        int uid = uidOfUser(userId, packageName);
+         return table == null || uid < 0 ? 0 : table.placeOf(uid);
+     }
+ 
+@@ -334,7 +405,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+     private void change(int cls, int value, Edit edit) {
+         final long token = Binder.clearCallingIdentity();
+         try {
+-            Set<String> restart;
++            Set<AppKey> restart;
+             synchronized (mLock) {
+                 PolicyStore previous = mStore;
+                 PolicyStore next = edit.apply(previous);
+@@ -346,7 +417,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+                 EventLogTags.writeCompartmentsChanged(cls, value);
+                 // Stopped at once in every case (a stop drops the channels an app holds); when a mirror failed they are stopped
+                 // again after the retry has written the files, as the first stop restarted them with the old ones.
+-                restart = new TreeSet<>(MirrorPlan.restartNeeded(previous, next));
++                restart = new TreeSet<>(MirrorPlan.restartNeededApps(previous, next));
+                 if (mirror(previous, next, false)) {
+                     // a pass that succeeded also owes the stops that an earlier failed pass left (its retry was cancelled)
+                     restart.addAll(takePendingStop());
+@@ -376,37 +447,33 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         return false;
+     }
+ 
+-    /** The packages waiting for a stop, which the caller now owes (to {@link #stopLater}); the caller holds mLock. */
+-    private Set<String> takePendingStop() {
+-        Set<String> out = new TreeSet<>(mPendingStop);
++    /** The (userId, pkg) apps waiting for a stop, which the caller now owes (to {@link #stopLater}); the caller holds mLock. */
++    private Set<AppKey> takePendingStop() {
++        Set<AppKey> out = new TreeSet<>(mPendingStop);
+         mPendingStop.clear();
+         return out;
+     }
+ 
+     /**
+      * A process reads the time zone, country and operator of its persona once, and a sensor channel or a position listener that
+-     * it holds keeps the data it was given, so the packages whose profile, sensor value, location value or place changed are
+-     * stopped (they start again at the next use, with what the files now say). Known limit: a change of the defaults does not
+-     * stop the apps without an entry of their own.
++     * it holds keeps the data it was given, so the (userId, pkg) apps whose profile, sensor value, location value or place
++     * changed are stopped in that user only. Known limit: a change of the defaults does not stop apps without an entry.
+      */
+-    private void stopLater(Set<String> packages) {
+-        if (!packages.isEmpty()) {
+-            mHandler.postDelayed(() -> stopPackages(packages), STOP_DELAY_MS);
++    private void stopLater(Set<AppKey> apps) {
++        if (!apps.isEmpty()) {
++            mHandler.postDelayed(() -> stopPackages(apps), STOP_DELAY_MS);
+         }
+     }
+ 
+-    private void stopPackages(Set<String> packages) {
++    private void stopPackages(Set<AppKey> apps) {
+         final long token = Binder.clearCallingIdentity();
+         try {
+             ActivityManager am = mContext.getSystemService(ActivityManager.class);
+-            List<UserHandle> users = mContext.getSystemService(UserManager.class).getUserHandles(true);
+-            for (String pkg : packages) {
+-                for (UserHandle user : users) {
+-                    try {
+-                        am.forceStopPackageAsUser(pkg, user.getIdentifier());
+-                    } catch (RuntimeException e) {
+-                        Slog.w(TAG, "stop failed: " + e.getClass().getSimpleName());
+-                    }
++            for (AppKey k : apps) {
++                try {
++                    am.forceStopPackageAsUser(k.pkg, k.userId);
++                } catch (RuntimeException e) {
++                    Slog.w(TAG, "stop failed: " + e.getClass().getSimpleName());
+                 }
+             }
+         } finally {
+@@ -485,9 +552,9 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         String file = MirrorPlan.personaFile(next, mResolver, mSalt, places, country, lat, lon, previous, last);
+         PersonaFile table = PersonaFile.parse(file);
+         mPersona = table;
+-        mTracks.keySet().removeIf(appId -> table.placeOf(appId) == 0);
+-        Set<String> deny = new TreeSet<>(MirrorPlan.locationBlocked(next));
+-        deny.addAll(MirrorPlan.locationUnresolved(next, mResolver, mSalt, places, country, lat, lon, previous, last));
++        mTracks.keySet().removeIf(uid -> table.placeOf(uid) == 0);
++        Set<AppKey> deny = new TreeSet<>(MirrorPlan.locationBlockedApps(next));
++        deny.addAll(MirrorPlan.locationUnresolvedApps(next, mResolver, mSalt, places, country, lat, lon, previous, last));
+         mWithheld = MirrorPlan.locationWithheldAppIds(next, mResolver, mSalt, places, country, lat, lon, previous, last);
+         try {
+             writeAtomic(mPersonaFile, file.getBytes(StandardCharsets.US_ASCII), 0644);
+@@ -498,47 +565,44 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+     }
+ 
+     /**
+-     * Takes the location permissions of the packages. A permission that the app held is noted in the ledger, so that it is given
+-     * back when the app is no longer denied (Blocked set back to Real data, a place that can be made now): a revoked runtime
+-     * permission would otherwise stay revoked for good. The caller holds mLock.
++     * Takes the location permissions of each denied (userId, pkg). A permission that the app held is noted in the ledger, so
++     * that it is given back when the app is no longer denied. The caller holds mLock.
+      */
+-    private void revokeLocation(Set<String> packages) {
++    private void revokeLocation(Set<AppKey> apps) {
+         PackageManager pm = mContext.getPackageManager();
+-        List<UserHandle> users = mContext.getSystemService(UserManager.class).getUserHandles(true);
+         boolean noted = false;
+-        for (String pkg : packages) {
+-            for (UserHandle user : users) {
+-                try {
+-                    pm.getPackageUidAsUser(pkg, 0, user.getIdentifier());
+-                } catch (PackageManager.NameNotFoundException e) {
+-                    continue;  // not installed for this user: nothing to take
+-                }
+-                PackageManager asUser = mContext.createContextAsUser(user, 0).getPackageManager();
+-                // What the app holds is read before anything is taken, and the background permission goes first: taking a
+-                // foreground one can take it along, and the app would then look as if it never held it (review A7).
+-                Set<String> held = new TreeSet<>();
+-                for (String permission : LOCATION_PERMISSIONS) {
+-                    if (asUser.checkPermission(permission, pkg) == PackageManager.PERMISSION_GRANTED) {
+-                        held.add(permission);
+-                    }
++        for (AppKey k : apps) {
++            UserHandle user = UserHandle.of(k.userId);
++            try {
++                pm.getPackageUidAsUser(k.pkg, 0, k.userId);
++            } catch (PackageManager.NameNotFoundException e) {
++                continue;  // not installed for this user: nothing to take
++            }
++            PackageManager asUser = mContext.createContextAsUser(user, 0).getPackageManager();
++            // What the app holds is read before anything is taken, and the background permission goes first: taking a
++            // foreground one can take it along, and the app would then look as if it never held it (review A7).
++            Set<String> held = new TreeSet<>();
++            for (String permission : LOCATION_PERMISSIONS) {
++                if (asUser.checkPermission(permission, k.pkg) == PackageManager.PERMISSION_GRANTED) {
++                    held.add(permission);
+                 }
+-                for (String permission : backgroundFirst()) {
+-                    try {
+-                        if (held.contains(permission)) {
+-                            if (mLedger.record(user.getIdentifier(), pkg, permission)) {
+-                                noted = true;
+-                            } else {
+-                                // Fail closed: the permission is taken all the same (ACCESS_MEDIA_LOCATION has no other gate),
+-                                // and the user has to give it again when the app is no longer denied.
+-                                Slog.w(TAG, "revoked ledger full: a location permission is taken and cannot be given back");
+-                            }
++            }
++            for (String permission : backgroundFirst()) {
++                try {
++                    if (held.contains(permission)) {
++                        if (mLedger.record(k.userId, k.pkg, permission)) {
++                            noted = true;
++                        } else {
++                            // Fail closed: the permission is taken all the same (ACCESS_MEDIA_LOCATION has no other gate),
++                            // and the user has to give it again when the app is no longer denied.
++                            Slog.w(TAG, "revoked ledger full: a location permission is taken and cannot be given back");
+                         }
+-                        pm.revokeRuntimePermission(pkg, permission, user);
+-                    } catch (SecurityException | IllegalArgumentException e) {
+-                        // the package does not request this permission
+-                    } catch (RuntimeException e) {
+-                        Slog.w(TAG, "location permission failed: " + e.getClass().getSimpleName());
+                     }
++                    pm.revokeRuntimePermission(k.pkg, permission, user);
++                } catch (SecurityException | IllegalArgumentException e) {
++                    // the package does not request this permission
++                } catch (RuntimeException e) {
++                    Slog.w(TAG, "location permission failed: " + e.getClass().getSimpleName());
+                 }
+             }
+         }
+@@ -548,12 +612,12 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+     }
+ 
+     /**
+-     * Gives back the location permissions that were taken from packages that are no longer denied. An entry whose package is
+-     * gone, or no longer asks for the permission, is dropped; an entry whose grant failed for another reason stays and is tried
+-     * again at the next change. The caller holds mLock.
++     * Gives back the location permissions that were taken from (userId, pkg) apps that are no longer denied. An entry whose
++     * package is gone, or no longer asks for the permission, is dropped; an entry whose grant failed for another reason stays
++     * and is tried again at the next change. The caller holds mLock.
+      */
+-    private void restoreLocation(Set<String> denied) {
+-        List<RevokedLedger.Entry> owed = mLedger.owedTo(denied);
++    private void restoreLocation(Set<AppKey> denied) {
++        List<RevokedLedger.Entry> owed = mLedger.owedToApps(denied);
+         if (owed.isEmpty()) {
+             return;
+         }
+@@ -595,40 +659,43 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+     }
+ 
+     private void applyLoopback(PolicyStore previous, PolicyStore next, boolean full) {
+-        Set<String> allowed = MirrorPlan.loopbackAllowed(next);
+-        Set<String> touched = new TreeSet<>(next.configured());
+-        touched.addAll(previous.configured());
++        Set<AppKey> allowed = MirrorPlan.loopbackAllowedApps(next);
++        Set<AppKey> touched = new TreeSet<>(next.configuredApps());
++        touched.addAll(previous.configuredApps());
+         PackageManager pm = mContext.getPackageManager();
+-        List<UserHandle> users = mContext.getSystemService(UserManager.class).getUserHandles(true);
+-        for (String pkg : touched) {
+-            if (!full && previous.value(pkg, Cls.LOOPBACK) == next.value(pkg, Cls.LOOPBACK)) {
++        for (AppKey k : touched) {
++            if (!full && previous.value(k.userId, k.pkg, Cls.LOOPBACK) == next.value(k.userId, k.pkg, Cls.LOOPBACK)) {
+                 continue;
+             }
+-            for (UserHandle user : users) {
+-                try {
+-                    pm.getPackageUidAsUser(pkg, 0, user.getIdentifier());
+-                    if (allowed.contains(pkg)) {
+-                        pm.grantRuntimePermission(pkg, LOOPBACK_PERMISSION, user);
+-                    } else {
+-                        pm.revokeRuntimePermission(pkg, LOOPBACK_PERMISSION, user);
+-                    }
+-                } catch (PackageManager.NameNotFoundException e) {
+-                    // not installed for this user: nothing to mirror
+-                } catch (RuntimeException e) {
+-                    Slog.w(TAG, "loopback permission failed: " + e.getClass().getSimpleName());
++            UserHandle user = UserHandle.of(k.userId);
++            try {
++                pm.getPackageUidAsUser(k.pkg, 0, k.userId);
++                if (allowed.contains(k)) {
++                    pm.grantRuntimePermission(k.pkg, LOOPBACK_PERMISSION, user);
++                } else {
++                    pm.revokeRuntimePermission(k.pkg, LOOPBACK_PERMISSION, user);
+                 }
++            } catch (PackageManager.NameNotFoundException e) {
++                // not installed for this user: nothing to mirror
++            } catch (RuntimeException e) {
++                Slog.w(TAG, "loopback permission failed: " + e.getClass().getSimpleName());
+             }
+         }
+     }
+ 
+     /**
+-     * The packages and uids of the owner user for the plans. The installed packages are asked only when the defaults are
+-     * Isolated and the place data is there (D5), so a plan without that need does not list them.
++     * Resolves packages and full Linux uids across all Android users (ADR-371, audit H2): User 0, APP_SLOT children, Work
++     * Profiles, Private Space and secondary users.
+      */
+     private final MirrorPlan.UidResolver mResolver = new MirrorPlan.UidResolver() {
+         @Override
+         public int uidOf(String pkg) {
+-            return ownerUidOf(pkg);
++            return uidOfUser(UserHandle.USER_SYSTEM, pkg);
++        }
++
++        @Override
++        public int uidOf(int userId, String pkg) {
++            return uidOfUser(userId, pkg);
+         }
+ 
+         @Override
+@@ -651,11 +718,55 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+             }
+             return out;
+         }
++
++        @Override
++        public Collection<AppKey> installedApps() {
++            PackageManager pm = mContext.getPackageManager();
++            List<UserHandle> users = mContext.getSystemService(UserManager.class).getUserHandles(true);
++            List<AppKey> out = new ArrayList<>();
++            for (UserHandle user : users) {
++                int userId = user.getIdentifier();
++                if (!PolicyStore.validUserId(userId)) {
++                    continue;
++                }
++                for (PackageInfo info : pm.getInstalledPackagesAsUser(0, userId)) {
++                    if (PolicyStore.validPackage(info.packageName)) {
++                        out.add(new AppKey(userId, info.packageName));
++                    }
++                }
++            }
++            return out;
++        }
++
++        @Override
++        public Collection<AppKey> platformApps() {
++            PackageManager pm = mContext.getPackageManager();
++            List<UserHandle> users = mContext.getSystemService(UserManager.class).getUserHandles(true);
++            Map<String, Boolean> signedCache = new HashMap<>();
++            List<AppKey> out = new ArrayList<>();
++            for (UserHandle user : users) {
++                int userId = user.getIdentifier();
++                if (!PolicyStore.validUserId(userId)) {
++                    continue;
++                }
++                for (PackageInfo info : pm.getInstalledPackagesAsUser(0, userId)) {
++                    if (!PolicyStore.validPackage(info.packageName)) {
++                        continue;
++                    }
++                    boolean platform = signedCache.computeIfAbsent(info.packageName,
++                            pkg -> pm.checkSignatures(pkg, "android") == PackageManager.SIGNATURE_MATCH);
++                    if (platform) {
++                        out.add(new AppKey(userId, info.packageName));
++                    }
++                }
++            }
++            return out;
++        }
+     };
+ 
+-    private int ownerUidOf(String pkg) {
++    private int uidOfUser(int userId, String pkg) {
+         try {
+-            return mContext.getPackageManager().getPackageUidAsUser(pkg, 0, UserHandle.USER_SYSTEM);
++            return mContext.getPackageManager().getPackageUidAsUser(pkg, 0, userId);
+         } catch (PackageManager.NameNotFoundException e) {
+             return -1;
+         }
+@@ -675,7 +786,9 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+                 if (intent.getData() == null) {
+                     return;
+                 }
+-                onPackageRemoved(intent.getData().getSchemeSpecificPart());
++                int uid = intent.getIntExtra(Intent.EXTRA_UID, -1);
++                int userId = uid >= 0 ? UserHandle.getUserId(uid) : UserHandle.USER_SYSTEM;
++                onPackageRemoved(userId, intent.getData().getSchemeSpecificPart());
+             }
+         }, removed, null, handler);
+         mContext.registerReceiverForAllUsers(new BroadcastReceiver() {
+@@ -684,6 +797,16 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+                 reapply();
+             }
+         }, added, null, handler);
++        IntentFilter userRemoved = new IntentFilter(Intent.ACTION_USER_REMOVED);
++        mContext.registerReceiverForAllUsers(new BroadcastReceiver() {
++            @Override
++            public void onReceive(Context context, Intent intent) {
++                int userId = intent.getIntExtra(Intent.EXTRA_USER_HANDLE, UserHandle.USER_NULL);
++                if (PolicyStore.validUserId(userId) && userId != UserHandle.USER_SYSTEM) {
++                    onUserRemoved(userId);
++                }
++            }
++        }, userRemoved, null, handler);
+         registerFixListener();
+         reapply();
+         // read the place and cell data on the handler thread, so that no Binder call has to parse them (P24)
+@@ -744,32 +867,40 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+     }
+ 
+     /**
+-     * The entry of a package that is gone from every user is cleared; a profile is not kept for a name. The broadcast is sent
+-     * for each user that the package was removed from, so a package that is still installed for another user keeps its entry.
+-     * Nothing may escape: an exception in a receiver ends system_server (the entry then stays, and goes at the next change).
++     * Clears the entry of (userId, pkg) when the package is removed from that user, leaving other users' profiles untouched.
++     * Nothing may escape: an exception in a receiver ends system_server.
+      */
+-    private void onPackageRemoved(String pkg) {
++    private void onPackageRemoved(int userId, String pkg) {
+         try {
+-            if (pkg == null || !mStore.hasEntry(pkg) || installedForAnyUser(pkg, 0)) {
++            if (pkg == null || !PolicyStore.validUserId(userId) || !mStore.hasEntry(userId, pkg)
++                    || installedForUser(userId, pkg, 0)) {
+                 return;
+             }
+-            change(-1, Profile.PROTECTED.ordinal(), s -> s.without(pkg));
++            change(-1, Profile.PROTECTED.ordinal(), s -> s.without(userId, pkg));
+         } catch (RuntimeException e) {
+             Slog.w(TAG, "package removal failed: " + e.getClass().getSimpleName());
+         }
+     }
+ 
++    /** Clears every entry belonging to a removed user (for example, an empty APP_SLOT or deleted Work Profile). */
++    private void onUserRemoved(int userId) {
++        try {
++            change(-1, Profile.PROTECTED.ordinal(), s -> s.withoutUser(userId));
++        } catch (RuntimeException e) {
++            Slog.w(TAG, "user removal cleanup failed: " + e.getClass().getSimpleName());
++        }
++    }
++
+     /**
+-     * The entries of packages that were removed while the service was not running are cleared once the boot is completed
+-     * (P17). A package that is uninstalled with its data kept still counts as present, as the removal broadcast is not sent
+-     * for it either. Nothing may escape: the entries then stay until the next boot.
++     * The entries of (userId, pkg) apps that were removed while the service was not running are cleared once the boot is
++     * completed (P17). A package that is uninstalled with its data kept still counts as present.
+      */
+     private void pruneAbsent() {
+         try {
+-            List<String> gone = new ArrayList<>();
+-            for (String pkg : mStore.configured()) {
+-                if (!installedForAnyUser(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES)) {
+-                    gone.add(pkg);
++            List<AppKey> gone = new ArrayList<>();
++            for (AppKey k : mStore.configuredApps()) {
++                if (!installedForUser(k.userId, k.pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES)) {
++                    gone.add(k);
+                 }
+             }
+             if (gone.isEmpty()) {
+@@ -777,8 +908,8 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+             }
+             change(-1, Profile.PROTECTED.ordinal(), s -> {
+                 PolicyStore next = s;
+-                for (String pkg : gone) {
+-                    next = next.without(pkg);
++                for (AppKey k : gone) {
++                    next = next.without(k.userId, k.pkg);
+                 }
+                 return next;
+             });
+@@ -787,18 +918,15 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         }
+     }
+ 
+-    private boolean installedForAnyUser(String pkg, int flags) {
++    private boolean installedForUser(int userId, String pkg, int flags) {
+         final long token = Binder.clearCallingIdentity();
+         try {
+-            PackageManager pm = mContext.getPackageManager();
+-            for (UserHandle user : mContext.getSystemService(UserManager.class).getUserHandles(true)) {
+-                try {
+-                    pm.getPackageUidAsUser(pkg, flags, user.getIdentifier());
+-                    return true;
+-                } catch (PackageManager.NameNotFoundException e) {
+-                    // not installed for this user
+-                }
++            if (mContext.getSystemService(UserManager.class).getUserInfo(userId) == null) {
++                return false;
+             }
++            mContext.getPackageManager().getPackageUidAsUser(pkg, flags, userId);
++            return true;
++        } catch (PackageManager.NameNotFoundException e) {
+             return false;
+         } finally {
+             Binder.restoreCallingIdentity(token);
+@@ -809,7 +937,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+     private void reapply() {
+         final long token = Binder.clearCallingIdentity();
+         try {
+-            Set<String> restart;
++            Set<AppKey> restart;
+             synchronized (mLock) {
+                 restart = mirror(mStore, mStore, true) ? takePendingStop() : Collections.emptySet();
+             }
+@@ -828,6 +956,12 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         }
+     }
+ 
++    private static void requireValidUserId(int userId) {
++        if (!PolicyStore.validUserId(userId)) {
++            throw new IllegalArgumentException("invalid userId");
++        }
++    }
++
+     private static void requireValidName(String packageName) {
+         if (!PolicyStore.validPackage(packageName)) {
+             throw new IllegalArgumentException("not a package name");
+@@ -835,23 +969,26 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+     }
+ 
+     /**
+-     * A package that can be set apart: installed for the owner user, an ordinary app, the only
+-     * package of its uid (the sensor service and the permission decide per uid), and not the exit
+-     * app, which would lock the user out.
++     * A package that can be set apart in {@code userId}: installed for that existing user, an ordinary app, the only package of
++     * its uid (the sensor service and the permission decide per uid), and not the exit app, which would lock the user out.
+      */
+-    private void requireSettableApp(String packageName) {
++    private void requireSettableApp(int userId, String packageName) {
++        requireValidUserId(userId);
+         requireValidName(packageName);
+         if (EXIT_PACKAGE.equals(packageName)) {
+             throw new IllegalArgumentException("the exit app cannot be set");
+         }
+         final long token = Binder.clearCallingIdentity();
+         try {
++            if (mContext.getSystemService(UserManager.class).getUserInfo(userId) == null) {
++                throw new IllegalArgumentException("unknown user");
++            }
+             PackageManager pm = mContext.getPackageManager();
+-            int uid = pm.getPackageUidAsUser(packageName, 0, UserHandle.USER_SYSTEM);
++            int uid = pm.getPackageUidAsUser(packageName, 0, userId);
+             if (!UserHandle.isApp(uid)) {
+                 throw new IllegalArgumentException("not an ordinary app");
+             }
+-            PackageInfo info = pm.getPackageInfoAsUser(packageName, 0, UserHandle.USER_SYSTEM);
++            PackageInfo info = pm.getPackageInfoAsUser(packageName, 0, userId);
+             if (info.sharedUserId != null) {
+                 throw new IllegalArgumentException("shares its uid with another package");
+             }
+@@ -1007,13 +1144,13 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         }
+     }
+ 
+-    /** A persona for the app can be made now, or the call says why not (the page shows the message). */
+-    private void requirePersonaPossible(String packageName) {
++    /** A persona for (userId, packageName) can be made now, or the call says why not (the page shows the message). */
++    private void requirePersonaPossible(int userId, String packageName) {
+         Places places = places();
+         if (places == null) {
+             throw new IllegalStateException("this image has no place data");
+         }
+-        if (mStore.policyOf(packageName).place != 0) {
++        if (mStore.policyOf(userId, packageName).place != 0) {
+             return;  // the user chose a place; it was checked when it was set
+         }
+         String country = realCountry();
+@@ -1039,8 +1176,8 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+             if (place == null) {
+                 return null;
+             }
+-            Track t = mTracks.compute(UserHandle.getAppId(uid),
+-                    (appId, old) -> old != null && old.placeId == placeId ? old
++            Track t = mTracks.compute(uid,
++                    (keyUid, old) -> old != null && old.placeId == placeId ? old
+                             : new Track(placeId, new PersonaTrack(place.lat, place.lon), operatorOf(placeId)));
+             return new PersonaView(placeId, place.lat, place.lon, place.timeZone, place.country, place.mcc, t.operator, t.track);
+         }
+@@ -1048,7 +1185,16 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         @Override
+         public boolean locationWithheld(int uid) {
+             uid = appUidOf(uid);
+-            return UserHandle.isApp(uid) && mWithheld.contains(UserHandle.getAppId(uid));
++            return UserHandle.isApp(uid) && mWithheld.contains(uid);
++        }
++
++        @Override
++        public void removeAppPolicy(int userId, String packageName) {
++            if (!PolicyStore.validUserId(userId) || !PolicyStore.validPackage(packageName)
++                    || !mStore.hasEntry(userId, packageName)) {
++                return;
++            }
++            change(-1, Profile.PROTECTED.ordinal(), s -> s.without(userId, packageName));
+         }
+ 
+         /** The SDK sandbox of an app runs under a uid of its own (P21); its persona and its withheld location are the app's. */
+diff --git a/services/core/java/com/android/server/compartments/LoopbackAppIds.java b/services/core/java/com/android/server/compartments/LoopbackAppIds.java
+index f5384c6..0841dc1 100644
+--- a/services/core/java/com/android/server/compartments/LoopbackAppIds.java
++++ b/services/core/java/com/android/server/compartments/LoopbackAppIds.java
+@@ -6,27 +6,38 @@ import java.util.Set;
+ import java.util.TreeSet;
+ 
+ /**
+- * The app ids that may use the loopback interface although they do not hold USE_LOOPBACK_INTERFACE (ADR-208). That permission is
+- * a runtime permission, and a runtime grant needs the app to declare it, which almost no app does: a Trusted app that does not
+- * declare it stayed refused (CMP-005). The policy service writes the app ids of the Trusted apps into a global setting with
+- * {@link #format}, and the connectivity module reads them with {@link #parse} and adds the bit to the uid of those apps in every
+- * user. One copy of this file lives in each of the two trees (see tools/check-copies.py). Pure Java.
++ * The app uids that may use the loopback interface although they do not hold USE_LOOPBACK_INTERFACE (ADR-208, ADR-371). That
++ * permission is a runtime permission, and a runtime grant needs the app to declare it, which almost no app does: a Trusted app
++ * that does not declare it stayed refused (CMP-005). The policy service writes the exact uids of the Trusted apps into a global
++ * setting with {@link #format}, and the connectivity module reads them with {@link #parse} and adds the bit to those uids (and
++ * their SDK sandboxes in the same user). One copy of this file lives in each of the two trees (see tools/check-copies.py). Pure
++ * Java.
+  *
+- * <p>Format: decimal app ids from 10000 to 19999 in strictly ascending order, separated by a comma, no space, no leading zero.
++ * <p>Format: decimal ordinary app uids ({@code uid % 100000} in 10000..19999) in strictly ascending order, separated by a comma,
++ * no space, no leading zero.
+  */
+ final class LoopbackAppIds {
+     static final int FIRST_APP_ID = 10000;
+     static final int LAST_APP_ID = 19999;
++    static final int USER_OFFSET = 100000;
+     static final int MAX_IDS = 4096;
+ 
+     private LoopbackAppIds() {
+     }
+ 
+-    /** The text for {@code appIds}: ids outside the range of ordinary apps are left out, and at most {@link #MAX_IDS} are written. */
+-    static String format(Set<Integer> appIds) {
++    static boolean isOrdinaryAppUid(long uid) {
++        if (uid < FIRST_APP_ID || uid > Integer.MAX_VALUE) {
++            return false;
++        }
++        long appId = uid % USER_OFFSET;
++        return appId >= FIRST_APP_ID && appId <= LAST_APP_ID;
++    }
++
++    /** The text for {@code uids}: ids outside the ordinary app uid ranges are left out, and at most {@link #MAX_IDS} are written. */
++    static String format(Set<Integer> uids) {
+         TreeSet<Integer> sorted = new TreeSet<>();
+-        for (Integer id : appIds) {
+-            if (id != null && id >= FIRST_APP_ID && id <= LAST_APP_ID) {
++        for (Integer id : uids) {
++            if (id != null && isOrdinaryAppUid(id)) {
+                 sorted.add(id);
+             }
+         }
+@@ -41,7 +52,7 @@ final class LoopbackAppIds {
+         return out.toString();
+     }
+ 
+-    /** The app ids in {@code text}; none for null, for the empty text and for any text that {@link #format} could not have written. */
++    /** The uids in {@code text}; none for null, for the empty text and for any text that {@link #format} could not have written. */
+     static Set<Integer> parse(String text) {
+         if (text == null || text.isEmpty()) {
+             return Collections.emptySet();
+@@ -51,20 +62,23 @@ final class LoopbackAppIds {
+         int last = -1;
+         while (true) {
+             int start = p;
+-            int id = 0;
++            long id = 0;
+             char c;
++            if (p < text.length() && text.charAt(p) == '0') {
++                return Collections.emptySet();
++            }
+             while (p < text.length() && (c = text.charAt(p)) >= '0' && c <= '9') {
+-                if (p - start >= 5) {
++                if (p - start >= 10) {
+                     return Collections.emptySet();
+                 }
+                 id = id * 10 + (c - '0');
+                 p++;
+             }
+-            if (p == start || id < FIRST_APP_ID || id > LAST_APP_ID || id <= last || out.size() >= MAX_IDS) {
++            if (p == start || !isOrdinaryAppUid(id) || id <= last || out.size() >= MAX_IDS) {
+                 return Collections.emptySet();
+             }
+-            out.add(id);
+-            last = id;
++            out.add((int) id);
++            last = (int) id;
+             if (p == text.length()) {
+                 return out;
+             }
+diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
+index c75e113..7892e61 100644
+--- a/services/core/java/com/android/server/compartments/MirrorPlan.java
++++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
+@@ -1,12 +1,15 @@
+ // SPDX-License-Identifier: Apache-2.0
+ package com.android.server.compartments;
+ 
++import com.android.server.compartments.PolicyStore.AppKey;
+ import com.android.server.compartments.Profiles.Cls;
+ import com.android.server.compartments.Profiles.SensorMode;
+ import com.android.server.compartments.Profiles.Value;
+ 
++import java.util.ArrayList;
+ import java.util.Collection;
+ import java.util.Collections;
++import java.util.List;
+ import java.util.Map;
+ import java.util.Set;
+ import java.util.TreeMap;
+@@ -16,62 +19,106 @@ import java.util.TreeSet;
+ final class MirrorPlan {
+     private MirrorPlan() {}
+ 
+-    /** The uid of a package in the owner user, or -1 when the package is not installed there. */
++    /** Resolves installed packages, platform packages, and full Linux uids across all Android users (ADR-371, audit H2). */
+     interface UidResolver {
++        /** The uid of a package in user 0, or -1 when not installed there. */
+         int uidOf(String pkg);
+ 
+-        /** The packages installed in the owner user; an app without an entry is one of them (D5). None by default. */
++        /** The uid of a package in {@code userId}, or -1 when not installed there. */
++        default int uidOf(int userId, String pkg) {
++            return userId == 0 ? uidOf(pkg) : -1;
++        }
++
++        /** The packages installed in user 0; overridden by {@link #installedApps()} for multi-user callers. */
+         default Collection<String> installedPackages() {
+             return Collections.emptySet();
+         }
+ 
+         /**
+-         * The installed packages signed with the platform key (SystemUI, Settings): part of the operating system, which holds
+-         * every signature permission already, so a persona or a substituted sensor protects nothing from them and breaks what
+-         * the system does for the user. They follow no defaults; an entry of their own is still honoured. None by default.
++         * The installed packages signed with the platform key in user 0; overridden by {@link #platformApps()} for multi-user
++         * callers. Platform-signed packages follow no defaults (ADR-211); an explicit entry is still honoured.
+          */
+         default Collection<String> platformPackages() {
+             return Collections.emptySet();
+         }
++
++        /** Every installed {@code (userId, packageName)} across all users on the device (H2 + ADR-371). */
++        default Collection<AppKey> installedApps() {
++            List<AppKey> out = new ArrayList<>();
++            for (String pkg : installedPackages()) {
++                if (PolicyStore.validPackage(pkg)) {
++                    out.add(new AppKey(0, pkg));
++                }
++            }
++            return out;
++        }
++
++        /** Every platform-signed {@code (userId, packageName)} across all users on the device (ADR-211 + H2). */
++        default Collection<AppKey> platformApps() {
++            List<AppKey> out = new ArrayList<>();
++            for (String pkg : platformPackages()) {
++                if (PolicyStore.validPackage(pkg)) {
++                    out.add(new AppKey(0, pkg));
++                }
++            }
++            return out;
++        }
+     }
+ 
+     static final int USER_OFFSET = 100000;
+     static final int FIRST_APP_ID = 10000;
+     static final int LAST_APP_ID = 19999;
+ 
+-    /** The value of the global setting that lists the packages allowed to read every settings key (ADR-175). */
++    /**
++     * The value of the global setting that lists the packages allowed to read every settings key (ADR-175, ADR-371).
++     * User-0 entries are written as {@code pkg}; non-zero users are written as {@code userId/pkg}, sorted lexicographically.
++     */
+     static String settingsRealPackages(PolicyStore s) {
+-        StringBuilder out = new StringBuilder();
+-        for (String pkg : new TreeSet<>(s.configured())) {
+-            if (s.value(pkg, Cls.SETTINGS) == Value.REAL) {
+-                out.append(out.length() == 0 ? "" : ",").append(pkg);
++        Set<String> tokens = new TreeSet<>();
++        for (AppKey k : s.configuredApps()) {
++            if (s.value(k.userId, k.pkg, Cls.SETTINGS) == Value.REAL) {
++                tokens.add(k.toString());
+             }
+         }
++        StringBuilder out = new StringBuilder();
++        for (String token : tokens) {
++            out.append(out.length() == 0 ? "" : ",").append(token);
++        }
+         return out.toString();
+     }
+ 
+-    /** The packages that hold the loopback permission: only those the user set; the default is blocked. */
++    /** The {@code (userId, pkg)} apps that hold the loopback permission: only those the user set; the default is blocked. */
++    static Set<AppKey> loopbackAllowedApps(PolicyStore s) {
++        Set<AppKey> out = new TreeSet<>();
++        for (AppKey k : s.configuredApps()) {
++            if (s.value(k.userId, k.pkg, Cls.LOOPBACK) == Value.REAL) {
++                out.add(k);
++            }
++        }
++        return out;
++    }
++
++    /** User-0 packages that hold the loopback permission. */
+     static Set<String> loopbackAllowed(PolicyStore s) {
+         Set<String> out = new TreeSet<>();
+-        for (String pkg : s.configured()) {
+-            if (s.value(pkg, Cls.LOOPBACK) == Value.REAL) {
+-                out.add(pkg);
++        for (AppKey k : loopbackAllowedApps(s)) {
++            if (k.userId == 0) {
++                out.add(k.pkg);
+             }
+         }
+         return out;
+     }
+ 
+     /**
+-     * The value of the global setting that lists the app ids allowed on the loopback interface, for the connectivity module: the
+-     * apps of {@link #loopbackAllowed} that are installed in the owner user and are ordinary apps. The permission itself cannot be
+-     * granted to an app that does not declare it, so this list is what makes the profile work for every app.
++     * The value of the global setting that lists the ordinary app uids allowed on the loopback interface, for the connectivity
++     * module: the apps of {@link #loopbackAllowedApps} that are installed in their user and are ordinary apps.
+      */
+     static String loopbackAppIds(PolicyStore s, UidResolver r) {
+         Set<Integer> ids = new TreeSet<>();
+-        for (String pkg : loopbackAllowed(s)) {
+-            int appId = ordinaryAppId(r.uidOf(pkg));
+-            if (appId >= 0) {
+-                ids.add(appId);
++        for (AppKey k : loopbackAllowedApps(s)) {
++            int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));
++            if (uid >= 0) {
++                ids.add(uid);
+             }
+         }
+         return LoopbackAppIds.format(ids);
+@@ -97,10 +144,9 @@ final class MirrorPlan {
+ 
+     /**
+      * The file that the sensor service reads: "s SALT" (16 hex digits, the per-phone salt of the invented streams), "d MODE"
+-     * for every app without a line of its own, then "a APPID MODE" for each configured app whose mode differs from that
+-     * default, in app id order. A line holds an app id, so it reaches the app in every user (and the sandbox of the app, which
+-     * the reader maps back). Only app ids of ordinary apps are written, because the reader refuses a file with any other id and
+-     * every choice of the user would then be lost; two packages with one app id get the more protective mode.
++     * for every app without a line of its own, then "a UID MODE" for each configured app whose mode differs from that default,
++     * in uid order. A line holds a full ordinary app uid ({@code userId * 100000 + appId}), so two profiles of the same package
++     * in different users hold independent sensor modes (and each user's SDK sandbox maps back to its host uid in that user).
+      */
+     static String sensorModeFile(PolicyStore s, UidResolver r, long salt) {
+         return sensorModeFile(s, r, salt, ActivityEstimator.Activity.STILL);
+@@ -112,26 +158,27 @@ final class MirrorPlan {
+      */
+     static String sensorModeFile(PolicyStore s, UidResolver r, long salt, ActivityEstimator.Activity activity) {
+         SensorMode dflt = mode(s.defaults.profile, s.defaults.value(Cls.SENSORS));
+-        Map<Integer, SensorMode> perApp = new TreeMap<>();
+-        for (String pkg : s.configured()) {
+-            int appId = ordinaryAppId(r.uidOf(pkg));
+-            if (appId >= 0) {
+-                perApp.merge(appId, mode(s.policyOf(pkg).profile, s.value(pkg, Cls.SENSORS)), MirrorPlan::stricter);
++        Map<Integer, SensorMode> perUid = new TreeMap<>();
++        for (AppKey k : s.configuredApps()) {
++            int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));
++            if (uid >= 0) {
++                perUid.merge(uid, mode(s.policyOf(k.userId, k.pkg).profile, s.value(k.userId, k.pkg, Cls.SENSORS)),
++                        MirrorPlan::stricter);
+             }
+         }
+         // part of the system: the sensors of the Protected baseline (real motion, the bias folded), unless an entry (put above) says otherwise
+         SensorMode baseline = mode(Profiles.Profile.PROTECTED, Value.REAL);
+-        for (String pkg : r.platformPackages()) {
+-            int appId = ordinaryAppId(r.uidOf(pkg));
+-            if (appId >= 0) {
+-                perApp.putIfAbsent(appId, baseline);
++        for (AppKey k : r.platformApps()) {
++            int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));
++            if (uid >= 0) {
++                perUid.putIfAbsent(uid, baseline);
+             }
+         }
+         StringBuilder out = new StringBuilder(String.format("s %016x\n", salt)).append("d ").append(dflt).append('\n');
+         if (activity != ActivityEstimator.Activity.STILL) {
+             out.append("t ").append(activity).append('\n');
+         }
+-        for (Map.Entry<Integer, SensorMode> e : perApp.entrySet()) {
++        for (Map.Entry<Integer, SensorMode> e : perUid.entrySet()) {
+             if (e.getValue() != dflt) {
+                 out.append("a ").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
+             }
+@@ -139,48 +186,67 @@ final class MirrorPlan {
+         return out.toString();
+     }
+ 
+-    /** The packages whose location is blocked: the service takes the location permissions of these in every user. */
++    /** The {@code (userId, pkg)} apps whose location is blocked: the service takes the location permissions of these in their user. */
++    static Set<AppKey> locationBlockedApps(PolicyStore s) {
++        Set<AppKey> out = new TreeSet<>();
++        for (AppKey k : s.configuredApps()) {
++            if (s.value(k.userId, k.pkg, Cls.LOCATION) == Value.BLOCKED) {
++                out.add(k);
++            }
++        }
++        return out;
++    }
++
++    /** User-0 packages whose location is blocked. */
+     static Set<String> locationBlocked(PolicyStore s) {
+         Set<String> out = new TreeSet<>();
+-        for (String pkg : s.configured()) {
+-            if (s.value(pkg, Cls.LOCATION) == Value.BLOCKED) {
+-                out.add(pkg);
++        for (AppKey k : locationBlockedApps(s)) {
++            if (k.userId == 0) {
++                out.add(k.pkg);
+             }
+         }
+         return out;
+     }
+ 
+     /**
+-     * The packages that the persona plan covers: those with an entry, and, when the defaults are Isolated and the image has
+-     * place data, every installed package, because an app without an entry follows the defaults (D5). Without place data no
+-     * persona can be made for anyone, and the permissions of every app would be taken at once, so these apps keep their
+-     * permissions and are only withheld the position at delivery (see {@link #locationWithheldAppIds}) until data is installed.
+-     * A package signed with the platform key ({@link UidResolver#platformPackages}) is not one of them unless it has an entry:
+-     * it is the system.
++     * The {@code (userId, pkg)} apps that the persona plan covers: those with an entry, and, when the defaults are Isolated and
++     * the image has place data, every installed app across every user (D5, H2, ADR-371). Platform-signed packages
++     * ({@link UidResolver#platformApps}) are excluded unless they have an explicit entry (ADR-211).
+      */
+-    static Set<String> locationPackages(PolicyStore s, UidResolver r, Places places) {
+-        Set<String> out = new TreeSet<>(s.configured());
++    static Set<AppKey> locationApps(PolicyStore s, UidResolver r, Places places) {
++        Set<AppKey> out = new TreeSet<>(s.configuredApps());
+         if (s.defaults.profile == Profiles.Profile.ISOLATED && places != null) {
+-            Collection<String> platform = r.platformPackages();
+-            for (String pkg : r.installedPackages()) {
+-                if (!platform.contains(pkg)) {
+-                    out.add(pkg);
++            Set<AppKey> platform = new TreeSet<>(r.platformApps());
++            for (AppKey k : r.installedApps()) {
++                if (!platform.contains(k)) {
++                    out.add(k);
+                 }
+             }
+         }
+         return out;
+     }
+ 
+-    /** The seed of the Automatic place of an app on this phone: the same every time, different for each app and each phone. */
+-    static long personaSeed(long salt, int appId) {
+-        return salt ^ (appId * 0x9E3779B97F4A7C15L);
++    /** User-0 packages that the persona plan covers. */
++    static Set<String> locationPackages(PolicyStore s, UidResolver r, Places places) {
++        Set<String> out = new TreeSet<>();
++        for (AppKey k : locationApps(s, r, places)) {
++            if (k.userId == 0) {
++                out.add(k.pkg);
++            }
++        }
++        return out;
++    }
++
++    /** The seed of the Automatic place of one app uid on this phone: stable per uid, distinct across users/profiles and phones. */
++    static long personaSeed(long salt, int uid) {
++        return salt ^ (uid * 0x9E3779B97F4A7C15L);
+     }
+ 
+     /**
+      * The place of a substituted app: the one the user chose when {@code places} knows it, else the one chosen for the app in
+      * the real country; 0 when there is none (no place data, no country, a country without a place, an unknown chosen place).
+      */
+-    private static int placeOf(PolicyStore.AppPolicy p, int appId, long salt, Places places, String country, double lat, double lon,
++    private static int placeOf(PolicyStore.AppPolicy p, int uid, long salt, Places places, String country, double lat, double lon,
+             int kept) {
+         if (places == null) {
+             return 0;
+@@ -188,42 +254,50 @@ final class MirrorPlan {
+         if (p.place != 0) {
+             return places.byId(p.place) != null ? p.place : 0;
+         }
+-        return kept > 0 ? kept : places.automaticFor(country, lat, lon, personaSeed(salt, appId));
++        return kept > 0 ? kept : places.automaticFor(country, lat, lon, personaSeed(salt, uid));
+     }
+ 
+     /**
+-     * The place that an Automatic app keeps (design 4.1: chosen once per app and kept): the one the table of the last run gave
+-     * it, when the app was Automatic and substituted then as well and the place is still in the data. Without it the place
+-     * would follow the network country at the moment of each run, and a boot without a network would take the persona of every
+-     * Automatic app away. 0 when there is nothing to keep.
++     * The place that an Automatic app keeps (design 4.1: chosen once per app uid and kept): the one the table of the last run
++     * gave it, when the app was Automatic and substituted then as well and the place is still in the data.
+      */
+-    private static int keptPlace(PolicyStore before, PersonaFile table, String pkg, int appId, Places places) {
++    private static int keptPlace(PolicyStore before, PersonaFile table, AppKey k, int uid, Places places) {
+         if (before == null || table == null || places == null) {
+             return 0;
+         }
+-        if (before.policyOf(pkg).place != 0 || before.value(pkg, Cls.LOCATION) != Value.SUBSTITUTE) {
++        if (before.policyOf(k.userId, k.pkg).place != 0 || before.value(k.userId, k.pkg, Cls.LOCATION) != Value.SUBSTITUTE) {
+             return 0;
+         }
+-        int kept = table.placeOf(appId);
++        int kept = table.placeOf(uid);
+         return kept > 0 && places.byId(kept) != null ? kept : 0;
+     }
+ 
+     /**
+-     * The packages that must start again when the store changes from {@code before} to {@code after}: a process reads the time
+-     * zone, the country and the operator of its persona once, and a sensor channel or a position listener that it holds keeps
+-     * what it was given. These are the packages whose profile, sensor value, location value or place differ. A change of the
+-     * defaults reaches no package without an entry of its own here (it does not restart them).
++     * The {@code (userId, pkg)} apps that must start again when the store changes from {@code before} to {@code after}.
++     * Only the affected user's instance is stopped; another profile of the same package is untouched.
+      */
++    static Set<AppKey> restartNeededApps(PolicyStore before, PolicyStore after) {
++        Set<AppKey> all = new TreeSet<>(before.configuredApps());
++        all.addAll(after.configuredApps());
++        Set<AppKey> out = new TreeSet<>();
++        for (AppKey k : all) {
++            PolicyStore.AppPolicy a = before.policyOf(k.userId, k.pkg);
++            PolicyStore.AppPolicy b = after.policyOf(k.userId, k.pkg);
++            if (a.profile != b.profile || before.value(k.userId, k.pkg, Cls.SENSORS) != after.value(k.userId, k.pkg, Cls.SENSORS)
++                    || before.value(k.userId, k.pkg, Cls.LOCATION) != after.value(k.userId, k.pkg, Cls.LOCATION)
++                    || a.place != b.place) {
++                out.add(k);
++            }
++        }
++        return out;
++    }
++
++    /** User-0 packages that must start again when the store changes from {@code before} to {@code after}. */
+     static Set<String> restartNeeded(PolicyStore before, PolicyStore after) {
+-        Set<String> all = new TreeSet<>(before.configured());
+-        all.addAll(after.configured());
+         Set<String> out = new TreeSet<>();
+-        for (String pkg : all) {
+-            PolicyStore.AppPolicy a = before.policyOf(pkg);
+-            PolicyStore.AppPolicy b = after.policyOf(pkg);
+-            if (a.profile != b.profile || before.value(pkg, Cls.SENSORS) != after.value(pkg, Cls.SENSORS)
+-                    || before.value(pkg, Cls.LOCATION) != after.value(pkg, Cls.LOCATION) || a.place != b.place) {
+-                out.add(pkg);
++        for (AppKey k : restartNeededApps(before, after)) {
++            if (k.userId == 0) {
++                out.add(k.pkg);
+             }
+         }
+         return out;
+@@ -237,18 +311,18 @@ final class MirrorPlan {
+         return previousMs <= 0 ? RETRY_FIRST_MS : (int) Math.min(2L * previousMs, RETRY_MAX_MS);
+     }
+ 
+-    /** The app id of an ordinary app, which every user shares; -1 for anything else (a platform or sandbox uid, -1: not installed). */
+-    private static int ordinaryAppId(int uid) {
++    /** The full uid when it belongs to an ordinary app in some non-negative user; -1 for anything else (platform/sandbox/isolated/-1). */
++    private static int ordinaryAppUid(int uid) {
++        if (uid < FIRST_APP_ID) {
++            return -1;
++        }
+         int appId = uid % USER_OFFSET;
+-        return appId >= FIRST_APP_ID && appId <= LAST_APP_ID ? appId : -1;
++        return appId >= FIRST_APP_ID && appId <= LAST_APP_ID ? uid : -1;
+     }
+ 
+     /**
+-     * The persona file ({@link PersonaFile}): a place line for each app id of a configured app whose location is substituted and
+-     * that has a place (see {@link #placeOf}), and a line without a place for each app id that has none (see
+-     * {@link #personaLessAppIds}), so that the Wi-Fi, Bluetooth, connectivity and telephony code gives it a persona's answers
+-     * too. Two packages with one app id give the lower place. Pure: the real country and position are arguments (a NaN
+-     * position is unknown).
++     * The persona file ({@link PersonaFile}): a place line for each ordinary app uid whose location is substituted and that has
++     * a place (see {@link #placeOf}), and a line without a place for each uid that has none (see {@link #personaLessAppIds}).
+      */
+     static String personaFile(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat, double lon) {
+         return personaFile(s, r, salt, places, country, lat, lon, null, null);
+@@ -257,95 +331,110 @@ final class MirrorPlan {
+     /** The same file, where an Automatic app keeps the place that {@code table} (made for {@code before}) gave it, see {@link #keptPlace}. */
+     static String personaFile(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat, double lon,
+             PolicyStore before, PersonaFile table) {
+-        Map<Integer, Integer> perApp = new TreeMap<>();
+-        for (String pkg : locationPackages(s, r, places)) {
+-            int appId = ordinaryAppId(r.uidOf(pkg));
+-            if (appId < 0 || s.value(pkg, Cls.LOCATION) != Value.SUBSTITUTE) {
++        Map<Integer, Integer> perUid = new TreeMap<>();
++        for (AppKey k : locationApps(s, r, places)) {
++            int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));
++            if (uid < 0 || s.value(k.userId, k.pkg, Cls.LOCATION) != Value.SUBSTITUTE) {
+                 continue;
+             }
+-            int place = placeOf(s.policyOf(pkg), appId, salt, places, country, lat, lon, keptPlace(before, table, pkg, appId, places));
++            int place = placeOf(s.policyOf(k.userId, k.pkg), uid, salt, places, country, lat, lon,
++                    keptPlace(before, table, k, uid, places));
+             if (place > 0) {
+-                perApp.merge(appId, place, Math::min);
++                perUid.merge(uid, place, Math::min);
+             }
+         }
+         Set<Integer> noPlace = personaLessAppIds(s, r, salt, places, country, lat, lon, before, table);
+-        noPlace.removeAll(perApp.keySet());  // one package of a shared app id has a place: the app has a persona with it
+-        return PersonaFile.format(salt, perApp, noPlace);
++        noPlace.removeAll(perUid.keySet());  // one package of a shared uid has a place: the uid has a persona with it
++        return PersonaFile.format(salt, perUid, noPlace);
+     }
+ 
+-    /**
+-     * The installed packages whose location is substituted but for which no persona can be made. The service takes their
+-     * location permissions, so that an app is never given the real position when its persona is missing.
+-     */
++    /** The installed {@code (userId, pkg)} apps whose location is substituted but for which no persona can be made. */
++    static Set<AppKey> locationUnresolvedApps(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
++            double lon, PolicyStore before, PersonaFile table) {
++        Set<AppKey> out = new TreeSet<>();
++        for (AppKey k : locationApps(s, r, places)) {
++            int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));
++            if (uid >= 0 && s.value(k.userId, k.pkg, Cls.LOCATION) == Value.SUBSTITUTE
++                    && placeOf(s.policyOf(k.userId, k.pkg), uid, salt, places, country, lat, lon,
++                            keptPlace(before, table, k, uid, places)) == 0) {
++                out.add(k);
++            }
++        }
++        return out;
++    }
++
++    /** User-0 installed packages whose location is substituted but for which no persona can be made. */
+     static Set<String> locationUnresolved(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
+             double lon) {
+         return locationUnresolved(s, r, salt, places, country, lat, lon, null, null);
+     }
+ 
+-    /** The same set, for the table that {@link #personaFile(PolicyStore, UidResolver, long, Places, String, double, double, PolicyStore, PersonaFile)} makes. */
++    /** User-0 installed packages whose location is substituted but for which no persona can be made. */
+     static Set<String> locationUnresolved(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
+             double lon, PolicyStore before, PersonaFile table) {
+         Set<String> out = new TreeSet<>();
+-        for (String pkg : locationPackages(s, r, places)) {
+-            int appId = ordinaryAppId(r.uidOf(pkg));
+-            if (appId >= 0 && s.value(pkg, Cls.LOCATION) == Value.SUBSTITUTE
+-                    && placeOf(s.policyOf(pkg), appId, salt, places, country, lat, lon, keptPlace(before, table, pkg, appId, places)) == 0) {
+-                out.add(pkg);
++        for (AppKey k : locationUnresolvedApps(s, r, salt, places, country, lat, lon, before, table)) {
++            if (k.userId == 0) {
++                out.add(k.pkg);
+             }
+         }
+         return out;
+     }
+ 
+     /**
+-     * The app ids that are given no position at delivery: the packages of {@link #locationBlocked} and of
+-     * {@link #locationUnresolved}. The location permissions of these packages are taken as well, but a permission can be given
+-     * again by the user or a script, and the delivery path must not then hand out the real fix (P4). A permission is per uid,
+-     * so one withheld package withholds the app id it shares.
++     * The full ordinary app uids that are given no position at delivery: {@link #locationBlockedApps} and
++     * {@link #personaLessApps}.
+      */
+     static Set<Integer> locationWithheldAppIds(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
+             double lon, PolicyStore before, PersonaFile table) {
+-        Set<String> packages = new TreeSet<>(locationBlocked(s));
+-        packages.addAll(personaLessPackages(s, r, salt, places, country, lat, lon, before, table));
+-        return appIds(packages, r);
++        Set<AppKey> apps = new TreeSet<>(locationBlockedApps(s));
++        apps.addAll(personaLessApps(s, r, salt, places, country, lat, lon, before, table));
++        return uidsOf(apps, r);
+     }
+ 
+     /**
+-     * The packages whose location is substituted but that have no place: {@link #locationUnresolved}, and, when the defaults are
+-     * Isolated and the image has no place data, the installed packages without an entry, which the store still reports as
+-     * substituted. The service takes the location permissions of the first kind only; the second keep theirs (they are not taken
+-     * from every app at once), and the delivery path withholds the position from both.
++     * The {@code (userId, pkg)} apps whose location is substituted but that have no place: {@link #locationUnresolvedApps}, and,
++     * when the defaults are Isolated and the image has no place data, every installed non-platform app without an entry across
++     * every user (D5, H2, ADR-371).
+      */
+-    static Set<String> personaLessPackages(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
++    static Set<AppKey> personaLessApps(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
+             double lon, PolicyStore before, PersonaFile table) {
+-        Set<String> packages = new TreeSet<>(locationUnresolved(s, r, salt, places, country, lat, lon, before, table));
++        Set<AppKey> apps = new TreeSet<>(locationUnresolvedApps(s, r, salt, places, country, lat, lon, before, table));
+         if (s.defaults.profile == Profiles.Profile.ISOLATED && places == null) {
+-            Collection<String> platform = r.platformPackages();
+-            for (String pkg : r.installedPackages()) {
+-                if (!s.hasEntry(pkg) && !platform.contains(pkg)) {
+-                    packages.add(pkg);
++            Set<AppKey> platform = new TreeSet<>(r.platformApps());
++            for (AppKey k : r.installedApps()) {
++                if (!s.hasEntry(k.userId, k.pkg) && !platform.contains(k)) {
++                    apps.add(k);
+                 }
+             }
+         }
+-        return packages;
++        return apps;
+     }
+ 
+-    /**
+-     * The app ids of {@link #personaLessPackages}: the apps that have a persona without a place. The persona file lists them
+-     * (a line {@code n}), because a persona is more than a place: the Wi-Fi, Bluetooth, connectivity and telephony code hides
+-     * its real surroundings from an Isolated app, and an app for which no place can be chosen (no place data, no country) must
+-     * not get them back.
+-     */
++    /** User-0 packages whose location is substituted but that have no place. */
++    static Set<String> personaLessPackages(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
++            double lon, PolicyStore before, PersonaFile table) {
++        Set<String> out = new TreeSet<>();
++        for (AppKey k : personaLessApps(s, r, salt, places, country, lat, lon, before, table)) {
++            if (k.userId == 0) {
++                out.add(k.pkg);
++            }
++        }
++        return out;
++    }
++
++    /** The full ordinary app uids of {@link #personaLessApps}: the apps that have a persona without a place. */
+     static Set<Integer> personaLessAppIds(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
+             double lon, PolicyStore before, PersonaFile table) {
+-        return appIds(personaLessPackages(s, r, salt, places, country, lat, lon, before, table), r);
++        return uidsOf(personaLessApps(s, r, salt, places, country, lat, lon, before, table), r);
+     }
+ 
+-    private static Set<Integer> appIds(Set<String> packages, UidResolver r) {
++    private static Set<Integer> uidsOf(Set<AppKey> apps, UidResolver r) {
+         Set<Integer> out = new TreeSet<>();
+-        for (String pkg : packages) {
+-            int appId = ordinaryAppId(r.uidOf(pkg));
+-            if (appId >= 0) {
+-                out.add(appId);
++        for (AppKey k : apps) {
++            int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));
++            if (uid >= 0) {
++                out.add(uid);
+             }
+         }
+         return out;
+diff --git a/services/core/java/com/android/server/compartments/PersonaFile.java b/services/core/java/com/android/server/compartments/PersonaFile.java
+index 38f0799..215051c 100644
+--- a/services/core/java/com/android/server/compartments/PersonaFile.java
++++ b/services/core/java/com/android/server/compartments/PersonaFile.java
+@@ -11,16 +11,16 @@ import java.util.TreeSet;
+ import java.util.regex.Pattern;
+ 
+ /**
+- * The file that tells the processes which place an Isolated app is in (ADR-208). The system server writes it; the telephony,
+- * Wi-Fi and Bluetooth code read it, each with its own copy of this class, because they are other class loaders or processes
+- * (a check of the package keeps the copies equal). Pure Java, no import beyond {@code java.util}.
++ * The file that tells the processes which place an Isolated app is in (ADR-208, ADR-371). The system server writes it; the
++ * telephony, Wi-Fi, Bluetooth and connectivity code read it, each with its own copy of this class, because they are other class
++ * loaders or processes (a check of the package keeps the copies equal). Pure Java, no import beyond {@code java.util}.
+  *
+- * <p>Format: {@code s} and the 16 lower-case hex digits of the salt, then one line {@code p APPID PLACE} for each app that has a
+- * persona, in app id order, then one line {@code n APPID} for each Isolated app that has a persona but no place (no place data,
+- * or no country to choose a place in), in app id order, every line ended by a newline, at most 8192 lines. An app id is of an
+- * ordinary app (10000 to 19999) and a place is a positive number of {@link Places}. An app id is on one line only. A reader
+- * that gets anything else refuses the whole file. An {@code n} app is given nothing of the real radio, scans or network
+- * names, as an app with a place is, but no place to take the invented data from.
++ * <p>Format: {@code s} and the 16 lower-case hex digits of the salt, then one line {@code p UID PLACE} for each ordinary app
++ * uid that has a persona, in uid order, then one line {@code n UID} for each Isolated app uid that has a persona but no place
++ * (no place data, or no country to choose a place in), in uid order, every line ended by a newline, at most 8192 lines. A uid
++ * belongs to an ordinary app of some user ({@code uid % 100000} in 10000..19999) and a place is a positive number of
++ * {@link Places}. A uid is on one line only. A reader that gets anything else refuses the whole file. An {@code n} uid is given
++ * nothing of the real radio, scans or network names, as a uid with a place is, but no place to take the invented data from.
+  */
+ final class PersonaFile {
+     static final int MAX_LINES = 8192;
+@@ -42,31 +42,40 @@ final class PersonaFile {
+         this.noPlace = noPlace;
+     }
+ 
+-    /** The text of the file for the apps (by app id) that have a place. */
+-    static String format(long salt, Map<Integer, Integer> appIdToPlace) {
+-        return format(salt, appIdToPlace, new TreeSet<>());
++    /** True when {@code uid} is an ordinary host app uid in some non-negative Android user. */
++    static boolean isOrdinaryAppUid(long uid) {
++        if (uid < FIRST_APP_ID || uid > Integer.MAX_VALUE) {
++            return false;
++        }
++        long appId = uid % USER_OFFSET;
++        return appId >= FIRST_APP_ID && appId <= LAST_APP_ID;
++    }
++
++    /** The text of the file for the app uids that have a place. */
++    static String format(long salt, Map<Integer, Integer> uidToPlace) {
++        return format(salt, uidToPlace, new TreeSet<>());
+     }
+ 
+-    /** The text of the file for the apps (by app id) that have a place and the apps that have a persona without one. */
+-    static String format(long salt, Map<Integer, Integer> appIdToPlace, Set<Integer> appIdsWithoutPlace) {
+-        if (appIdToPlace == null || appIdsWithoutPlace == null || appIdToPlace.size() + appIdsWithoutPlace.size() > MAX_LINES - 1) {
++    /** The text of the file for the app uids that have a place and the app uids that have a persona without one. */
++    static String format(long salt, Map<Integer, Integer> uidToPlace, Set<Integer> uidsWithoutPlace) {
++        if (uidToPlace == null || uidsWithoutPlace == null || uidToPlace.size() + uidsWithoutPlace.size() > MAX_LINES - 1) {
+             throw new IllegalArgumentException("too many apps");
+         }
+         Set<Integer> none = new TreeSet<>();
+-        for (Integer appId : appIdsWithoutPlace) {
+-            if (appId == null || appId < FIRST_APP_ID || appId > LAST_APP_ID || appIdToPlace.containsKey(appId)) {
+-                throw new IllegalArgumentException("an app id is out of range or has a place as well");
++        for (Integer uid : uidsWithoutPlace) {
++            if (uid == null || !isOrdinaryAppUid(uid) || uidToPlace.containsKey(uid)) {
++                throw new IllegalArgumentException("a uid is out of range or has a place as well");
+             }
+-            none.add(appId);
++            none.add(uid);
+         }
+         Map<Integer, Integer> sorted = new TreeMap<>();
+-        for (Map.Entry<Integer, Integer> e : appIdToPlace.entrySet()) {
+-            Integer appId = e.getKey();
++        for (Map.Entry<Integer, Integer> e : uidToPlace.entrySet()) {
++            Integer uid = e.getKey();
+             Integer place = e.getValue();
+-            if (appId == null || place == null || appId < FIRST_APP_ID || appId > LAST_APP_ID || place < 1) {
+-                throw new IllegalArgumentException("an app id or a place is out of range");
++            if (uid == null || place == null || !isOrdinaryAppUid(uid) || place < 1) {
++                throw new IllegalArgumentException("a uid or a place is out of range");
+             }
+-            sorted.put(appId, place);
++            sorted.put(uid, place);
+         }
+         // Sixteen hex digits, padded with zeros: String.format is refused by the Bluetooth build (AndroidFrameworkEfficientStrings).
+         String hex = Long.toHexString(salt);
+@@ -78,8 +87,8 @@ final class PersonaFile {
+         for (Map.Entry<Integer, Integer> e : sorted.entrySet()) {
+             b.append("p ").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
+         }
+-        for (Integer appId : none) {
+-            b.append("n ").append(appId).append('\n');
++        for (Integer uid : none) {
++            b.append("n ").append(uid).append('\n');
+         }
+         return b.toString();
+     }
+@@ -109,12 +118,12 @@ final class PersonaFile {
+                 continue;
+             }
+             if (NONE_LINE.matcher(line).matches()) {
+-                long appId = Long.parseLong(line.substring(2));
+-                if (appId < FIRST_APP_ID || appId > LAST_APP_ID) {
+-                    throw new IllegalArgumentException("an app id is out of range");
++                long uid = Long.parseLong(line.substring(2));
++                if (!isOrdinaryAppUid(uid)) {
++                    throw new IllegalArgumentException("a uid is out of range");
+                 }
+-                if (out.containsKey((int) appId) || !none.add((int) appId)) {
+-                    throw new IllegalArgumentException("an app id is repeated");
++                if (out.containsKey((int) uid) || !none.add((int) uid)) {
++                    throw new IllegalArgumentException("a uid is repeated");
+                 }
+                 continue;
+             }
+@@ -122,13 +131,13 @@ final class PersonaFile {
+                 throw new IllegalArgumentException("not a place line");
+             }
+             int space = line.indexOf(' ', 2);
+-            long appId = Long.parseLong(line.substring(2, space));
++            long uid = Long.parseLong(line.substring(2, space));
+             long place = Long.parseLong(line.substring(space + 1));
+-            if (appId < FIRST_APP_ID || appId > LAST_APP_ID || place < 1 || place > Integer.MAX_VALUE) {
+-                throw new IllegalArgumentException("an app id or a place is out of range");
++            if (!isOrdinaryAppUid(uid) || place < 1 || place > Integer.MAX_VALUE) {
++                throw new IllegalArgumentException("a uid or a place is out of range");
+             }
+-            if (none.contains((int) appId) || out.put((int) appId, (int) place) != null) {
+-                throw new IllegalArgumentException("an app id is repeated");
++            if (none.contains((int) uid) || out.put((int) uid, (int) place) != null) {
++                throw new IllegalArgumentException("a uid is repeated");
+             }
+         }
+         return new PersonaFile(salt, Collections.unmodifiableMap(out), Collections.unmodifiableSet(none));
+@@ -139,33 +148,33 @@ final class PersonaFile {
+     }
+ 
+     /**
+-     * The place of the app that this uid belongs to (the same app in every user, and its SDK sandbox, 20000 to 29999, answers
+-     * for the app 10000 below it), or 0 when the app has no persona.
++     * The place of this uid (and its SDK sandbox in the same user, app id 20000 to 29999, which answers for the host app 10000
++     * below it), or 0 when the uid has no persona.
+      */
+     int placeOf(int uid) {
+-        Integer place = places.get(appIdOf(uid));
++        Integer place = places.get(hostUidOf(uid));
+         return place == null ? 0 : place;
+     }
+ 
+     /**
+-     * Whether the app that this uid belongs to has a persona: a place, or a line {@code n} (a persona without a place). The
+-     * checks of the Wi-Fi, Bluetooth, connectivity and telephony code ask this, not {@link #placeOf}, which is 0 for both an app
+-     * without a persona and an app with one that has no place.
++     * Whether this uid has a persona: a place, or a line {@code n} (a persona without a place). The checks of the Wi-Fi,
++     * Bluetooth, connectivity and telephony code ask this, not {@link #placeOf}, which is 0 for both an app without a persona
++     * and an app with one that has no place.
+      */
+     boolean hasPersona(int uid) {
+-        int appId = appIdOf(uid);
+-        return places.containsKey(appId) || noPlace.contains(appId);
++        int hostUid = hostUidOf(uid);
++        return places.containsKey(hostUid) || noPlace.contains(hostUid);
+     }
+ 
+-    /** The app id of a uid, the SDK sandbox answering for the app 10000 below it; -1 for a negative uid. */
+-    private static int appIdOf(int uid) {
++    /** The host app uid in the same user, the SDK sandbox answering for the app 10000 below it; -1 for a negative uid. */
++    private static int hostUidOf(int uid) {
+         if (uid < 0) {
+             return -1;
+         }
+         int appId = uid % USER_OFFSET;
+         if (appId >= FIRST_APP_ID + SANDBOX_OFFSET && appId <= LAST_APP_ID + SANDBOX_OFFSET) {
+-            appId -= SANDBOX_OFFSET;
++            return uid - SANDBOX_OFFSET;
+         }
+-        return appId;
++        return uid;
+     }
+ }
+diff --git a/services/core/java/com/android/server/compartments/PolicyStore.java b/services/core/java/com/android/server/compartments/PolicyStore.java
+index a498d7e..897e68c 100644
+--- a/services/core/java/com/android/server/compartments/PolicyStore.java
++++ b/services/core/java/com/android/server/compartments/PolicyStore.java
+@@ -14,26 +14,76 @@ import java.util.Collections;
+ import java.util.Map;
+ import java.util.Set;
+ import java.util.TreeMap;
++import java.util.TreeSet;
+ import java.util.regex.Pattern;
+ 
+ /**
+- * The policy of every app: a profile, per-class values and, for an Isolated app, a place, plus the defaults that an app the user
+- * has not set follows. Immutable. A store that cannot be read back reads as {@link #EMPTY}, in which every app is Protected.
++ * The policy of every app per user: a profile, per-class values and, for an Isolated app, a place, plus the defaults that an
++ * app the user has not set follows. Immutable. A store that cannot be read back reads as {@link #EMPTY}, in which every app is
++ * Protected.
+  */
+ final class PolicyStore {
+     static final int MAX_APPS = 4096;
++    /** Largest user id whose ordinary app range fits in a signed 32-bit int. */
++    static final int MAX_USER_ID = (Integer.MAX_VALUE - MirrorPlan.LAST_APP_ID) / MirrorPlan.USER_OFFSET;
+     /**
+      * The size in bytes of the largest store that can be legal (G6): the header, the defaults, the count, and for each of
+-     * {@link #MAX_APPS} apps a name of 255 characters (two bytes of length) and a policy of ten bytes. The service reads a file
+-     * up to this size; a smaller limit would turn a full store into "every app is Protected" at the next start.
++     * {@link #MAX_APPS} entries a 4-byte user id, a name of 255 characters (two bytes of length) and a policy of ten bytes. The
++     * service reads a file up to this size; a smaller limit would turn a full store into "every app is Protected" at the next
++     * start.
+      */
+-    static final int MAX_ENCODED_BYTES = 5 + 10 + 4 + MAX_APPS * (2 + 255 + 10);
++    static final int MAX_ENCODED_BYTES = 5 + 10 + 4 + MAX_APPS * (4 + 2 + 255 + 10);
+     private static final int MAGIC = 0x434D5031;
+-    /** Version 2 added the location class and the place of an app; a version 1 file reads with the new parts at their defaults. */
+-    private static final int VERSION = 2;
++    /**
++     * Version 2 added the location class and the place of an app; version 3 keys each entry by {@code (userId, packageName)}
++     * (ADR-371). Version 1 and version 2 files read transparently with {@code userId = 0}.
++     */
++    private static final int VERSION = 3;
+     private static final int VERSION_1_CLASSES = 3;
+     private static final Pattern PACKAGE = Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+");
+ 
++    /** One package in one Android user. */
++    static final class AppKey implements Comparable<AppKey> {
++        final int userId;
++        final String pkg;
++
++        AppKey(int userId, String pkg) {
++            if (!validUserId(userId)) {
++                throw new IllegalArgumentException("invalid userId");
++            }
++            if (!validPackage(pkg)) {
++                throw new IllegalArgumentException("not a package name");
++            }
++            this.userId = userId;
++            this.pkg = pkg;
++        }
++
++        @Override
++        public int compareTo(AppKey o) {
++            int c = Integer.compare(userId, o.userId);
++            return c != 0 ? c : pkg.compareTo(o.pkg);
++        }
++
++        @Override
++        public boolean equals(Object o) {
++            if (!(o instanceof AppKey)) {
++                return false;
++            }
++            AppKey other = (AppKey) o;
++            return userId == other.userId && pkg.equals(other.pkg);
++        }
++
++        @Override
++        public int hashCode() {
++            return userId * 31 + pkg.hashCode();
++        }
++
++        @Override
++        public String toString() {
++            return userId == 0 ? pkg : userId + "/" + pkg;
++        }
++    }
++
+     /** A profile, the classes the user set on top of it and the place of the persona (0 is Automatic). */
+     static final class AppPolicy {
+         static final AppPolicy PROTECTED = new AppPolicy(Profile.PROTECTED, new Value[Cls.values().length], 0);
+@@ -92,13 +142,17 @@ final class PolicyStore {
+     static final PolicyStore EMPTY = new PolicyStore(AppPolicy.PROTECTED, new TreeMap<>());
+ 
+     final AppPolicy defaults;
+-    private final TreeMap<String, AppPolicy> apps;
++    private final TreeMap<AppKey, AppPolicy> apps;
+ 
+-    private PolicyStore(AppPolicy defaults, TreeMap<String, AppPolicy> apps) {
++    private PolicyStore(AppPolicy defaults, TreeMap<AppKey, AppPolicy> apps) {
+         this.defaults = defaults;
+         this.apps = apps;
+     }
+ 
++    static boolean validUserId(int userId) {
++        return userId >= 0 && userId <= MAX_USER_ID;
++    }
++
+     static boolean validPackage(String name) {
+         return name != null && name.length() <= 255 && PACKAGE.matcher(name).matches();
+     }
+@@ -114,34 +168,70 @@ final class PolicyStore {
+                 && d.value(Cls.SETTINGS) == Profiles.defaultValue(d.profile, Cls.SETTINGS);
+     }
+ 
+-    AppPolicy policyOf(String pkg) {
+-        AppPolicy p = apps.get(pkg);
++    private AppPolicy lookup(int userId, String pkg) {
++        if (!validUserId(userId) || !validPackage(pkg)) {
++            return null;
++        }
++        return apps.get(new AppKey(userId, pkg));
++    }
++
++    AppPolicy policyOf(int userId, String pkg) {
++        AppPolicy p = lookup(userId, pkg);
+         return p != null ? p : defaults;
+     }
+ 
+-    /** What is enforced for the app: its own value, or what an app without an entry gets (see {@link #valueWithoutEntry}). */
+-    Value value(String pkg, Cls c) {
+-        AppPolicy p = apps.get(pkg);
++    AppPolicy policyOf(String pkg) {
++        return policyOf(0, pkg);
++    }
++
++    /** What is enforced for the app in {@code userId}: its own value, or what an app without an entry gets. */
++    Value value(int userId, String pkg, Cls c) {
++        AppPolicy p = lookup(userId, pkg);
+         return p != null ? p.value(c) : valueWithoutEntry(c);
+     }
+ 
++    Value value(String pkg, Cls c) {
++        return value(0, pkg, c);
++    }
++
+     /**
+      * The value of a class for an app that has no entry. The defaults give it; only Isolated defaults reach its location
+-     * (D5): {@link MirrorPlan#locationPackages} then lists every installed app, so each gets a persona of its own, and Protected
++     * (D5): {@link MirrorPlan#locationApps} then lists every installed app, so each gets a persona of its own, and Protected
+      * defaults leave the location real.
+      */
+     Value valueWithoutEntry(Cls c) {
+         return c == Cls.LOCATION && defaults.profile != Profile.ISOLATED ? Value.REAL : defaults.value(c);
+     }
+ 
++    boolean hasEntry(int userId, String pkg) {
++        return lookup(userId, pkg) != null;
++    }
++
+     boolean hasEntry(String pkg) {
+-        return apps.containsKey(pkg);
++        return hasEntry(0, pkg);
+     }
+ 
+-    Set<String> configured() {
++    /** All configured {@code (userId, packageName)} entries across every user. */
++    Set<AppKey> configuredApps() {
+         return Collections.unmodifiableSet(apps.keySet());
+     }
+ 
++    /** Configured package names in {@code userId}. */
++    Set<String> configuredForUser(int userId) {
++        Set<String> out = new TreeSet<>();
++        for (AppKey key : apps.keySet()) {
++            if (key.userId == userId) {
++                out.add(key.pkg);
++            }
++        }
++        return Collections.unmodifiableSet(out);
++    }
++
++    /** Configured package names in user 0. */
++    Set<String> configured() {
++        return configuredForUser(0);
++    }
++
+     PolicyStore withDefaults(AppPolicy d) {
+         if (!validDefaults(d)) {
+             throw new IllegalArgumentException("defaults may be Protected or Isolated with their own loopback and settings");
+@@ -149,28 +239,48 @@ final class PolicyStore {
+         return new PolicyStore(d, apps);
+     }
+ 
+-    PolicyStore withApp(String pkg, AppPolicy p) {
+-        if (!validPackage(pkg)) {
+-            throw new IllegalArgumentException("not a package name");
+-        }
+-        if (!apps.containsKey(pkg) && apps.size() >= MAX_APPS) {
++    PolicyStore withApp(int userId, String pkg, AppPolicy p) {
++        AppKey key = new AppKey(userId, pkg);
++        if (!apps.containsKey(key) && apps.size() >= MAX_APPS) {
+             throw new IllegalStateException("too many configured apps");
+         }
+-        TreeMap<String, AppPolicy> next = new TreeMap<>(apps);
+-        next.put(pkg, p);
++        TreeMap<AppKey, AppPolicy> next = new TreeMap<>(apps);
++        next.put(key, p);
+         return new PolicyStore(defaults, next);
+     }
+ 
+-    /** The app follows the defaults again. */
+-    PolicyStore without(String pkg) {
+-        if (!apps.containsKey(pkg)) {
++    PolicyStore withApp(String pkg, AppPolicy p) {
++        return withApp(0, pkg, p);
++    }
++
++    /** The app in {@code userId} follows the defaults again. */
++    PolicyStore without(int userId, String pkg) {
++        if (!hasEntry(userId, pkg)) {
+             return this;
+         }
+-        TreeMap<String, AppPolicy> next = new TreeMap<>(apps);
+-        next.remove(pkg);
++        TreeMap<AppKey, AppPolicy> next = new TreeMap<>(apps);
++        next.remove(new AppKey(userId, pkg));
+         return new PolicyStore(defaults, next);
+     }
+ 
++    PolicyStore without(String pkg) {
++        return without(0, pkg);
++    }
++
++    /** Removes every entry belonging to {@code userId}, leaving all other users untouched. */
++    PolicyStore withoutUser(int userId) {
++        TreeMap<AppKey, AppPolicy> next = null;
++        for (AppKey key : apps.keySet()) {
++            if (key.userId == userId) {
++                if (next == null) {
++                    next = new TreeMap<>(apps);
++                }
++                next.remove(key);
++            }
++        }
++        return next == null ? this : new PolicyStore(defaults, next);
++    }
++
+     byte[] encode() {
+         try {
+             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+@@ -179,8 +289,9 @@ final class PolicyStore {
+             out.writeByte(VERSION);
+             writePolicy(out, defaults);
+             out.writeInt(apps.size());
+-            for (Map.Entry<String, AppPolicy> e : apps.entrySet()) {
+-                out.writeUTF(e.getKey());
++            for (Map.Entry<AppKey, AppPolicy> e : apps.entrySet()) {
++                out.writeInt(e.getKey().userId);
++                out.writeUTF(e.getKey().pkg);
+                 writePolicy(out, e.getValue());
+             }
+             return bytes.toByteArray();
+@@ -189,7 +300,7 @@ final class PolicyStore {
+         }
+     }
+ 
+-    /** The store that {@code data} holds, or {@link #EMPTY} for anything that is not exactly a store this version wrote. */
++    /** The store that {@code data} holds, or {@link #EMPTY} for anything that is not a valid v1, v2 or v3 store. */
+     static PolicyStore decode(byte[] data) {
+         if (data == null) {
+             return EMPTY;
+@@ -199,7 +310,7 @@ final class PolicyStore {
+                 return EMPTY;
+             }
+             int version = in.readByte();
+-            if (version != 1 && version != VERSION) {
++            if (version != 1 && version != 2 && version != VERSION) {
+                 return EMPTY;
+             }
+             AppPolicy d = readPolicy(in, version);
+@@ -210,11 +321,16 @@ final class PolicyStore {
+             if (n < 0 || n > MAX_APPS) {
+                 return EMPTY;
+             }
+-            TreeMap<String, AppPolicy> apps = new TreeMap<>();
++            TreeMap<AppKey, AppPolicy> apps = new TreeMap<>();
+             for (int i = 0; i < n; i++) {
++                int userId = version >= 3 ? in.readInt() : 0;
+                 String pkg = in.readUTF();
+                 AppPolicy p = readPolicy(in, version);
+-                if (p == null || !validPackage(pkg) || apps.put(pkg, p) != null) {
++                if (p == null || !validUserId(userId) || !validPackage(pkg)) {
++                    return EMPTY;
++                }
++                AppKey key = new AppKey(userId, pkg);
++                if (apps.put(key, p) != null) {
+                     return EMPTY;
+                 }
+             }
+diff --git a/services/core/java/com/android/server/compartments/RevokedLedger.java b/services/core/java/com/android/server/compartments/RevokedLedger.java
+index faafaa9..68f8923 100644
+--- a/services/core/java/com/android/server/compartments/RevokedLedger.java
++++ b/services/core/java/com/android/server/compartments/RevokedLedger.java
+@@ -98,6 +98,17 @@ final class RevokedLedger {
+         return out;
+     }
+ 
++    /** The entries whose {@code (user, pkg)} is not in {@code denied}: per-user restoration (ADR-371). */
++    List<Entry> owedToApps(Set<PolicyStore.AppKey> denied) {
++        List<Entry> out = new ArrayList<>();
++        for (Entry e : entries) {
++            if (!PolicyStore.validUserId(e.user) || !denied.contains(new PolicyStore.AppKey(e.user, e.pkg))) {
++                out.add(e);
++            }
++        }
++        return out;
++    }
++
+     /** Forgets an entry: it was given back, or the package no longer asks for the permission or is gone. */
+     void settle(Entry e) {
+         entries.remove(e);
+-- 
+2.47.3
+

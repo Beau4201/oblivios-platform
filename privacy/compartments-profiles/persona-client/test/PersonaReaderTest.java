@@ -54,9 +54,20 @@ public final class PersonaReaderTest {
         Path good = write(dir, "good", file(10123, 7), "rw-r--r--");
         PersonaReader r = new PersonaReader(good.toString(), me);
         check(r.placeOf(uid, 0) == 7, "an app with a persona has its place");
-        check(r.placeOf(otherUser, 0) == 7, "the same app in another user has it too");
+        check(r.placeOf(otherUser, 0) == 0, "user 0 line does not match another user");
         check(r.placeOf(10124, 0) == 0, "an app without one has none");
         check(r.placeOf(1000, 0) == 0, "a system uid has none");
+
+        // distinct places per user for the same appId (ADR-371)
+        Map<Integer, Integer> multi = new HashMap<>();
+        multi.put(10123, 7);
+        multi.put(1110123, 12);
+        Path multiFile = write(dir, "multi", PersonaFile.format(1L, multi, java.util.Set.of(1010150)), "rw-r--r--");
+        PersonaReader rm = new PersonaReader(multiFile.toString(), me);
+        check(rm.placeOf(10123, 0) == 7 && rm.placeOf(1110123, 0) == 12 && rm.placeOf(1120123, 0) == 12,
+                "each user and its sandbox keep their own place");
+        check(rm.hasPersona(1010150, 0) && rm.hasPersona(1020150, 0) && !rm.hasPersona(10150, 0),
+                "other user n line matches its sandbox only");
 
         // a persona without a place: no place, but still a persona
         Map<Integer, Integer> one = new HashMap<>();
@@ -65,7 +76,7 @@ public final class PersonaReaderTest {
         PersonaReader rn = new PersonaReader(withNone.toString(), me);
         check(rn.hasPersona(10123, 0) && rn.placeOf(10123, 0) == 7, "an app with a place has a persona");
         check(rn.hasPersona(10150, 0) && rn.placeOf(10150, 0) == 0, "an app on an n line has a persona and no place");
-        check(rn.hasPersona(1010150, 0) && rn.hasPersona(20150, 0), "in another user and as a sandbox");
+        check(!rn.hasPersona(1010150, 0) && rn.hasPersona(20150, 0), "user 0 n line matches its sandbox, not another user");
         check(!rn.hasPersona(10151, 0) && !rn.hasPersona(1000, 0) && !rn.hasPersona(-1, 0), "an app on no line has none");
         check(!r.hasPersona(10150, 0), "a file without n lines gives no persona to another app");
         check(!new PersonaReader(dir.resolve("missing").toString(), me).hasPersona(10150, 0), "a missing file: no persona");

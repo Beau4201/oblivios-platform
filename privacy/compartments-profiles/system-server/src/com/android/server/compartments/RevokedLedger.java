@@ -98,6 +98,17 @@ final class RevokedLedger {
         return out;
     }
 
+    /** The entries whose {@code (user, pkg)} is not in {@code denied}: per-user restoration (ADR-371). */
+    List<Entry> owedToApps(Set<PolicyStore.AppKey> denied) {
+        List<Entry> out = new ArrayList<>();
+        for (Entry e : entries) {
+            if (!PolicyStore.validUserId(e.user) || !denied.contains(new PolicyStore.AppKey(e.user, e.pkg))) {
+                out.add(e);
+            }
+        }
+        return out;
+    }
+
     /** Forgets an entry: it was given back, or the package no longer asks for the permission or is gone. */
     void settle(Entry e) {
         entries.remove(e);

@@ -31,8 +31,8 @@ public final class LoopbackAppIdsTest {
     private static void formatting() {
         check(LoopbackAppIds.format(Collections.<Integer>emptySet()).isEmpty(), "no id, no text");
         check(LoopbackAppIds.format(set(10123)).equals("10123"), "one id has no comma");
-        check(LoopbackAppIds.format(set(10200, 10100, 19999, 10000)).equals("10000,10100,10200,19999"), "ascending, comma, no space");
-        check(LoopbackAppIds.format(set(9999, 20000, 1000, -1, 0, 100000, 10100)).equals("10100"), "ids outside 10000 to 19999 are left out");
+        check(LoopbackAppIds.format(set(10200, 10100, 19999, 10000, 1110100)).equals("10000,10100,10200,19999,1110100"), "ascending, comma, no space");
+        check(LoopbackAppIds.format(set(9999, 20000, 1000, -1, 0, 100000, 101000, 1120100, 10100)).equals("10100"), "non-app uids in any user are left out");
         check(LoopbackAppIds.format(set(10000)).equals("10000") && LoopbackAppIds.format(set(19999)).equals("19999"),
                 "both ends of the range are app ids");
         Set<Integer> withNull = set(10100);
@@ -74,5 +74,9 @@ public final class LoopbackAppIdsTest {
                 "one bad token empties the whole list");
         check(LoopbackAppIds.parse("19999").equals(set(19999)) && LoopbackAppIds.parse("10000").equals(set(10000)),
                 "both ends are read");
+        check(LoopbackAppIds.parse("10100,1110100").equals(set(10100, 1110100)), "multi-user full uids are read");
+        check(LoopbackAppIds.parse("1120100").isEmpty() && LoopbackAppIds.parse("2147483648").isEmpty()
+                && LoopbackAppIds.parse("2147510100").isEmpty()
+                && LoopbackAppIds.parse("18446744073709561716").isEmpty(), "sandbox uids and overflows are refused");
     }
 }

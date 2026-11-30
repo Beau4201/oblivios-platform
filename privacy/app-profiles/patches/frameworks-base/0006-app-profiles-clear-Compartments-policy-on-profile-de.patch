@@ -1,0 +1,36 @@
+From e299dfbd3c73234c192503385dd23ce898a9203c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 30 Nov 2026 16:40:28 +0100
+Subject: [PATCH] app-profiles: clear Compartments policy on profile delete
+ (ADR-371)
+
+---
+ .../com/android/server/appprofiles/AppProfilesService.java   | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index b2430fd..b35e582 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -33,6 +33,7 @@ import android.util.AtomicFile;
+ import android.util.Slog;
+ 
+ import com.android.server.LocalServices;
++import com.android.server.compartments.CompartmentsInternal;
+ import com.android.server.SystemService;
+ import com.android.server.appprofiles.AppProfilesController.ServiceException;
+ import com.android.server.appprofiles.AppProfilesStore.AppProfileRecord;
+@@ -446,6 +447,10 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+             try {
+                 AppGlobals.getPackageManager().deletePackageAsUser(
+                         packageName, PackageManager.VERSION_CODE_HIGHEST, null, slotUserId, 0);
++                final CompartmentsInternal ci = LocalServices.getService(CompartmentsInternal.class);
++                if (ci != null) {
++                    ci.removeAppPolicy(slotUserId, packageName);
++                }
+                 return true;
+             } catch (RemoteException e) {
+                 return false;
+-- 
+2.47.3
+

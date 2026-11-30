@@ -14,25 +14,75 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 
 /**
- * The policy of every app: a profile, per-class values and, for an Isolated app, a place, plus the defaults that an app the user
- * has not set follows. Immutable. A store that cannot be read back reads as {@link #EMPTY}, in which every app is Protected.
+ * The policy of every app per user: a profile, per-class values and, for an Isolated app, a place, plus the defaults that an
+ * app the user has not set follows. Immutable. A store that cannot be read back reads as {@link #EMPTY}, in which every app is
+ * Protected.
  */
 final class PolicyStore {
     static final int MAX_APPS = 4096;
+    /** Largest user id whose ordinary app range fits in a signed 32-bit int. */
+    static final int MAX_USER_ID = (Integer.MAX_VALUE - MirrorPlan.LAST_APP_ID) / MirrorPlan.USER_OFFSET;
     /**
      * The size in bytes of the largest store that can be legal (G6): the header, the defaults, the count, and for each of
-     * {@link #MAX_APPS} apps a name of 255 characters (two bytes of length) and a policy of ten bytes. The service reads a file
-     * up to this size; a smaller limit would turn a full store into "every app is Protected" at the next start.
+     * {@link #MAX_APPS} entries a 4-byte user id, a name of 255 characters (two bytes of length) and a policy of ten bytes. The
+     * service reads a file up to this size; a smaller limit would turn a full store into "every app is Protected" at the next
+     * start.
      */
-    static final int MAX_ENCODED_BYTES = 5 + 10 + 4 + MAX_APPS * (2 + 255 + 10);
+    static final int MAX_ENCODED_BYTES = 5 + 10 + 4 + MAX_APPS * (4 + 2 + 255 + 10);
     private static final int MAGIC = 0x434D5031;
-    /** Version 2 added the location class and the place of an app; a version 1 file reads with the new parts at their defaults. */
-    private static final int VERSION = 2;
+    /**
+     * Version 2 added the location class and the place of an app; version 3 keys each entry by {@code (userId, packageName)}
+     * (ADR-371). Version 1 and version 2 files read transparently with {@code userId = 0}.
+     */
+    private static final int VERSION = 3;
     private static final int VERSION_1_CLASSES = 3;
     private static final Pattern PACKAGE = Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+");
+
+    /** One package in one Android user. */
+    static final class AppKey implements Comparable<AppKey> {
+        final int userId;
+        final String pkg;
+
+        AppKey(int userId, String pkg) {
+            if (!validUserId(userId)) {
+                throw new IllegalArgumentException("invalid userId");
+            }
+            if (!validPackage(pkg)) {
+                throw new IllegalArgumentException("not a package name");
+            }
+            this.userId = userId;
+            this.pkg = pkg;
+        }
+
+        @Override
+        public int compareTo(AppKey o) {
+            int c = Integer.compare(userId, o.userId);
+            return c != 0 ? c : pkg.compareTo(o.pkg);
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (!(o instanceof AppKey)) {
+                return false;
+            }
+            AppKey other = (AppKey) o;
+            return userId == other.userId && pkg.equals(other.pkg);
+        }
+
+        @Override
+        public int hashCode() {
+            return userId * 31 + pkg.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return userId == 0 ? pkg : userId + "/" + pkg;
+        }
+    }
 
     /** A profile, the classes the user set on top of it and the place of the persona (0 is Automatic). */
     static final class AppPolicy {
@@ -92,11 +142,15 @@ final class PolicyStore {
     static final PolicyStore EMPTY = new PolicyStore(AppPolicy.PROTECTED, new TreeMap<>());
 
     final AppPolicy defaults;
-    private final TreeMap<String, AppPolicy> apps;
+    private final TreeMap<AppKey, AppPolicy> apps;
 
-    private PolicyStore(AppPolicy defaults, TreeMap<String, AppPolicy> apps) {
+    private PolicyStore(AppPolicy defaults, TreeMap<AppKey, AppPolicy> apps) {
         this.defaults = defaults;
         this.apps = apps;
+    }
+
+    static boolean validUserId(int userId) {
+        return userId >= 0 && userId <= MAX_USER_ID;
     }
 
     static boolean validPackage(String name) {
@@ -114,32 +168,68 @@ final class PolicyStore {
                 && d.value(Cls.SETTINGS) == Profiles.defaultValue(d.profile, Cls.SETTINGS);
     }
 
-    AppPolicy policyOf(String pkg) {
-        AppPolicy p = apps.get(pkg);
+    private AppPolicy lookup(int userId, String pkg) {
+        if (!validUserId(userId) || !validPackage(pkg)) {
+            return null;
+        }
+        return apps.get(new AppKey(userId, pkg));
+    }
+
+    AppPolicy policyOf(int userId, String pkg) {
+        AppPolicy p = lookup(userId, pkg);
         return p != null ? p : defaults;
     }
 
-    /** What is enforced for the app: its own value, or what an app without an entry gets (see {@link #valueWithoutEntry}). */
-    Value value(String pkg, Cls c) {
-        AppPolicy p = apps.get(pkg);
+    AppPolicy policyOf(String pkg) {
+        return policyOf(0, pkg);
+    }
+
+    /** What is enforced for the app in {@code userId}: its own value, or what an app without an entry gets. */
+    Value value(int userId, String pkg, Cls c) {
+        AppPolicy p = lookup(userId, pkg);
         return p != null ? p.value(c) : valueWithoutEntry(c);
+    }
+
+    Value value(String pkg, Cls c) {
+        return value(0, pkg, c);
     }
 
     /**
      * The value of a class for an app that has no entry. The defaults give it; only Isolated defaults reach its location
-     * (D5): {@link MirrorPlan#locationPackages} then lists every installed app, so each gets a persona of its own, and Protected
+     * (D5): {@link MirrorPlan#locationApps} then lists every installed app, so each gets a persona of its own, and Protected
      * defaults leave the location real.
      */
     Value valueWithoutEntry(Cls c) {
         return c == Cls.LOCATION && defaults.profile != Profile.ISOLATED ? Value.REAL : defaults.value(c);
     }
 
-    boolean hasEntry(String pkg) {
-        return apps.containsKey(pkg);
+    boolean hasEntry(int userId, String pkg) {
+        return lookup(userId, pkg) != null;
     }
 
-    Set<String> configured() {
+    boolean hasEntry(String pkg) {
+        return hasEntry(0, pkg);
+    }
+
+    /** All configured {@code (userId, packageName)} entries across every user. */
+    Set<AppKey> configuredApps() {
         return Collections.unmodifiableSet(apps.keySet());
+    }
+
+    /** Configured package names in {@code userId}. */
+    Set<String> configuredForUser(int userId) {
+        Set<String> out = new TreeSet<>();
+        for (AppKey key : apps.keySet()) {
+            if (key.userId == userId) {
+                out.add(key.pkg);
+            }
+        }
+        return Collections.unmodifiableSet(out);
+    }
+
+    /** Configured package names in user 0. */
+    Set<String> configured() {
+        return configuredForUser(0);
     }
 
     PolicyStore withDefaults(AppPolicy d) {
@@ -149,26 +239,46 @@ final class PolicyStore {
         return new PolicyStore(d, apps);
     }
 
-    PolicyStore withApp(String pkg, AppPolicy p) {
-        if (!validPackage(pkg)) {
-            throw new IllegalArgumentException("not a package name");
-        }
-        if (!apps.containsKey(pkg) && apps.size() >= MAX_APPS) {
+    PolicyStore withApp(int userId, String pkg, AppPolicy p) {
+        AppKey key = new AppKey(userId, pkg);
+        if (!apps.containsKey(key) && apps.size() >= MAX_APPS) {
             throw new IllegalStateException("too many configured apps");
         }
-        TreeMap<String, AppPolicy> next = new TreeMap<>(apps);
-        next.put(pkg, p);
+        TreeMap<AppKey, AppPolicy> next = new TreeMap<>(apps);
+        next.put(key, p);
         return new PolicyStore(defaults, next);
     }
 
-    /** The app follows the defaults again. */
-    PolicyStore without(String pkg) {
-        if (!apps.containsKey(pkg)) {
+    PolicyStore withApp(String pkg, AppPolicy p) {
+        return withApp(0, pkg, p);
+    }
+
+    /** The app in {@code userId} follows the defaults again. */
+    PolicyStore without(int userId, String pkg) {
+        if (!hasEntry(userId, pkg)) {
             return this;
         }
-        TreeMap<String, AppPolicy> next = new TreeMap<>(apps);
-        next.remove(pkg);
+        TreeMap<AppKey, AppPolicy> next = new TreeMap<>(apps);
+        next.remove(new AppKey(userId, pkg));
         return new PolicyStore(defaults, next);
+    }
+
+    PolicyStore without(String pkg) {
+        return without(0, pkg);
+    }
+
+    /** Removes every entry belonging to {@code userId}, leaving all other users untouched. */
+    PolicyStore withoutUser(int userId) {
+        TreeMap<AppKey, AppPolicy> next = null;
+        for (AppKey key : apps.keySet()) {
+            if (key.userId == userId) {
+                if (next == null) {
+                    next = new TreeMap<>(apps);
+                }
+                next.remove(key);
+            }
+        }
+        return next == null ? this : new PolicyStore(defaults, next);
     }
 
     byte[] encode() {
@@ -179,8 +289,9 @@ final class PolicyStore {
             out.writeByte(VERSION);
             writePolicy(out, defaults);
             out.writeInt(apps.size());
-            for (Map.Entry<String, AppPolicy> e : apps.entrySet()) {
-                out.writeUTF(e.getKey());
+            for (Map.Entry<AppKey, AppPolicy> e : apps.entrySet()) {
+                out.writeInt(e.getKey().userId);
+                out.writeUTF(e.getKey().pkg);
                 writePolicy(out, e.getValue());
             }
             return bytes.toByteArray();
@@ -189,7 +300,7 @@ final class PolicyStore {
         }
     }
 
-    /** The store that {@code data} holds, or {@link #EMPTY} for anything that is not exactly a store this version wrote. */
+    /** The store that {@code data} holds, or {@link #EMPTY} for anything that is not a valid v1, v2 or v3 store. */
     static PolicyStore decode(byte[] data) {
         if (data == null) {
             return EMPTY;
@@ -199,7 +310,7 @@ final class PolicyStore {
                 return EMPTY;
             }
             int version = in.readByte();
-            if (version != 1 && version != VERSION) {
+            if (version != 1 && version != 2 && version != VERSION) {
                 return EMPTY;
             }
             AppPolicy d = readPolicy(in, version);
@@ -210,11 +321,16 @@ final class PolicyStore {
             if (n < 0 || n > MAX_APPS) {
                 return EMPTY;
             }
-            TreeMap<String, AppPolicy> apps = new TreeMap<>();
+            TreeMap<AppKey, AppPolicy> apps = new TreeMap<>();
             for (int i = 0; i < n; i++) {
+                int userId = version >= 3 ? in.readInt() : 0;
                 String pkg = in.readUTF();
                 AppPolicy p = readPolicy(in, version);
-                if (p == null || !validPackage(pkg) || apps.put(pkg, p) != null) {
+                if (p == null || !validUserId(userId) || !validPackage(pkg)) {
+                    return EMPTY;
+                }
+                AppKey key = new AppKey(userId, pkg);
+                if (apps.put(key, p) != null) {
                     return EMPTY;
                 }
             }

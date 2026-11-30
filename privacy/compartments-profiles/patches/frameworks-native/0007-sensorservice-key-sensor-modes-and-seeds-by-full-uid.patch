@@ -1,0 +1,79 @@
+From 9f5bfd63a870ec9961e99a39254c9130dc252c09 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 30 Nov 2026 16:40:06 +0100
+Subject: [PATCH] sensorservice: key sensor modes and seeds by full uid
+ (ADR-371)
+
+---
+ services/sensorservice/SensorModes.h | 33 +++++++++++++++++-----------
+ 1 file changed, 20 insertions(+), 13 deletions(-)
+
+diff --git a/services/sensorservice/SensorModes.h b/services/sensorservice/SensorModes.h
+index 33624c2..460feee 100644
+--- a/services/sensorservice/SensorModes.h
++++ b/services/sensorservice/SensorModes.h
+@@ -38,10 +38,17 @@ constexpr uint32_t kLastAppId = 19999;
+ constexpr uint32_t kFirstSandboxId = 20000;
+ constexpr uint32_t kLastSandboxId = 29999;
+ 
+-// The app id that a uid answers to: its id without the user, and for the SDK sandbox of an app the id of the host app.
+-inline uint32_t hostAppId(uid_t uid) {
++// True when uid is an ordinary host app uid in some Android user (app id in 10000..19999).
++inline bool isOrdinaryAppUid(uint64_t uid) {
++    if (uid < kFirstAppId || uid > UINT32_MAX) return false;
++    const uint64_t appId = uid % AID_USER_OFFSET;
++    return appId >= kFirstAppId && appId <= kLastAppId;
++}
++
++// The host uid that a uid answers to: itself, and for the SDK sandbox of an app the host app uid in the same user.
++inline uint32_t hostUid(uid_t uid) {
+     const uint32_t appId = uid % AID_USER_OFFSET;
+-    return (appId >= kFirstSandboxId && appId <= kLastSandboxId) ? appId - (kFirstSandboxId - kFirstAppId) : appId;
++    return (appId >= kFirstSandboxId && appId <= kLastSandboxId) ? uid - (kFirstSandboxId - kFirstAppId) : uid;
+ }
+ 
+ // The types that SUBSTITUTE replaces and BLOCKED drops: the three motion sensors and their uncalibrated variants.
+@@ -108,12 +115,12 @@ public:
+                 haveActivity = true;
+             } else if (line.size() >= 3 && line[0] == 'a' && line[1] == ' ' && haveDefault) {
+                 const size_t sp = line.find(' ', 2);
+-                uint64_t appId = 0;
++                uint64_t uid = 0;
+                 SensorMode m;
+-                if (sp == std::string::npos || !parseDecimal(line.substr(2, sp - 2), &appId) ||
+-                    appId < kFirstAppId || appId > kLastAppId ||
++                if (sp == std::string::npos || !parseDecimal(line.substr(2, sp - 2), &uid) ||
++                    !isOrdinaryAppUid(uid) ||
+                     !parseMode(line.substr(sp + 1), &m) ||
+-                    !perApp.emplace(static_cast<uint32_t>(appId), m).second) {
++                    !perApp.emplace(static_cast<uint32_t>(uid), m).second) {
+                     reset();
+                     return false;
+                 }
+@@ -130,17 +137,17 @@ public:
+         return true;
+     }
+ 
+-    // Native daemons and platform uids keep the unchanged event; an app, in any user, and its SDK sandbox follow the line of the
+-    // app or the default.
++    // Native daemons and platform uids keep the unchanged event; an app uid and its SDK sandbox in the same user follow the line
++    // of that uid or the default.
+     SensorMode modeFor(uid_t uid) const {
+         if (!shouldFoldFor(uid)) return SensorMode::RAW;
+-        auto it = mPerApp.find(hostAppId(uid));
++        auto it = mPerApp.find(hostUid(uid));
+         return it != mPerApp.end() ? it->second : mDefault;
+     }
+ 
+-    // The seed of the invented streams of one app: the same for the app, its sandbox and its copies in other users on this
+-    // phone, different between apps and between phones.
+-    uint64_t seedFor(uid_t uid) const { return mix(mSalt ^ (static_cast<uint64_t>(hostAppId(uid)) * 0x9E3779B97F4A7C15ull)); }
++    // The seed of the invented streams of one app uid: the same for the uid and its SDK sandbox in that user, different across
++    // users/profiles, apps and phones.
++    uint64_t seedFor(uid_t uid) const { return mix(mSalt ^ (static_cast<uint64_t>(hostUid(uid)) * 0x9E3779B97F4A7C15ull)); }
+ 
+     // What the phone is doing now, the same for every app: STILL when the file has no "t" line or cannot be used.
+     Activity activity() const { return mActivity; }
+-- 
+2.47.3
+
