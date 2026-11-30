@@ -1,0 +1,77 @@
+From 29b3dc1c6914d037c611cb6b33a04482b2be8f3e Mon Sep 17 00:00:00 2001
+From: oblivios <dev@oblivios.invalid>
+Date: Mon, 30 Nov 2026 22:03:36 +0100
+Subject: [PATCH] telephony: pad 3-digit MNCs per MCC in CellSubset (M4)
+
+Syncs the Telephony copy of CellSubset with frameworks/base to format 3-digit
+MNCs per AOSP MccTable for the 18 3-digit-MNC countries (M4).
+---
+ src/com/android/phone/CellSubset.java | 39 ++++++++++++++++++++++++++-
+ 1 file changed, 38 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/phone/CellSubset.java b/src/com/android/phone/CellSubset.java
+index fdbcecc..48f55ad 100644
+--- a/src/com/android/phone/CellSubset.java
++++ b/src/com/android/phone/CellSubset.java
+@@ -26,6 +26,39 @@ final class CellSubset {
+     static final int RETURNED = 8;
+     private static final int MAX_DIGITS = 10;
+ 
++    /**
++     * MCCs whose MNCs are 3 digits wide [verified-in-source: frameworks/opt/telephony/.../MccTable.java:325-342] (audit M4).
++     */
++    static boolean isThreeDigitMncMcc(int mcc) {
++        switch (mcc) {
++            case 302: // Canada
++            case 310: case 311: case 312: case 313: case 314: case 315: case 316: // United States
++            case 334: // Mexico
++            case 338: // Jamaica
++            case 342: // Barbados
++            case 344: // Antigua and Barbuda
++            case 346: // Cayman Islands
++            case 348: // British Virgin Islands
++            case 365: // Anguilla
++            case 708: // Honduras
++            case 722: // Argentina
++            case 732: // Colombia
++                return true;
++            default:
++                return false;
++        }
++    }
++
++    /** Formats an integer MNC with its MCC's minimum digit width (3 for {@link #isThreeDigitMncMcc}, 2 otherwise). */
++    static String formatMnc(int mcc, int mnc) {
++        int minWidth = isThreeDigitMncMcc(mcc) ? 3 : 2;
++        String s = Integer.toString(mnc);
++        while (s.length() < minWidth) {
++            s = "0" + s;
++        }
++        return s;
++    }
++
+     static final class Cell {
+         final int mcc;
+         final int mnc;
+@@ -34,7 +67,7 @@ final class CellSubset {
+         final long cid;
+ 
+         Cell(int mcc, int mnc, int tac, long cid) {
+-            this(mcc, mnc, (mnc < 10 ? "0" : "") + mnc, tac, cid);
++            this(mcc, mnc, formatMnc(mcc, mnc), tac, cid);
+         }
+ 
+         Cell(int mcc, int mnc, String mncStr, int tac, long cid) {
+@@ -108,6 +141,10 @@ final class CellSubset {
+             if (list.size() >= MAX_PER_PLACE) {
+                 throw new IllegalArgumentException("too many cells for one place");
+             }
++            int minWidth = isThreeDigitMncMcc((int) mcc) ? 3 : 2;
++            while (mncStr.length() < minWidth) {
++                mncStr = "0" + mncStr;
++            }
+             list.add(new Cell((int) mcc, (int) mnc, mncStr, (int) tac, cid));
+         }
+         return new CellSubset(out);
+-- 
+2.47.3

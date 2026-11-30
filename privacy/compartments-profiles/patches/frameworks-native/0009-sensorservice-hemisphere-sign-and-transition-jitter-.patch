@@ -1,0 +1,329 @@
+From 5057c0c8d85bedcbc876229fb515ec4a1663c91b Mon Sep 17 00:00:00 2001
+From: oblivios <dev@oblivios.invalid>
+Date: Mon, 30 Nov 2026 22:03:36 +0100
+Subject: [PATCH] sensorservice: real persona hemisphere sign and per-app
+ transition jitter (M3)
+
+Parses h <uid> S|N hemisphere overrides in sensor_modes so southern-hemisphere
+personas get negative magnetic inclination (positive Z), and delays activity
+transitions by a deterministic 0..15 s per-app jitter in CLOCK_BOOTTIME so two
+Isolated apps cannot correlate activity changes to the same timestamp (M3).
+---
+ .../sensorservice/SensorEventConnection.cpp   |  7 +-
+ services/sensorservice/SensorModeSource.h     | 22 +++++-
+ services/sensorservice/SensorModes.h          | 71 +++++++++++++++++--
+ services/sensorservice/SubstituteStream.h     | 30 +++++---
+ 4 files changed, 110 insertions(+), 20 deletions(-)
+
+diff --git a/services/sensorservice/SensorEventConnection.cpp b/services/sensorservice/SensorEventConnection.cpp
+index ea2e680..a64c790 100644
+--- a/services/sensorservice/SensorEventConnection.cpp
++++ b/services/sensorservice/SensorEventConnection.cpp
+@@ -336,7 +336,7 @@ status_t SensorService::SensorEventConnection::sendEvents(
+     const auto modes = sensorModeSource().table();
+     const SensorMode mode = modes->modeFor(mUid);
+     const uint64_t seed = modes->seedFor(mUid);
+-    const Activity activity = modes->activity();
++    const bool southern = modes->isSouthern(mUid);
+     if (scratch) {
+         size_t i=0;
+         while (i<numEvents) {
+@@ -389,7 +389,8 @@ status_t SensorService::SensorEventConnection::sendEvents(
+                     // the AppOp.
+                     if (hasSensorAccess() && noteOpIfRequired(buffer[i])) {
+                         scratch[count] = buffer[i];
+-                        if (applyMode(&scratch[count], mode, seed, activity)) {
++                        if (applyMode(&scratch[count], mode, seed,
++                                modes->activityFor(seed, scratch[count].timestamp), southern)) {
+                             count++;
+                         }
+                     }
+@@ -408,7 +409,7 @@ status_t SensorService::SensorEventConnection::sendEvents(
+                 // scratch would alias the buffer that the other connections read: change a copy.
+                 sanitizedBuffer.reset(new sensors_event_t[numEvents]);
+                 scratch = sanitizedBuffer.get();
+-                count = copyEventsApplyingMode(buffer, numEvents, scratch, mode, seed, activity);
++                count = copyEventsApplyingMode(buffer, numEvents, scratch, mode, seed, *modes, southern);
+             } else {
+                 scratch = const_cast<sensors_event_t *>(buffer);
+                 count = numEvents;
+diff --git a/services/sensorservice/SensorModeSource.h b/services/sensorservice/SensorModeSource.h
+index 98da334..bb460c2 100644
+--- a/services/sensorservice/SensorModeSource.h
++++ b/services/sensorservice/SensorModeSource.h
+@@ -15,6 +15,7 @@
+ #include "SensorModes.h"
+ 
+ #include <cerrno>
++#include <ctime>
+ #include <fcntl.h>
+ #include <sys/stat.h>
+ #include <unistd.h>
+@@ -32,11 +33,19 @@ namespace android {
+ class SensorModeSource {
+ public:
+     using Clock = std::function<std::chrono::steady_clock::time_point()>;
++    using BootClock = std::function<int64_t()>;
++
++    static int64_t defaultBootTimeNs() {
++        struct timespec ts;
++        if (clock_gettime(CLOCK_BOOTTIME, &ts) != 0) return 0;
++        return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + static_cast<int64_t>(ts.tv_nsec);
++    }
+ 
+     // requiredOwner is AID_SYSTEM in the service; the test passes its own uid.
+     SensorModeSource(std::string path, uid_t requiredOwner,
+-                     Clock clock = [] { return std::chrono::steady_clock::now(); })
+-        : mPath(std::move(path)), mOwner(requiredOwner), mClock(std::move(clock)),
++                     Clock clock = [] { return std::chrono::steady_clock::now(); },
++                     BootClock bootClock = defaultBootTimeNs)
++        : mPath(std::move(path)), mOwner(requiredOwner), mClock(std::move(clock)), mBootClock(std::move(bootClock)),
+           mTable(std::make_shared<const SensorModeTable>()) {}
+ 
+     // The current table. Never null; the status quo (every app folded) until a file has been read.
+@@ -91,6 +100,14 @@ private:
+         if (!next->parse(text)) {
+             return;
+         }
++        if (mHaveSignature) {
++            const auto prev = std::atomic_load(&mTable);
++            if (next->activity() != prev->activity()) {
++                next->setActivityTransition(prev->activity(), mBootClock());
++            } else {
++                next->setActivityTransition(prev->prevActivity(), prev->transitionNs());
++            }
++        }
+         mHaveSignature = true;
+         mIno = st.st_ino;
+         mSec = st.st_mtim.tv_sec;
+@@ -102,6 +119,7 @@ private:
+     const std::string mPath;
+     const uid_t mOwner;
+     const Clock mClock;
++    const BootClock mBootClock;
+     std::mutex mLock;
+     std::atomic<std::chrono::steady_clock::rep> mNextCheckTicks{std::numeric_limits<std::chrono::steady_clock::rep>::min()};
+     bool mHaveSignature = false;
+diff --git a/services/sensorservice/SensorModes.h b/services/sensorservice/SensorModes.h
+index 768a4d3..940a2be 100644
+--- a/services/sensorservice/SensorModes.h
++++ b/services/sensorservice/SensorModes.h
+@@ -24,6 +24,7 @@
+ 
+ #include <cstdint>
+ #include <map>
++#include <set>
+ #include <string>
+ 
+ namespace android {
+@@ -107,28 +108,35 @@ public:
+     // Replaces the table with what text holds. Any text that is not exactly a file of the format above (a missing or repeated
+     // "s" or "d" line, an unknown mode, an app id outside 10000 to 19999, a line without a newline, more than 8192 lines) leaves
+     // the status quo and returns false.
++    static constexpr int64_t kMaxTransitionJitterNs = 15LL * 1000 * 1000 * 1000;
++
+     bool parse(const std::string& text) {
+         uint64_t salt = 0;
+         SensorMode dflt = SensorMode::FOLDED;
+         Activity activity = Activity::STILL;
+         bool haveSalt = false, haveDefault = false, haveActivity = false;
+         std::map<uint32_t, SensorMode> perApp;
++        std::set<uint32_t> seenHemi;
++        std::set<uint32_t> southern;
+         size_t pos = 0, lines = 0;
+         while (pos < text.size()) {
+             const size_t nl = text.find('\n', pos);
+             if (nl == std::string::npos || ++lines > kMaxLines) { return false; }
+             const std::string line = text.substr(pos, nl - pos);
+             pos = nl + 1;
+-            if (line.size() >= 3 && line[0] == 's' && line[1] == ' ' && !haveSalt && !haveDefault && perApp.empty()) {
++            if (line.size() >= 3 && line[0] == 's' && line[1] == ' ' && !haveSalt && !haveDefault && perApp.empty() &&
++                seenHemi.empty()) {
+                 if (!parseHex(line.substr(2), &salt)) { return false; }
+                 haveSalt = true;
+-            } else if (line.size() >= 3 && line[0] == 'd' && line[1] == ' ' && haveSalt && !haveDefault && perApp.empty()) {
++            } else if (line.size() >= 3 && line[0] == 'd' && line[1] == ' ' && haveSalt && !haveDefault && perApp.empty() &&
++                       seenHemi.empty()) {
+                 if (!parseMode(line.substr(2), &dflt)) { return false; }
+                 haveDefault = true;
+-            } else if (line.size() >= 3 && line[0] == 't' && line[1] == ' ' && haveDefault && !haveActivity && perApp.empty()) {
++            } else if (line.size() >= 3 && line[0] == 't' && line[1] == ' ' && haveDefault && !haveActivity &&
++                       perApp.empty() && seenHemi.empty()) {
+                 if (!parseActivity(line.substr(2), &activity)) { return false; }
+                 haveActivity = true;
+-            } else if (line.size() >= 3 && line[0] == 'a' && line[1] == ' ' && haveDefault) {
++            } else if (line.size() >= 3 && line[0] == 'a' && line[1] == ' ' && haveDefault && seenHemi.empty()) {
+                 const size_t sp = line.find(' ', 2);
+                 uint64_t uid = 0;
+                 SensorMode m;
+@@ -138,6 +146,20 @@ public:
+                     !perApp.emplace(static_cast<uint32_t>(uid), m).second) {
+                     return false;
+                 }
++            } else if (line.size() >= 3 && line[0] == 'h' && line[1] == ' ' && haveDefault) {
++                const size_t sp = line.find(' ', 2);
++                uint64_t uid = 0;
++                if (sp == std::string::npos || !parseDecimal(line.substr(2, sp - 2), &uid) ||
++                    !isOrdinaryAppUid(uid) ||
++                    !seenHemi.insert(static_cast<uint32_t>(uid)).second) {
++                    return false;
++                }
++                const std::string hemi = line.substr(sp + 1);
++                if (hemi == "S") {
++                    southern.insert(static_cast<uint32_t>(uid));
++                } else if (hemi != "N") {
++                    return false;
++                }
+             } else {
+                 return false;
+             }
+@@ -146,7 +168,10 @@ public:
+         mSalt = salt;
+         mDefault = dflt;
+         mActivity = activity;
++        mPrevActivity = activity;
++        mTransitionNs = 0;
+         mPerApp = std::move(perApp);
++        mSouthern = std::move(southern);
+         return true;
+     }
+ 
+@@ -158,12 +183,35 @@ public:
+         return it != mPerApp.end() ? it->second : mDefault;
+     }
+ 
++    // True when the app's persona place lies in the southern hemisphere (audit M3); SDK sandboxes follow their host uid.
++    bool isSouthern(uid_t uid) const {
++        return shouldFoldFor(uid) && mSouthern.count(hostUid(uid)) != 0;
++    }
++
+     // The seed of the invented streams of one app uid: the same for the uid and its SDK sandbox in that user, different across
+     // users/profiles, apps and phones.
+     uint64_t seedFor(uid_t uid) const { return mix(mSalt ^ (static_cast<uint64_t>(hostUid(uid)) * 0x9E3779B97F4A7C15ull)); }
+ 
+-    // What the phone is doing now, the same for every app: STILL when the file has no "t" line or cannot be used.
++    // What the phone is doing now: STILL when the file has no "t" line or cannot be used.
+     Activity activity() const { return mActivity; }
++    Activity prevActivity() const { return mPrevActivity; }
++    int64_t transitionNs() const { return mTransitionNs; }
++
++    // Records the prior activity and boot-time transition timestamp so each app transitions at an independent per-seed offset (audit M3).
++    void setActivityTransition(Activity prev, int64_t transitionNs) {
++        mPrevActivity = prev;
++        mTransitionNs = transitionNs;
++    }
++
++    // Effective activity for an app with `seed` at sensor event timestamp `eventTimestampNs`: holds `mPrevActivity` for a
++    // deterministic per-app, per-transition jitter in [0, kMaxTransitionJitterNs) so two Isolated apps never correlate on
++    // simultaneous activity transitions while two connections of the same app always agree (audit M3).
++    Activity activityFor(uint64_t seed, int64_t eventTimestampNs) const {
++        if (mActivity == mPrevActivity || mTransitionNs <= 0) return mActivity;
++        const uint64_t h = mix(seed ^ static_cast<uint64_t>(mTransitionNs) ^ 0xA171717E55EED001ull);
++        const int64_t delayNs = static_cast<int64_t>(h % static_cast<uint64_t>(kMaxTransitionJitterNs));
++        return (eventTimestampNs - mTransitionNs < delayNs) ? mPrevActivity : mActivity;
++    }
+ 
+     static uint64_t mix(uint64_t z) {
+         z += 0x9E3779B97F4A7C15ull;
+@@ -175,7 +223,15 @@ public:
+ private:
+     static constexpr size_t kMaxLines = 8192;
+ 
+-    void reset() { mSalt = 0; mDefault = SensorMode::FOLDED; mActivity = Activity::STILL; mPerApp.clear(); }
++    void reset() {
++        mSalt = 0;
++        mDefault = SensorMode::FOLDED;
++        mActivity = Activity::STILL;
++        mPrevActivity = Activity::STILL;
++        mTransitionNs = 0;
++        mPerApp.clear();
++        mSouthern.clear();
++    }
+ 
+     static bool parseActivity(const std::string& s, Activity* out) {
+         if (s == "STILL") *out = Activity::STILL;
+@@ -222,7 +278,10 @@ private:
+     uint64_t mSalt = 0;
+     SensorMode mDefault = SensorMode::FOLDED;
+     Activity mActivity = Activity::STILL;
++    Activity mPrevActivity = Activity::STILL;
++    int64_t mTransitionNs = 0;
+     std::map<uint32_t, SensorMode> mPerApp;
++    std::set<uint32_t> mSouthern;
+ };
+ 
+ }  // namespace android
+diff --git a/services/sensorservice/SubstituteStream.h b/services/sensorservice/SubstituteStream.h
+index c06fb64..9668a51 100644
+--- a/services/sensorservice/SubstituteStream.h
++++ b/services/sensorservice/SubstituteStream.h
+@@ -70,7 +70,7 @@ inline bool substitutes(int32_t type) {
+ 
+ // Writes the first three values of an event of a motion type (and zero as the bias of an uncalibrated one), or the one value of
+ // an air pressure event; the rest of the event is left as it is. Returns false, touching nothing, for any other type.
+-inline bool substituteEvent(sensors_event_t* e, uint64_t seed, Activity a) {
++inline bool substituteEvent(sensors_event_t* e, uint64_t seed, Activity a, bool southern = false) {
+     using namespace substitute_detail;
+     if (!substitutes(e->type)) return false;
+     if (isPressureType(e->type)) {
+@@ -111,10 +111,10 @@ inline bool substituteEvent(sensors_event_t* e, uint64_t seed, Activity a) {
+         }
+         default: {  // magnetic field, calibrated and uncalibrated
+             const float magnitude = perSeed(seed, 3, 32.0f, 52.0f);          // microtesla
+-            // shortcut: the dip is the northern one (positive) for every place; the sensor file holds no place, so the
+-            // southern-hemisphere sign of audit M3 waits until `sensor_modes` carries a hemisphere per app. A seed-random sign
+-            // is worse than this (half the apps of a northern persona would show a southern dip).
+-            const float inclination = perSeed(seed, 4, 0.70f, 1.10f);  // radians
++            // Magnetic inclination is positive (downward) in the northern hemisphere and negative (upward) in the southern
++            // hemisphere, driven by the persona place's latitude via `sensor_modes` (audit M3).
++            const float dip = perSeed(seed, 4, 0.70f, 1.10f);  // radians
++            const float inclination = southern ? -dip : dip;
+             const float azimuth = perSeed(seed, 5, 0.0f, 6.283185f);
+             const float sigma = 0.15f + 0.2f * drive + 0.1f * walk;
+             v[0] = magnitude * std::cos(inclination) * std::cos(azimuth) + sigma * gauss(seed, e->timestamp, 7);
+@@ -133,7 +133,7 @@ inline bool substituteEvent(sensors_event_t* e, uint64_t seed, Activity a) {
+ }
+ 
+ // Applies a mode to one event in place. Returns false when the event is not to be delivered.
+-inline bool applyMode(sensors_event_t* e, SensorMode m, uint64_t seed, Activity a) {
++inline bool applyMode(sensors_event_t* e, SensorMode m, uint64_t seed, Activity a, bool southern = false) {
+     switch (m) {
+         case SensorMode::RAW:
+             return true;
+@@ -143,7 +143,7 @@ inline bool applyMode(sensors_event_t* e, SensorMode m, uint64_t seed, Activity
+             return true;
+         case SensorMode::SUBSTITUTE:
+             if (isDerivedMotionType(e->type) || isAdditionalInfoType(e->type)) return false;
+-            substituteEvent(e, seed, a);
++            substituteEvent(e, seed, a, southern);
+             return true;
+         case SensorMode::BLOCKED:
+             return !isMotionType(e->type) && !isDerivedMotionType(e->type) && !isAdditionalInfoType(e->type);
+@@ -167,11 +167,23 @@ inline bool modeTouches(SensorMode m, int32_t type) {
+ // Copies n events from in to out, applies the mode to each copy and leaves out the events that are not to be delivered.
+ // in is never written: it is shared with the other connections. Returns the number of events written to out.
+ inline size_t copyEventsApplyingMode(const sensors_event_t* in, size_t n, sensors_event_t* out, SensorMode m,
+-                                     uint64_t seed, Activity a) {
++                                     uint64_t seed, Activity a, bool southern = false) {
+     size_t count = 0;
+     for (size_t i = 0; i < n; i++) {
+         out[count] = in[i];
+-        if (applyMode(&out[count], m, seed, a)) count++;
++        if (applyMode(&out[count], m, seed, a, southern)) count++;
++    }
++    return count;
++}
++
++// Per-event variant that resolves each event's jittered activity against `modes` (audit M3).
++inline size_t copyEventsApplyingMode(const sensors_event_t* in, size_t n, sensors_event_t* out, SensorMode m,
++                                     uint64_t seed, const SensorModeTable& modes, bool southern) {
++    size_t count = 0;
++    for (size_t i = 0; i < n; i++) {
++        out[count] = in[i];
++        const Activity a = modes.activityFor(seed, out[count].timestamp);
++        if (applyMode(&out[count], m, seed, a, southern)) count++;
+     }
+     return count;
+ }
+-- 
+2.47.3

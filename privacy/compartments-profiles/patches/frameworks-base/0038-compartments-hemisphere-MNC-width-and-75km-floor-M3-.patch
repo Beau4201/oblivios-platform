@@ -1,0 +1,230 @@
+From 8a886b31933dc09934c0acba711bb1ff346ea9fd Mon Sep 17 00:00:00 2001
+From: oblivios <dev@oblivios.invalid>
+Date: Mon, 30 Nov 2026 22:03:36 +0100
+Subject: [PATCH] compartments: hemisphere lines, per-MCC MNC width, and 75 km
+ place floor (M3, M4, M5)
+
+Emits persona hemisphere lines (h <uid> S) in sensor_modes after applyPersona
+updates mPersona (M3), pads 3-digit MNCs per AOSP MccTable in CellSubset (M4),
+and raises the small-country automatic place distance floor to 75 km with
+farthest-only fallback (M5).
+---
+ .../server/compartments/CellSubset.java       | 39 ++++++++++++++++++-
+ .../CompartmentsPolicyService.java            | 12 +++---
+ .../server/compartments/MirrorPlan.java       | 27 +++++++++++++
+ .../android/server/compartments/Places.java   | 34 ++++++++--------
+ 4 files changed, 89 insertions(+), 23 deletions(-)
+
+diff --git a/services/core/java/com/android/server/compartments/CellSubset.java b/services/core/java/com/android/server/compartments/CellSubset.java
+index 6b4af7a..9e2107a 100644
+--- a/services/core/java/com/android/server/compartments/CellSubset.java
++++ b/services/core/java/com/android/server/compartments/CellSubset.java
+@@ -26,6 +26,39 @@ final class CellSubset {
+     static final int RETURNED = 8;
+     private static final int MAX_DIGITS = 10;
+ 
++    /**
++     * MCCs whose MNCs are 3 digits wide [verified-in-source: frameworks/opt/telephony/.../MccTable.java:325-342] (audit M4).
++     */
++    static boolean isThreeDigitMncMcc(int mcc) {
++        switch (mcc) {
++            case 302: // Canada
++            case 310: case 311: case 312: case 313: case 314: case 315: case 316: // United States
++            case 334: // Mexico
++            case 338: // Jamaica
++            case 342: // Barbados
++            case 344: // Antigua and Barbuda
++            case 346: // Cayman Islands
++            case 348: // British Virgin Islands
++            case 365: // Anguilla
++            case 708: // Honduras
++            case 722: // Argentina
++            case 732: // Colombia
++                return true;
++            default:
++                return false;
++        }
++    }
++
++    /** Formats an integer MNC with its MCC's minimum digit width (3 for {@link #isThreeDigitMncMcc}, 2 otherwise). */
++    static String formatMnc(int mcc, int mnc) {
++        int minWidth = isThreeDigitMncMcc(mcc) ? 3 : 2;
++        String s = Integer.toString(mnc);
++        while (s.length() < minWidth) {
++            s = "0" + s;
++        }
++        return s;
++    }
++
+     static final class Cell {
+         final int mcc;
+         final int mnc;
+@@ -34,7 +67,7 @@ final class CellSubset {
+         final long cid;
+ 
+         Cell(int mcc, int mnc, int tac, long cid) {
+-            this(mcc, mnc, (mnc < 10 ? "0" : "") + mnc, tac, cid);
++            this(mcc, mnc, formatMnc(mcc, mnc), tac, cid);
+         }
+ 
+         Cell(int mcc, int mnc, String mncStr, int tac, long cid) {
+@@ -108,6 +141,10 @@ final class CellSubset {
+             if (list.size() >= MAX_PER_PLACE) {
+                 throw new IllegalArgumentException("too many cells for one place");
+             }
++            int minWidth = isThreeDigitMncMcc((int) mcc) ? 3 : 2;
++            while (mncStr.length() < minWidth) {
++                mncStr = "0" + mncStr;
++            }
+             list.add(new Cell((int) mcc, (int) mnc, mncStr, (int) tac, cid));
+         }
+         return new CellSubset(out);
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+index 10dfab3..4436c31 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+@@ -524,23 +524,23 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+             ok = false;
+         }
+         try {
+-            writeSensorFile(next);
++            applyPersona(previous, next);
+         } catch (RuntimeException e) {
+-            Slog.w(TAG, "sensor mirror failed: " + e.getClass().getSimpleName());
++            Slog.w(TAG, "persona mirror failed: " + e.getClass().getSimpleName());
+             ok = false;
+         }
+         try {
+-            applyPersona(previous, next);
++            writeSensorFile(next);
+         } catch (RuntimeException e) {
+-            Slog.w(TAG, "persona mirror failed: " + e.getClass().getSimpleName());
++            Slog.w(TAG, "sensor mirror failed: " + e.getClass().getSimpleName());
+             ok = false;
+         }
+         return ok;
+     }
+ 
+-    /** The sensor file with the activity of the phone now; the caller holds mLock. */
++    /** The sensor file with the activity and persona hemispheres now; the caller holds mLock. */
+     private void writeSensorFile(PolicyStore s) {
+-        String file = MirrorPlan.sensorModeFile(s, mResolver, mSalt, mActivity);
++        String file = MirrorPlan.sensorModeFile(s, mResolver, mSalt, mActivity, mPersona, places());
+         writeAtomic(mSensorFile, file.getBytes(StandardCharsets.US_ASCII), 0644);
+     }
+ 
+diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
+index 8ca4f21..bf7031d 100644
+--- a/services/core/java/com/android/server/compartments/MirrorPlan.java
++++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
+@@ -157,6 +157,15 @@ final class MirrorPlan {
+      * activity is not STILL (a file without the line reads as STILL).
+      */
+     static String sensorModeFile(PolicyStore s, UidResolver r, long salt, ActivityEstimator.Activity activity) {
++        return sensorModeFile(s, r, salt, activity, null, null);
++    }
++
++    /**
++     * The same file with per-uid hemisphere lines ({@code h UID S}) for Isolated apps whose persona place lies in the
++     * southern hemisphere (audit M3: magnetic inclination points upward south of the equator).
++     */
++    static String sensorModeFile(PolicyStore s, UidResolver r, long salt, ActivityEstimator.Activity activity,
++            PersonaFile persona, Places places) {
+         SensorMode dflt = mode(s.defaults.profile, s.defaults.value(Cls.SENSORS));
+         Map<Integer, SensorMode> perUid = new TreeMap<>();
+         for (AppKey k : s.configuredApps()) {
+@@ -174,6 +183,21 @@ final class MirrorPlan {
+                 perUid.putIfAbsent(uid, baseline);
+             }
+         }
++        Set<Integer> southern = new TreeSet<>();
++        if (persona != null && places != null) {
++            for (AppKey k : locationApps(s, r, places)) {
++                int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));
++                if (uid >= 0) {
++                    int placeId = persona.placeOf(uid);
++                    if (placeId > 0) {
++                        Places.Place p = places.byId(placeId);
++                        if (p != null && p.lat < 0.0) {
++                            southern.add(uid);
++                        }
++                    }
++                }
++            }
++        }
+         StringBuilder out = new StringBuilder(String.format("s %016x\n", salt)).append("d ").append(dflt).append('\n');
+         if (activity != ActivityEstimator.Activity.STILL) {
+             out.append("t ").append(activity).append('\n');
+@@ -183,6 +207,9 @@ final class MirrorPlan {
+                 out.append("a ").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
+             }
+         }
++        for (Integer uid : southern) {
++            out.append("h ").append(uid).append(" S\n");
++        }
+         return out.toString();
+     }
+ 
+diff --git a/services/core/java/com/android/server/compartments/Places.java b/services/core/java/com/android/server/compartments/Places.java
+index fb4d0fa..19ab96b 100644
+--- a/services/core/java/com/android/server/compartments/Places.java
++++ b/services/core/java/com/android/server/compartments/Places.java
+@@ -22,6 +22,8 @@ import java.util.Set;
+ final class Places {
+     static final int MAX_LINES = 100000;
+     static final double MIN_AUTOMATIC_DISTANCE_M = 150000.0;
++    /** Floor of the adaptive exclusion radius in small countries (owner decision, audit M5). */
++    static final double MIN_SMALL_COUNTRY_DISTANCE_M = 75000.0;
+     private static final int MAX_NAME = 100;
+     private static final int MAX_ZONE = 64;
+ 
+@@ -320,31 +322,31 @@ final class Places {
+                     maxD = d;
+                 }
+             }
+-            // Adaptive exclusion radius for small countries (audit M5): avoids collapsing all apps to one border city.
+-            double minDist = Math.min(MIN_AUTOMATIC_DISTANCE_M, Math.max(25_000.0, 0.35 * maxD));
++            // Adaptive exclusion radius for small countries (audit M5): keep at least 75 km whenever any place in the
++            // country reaches it; only when the whole country is closer than 75 km fall back to the farthest places (>= 80% maxD).
++            double minDist = Math.min(MIN_AUTOMATIC_DISTANCE_M, Math.max(MIN_SMALL_COUNTRY_DISTANCE_M, 0.35 * maxD));
+             candidates = new ArrayList<>();
+             for (int i = 0; i < pool.size(); i++) {
+                 if (dists[i] >= minDist) {
+                     candidates.add(pool.get(i));
+                 }
+             }
+-            int minPool = Math.min(4, pool.size());
+-            if (candidates.isEmpty() || (maxD < 300_000.0 && candidates.size() < minPool)) {
+-                Integer[] order = new Integer[pool.size()];
++            if (candidates.isEmpty()) {
++                double farFloor = 0.80 * maxD;
+                 for (int i = 0; i < pool.size(); i++) {
+-                    order[i] = i;
++                    if (dists[i] >= farFloor) {
++                        candidates.add(pool.get(i));
++                    }
+                 }
+-                java.util.Arrays.sort(order, (a, b) -> {
+-                    int c = Double.compare(dists[b], dists[a]);
+-                    return c != 0 ? c : Integer.compare(pool.get(a).id, pool.get(b).id);
+-                });
+-                int take = Math.max(minPool, (pool.size() + 1) / 2);
+-                candidates = new ArrayList<>(take);
+-                for (int i = 0; i < take; i++) {
+-                    Place p = pool.get(order[i]);
+-                    if (dists[order[i]] >= 10_000.0 || candidates.isEmpty()) {
+-                        candidates.add(p);
++                if (candidates.isEmpty()) {
++                    // Numerical guard: always include the farthest place.
++                    int best = 0;
++                    for (int i = 1; i < pool.size(); i++) {
++                        if (dists[i] > dists[best]) {
++                            best = i;
++                        }
+                     }
++                    candidates.add(pool.get(best));
+                 }
+             }
+         }
+-- 
+2.47.3

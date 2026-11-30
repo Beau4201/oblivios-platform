@@ -1,0 +1,69 @@
+From bef11b42170717e496f8cae8dcb546ca45f4979d Mon Sep 17 00:00:00 2001
+From: oblivios <dev@oblivios.invalid>
+Date: Mon, 30 Nov 2026 22:03:36 +0100
+Subject: [PATCH] connectivity: include SDK sandbox UIDs in OEM network
+ preferences (H4)
+
+Mirrors ordinary app OEM network preferences onto the app's SDK sandbox twin
+(Process.toSdkSandboxUid) in OemNetworkRequestFactory so Tor-routed apps'
+sandboxes route onto TorNet instead of stalling on exitd_route's tor_guard (H4).
+---
+ .../android/server/ConnectivityService.java   | 29 ++++++++++++++-----
+ 1 file changed, 21 insertions(+), 8 deletions(-)
+
+diff --git a/service/src/com/android/server/ConnectivityService.java b/service/src/com/android/server/ConnectivityService.java
+index d695f49..953fe6a 100644
+--- a/service/src/com/android/server/ConnectivityService.java
++++ b/service/src/com/android/server/ConnectivityService.java
+@@ -16320,10 +16320,7 @@ public class ConnectivityService extends IConnectivityManager.Stub
+                     final String pkgName = rawKey.substring(slash + 1);
+                     try {
+                         final int uid = pm.getApplicationInfoAsUser(pkgName, 0, UserHandle.of(targetUserId)).uid;
+-                        if (!prefToUids.contains(pref)) {
+-                            prefToUids.put(pref, new ArraySet<>());
+-                        }
+-                        prefToUids.get(pref).add(uid);
++                        addUidWithSandbox(prefToUids, pref, uid);
+                     } catch (PackageManager.NameNotFoundException e) {
+                         continue;
+                     }
+@@ -16333,10 +16330,7 @@ public class ConnectivityService extends IConnectivityManager.Stub
+                 for (final UserHandle user : users) {
+                     try {
+                         final int uid = pm.getApplicationInfoAsUser(rawKey, 0, user).uid;
+-                        if (!prefToUids.contains(pref)) {
+-                            prefToUids.put(pref, new ArraySet<>());
+-                        }
+-                        prefToUids.get(pref).add(uid);
++                        addUidWithSandbox(prefToUids, pref, uid);
+                     } catch (PackageManager.NameNotFoundException e) {
+                         // Although this may seem like an error scenario, it is ok that uninstalled
+                         // packages are sent on a network preference as the system will watch for
+@@ -16349,6 +16343,25 @@ public class ConnectivityService extends IConnectivityManager.Stub
+             return prefToUids;
+         }
+ 
++        private static void addUidWithSandbox(
++                @NonNull final SparseArray<Set<Integer>> prefToUids,
++                @OemNetworkPreferences.OemNetworkPreference final int pref,
++                final int uid) {
++            Set<Integer> uids = prefToUids.get(pref);
++            if (uids == null) {
++                uids = new ArraySet<>();
++                prefToUids.put(pref, uids);
++            }
++            uids.add(uid);
++            // ObliviOS (audit H4): mirror ordinary app OEM preferences onto the app's Android SDK
++            // sandbox twin (+10000 in the same user) so Tor-routed apps' sandboxes route onto
++            // TorNet instead of stalling on exitd_route's tor_guard.
++            final int appId = UserHandle.getAppId(uid);
++            if (appId >= Process.FIRST_APPLICATION_UID && appId <= Process.LAST_APPLICATION_UID) {
++                uids.add(Process.toSdkSandboxUid(uid));
++            }
++        }
++
+         private NetworkRequestInfo createNriFromOemNetworkPreferences(
+                 @OemNetworkPreferences.OemNetworkPreference final int preference,
+                 @NonNull final Set<Integer> uids) {
+-- 
+2.47.3
