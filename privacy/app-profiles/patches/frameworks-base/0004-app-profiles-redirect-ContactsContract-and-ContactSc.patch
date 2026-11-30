@@ -1,0 +1,40 @@
+From 0e47506cdd4d52c904f8d2f69d8487b15e993b4b Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 30 Nov 2026 03:19:53 +0100
+Subject: [PATCH] app-profiles: redirect ContactsContract and ContactScopes to
+ parent user
+
+---
+ core/java/android/content/ContentProvider.java | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/core/java/android/content/ContentProvider.java b/core/java/android/content/ContentProvider.java
+index b4a6c3d..49a910b 100644
+--- a/core/java/android/content/ContentProvider.java
++++ b/core/java/android/content/ContentProvider.java
+@@ -60,6 +60,8 @@ import android.os.UserHandle;
+ import android.os.UserManager;
+ import android.os.storage.StorageManager;
+ import android.permission.PermissionCheckerManager;
++import android.ext.cscopes.ContactScopesApi;
++import android.provider.ContactsContract;
+ import android.provider.MediaStore;
+ import android.ravenwood.annotation.RavenwoodKeep;
+ import android.ravenwood.annotation.RavenwoodKeepPartialClass;
+@@ -161,8 +163,11 @@ public abstract class ContentProvider implements ContentInterface, ComponentCall
+      * @hide
+      */
+     public static boolean isAuthorityRedirectedForCloneProfile(String authority) {
+-        // For now, only MediaProvider gets redirected.
+-        return MediaStore.AUTHORITY.equals(authority);
++        // Redirect MediaProvider, ContactsProvider, and ContactScopes to parent user 0
++        // so APP_SLOT/CLONE profiles spawn zero duplicate MediaProvider/ContactsProvider daemons (ADR-371).
++        return MediaStore.AUTHORITY.equals(authority)
++                || ContactsContract.AUTHORITY.equals(authority)
++                || ContactScopesApi.SCOPED_CONTACTS_PROVIDER_AUTHORITY.equals(authority);
+     }
+ 
+     private Transport mTransport = new Transport();
+-- 
+2.47.3
+
