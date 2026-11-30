@@ -1,0 +1,284 @@
+From 36470103e24a721b3d236acb58ec47ecda1497d0 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 30 Nov 2026 03:22:44 +0100
+Subject: [PATCH] app-profiles: quiesce APP_SLOT children on Duress switch
+
+---
+ .../android/server/am/RealUserQuiescer.java   | 103 ++++++++++++++++--
+ .../server/am/RealUserQuiescerTest.java       |  79 ++++++++++++++
+ 2 files changed, 172 insertions(+), 10 deletions(-)
+
+diff --git a/services/core/java/com/android/server/am/RealUserQuiescer.java b/services/core/java/com/android/server/am/RealUserQuiescer.java
+index 023bb7b..ea772ee 100644
+--- a/services/core/java/com/android/server/am/RealUserQuiescer.java
++++ b/services/core/java/com/android/server/am/RealUserQuiescer.java
+@@ -1,10 +1,18 @@
+ package com.android.server.am;
+ 
++import android.content.pm.UserInfo;
+ import android.os.UserHandle;
++import android.util.ArrayMap;
+ import android.util.ArraySet;
+ import android.util.Slog;
+ 
++import com.android.server.LocalServices;
++import com.android.server.appprofiles.AppProfilesInternal;
++import com.android.server.pm.UserManagerInternal;
++
++import java.util.Map;
+ import java.util.Set;
++import java.util.function.Supplier;
+ 
+ /**
+  * Freezes and unfreezes a given user's app processes, and tracks which users are currently
+@@ -26,11 +34,54 @@ class RealUserQuiescer {
+ 
+     private final ActivityManagerService mAm;
+     private final CachedAppOptimizer mCachedAppOptimizer;
++    private final Supplier<int[]> mAppSlotUserIdsSupplier;
+     private final Set<Integer> mQuiescedUserIds = new ArraySet<>();
++    private final Map<Integer, Set<Integer>> mQuiescedChildrenByParent = new ArrayMap<>();
+ 
+     RealUserQuiescer(ActivityManagerService am, CachedAppOptimizer cachedAppOptimizer) {
++        this(am, cachedAppOptimizer, RealUserQuiescer::resolveSystemAppSlotUserIds);
++    }
++
++    RealUserQuiescer(ActivityManagerService am, CachedAppOptimizer cachedAppOptimizer,
++            Supplier<int[]> appSlotUserIdsSupplier) {
+         mAm = am;
+         mCachedAppOptimizer = cachedAppOptimizer;
++        mAppSlotUserIdsSupplier = appSlotUserIdsSupplier;
++    }
++
++    /**
++     * Collects all APP_SLOT child user IDs owned by user 0 (union of {@link AppProfilesInternal}
++     * and {@link UserManagerInternal} so even pre-reconciliation slots are covered).
++     */
++    private static int[] resolveSystemAppSlotUserIds() {
++        final Set<Integer> ids = new ArraySet<>();
++        final AppProfilesInternal appProfiles = LocalServices.getService(AppProfilesInternal.class);
++        if (appProfiles != null) {
++            final int[] active = appProfiles.getActiveSlotUserIds();
++            if (active != null) {
++                for (int id : active) {
++                    if (id > UserHandle.USER_SYSTEM) {
++                        ids.add(id);
++                    }
++                }
++            }
++        }
++        final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++        if (umi != null) {
++            for (UserInfo info : umi.getUsers(true)) {
++                if (info != null && info.isAppSlotProfile()
++                        && info.profileGroupId == UserHandle.USER_SYSTEM
++                        && info.id > UserHandle.USER_SYSTEM) {
++                    ids.add(info.id);
++                }
++            }
++        }
++        final int[] out = new int[ids.size()];
++        int i = 0;
++        for (int id : ids) {
++            out[i++] = id;
++        }
++        return out;
+     }
+ 
+     /**
+@@ -49,45 +100,77 @@ class RealUserQuiescer {
+      * keeps the previous user's notifications off screen.
+      */
+     boolean quiesce(int userId) {
++        final Set<Integer> targetUsers = new ArraySet<>();
++        targetUsers.add(userId);
++        final Set<Integer> childSlots = new ArraySet<>();
++        if (userId == UserHandle.USER_SYSTEM && mAppSlotUserIdsSupplier != null) {
++            final int[] slotIds = mAppSlotUserIdsSupplier.get();
++            if (slotIds != null) {
++                for (int slotId : slotIds) {
++                    if (slotId > UserHandle.USER_SYSTEM) {
++                        targetUsers.add(slotId);
++                        childSlots.add(slotId);
++                    }
++                }
++            }
++        }
+         boolean allSucceeded = true;
+         synchronized (mAm) {
+             synchronized (mAm.mProcLock) {
+                 for (ProcessRecord app : mAm.mProcessList.getLruProcessesLOSP()) {
+-                    if (UserHandle.getUserId(app.uid) != userId || app.isPersistent()) {
++                    final int appUserId = UserHandle.getUserId(app.uid);
++                    if (!targetUsers.contains(appUserId) || app.isPersistent()) {
+                         continue;
+                     }
+                     try {
+                         mCachedAppOptimizer.forceFreezeAppAsyncLSP(app);
+                     } catch (RuntimeException e) {
+                         Slog.e(TAG, "Failed to freeze process " + app.processName
+-                                + " for quiesced user " + userId, e);
++                                + " for quiesced user " + appUserId, e);
+                         allSucceeded = false;
+                     }
+                 }
+             }
+         }
+         synchronized (mQuiescedUserIds) {
+-            mQuiescedUserIds.add(userId);
++            mQuiescedUserIds.addAll(targetUsers);
++            if (!childSlots.isEmpty()) {
++                final Set<Integer> tracked = mQuiescedChildrenByParent.computeIfAbsent(
++                        userId, k -> new ArraySet<>());
++                tracked.addAll(childSlots);
++            }
+         }
+         return allSucceeded;
+     }
+ 
+     /**
+-     * Unfreezes userId's currently-frozen app processes. Always safe to call, including for a
+-     * user that was never quiesced (no-op). Never throws.
++     * Unfreezes userId's (and any quiesced APP_SLOT children's) currently-frozen app processes.
++     * Always safe to call, including for a user that was never quiesced or for slots already
++     * stopped by the framework (no-op). Never throws.
+      */
+     void unquiesce(int userId) {
+-        boolean wasQuiesced;
++        final Set<Integer> toUnquiesce = new ArraySet<>();
+         synchronized (mQuiescedUserIds) {
+-            wasQuiesced = mQuiescedUserIds.remove(userId);
++            if (mQuiescedUserIds.remove(userId)) {
++                toUnquiesce.add(userId);
++            }
++            final Set<Integer> children = mQuiescedChildrenByParent.remove(userId);
++            if (children != null) {
++                for (int childId : children) {
++                    if (mQuiescedUserIds.remove(childId)) {
++                        toUnquiesce.add(childId);
++                    }
++                }
++            }
+         }
+-        if (!wasQuiesced) {
++        if (toUnquiesce.isEmpty()) {
+             return;
+         }
+         synchronized (mAm) {
+             synchronized (mAm.mProcLock) {
+                 for (ProcessRecord app : mAm.mProcessList.getLruProcessesLOSP()) {
+-                    if (UserHandle.getUserId(app.uid) != userId) {
++                    final int appUserId = UserHandle.getUserId(app.uid);
++                    if (!toUnquiesce.contains(appUserId)) {
+                         continue;
+                     }
+                     try {
+@@ -95,7 +178,7 @@ class RealUserQuiescer {
+                                 CachedAppOptimizer.UNFREEZE_REASON_SHELL);
+                     } catch (RuntimeException e) {
+                         Slog.e(TAG, "Failed to unfreeze process " + app.processName
+-                                + " for user " + userId, e);
++                                + " for user " + appUserId, e);
+                     }
+                 }
+             }
+diff --git a/services/tests/servicestests/src/com/android/server/am/RealUserQuiescerTest.java b/services/tests/servicestests/src/com/android/server/am/RealUserQuiescerTest.java
+index 26b89c9..864eb22 100644
+--- a/services/tests/servicestests/src/com/android/server/am/RealUserQuiescerTest.java
++++ b/services/tests/servicestests/src/com/android/server/am/RealUserQuiescerTest.java
+@@ -6,6 +6,8 @@ import static com.google.common.truth.Truth.assertThat;
+ 
+ import static org.mockito.Mockito.doThrow;
+ import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.never;
++import static org.mockito.Mockito.verify;
+ import static org.mockito.Mockito.when;
+ 
+ import android.os.UserHandle;
+@@ -100,6 +102,83 @@ public class RealUserQuiescerTest {
+         assertThat(mQuiescer.quiesce(userId)).isTrue();
+     }
+ 
++    @Test
++    public void quiesceFreezesAppSlotChildrenAndSuppressesNotifications() throws Exception {
++        RealUserQuiescer quiescer = new RealUserQuiescer(
++                mAm, mCachedAppOptimizer, () -> new int[] {11, 12});
++        ProcessRecord appU0 = createMockProcessRecord(10100, "com.whatsapp");
++        ProcessRecord appU11 = createMockProcessRecord(
++                11 * UserHandle.PER_USER_RANGE + 10100, "com.whatsapp");
++        ProcessRecord appU12 = createMockProcessRecord(
++                12 * UserHandle.PER_USER_RANGE + 10100, "com.whatsapp");
++        getLruProcesses(mProcessList).add(appU0);
++        getLruProcesses(mProcessList).add(appU11);
++        getLruProcesses(mProcessList).add(appU12);
++
++        assertThat(quiescer.quiesce(UserHandle.USER_SYSTEM)).isTrue();
++        verify(mCachedAppOptimizer).forceFreezeAppAsyncLSP(appU0);
++        verify(mCachedAppOptimizer).forceFreezeAppAsyncLSP(appU11);
++        verify(mCachedAppOptimizer).forceFreezeAppAsyncLSP(appU12);
++        assertThat(quiescer.isQuiesced(UserHandle.USER_SYSTEM)).isTrue();
++        assertThat(quiescer.isQuiesced(11)).isTrue();
++        assertThat(quiescer.isQuiesced(12)).isTrue();
++    }
++
++    @Test
++    public void unquiesceRestoresAppSlotChildren() throws Exception {
++        RealUserQuiescer quiescer = new RealUserQuiescer(
++                mAm, mCachedAppOptimizer, () -> new int[] {11, 12});
++        ProcessRecord appU0 = createMockProcessRecord(10100, "com.whatsapp");
++        ProcessRecord appU11 = createMockProcessRecord(
++                11 * UserHandle.PER_USER_RANGE + 10100, "com.whatsapp");
++        ProcessRecord appU12 = createMockProcessRecord(
++                12 * UserHandle.PER_USER_RANGE + 10100, "com.whatsapp");
++        getLruProcesses(mProcessList).add(appU0);
++        getLruProcesses(mProcessList).add(appU11);
++        getLruProcesses(mProcessList).add(appU12);
++
++        quiescer.quiesce(UserHandle.USER_SYSTEM);
++        quiescer.unquiesce(UserHandle.USER_SYSTEM);
++
++        verify(mCachedAppOptimizer).unfreezeAppLSP(appU0, CachedAppOptimizer.UNFREEZE_REASON_SHELL);
++        verify(mCachedAppOptimizer).unfreezeAppLSP(appU11, CachedAppOptimizer.UNFREEZE_REASON_SHELL);
++        verify(mCachedAppOptimizer).unfreezeAppLSP(appU12, CachedAppOptimizer.UNFREEZE_REASON_SHELL);
++        assertThat(quiescer.isQuiesced(UserHandle.USER_SYSTEM)).isFalse();
++        assertThat(quiescer.isQuiesced(11)).isFalse();
++        assertThat(quiescer.isQuiesced(12)).isFalse();
++    }
++
++    @Test
++    public void quiesceDoesNotFreezeUnrelatedSecondaryUser() throws Exception {
++        RealUserQuiescer quiescer = new RealUserQuiescer(
++                mAm, mCachedAppOptimizer, () -> new int[] {11});
++        ProcessRecord decoyApp = createMockProcessRecord(
++                10 * UserHandle.PER_USER_RANGE + 10100, "com.example.decoy");
++        getLruProcesses(mProcessList).add(decoyApp);
++
++        assertThat(quiescer.quiesce(UserHandle.USER_SYSTEM)).isTrue();
++        verify(mCachedAppOptimizer, never()).forceFreezeAppAsyncLSP(decoyApp);
++        assertThat(quiescer.isQuiesced(10)).isFalse();
++    }
++
++    @Test
++    public void quiesceCoversSlotsTheFrameworkAlreadyStopped() throws Exception {
++        // Slot 12 has no running processes in mLruProcesses (stopped by framework).
++        RealUserQuiescer quiescer = new RealUserQuiescer(
++                mAm, mCachedAppOptimizer, () -> new int[] {11, 12});
++        ProcessRecord appU11 = createMockProcessRecord(
++                11 * UserHandle.PER_USER_RANGE + 10100, "com.whatsapp");
++        getLruProcesses(mProcessList).add(appU11);
++
++        assertThat(quiescer.quiesce(UserHandle.USER_SYSTEM)).isTrue();
++        assertThat(quiescer.isQuiesced(11)).isTrue();
++        assertThat(quiescer.isQuiesced(12)).isTrue();
++
++        quiescer.unquiesce(UserHandle.USER_SYSTEM);
++        assertThat(quiescer.isQuiesced(11)).isFalse();
++        assertThat(quiescer.isQuiesced(12)).isFalse();
++    }
++
+     /**
+      * {@link ProcessRecord} is package-private, so mocking it -- unlike the {@code public}
+      * {@link ActivityManagerService}/{@link CachedAppOptimizer} mocked in {@link #setUp} --
+-- 
+2.47.3
+
