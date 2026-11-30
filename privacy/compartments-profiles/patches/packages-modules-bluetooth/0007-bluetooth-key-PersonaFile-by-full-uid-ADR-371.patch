@@ -1,0 +1,192 @@
+From 3ef82d1382fe0bdef63d83b2adf976bd785d891c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 30 Nov 2026 16:40:07 +0100
+Subject: [PATCH] bluetooth: key PersonaFile by full uid (ADR-371)
+
+---
+ .../bluetooth/le_scan/PersonaFile.java        | 105 ++++++++++--------
+ 1 file changed, 57 insertions(+), 48 deletions(-)
+
+diff --git a/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java b/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java
+index 3cb4bd9..6af0a49 100644
+--- a/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java
++++ b/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java
+@@ -11,16 +11,16 @@ import java.util.TreeSet;
+ import java.util.regex.Pattern;
+ 
+ /**
+- * The file that tells the processes which place an Isolated app is in (ADR-208). The system server writes it; the telephony,
+- * Wi-Fi and Bluetooth code read it, each with its own copy of this class, because they are other class loaders or processes
+- * (a check of the package keeps the copies equal). Pure Java, no import beyond {@code java.util}.
++ * The file that tells the processes which place an Isolated app is in (ADR-208, ADR-371). The system server writes it; the
++ * telephony, Wi-Fi, Bluetooth and connectivity code read it, each with its own copy of this class, because they are other class
++ * loaders or processes (a check of the package keeps the copies equal). Pure Java, no import beyond {@code java.util}.
+  *
+- * <p>Format: {@code s} and the 16 lower-case hex digits of the salt, then one line {@code p APPID PLACE} for each app that has a
+- * persona, in app id order, then one line {@code n APPID} for each Isolated app that has a persona but no place (no place data,
+- * or no country to choose a place in), in app id order, every line ended by a newline, at most 8192 lines. An app id is of an
+- * ordinary app (10000 to 19999) and a place is a positive number of {@link Places}. An app id is on one line only. A reader
+- * that gets anything else refuses the whole file. An {@code n} app is given nothing of the real radio, scans or network
+- * names, as an app with a place is, but no place to take the invented data from.
++ * <p>Format: {@code s} and the 16 lower-case hex digits of the salt, then one line {@code p UID PLACE} for each ordinary app
++ * uid that has a persona, in uid order, then one line {@code n UID} for each Isolated app uid that has a persona but no place
++ * (no place data, or no country to choose a place in), in uid order, every line ended by a newline, at most 8192 lines. A uid
++ * belongs to an ordinary app of some user ({@code uid % 100000} in 10000..19999) and a place is a positive number of
++ * {@link Places}. A uid is on one line only. A reader that gets anything else refuses the whole file. An {@code n} uid is given
++ * nothing of the real radio, scans or network names, as a uid with a place is, but no place to take the invented data from.
+  */
+ final class PersonaFile {
+     static final int MAX_LINES = 8192;
+@@ -42,31 +42,40 @@ final class PersonaFile {
+         this.noPlace = noPlace;
+     }
+ 
+-    /** The text of the file for the apps (by app id) that have a place. */
+-    static String format(long salt, Map<Integer, Integer> appIdToPlace) {
+-        return format(salt, appIdToPlace, new TreeSet<>());
++    /** True when {@code uid} is an ordinary host app uid in some non-negative Android user. */
++    static boolean isOrdinaryAppUid(long uid) {
++        if (uid < FIRST_APP_ID || uid > Integer.MAX_VALUE) {
++            return false;
++        }
++        long appId = uid % USER_OFFSET;
++        return appId >= FIRST_APP_ID && appId <= LAST_APP_ID;
++    }
++
++    /** The text of the file for the app uids that have a place. */
++    static String format(long salt, Map<Integer, Integer> uidToPlace) {
++        return format(salt, uidToPlace, new TreeSet<>());
+     }
+ 
+-    /** The text of the file for the apps (by app id) that have a place and the apps that have a persona without one. */
+-    static String format(long salt, Map<Integer, Integer> appIdToPlace, Set<Integer> appIdsWithoutPlace) {
+-        if (appIdToPlace == null || appIdsWithoutPlace == null || appIdToPlace.size() + appIdsWithoutPlace.size() > MAX_LINES - 1) {
++    /** The text of the file for the app uids that have a place and the app uids that have a persona without one. */
++    static String format(long salt, Map<Integer, Integer> uidToPlace, Set<Integer> uidsWithoutPlace) {
++        if (uidToPlace == null || uidsWithoutPlace == null || uidToPlace.size() + uidsWithoutPlace.size() > MAX_LINES - 1) {
+             throw new IllegalArgumentException("too many apps");
+         }
+         Set<Integer> none = new TreeSet<>();
+-        for (Integer appId : appIdsWithoutPlace) {
+-            if (appId == null || appId < FIRST_APP_ID || appId > LAST_APP_ID || appIdToPlace.containsKey(appId)) {
+-                throw new IllegalArgumentException("an app id is out of range or has a place as well");
++        for (Integer uid : uidsWithoutPlace) {
++            if (uid == null || !isOrdinaryAppUid(uid) || uidToPlace.containsKey(uid)) {
++                throw new IllegalArgumentException("a uid is out of range or has a place as well");
+             }
+-            none.add(appId);
++            none.add(uid);
+         }
+         Map<Integer, Integer> sorted = new TreeMap<>();
+-        for (Map.Entry<Integer, Integer> e : appIdToPlace.entrySet()) {
+-            Integer appId = e.getKey();
++        for (Map.Entry<Integer, Integer> e : uidToPlace.entrySet()) {
++            Integer uid = e.getKey();
+             Integer place = e.getValue();
+-            if (appId == null || place == null || appId < FIRST_APP_ID || appId > LAST_APP_ID || place < 1) {
+-                throw new IllegalArgumentException("an app id or a place is out of range");
++            if (uid == null || place == null || !isOrdinaryAppUid(uid) || place < 1) {
++                throw new IllegalArgumentException("a uid or a place is out of range");
+             }
+-            sorted.put(appId, place);
++            sorted.put(uid, place);
+         }
+         // Sixteen hex digits, padded with zeros: String.format is refused by the Bluetooth build (AndroidFrameworkEfficientStrings).
+         String hex = Long.toHexString(salt);
+@@ -78,8 +87,8 @@ final class PersonaFile {
+         for (Map.Entry<Integer, Integer> e : sorted.entrySet()) {
+             b.append("p ").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
+         }
+-        for (Integer appId : none) {
+-            b.append("n ").append(appId).append('\n');
++        for (Integer uid : none) {
++            b.append("n ").append(uid).append('\n');
+         }
+         return b.toString();
+     }
+@@ -109,12 +118,12 @@ final class PersonaFile {
+                 continue;
+             }
+             if (NONE_LINE.matcher(line).matches()) {
+-                long appId = Long.parseLong(line.substring(2));
+-                if (appId < FIRST_APP_ID || appId > LAST_APP_ID) {
+-                    throw new IllegalArgumentException("an app id is out of range");
++                long uid = Long.parseLong(line.substring(2));
++                if (!isOrdinaryAppUid(uid)) {
++                    throw new IllegalArgumentException("a uid is out of range");
+                 }
+-                if (out.containsKey((int) appId) || !none.add((int) appId)) {
+-                    throw new IllegalArgumentException("an app id is repeated");
++                if (out.containsKey((int) uid) || !none.add((int) uid)) {
++                    throw new IllegalArgumentException("a uid is repeated");
+                 }
+                 continue;
+             }
+@@ -122,13 +131,13 @@ final class PersonaFile {
+                 throw new IllegalArgumentException("not a place line");
+             }
+             int space = line.indexOf(' ', 2);
+-            long appId = Long.parseLong(line.substring(2, space));
++            long uid = Long.parseLong(line.substring(2, space));
+             long place = Long.parseLong(line.substring(space + 1));
+-            if (appId < FIRST_APP_ID || appId > LAST_APP_ID || place < 1 || place > Integer.MAX_VALUE) {
+-                throw new IllegalArgumentException("an app id or a place is out of range");
++            if (!isOrdinaryAppUid(uid) || place < 1 || place > Integer.MAX_VALUE) {
++                throw new IllegalArgumentException("a uid or a place is out of range");
+             }
+-            if (none.contains((int) appId) || out.put((int) appId, (int) place) != null) {
+-                throw new IllegalArgumentException("an app id is repeated");
++            if (none.contains((int) uid) || out.put((int) uid, (int) place) != null) {
++                throw new IllegalArgumentException("a uid is repeated");
+             }
+         }
+         return new PersonaFile(salt, Collections.unmodifiableMap(out), Collections.unmodifiableSet(none));
+@@ -139,33 +148,33 @@ final class PersonaFile {
+     }
+ 
+     /**
+-     * The place of the app that this uid belongs to (the same app in every user, and its SDK sandbox, 20000 to 29999, answers
+-     * for the app 10000 below it), or 0 when the app has no persona.
++     * The place of this uid (and its SDK sandbox in the same user, app id 20000 to 29999, which answers for the host app 10000
++     * below it), or 0 when the uid has no persona.
+      */
+     int placeOf(int uid) {
+-        Integer place = places.get(appIdOf(uid));
++        Integer place = places.get(hostUidOf(uid));
+         return place == null ? 0 : place;
+     }
+ 
+     /**
+-     * Whether the app that this uid belongs to has a persona: a place, or a line {@code n} (a persona without a place). The
+-     * checks of the Wi-Fi, Bluetooth, connectivity and telephony code ask this, not {@link #placeOf}, which is 0 for both an app
+-     * without a persona and an app with one that has no place.
++     * Whether this uid has a persona: a place, or a line {@code n} (a persona without a place). The checks of the Wi-Fi,
++     * Bluetooth, connectivity and telephony code ask this, not {@link #placeOf}, which is 0 for both an app without a persona
++     * and an app with one that has no place.
+      */
+     boolean hasPersona(int uid) {
+-        int appId = appIdOf(uid);
+-        return places.containsKey(appId) || noPlace.contains(appId);
++        int hostUid = hostUidOf(uid);
++        return places.containsKey(hostUid) || noPlace.contains(hostUid);
+     }
+ 
+-    /** The app id of a uid, the SDK sandbox answering for the app 10000 below it; -1 for a negative uid. */
+-    private static int appIdOf(int uid) {
++    /** The host app uid in the same user, the SDK sandbox answering for the app 10000 below it; -1 for a negative uid. */
++    private static int hostUidOf(int uid) {
+         if (uid < 0) {
+             return -1;
+         }
+         int appId = uid % USER_OFFSET;
+         if (appId >= FIRST_APP_ID + SANDBOX_OFFSET && appId <= LAST_APP_ID + SANDBOX_OFFSET) {
+-            appId -= SANDBOX_OFFSET;
++            return uid - SANDBOX_OFFSET;
+         }
+-        return appId;
++        return uid;
+     }
+ }
+-- 
+2.47.3
+

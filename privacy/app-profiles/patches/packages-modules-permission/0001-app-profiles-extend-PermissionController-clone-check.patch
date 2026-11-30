@@ -1,0 +1,73 @@
+From 909f68d55fed2478084b3b22f23679338f454907 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 30 Nov 2026 03:11:02 +0100
+Subject: [PATCH] app-profiles: extend PermissionController clone checks to
+ APP_SLOT
+
+---
+ .../role/controller/behavior/SmsRoleBehavior.java |  1 +
+ .../android/role/controller/util/UserUtils.java   | 15 ++++++++++++++-
+ .../permission/utils/KotlinUtils.kt               |  2 +-
+ 3 files changed, 16 insertions(+), 2 deletions(-)
+
+diff --git a/PermissionController/role-controller/java/com/android/role/controller/behavior/SmsRoleBehavior.java b/PermissionController/role-controller/java/com/android/role/controller/behavior/SmsRoleBehavior.java
+index 7c35680..e0be922 100644
+--- a/PermissionController/role-controller/java/com/android/role/controller/behavior/SmsRoleBehavior.java
++++ b/PermissionController/role-controller/java/com/android/role/controller/behavior/SmsRoleBehavior.java
+@@ -60,6 +60,7 @@ public class SmsRoleBehavior implements RoleBehavior {
+             @NonNull Context context) {
+         if (SdkLevel.isAtLeastU()) {
+             if (UserUtils.isCloneProfile(user, context)
++                    || UserUtils.isAppSlotProfile(user, context)
+                     || UserUtils.isPrivateProfile(user, context)) {
+                 return false;
+             }
+diff --git a/PermissionController/role-controller/java/com/android/role/controller/util/UserUtils.java b/PermissionController/role-controller/java/com/android/role/controller/util/UserUtils.java
+index 00ec675..8da5bda 100644
+--- a/PermissionController/role-controller/java/com/android/role/controller/util/UserUtils.java
++++ b/PermissionController/role-controller/java/com/android/role/controller/util/UserUtils.java
+@@ -48,7 +48,8 @@ public final class UserUtils {
+             UserManager userUserManager = userContext.getSystemService(UserManager.class);
+             return userUserManager.isProfile();
+         } else {
+-            return isManagedProfile(user, context) || isCloneProfile(user, context);
++            return isManagedProfile(user, context) || isCloneProfile(user, context)
++                    || isAppSlotProfile(user, context);
+         }
+     }
+ 
+@@ -81,6 +82,18 @@ public final class UserUtils {
+         return userUserManager.isCloneProfile();
+     }
+ 
++    /**
++     * Check whether a user is an ObliviOS stripped app profile slot (ADR-371).
++     */
++    public static boolean isAppSlotProfile(@NonNull UserHandle user, @NonNull Context context) {
++        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
++            return false;
++        }
++        Context userContext = getUserContext(context, user);
++        UserManager userUserManager = userContext.getSystemService(UserManager.class);
++        return userUserManager.isAppSlotProfile();
++    }
++
+     /**
+      * Check whether a user is a private profile.
+      *
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt b/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
+index 567612c..7cb9985 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
+@@ -636,7 +636,7 @@ object KotlinUtils {
+         val userManager =
+             activity.createContextAsUser(appUser, 0).getSystemService(UserManager::class.java)!!
+         val user =
+-            if (userManager.isCloneProfile) {
++            if (userManager.isCloneProfile || userManager.isAppSlotProfile) {
+                 userManager.getProfileParent(appUser) ?: appUser
+             } else {
+                 appUser
+-- 
+2.47.3
+

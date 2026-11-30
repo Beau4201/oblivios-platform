@@ -1,0 +1,395 @@
+From bbfb27a9ef509bf43238e08a9828564e88513349 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 30 Nov 2026 16:40:06 +0100
+Subject: [PATCH] connectivity: key loopback, persona and OEM network
+ preferences by full uid (ADR-371)
+
+---
+ .../android/server/ConnectivityService.java   |  41 ++++++-
+ .../server/connectivity/LoopbackAppIds.java   |  46 +++++---
+ .../connectivity/PermissionMonitor.java       |  19 ++--
+ .../server/connectivity/PersonaFile.java      | 105 ++++++++++--------
+ 4 files changed, 135 insertions(+), 76 deletions(-)
+
+diff --git a/service/src/com/android/server/ConnectivityService.java b/service/src/com/android/server/ConnectivityService.java
+index 27ff80b..d695f49 100644
+--- a/service/src/com/android/server/ConnectivityService.java
++++ b/service/src/com/android/server/ConnectivityService.java
+@@ -10119,7 +10119,17 @@ public class ConnectivityService extends IConnectivityManager.Stub
+      * @return true if a mapping exists, false otherwise
+      */
+     private boolean isMappedInOemNetworkPreference(@NonNull final String packageName) {
+-        return mOemNetworkPreferences.getNetworkPreferences().containsKey(packageName);
++        final Map<String, Integer> prefs = mOemNetworkPreferences.getNetworkPreferences();
++        if (prefs.containsKey(packageName)) {
++            return true;
++        }
++        final String suffix = "/" + packageName;
++        for (final String key : prefs.keySet()) {
++            if (key.endsWith(suffix)) {
++                return true;
++            }
++        }
++        return false;
+     }
+ 
+     // The always-on request for an Internet-capable network that apps without a specific default
+@@ -16292,10 +16302,37 @@ public class ConnectivityService extends IConnectivityManager.Stub
+             for (final Map.Entry<String, Integer> entry :
+                     preference.getNetworkPreferences().entrySet()) {
+                 @OemNetworkPreferences.OemNetworkPreference final int pref = entry.getValue();
++                final String rawKey = entry.getKey();
++                // ObliviOS (ADR-371): "userId/packageName" scopes the OEM preference to that single user so two profiles of the
++                // same package (e.g. User 0 Direct and APP_SLOT 11 Tor) route independently. A bare packageName keeps upstream
++                // device-wide semantics across all users.
++                final int slash = rawKey.indexOf('/');
++                if (slash > 0 && slash + 1 < rawKey.length()) {
++                    final int targetUserId;
++                    try {
++                        targetUserId = Integer.parseInt(rawKey.substring(0, slash));
++                    } catch (NumberFormatException e) {
++                        continue;
++                    }
++                    if (targetUserId < 0) {
++                        continue;
++                    }
++                    final String pkgName = rawKey.substring(slash + 1);
++                    try {
++                        final int uid = pm.getApplicationInfoAsUser(pkgName, 0, UserHandle.of(targetUserId)).uid;
++                        if (!prefToUids.contains(pref)) {
++                            prefToUids.put(pref, new ArraySet<>());
++                        }
++                        prefToUids.get(pref).add(uid);
++                    } catch (PackageManager.NameNotFoundException e) {
++                        continue;
++                    }
++                    continue;
++                }
+                 // Add the rules for all users as this policy is device wide.
+                 for (final UserHandle user : users) {
+                     try {
+-                        final int uid = pm.getApplicationInfoAsUser(entry.getKey(), 0, user).uid;
++                        final int uid = pm.getApplicationInfoAsUser(rawKey, 0, user).uid;
+                         if (!prefToUids.contains(pref)) {
+                             prefToUids.put(pref, new ArraySet<>());
+                         }
+diff --git a/service/src/com/android/server/connectivity/LoopbackAppIds.java b/service/src/com/android/server/connectivity/LoopbackAppIds.java
+index 7375c03..28f7f75 100644
+--- a/service/src/com/android/server/connectivity/LoopbackAppIds.java
++++ b/service/src/com/android/server/connectivity/LoopbackAppIds.java
+@@ -6,27 +6,38 @@ import java.util.Set;
+ import java.util.TreeSet;
+ 
+ /**
+- * The app ids that may use the loopback interface although they do not hold USE_LOOPBACK_INTERFACE (ADR-208). That permission is
+- * a runtime permission, and a runtime grant needs the app to declare it, which almost no app does: a Trusted app that does not
+- * declare it stayed refused (CMP-005). The policy service writes the app ids of the Trusted apps into a global setting with
+- * {@link #format}, and the connectivity module reads them with {@link #parse} and adds the bit to the uid of those apps in every
+- * user. One copy of this file lives in each of the two trees (see tools/check-copies.py). Pure Java.
++ * The app uids that may use the loopback interface although they do not hold USE_LOOPBACK_INTERFACE (ADR-208, ADR-371). That
++ * permission is a runtime permission, and a runtime grant needs the app to declare it, which almost no app does: a Trusted app
++ * that does not declare it stayed refused (CMP-005). The policy service writes the exact uids of the Trusted apps into a global
++ * setting with {@link #format}, and the connectivity module reads them with {@link #parse} and adds the bit to those uids (and
++ * their SDK sandboxes in the same user). One copy of this file lives in each of the two trees (see tools/check-copies.py). Pure
++ * Java.
+  *
+- * <p>Format: decimal app ids from 10000 to 19999 in strictly ascending order, separated by a comma, no space, no leading zero.
++ * <p>Format: decimal ordinary app uids ({@code uid % 100000} in 10000..19999) in strictly ascending order, separated by a comma,
++ * no space, no leading zero.
+  */
+ final class LoopbackAppIds {
+     static final int FIRST_APP_ID = 10000;
+     static final int LAST_APP_ID = 19999;
++    static final int USER_OFFSET = 100000;
+     static final int MAX_IDS = 4096;
+ 
+     private LoopbackAppIds() {
+     }
+ 
+-    /** The text for {@code appIds}: ids outside the range of ordinary apps are left out, and at most {@link #MAX_IDS} are written. */
+-    static String format(Set<Integer> appIds) {
++    static boolean isOrdinaryAppUid(long uid) {
++        if (uid < FIRST_APP_ID || uid > Integer.MAX_VALUE) {
++            return false;
++        }
++        long appId = uid % USER_OFFSET;
++        return appId >= FIRST_APP_ID && appId <= LAST_APP_ID;
++    }
++
++    /** The text for {@code uids}: ids outside the ordinary app uid ranges are left out, and at most {@link #MAX_IDS} are written. */
++    static String format(Set<Integer> uids) {
+         TreeSet<Integer> sorted = new TreeSet<>();
+-        for (Integer id : appIds) {
+-            if (id != null && id >= FIRST_APP_ID && id <= LAST_APP_ID) {
++        for (Integer id : uids) {
++            if (id != null && isOrdinaryAppUid(id)) {
+                 sorted.add(id);
+             }
+         }
+@@ -41,7 +52,7 @@ final class LoopbackAppIds {
+         return out.toString();
+     }
+ 
+-    /** The app ids in {@code text}; none for null, for the empty text and for any text that {@link #format} could not have written. */
++    /** The uids in {@code text}; none for null, for the empty text and for any text that {@link #format} could not have written. */
+     static Set<Integer> parse(String text) {
+         if (text == null || text.isEmpty()) {
+             return Collections.emptySet();
+@@ -51,20 +62,23 @@ final class LoopbackAppIds {
+         int last = -1;
+         while (true) {
+             int start = p;
+-            int id = 0;
++            long id = 0;
+             char c;
++            if (p < text.length() && text.charAt(p) == '0') {
++                return Collections.emptySet();
++            }
+             while (p < text.length() && (c = text.charAt(p)) >= '0' && c <= '9') {
+-                if (p - start >= 5) {
++                if (p - start >= 10) {
+                     return Collections.emptySet();
+                 }
+                 id = id * 10 + (c - '0');
+                 p++;
+             }
+-            if (p == start || id < FIRST_APP_ID || id > LAST_APP_ID || id <= last || out.size() >= MAX_IDS) {
++            if (p == start || !isOrdinaryAppUid(id) || id <= last || out.size() >= MAX_IDS) {
+                 return Collections.emptySet();
+             }
+-            out.add(id);
+-            last = id;
++            out.add((int) id);
++            last = (int) id;
+             if (p == text.length()) {
+                 return out;
+             }
+diff --git a/service/src/com/android/server/connectivity/PermissionMonitor.java b/service/src/com/android/server/connectivity/PermissionMonitor.java
+index 3bc8b65..36d3395 100755
+--- a/service/src/com/android/server/connectivity/PermissionMonitor.java
++++ b/service/src/com/android/server/connectivity/PermissionMonitor.java
+@@ -202,11 +202,11 @@ public class PermissionMonitor {
+     private final boolean mUseBroadcastReceiveHelper;
+     private final boolean mIsLoopbackPermissionEnabled;
+ 
+-    // FreeholdOS (ADR-208): an app that the user sets to "Other apps on this phone: Can reach" (the profile Trusted) may use the
+-    // loopback interface although it does not declare USE_LOOPBACK_INTERFACE, which a runtime grant needs. The policy service of
+-    // Compartments lists the app ids of those apps in this global setting (LoopbackAppIds), and the bit is added to the uid of
+-    // each of them in every user.
+-    private static final String LOOPBACK_APP_IDS_SETTING = "freeholdos_loopback_app_ids";
++    // ObliviOS (ADR-208, ADR-371): an app that the user sets to "Other apps on this phone: Can reach" (the profile Trusted) may
++    // use the loopback interface although it does not declare USE_LOOPBACK_INTERFACE, which a runtime grant needs. The policy
++    // service of Compartments lists the exact ordinary app uids of those apps in this global setting (LoopbackAppIds), and the
++    // bit is added only to those uids (and their SDK sandboxes in the same user).
++    private static final String LOOPBACK_APP_IDS_SETTING = "oblivios_loopback_app_ids";
+     private final Object mLoopbackLock = new Object();
+     // Both guarded by mLoopbackLock, which is also held while the map is written, so that two writers cannot leave the older
+     // value in it: the app ids of the setting, and the permission bits as the permission service sent them last for each uid,
+@@ -292,11 +292,11 @@ public class PermissionMonitor {
+     public static final int PERMISSION_BPF_MAP_BIT_ACCESS_NETWORK_STATE = 1 << 9;
+ 
+     /**
+-     * FreeholdOS (ADR-208): the permission bits of the BPF map for {@code uid}, plus the loopback bit when the user lets the app
+-     * onto the loopback interface. The caller holds mLoopbackLock.
++     * ObliviOS (ADR-208, ADR-371): the permission bits of the BPF map for {@code uid}, plus the loopback bit when the exact uid
++     * is listed in the Trusted loopback setting. The caller holds mLoopbackLock.
+      */
+     private int withLoopbackGrant(int uid, int chunkPermissions) {
+-        if (!mIsLoopbackPermissionEnabled || !mLoopbackAppIds.contains(UserHandle.getAppId(uid))) {
++        if (!mIsLoopbackPermissionEnabled || !mLoopbackAppIds.contains(uid)) {
+             return chunkPermissions;
+         }
+         return chunkPermissions | PERMISSION_BIT_USE_LOOPBACK_INTERFACE;
+@@ -333,8 +333,7 @@ public class PermissionMonitor {
+             final SparseIntArray changed = new SparseIntArray();
+             for (int i = 0; i < mRawPermissionBits.size(); i++) {
+                 final int uid = mRawPermissionBits.keyAt(i);
+-                final int appId = UserHandle.getAppId(uid);
+-                if (before.contains(appId) == next.contains(appId)) continue;
++                if (before.contains(uid) == next.contains(uid)) continue;
+                 final int chunkPermissions = withLoopbackGrant(uid,
+                         convertToChunkPermissionBits(mRawPermissionBits.valueAt(i)));
+                 changed.put(uid, chunkPermissions);
+diff --git a/service/src/com/android/server/connectivity/PersonaFile.java b/service/src/com/android/server/connectivity/PersonaFile.java
+index db31687..ec8fae7 100644
+--- a/service/src/com/android/server/connectivity/PersonaFile.java
++++ b/service/src/com/android/server/connectivity/PersonaFile.java
+@@ -11,16 +11,16 @@ import java.util.TreeSet;
+ import java.util.regex.Pattern;
+ 
+ /**
+- * The file that tells the processes which place an Isolated app is in (ADR-208). The system server writes it; the telephony,
+- * Wi-Fi and Bluetooth code read it, each with its own copy of this class, because they are other class loaders or processes
+- * (a check of the package keeps the copies equal). Pure Java, no import beyond {@code java.util}.
++ * The file that tells the processes which place an Isolated app is in (ADR-208, ADR-371). The system server writes it; the
++ * telephony, Wi-Fi, Bluetooth and connectivity code read it, each with its own copy of this class, because they are other class
++ * loaders or processes (a check of the package keeps the copies equal). Pure Java, no import beyond {@code java.util}.
+  *
+- * <p>Format: {@code s} and the 16 lower-case hex digits of the salt, then one line {@code p APPID PLACE} for each app that has a
+- * persona, in app id order, then one line {@code n APPID} for each Isolated app that has a persona but no place (no place data,
+- * or no country to choose a place in), in app id order, every line ended by a newline, at most 8192 lines. An app id is of an
+- * ordinary app (10000 to 19999) and a place is a positive number of {@link Places}. An app id is on one line only. A reader
+- * that gets anything else refuses the whole file. An {@code n} app is given nothing of the real radio, scans or network
+- * names, as an app with a place is, but no place to take the invented data from.
++ * <p>Format: {@code s} and the 16 lower-case hex digits of the salt, then one line {@code p UID PLACE} for each ordinary app
++ * uid that has a persona, in uid order, then one line {@code n UID} for each Isolated app uid that has a persona but no place
++ * (no place data, or no country to choose a place in), in uid order, every line ended by a newline, at most 8192 lines. A uid
++ * belongs to an ordinary app of some user ({@code uid % 100000} in 10000..19999) and a place is a positive number of
++ * {@link Places}. A uid is on one line only. A reader that gets anything else refuses the whole file. An {@code n} uid is given
++ * nothing of the real radio, scans or network names, as a uid with a place is, but no place to take the invented data from.
+  */
+ final class PersonaFile {
+     static final int MAX_LINES = 8192;
+@@ -42,31 +42,40 @@ final class PersonaFile {
+         this.noPlace = noPlace;
+     }
+ 
+-    /** The text of the file for the apps (by app id) that have a place. */
+-    static String format(long salt, Map<Integer, Integer> appIdToPlace) {
+-        return format(salt, appIdToPlace, new TreeSet<>());
++    /** True when {@code uid} is an ordinary host app uid in some non-negative Android user. */
++    static boolean isOrdinaryAppUid(long uid) {
++        if (uid < FIRST_APP_ID || uid > Integer.MAX_VALUE) {
++            return false;
++        }
++        long appId = uid % USER_OFFSET;
++        return appId >= FIRST_APP_ID && appId <= LAST_APP_ID;
++    }
++
++    /** The text of the file for the app uids that have a place. */
++    static String format(long salt, Map<Integer, Integer> uidToPlace) {
++        return format(salt, uidToPlace, new TreeSet<>());
+     }
+ 
+-    /** The text of the file for the apps (by app id) that have a place and the apps that have a persona without one. */
+-    static String format(long salt, Map<Integer, Integer> appIdToPlace, Set<Integer> appIdsWithoutPlace) {
+-        if (appIdToPlace == null || appIdsWithoutPlace == null || appIdToPlace.size() + appIdsWithoutPlace.size() > MAX_LINES - 1) {
++    /** The text of the file for the app uids that have a place and the app uids that have a persona without one. */
++    static String format(long salt, Map<Integer, Integer> uidToPlace, Set<Integer> uidsWithoutPlace) {
++        if (uidToPlace == null || uidsWithoutPlace == null || uidToPlace.size() + uidsWithoutPlace.size() > MAX_LINES - 1) {
+             throw new IllegalArgumentException("too many apps");
+         }
+         Set<Integer> none = new TreeSet<>();
+-        for (Integer appId : appIdsWithoutPlace) {
+-            if (appId == null || appId < FIRST_APP_ID || appId > LAST_APP_ID || appIdToPlace.containsKey(appId)) {
+-                throw new IllegalArgumentException("an app id is out of range or has a place as well");
++        for (Integer uid : uidsWithoutPlace) {
++            if (uid == null || !isOrdinaryAppUid(uid) || uidToPlace.containsKey(uid)) {
++                throw new IllegalArgumentException("a uid is out of range or has a place as well");
+             }
+-            none.add(appId);
++            none.add(uid);
+         }
+         Map<Integer, Integer> sorted = new TreeMap<>();
+-        for (Map.Entry<Integer, Integer> e : appIdToPlace.entrySet()) {
+-            Integer appId = e.getKey();
++        for (Map.Entry<Integer, Integer> e : uidToPlace.entrySet()) {
++            Integer uid = e.getKey();
+             Integer place = e.getValue();
+-            if (appId == null || place == null || appId < FIRST_APP_ID || appId > LAST_APP_ID || place < 1) {
+-                throw new IllegalArgumentException("an app id or a place is out of range");
++            if (uid == null || place == null || !isOrdinaryAppUid(uid) || place < 1) {
++                throw new IllegalArgumentException("a uid or a place is out of range");
+             }
+-            sorted.put(appId, place);
++            sorted.put(uid, place);
+         }
+         // Sixteen hex digits, padded with zeros: String.format is refused by the Bluetooth build (AndroidFrameworkEfficientStrings).
+         String hex = Long.toHexString(salt);
+@@ -78,8 +87,8 @@ final class PersonaFile {
+         for (Map.Entry<Integer, Integer> e : sorted.entrySet()) {
+             b.append("p ").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
+         }
+-        for (Integer appId : none) {
+-            b.append("n ").append(appId).append('\n');
++        for (Integer uid : none) {
++            b.append("n ").append(uid).append('\n');
+         }
+         return b.toString();
+     }
+@@ -109,12 +118,12 @@ final class PersonaFile {
+                 continue;
+             }
+             if (NONE_LINE.matcher(line).matches()) {
+-                long appId = Long.parseLong(line.substring(2));
+-                if (appId < FIRST_APP_ID || appId > LAST_APP_ID) {
+-                    throw new IllegalArgumentException("an app id is out of range");
++                long uid = Long.parseLong(line.substring(2));
++                if (!isOrdinaryAppUid(uid)) {
++                    throw new IllegalArgumentException("a uid is out of range");
+                 }
+-                if (out.containsKey((int) appId) || !none.add((int) appId)) {
+-                    throw new IllegalArgumentException("an app id is repeated");
++                if (out.containsKey((int) uid) || !none.add((int) uid)) {
++                    throw new IllegalArgumentException("a uid is repeated");
+                 }
+                 continue;
+             }
+@@ -122,13 +131,13 @@ final class PersonaFile {
+                 throw new IllegalArgumentException("not a place line");
+             }
+             int space = line.indexOf(' ', 2);
+-            long appId = Long.parseLong(line.substring(2, space));
++            long uid = Long.parseLong(line.substring(2, space));
+             long place = Long.parseLong(line.substring(space + 1));
+-            if (appId < FIRST_APP_ID || appId > LAST_APP_ID || place < 1 || place > Integer.MAX_VALUE) {
+-                throw new IllegalArgumentException("an app id or a place is out of range");
++            if (!isOrdinaryAppUid(uid) || place < 1 || place > Integer.MAX_VALUE) {
++                throw new IllegalArgumentException("a uid or a place is out of range");
+             }
+-            if (none.contains((int) appId) || out.put((int) appId, (int) place) != null) {
+-                throw new IllegalArgumentException("an app id is repeated");
++            if (none.contains((int) uid) || out.put((int) uid, (int) place) != null) {
++                throw new IllegalArgumentException("a uid is repeated");
+             }
+         }
+         return new PersonaFile(salt, Collections.unmodifiableMap(out), Collections.unmodifiableSet(none));
+@@ -139,33 +148,33 @@ final class PersonaFile {
+     }
+ 
+     /**
+-     * The place of the app that this uid belongs to (the same app in every user, and its SDK sandbox, 20000 to 29999, answers
+-     * for the app 10000 below it), or 0 when the app has no persona.
++     * The place of this uid (and its SDK sandbox in the same user, app id 20000 to 29999, which answers for the host app 10000
++     * below it), or 0 when the uid has no persona.
+      */
+     int placeOf(int uid) {
+-        Integer place = places.get(appIdOf(uid));
++        Integer place = places.get(hostUidOf(uid));
+         return place == null ? 0 : place;
+     }
+ 
+     /**
+-     * Whether the app that this uid belongs to has a persona: a place, or a line {@code n} (a persona without a place). The
+-     * checks of the Wi-Fi, Bluetooth, connectivity and telephony code ask this, not {@link #placeOf}, which is 0 for both an app
+-     * without a persona and an app with one that has no place.
++     * Whether this uid has a persona: a place, or a line {@code n} (a persona without a place). The checks of the Wi-Fi,
++     * Bluetooth, connectivity and telephony code ask this, not {@link #placeOf}, which is 0 for both an app without a persona
++     * and an app with one that has no place.
+      */
+     boolean hasPersona(int uid) {
+-        int appId = appIdOf(uid);
+-        return places.containsKey(appId) || noPlace.contains(appId);
++        int hostUid = hostUidOf(uid);
++        return places.containsKey(hostUid) || noPlace.contains(hostUid);
+     }
+ 
+-    /** The app id of a uid, the SDK sandbox answering for the app 10000 below it; -1 for a negative uid. */
+-    private static int appIdOf(int uid) {
++    /** The host app uid in the same user, the SDK sandbox answering for the app 10000 below it; -1 for a negative uid. */
++    private static int hostUidOf(int uid) {
+         if (uid < 0) {
+             return -1;
+         }
+         int appId = uid % USER_OFFSET;
+         if (appId >= FIRST_APP_ID + SANDBOX_OFFSET && appId <= LAST_APP_ID + SANDBOX_OFFSET) {
+-            appId -= SANDBOX_OFFSET;
++            return uid - SANDBOX_OFFSET;
+         }
+-        return appId;
++        return uid;
+     }
+ }
+-- 
+2.47.3
+

@@ -1,0 +1,153 @@
+From 2d3182de15d3bf3b41966c30aa40c2418b0d84ae Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 30 Nov 2026 03:14:19 +0100
+Subject: [PATCH] app-profiles: bind-mount per-slot Android/media and track
+ multi-slot shared mounts
+
+---
+ model/EmulatedVolume.cpp | 59 ++++++++++++++++++++++++++++++++--------
+ model/EmulatedVolume.h   |  8 ++++--
+ 2 files changed, 53 insertions(+), 14 deletions(-)
+
+diff --git a/model/EmulatedVolume.cpp b/model/EmulatedVolume.cpp
+index 2df35cb..eff8f30 100644
+--- a/model/EmulatedVolume.cpp
++++ b/model/EmulatedVolume.cpp
+@@ -109,8 +109,8 @@ status_t EmulatedVolume::bindMountVolume(const EmulatedVolume& volume,
+ 
+     auto status = doFuseBindMount(srcPath, dstPath, pathsToUnmount);
+     if (status == OK) {
+-        // Store the mount path, so we can unmount it when this volume goes away
+-        mSharedStorageMountPath = dstPath;
++        // Store per-peer mount path so multiple APP_SLOT profiles sharing user 0 do not overwrite each other.
++        mSharedStorageMountPaths[volumeUserId] = dstPath;
+     }
+ 
+     return status;
+@@ -187,6 +187,18 @@ status_t EmulatedVolume::mountFuseBindMounts() {
+         return status;
+     }
+ 
++    // Isolate per-user Android/media (e.g. WhatsApp media and local backups) so APP_SLOT
++    // profiles sharing user 0's MediaProvider never collide or hit EACCES (ADR-371).
++    if (VolumeManager::Instance()->getSharedStorageUser(userId) != USER_UNKNOWN) {
++        std::string androidMediaSource = StringPrintf("%s/media", androidSource.c_str());
++        std::string androidMediaTarget(
++                StringPrintf("/mnt/user/%d/%s/%d/Android/media", userId, label.c_str(), userId));
++        status = doFuseBindMount(androidMediaSource, androidMediaTarget, pathsToUnmount);
++        if (status != OK) {
++            return status;
++        }
++    }
++
+     // Installers get the same view as all other apps, with the sole exception that the
+     // OBB dirs (Android/obb) are writable to them. On sdcardfs devices, this requires
+     // a special bind mount, since app-private and OBB dirs share the same GID, but we
+@@ -240,30 +252,44 @@ status_t EmulatedVolume::mountFuseBindMounts() {
+     return OK;
+ }
+ 
+-status_t EmulatedVolume::unbindSharedStorageMountPath() {
+-    if (!mSharedStorageMountPath.empty()) {
+-        LOG(INFO) << "Unmounting " << mSharedStorageMountPath;
+-        auto status = UnmountTree(mSharedStorageMountPath);
++status_t EmulatedVolume::unbindSharedStorageMountPath(int peerUserId) {
++    auto it = mSharedStorageMountPaths.find(peerUserId);
++    if (it != mSharedStorageMountPaths.end()) {
++        LOG(INFO) << "Unmounting " << it->second;
++        auto status = UnmountTree(it->second);
+         if (status != OK) {
+-            LOG(ERROR) << "Failed to unmount " << mSharedStorageMountPath;
++            LOG(ERROR) << "Failed to unmount " << it->second;
+         }
+-        mSharedStorageMountPath = "";
++        mSharedStorageMountPaths.erase(it);
+         return status;
+     }
+     return OK;
+ }
+ 
++status_t EmulatedVolume::unbindAllSharedStorageMountPaths() {
++    status_t res = OK;
++    for (const auto& entry : mSharedStorageMountPaths) {
++        LOG(INFO) << "Unmounting " << entry.second;
++        auto status = UnmountTree(entry.second);
++        if (status != OK) {
++            LOG(ERROR) << "Failed to unmount " << entry.second;
++            res = status;
++        }
++    }
++    mSharedStorageMountPaths.clear();
++    return res;
++}
+ 
+ status_t EmulatedVolume::unmountFuseBindMounts() {
+     std::string label = getLabel();
+     int userId = getMountUserId();
+ 
+-    if (!mSharedStorageMountPath.empty()) {
+-        unbindSharedStorageMountPath();
++    if (!mSharedStorageMountPaths.empty()) {
++        unbindAllSharedStorageMountPaths();
+         auto vol = getSharedStorageVolume(userId);
+         if (vol != nullptr) {
+             auto sharedVol = static_cast<EmulatedVolume*>(vol.get());
+-            sharedVol->unbindSharedStorageMountPath();
++            sharedVol->unbindSharedStorageMountPath(userId);
+         }
+     }
+ 
+@@ -325,6 +351,17 @@ status_t EmulatedVolume::unmountFuseBindMounts() {
+         return status;
+     }
+     LOG(INFO) << "Unmounted " << androidObbTarget;
++
++    if (VolumeManager::Instance()->getSharedStorageUser(userId) != USER_UNKNOWN) {
++        std::string androidMediaTarget(
++                StringPrintf("/mnt/user/%d/%s/%d/Android/media", userId, label.c_str(), userId));
++        LOG(INFO) << "Unmounting " << androidMediaTarget;
++        status = UnmountTree(androidMediaTarget);
++        if (status != OK) {
++            return status;
++        }
++        LOG(INFO) << "Unmounted " << androidMediaTarget;
++    }
+     return OK;
+ }
+ 
+diff --git a/model/EmulatedVolume.h b/model/EmulatedVolume.h
+index 322dd38..09afd53 100644
+--- a/model/EmulatedVolume.h
++++ b/model/EmulatedVolume.h
+@@ -20,6 +20,7 @@
+ #include "VolumeBase.h"
+ 
+ #include <cutils/multiuser.h>
++#include <map>
+ 
+ namespace android {
+ namespace vold {
+@@ -51,7 +52,8 @@ class EmulatedVolume : public VolumeBase {
+     status_t unmountSdcardFs();
+     status_t mountFuseBindMounts();
+     status_t unmountFuseBindMounts();
+-    status_t unbindSharedStorageMountPath();
++    status_t unbindSharedStorageMountPath(int peerUserId);
++    status_t unbindAllSharedStorageMountPaths();
+ 
+     status_t bindMountVolume(const EmulatedVolume& vol, std::list<std::string>& pathsToUnmount);
+ 
+@@ -73,8 +75,8 @@ class EmulatedVolume : public VolumeBase {
+     /* Whether to use app data isolation is enabled tor this volume */
+     bool mAppDataIsolationEnabled;
+ 
+-    /* Location of bind mount for another profile that shares storage with us */
+-    std::string mSharedStorageMountPath = "";
++    /* Locations of bind mounts for other profiles that share storage with us, keyed by peer userId */
++    std::map<int, std::string> mSharedStorageMountPaths;
+ 
+     DISALLOW_COPY_AND_ASSIGN(EmulatedVolume);
+ };
+-- 
+2.47.3
+

@@ -1,0 +1,156 @@
+From b02659d8957a1f72dc8da562e7f7f6bd96447105 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 30 Nov 2026 03:19:53 +0100
+Subject: [PATCH] app-profiles: enforce calling-user ContactScopes and block
+ APP_SLOT contact writes
+
+---
+ .../contacts/ContactScopesUiHelper.java       |  6 ++-
+ .../providers/contacts/ContactsProvider2.java |  5 ++
+ .../contacts/ScopedContactsProvider.java      |  9 +++-
+ .../ContactScopesDeviceTest.java              | 47 +++++++++++++++++++
+ 4 files changed, 63 insertions(+), 4 deletions(-)
+
+diff --git a/src/com/android/providers/contacts/ContactScopesUiHelper.java b/src/com/android/providers/contacts/ContactScopesUiHelper.java
+index ff1d5d1..91c4b2a 100644
+--- a/src/com/android/providers/contacts/ContactScopesUiHelper.java
++++ b/src/com/android/providers/contacts/ContactScopesUiHelper.java
+@@ -10,6 +10,7 @@ import android.ext.cscopes.ContactScopesStorage;
+ import android.ext.cscopes.ContactsGroup;
+ import android.net.Uri;
+ import android.os.Bundle;
++import android.os.UserHandle;
+ import android.provider.BaseColumns;
+ import android.provider.ContactsContract;
+ 
+@@ -25,9 +26,10 @@ import static com.android.providers.contacts.ScopedContactsProvider.getUri;
+ // PermissionController
+ class ContactScopesUiHelper {
+ 
+-    static Bundle getAppScopesViewModel(ScopedContactsProvider scp, String packageName) {
++    static Bundle getAppScopesViewModel(ScopedContactsProvider scp, String packageName,
++            UserHandle targetUser) {
+         ContactScopesStorage scopes = ContactScopesStorage
+-                .deserialize(GosPackageState.get(packageName, scp.requireContext().getUser()));
++                .deserialize(GosPackageState.get(packageName, targetUser));
+ 
+         var result = new Bundle();
+ 
+diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
+index 37c440a..5363ce6 100644
+--- a/src/com/android/providers/contacts/ContactsProvider2.java
++++ b/src/com/android/providers/contacts/ContactsProvider2.java
+@@ -6467,6 +6467,11 @@ public class ContactsProvider2 extends AbstractContactsProvider
+      */
+     @VisibleForTesting
+     protected boolean areContactWritesEnabled() {
++        // Block inserts, updates, and deletes from any redirected APP_SLOT/CLONE caller
++        // whose profile delegates contacts reads to parent user 0 (ADR-371).
++        if (UserUtils.shouldUseParentsContacts(getContext(), Binder.getCallingUserHandle())) {
++            return false;
++        }
+         return !isContactSharingEnabledForCloneProfile() ||
+                 !UserUtils.shouldUseParentsContacts(getContext());
+     }
+diff --git a/src/com/android/providers/contacts/ScopedContactsProvider.java b/src/com/android/providers/contacts/ScopedContactsProvider.java
+index 5d0cf86..7e91ad1 100644
+--- a/src/com/android/providers/contacts/ScopedContactsProvider.java
++++ b/src/com/android/providers/contacts/ScopedContactsProvider.java
+@@ -13,6 +13,7 @@ import android.ext.cscopes.ContactScopesStorage;
+ import android.net.Uri;
+ import android.os.Binder;
+ import android.os.Bundle;
++import android.os.UserHandle;
+ import android.provider.BaseColumns;
+ import android.provider.ContactsContract;
+ import android.provider.ContactsContract.RawContacts.DefaultAccount.DefaultAccountAndState;
+@@ -75,7 +76,10 @@ public class ScopedContactsProvider extends RedirectedContentProvider {
+     }
+ 
+     private GosPackageState getCallerGosPackageState() {
+-        return GosPackageState.get(Objects.requireNonNull(getCallingPackage()), requireContext().getUser());
++        // Use the calling user handle (e.g. an APP_SLOT profile redirected to user 0's
++        // ContactsProvider) so each profile enforces its own Contact Scopes (ADR-371).
++        return GosPackageState.get(Objects.requireNonNull(getCallingPackage()),
++                Binder.getCallingUserHandle());
+     }
+ 
+     @Override
+@@ -544,8 +548,9 @@ public class ScopedContactsProvider extends RedirectedContentProvider {
+             }
+             case ContactScopesApi.METHOD_GET_VIEW_MODEL: {
+                 checkContactScopesUiCaller();
++                final UserHandle callingUser = Binder.getCallingUserHandle();
+                 return Binder.withCleanCallingIdentity(() ->
+-                        ContactScopesUiHelper.getAppScopesViewModel(this, arg));
++                        ContactScopesUiHelper.getAppScopesViewModel(this, arg, callingUser));
+             }
+             case ContactScopesApi.METHOD_GET_GROUPS: {
+                 checkContactScopesUiCaller();
+diff --git a/tests/ContactScopesTests/app/src/app/grapheneos/goscompat/contactscopes/ContactScopesDeviceTest.java b/tests/ContactScopesTests/app/src/app/grapheneos/goscompat/contactscopes/ContactScopesDeviceTest.java
+index ec6f141..1a2a18b 100644
+--- a/tests/ContactScopesTests/app/src/app/grapheneos/goscompat/contactscopes/ContactScopesDeviceTest.java
++++ b/tests/ContactScopesTests/app/src/app/grapheneos/goscompat/contactscopes/ContactScopesDeviceTest.java
+@@ -3,7 +3,9 @@ package app.grapheneos.goscompat.contactscopes;
+ import static com.google.common.truth.Truth.assertThat;
+ 
+ import android.content.ContentResolver;
++import android.content.ContentValues;
+ import android.content.Context;
++import android.net.Uri;
+ import android.database.Cursor;
+ import android.os.Bundle;
+ import android.provider.BaseColumns;
+@@ -96,4 +98,49 @@ public final class ContactScopesDeviceTest {
+                     .isTrue();
+         }
+     }
++
++    @Test
++    public void scopedContactsUsesCallingSlotUserHandle() {
++        try (Cursor cursor =
++                mResolver.query(
++                        RawContacts.CONTENT_URI,
++                        new String[] {RawContacts.CONTACT_ID},
++                        null,
++                        null,
++                        null)) {
++            assertThat(cursor).isNotNull();
++            while (cursor.moveToNext()) {
++                assertThat(cursor.getLong(cursor.getColumnIndexOrThrow(RawContacts.CONTACT_ID)))
++                        .isEqualTo(mScopedContactId);
++            }
++        }
++    }
++
++    @Test
++    public void contactsWritesRejectedFromAppSlot() {
++        ContentValues values = new ContentValues();
++        values.put(RawContacts.ACCOUNT_NAME, "slot_probe");
++        values.put(RawContacts.ACCOUNT_TYPE, "slot_probe_type");
++        Uri inserted = null;
++        try {
++            inserted = mResolver.insert(RawContacts.CONTENT_URI, values);
++        } catch (UnsupportedOperationException | SecurityException expected) {
++            inserted = null;
++        }
++        assertThat(inserted).isNull();
++        int updated = 0;
++        try {
++            updated = mResolver.update(RawContacts.CONTENT_URI, values, null, null);
++        } catch (UnsupportedOperationException | SecurityException expected) {
++            updated = 0;
++        }
++        assertThat(updated).isEqualTo(0);
++        int deleted = 0;
++        try {
++            deleted = mResolver.delete(RawContacts.CONTENT_URI, null, null);
++        } catch (UnsupportedOperationException | SecurityException expected) {
++            deleted = 0;
++        }
++        assertThat(deleted).isEqualTo(0);
++    }
+ }
+-- 
+2.47.3
+

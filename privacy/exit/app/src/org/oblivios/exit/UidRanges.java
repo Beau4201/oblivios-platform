@@ -16,7 +16,7 @@ public final class UidRanges {
     public static final int FIRST_APP = 10000;
     public static final int LAST_APP = 19999;
     /** The largest user id whose app range still fits an int. */
-    private static final int MAX_USER = (Integer.MAX_VALUE - LAST_APP) / PER_USER;
+    public static final int MAX_USER = (Integer.MAX_VALUE - LAST_APP) / PER_USER;
 
     private UidRanges() {}
 
@@ -24,6 +24,11 @@ public final class UidRanges {
     public static boolean isAppUid(int uid) {
         int appId = uid % PER_USER; // a negative uid gives a negative app id, which is below FIRST_APP
         return appId >= FIRST_APP && appId <= LAST_APP;
+    }
+
+    /** The Android user id of a non-negative uid, or -1 for a negative uid. */
+    public static int userIdOf(int uid) {
+        return uid < 0 ? -1 : uid / PER_USER;
     }
 
     /** The app uid range of one user. */

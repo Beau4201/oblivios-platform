@@ -27,13 +27,14 @@ public final class ActionReceiver extends BroadcastReceiver {
             }
             return;
         }
-        Notifier.cancel(context, pkg, company);
+        int userId = intent.getIntExtra(Notifier.EXTRA_USER_ID, 0);
+        Notifier.cancel(context, userId, pkg, company);
         switch (action) {
             case Notifier.ACTION_SHOW:
-                rt.setShowsAddress(pkg, company, true);
+                rt.setShowsAddress(userId, pkg, company, true);
                 break;
             case Notifier.ACTION_DIRECT:
-                rt.setChoice(pkg, Choices.Choice.DIRECT);
+                rt.setChoice(userId, pkg, Choices.Choice.DIRECT);
                 break;
             case Notifier.ACTION_KEEP:
                 // Keeping the address hidden is what already happens; the window of the ladder holds the next notification.

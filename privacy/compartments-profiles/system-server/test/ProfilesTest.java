@@ -48,6 +48,7 @@ public final class ProfilesTest {
         platformPackagesFollowNoDefaults();
         withheldAppIds();
         largestStore();
+        codecVersion3AndPerUid();
         System.out.println("ok " + checks + " checks");
     }
 
@@ -295,7 +296,7 @@ public final class ProfilesTest {
         check(MirrorPlan.loopbackAppIds(PolicyStore.EMPTY, pkg -> 10100).isEmpty(), "no Trusted app, no loopback ids");
         check(MirrorPlan.loopbackAppIds(s, pkg -> 1000).isEmpty() && MirrorPlan.loopbackAppIds(s, pkg -> 20000).isEmpty(),
                 "a platform uid or a sandbox uid is no loopback id");
-        check(MirrorPlan.loopbackAppIds(s, pkg -> 1010100).equals("10100"), "an app id is the uid of any user");
+        check(MirrorPlan.loopbackAppIds(s, pkg -> 1010100).equals("1010100"), "loopback writes the full uid");
 
         String plain = MirrorPlan.sensorModeFile(PolicyStore.EMPTY, pkg -> -1, 1L);
         check(plain.equals("s 0000000000000001\nd FOLDED\n"), "an empty store gives the status quo: " + plain);
@@ -303,9 +304,9 @@ public final class ProfilesTest {
         PolicyStore same = PolicyStore.EMPTY.withApp("com.z.app", AppPolicy.PROTECTED);
         check(MirrorPlan.sensorModeFile(same, pkg -> 10300, 1L).equals("s 0000000000000001\nd FOLDED\n"), "no line equal to the default");
 
-        // an app id of the second user is the same app: the line holds the app id, not the uid of one user
+        // the sensor file writes full uids so each user/profile has its own sensor mode (ADR-371)
         check(MirrorPlan.sensorModeFile(s, pkg -> pkg.equals("com.bank.app") ? 110200 : -1, 1L)
-                .equals("s 0000000000000001\nd SUBSTITUTE\na 10200 RAW\n"), "an app id is written, not a uid");
+                .equals("s 0000000000000001\nd SUBSTITUTE\na 110200 RAW\n"), "full uid is written in sensor file");
 
         // two packages with one app id get the more protective mode, whatever their names are
         PolicyStore shared = PolicyStore.EMPTY
@@ -423,7 +424,7 @@ public final class ProfilesTest {
     }
 
     private static void codecVersion2() throws Exception {
-        check(sample()[4] == 2, "a store is written as version 2");
+        check(sample()[4] == 3, "a store is written as version 3");
         PolicyStore old = PolicyStore.decode(hex(VERSION_1_SAMPLE));
         check(old != PolicyStore.EMPTY, "a version 1 store is read");
         check(old.defaults.profile == Profile.ISOLATED, "version 1 defaults");
@@ -463,9 +464,9 @@ public final class ProfilesTest {
         check(PolicyStore.decode(app(2, new int[] {-1, 1, -1, -1}, 0)) == PolicyStore.EMPTY, "a substituted loopback is refused in version 2");
         check(PolicyStore.decode(app(2, new int[] {-1, -1, -1, -1, -1}, 0)) == PolicyStore.EMPTY, "a fifth class is refused");
         check(PolicyStore.decode(app(2, new int[] {-1}, 0)) != PolicyStore.EMPTY, "a shorter class list is accepted in version 2");
-        check(PolicyStore.decode(app(3, none, 0)) == PolicyStore.EMPTY, "version 3 is refused");
+        check(PolicyStore.decode(app(4, none, 0)) == PolicyStore.EMPTY, "version 4 is refused");
         check(PolicyStore.decode(app(0, none, 0)) == PolicyStore.EMPTY, "version 0 is refused");
-        for (int version : new int[] {0, 3, 9, 127, -1, -128}) {  // a version 2 layout under a version that is not 2
+        for (int version : new int[] {0, 4, 9, 127, -1, -128}) {  // a version 2 layout under an unsupported version
             byte[] other = app(2, none, 0);
             other[4] = (byte) version;
             check(PolicyStore.decode(other) == PolicyStore.EMPTY, "version " + version + " is refused");
@@ -525,11 +526,12 @@ public final class ProfilesTest {
         check(!pf.hasPersona(10300) && !pf.hasPersona(10500) && !pf.hasPersona(10600) && !pf.hasPersona(1000),
                 "a Protected, a blocked, a Trusted and a system app have none");
         check(file.split("\n").length == 5, "one salt line, three apps with a place and one without: " + file);
-        check(pf.placeOf(110100) == pf.placeOf(10100), "the persona is the app's in every user");
+        check(pf.placeOf(110100) == 0 && !pf.hasPersona(110100), "user 0 persona does not leak to user 1");
         check(MirrorPlan.personaFile(s, pkg -> uids.getOrDefault(pkg, -1), salt, places, "NL", 52.37, 4.89).equals(file),
                 "the choice is stable");
-        check(file.equals(MirrorPlan.personaFile(s, pkg -> uids.getOrDefault(pkg, -1) + (uids.containsKey(pkg) ? 100000 : 0), salt,
-                places, "NL", 52.37, 4.89)), "the file holds app ids, not uids");
+        PersonaFile user1Pf = PersonaFile.parse(MirrorPlan.personaFile(s, pkg -> uids.getOrDefault(pkg, -1) + (uids.containsKey(pkg) ? 100000 : 0), salt,
+                places, "NL", 52.37, 4.89));
+        check(user1Pf.placeOf(110200) == 1 && user1Pf.placeOf(10200) == 0, "the persona file holds full uids");
 
         // the Automatic choice is salt- and app-seeded: both far places are used, and a place is never a near one
         boolean two = false;
@@ -812,5 +814,156 @@ public final class ProfilesTest {
         check(MirrorPlan.nextRetryMs(300_000) == 300_000, "and stays there");
         check(MirrorPlan.nextRetryMs(-5) == 10_000, "a negative wait starts again");
         check(MirrorPlan.nextRetryMs(Integer.MAX_VALUE) == 300_000, "no overflow");
+    }
+
+    /** ADR-371 Task 8 + H2: v3 per-(userId, pkg) store, full-UID mirrors, and multi-user resolution. */
+    private static void codecVersion3AndPerUid() throws Exception {
+        // v2StoreMigratesToUserZero
+        ByteArrayOutputStream v2Bytes = new ByteArrayOutputStream();
+        DataOutputStream v2Out = new DataOutputStream(v2Bytes);
+        v2Out.writeInt(0x434D5031);
+        v2Out.writeByte(2);
+        v2Out.writeByte(Profile.PROTECTED.ordinal());
+        v2Out.writeByte(4);
+        v2Out.write(new byte[] {-1, -1, -1, -1});
+        v2Out.writeInt(0);
+        v2Out.writeInt(2);
+        v2Out.writeUTF("com.signal");
+        v2Out.writeByte(Profile.ISOLATED.ordinal());
+        v2Out.writeByte(4);
+        v2Out.write(new byte[] {-1, -1, -1, -1});
+        v2Out.writeInt(2);
+        v2Out.writeUTF("com.whatsapp");
+        v2Out.writeByte(Profile.TRUSTED.ordinal());
+        v2Out.writeByte(4);
+        v2Out.write(new byte[] {-1, -1, -1, -1});
+        v2Out.writeInt(0);
+
+        PolicyStore migrated = PolicyStore.decode(v2Bytes.toByteArray());
+        check(migrated != PolicyStore.EMPTY, "v2 store decodes cleanly");
+        check(migrated.policyOf(0, "com.whatsapp").profile == Profile.TRUSTED, "v2 entry migrates to user 0");
+        check(migrated.policyOf(11, "com.whatsapp").profile == Profile.PROTECTED, "slot 11 stays on defaults after v2 migration");
+        check(migrated.policyOf(0, "com.signal").place == 2, "v2 place migrates to user 0");
+        check(migrated.policyOf(11, "com.signal").place == 0, "slot 11 has no place from v2");
+
+        // distinctPoliciesPerUserIdForSamePackage
+        Places places = Places.parse(PLACES);
+        long salt = 0xABCDEF0123456789L;
+        PolicyStore s = PolicyStore.EMPTY
+                .withApp(0, "com.whatsapp", AppPolicy.PROTECTED.withProfile(Profile.TRUSTED))
+                .withApp(11, "com.whatsapp", ISO.withPlace(4))
+                .withApp(11, "com.other", AppPolicy.PROTECTED.withProfile(Profile.TRUSTED))
+                .withApp(10, "com.corp.only", AppPolicy.PROTECTED.withValue(Cls.LOCATION, Value.BLOCKED));
+        byte[] enc = s.encode();
+        check(enc[4] == 3, "v3 header byte");
+        byte[] v4 = enc.clone();
+        v4[4] = 4;
+        check(PolicyStore.decode(v4) == PolicyStore.EMPTY, "v3 layout with version 4 header refused");
+        PolicyStore back = PolicyStore.decode(enc);
+        check(back != PolicyStore.EMPTY, "v3 store round-trips");
+        check(back.policyOf(0, "com.whatsapp").profile == Profile.TRUSTED, "user 0 Trusted round-trips");
+        check(back.policyOf(11, "com.whatsapp").profile == Profile.ISOLATED && back.policyOf(11, "com.whatsapp").place == 4,
+                "slot 11 Isolated + place 4 round-trips");
+        check(back.value(10, "com.corp.only", Cls.LOCATION) == Value.BLOCKED, "user 10 Blocked round-trips");
+        check(back.configuredForUser(0).equals(java.util.Set.of("com.whatsapp")), "configuredForUser(0)");
+        check(back.configuredForUser(11).equals(java.util.Set.of("com.other", "com.whatsapp")), "configuredForUser(11)");
+        check(Arrays.equals(back.encode(), enc), "v3 encoding is stable");
+
+        // Corrupt v3: negative userId, too-large userId, duplicate AppKey
+        ByteArrayOutputStream badUser = new ByteArrayOutputStream();
+        DataOutputStream bu = new DataOutputStream(badUser);
+        bu.writeInt(0x434D5031);
+        bu.writeByte(3);
+        bu.writeByte(Profile.PROTECTED.ordinal());
+        bu.writeByte(0);
+        bu.writeInt(0);
+        bu.writeInt(1);
+        bu.writeInt(-1);
+        bu.writeUTF("com.whatsapp");
+        bu.writeByte(Profile.PROTECTED.ordinal());
+        bu.writeByte(0);
+        bu.writeInt(0);
+        check(PolicyStore.decode(badUser.toByteArray()) == PolicyStore.EMPTY, "v3 negative userId refused");
+
+        // Distinct per-UID MirrorPlan outputs
+        Map<PolicyStore.AppKey, Integer> uidMap = Map.of(
+                new PolicyStore.AppKey(0, "com.whatsapp"), 10123,
+                new PolicyStore.AppKey(11, "com.whatsapp"), 1110123,
+                new PolicyStore.AppKey(11, "com.other"), 1110200,
+                new PolicyStore.AppKey(10, "com.corp.only"), 1010500,
+                new PolicyStore.AppKey(11, "com.slot.only"), 1110600,
+                new PolicyStore.AppKey(0, "com.plat.sys"), 10300,
+                new PolicyStore.AppKey(10, "com.plat.sys"), 1010300);
+        MirrorPlan.UidResolver resolver = new MirrorPlan.UidResolver() {
+            @Override
+            public int uidOf(String pkg) {
+                return uidOf(0, pkg);
+            }
+
+            @Override
+            public int uidOf(int userId, String pkg) {
+                return uidMap.getOrDefault(new PolicyStore.AppKey(userId, pkg), -1);
+            }
+
+            @Override
+            public java.util.Collection<PolicyStore.AppKey> installedApps() {
+                return uidMap.keySet();
+            }
+
+            @Override
+            public java.util.Collection<PolicyStore.AppKey> platformApps() {
+                return java.util.List.of(
+                        new PolicyStore.AppKey(0, "com.plat.sys"),
+                        new PolicyStore.AppKey(10, "com.plat.sys"));
+            }
+        };
+
+        String sensor = MirrorPlan.sensorModeFile(back, resolver, salt);
+        check(sensor.equals("s abcdef0123456789\nd FOLDED\na 10123 RAW\na 1110123 SUBSTITUTE\na 1110200 RAW\n"),
+                "per-UID sensor file: " + sensor);
+        check(MirrorPlan.loopbackAppIds(back, resolver).equals("10123,1110200"),
+                "per-UID loopback excludes slot 11 whatsapp: " + MirrorPlan.loopbackAppIds(back, resolver));
+        check(MirrorPlan.settingsRealPackages(back).equals("11/com.other,com.whatsapp"),
+                "per-user settings real packages: " + MirrorPlan.settingsRealPackages(back));
+
+        PersonaFile pf = PersonaFile.parse(MirrorPlan.personaFile(back, resolver, salt, places, "NL", 52.37, 4.89));
+        check(pf.placeOf(10123) == 0 && !pf.hasPersona(10123), "user 0 whatsapp has no persona");
+        check(pf.placeOf(20123) == 0 && !pf.hasPersona(20123), "user 0 whatsapp sandbox has no persona");
+        check(pf.placeOf(1110123) == 4 && pf.hasPersona(1110123), "slot 11 whatsapp has Berlin persona");
+        check(pf.placeOf(1120123) == 4 && pf.hasPersona(1120123), "slot 11 whatsapp sandbox shares slot 11 persona");
+
+        java.util.Set<Integer> withheld = MirrorPlan.locationWithheldAppIds(back, resolver, salt, places, "NL", 52.37, 4.89, null, null);
+        check(withheld.equals(java.util.Set.of(1010500)), "user 10 blocked app withheld by full UID: " + withheld);
+
+        // restartNeededApps targets only the changed (userId, pkg)
+        PolicyStore changedSlot = back.withApp(11, "com.whatsapp", ISO.withPlace(2));
+        check(MirrorPlan.restartNeededApps(back, changedSlot).equals(java.util.Set.of(new PolicyStore.AppKey(11, "com.whatsapp"))),
+                "changing slot 11 restarts only slot 11");
+
+        // removingProfileClearsOnlyThatUserId
+        PolicyStore removedOne = back.without(11, "com.whatsapp");
+        check(!removedOne.hasEntry(11, "com.whatsapp"), "slot 11 whatsapp removed");
+        check(removedOne.hasEntry(0, "com.whatsapp") && removedOne.policyOf(0, "com.whatsapp").profile == Profile.TRUSTED,
+                "user 0 whatsapp untouched");
+        check(removedOne.hasEntry(11, "com.other"), "slot 11 other untouched");
+        PolicyStore removedUser = back.withoutUser(11);
+        check(!removedUser.hasEntry(11, "com.whatsapp") && !removedUser.hasEntry(11, "com.other"), "withoutUser clears slot 11");
+        check(removedUser.hasEntry(0, "com.whatsapp") && removedUser.hasEntry(10, "com.corp.only"), "withoutUser keeps other users");
+
+        // H2: apps installed ONLY in Work Profile (user 10) or APP_SLOT (user 11) protected under Isolated defaults
+        PolicyStore isoDefault = PolicyStore.EMPTY.withDefaults(ISO);
+        PersonaFile isoPf = PersonaFile.parse(MirrorPlan.personaFile(isoDefault, resolver, salt, places, "NL", 52.37, 4.89));
+        check(far(isoPf.placeOf(10123)), "user 0 app gets persona under Isolated defaults");
+        check(far(isoPf.placeOf(1010500)), "H2: work-profile-only app gets persona under Isolated defaults");
+        check(far(isoPf.placeOf(1110600)), "H2: slot-only app gets persona under Isolated defaults");
+        check(!isoPf.hasPersona(10300) && !isoPf.hasPersona(1010300), "H2: platform-signed app has no persona in any user");
+        String isoSensor = MirrorPlan.sensorModeFile(isoDefault, resolver, salt);
+        check(isoSensor.equals("s abcdef0123456789\nd SUBSTITUTE\na 10300 FOLDED\na 1010300 FOLDED\n"),
+                "H2: platform-signed app gets baseline sensors in every user: " + isoSensor);
+        java.util.Set<Integer> isoNoDataWithheld = MirrorPlan.locationWithheldAppIds(
+                isoDefault, resolver, salt, null, "NL", 52.37, 4.89, null, null);
+        check(isoNoDataWithheld.contains(1010500) && isoNoDataWithheld.contains(1110600)
+                && !isoNoDataWithheld.contains(10300) && !isoNoDataWithheld.contains(1010300),
+                "H2: profile-only and slot-only apps withheld without place data");
     }
 }

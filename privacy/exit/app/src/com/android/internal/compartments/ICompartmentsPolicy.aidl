@@ -97,4 +97,34 @@ interface ICompartmentsPolicy {
      * key. Nothing else about the app.
      */
     int getIdentity(String packageName);
+
+    /** The policy of one package in userId; the defaults if the user has not set it (ADR-371). */
+    CompartmentsAppPolicy getAppForUser(int userId, String packageName);
+
+    /** Configured entries across all users as "userId/packageName". */
+    String[] getConfiguredApps();
+
+    /** Sets the profile of one app in userId and resets its values to that profile's defaults. */
+    void setProfileForUser(int userId, String packageName, int profile);
+
+    /** Sets one class of one app in userId; the value must be valid for the class. */
+    void setClassValueForUser(int userId, String packageName, int cls, int value);
+
+    /** Forgets what the user set for one app in userId: it follows the defaults again. */
+    void clearAppForUser(int userId, String packageName);
+
+    /** The profile of one package in userId, as one of PROFILE_*. Accepts MANAGE or READ_PROFILE. */
+    int getProfileForUser(int userId, String packageName);
+
+    /** Sets the persona place of one app in userId (0 for Automatic). */
+    void setPlaceForUser(int userId, String packageName, int placeId);
+
+    /** The place id that the user chose for one app in userId, 0 for Automatic. */
+    int getPlaceIdForUser(int userId, String packageName);
+
+    /** The active persona place id of one app in userId, 0 when none. */
+    int getPersonaPlaceIdForUser(int userId, String packageName);
+
+    /** The identity of one package in userId (PROFILE_*, IDENTITY_CUSTOM, or IDENTITY_SYSTEM). Accepts MANAGE or READ_PROFILE. */
+    int getIdentityForUser(int userId, String packageName);
 }

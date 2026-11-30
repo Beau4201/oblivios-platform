@@ -29,6 +29,7 @@ final class Notifier {
     static final String ACTION_DIRECT = "org.oblivios.exit.SWITCH_TOR_OFF";
     static final String ACTION_REHIDE = "org.oblivios.exit.HIDE_AGAIN";
     static final String EXTRA_PACKAGE = "package";
+    static final String EXTRA_USER_ID = "user_id";
     static final String EXTRA_UID = "uid";
     static final String EXTRA_COMPANY = "company";
     private static final int CONSENT_ID = 1;
@@ -42,6 +43,10 @@ final class Notifier {
     }
 
     void post(String pkg, int company) {
+        post(0, pkg, company);
+    }
+
+    void post(int userId, String pkg, int company) {
         NotificationManager nm = ctx.getSystemService(NotificationManager.class);
         nm.createNotificationChannel(quietChannel());
         String app = label(pkg);
@@ -54,7 +59,7 @@ final class Notifier {
             b.setContentTitle(ctx.getString(R.string.notif_tor_title, app))
                     .setContentText(ctx.getString(R.string.notif_tor_text))
                     .setStyle(new Notification.BigTextStyle().bigText(ctx.getString(R.string.notif_tor_text)))
-                    .addAction(action(R.string.notif_tor_action, ACTION_DIRECT, pkg, company));
+                    .addAction(action(R.string.notif_tor_action, ACTION_DIRECT, userId, pkg, company));
         } else {
             String host = names.nameOf(company);
             if (host == null) {
@@ -63,10 +68,10 @@ final class Notifier {
             b.setContentTitle(ctx.getString(R.string.notif_mask_title, app, host))
                     .setContentText(ctx.getString(R.string.notif_mask_text, host))
                     .setStyle(new Notification.BigTextStyle().bigText(ctx.getString(R.string.notif_mask_text, host)))
-                    .addAction(action(R.string.notif_action_show, ACTION_SHOW, pkg, company))
-                    .addAction(action(R.string.notif_action_keep, ACTION_KEEP, pkg, company));
+                    .addAction(action(R.string.notif_action_show, ACTION_SHOW, userId, pkg, company))
+                    .addAction(action(R.string.notif_action_keep, ACTION_KEEP, userId, pkg, company));
         }
-        nm.notify(idOf(pkg, company), b.build());
+        nm.notify(idOf(userId, pkg, company), b.build());
     }
 
     private NotificationChannel quietChannel() {
@@ -118,12 +123,12 @@ final class Notifier {
                 .build());
     }
 
-    private static int idOf(String pkg, int company) {
-        return pkg.hashCode() * 31 + company;
+    private static int idOf(int userId, String pkg, int company) {
+        return (userId * 31 + pkg.hashCode()) * 31 + company;
     }
 
     private static int promotionId(String pkg, int company) {
-        return idOf(pkg, company) ^ 0x50524f4d;
+        return idOf(0, pkg, company) ^ 0x50524f4d;
     }
 
     /** Takes the notification of a promotion down once the user has hidden the company again. */
@@ -132,14 +137,14 @@ final class Notifier {
     }
 
     /** Takes the notification down once the user has chosen. */
-    static void cancel(Context ctx, String pkg, int company) {
-        ctx.getSystemService(NotificationManager.class).cancel(idOf(pkg, company));
+    static void cancel(Context ctx, int userId, String pkg, int company) {
+        ctx.getSystemService(NotificationManager.class).cancel(idOf(userId, pkg, company));
     }
 
-    private Notification.Action action(int label, String action, String pkg, int company) {
+    private Notification.Action action(int label, String action, int userId, String pkg, int company) {
         Intent i = new Intent(ctx, ActionReceiver.class).setAction(action)
-                .putExtra(EXTRA_PACKAGE, pkg).putExtra(EXTRA_COMPANY, company);
-        PendingIntent pi = PendingIntent.getBroadcast(ctx, (pkg + action + company).hashCode(), i,
+                .putExtra(EXTRA_USER_ID, userId).putExtra(EXTRA_PACKAGE, pkg).putExtra(EXTRA_COMPANY, company);
+        PendingIntent pi = PendingIntent.getBroadcast(ctx, (userId + "/" + pkg + action + company).hashCode(), i,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Action.Builder(null, ctx.getString(label), pi).build();
     }

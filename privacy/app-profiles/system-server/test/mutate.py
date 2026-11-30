@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""Mutation check for the App Profiles pure core: every mutant must make a test fail.
+Usage: mutate.py [FILE.java ...]"""
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+TEST_CLASSES = ("AppProfilesStoreTest", "AppProfilesControllerTest")
+
+MUTANTS = [
+    # AppProfilesStore: validation bounds
+    ("AppProfilesStore.java", "accepts slotUserId 0 in SlotRecord",
+     "if (slotUserId <= 0) {\n                throw new IllegalArgumentException(\"slotUserId must be positive: \" + slotUserId);\n            }\n            if (createdAtEpochMs < 0) {\n                throw new IllegalArgumentException(\"createdAtEpochMs must be non-negative\");\n            }\n            this.slotUserId",
+     "if (slotUserId < 0) {\n                throw new IllegalArgumentException(\"slotUserId must be positive: \" + slotUserId);\n            }\n            if (createdAtEpochMs < 0) {\n                throw new IllegalArgumentException(\"createdAtEpochMs must be non-negative\");\n            }\n            this.slotUserId"),
+    ("AppProfilesStore.java", "accepts negative SlotRecord createdAtEpochMs",
+     "if (createdAtEpochMs < 0) {\n                throw new IllegalArgumentException(\"createdAtEpochMs must be non-negative\");\n            }\n            this.slotUserId",
+     "if (false) {\n                throw new IllegalArgumentException(\"createdAtEpochMs must be non-negative\");\n            }\n            this.slotUserId"),
+    ("AppProfilesStore.java", "accepts zero profileId",
+     "if (profileId == 0L) {", "if (false) {"),
+    ("AppProfilesStore.java", "accepts invalid packageName in AppProfileRecord",
+     "if (!validPackage(packageName)) {\n                throw new IllegalArgumentException(\"invalid packageName: \" + packageName);",
+     "if (false) {\n                throw new IllegalArgumentException(\"invalid packageName: \" + packageName);"),
+    ("AppProfilesStore.java", "accepts badgeColor < 0",
+     "if (badgeColor < 0 || badgeColor > MAX_BADGE_COLOR)", "if (badgeColor > MAX_BADGE_COLOR)"),
+    ("AppProfilesStore.java", "accepts badgeColor > MAX_BADGE_COLOR",
+     "if (badgeColor < 0 || badgeColor > MAX_BADGE_COLOR)", "if (badgeColor < 0)"),
+    ("AppProfilesStore.java", "rejects MAX_BADGE_COLOR",
+     "if (badgeColor < 0 || badgeColor > MAX_BADGE_COLOR)", "if (badgeColor < 0 || badgeColor >= MAX_BADGE_COLOR)"),
+    ("AppProfilesStore.java", "accepts badgeIcon < 0",
+     "if (badgeIcon < 0 || badgeIcon > MAX_BADGE_ICON)", "if (badgeIcon > MAX_BADGE_ICON)"),
+    ("AppProfilesStore.java", "accepts badgeIcon > MAX_BADGE_ICON",
+     "if (badgeIcon < 0 || badgeIcon > MAX_BADGE_ICON)", "if (badgeIcon < 0)"),
+    ("AppProfilesStore.java", "rejects MAX_BADGE_ICON",
+     "if (badgeIcon < 0 || badgeIcon > MAX_BADGE_ICON)", "if (badgeIcon < 0 || badgeIcon >= MAX_BADGE_ICON)"),
+    ("AppProfilesStore.java", "sanitizeLabel skips trim",
+     "String trimmed = raw.trim();", "String trimmed = raw;"),
+    ("AppProfilesStore.java", "sanitizeLabel allows 25 code points",
+     "if (codePoints > MAX_LABEL_CHARS)", "if (codePoints > MAX_LABEL_CHARS + 1)"),
+    ("AppProfilesStore.java", "sanitizeLabel rejects 24 code points",
+     "if (codePoints > MAX_LABEL_CHARS)", "if (codePoints >= MAX_LABEL_CHARS)"),
+    ("AppProfilesStore.java", "sanitizeLabel skips ISO control check",
+     "if (Character.isISOControl(cp) || cp == 0x2028 || cp == 0x2029)", "if (cp == 0x2028 || cp == 0x2029)"),
+    ("AppProfilesStore.java", "sanitizeLabel allows line separator 0x2028",
+     "if (Character.isISOControl(cp) || cp == 0x2028 || cp == 0x2029)", "if (Character.isISOControl(cp) || cp == 0x2029)"),
+    ("AppProfilesStore.java", "validPackage allows 256 chars",
+     "&& pkg.length() <= MAX_PACKAGE_CHARS", "&& pkg.length() <= MAX_PACKAGE_CHARS + 1"),
+    ("AppProfilesStore.java", "validPackage rejects 255 chars",
+     "&& pkg.length() <= MAX_PACKAGE_CHARS", "&& pkg.length() < MAX_PACKAGE_CHARS"),
+    # Store mutation invariants
+    ("AppProfilesStore.java", "withSlot skips MAX_SLOTS check",
+     "if (!slots.containsKey(slot.slotUserId) && slots.size() >= MAX_SLOTS)", "if (false)"),
+    ("AppProfilesStore.java", "withSlot blocks updating existing slot at MAX_SLOTS",
+     "if (!slots.containsKey(slot.slotUserId) && slots.size() >= MAX_SLOTS)", "if (slots.size() >= MAX_SLOTS)"),
+    ("AppProfilesStore.java", "withoutSlot allows removing non-empty slot",
+     "if (rec.slotUserId == slotUserId) {\n                throw new IllegalStateException(\"slot still has profiles: \" + slotUserId);",
+     "if (false) {\n                throw new IllegalStateException(\"slot still has profiles: \" + slotUserId);"),
+    ("AppProfilesStore.java", "withProfile skips unknown slot check",
+     "if (!slots.containsKey(rec.slotUserId)) {", "if (false) {"),
+    ("AppProfilesStore.java", "withProfile skips duplicate profileId check",
+     "if (profiles.containsKey(rec.profileId)) {", "if (false) {"),
+    ("AppProfilesStore.java", "withProfile skips duplicate (pkg, slot) check",
+     "if (existing.slotUserId == rec.slotUserId) {", "if (false) {"),
+    ("AppProfilesStore.java", "withProfile skips duplicate label check",
+     "if (labelKey(existing.label).equals(key)) {", "if (false) {"),
+    ("AppProfilesStore.java", "labelKey becomes case-sensitive",
+     "return label.toLowerCase(Locale.ROOT);", "return label;"),
+    ("AppProfilesStore.java", "withUpdatedMetadata skips sibling duplicate check",
+     "&& labelKey(existing.label).equals(key)) {", "&& false) {"),
+    ("AppProfilesStore.java", "withUpdatedMetadata rejects self label unchanged",
+     "if (existing.profileId != profileId", "if (true"),
+    # Codec integrity
+    ("AppProfilesStore.java", "withProfile skips MAX_PROFILES check",
+     "if (profiles.size() >= MAX_PROFILES)", "if (false)"),
+    ("AppProfilesStore.java", "encode skips MAX_ENCODED_BYTES check",
+     "if (payload.length + 4 > MAX_ENCODED_BYTES)", "if (false)"),
+    ("AppProfilesStore.java", "decode accepts oversize buffer",
+     "bytes.length > MAX_ENCODED_BYTES", "bytes.length > MAX_ENCODED_BYTES + 50000"),
+    ("AppProfilesStore.java", "decode skips CRC verification",
+     "if ((int) crc.getValue() != expectedCrc)", "if (false)"),
+    ("AppProfilesStore.java", "decode skips magic verification",
+     "if (magic != MAGIC)", "if (false)"),
+    ("AppProfilesStore.java", "decode skips version verification",
+     "if (version != VERSION)", "if (false)"),
+    # Equivalent mutants not listed: slotCount > MAX_SLOTS and profileCount > MAX_PROFILES in decode()
+    # are fast-reject DoS guards before reading; withSlot() and withProfile() enforce the same bounds.
+    ("AppProfilesStore.java", "decode accepts invalid gmsByte",
+     "if (gmsByte != 0 && gmsByte != 1)", "if (false)"),
+    ("AppProfilesStore.java", "decode ignores trailing bytes",
+     "if (bais.available() != 0)", "if (false)"),
+    # Reconcile
+    ("AppProfilesStore.java", "reconcile drops existing slot createdAt",
+     "long createdAt = prev != null ? prev.createdAtEpochMs : safeNow;", "long createdAt = safeNow;"),
+    ("AppProfilesStore.java", "reconcile ignores live gmsEnabled update",
+     "new SlotRecord(slotId, e.getValue(), createdAt)", "new SlotRecord(slotId, prev != null && prev.gmsEnabled, createdAt)"),
+    ("AppProfilesStore.java", "reconcile fails to prune uninstalled packages",
+     "if (pkgs == null || !pkgs.contains(rec.packageName)) {", "if (pkgs == null) {"),
+    ("AppProfilesStore.java", "reconcile starts fallback numbering at 1",
+     "for (int n = 2; ; n++) {", "for (int n = 1; ; n++) {"),
+    ("AppProfilesStore.java", "nextUniqueId accepts zero id",
+     "if (candidate != 0L && !usedIds.contains(candidate))", "if (!usedIds.contains(candidate))"),
+    # SlotAllocator
+    ("SlotAllocator.java", "pickSlot ignores wantsGms separation",
+     "if (slot.gmsEnabled == wantsGms && store.profileFor(packageName, slot.slotUserId) == null)",
+     "if (store.profileFor(packageName, slot.slotUserId) == null)"),
+    ("SlotAllocator.java", "pickSlot reuses slot already containing package",
+     "if (slot.gmsEnabled == wantsGms && store.profileFor(packageName, slot.slotUserId) == null)",
+     "if (slot.gmsEnabled == wantsGms)"),
+    ("SlotAllocator.java", "pickSlot skips MAX_SLOTS full check",
+     "if (store.slotCount() >= AppProfilesStore.MAX_SLOTS)", "if (false)"),
+    ("SlotAllocator.java", "pickSlot allows MAX_SLOTS + 1",
+     "if (store.slotCount() >= AppProfilesStore.MAX_SLOTS)", "if (store.slotCount() > AppProfilesStore.MAX_SLOTS)"),
+    ("SlotAllocator.java", "pickSlot skips validPackage check",
+     "if (!AppProfilesStore.validPackage(packageName))", "if (false)"),
+    # AppProfilesController
+    ("AppProfilesController.java", "enforceSystemUser allows non-zero caller",
+     "if (callingUserId != 0)", "if (false)"),
+    ("AppProfilesController.java", "createProfile skips installed-in-user-0 check",
+     "if (!mPorts.isInstalledInUser0(packageName))", "if (false)"),
+    ("AppProfilesController.java", "createProfile allows platform-signed package",
+     "if (mPorts.isPlatformSigned(packageName))", "if (false)"),
+    ("AppProfilesController.java", "createProfile skips early duplicate label check",
+     "if (existing.label.toLowerCase(Locale.ROOT).equals(labelLower))", "if (false)"),
+    ("AppProfilesController.java", "createProfile skips GMS user-0 check",
+     "if (wantsGms && !mPorts.isGmsInstalledInUser0())", "if (false)"),
+    ("AppProfilesController.java", "createProfile skips rollback on start failure",
+     "if (!mPorts.startAndUnlockSlotUser(slotUserId)) {\n                mPorts.stopAndRemoveSlotUser(slotUserId);",
+     "if (!mPorts.startAndUnlockSlotUser(slotUserId)) {"),
+    ("AppProfilesController.java", "createProfile skips rollback on GMS install failure",
+     "if (wantsGms && !mPorts.installGmsInSlot(slotUserId)) {\n                mPorts.stopAndRemoveSlotUser(slotUserId);",
+     "if (wantsGms && !mPorts.installGmsInSlot(slotUserId)) {"),
+    ("AppProfilesController.java", "createProfile skips rollback on package install failure",
+     "if (createdSlot) {\n                mPorts.stopAndRemoveSlotUser(slotUserId);\n            }",
+     "if (false) {\n                mPorts.stopAndRemoveSlotUser(slotUserId);\n            }"),
+    ("AppProfilesController.java", "createProfile removes reused slot on package install failure",
+     "if (createdSlot) {\n                mPorts.stopAndRemoveSlotUser(slotUserId);\n            }",
+     "if (true) {\n                mPorts.stopAndRemoveSlotUser(slotUserId);\n            }"),
+    ("AppProfilesController.java", "createProfile skips storage policy default",
+     "mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);", ""),
+    ("AppProfilesController.java", "createProfile skips contacts policy default",
+     "mPorts.applyInitialContactsPolicy(packageName, slotUserId, allowContacts);", ""),
+    ("AppProfilesController.java", "createProfile skips compartments policy default",
+     "mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);", ""),
+    ("AppProfilesController.java", "deleteProfile skips compartments cleanup",
+     "mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);", ""),
+    ("AppProfilesController.java", "deleteProfile fails to remove empty slot",
+     "if (next.profilesInSlot(rec.slotUserId).isEmpty())", "if (false)"),
+    ("AppProfilesController.java", "deleteProfile removes non-empty slot",
+     "if (next.profilesInSlot(rec.slotUserId).isEmpty())", "if (true)"),
+    ("AppProfilesController.java", "setSlotGmsEnabled skips user-0 GMS check",
+     "if (!mPorts.isGmsInstalledInUser0()) {\n                return ERROR_GMS_NOT_INSTALLED;",
+     "if (false) {\n                return ERROR_GMS_NOT_INSTALLED;"),
+    ("AppProfilesController.java", "reconcileOnBoot fails to prune empty non-GMS slot",
+     "if (!slot.gmsEnabled && reconciled.profilesInSlot(slot.slotUserId).isEmpty())", "if (false)"),
+]
+
+if len(sys.argv) > 1:
+    MUTANTS = [m for m in MUTANTS if m[0] in sys.argv[1:]]
+
+
+def run_tests(src_dir: pathlib.Path, test_dir: pathlib.Path):
+    out = test_dir.parent / "out"
+    out.mkdir(exist_ok=True)
+    c = subprocess.run(
+        ["javac", "-d", str(out)]
+        + [str(p) for p in sorted(src_dir.glob("*.java"))]
+        + [str(p) for p in sorted(test_dir.glob("*.java"))],
+        capture_output=True,
+        text=True,
+    )
+    if c.returncode != 0:
+        return c, True
+    worst = None
+    for cls in TEST_CLASSES:
+        r = subprocess.run(
+            ["java", "-ea", "-cp", str(out), "com.android.server.appprofiles." + cls],
+            capture_output=True,
+            text=True,
+        )
+        if worst is None or r.returncode > worst.returncode:
+            worst = r
+    return worst, False
+
+
+with tempfile.TemporaryDirectory() as d_str:
+    d = pathlib.Path(d_str)
+    shutil.copytree(ROOT / "src" / "com" / "android" / "server" / "appprofiles", d / "src")
+    shutil.copytree(ROOT / "test", d / "test", ignore=shutil.ignore_patterns("*.py", "*.sh"))
+    base, compile_err = run_tests(d / "src", d / "test")
+    if compile_err or base.returncode != 0:
+        print("BASELINE FAILS, no mutant counts:", (base.stdout + base.stderr)[:500])
+        sys.exit(2)
+
+survived = 0
+for name, what, old, new in MUTANTS:
+    with tempfile.TemporaryDirectory() as d_str:
+        d = pathlib.Path(d_str)
+        shutil.copytree(ROOT / "src" / "com" / "android" / "server" / "appprofiles", d / "src")
+        shutil.copytree(ROOT / "test", d / "test", ignore=shutil.ignore_patterns("*.py", "*.sh"))
+        f = d / "src" / name
+        text = f.read_text()
+        cnt = text.count(old)
+        if cnt != 1:
+            print(f"INVALID MUTANT (pattern count={cnt}): {name}: {what}")
+            survived += 1
+            continue
+        f.write_text(text.replace(old, new, 1))
+        r, compile_err = run_tests(d / "src", d / "test")
+        if compile_err:
+            print(f"INVALID MUTANT (compile error): {name}: {what}: {r.stderr[:200]}")
+            survived += 1
+        elif r.returncode == 0:
+            print(f"SURVIVED: {name}: {what}")
+            survived += 1
+        else:
+            print(f"killed:   {name}: {what}")
+
+print(f"{len(MUTANTS) - survived} of {len(MUTANTS)} mutants killed")
+sys.exit(1 if survived else 0)

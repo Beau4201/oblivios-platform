@@ -1,0 +1,46 @@
+# App Profiles — `packages/modules/Permission` patches
+
+Base repository: `packages/modules/Permission`
+Base HEAD: `1539b4b9d7492b3bfac6a61f8413a6632a0cce56`
+ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
+
+## Patch series
+
+| Patch | Task | Summary |
+| --- | --- | --- |
+| `0001-app-profiles-extend-PermissionController-clone-check.patch` | Task 4 | Add `UserUtils.isAppSlotProfile()`, include it in `UserUtils.isProfile()` and `SmsRoleBehavior.isAvailableAsUser()`, and route `KotlinUtils.kt:639` photo picker requests from `APP_SLOT` users to the parent profile's MediaProvider. |
+
+## Clone-profile site sweep classification (Task 4 Step 1)
+
+Every `isCloneProfile`, `USER_TYPE_PROFILE_CLONE`, `isMediaSharedWithParent`, and `getUseParentsContacts` hit across the 7 audited repositories (`frameworks/base`, `packages/modules/Permission`, `packages/providers/MediaProvider`, `packages/providers/ContactsProvider`, `packages/apps/Launcher3`, `packages/apps/Settings`, `packages/modules/Connectivity`):
+
+| Location | Classification | Action / Reason |
+| --- | --- | --- |
+| `frameworks/base/services/core/java/com/android/server/StorageManagerService.java:916,1194` | Delegation | Replaced with `usesSharedParentInfrastructure()` (`frameworks-base/0003`). |
+| `frameworks/base/services/core/java/com/android/server/am/ContentProviderHelper.java:1148,1171` | Delegation | Replaced with `usesSharedParentInfrastructure()` (`frameworks-base/0003`). |
+| `frameworks/base/services/core/java/com/android/server/pm/ComputerEngine.java:4873` | Delegation | Replaced with `usesSharedParentInfrastructure()` (`frameworks-base/0003`). |
+| `frameworks/base/services/core/java/com/android/server/am/BroadcastController.java:1206` | Delegation | Replaced with `usesSharedParentInfrastructure()` (`frameworks-base/0003`). |
+| `frameworks/base/packages/SettingsLib/src/com/android/settingslib/Utils.java:741` | Delegation | Replaced with `usesSharedParentInfrastructure()` (`frameworks-base/0003`). |
+| `frameworks/base/packages/SystemUI/src/com/android/systemui/screenshot/data/repository/ProfileTypeRepositoryImpl.kt:49` | Delegation | Mapped `USER_TYPE_PROFILE_APP_SLOT -> ProfileType.CLONE` (`frameworks-base/0003`). |
+| `packages/modules/Permission/PermissionController/role-controller/java/com/android/role/controller/util/UserUtils.java:51,75,81` | Delegation | Added `isAppSlotProfile()` and included in `isProfile()` (`packages-modules-permission/0001`). |
+| `packages/modules/Permission/PermissionController/role-controller/java/com/android/role/controller/behavior/SmsRoleBehavior.java:62` | Delegation | Excluded `APP_SLOT` from SMS role (`packages-modules-permission/0001`). |
+| `packages/modules/Permission/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt:639` | Delegation | Redirected photo picker to parent user (`packages-modules-permission/0001`). |
+| `packages/apps/Launcher3/src/com/android/launcher3/pm/UserCache.kt:147` | Delegation | Handled in Task 10 (`packages-apps-launcher3/0001`). |
+| `packages/apps/Settings/src/com/android/settings/accounts/AccountPreferenceController.java:379,405` | Delegation | Handled in Task 11 (`packages-apps-settings/0001`). |
+| `packages/apps/Settings/src/com/android/settings/dashboard/profileselector/ProfileSelectDialog.java:188,221` | Delegation | Handled in Task 11 (`packages-apps-settings/0001`). |
+| `frameworks/base/core/java/com/android/internal/app/ResolverActivity.java:828` | Stock single-clone | Kept: `fetchCloneProfileUserHandle()` returns a single `UserHandle` slot; sharing surfaces use `UserProperties.SHOW_IN_SHARING_SURFACES_WITH_PARENT`. |
+| `frameworks/base/packages/SettingsLib/src/com/android/settingslib/applications/AppUtils.java:378` | Stock single-clone | Kept: `getCloneUserId()` returns one int for stock Clone Apps UI. |
+| `frameworks/base/packages/SettingsLib/src/com/android/settingslib/applications/ApplicationsState.java:1725` | Stock single-clone | Kept: stock Cloned Apps tab filter. |
+| `frameworks/base/packages/SettingsLib/SpaPrivileged/.../AppRepository.kt:57` | Stock single-clone | Kept: stock single-clone SPA helper. |
+| `frameworks/base/packages/PackageInstaller/.../{UninstallUninstalling,UninstallAlertDialogFragment,UninstallRepository}` | Stock single-clone | Kept: stock single-clone uninstall; `APP_SLOT` uninstall choice handled in Task 11. |
+| `frameworks/base/packages/SystemUI/.../{RecentTaskListProvider.kt:145,ScreenCaptureIconRepository.kt:115}` & `WindowManager/Shell/.../UserManagerBubbleUserResolver.kt:39` | Not relevant / deferred | Stock clone icon badging; SystemUI notification & Launcher3 badges handle `APP_SLOT` per-profile in Task 10. |
+| `frameworks/base/services/core/java/com/android/server/pm/UserJourneyLogger.java:262` | Not relevant | Statsd telemetry enum (no telemetry in ObliviOS). |
+| `frameworks/base/services/core/java/com/android/server/pm/UserTypeFactory.java:124,142` | Stock single-clone | Defines stock `USER_TYPE_PROFILE_CLONE`. |
+| `packages/apps/Settings/.../{CloneBackend.java,ManageApplications.java:763,SettingsInitialize.java:113,Utils.java:1457,AppUninstallButton.kt:92}` | Stock single-clone | Stock Clone Apps page / Settings init (`Settings` is not installed in `APP_SLOT`). |
+| `StorageSessionController.java:87`, `StorageManagerService.java:1271,1681`, `ContentProvider.java:947`, `ContentProviderHelper.java:211,224`, `MediaProvider/.../UserCache.java:116`, `RingtonePreference.java:337`, `SyncManager.java:926`, `ContactsProvider/.../UserUtils.java:90,103` | Not relevant (already property-based) | Already check `isMediaSharedWithParent()` or `getUseParentsContacts()`, both `true` on `APP_SLOT`. |
+
+## Apply
+
+```bash
+git -C packages/modules/Permission am privacy/app-profiles/patches/packages-modules-permission/000*.patch
+```

@@ -1,0 +1,377 @@
+From bd84f76aa0ef0b065489d9eead44d694da481499 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 30 Nov 2026 02:58:05 +0100
+Subject: [PATCH] app-profiles: add USER_TYPE_PROFILE_APP_SLOT and zero-bloat
+ allowlist
+
+---
+ core/api/system-current.txt                   |  2 +
+ core/java/android/content/pm/UserInfo.java    | 20 ++++++++
+ core/java/android/os/UserManager.java         | 46 +++++++++++++++++
+ .../server/pm/UserSystemPackageInstaller.java | 50 +++++++++++++++++++
+ .../android/server/pm/UserTypeFactory.java    | 48 ++++++++++++++++++
+ .../pm/UserManagerServiceUserTypeTest.java    | 29 +++++++++++
+ .../pm/UserSystemPackageInstallerTest.java    | 29 +++++++++++
+ 7 files changed, 224 insertions(+)
+
+diff --git a/core/api/system-current.txt b/core/api/system-current.txt
+index 590f670..59da41d 100644
+--- a/core/api/system-current.txt
++++ b/core/api/system-current.txt
+@@ -13275,6 +13275,7 @@ package android.os {
+     method @NonNull @RequiresPermission(anyOf={"android.permission.INTERACT_ACROSS_USERS", "android.permission.MANAGE_USERS"}) public java.util.Set<android.os.UserHandle> getVisibleUsers();
+     method @RequiresPermission(android.Manifest.permission.MANAGE_USERS) public boolean hasRestrictedProfiles();
+     method @RequiresPermission(anyOf={android.Manifest.permission.MANAGE_USERS, android.Manifest.permission.INTERACT_ACROSS_USERS}, conditional=true) public boolean hasUserRestrictionForUser(@NonNull String, @NonNull android.os.UserHandle);
++    method public boolean isAppSlotProfile();
+     method public boolean isCloneProfile();
+     method @Deprecated public boolean isCredentialSharableWithParent();
+     method @RequiresPermission(anyOf={android.Manifest.permission.MANAGE_USERS, android.Manifest.permission.CREATE_USERS, android.Manifest.permission.QUERY_USERS}) public boolean isGuestUser();
+@@ -13324,6 +13325,7 @@ package android.os {
+     field public static final String USER_TYPE_FULL_OBLIVIOS_DECOY = "org.oblivios.usertype.full.DECOY";
+     field public static final String USER_TYPE_FULL_SECONDARY = "android.os.usertype.full.SECONDARY";
+     field public static final String USER_TYPE_FULL_SYSTEM = "android.os.usertype.full.SYSTEM";
++    field public static final String USER_TYPE_PROFILE_APP_SLOT = "org.oblivios.usertype.profile.APP_SLOT";
+     field public static final String USER_TYPE_PROFILE_SUPERVISING = "android.os.usertype.profile.SUPERVISING";
+     field public static final String USER_TYPE_SYSTEM_HEADLESS = "android.os.usertype.system.HEADLESS";
+   }
+diff --git a/core/java/android/content/pm/UserInfo.java b/core/java/android/content/pm/UserInfo.java
+index 8b26f52..0d71601 100644
+--- a/core/java/android/content/pm/UserInfo.java
++++ b/core/java/android/content/pm/UserInfo.java
+@@ -408,6 +408,23 @@ public class UserInfo implements Parcelable {
+         return UserManager.isUserTypeCloneProfile(userType);
+     }
+ 
++    /**
++     * Returns whether this user is an ObliviOS stripped per-app profile slot (ADR-371).
++     * @hide
++     */
++    public boolean isAppSlotProfile() {
++        return UserManager.isUserTypeAppSlotProfile(userType);
++    }
++
++    /**
++     * Returns whether this profile delegates shared storage, media, and contacts infrastructure
++     * to its parent user (true for both stock clone profiles and ObliviOS app slots).
++     * @hide
++     */
++    public boolean usesSharedParentInfrastructure() {
++        return isCloneProfile() || isAppSlotProfile();
++    }
++
+     @FlaggedApi(android.multiuser.Flags.FLAG_SUPPORT_COMMUNAL_PROFILE)
+     public boolean isCommunalProfile() {
+         return UserManager.isUserTypeCommunalProfile(userType);
+@@ -548,6 +565,9 @@ public class UserInfo implements Parcelable {
+      * @hide
+      */
+     public boolean canHaveProfile(String userType) {
++        if (UserManager.isUserTypeAppSlotProfile(userType)) {
++            return id == UserHandle.USER_SYSTEM && isFull() && !isProfile();
++        }
+         if (!canHaveProfile()) {
+             if (UserManager.isUserTypePrivateProfile(userType) && UserManager.USER_TYPE_FULL_SECONDARY.equals(this.userType)) {
+                 return true;
+diff --git a/core/java/android/os/UserManager.java b/core/java/android/os/UserManager.java
+index 14e5f32..d30fed7 100644
+--- a/core/java/android/os/UserManager.java
++++ b/core/java/android/os/UserManager.java
+@@ -202,6 +202,15 @@ public class UserManager {
+     @FlaggedApi(android.os.Flags.FLAG_ALLOW_PRIVATE_PROFILE)
+     public static final String USER_TYPE_PROFILE_CLONE = "android.os.usertype.profile.CLONE";
+ 
++    /**
++     * User type for ObliviOS stripped per-app profile slots (ADR-371). Pooled across distinct
++     * third-party packages under {@link UserHandle#USER_SYSTEM} with a strict minimal system
++     * package allowlist (zero persistent duplicate system daemons).
++     * @hide
++     */
++    @SystemApi
++    public static final String USER_TYPE_PROFILE_APP_SLOT = "org.oblivios.usertype.profile.APP_SLOT";
++
+ 
+     /**
+      * User type representing a private profile. Private profile is a user profile that can be used
+@@ -3394,6 +3403,24 @@ public class UserManager {
+         return USER_TYPE_PROFILE_CLONE.equals(userType);
+     }
+ 
++    /**
++     * Returns whether the user type is an ObliviOS {@link #USER_TYPE_PROFILE_APP_SLOT app slot}.
++     * @hide
++     */
++    @android.ravenwood.annotation.RavenwoodKeep
++    public static boolean isUserTypeAppSlotProfile(@Nullable String userType) {
++        return USER_TYPE_PROFILE_APP_SLOT.equals(userType);
++    }
++
++    /**
++     * Alias for {@link #isUserTypeAppSlotProfile(String)}.
++     * @hide
++     */
++    @android.ravenwood.annotation.RavenwoodKeep
++    public static boolean isAppSlotProfile(@Nullable String userType) {
++        return isUserTypeAppSlotProfile(userType);
++    }
++
+     /**
+      * Returns whether the user type is a
+      * {@link UserManager#USER_TYPE_PROFILE_COMMUNAL communal profile}.
+@@ -3757,6 +3784,25 @@ public class UserManager {
+         return isUserTypeCloneProfile(getProfileType());
+     }
+ 
++    /**
++     * Checks if the context user is an ObliviOS app profile slot.
++     *
++     * @return whether the context user is an app profile slot.
++     *
++     * @see android.os.UserManager#USER_TYPE_PROFILE_APP_SLOT
++     * @hide
++     */
++    @SystemApi
++    @UserHandleAware(
++            requiresAnyOfPermissionsIfNotCallerProfileGroup = {
++                    android.Manifest.permission.MANAGE_USERS,
++                    android.Manifest.permission.QUERY_USERS,
++                    android.Manifest.permission.INTERACT_ACROSS_USERS})
++    @SuppressAutoDoc
++    public boolean isAppSlotProfile() {
++        return isUserTypeAppSlotProfile(getProfileType());
++    }
++
+     /**
+      * Checks if the context user is a private profile.
+      *
+diff --git a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
+index f1890c5..f2b0cc2 100644
+--- a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
++++ b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
+@@ -25,6 +25,8 @@ import android.content.pm.PackageManagerInternal;
+ import android.content.res.Resources;
+ import android.os.SystemProperties;
+ import android.os.UserHandle;
++import android.os.UserManager;
++import android.webkit.WebViewUpdateService;
+ import android.util.ArrayMap;
+ import android.util.ArraySet;
+ import android.util.DebugUtils;
+@@ -513,7 +515,52 @@ class UserSystemPackageInstaller {
+      *
+      * Returns null if all system packages should be installed (due to enforce-mode being off).
+      */
++    /**
++     * Strict minimal system package allowlist for ObliviOS {@code APP_SLOT} profiles (ADR-371).
++     * Bypasses {@code IMPLICIT_ALLOWLIST} and {@code PROFILE} XML inheritance so zero persistent
++     * duplicate system daemons spawn in a profile slot.
++     */
++    @VisibleForTesting
++    static final Set<String> APP_SLOT_ALLOWLIST = Set.of(
++            "android",
++            "com.android.providers.settings",
++            "app.vanadium.webview",
++            "com.android.permissioncontroller",
++            "com.android.intentresolver");
++
++    @VisibleForTesting
++    static @NonNull Set<String> resolveAppSlotAllowlist() {
++        final Set<String> allowed = new ArraySet<>(APP_SLOT_ALLOWLIST);
++        try {
++            final String activeWebView = WebViewUpdateService.getCurrentWebViewPackageName();
++            if (activeWebView != null && !activeWebView.isEmpty()) {
++                allowed.add(activeWebView);
++            }
++        } catch (Throwable ignored) {
++            // Early boot or unit test without WebViewUpdateService; fallback to Vanadium WebView.
++        }
++        return allowed;
++    }
++
+     @Nullable Set<String> getInstallablePackagesForUserType(String userType) {
++        if (UserManager.USER_TYPE_PROFILE_APP_SLOT.equals(userType)) {
++            final Set<String> allowed = resolveAppSlotAllowlist();
++            final Set<String> installPackages = new ArraySet<>();
++            final PackageManagerInternal pmInt =
++                    LocalServices.getService(PackageManagerInternal.class);
++            pmInt.forEachPackageState(packageState -> {
++                var pkg = packageState.getAndroidPackage();
++                if (pkg == null || !packageState.isSystem()) {
++                    return;
++                }
++                if (allowed.contains(pkg.getPackageName())
++                        || allowed.contains(pkg.getManifestPackageName())
++                        || pkg.isApex()) {
++                    installPackages.add(pkg.getPackageName());
++                }
++            });
++            return installPackages;
++        }
+         final int mode = getAllowlistMode();
+         if (!isEnforceMode(mode)) {
+             return null;
+@@ -576,6 +623,9 @@ class UserSystemPackageInstaller {
+      */
+     @VisibleForTesting
+     @NonNull Set<String> getAllowlistedPackagesForUserType(String userType) {
++        if (UserManager.USER_TYPE_PROFILE_APP_SLOT.equals(userType)) {
++            return resolveAppSlotAllowlist();
++        }
+         final long userTypeMask = getUserTypeMask(userType);
+         final Set<String> installablePkgs = new ArraySet<>(mAllowlistedPackagesForUserTypes.size());
+         for (int i = 0; i < mAllowlistedPackagesForUserTypes.size(); i++) {
+diff --git a/services/core/java/com/android/server/pm/UserTypeFactory.java b/services/core/java/com/android/server/pm/UserTypeFactory.java
+index 4b3482d..40c295c 100644
+--- a/services/core/java/com/android/server/pm/UserTypeFactory.java
++++ b/services/core/java/com/android/server/pm/UserTypeFactory.java
+@@ -33,6 +33,7 @@ import static android.os.UserManager.USER_TYPE_FULL_GUEST;
+ import static android.os.UserManager.USER_TYPE_FULL_RESTRICTED;
+ import static android.os.UserManager.USER_TYPE_FULL_SECONDARY;
+ import static android.os.UserManager.USER_TYPE_FULL_SYSTEM;
++import static android.os.UserManager.USER_TYPE_PROFILE_APP_SLOT;
+ import static android.os.UserManager.USER_TYPE_PROFILE_CLONE;
+ import static android.os.UserManager.USER_TYPE_PROFILE_COMMUNAL;
+ import static android.os.UserManager.USER_TYPE_PROFILE_MANAGED;
+@@ -122,6 +123,7 @@ public final class UserTypeFactory {
+         builders.put(USER_TYPE_FULL_RESTRICTED, getDefaultTypeFullRestricted());
+         builders.put(USER_TYPE_SYSTEM_HEADLESS, getDefaultTypeSystemHeadless());
+         builders.put(USER_TYPE_PROFILE_CLONE, getDefaultTypeProfileClone());
++        builders.put(USER_TYPE_PROFILE_APP_SLOT, getDefaultTypeProfileAppSlot());
+         builders.put(USER_TYPE_PROFILE_COMMUNAL, getDefaultTypeProfileCommunal());
+         builders.put(USER_TYPE_PROFILE_PRIVATE, getDefaultTypeProfilePrivate());
+         builders.put(USER_TYPE_PROFILE_SUPERVISING, getDefaultTypeProfileSupervising());
+@@ -183,6 +185,52 @@ public final class UserTypeFactory {
+                                 .CROSS_PROFILE_CONTENT_SHARING_DELEGATE_FROM_PARENT));
+     }
+ 
++    /**
++     * Returns the Builder for ObliviOS's {@link UserManager#USER_TYPE_PROFILE_APP_SLOT}
++     * configuration (ADR-371): stripped per-app profile slot pooled under user 0 with
++     * {@code deleteAppWithParent=false} and shared parent media/contacts infrastructure.
++     */
++    private static UserTypeDetails.Builder getDefaultTypeProfileAppSlot() {
++        return new UserTypeDetails.Builder()
++                .setName(USER_TYPE_PROFILE_APP_SLOT)
++                .setBaseType(FLAG_PROFILE)
++                .setMaxAllowed(8)
++                .setMaxAllowedPerParent(8)
++                .setProfileParentRequired(true)
++                .setLabels(R.string.profile_label_clone)
++                .setIconBadge(com.android.internal.R.drawable.ic_clone_icon_badge)
++                .setBadgePlain(com.android.internal.R.drawable.ic_clone_badge)
++                .setBadgeNoBackground(com.android.internal.R.drawable.ic_clone_badge)
++                .setStatusBarIcon(Resources.ID_NULL)
++                .setBadgeLabels(com.android.internal.R.string.clone_profile_label_badge)
++                .setBadgeColors(com.android.internal.R.color.system_neutral2_800)
++                .setDarkThemeBadgeColors(com.android.internal.R.color.system_neutral2_900)
++                .setAccessibilityString(
++                        com.android.internal.R.string.accessibility_label_clone_profile)
++                .setDefaultRestrictions(null)
++                .setDefaultCrossProfileIntentFilters(getDefaultCloneCrossProfileIntentFilter())
++                .setDefaultSecureSettings(getDefaultNonManagedProfileSecureSettings())
++                .setDefaultUserProperties(new UserProperties.Builder()
++                        .setStartWithParent(true)
++                        .setShowInLauncher(UserProperties.SHOW_IN_LAUNCHER_WITH_PARENT)
++                        .setShowInSettings(UserProperties.SHOW_IN_SETTINGS_WITH_PARENT)
++                        .setInheritDevicePolicy(UserProperties.INHERIT_DEVICE_POLICY_FROM_PARENT)
++                        .setUseParentsContacts(true)
++                        .setUpdateCrossProfileIntentFiltersOnOTA(true)
++                        .setCrossProfileIntentFilterAccessControl(
++                                UserProperties.CROSS_PROFILE_INTENT_FILTER_ACCESS_LEVEL_SYSTEM)
++                        .setCrossProfileIntentResolutionStrategy(UserProperties
++                                .CROSS_PROFILE_INTENT_RESOLUTION_STRATEGY_NO_FILTERING)
++                        .setShowInQuietMode(UserProperties.SHOW_IN_QUIET_MODE_DEFAULT)
++                        .setShowInSharingSurfaces(
++                                UserProperties.SHOW_IN_SHARING_SURFACES_WITH_PARENT)
++                        .setMediaSharedWithParent(true)
++                        .setCredentialShareableWithParent(true)
++                        .setDeleteAppWithParent(false)
++                        .setCrossProfileContentSharingStrategy(UserProperties
++                                .CROSS_PROFILE_CONTENT_SHARING_DELEGATE_FROM_PARENT));
++    }
++
+     /**
+      * Returns the Builder for the default {@link UserManager#USER_TYPE_PROFILE_MANAGED}
+      * configuration.
+diff --git a/services/tests/servicestests/src/com/android/server/pm/UserManagerServiceUserTypeTest.java b/services/tests/servicestests/src/com/android/server/pm/UserManagerServiceUserTypeTest.java
+index 1493ed5..a064824 100644
+--- a/services/tests/servicestests/src/com/android/server/pm/UserManagerServiceUserTypeTest.java
++++ b/services/tests/servicestests/src/com/android/server/pm/UserManagerServiceUserTypeTest.java
+@@ -820,6 +820,35 @@ public class UserManagerServiceUserTypeTest {
+                 () -> UserTypeFactory.parseUserUpgrades(builders, parser));
+     }
+ 
++    @Test
++    public void appSlotUserTypePropertiesAndDeleteWithParentFalse() {
++        UserTypeDetails type =
++                UserTypeFactory.getUserTypes().get(UserManager.USER_TYPE_PROFILE_APP_SLOT);
++        assertNotNull(type);
++        expect.withMessage("isProfile").that(type.isProfile()).isTrue();
++        expect.withMessage("getMaxAllowed").that(type.getMaxAllowed()).isEqualTo(8);
++        expect.withMessage("getMaxAllowedPerParent").that(type.getMaxAllowedPerParent())
++                .isEqualTo(8);
++        expect.withMessage("isProfileParentRequired").that(type.isProfileParentRequired()).isTrue();
++        UserProperties props = type.getDefaultUserPropertiesReference();
++        expect.withMessage("getStartWithParent").that(props.getStartWithParent()).isTrue();
++        expect.withMessage("getShowInLauncher").that(props.getShowInLauncher())
++                .isEqualTo(UserProperties.SHOW_IN_LAUNCHER_WITH_PARENT);
++        expect.withMessage("getShowInSettings").that(props.getShowInSettings())
++                .isEqualTo(UserProperties.SHOW_IN_SETTINGS_WITH_PARENT);
++        expect.withMessage("getShowInSharingSurfaces").that(props.getShowInSharingSurfaces())
++                .isEqualTo(UserProperties.SHOW_IN_SHARING_SURFACES_WITH_PARENT);
++        expect.withMessage("isMediaSharedWithParent").that(props.isMediaSharedWithParent())
++                .isTrue();
++        expect.withMessage("getUseParentsContacts").that(props.getUseParentsContacts()).isTrue();
++        expect.withMessage("isCredentialShareableWithParent")
++                .that(props.isCredentialShareableWithParent()).isTrue();
++        expect.withMessage("getDeleteAppWithParent").that(props.getDeleteAppWithParent()).isFalse();
++        expect.withMessage("getCrossProfileContentSharingStrategy")
++                .that(props.getCrossProfileContentSharingStrategy())
++                .isEqualTo(UserProperties.CROSS_PROFILE_CONTENT_SHARING_DELEGATE_FROM_PARENT);
++    }
++
+     /** Returns a minimal {@link UserTypeDetails.Builder} that can legitimately be created. */
+     private UserTypeDetails.Builder getMinimalBuilder() {
+         return new UserTypeDetails.Builder().setName("name").setBaseType(FLAG_FULL);
+diff --git a/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java b/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
+index bfecbc0..ad4ec74 100644
+--- a/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
++++ b/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
+@@ -568,6 +568,35 @@ public class UserSystemPackageInstallerTest {
+         assertFalse(mUserSystemPackageInstaller.isIgnoreOtaMode());
+     }
+ 
++    @Test
++    public void appSlotPackageInstallerBypassesImplicitAllowlist() {
++        setUserTypePackageAllowlistMode(
++                USER_TYPE_PACKAGE_ALLOWLIST_MODE_ENFORCE
++                        | USER_TYPE_PACKAGE_ALLOWLIST_MODE_IMPLICIT_ALLOWLIST
++                        | USER_TYPE_PACKAGE_ALLOWLIST_MODE_IMPLICIT_ALLOWLIST_SYSTEM);
++        final Set<String> allowlisted = mUserSystemPackageInstaller
++                .getAllowlistedPackagesForUserType(UserManager.USER_TYPE_PROFILE_APP_SLOT);
++        assertTrue(allowlisted.contains("android"));
++        assertTrue(allowlisted.contains("com.android.providers.settings"));
++        assertTrue(allowlisted.contains("com.android.permissioncontroller"));
++        assertTrue(allowlisted.contains("com.android.intentresolver"));
++        assertFalse(allowlisted.contains("com.android.providers.media.module"));
++        assertFalse(allowlisted.contains("com.android.providers.contacts"));
++        assertFalse(allowlisted.contains("com.android.settings"));
++        assertFalse(allowlisted.contains("com.android.launcher3"));
++        assertFalse(allowlisted.contains("com.android.inputmethod.latin"));
++
++        final Set<String> installable = mUserSystemPackageInstaller
++                .getInstallablePackagesForUserType(UserManager.USER_TYPE_PROFILE_APP_SLOT);
++        assertNotNull(installable);
++        assertTrue(installable.contains("android"));
++        assertFalse(installable.contains("com.android.providers.media.module"));
++        assertFalse(installable.contains("com.android.providers.contacts"));
++        assertFalse(installable.contains("com.android.settings"));
++        assertFalse(installable.contains("com.android.launcher3"));
++        assertFalse(installable.contains("com.android.inputmethod.latin"));
++    }
++
+     /** Sets the allowlist mode to the desired value via adb's setprop. */
+     private void setUserTypePackageAllowlistMode(int mode) {
+         UiDevice uiDevice = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
+-- 
+2.47.3
+

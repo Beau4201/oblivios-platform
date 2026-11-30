@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.server.appprofiles;
+
+import com.android.server.appprofiles.AppProfilesStore.AppProfileRecord;
+import com.android.server.appprofiles.AppProfilesStore.SlotRecord;
+import com.android.server.appprofiles.SlotAllocator.Allocation;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Pure orchestration core for {@code AppProfilesService}, isolated behind {@link Ports}
+ * so rollback, permission/user-0 gates, platform-signed exclusions, and boot reconciliation
+ * run deterministically on the host JVM.
+ */
+public final class AppProfilesController {
+    public static final int RESULT_OK = 0;
+    public static final int ERROR_GMS_NOT_INSTALLED = -1;
+    public static final int ERROR_SLOTS_FULL = -2;
+    public static final int ERROR_SLOT_CREATE_FAILED = -3;
+    public static final int ERROR_INSTALL_FAILED = -4;
+    public static final int ERROR_GMS_INSTALL_FAILED = -5;
+    public static final int ERROR_NOT_FOUND = -6;
+
+    /** Typed service error returned across the controller boundary without mutating state. */
+    public static final class ServiceException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+        public final int errorCode;
+
+        public ServiceException(int errorCode, String message) {
+            super(message);
+            this.errorCode = errorCode;
+        }
+    }
+
+    /** Injectable platform boundary implemented by {@code AppProfilesService}. */
+    public interface Ports {
+        boolean isInstalledInUser0(String packageName);
+        boolean isPlatformSigned(String packageName);
+        boolean isGmsInstalledInUser0();
+        int createAppSlotUser(String name);
+        boolean startAndUnlockSlotUser(int slotUserId);
+        boolean stopAndRemoveSlotUser(int slotUserId);
+        boolean installExistingPackageInSlot(String packageName, int slotUserId);
+        boolean uninstallPackageFromSlot(String packageName, int slotUserId);
+        boolean installGmsInSlot(int slotUserId);
+        boolean uninstallGmsFromSlot(int slotUserId);
+        void applyInitialStoragePolicy(String packageName, int slotUserId, boolean sharedFiles);
+        void applyInitialContactsPolicy(String packageName, int slotUserId, boolean allowContacts);
+        void applyInitialCompartmentsPolicy(String packageName, int slotUserId, int compartmentsProfile);
+        void removeCompartmentsPolicy(String packageName, int slotUserId);
+        void persistStore(byte[] encoded);
+        byte[] loadStore();
+        Map<Integer, Boolean> listLiveSlotsGms();
+        Map<Integer, Set<String>> listInstalledThirdPartyBySlot();
+        void notifyProfilesChanged();
+        long nextProfileId();
+        long nowMs();
+    }
+
+    private final Ports mPorts;
+    private AppProfilesStore mStore = AppProfilesStore.EMPTY;
+
+    public AppProfilesController(Ports ports) {
+        if (ports == null) {
+            throw new IllegalArgumentException("ports must not be null");
+        }
+        mPorts = ports;
+    }
+
+    private static void enforceSystemUser(int callingUserId) {
+        if (callingUserId != 0) {
+            throw new SecurityException("App Profiles operations require user 0; caller=" + callingUserId);
+        }
+    }
+
+    public synchronized void reconcileOnBoot() {
+        byte[] raw = mPorts.loadStore();
+        AppProfilesStore loaded = AppProfilesStore.decode(raw);
+        AppProfilesStore reconciled = AppProfilesStore.reconcile(
+                loaded,
+                mPorts.listLiveSlotsGms(),
+                mPorts.listInstalledThirdPartyBySlot(),
+                mPorts::nextProfileId,
+                mPorts.nowMs());
+
+        List<Integer> emptyNonGmsSlots = new ArrayList<>();
+        for (SlotRecord slot : reconciled.slots()) {
+            if (!slot.gmsEnabled && reconciled.profilesInSlot(slot.slotUserId).isEmpty()) {
+                emptyNonGmsSlots.add(slot.slotUserId);
+            }
+        }
+        for (int slotUserId : emptyNonGmsSlots) {
+            if (mPorts.stopAndRemoveSlotUser(slotUserId)) {
+                reconciled = reconciled.withoutSlot(slotUserId);
+            }
+        }
+
+        mStore = reconciled;
+        mPorts.persistStore(mStore.encode());
+        mPorts.notifyProfilesChanged();
+    }
+
+    public synchronized AppProfileRecord createProfile(
+            int callingUserId,
+            String packageName,
+            String label,
+            byte badgeColor,
+            byte badgeIcon,
+            boolean wantsGms,
+            boolean sharedFiles,
+            boolean allowContacts,
+            int compartmentsProfile) {
+        enforceSystemUser(callingUserId);
+        if (!AppProfilesStore.validPackage(packageName)) {
+            throw new IllegalArgumentException("Invalid package name: " + packageName);
+        }
+        String cleanLabel = AppProfilesStore.sanitizeLabel(label);
+        if (badgeColor < 0 || badgeColor > AppProfilesStore.MAX_BADGE_COLOR) {
+            throw new IllegalArgumentException("badgeColor out of range: " + badgeColor);
+        }
+        if (badgeIcon < 0 || badgeIcon > AppProfilesStore.MAX_BADGE_ICON) {
+            throw new IllegalArgumentException("badgeIcon out of range: " + badgeIcon);
+        }
+        if (!mPorts.isInstalledInUser0(packageName)) {
+            throw new IllegalArgumentException("Package is not installed in user 0: " + packageName);
+        }
+        if (mPorts.isPlatformSigned(packageName)) {
+            throw new IllegalArgumentException("Platform-signed packages cannot be profiled: " + packageName);
+        }
+        String labelLower = cleanLabel.toLowerCase(Locale.ROOT);
+        for (AppProfileRecord existing : mStore.profilesForPackage(packageName)) {
+            if (existing.label.toLowerCase(Locale.ROOT).equals(labelLower)) {
+                throw new IllegalArgumentException("Duplicate profile label for " + packageName + ": " + cleanLabel);
+            }
+        }
+        if (wantsGms && !mPorts.isGmsInstalledInUser0()) {
+            throw new ServiceException(ERROR_GMS_NOT_INSTALLED,
+                    "Sandboxed Google Play must be installed in user 0 first");
+        }
+
+        Allocation alloc = SlotAllocator.pickSlot(mStore, packageName, wantsGms);
+        if (alloc.kind == Allocation.Kind.SLOTS_FULL) {
+            throw new ServiceException(ERROR_SLOTS_FULL, "Maximum number of profile slots reached");
+        }
+
+        int slotUserId;
+        boolean createdSlot = false;
+        long now = mPorts.nowMs();
+        if (alloc.kind == Allocation.Kind.CREATE_NEW) {
+            int slotNumber = mStore.slotCount() + 1;
+            slotUserId = mPorts.createAppSlotUser("App Slot " + slotNumber);
+            if (slotUserId <= 0) {
+                throw new ServiceException(ERROR_SLOT_CREATE_FAILED, "Failed to create APP_SLOT user");
+            }
+            createdSlot = true;
+            if (!mPorts.startAndUnlockSlotUser(slotUserId)) {
+                mPorts.stopAndRemoveSlotUser(slotUserId);
+                throw new ServiceException(ERROR_SLOT_CREATE_FAILED, "Failed to start APP_SLOT user " + slotUserId);
+            }
+            if (wantsGms && !mPorts.installGmsInSlot(slotUserId)) {
+                mPorts.stopAndRemoveSlotUser(slotUserId);
+                throw new ServiceException(ERROR_GMS_INSTALL_FAILED, "Failed to install Sandboxed Google Play in slot");
+            }
+        } else {
+            slotUserId = alloc.slotUserId;
+        }
+
+        if (!mPorts.installExistingPackageInSlot(packageName, slotUserId)) {
+            if (createdSlot) {
+                mPorts.stopAndRemoveSlotUser(slotUserId);
+            }
+            throw new ServiceException(ERROR_INSTALL_FAILED,
+                    "Failed to install " + packageName + " into slot " + slotUserId);
+        }
+
+        // Apply initial isolation defaults BEFORE exposing the profile to Launcher/SystemUI.
+        mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);
+        mPorts.applyInitialContactsPolicy(packageName, slotUserId, allowContacts);
+        mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);
+
+        long profileId = nextUniqueId();
+        AppProfileRecord record = new AppProfileRecord(
+                profileId, packageName, slotUserId, cleanLabel, badgeColor, badgeIcon, now);
+        AppProfilesStore next = createdSlot
+                ? mStore.withSlot(new SlotRecord(slotUserId, wantsGms, now))
+                : mStore;
+        next = next.withProfile(record);
+        mStore = next;
+        mPorts.persistStore(mStore.encode());
+        mPorts.notifyProfilesChanged();
+        return record;
+    }
+
+    public synchronized AppProfileRecord updateProfileMetadata(
+            int callingUserId, long profileId, String label, byte badgeColor, byte badgeIcon) {
+        enforceSystemUser(callingUserId);
+        mStore = mStore.withUpdatedMetadata(profileId, label, badgeColor, badgeIcon);
+        mPorts.persistStore(mStore.encode());
+        mPorts.notifyProfilesChanged();
+        return mStore.profile(profileId);
+    }
+
+    public synchronized void deleteProfile(int callingUserId, long profileId) {
+        enforceSystemUser(callingUserId);
+        AppProfileRecord rec = mStore.profile(profileId);
+        if (rec == null) {
+            throw new ServiceException(ERROR_NOT_FOUND, "Unknown profileId: " + profileId);
+        }
+        mPorts.uninstallPackageFromSlot(rec.packageName, rec.slotUserId);
+        mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
+
+        AppProfilesStore next = mStore.withoutProfile(profileId);
+        if (next.profilesInSlot(rec.slotUserId).isEmpty()) {
+            mPorts.stopAndRemoveSlotUser(rec.slotUserId);
+            next = next.withoutSlot(rec.slotUserId);
+        }
+        mStore = next;
+        mPorts.persistStore(mStore.encode());
+        mPorts.notifyProfilesChanged();
+    }
+
+    public synchronized int setSlotGmsEnabled(int callingUserId, int slotUserId, boolean enabled) {
+        enforceSystemUser(callingUserId);
+        SlotRecord slot = mStore.slot(slotUserId);
+        if (slot == null) {
+            return ERROR_NOT_FOUND;
+        }
+        if (slot.gmsEnabled == enabled) {
+            return RESULT_OK;
+        }
+        if (enabled) {
+            if (!mPorts.isGmsInstalledInUser0()) {
+                return ERROR_GMS_NOT_INSTALLED;
+            }
+            if (!mPorts.installGmsInSlot(slotUserId)) {
+                return ERROR_GMS_INSTALL_FAILED;
+            }
+        } else {
+            mPorts.uninstallGmsFromSlot(slotUserId);
+        }
+        mStore = mStore.withSlot(new SlotRecord(slotUserId, enabled, slot.createdAtEpochMs));
+        mPorts.persistStore(mStore.encode());
+        mPorts.notifyProfilesChanged();
+        return RESULT_OK;
+    }
+
+    public synchronized List<AppProfileRecord> listProfiles(int callingUserId) {
+        enforceSystemUser(callingUserId);
+        return new ArrayList<>(mStore.profiles());
+    }
+
+    public synchronized List<AppProfileRecord> listProfilesForPackage(int callingUserId, String packageName) {
+        enforceSystemUser(callingUserId);
+        return mStore.profilesForPackage(packageName);
+    }
+
+    public synchronized AppProfileRecord getProfile(int callingUserId, String packageName, int slotUserId) {
+        enforceSystemUser(callingUserId);
+        return mStore.profileFor(packageName, slotUserId);
+    }
+
+    public synchronized List<SlotRecord> listSlots(int callingUserId) {
+        enforceSystemUser(callingUserId);
+        return new ArrayList<>(mStore.slots());
+    }
+
+    /** In-process lookup for {@code AppProfilesInternal} (system_server callers only). */
+    public synchronized int[] getActiveSlotUserIds() {
+        int[] ids = new int[mStore.slotCount()];
+        int i = 0;
+        for (SlotRecord slot : mStore.slots()) {
+            ids[i++] = slot.slotUserId;
+        }
+        return ids;
+    }
+
+    public synchronized boolean isAppSlotUser(int userId) {
+        return userId > 0 && mStore.slot(userId) != null;
+    }
+
+    public synchronized AppProfileRecord getProfileInternal(String packageName, int slotUserId) {
+        return mStore.profileFor(packageName, slotUserId);
+    }
+
+    private long nextUniqueId() {
+        for (int attempt = 0; attempt < 1024; attempt++) {
+            long candidate = mPorts.nextProfileId();
+            if (candidate != 0L && mStore.profile(candidate) == null) {
+                return candidate;
+            }
+        }
+        throw new IllegalStateException("Failed to generate unique profileId");
+    }
+}

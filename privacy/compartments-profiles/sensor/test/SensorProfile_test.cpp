@@ -49,22 +49,24 @@ static float magnitude(const sensors_event_t& e) {
     return std::sqrt(e.data[0] * e.data[0] + e.data[1] * e.data[1] + e.data[2] * e.data[2]);
 }
 
-static const char* kGood = "s 00112233445566ff\nd SUBSTITUTE\na 10100 RAW\na 10200 BLOCKED\na 10300 FOLDED\n";
+static const char* kGood = "s 00112233445566ff\nd SUBSTITUTE\na 10100 RAW\na 10200 BLOCKED\na 10300 FOLDED\na 1110100 BLOCKED\n";
 
 static void table() {
     SensorModeTable t;
     CHECK(t.parse(kGood));
     CHECK(t.modeFor(10100) == SensorMode::RAW);
-    CHECK(t.modeFor(1010200) == SensorMode::BLOCKED);  // the same app in user 10: a line holds an app id
-    CHECK(t.modeFor(110200) == SensorMode::BLOCKED);   // and in user 1
+    CHECK(t.modeFor(1110100) == SensorMode::BLOCKED);  // distinct mode for slot 11 of the same appId
+    CHECK(t.modeFor(1010200) == SensorMode::SUBSTITUTE);  // user 0 line does not leak to user 10
+    CHECK(t.modeFor(110200) == SensorMode::SUBSTITUTE);   // user 0 line does not leak to user 1
     CHECK(t.modeFor(10300) == SensorMode::FOLDED);
     CHECK(t.modeFor(10400) == SensorMode::SUBSTITUTE);       // no line: the default
     CHECK(t.modeFor(110400) == SensorMode::SUBSTITUTE);      // an app of user 1, no line: the default
-    // the SDK sandbox of an app answers to its host app, in every user
+    // the SDK sandbox of an app answers to its host app in the SAME user
     CHECK(t.modeFor(20100) == SensorMode::RAW);
-    CHECK(t.modeFor(120100) == SensorMode::RAW);
+    CHECK(t.modeFor(1120100) == SensorMode::BLOCKED);        // slot 11 sandbox follows slot 11
+    CHECK(t.modeFor(120100) == SensorMode::SUBSTITUTE);      // user 1 sandbox follows user 1 (default)
     CHECK(t.modeFor(20200) == SensorMode::BLOCKED);
-    CHECK(t.modeFor(1020200) == SensorMode::BLOCKED);
+    CHECK(t.modeFor(1020200) == SensorMode::SUBSTITUTE);
     CHECK(t.modeFor(20400) == SensorMode::SUBSTITUTE);       // the sandbox of an app without a line: the default
     CHECK(t.modeFor(29999) == SensorMode::SUBSTITUTE);
     // ids beyond the sandbox range and isolated uids have no host app: the default
@@ -81,17 +83,20 @@ static void table() {
     CHECK(blocked.modeFor(1000) == SensorMode::RAW);
     CHECK(blocked.modeFor(10000) == SensorMode::BLOCKED);
 
-    // the edges of the app id range are valid
+    // the edges of the app id range are valid, in user 0 and in other users
     SensorModeTable edges;
-    CHECK(edges.parse("s 0000000000000001\nd FOLDED\na 10000 BLOCKED\na 19999 BLOCKED\n"));
+    CHECK(edges.parse("s 0000000000000001\nd FOLDED\na 10000 BLOCKED\na 19999 BLOCKED\na 1110000 RAW\na 1119999 RAW\n"));
     CHECK(edges.modeFor(10000) == SensorMode::BLOCKED && edges.modeFor(19999) == SensorMode::BLOCKED);
     CHECK(edges.modeFor(20000) == SensorMode::BLOCKED && edges.modeFor(29999) == SensorMode::BLOCKED);  // sandboxes of both
+    CHECK(edges.modeFor(1110000) == SensorMode::RAW && edges.modeFor(1120000) == SensorMode::RAW);
+    CHECK(edges.modeFor(1119999) == SensorMode::RAW && edges.modeFor(1129999) == SensorMode::RAW);
 
-    // the seed is stable for an app, differs between apps and between phones
+    // the seed is stable for a uid and its sandbox, differs across users/profiles, apps and phones
     CHECK(t.seedFor(10100) == t.seedFor(10100));
     CHECK(t.seedFor(10100) != t.seedFor(10400));
-    CHECK(t.seedFor(10100) == t.seedFor(110100));  // one app, one stream, in every user
-    CHECK(t.seedFor(10100) == t.seedFor(20100));   // and in its sandbox
+    CHECK(t.seedFor(10100) != t.seedFor(110100));  // distinct stream per user/profile (ADR-371)
+    CHECK(t.seedFor(10100) == t.seedFor(20100));   // same stream for its own sandbox
+    CHECK(t.seedFor(1110100) == t.seedFor(1120100));
     CHECK(t.seedFor(10100) != t.seedFor(20400));
     SensorModeTable other;
     CHECK(other.parse("s 00112233445566fe\nd SUBSTITUTE\n"));
@@ -117,7 +122,9 @@ static void table() {
         "s 0000000000000001\nd FOLDED\na 20000 RAW\n",           // a sandbox id: the reader maps those, the file holds hosts
         "s 0000000000000001\nd FOLDED\na 20100 RAW\n",
         "s 0000000000000001\nd FOLDED\na 90000 RAW\n",           // an isolated uid
-        "s 0000000000000001\nd FOLDED\na 110100 RAW\n",          // a uid, not an app id
+        "s 0000000000000001\nd FOLDED\na 101000 RAW\n",          // system uid in user 1
+        "s 0000000000000001\nd FOLDED\na 1120100 RAW\n",         // sandbox uid in user 11
+        "s 0000000000000001\nd FOLDED\na 4294977296 RAW\n",      // overflow beyond uint32_t
         "s 0000000000000001\nd FOLDED\na 10100 RAW\na 10100 BLOCKED\n",  // repeated app id
         "s 0000000000000001\nd FOLDED\nu 10100 RAW\n",           // the old line type
         "s 0000000000000001\nd FOLDED\na x RAW\n",
@@ -220,6 +227,7 @@ static void activityLine() {
     SensorModeSource src(path, getuid(), [&now] { return now; });
     write(path, "s 0000000000000001\nd FOLDED\nt WALKING\n");
     CHECK(src.table()->activity() == Activity::WALKING);
+    usleep(15000);  // advance past coarse filesystem mtime tick
     write(path, "s 0000000000000001\nd FOLDED\nt DRIVING\n");  // same size, a new modification time
     now += std::chrono::seconds(2);
     CHECK(src.table()->activity() == Activity::DRIVING);

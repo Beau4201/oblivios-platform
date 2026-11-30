@@ -101,6 +101,14 @@ public final class RevokedLedgerTest {
         check(l.size() == 3, "settling an entry that is not there changes nothing");
         check(l.record(owed.get(0).user, owed.get(0).pkg, owed.get(0).permission) && l.size() == 4,
                 "a settled entry can be recorded again");
+
+        // Per-(user, pkg) owedToApps: denying slot 10 does not withhold user 2's restore for the same package
+        List<RevokedLedger.Entry> owedByKey = l.owedToApps(
+                new HashSet<>(Arrays.asList(new PolicyStore.AppKey(10, "com.example.b"))));
+        check(owedByKey.size() == 3, "owedToApps withholds only (10, com.example.b), not (2, com.example.b)");
+        for (RevokedLedger.Entry e : owedByKey) {
+            check(!(e.user == 10 && e.pkg.equals("com.example.b")), "denied (user, pkg) absent");
+        }
     }
 
     private static void format() {
