@@ -1,0 +1,1250 @@
+From a4de93c28100af0d555fdc74c5f436b5a7c33395 Mon Sep 17 00:00:00 2001
+From: ObliviOS Build <build@oblivios.local>
+Date: Mon, 30 Nov 2026 02:24:21 +0100
+Subject: [PATCH] airpods: harden route, duck, watch and lock discipline
+
+Release AirPodsIdentityTracker.mLock before ActiveDeviceManager, AudioManager IPC, and volume fade loops; track ducked volume step-by-step in AirPodsDuckTracker so clamped or mid-fade changes restore accurately and A2DP disconnect restores saved AVRCP volume when untouched by the owner; guard forgetAirPodsRoute under ActiveDeviceManager.mLock; replace AdapterService watch map with AirPodsDeathWatch (entry-identity guard on token replacement and death, unwatch on failed/cleared holds, profile disconnect, resetState, BOND_NONE, unregister and cleanup); preserve surviving profile tracking on partial A2DP/HFP disconnect; check connected devices, mPendingActiveDevice and return values in routeAirPodsAway/routeAirPodsBack.
+---
+ .../btservice/ActiveDeviceManager.java        | 201 ++++++++++++++----
+ .../bluetooth/btservice/AdapterService.java   | 183 +++++++++-------
+ .../btservice/AirPodsDeathWatch.java          | 134 ++++++++++++
+ .../btservice/AirPodsDuckTracker.java         | 108 +++++++++-
+ .../btservice/AirPodsIdentityTracker.java     |  11 +
+ .../btservice/AirPodsRouteTracker.java        |  45 ++++
+ .../btservice/AirPodsDeathWatchTest.java      | 138 ++++++++++++
+ .../btservice/AirPodsDuckTrackerTest.java     |  62 ++++++
+ .../btservice/AirPodsIdentityTrackerTest.java |  37 ++++
+ .../btservice/AirPodsRouteTrackerTest.java    |  41 ++++
+ 10 files changed, 831 insertions(+), 129 deletions(-)
+ create mode 100644 android/app/src/com/android/bluetooth/btservice/AirPodsDeathWatch.java
+ create mode 100644 android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsDeathWatchTest.java
+
+diff --git a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
+index e59cc84..ec17060 100644
+--- a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
++++ b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
+@@ -746,6 +746,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+     }
+ 
+     private void handleA2dpDisconnected(BluetoothDevice device) {
++        final String address = device.getAddress();
++        final boolean routeCleared;
++        final AirPodsDuckTracker.Ducked ducked;
+         synchronized (mLock) {
+             Log.i(
+                     TAG,
+@@ -754,8 +757,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+                             + ", mA2dpActiveDevice="
+                             + mA2dpActiveDevice);
+             mA2dpConnectedDevices.remove(device);
+-            mAirPodsRoute.forget(device.getAddress());
+-            mAirPodsDuck.forget(device.getAddress());
++            mAirPodsRoute.forgetA2dp(address);
++            routeCleared = !mAirPodsRoute.isRouted(address);
++            ducked = mAirPodsDuck.pop(address);
+ 
+             if (Flags.admSuspendFallbackDuringChange()) {
+                 if (Objects.equals(mPendingActiveDevice, device)) {
+@@ -769,15 +773,25 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+                 }
+             }
+         }
++        if (routeCleared) {
++            mAdapterService.unwatchAirPodsRoute(address);
++        }
++        mAdapterService.unwatchAirPodsDuck(address);
++        if (ducked != null && mStorage.getAvrcpVolume(device, -1) == ducked.lowered) {
++            mStorage.setAvrcpVolume(device, ducked.original);
++        }
+     }
+ 
+     private void handleHfpDisconnected(BluetoothDevice device) {
++        final String address = device.getAddress();
++        final boolean routeCleared;
+         synchronized (mLock) {
+             Log.i(
+                     TAG,
+                     "handleHfpDisconnected: " + device + ", mHfpActiveDevice=" + mHfpActiveDevice);
+             mHfpConnectedDevices.remove(device);
+-            mAirPodsRoute.forget(device.getAddress());
++            mAirPodsRoute.forgetHfp(address);
++            routeCleared = !mAirPodsRoute.isRouted(address);
+ 
+             if (Flags.admSuspendFallbackDuringChange()) {
+                 if (Objects.equals(mPendingActiveDevice, device)) {
+@@ -792,6 +806,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+                 setFallbackDeviceActiveLocked(device);
+             }
+         }
++        if (routeCleared) {
++            mAdapterService.unwatchAirPodsRoute(address);
++        }
+     }
+ 
+     private void handleHearingAidDisconnected(BluetoothDevice device) {
+@@ -1880,64 +1897,109 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+             mLeHearingAidActiveDevice = null;
+             mPendingLeHearingAidActiveDevice.clear();
+         }
++        mAdapterService.clearAirPodsWatches();
+     }
+ 
+     /**
+      * ObliviOS ADR-125: the AirPods are out of the ears. If {@code device} is the active A2DP
+      * and/or HFP device, make no device active for that profile, so the audio (and a call) plays on
+-     * the phone. Never selects another device. Remembers exactly what it removed so
+-     * {@link #routeAirPodsBack} restores that and nothing else.
++     * the phone. Never selects another device. Remembers only profiles whose removal succeeded and
++     * that remain connected so {@link #routeAirPodsBack} restores that and nothing else.
+      *
+      * @return true when everything that had to be removed was removed (also when nothing had to be)
+      */
+     boolean routeAirPodsAway(BluetoothDevice device) {
++        final String address = device.getAddress();
++        final boolean removeA2dp;
++        final boolean removeHfp;
+         synchronized (mLock) {
+-            AirPodsRouteTracker.Change change =
+-                    mAirPodsRoute.away(
+-                            device.getAddress(),
+-                            Objects.equals(mA2dpActiveDevice, device),
+-                            Objects.equals(mHfpActiveDevice, device));
+-            boolean ok = true;
+-            if (change.hfp) {
+-                ok &= setHfpActiveDevice(null);
+-            }
+-            if (change.a2dp) {
+-                ok &= setA2dpActiveDevice(null, /* stopAudio= */ false);
++            removeA2dp = Objects.equals(mA2dpActiveDevice, device);
++            removeHfp = Objects.equals(mHfpActiveDevice, device);
++        }
++        boolean hfpOk = true;
++        boolean a2dpOk = true;
++        if (removeHfp) {
++            hfpOk = setHfpActiveDevice(null);
++        }
++        if (removeA2dp) {
++            a2dpOk = setA2dpActiveDevice(null, /* stopAudio= */ false);
++        }
++        boolean removedA2dp = removeA2dp && a2dpOk;
++        boolean removedHfp = removeHfp && hfpOk;
++        if (removedA2dp || removedHfp) {
++            synchronized (mLock) {
++                boolean recordA2dp = removedA2dp && mA2dpConnectedDevices.contains(device);
++                boolean recordHfp = removedHfp && mHfpConnectedDevices.contains(device);
++                if (recordA2dp || recordHfp) {
++                    mAirPodsRoute.away(address, recordA2dp, recordHfp);
++                }
+             }
+-            return ok;
+         }
++        return hfpOk && a2dpOk;
+     }
+ 
+     /**
+      * ObliviOS ADR-125: the AirPods are in an ear again (or the app is gone). Make the device
+      * active again on exactly the profiles {@link #routeAirPodsAway} removed it from, and only
+-     * where the slot is still free: no other classic device, LE Audio device or hearing aid has taken
+-     * it since. HFP first, as in {@link #setActiveDevice}.
++     * where the profile is still connected and the slot is still free: no other classic device,
++     * pending active device, LE Audio device or hearing aid has taken it since. HFP first, as in
++     * {@link #setActiveDevice}. Failed profile restores remain tracked for retry.
+      */
+     boolean routeAirPodsBack(BluetoothDevice device) {
++        final String address = device.getAddress();
++        final AirPodsRouteTracker.Change change;
+         synchronized (mLock) {
+             boolean othersIdle = mLeAudioActiveDevice == null && !isAnyHearingAidDeviceActive();
+-            AirPodsRouteTracker.Change change =
+-                    mAirPodsRoute.back(
+-                            device.getAddress(),
+-                            othersIdle && mA2dpActiveDevice == null,
+-                            othersIdle && mHfpActiveDevice == null);
+-            boolean ok = true;
+-            if (change.hfp) {
+-                ok &= setHfpActiveDevice(device);
+-            }
+-            if (change.a2dp) {
+-                ok &= setA2dpActiveDevice(device, /* stopAudio= */ false);
+-            }
+-            return ok;
++            boolean pendingOther =
++                    Flags.admSuspendFallbackDuringChange()
++                            && mPendingActiveDevice != null
++                            && !Objects.equals(mPendingActiveDevice, device);
++            boolean a2dpEligible =
++                    !pendingOther
++                            && othersIdle
++                            && mA2dpActiveDevice == null
++                            && mA2dpConnectedDevices.contains(device);
++            boolean hfpEligible =
++                    !pendingOther
++                            && othersIdle
++                            && mHfpActiveDevice == null
++                            && mHfpConnectedDevices.contains(device);
++            change = mAirPodsRoute.planBack(address, a2dpEligible, hfpEligible);
++        }
++        boolean hfpOk = true;
++        boolean a2dpOk = true;
++        if (change.hfp) {
++            hfpOk = setHfpActiveDevice(device);
++        }
++        if (change.a2dp) {
++            a2dpOk = setA2dpActiveDevice(device, /* stopAudio= */ false);
++        }
++        synchronized (mLock) {
++            mAirPodsRoute.finishBack(
++                    address,
++                    /* dropA2dp= */ !change.a2dp || a2dpOk,
++                    /* dropHfp= */ !change.hfp || hfpOk);
+         }
++        return hfpOk && a2dpOk;
+     }
+ 
+     void forgetAirPodsRoute(String address) {
+-        mAirPodsRoute.forget(address);
++        synchronized (mLock) {
++            mAirPodsRoute.forget(address);
++        }
+         mAirPodsDuck.forget(address);
+     }
+ 
++    boolean isAirPodsRouted(String address) {
++        synchronized (mLock) {
++            return mAirPodsRoute.isRouted(address);
++        }
++    }
++
++    boolean isAirPodsDucked(String address) {
++        return mAirPodsDuck.isDucked(address);
++    }
++
+     private boolean isAirPodsA2dpActive(BluetoothDevice device) {
+         synchronized (mLock) {
+             return Objects.equals(mA2dpActiveDevice, device);
+@@ -1957,12 +2019,18 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+             if (!AirPodsDuckTracker.isValidPercent(percent) || !isAirPodsA2dpActive(device)) {
+                 return false;
+             }
++            final String address = device.getAddress();
+             int current = mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+             int min = mAudioManager.getStreamMinVolume(AudioManager.STREAM_MUSIC);
+-            int target = mAirPodsDuck.duck(device.getAddress(), current, min, percent);
+-            if (target != AirPodsDuckTracker.NONE) {
+-                fadeAirPodsMusic(current, target);
++            int target = mAirPodsDuck.planDuck(address, current, min, percent);
++            if (target == AirPodsDuckTracker.NONE) {
++                return true;
++            }
++            long token = mAirPodsDuck.startFade(address, current);
++            if (token == AirPodsDuckTracker.NO_TOKEN) {
++                return true;
+             }
++            fadeDownAirPodsMusic(device, address, token, current, target);
+             return true;
+         }
+     }
+@@ -1982,23 +2050,70 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+             int current = mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+             int original = mAirPodsDuck.restore(device.getAddress(), current);
+             if (original != AirPodsDuckTracker.NONE) {
+-                fadeAirPodsMusic(current, original);
++                fadeUpAirPodsMusic(device, current, original);
+             }
+             return true;
+         }
+     }
+ 
+-    /** One index at a time, so the change is a short fade; stops if the owner changed the volume. */
+-    private void fadeAirPodsMusic(int from, int to) {
+-        int step = to > from ? 1 : -1;
++    /**
++     * Steps volume down one index at a time and records each reached step in {@link #mAirPodsDuck}
++     * so clamping or mid-fade disconnect restores from the volume actually set, while an owner
++     * volume change aborts and wins.
++     */
++    private void fadeDownAirPodsMusic(
++            BluetoothDevice device, String address, long token, int from, int to) {
+         int expected = from;
+-        while (expected != to) {
++        while (expected > to) {
++            if (!isAirPodsA2dpActive(device)) {
++                mAirPodsDuck.abortFade(address, token);
++                return;
++            }
+             if (mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC) != expected) {
++                mAirPodsDuck.abortFade(address, token);
++                return;
++            }
++            int next = expected - 1;
++            mAudioManager.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0);
++            int actual = mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
++            if (actual == expected) {
++                // AudioManager clamped at expected; keep whatever lower volume was reached so far.
++                break;
++            }
++            if (actual > next && actual < expected) {
++                mAirPodsDuck.noteStep(address, token, actual);
++                break;
++            }
++            if (actual != next) {
++                mAirPodsDuck.abortFade(address, token);
+                 return;
+             }
+-            expected += step;
++            if (!mAirPodsDuck.noteStep(address, token, next)) {
++                return;
++            }
++            expected = next;
++            if (expected > to) {
++                SystemClock.sleep(AIRPODS_FADE_STEP_MS);
++            }
++        }
++        mAirPodsDuck.finishFade(address, token);
++    }
++
++    /** One index at a time upward; stops if the owner changed the volume or A2DP is no longer active. */
++    private void fadeUpAirPodsMusic(BluetoothDevice device, int from, int to) {
++        int expected = from;
++        while (expected < to) {
++            if (!isAirPodsA2dpActive(device)) {
++                return;
++            }
++            if (mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC) != expected) {
++                return;
++            }
++            expected++;
+             mAudioManager.setStreamVolume(AudioManager.STREAM_MUSIC, expected, 0);
+-            SystemClock.sleep(AIRPODS_FADE_STEP_MS);
++            if (expected < to) {
++                SystemClock.sleep(AIRPODS_FADE_STEP_MS);
++            }
+         }
+     }
+ 
+diff --git a/android/app/src/com/android/bluetooth/btservice/AdapterService.java b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
+index 431de16..35f89c9 100644
+--- a/android/app/src/com/android/bluetooth/btservice/AdapterService.java
++++ b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
+@@ -325,21 +325,26 @@ public class AdapterService extends Service {
+     // ObliviOS ADR-115/ADR-117: which bonded peers the AirPods app has registered.
+     private final AirPodsIdentityTracker mAirPodsIdentity = new AirPodsIdentityTracker();
+ 
+-    // ObliviOS ADR-125: one death recipient per AirPods address that was routed away, so the
+-    // route is restored if the calling process dies.
+-    // The entry keeps the caller's binder itself: a death link lives on the BinderProxy, and when
+-    // the proxy is garbage collected the link is gone, so a recipient alone would never fire.
+-    private static final class AirPodsRouteWatch {
+-        final IBinder token;
+-        final IBinder.DeathRecipient recipient;
+-
+-        AirPodsRouteWatch(IBinder token, IBinder.DeathRecipient recipient) {
+-            this.token = token;
+-            this.recipient = recipient;
+-        }
+-    }
+-
+-    private final Map<String, AirPodsRouteWatch> mAirPodsRouteWatch = new HashMap<>();
++    // ObliviOS ADR-125/ADR-127: per-key binder death watches for AirPods route and duck holds,
++    // retaining the caller's token and guarding callbacks by entry identity on restart/unwatch.
++    private final AirPodsDeathWatch<IBinder> mAirPodsDeathWatch =
++            new AirPodsDeathWatch<>(
++                    (token, onDeath) -> {
++                        IBinder.DeathRecipient recipient = onDeath::run;
++                        try {
++                            token.linkToDeath(recipient, 0);
++                        } catch (RemoteException e) {
++                            Log.w(TAG, "AirPods: caller already dead, nothing is changed");
++                            return null;
++                        }
++                        return () -> {
++                            try {
++                                token.unlinkToDeath(recipient, 0);
++                            } catch (java.util.NoSuchElementException e) {
++                                // already unlinked, for example because the caller died meanwhile
++                            }
++                        };
++                    });
+ 
+     /**
+      * Predicate that tests if the given {@link BluetoothDevice} is well-known to be used for
+@@ -1656,6 +1661,8 @@ public class AdapterService extends Service {
+ 
+         mSilenceDeviceManager.cleanup();
+ 
++        clearAirPodsWatches();
++
+         if (mActiveDeviceManager != null) {
+             mActiveDeviceManager.cleanup();
+         }
+@@ -2373,6 +2380,13 @@ public class AdapterService extends Service {
+                         recognized,
+                         () -> getBondState(device) == BOND_BONDED,
+                         () -> mNativeInterface.setAirPodsIdentity(device.getAddress(), recognized));
++        if (!recognized) {
++            String address = device.getAddress();
++            unwatchAirPodsAll(address);
++            if (mActiveDeviceManager != null) {
++                mActiveDeviceManager.forgetAirPodsRoute(address);
++            }
++        }
+         if (!accepted) {
+             Log.w(TAG, "setAirPodsIdentity: refused or failed, recognized=" + recognized);
+         }
+@@ -2413,22 +2427,37 @@ public class AdapterService extends Service {
+      */
+     public boolean setAirPodsAudioRoute(BluetoothDevice device, boolean away, IBinder token) {
+         final String address = device.getAddress();
+-        return mAirPodsIdentity.runIfRegistered(
+-                address,
+-                () -> getBondState(device) == BOND_BONDED,
+-                () -> {
+-                    if (away) {
+-                        // A lowered music volume is given back while the AirPods are still active.
+-                        mActiveDeviceManager.restoreAirPodsMusic(device);
+-                        return watchAirPods(
+-                                        "route:" + address,
+-                                        token,
+-                                        () -> mActiveDeviceManager.routeAirPodsBack(device))
+-                                && mActiveDeviceManager.routeAirPodsAway(device);
+-                    }
+-                    unwatchAirPods("route:" + address);
+-                    return mActiveDeviceManager.routeAirPodsBack(device);
+-                });
++        // Release AirPodsIdentityTracker.mLock before ActiveDeviceManager, AudioManager IPC, or
++        // fade sleeps so unbond and metadata calls are never blocked.
++        if (!mAirPodsIdentity.isRegistered(address, () -> getBondState(device) == BOND_BONDED)) {
++            return false;
++        }
++        if (away) {
++            // A lowered music volume is given back while the AirPods are still active.
++            unwatchAirPodsDuck(address);
++            mActiveDeviceManager.restoreAirPodsMusic(device);
++            boolean ok = mActiveDeviceManager.routeAirPodsAway(device);
++            if (mActiveDeviceManager.isAirPodsRouted(address)) {
++                if (!mAirPodsDeathWatch.watch(
++                        "route:" + address,
++                        token,
++                        () -> {
++                            Log.i(TAG, "AirPods: caller died, undoing rout");
++                            mActiveDeviceManager.routeAirPodsBack(device);
++                        })) {
++                    mActiveDeviceManager.routeAirPodsBack(device);
++                    return false;
++                }
++            } else {
++                unwatchAirPodsRoute(address);
++            }
++            return ok;
++        }
++        boolean ok = mActiveDeviceManager.routeAirPodsBack(device);
++        if (!mActiveDeviceManager.isAirPodsRouted(address)) {
++            unwatchAirPodsRoute(address);
++        }
++        return ok;
+     }
+ 
+     /**
+@@ -2443,58 +2472,49 @@ public class AdapterService extends Service {
+     public boolean setAirPodsMusicDuck(
+             BluetoothDevice device, boolean duck, int percent, IBinder token) {
+         final String address = device.getAddress();
+-        return mAirPodsIdentity.runIfRegistered(
+-                address,
+-                () -> getBondState(device) == BOND_BONDED,
+-                () -> {
+-                    if (duck) {
+-                        return AirPodsDuckTracker.isValidPercent(percent)
+-                                && watchAirPods(
+-                                        "duck:" + address,
+-                                        token,
+-                                        () -> mActiveDeviceManager.restoreAirPodsMusic(device))
+-                                && mActiveDeviceManager.duckAirPodsMusic(device, percent);
+-                    }
+-                    unwatchAirPods("duck:" + address);
+-                    return mActiveDeviceManager.restoreAirPodsMusic(device);
+-                });
+-    }
+-
+-    private boolean watchAirPods(String key, IBinder token, Runnable onDeath) {
+-        synchronized (mAirPodsRouteWatch) {
+-            if (mAirPodsRouteWatch.containsKey(key)) {
+-                return true;
+-            }
+-            IBinder.DeathRecipient recipient =
+-                    () -> {
+-                        synchronized (mAirPodsRouteWatch) {
+-                            mAirPodsRouteWatch.remove(key);
+-                        }
+-                        Log.i(TAG, "AirPods: caller died, undoing " + key.substring(0, 4));
+-                        onDeath.run();
+-                    };
+-            try {
+-                token.linkToDeath(recipient, 0);
+-            } catch (RemoteException e) {
+-                Log.w(TAG, "AirPods: caller already dead, nothing is changed");
++        if (!mAirPodsIdentity.isRegistered(address, () -> getBondState(device) == BOND_BONDED)) {
++            return false;
++        }
++        if (duck) {
++            if (!AirPodsDuckTracker.isValidPercent(percent)) {
+                 return false;
+             }
+-            mAirPodsRouteWatch.put(key, new AirPodsRouteWatch(token, recipient));
+-            return true;
+-        }
+-    }
+-
+-    private void unwatchAirPods(String key) {
+-        synchronized (mAirPodsRouteWatch) {
+-            AirPodsRouteWatch watch = mAirPodsRouteWatch.remove(key);
+-            if (watch != null) {
+-                try {
+-                    watch.token.unlinkToDeath(watch.recipient, 0);
+-                } catch (java.util.NoSuchElementException e) {
+-                    // already unlinked, for example because the caller died meanwhile
++            boolean ok = mActiveDeviceManager.duckAirPodsMusic(device, percent);
++            if (mActiveDeviceManager.isAirPodsDucked(address)) {
++                if (!mAirPodsDeathWatch.watch(
++                        "duck:" + address,
++                        token,
++                        () -> {
++                            Log.i(TAG, "AirPods: caller died, undoing duck");
++                            mActiveDeviceManager.restoreAirPodsMusic(device);
++                        })) {
++                    mActiveDeviceManager.restoreAirPodsMusic(device);
++                    return false;
+                 }
++            } else {
++                unwatchAirPodsDuck(address);
+             }
++            return ok;
+         }
++        unwatchAirPodsDuck(address);
++        return mActiveDeviceManager.restoreAirPodsMusic(device);
++    }
++
++    void unwatchAirPodsRoute(String address) {
++        mAirPodsDeathWatch.unwatch("route:" + address);
++    }
++
++    void unwatchAirPodsDuck(String address) {
++        mAirPodsDeathWatch.unwatch("duck:" + address);
++    }
++
++    void unwatchAirPodsAll(String address) {
++        unwatchAirPodsRoute(address);
++        unwatchAirPodsDuck(address);
++    }
++
++    void clearAirPodsWatches() {
++        mAirPodsDeathWatch.clear();
+     }
+ 
+     /**
+@@ -4718,10 +4738,11 @@ public class AdapterService extends Service {
+         // ObliviOS ADR-115: an AirPods identity registration never outlives the bond.
+         // ADR-117: the Java record is cleared under the same lock the metadata write takes.
+         if (toState == BluetoothDevice.BOND_NONE) {
++            String address = device.getAddress();
+             mAirPodsIdentity.onUnbond(
+-                    device.getAddress(),
+-                    () -> mNativeInterface.setAirPodsIdentity(device.getAddress(), false));
+-            mActiveDeviceManager.forgetAirPodsRoute(device.getAddress());
++                    address, () -> mNativeInterface.setAirPodsIdentity(address, false));
++            unwatchAirPodsAll(address);
++            mActiveDeviceManager.forgetAirPodsRoute(address);
+         }
+ 
+         // Remove the bond caller info when bonding is concluded
+diff --git a/android/app/src/com/android/bluetooth/btservice/AirPodsDeathWatch.java b/android/app/src/com/android/bluetooth/btservice/AirPodsDeathWatch.java
+new file mode 100644
+index 0000000..2b323a8
+--- /dev/null
++++ b/android/app/src/com/android/bluetooth/btservice/AirPodsDeathWatch.java
+@@ -0,0 +1,134 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.bluetooth.btservice;
++
++import com.android.internal.annotations.GuardedBy;
++
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++
++/**
++ * ObliviOS ADR-125/ADR-127: tracks per-key binder death watches for AirPods route and duck holds.
++ *
++ * <p>Each entry retains a strong reference to the caller's token so the underlying BinderProxy is
++ * not garbage-collected while the hold is active. Replacing a key with a new token (for example
++ * after the calling process restarts) unlinks the old token and guards the death callback by entry
++ * identity, so a delayed {@code binderDied} from the dead process never removes or undoes a live
++ * hold.
++ */
++final class AirPodsDeathWatch<T> {
++    /** Links a death callback to {@code token}, returning an unlink action or {@code null} if already dead. */
++    @FunctionalInterface
++    interface Linker<T> {
++        Runnable link(T token, Runnable onDeath);
++    }
++
++    private final class Entry {
++        final T token;
++        final Runnable unlink;
++
++        Entry(T token, Runnable unlink) {
++            this.token = token;
++            this.unlink = unlink;
++        }
++    }
++
++    private final Linker<T> mLinker;
++    private final Object mLock = new Object();
++
++    @GuardedBy("mLock")
++    private final Map<String, Entry> mWatches = new HashMap<>();
++
++    AirPodsDeathWatch(Linker<T> linker) {
++        mLinker = linker;
++    }
++
++    /**
++     * Installs or updates the death watch for {@code key}. If {@code key} already holds the same
++     * {@code token} instance, returns {@code true} without relinking. If {@code token} is a new
++     * instance, links the new token before unlinking the old one so a dead replacement leaves any
++     * existing watch untouched.
++     */
++    boolean watch(String key, T token, Runnable onDeath) {
++        Entry toUnlink = null;
++        synchronized (mLock) {
++            Entry existing = mWatches.get(key);
++            if (existing != null && existing.token == token) {
++                return true;
++            }
++            @SuppressWarnings("unchecked")
++            Entry[] holder = (Entry[]) new AirPodsDeathWatch<?>.Entry[1];
++            Runnable guardedDeath =
++                    () -> {
++                        boolean active;
++                        synchronized (mLock) {
++                            active = mWatches.get(key) == holder[0];
++                            if (active) {
++                                mWatches.remove(key);
++                            }
++                        }
++                        if (active) {
++                            onDeath.run();
++                        }
++                    };
++            Runnable unlink = mLinker.link(token, guardedDeath);
++            if (unlink == null) {
++                return false;
++            }
++            Entry next = new Entry(token, unlink);
++            holder[0] = next;
++            mWatches.put(key, next);
++            toUnlink = existing;
++        }
++        if (toUnlink != null) {
++            toUnlink.unlink.run();
++        }
++        return true;
++    }
++
++    void unwatch(String key) {
++        Entry removed;
++        synchronized (mLock) {
++            removed = mWatches.remove(key);
++        }
++        if (removed != null) {
++            removed.unlink.run();
++        }
++    }
++
++    void clear() {
++        List<Entry> removed;
++        synchronized (mLock) {
++            if (mWatches.isEmpty()) {
++                return;
++            }
++            removed = new ArrayList<>(mWatches.values());
++            mWatches.clear();
++        }
++        for (Entry entry : removed) {
++            entry.unlink.run();
++        }
++    }
++
++    boolean isWatching(String key) {
++        synchronized (mLock) {
++            return mWatches.containsKey(key);
++        }
++    }
++}
+diff --git a/android/app/src/com/android/bluetooth/btservice/AirPodsDuckTracker.java b/android/app/src/com/android/bluetooth/btservice/AirPodsDuckTracker.java
+index 65d6bf2..a4e1d09 100644
+--- a/android/app/src/com/android/bluetooth/btservice/AirPodsDuckTracker.java
++++ b/android/app/src/com/android/bluetooth/btservice/AirPodsDuckTracker.java
+@@ -40,13 +40,18 @@ final class AirPodsDuckTracker {
+     /** No volume change. */
+     static final int NONE = -1;
+ 
+-    private static final class Ducked {
++    /** No active fade token. */
++    static final long NO_TOKEN = 0L;
++
++    static final class Ducked {
+         final int original;
+         final int lowered;
++        final long token;
+ 
+-        Ducked(int original, int lowered) {
++        Ducked(int original, int lowered, long token) {
+             this.original = original;
+             this.lowered = lowered;
++            this.token = token;
+         }
+     }
+ 
+@@ -55,6 +60,98 @@ final class AirPodsDuckTracker {
+     @GuardedBy("mLock")
+     private final Map<String, Ducked> mDucked = new HashMap<>();
+ 
++    @GuardedBy("mLock")
++    private long mNextToken = 1L;
++
++    /**
++     * Computes the target volume index without recording it yet, or {@link #NONE} when nothing is
++     * to be done: invalid percent, already ducked, or target not below {@code current}.
++     */
++    int planDuck(String address, int current, int min, int percent) {
++        if (!isValidPercent(percent)) {
++            return NONE;
++        }
++        synchronized (mLock) {
++            if (mDucked.containsKey(address)) {
++                return NONE;
++            }
++            int target = Math.max(min, (current * percent + 50) / 100);
++            return target < current ? target : NONE;
++        }
++    }
++
++    /**
++     * Begins tracking a live fade from {@code original}. Returns a non-zero token, or {@link
++     * #NO_TOKEN} if {@code address} already has an entry.
++     */
++    long startFade(String address, int original) {
++        synchronized (mLock) {
++            if (mDucked.containsKey(address)) {
++                return NO_TOKEN;
++            }
++            long token = mNextToken++;
++            mDucked.put(address, new Ducked(original, original, token));
++            return token;
++        }
++    }
++
++    /**
++     * Updates the reached volume during a fade. Returns {@code false} if the entry was cleared
++     * concurrently (disconnect, unbond, adapter off) so the fade loop stops immediately.
++     */
++    boolean noteStep(String address, long token, int actualVolume) {
++        synchronized (mLock) {
++            Ducked current = mDucked.get(address);
++            if (current == null || current.token != token) {
++                return false;
++            }
++            mDucked.put(address, new Ducked(current.original, actualVolume, token));
++            return true;
++        }
++    }
++
++    /** Drops an in-flight fade because the owner changed the volume. */
++    void abortFade(String address, long token) {
++        synchronized (mLock) {
++            Ducked current = mDucked.get(address);
++            if (current != null && current.token == token) {
++                mDucked.remove(address);
++            }
++        }
++    }
++
++    /**
++     * Completes a fade: keeps the record with the actual reached volume when it moved below {@code
++     * original}, otherwise drops it.
++     */
++    boolean finishFade(String address, long token) {
++        synchronized (mLock) {
++            Ducked current = mDucked.get(address);
++            if (current == null || current.token != token) {
++                return false;
++            }
++            if (current.lowered < current.original) {
++                return true;
++            }
++            mDucked.remove(address);
++            return false;
++        }
++    }
++
++    /**
++     * Atomically removes any record for {@code address} (invalidating an in-flight fade) and
++     * returns it if the volume had already moved below {@code original}, or {@code null}.
++     */
++    Ducked pop(String address) {
++        synchronized (mLock) {
++            Ducked removed = mDucked.remove(address);
++            if (removed == null || removed.lowered >= removed.original) {
++                return null;
++            }
++            return removed;
++        }
++    }
++
+     /**
+      * Records and returns the volume index to go to, or {@link #NONE} when nothing is to be done:
+      * an invalid percent, a record that exists already, or a target that is not below the current
+@@ -72,7 +169,7 @@ final class AirPodsDuckTracker {
+             if (target >= current) {
+                 return NONE;
+             }
+-            mDucked.put(address, new Ducked(current, target));
++            mDucked.put(address, new Ducked(current, target, mNextToken++));
+             return target;
+         }
+     }
+@@ -84,7 +181,7 @@ final class AirPodsDuckTracker {
+     int restore(String address, int current) {
+         synchronized (mLock) {
+             Ducked record = mDucked.remove(address);
+-            if (record == null || current != record.lowered) {
++            if (record == null || record.lowered >= record.original || current != record.lowered) {
+                 return NONE;
+             }
+             return record.original;
+@@ -93,7 +190,8 @@ final class AirPodsDuckTracker {
+ 
+     boolean isDucked(String address) {
+         synchronized (mLock) {
+-            return mDucked.containsKey(address);
++            Ducked record = mDucked.get(address);
++            return record != null && record.lowered < record.original;
+         }
+     }
+ 
+diff --git a/android/app/src/com/android/bluetooth/btservice/AirPodsIdentityTracker.java b/android/app/src/com/android/bluetooth/btservice/AirPodsIdentityTracker.java
+index 90e8a45..75bbcd3 100644
+--- a/android/app/src/com/android/bluetooth/btservice/AirPodsIdentityTracker.java
++++ b/android/app/src/com/android/bluetooth/btservice/AirPodsIdentityTracker.java
+@@ -76,6 +76,17 @@ final class AirPodsIdentityTracker {
+         }
+     }
+ 
++    /**
++     * Returns true when {@code address} is registered and bonded, releasing {@code mLock} before
++     * returning. Use for operations that take other locks, perform Binder IPC, or sleep (audio
++     * routing, volume fades) so unbond and metadata calls are not blocked.
++     */
++    boolean isRegistered(String address, BooleanSupplier isBonded) {
++        synchronized (mLock) {
++            return mAddresses.contains(address) && isBonded.getAsBoolean();
++        }
++    }
++
+     /**
+      * Runs {@code action} only while the address is registered and bonded, holding the lock for
+      * the whole action so an unbond cannot slip in between the check and the write.
+diff --git a/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java b/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java
+index d9114fe..e1aa4c8 100644
+--- a/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java
++++ b/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java
+@@ -62,6 +62,41 @@ final class AirPodsRouteTracker {
+         }
+     }
+ 
++    /**
++     * Computes which tracked profiles should be restored without removing the record yet. Pair with
++     * {@link #finishBack} after the profile calls return so a failed restore keeps its bit for
++     * retry.
++     */
++    Change planBack(String address, boolean a2dpEligible, boolean hfpEligible) {
++        synchronized (mLock) {
++            Change before = mRemoved.get(address);
++            if (before == null) {
++                return Change.NONE;
++            }
++            return new Change(before.a2dp && a2dpEligible, before.hfp && hfpEligible);
++        }
++    }
++
++    /**
++     * Drops the specified profile bits after a restore attempt: each bit is dropped when it was
++     * either not eligible (disconnected or slot taken by another device) or restored successfully.
++     */
++    void finishBack(String address, boolean dropA2dp, boolean dropHfp) {
++        synchronized (mLock) {
++            Change before = mRemoved.get(address);
++            if (before == null) {
++                return;
++            }
++            boolean keepA2dp = before.a2dp && !dropA2dp;
++            boolean keepHfp = before.hfp && !dropHfp;
++            if (keepA2dp || keepHfp) {
++                mRemoved.put(address, new Change(keepA2dp, keepHfp));
++            } else {
++                mRemoved.remove(address);
++            }
++        }
++    }
++
+     /**
+      * Ends the record and returns what to restore: the profiles this feature removed, and only
+      * those whose slot is still free.
+@@ -76,6 +111,16 @@ final class AirPodsRouteTracker {
+         }
+     }
+ 
++    /** Drops only A2DP tracking for {@code address}, preserving HFP if still tracked. */
++    void forgetA2dp(String address) {
++        finishBack(address, /* dropA2dp= */ true, /* dropHfp= */ false);
++    }
++
++    /** Drops only HFP tracking for {@code address}, preserving A2DP if still tracked. */
++    void forgetHfp(String address) {
++        finishBack(address, /* dropA2dp= */ false, /* dropHfp= */ true);
++    }
++
+     void forget(String address) {
+         synchronized (mLock) {
+             mRemoved.remove(address);
+diff --git a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsDeathWatchTest.java b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsDeathWatchTest.java
+new file mode 100644
+index 0000000..fad311e
+--- /dev/null
++++ b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsDeathWatchTest.java
+@@ -0,0 +1,138 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.bluetooth.btservice;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertTrue;
++
++import androidx.test.ext.junit.runners.AndroidJUnit4;
++import androidx.test.filters.SmallTest;
++
++import org.junit.Test;
++import org.junit.runner.RunWith;
++
++import java.util.concurrent.atomic.AtomicBoolean;
++import java.util.concurrent.atomic.AtomicInteger;
++
++/** ObliviOS ADR-125/ADR-127: binder death-watch token replacement and cleanup semantics. */
++@SmallTest
++@RunWith(AndroidJUnit4.class)
++public class AirPodsDeathWatchTest {
++    private static final String KEY = "route:AA:BB:CC:DD:EE:01";
++    private static final String KEY2 = "duck:AA:BB:CC:DD:EE:01";
++
++    private static final class FakeToken {
++        boolean dead;
++        int linkCount;
++        int unlinkCount;
++        Runnable lastCallback;
++    }
++
++    private final AirPodsDeathWatch<FakeToken> mWatch =
++            new AirPodsDeathWatch<>(
++                    (token, onDeath) -> {
++                        if (token.dead) {
++                            return null;
++                        }
++                        token.linkCount++;
++                        token.lastCallback = onDeath;
++                        return () -> token.unlinkCount++;
++                    });
++
++    @Test
++    public void watch_sameTokenIsIdempotent() {
++        FakeToken t = new FakeToken();
++        AtomicInteger deaths = new AtomicInteger();
++        assertTrue(mWatch.watch(KEY, t, deaths::incrementAndGet));
++        assertTrue(mWatch.watch(KEY, t, deaths::incrementAndGet));
++        assertEquals(1, t.linkCount);
++        assertEquals(0, t.unlinkCount);
++        assertTrue(mWatch.isWatching(KEY));
++    }
++
++    @Test
++    public void watch_restartedCallerReplacesTokenAndStaleDeathDoesNotUndoLiveHold() {
++        FakeToken oldToken = new FakeToken();
++        FakeToken newToken = new FakeToken();
++        AtomicInteger oldDeaths = new AtomicInteger();
++        AtomicInteger newDeaths = new AtomicInteger();
++
++        assertTrue(mWatch.watch(KEY, oldToken, oldDeaths::incrementAndGet));
++        Runnable staleCallback = oldToken.lastCallback;
++
++        // Caller restarted with a new binder token before the old binderDied was delivered.
++        assertTrue(mWatch.watch(KEY, newToken, newDeaths::incrementAndGet));
++        assertEquals(1, oldToken.unlinkCount);
++        assertEquals(1, newToken.linkCount);
++
++        // Delayed binderDied from the dead process must NOT remove the live watch or run onDeath.
++        staleCallback.run();
++        assertEquals(0, oldDeaths.get());
++        assertEquals(0, newDeaths.get());
++        assertTrue(mWatch.isWatching(KEY));
++
++        // Death of the new live caller still triggers recovery.
++        newToken.lastCallback.run();
++        assertEquals(1, newDeaths.get());
++        assertFalse(mWatch.isWatching(KEY));
++    }
++
++    @Test
++    public void watch_deadReplacementLeavesExistingWatchIntact() {
++        FakeToken live = new FakeToken();
++        FakeToken dead = new FakeToken();
++        dead.dead = true;
++        AtomicBoolean died = new AtomicBoolean();
++        assertTrue(mWatch.watch(KEY, live, () -> died.set(true)));
++        assertFalse(mWatch.watch(KEY, dead, () -> {}));
++        assertEquals(0, live.unlinkCount);
++        assertTrue(mWatch.isWatching(KEY));
++        live.lastCallback.run();
++        assertTrue(died.get());
++    }
++
++    @Test
++    public void unwatch_unlinksAndSuppressesLateDeathCallback() {
++        FakeToken t = new FakeToken();
++        AtomicInteger deaths = new AtomicInteger();
++        assertTrue(mWatch.watch(KEY, t, deaths::incrementAndGet));
++        Runnable lateCallback = t.lastCallback;
++        mWatch.unwatch(KEY);
++        assertEquals(1, t.unlinkCount);
++        assertFalse(mWatch.isWatching(KEY));
++        lateCallback.run();
++        assertEquals(0, deaths.get());
++    }
++
++    @Test
++    public void clear_unlinksAllWatchesAndSuppressesCallbacks() {
++        FakeToken t1 = new FakeToken();
++        FakeToken t2 = new FakeToken();
++        AtomicInteger deaths = new AtomicInteger();
++        assertTrue(mWatch.watch(KEY, t1, deaths::incrementAndGet));
++        assertTrue(mWatch.watch(KEY2, t2, deaths::incrementAndGet));
++        mWatch.clear();
++        assertEquals(1, t1.unlinkCount);
++        assertEquals(1, t2.unlinkCount);
++        assertFalse(mWatch.isWatching(KEY));
++        assertFalse(mWatch.isWatching(KEY2));
++        t1.lastCallback.run();
++        t2.lastCallback.run();
++        assertEquals(0, deaths.get());
++    }
++}
+diff --git a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsDuckTrackerTest.java b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsDuckTrackerTest.java
+index 9a6edd1..4f575ff 100644
+--- a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsDuckTrackerTest.java
++++ b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsDuckTrackerTest.java
+@@ -141,4 +141,66 @@ public class AirPodsDuckTrackerTest {
+         assertThat(mTracker.restore(B, 5)).isEqualTo(NONE);
+         assertThat(mTracker.restore(A, 5)).isEqualTo(10);
+     }
++
++    @Test
++    public void fadeTracking_recordsActualClampedVolumeAndRestoresFromIt() {
++        assertThat(mTracker.planDuck(A, 20, 0, 50)).isEqualTo(10);
++        assertThat(mTracker.isDucked(A)).isFalse();
++        long token = mTracker.startFade(A, 20);
++        assertThat(token).isGreaterThan(0L);
++        assertThat(mTracker.noteStep(A, token, 18)).isTrue();
++        assertThat(mTracker.noteStep(A, token, 14)).isTrue();
++        // AudioManager clamped at 14 before reaching 10: finishFade records 14, not 10.
++        assertThat(mTracker.finishFade(A, token)).isTrue();
++        assertThat(mTracker.isDucked(A)).isTrue();
++        assertThat(mTracker.restore(A, 10)).isEqualTo(NONE);
++        // Re-duck and restore at actual reached 14.
++        long token2 = mTracker.startFade(A, 20);
++        assertThat(mTracker.noteStep(A, token2, 14)).isTrue();
++        assertThat(mTracker.finishFade(A, token2)).isTrue();
++        assertThat(mTracker.restore(A, 14)).isEqualTo(20);
++    }
++
++    @Test
++    public void fadeTracking_abortDropsRecordWhenOwnerIntervenes() {
++        long token = mTracker.startFade(A, 20);
++        assertThat(mTracker.noteStep(A, token, 17)).isTrue();
++        mTracker.abortFade(A, token);
++        assertThat(mTracker.isDucked(A)).isFalse();
++        assertThat(mTracker.restore(A, 17)).isEqualTo(NONE);
++    }
++
++    @Test
++    public void fadeTracking_noChangeFinishRemovesRecord() {
++        long token = mTracker.startFade(A, 20);
++        assertThat(mTracker.finishFade(A, token)).isFalse();
++        assertThat(mTracker.isDucked(A)).isFalse();
++    }
++
++    @Test
++    public void pop_midFadeReturnsCurrentLoweredAndInvalidatesFurtherSteps() {
++        long token = mTracker.startFade(A, 20);
++        assertThat(mTracker.noteStep(A, token, 15)).isTrue();
++        AirPodsDuckTracker.Ducked popped = mTracker.pop(A);
++        assertThat(popped).isNotNull();
++        assertThat(popped.original).isEqualTo(20);
++        assertThat(popped.lowered).isEqualTo(15);
++        assertThat(mTracker.noteStep(A, token, 14)).isFalse();
++        assertThat(mTracker.finishFade(A, token)).isFalse();
++        assertThat(mTracker.isDucked(A)).isFalse();
++    }
++
++    @Test
++    public void staleFadeToken_cannotMutateOrAbortReplacementFade() {
++        long oldToken = mTracker.startFade(A, 20);
++        mTracker.forget(A);
++        long newToken = mTracker.startFade(A, 16);
++        assertThat(mTracker.noteStep(A, newToken, 12)).isTrue();
++        // A stale step/abort/finish from the cancelled fade must not touch the replacement fade.
++        assertThat(mTracker.noteStep(A, oldToken, 19)).isFalse();
++        mTracker.abortFade(A, oldToken);
++        assertThat(mTracker.finishFade(A, oldToken)).isFalse();
++        assertThat(mTracker.finishFade(A, newToken)).isTrue();
++        assertThat(mTracker.restore(A, 12)).isEqualTo(16);
++    }
+ }
+diff --git a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsIdentityTrackerTest.java b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsIdentityTrackerTest.java
+index fa56f08..62a016e 100644
+--- a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsIdentityTrackerTest.java
++++ b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsIdentityTrackerTest.java
+@@ -232,4 +232,41 @@ public class AirPodsIdentityTrackerTest {
+             assertFalse("a write ran after unbond returned, round " + round, violation.get());
+         }
+     }
++
++    @Test
++    public void isRegistered_reflectsRegistrationAndBondState() {
++        assertFalse(mTracker.isRegistered(A, () -> true));
++        assertTrue(register(A, true, true));
++        assertTrue(mTracker.isRegistered(A, () -> true));
++        assertFalse(mTracker.isRegistered(A, () -> false));
++        assertFalse(mTracker.isRegistered(B, () -> true));
++        mTracker.onUnbond(A, () -> {});
++        assertFalse(mTracker.isRegistered(A, () -> true));
++    }
++
++    @Test(timeout = 10000)
++    public void isRegistered_releasesLockSoUnbondDoesNotBlockOnLaterWork() throws Exception {
++        assertTrue(register(A, true, true));
++        CountDownLatch afterCheck = new CountDownLatch(1);
++        CountDownLatch unbondDone = new CountDownLatch(1);
++        Thread worker =
++                new Thread(
++                        () -> {
++                            assertTrue(mTracker.isRegistered(A, () -> true));
++                            afterCheck.countDown();
++                            try {
++                                assertTrue(
++                                        "onUnbond blocked while work ran after isRegistered",
++                                        unbondDone.await(5, java.util.concurrent.TimeUnit.SECONDS));
++                            } catch (InterruptedException e) {
++                                Thread.currentThread().interrupt();
++                            }
++                        });
++        worker.start();
++        afterCheck.await();
++        mTracker.onUnbond(A, () -> {});
++        unbondDone.countDown();
++        worker.join();
++        assertFalse(mTracker.isRegistered(A, () -> true));
++    }
+ }
+diff --git a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
+index 257db73..abccb98 100644
+--- a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
++++ b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
+@@ -121,4 +121,45 @@ public class AirPodsRouteTrackerTest {
+         assertChange(mTracker.back(B, true, true), false, false);
+         assertChange(mTracker.back(A, true, true), true, false);
+     }
++
++    @Test
++    public void forgetHfp_preservesA2dpTracking() {
++        mTracker.away(A, true, true);
++        mTracker.forgetHfp(A);
++        assertThat(mTracker.isRouted(A)).isTrue();
++        assertChange(mTracker.back(A, true, true), true, false);
++        assertThat(mTracker.isRouted(A)).isFalse();
++    }
++
++    @Test
++    public void forgetA2dp_preservesHfpTracking() {
++        mTracker.away(A, true, true);
++        mTracker.forgetA2dp(A);
++        assertThat(mTracker.isRouted(A)).isTrue();
++        assertChange(mTracker.back(A, true, true), false, true);
++        assertThat(mTracker.isRouted(A)).isFalse();
++    }
++
++    @Test
++    public void forgetProfile_removesEntryWhenLastProfileClears() {
++        mTracker.away(A, true, false);
++        mTracker.forgetA2dp(A);
++        assertThat(mTracker.isRouted(A)).isFalse();
++        mTracker.away(B, false, true);
++        mTracker.forgetHfp(B);
++        assertThat(mTracker.isRouted(B)).isFalse();
++    }
++
++    @Test
++    public void planBackAndFinishBack_retainFailedProfileAndDropRestoredOrIneligible() {
++        mTracker.away(A, true, true);
++        // Suppose HFP restore succeeds, A2DP restore fails: A2DP stays tracked for retry.
++        assertChange(mTracker.planBack(A, true, true), true, true);
++        assertThat(mTracker.isRouted(A)).isTrue();
++        mTracker.finishBack(A, /* dropA2dp= */ false, /* dropHfp= */ true);
++        assertThat(mTracker.isRouted(A)).isTrue();
++        assertChange(mTracker.planBack(A, true, true), true, false);
++        mTracker.finishBack(A, /* dropA2dp= */ true, /* dropHfp= */ true);
++        assertThat(mTracker.isRouted(A)).isFalse();
++    }
+ }
+-- 
+2.47.3
+

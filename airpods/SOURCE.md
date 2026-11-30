@@ -147,6 +147,7 @@ of "patch 00NN" use the landed numbers, mapped here:
 | `packages/modules/Bluetooth` | `0003` `setAirPodsAudioRoute` | `0007`, `0008` |
 | `packages/modules/Bluetooth` | `0004` `setAirPodsMusicDuck` | `0009` to `0011` |
 | `packages/modules/Bluetooth` | `0005` `setAirPodsAlias` | `0012`, `0013` |
+| `packages/modules/Bluetooth` | `0006` route, duck, watch and lock discipline fixes (2026-11-30 audit; not yet landed) | pending `git am` |
 | `vendor/adevtool` | `0001` | `0001`, `0002` |
 | `frameworks/base` | `0001` | `0001` to `0003` |
 | `packages/apps/Settings` | `0001` | `0001` |
@@ -240,6 +241,17 @@ recipient. The link lives on the `BinderProxy`, so it was lost when the proxy wa
 the route was never restored when the AirPods app died. The watch entry now keeps the token and unlinks
 from it. Found on the device (`AIR-137`), not by a host check: the death semantics need a real binder.
 Not compiled until the next module build.
+
+### What patch 0006 does (2026-11-30 source audit fixes, not yet landed)
+
+Authored in a disposable local worktree seeded read-only from `packages/modules/Bluetooth@8830c44438` (`git apply --check` passes cleanly against `8830c44438`; not yet landed with `git am` on the build tree, not built or run on hardware). No new permissions, capabilities, exported services, or IPC endpoints; `IBluetooth.aidl` is unchanged.
+
+- Releases `AirPodsIdentityTracker.mLock` (`isRegistered`) before `ActiveDeviceManager`, `AudioManager` Binder IPC, and volume fade loops so unbond and metadata writes are never stalled up to 920 ms.
+- Tracks ducked volume step-by-step in `AirPodsDuckTracker` (`planDuck`/`startFade`/`noteStep`/`abortFade`/`finishFade`/`pop`) so clamped or interrupted fades record the reached level rather than an unreached target, owner volume changes abort cleanly, and `handleA2dpDisconnected` restores `mStorage.setAvrcpVolume` when the stored value still equals the lowered index.
+- Acquires `ActiveDeviceManager.mLock` in `forgetAirPodsRoute`.
+- Replaces `AdapterService`'s watch map with `AirPodsDeathWatch<IBinder>`: replaces a restarted caller's token, guards death callbacks by entry identity so a delayed `binderDied` never undoes a live hold, installs watches only after route/duck holds state (undoing if `linkToDeath` fails), unwatches duck on `away=true`, and unwatches on profile disconnect, `resetState`, `BOND_NONE`, `setAirPodsIdentity(false)`, and `cleanup()`.
+- Adds `AirPodsRouteTracker.forgetA2dp`/`forgetHfp`/`planBack`/`finishBack`: partial A2DP/HFP disconnect preserves the surviving profile bit; `routeAirPodsAway` and `routeAirPodsBack` release `mLock` around `setA2dpActiveDevice`/`setHfpActiveDevice`, record/drop bits only according to actual success, and check `mA2dpConnectedDevices`/`mHfpConnectedDevices`/`mPendingActiveDevice`.
+- Verification (host-only): 54 JUnit tests pass (`AirPodsIdentityTrackerTest`, `AirPodsRouteTrackerTest`, `AirPodsDuckTrackerTest`, `AirPodsDeathWatchTest`), 4 of 4 targeted mutations killed, `javac` type-check against `BluetoothLib` intermediates passes and its planted-error control fails as expected.
 
 ### What patches 0009 and 0010 do (ADR-127)
 
