@@ -107,9 +107,19 @@ public final class SessionLogicCheck {
         long[] want = {2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000};
         for (int i = 0; i < want.length; i++) check(Backoff.delayMs(i) == want[i], "backoff " + i);
         check(Backoff.delayMs(1_000_000) == Backoff.MAX_MS, "backoff never overflows");
+        check(Backoff.MAX_ATTEMPTS == 5, "retry cap is 5 attempts per link");
+        for (int i = 0; i < Backoff.MAX_ATTEMPTS; i++) check(Backoff.canRetry(i), "can retry attempt " + i);
+        check(!Backoff.canRetry(Backoff.MAX_ATTEMPTS), "stops retrying at cap");
+        check(!Backoff.canRetry(100), "stops retrying past cap");
         try {
             Backoff.delayMs(-1);
             throw new AssertionError("accepted a negative attempt");
+        } catch (IllegalArgumentException expected) {
+            // ok
+        }
+        try {
+            Backoff.canRetry(-1);
+            throw new AssertionError("accepted a negative canRetry");
         } catch (IllegalArgumentException expected) {
             // ok
         }

@@ -8,7 +8,10 @@
   lists only test dependencies). Output `airpods-core-0.1.0-SNAPSHOT.jar`,
   vendored under the name `airpods-core.jar`.
 - Tests at that commit: 57 tests, 0 failures (`AapCodecControlsTest` added: the frames of `AIR-180` and `AIR-182`, the ranges, the identifiers, an out-of-range report that stays unrecognised); three mutations of the new code each failed the suite (Task 3 step 5 of the Plan 9 plan).
-- SHA-256 (current, after the `org.freeholdos` -> `org.oblivios` package rename, ADR-224, re-vendored
+- SHA-256 (current, ADR-372, re-vendored 2026-11-30): `738260e8a73aab29a855a58b911d0add3ee55aba048dde15268f58f2ef2a3b63`,
+  built at `oblivios-services` `12a18b0` (`AapCodec.decodeEarState` returns `UnrecognisedMessage` for placement bytes outside `0..2`)
+  with the command above, twice with the same hash; 57 tests, 0 failures.
+- SHA-256 (superseded 2026-11-30, after the `org.freeholdos` -> `org.oblivios` package rename, ADR-224, re-vendored
   2026-11-10): `8658fb35e5c03f4c8741704886a1446e661a2b5abb253b02945aa59e4002f2f8`, built at
   `oblivios-services` `b5e73ab` with the command above, twice with the same hash; same entries as the
   jar below with the prefix mapped; the tests of `./gradlew :airpods-core:test --offline` pass.
@@ -148,6 +151,7 @@ of "patch 00NN" use the landed numbers, mapped here:
 | `packages/modules/Bluetooth` | `0004` `setAirPodsMusicDuck` | `0009` to `0011` |
 | `packages/modules/Bluetooth` | `0005` `setAirPodsAlias` | `0012`, `0013` |
 | `packages/modules/Bluetooth` | `0006` route, duck, watch and lock discipline fixes (2026-11-30 audit; not yet landed) | pending `git am` |
+| `packages/modules/Bluetooth` | `0007` stack-side ear gate, 4 s fallback and manual Output Switcher override (ADR-372; not yet landed) | pending `git am` |
 | `vendor/adevtool` | `0001` | `0001`, `0002` |
 | `frameworks/base` | `0001` | `0001` to `0003` |
 | `packages/apps/Settings` | `0001` | `0001` |
@@ -252,6 +256,15 @@ Authored in a disposable local worktree seeded read-only from `packages/modules/
 - Replaces `AdapterService`'s watch map with `AirPodsDeathWatch<IBinder>`: replaces a restarted caller's token, guards death callbacks by entry identity so a delayed `binderDied` never undoes a live hold, installs watches only after route/duck holds state (undoing if `linkToDeath` fails), unwatches duck on `away=true`, and unwatches on profile disconnect, `resetState`, `BOND_NONE`, `setAirPodsIdentity(false)`, and `cleanup()`.
 - Adds `AirPodsRouteTracker.forgetA2dp`/`forgetHfp`/`planBack`/`finishBack`: partial A2DP/HFP disconnect preserves the surviving profile bit; `routeAirPodsAway` and `routeAirPodsBack` release `mLock` around `setA2dpActiveDevice`/`setHfpActiveDevice`, record/drop bits only according to actual success, and check `mA2dpConnectedDevices`/`mHfpConnectedDevices`/`mPendingActiveDevice`.
 - Verification (host-only): 54 JUnit tests pass (`AirPodsIdentityTrackerTest`, `AirPodsRouteTrackerTest`, `AirPodsDuckTrackerTest`, `AirPodsDeathWatchTest`), 4 of 4 targeted mutations killed, `javac` type-check against `BluetoothLib` intermediates passes and its planted-error control fails as expected.
+
+### What patch 0007 does (ADR-372, AIR-205/AIR-206, not yet landed)
+
+Authored on top of patch `0006` in the same disposable worktree seeded from `packages/modules/Bluetooth@8830c44438` (`git am` of `0006` + `0007` verified cleanly onto `8830c44438`; awaiting owner `git am`, not built or run on hardware). No new permissions, capabilities, exported services, or IPC endpoints; `IBluetooth.aidl` is unchanged.
+
+- Adds `AdapterService.shouldGateAirPodsConnect(device)`: true only when `mUserManager.isUserForeground()` (`USER_SYSTEM` foreground, never Duress decoy user), the device is bonded, and it is registered or lists the AAP UUID `74ec2172-0bad-4d01-8f77-997b2be0722a`.
+- Holds incoming A2DP/HFP auto-connects in `ActiveDeviceManager` (`AirPodsRouteTracker.holdConnectA2dp`/`holdConnectHfp`) with a 4000 ms fallback timeout (`AIRPODS_CONNECT_GATE_TIMEOUT_MS`) that releases the hold via `routeAirPodsBack` if `AirPodsApp` fails to respond. Suppresses cross-profile auto-activation while held or routed away.
+- Records explicit manual selection in `ActiveDeviceManager.setActiveDevice(device, profiles)` (`AirPodsRouteTracker.onManualSelect`), cancelling any connect-gate hold and overriding auto-route-away (`routeAirPodsAway` returns `false`) until `AirPodsApp` reports `inEar >= 1` (`routeAirPodsBack`), another device is selected, or all classic audio profiles disconnect.
+- Verification (host-only): 58 JUnit tests pass (`AirPodsIdentityTrackerTest`, `AirPodsRouteTrackerTest`, `AirPodsDuckTrackerTest`, `AirPodsDeathWatchTest`), `javac` type-check against `BluetoothLib` intermediates passes and its planted-error control fails as expected.
 
 ### What patches 0009 and 0010 do (ADR-127)
 

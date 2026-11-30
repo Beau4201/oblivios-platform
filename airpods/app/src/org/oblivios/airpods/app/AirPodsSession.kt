@@ -206,13 +206,15 @@ internal class AirPodsSession(
      * Asked again every 3 s, at most five times, until a battery and a listening mode frame came.
      */
     private fun requestAgainUntilComplete() {
-        repeat(REREQUESTS) {
+        for (i in 0 until REREQUESTS) {
             try {
                 Thread.sleep(REREQUEST_GAP_MS)
             } catch (e: InterruptedException) {
                 return
             }
-            if (closed || (batterySeen && modeSeen)) return
+            // Re-requesting notifications does not resend settings once the burst landed (protocol
+            // facts); keep retrying up to REREQUESTS only while battery is still missing (AIR-123).
+            if (closed || (batterySeen && (modeSeen || i >= 1))) return
             send(AapCodec.requestNotifications())
         }
     }

@@ -410,6 +410,14 @@ internal object AirPodsSessionHost {
         }
         if (!connected) {
             target = null
+            pendingRoutedAway = false
+            stopService()
+            return
+        }
+        if (!Backoff.canRetry(attempt)) {
+            Log.w(TAG, "giving up retries on this link after $attempt attempts")
+            target = null
+            pendingRoutedAway = false
             stopService()
             return
         }

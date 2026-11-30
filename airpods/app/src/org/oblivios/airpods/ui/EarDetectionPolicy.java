@@ -44,6 +44,7 @@ public final class EarDetectionPolicy {
     private int inEar = UNKNOWN;
     private boolean pausedByUs;
     private boolean routedAway;
+    private boolean lastRouteBackWasFromRoutedAway;
     /** "Play sound" is running: the AirPods stay in the audio slots, whatever the pods report. */
     private boolean finding;
 
@@ -68,13 +69,22 @@ public final class EarDetectionPolicy {
         return inEar == 0 ? routeAway() : List.of();
     }
 
+    /**
+     * Called once when the session controller starts: if automatic ear detection is disabled,
+     * immediately release any stack-side connect-gate hold instead of waiting for the fallback timer.
+     */
+    public synchronized List<Action> onSessionReady() {
+        if (enabled) return List.of();
+        return releaseStackGate();
+    }
+
     /** The AirPods reported how many pods are in the ears (0 to 2). */
     public synchronized List<Action> onEars(int count) {
         if (count < 0 || count > 2) throw new IllegalArgumentException("pods in ear: " + count);
         int before = inEar;
         inEar = count;
         if (!enabled) return List.of();
-        if (before == UNKNOWN) return count == 0 ? routeAway() : routeBack();
+        if (before == UNKNOWN) return count == 0 ? routeAway() : releaseStackGate();
         if (before >= 1 && count == 0) {
             pausedByUs = false;
             List<Action> actions = new ArrayList<>();
@@ -83,7 +93,7 @@ public final class EarDetectionPolicy {
             return List.copyOf(actions);
         }
         if (before == 2 && count == 1) return List.of(Action.PAUSE_RESUMABLE);
-        if (before == 0 && count >= 1) return routeBack();
+        if (before == 0 && count >= 1) return releaseStackGate();
         if (before == 1 && count == 2 && pausedByUs) {
             pausedByUs = false;
             return List.of(Action.RESUME);
@@ -119,9 +129,15 @@ public final class EarDetectionPolicy {
         routedAway = false;
     }
 
-    /** A {@link Action#ROUTE_BACK} call was refused or failed; keep the hold so later exits retry. */
+    /**
+     * A {@link Action#ROUTE_BACK} call was refused or failed; keep the hold so later exits retry,
+     * only when the failed call was restoring a route-away hold (not an opportunistic gate release).
+     */
     public synchronized void onRouteBackFailed() {
-        routedAway = true;
+        if (lastRouteBackWasFromRoutedAway) {
+            routedAway = true;
+            lastRouteBackWasFromRoutedAway = false;
+        }
     }
 
     /** The session ended: restore a route we removed, if the link is still up. */
@@ -167,6 +183,14 @@ public final class EarDetectionPolicy {
 
     private List<Action> routeBack() {
         if (!routedAway) return List.of();
+        lastRouteBackWasFromRoutedAway = true;
+        routedAway = false;
+        return List.of(Action.ROUTE_BACK);
+    }
+
+    /** Releases any stack-side connect hold or manual override even when {@code routedAway} is false. */
+    private List<Action> releaseStackGate() {
+        lastRouteBackWasFromRoutedAway = routedAway;
         routedAway = false;
         return List.of(Action.ROUTE_BACK);
     }

@@ -16,8 +16,10 @@ public final class EarDetectionCheck {
 
     public static void main(String[] args) {
         // One pod out pauses (resumable); back resumes only what we paused.
+        // Baseline with pods in ears releases any stack-side connect-gate immediately.
         EarDetectionPolicy p = new EarDetectionPolicy(true);
-        is(p.onEars(2), "baseline with both in does nothing");
+        is(p.onSessionReady(), "enabled policy waits for first ear report");
+        is(p.onEars(2), "baseline with both in releases connect gate", Action.ROUTE_BACK);
         is(p.onEars(1), "one out pauses", Action.PAUSE_RESUMABLE);
         p.notePaused();
         is(p.onEars(2), "back resumes", Action.RESUME);
@@ -83,17 +85,18 @@ public final class EarDetectionCheck {
         p.endFind();
         is(p.end(), "a route away that went through onAudioActive is restored at the end", Action.ROUTE_BACK_IF_LINKED);
 
-        // A baseline with a pod in the ear does nothing.
+        // A baseline with a pod in the ear releases any stack-side connect gate immediately.
         p = new EarDetectionPolicy(true);
-        is(p.onEars(1), "baseline one in");
+        is(p.onEars(1), "baseline one in releases connect gate", Action.ROUTE_BACK);
 
         // Pods swapping places (same count) do nothing.
         p = new EarDetectionPolicy(true);
         p.onEars(1);
         is(p.onEars(1), "same count");
 
-        // Switch off: nothing happens, even for both out.
+        // Switch off: session start releases connect gate immediately; ear reports do nothing.
         p = new EarDetectionPolicy(false);
+        is(p.onSessionReady(), "switch off releases connect gate at start", Action.ROUTE_BACK);
         is(p.onEars(2), "off, both in");
         is(p.onEars(1), "off, one out");
         is(p.onEars(0), "off, both out");
@@ -154,6 +157,20 @@ public final class EarDetectionCheck {
         p.onRouteBackFailed();
         check(p.isRoutedAway(), "failed route back keeps routedAway so end retries");
         is(p.end(), "end retries failed route back", Action.ROUTE_BACK_IF_LINKED);
+
+        // Manual Output Switcher override: onAudioActive's ROUTE_AWAY is refused (onRouteAwayFailed),
+        // then putting a pod in ear still emits ROUTE_BACK to clear the stack-side manual override.
+        p = new EarDetectionPolicy(true);
+        is(p.onEars(0), "out of ear", Action.ROUTE_AWAY);
+        is(p.onAudioActive(), "manual select triggers onAudioActive", Action.ROUTE_AWAY);
+        p.onRouteAwayFailed();
+        check(!p.isRoutedAway(), "manual override refusal clears routedAway");
+        is(p.onEars(1), "pod in ear clears stack manual override", Action.ROUTE_BACK);
+        // Failed connect-gate release when never routed away must not set routedAway.
+        p = new EarDetectionPolicy(true);
+        is(p.onEars(2), "baseline both in", Action.ROUTE_BACK);
+        p.onRouteBackFailed();
+        check(!p.isRoutedAway(), "failed gate release does not mark routedAway");
 
         // Out of range counts are a programming error, not input to act on.
         for (int bad : new int[] {-1, 3}) {

@@ -67,6 +67,7 @@ internal class EarDetectionController(
             },
             Context.RECEIVER_EXPORTED,
         )
+        submit { execute(policy.onSessionReady()) }
     }
 
     /** The number of pods in the ears (0 to 2), from the session thread. */
