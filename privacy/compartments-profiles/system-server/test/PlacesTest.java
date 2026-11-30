@@ -290,6 +290,44 @@ public final class PlacesTest {
         source.clear();
         source.add(3);
         check(pref.automaticFor("ES", 40.4168, -3.7038, 1) == 5, "the preference is a copy");
+
+        // M5: small country (~180 km across): 75 km floor keeps nearby cities out while spreading across >= 75 km cities
+        Places nl = Places.parse(ln(1, "Utrecht", "NL", "52.0907", "5.1214", "Europe/Amsterdam", 204)
+                + ln(2, "Amersfoort", "NL", "52.1561", "5.3878", "Europe/Amsterdam", 204)    // ~20 km
+                + ln(3, "Rotterdam", "NL", "51.9244", "4.4777", "Europe/Amsterdam", 204)     // ~48 km
+                + ln(4, "Eindhoven", "NL", "51.4416", "5.4697", "Europe/Amsterdam", 204)     // ~76 km
+                + ln(5, "Maastricht", "NL", "50.8514", "5.6910", "Europe/Amsterdam", 204)    // ~143 km
+                + ln(6, "Groningen", "NL", "53.2194", "6.5665", "Europe/Amsterdam", 204));   // ~158 km
+        Set<Integer> nlPicked = new HashSet<>();
+        for (long seed = 1; seed <= 200; seed++) {
+            int id = nl.automaticFor("NL", 52.0907, 5.1214, seed);
+            check(Geo.distanceM(52.0907, 5.1214, nl.byId(id).lat, nl.byId(id).lon) >= 75000.0,
+                    "M5 small-country 75 km floor respected: " + id);
+            nlPicked.add(id);
+        }
+        check(nlPicked.equals(new HashSet<>(java.util.Arrays.asList(4, 5, 6))), "M5 small country spreads across >=75 km cities: " + nlPicked);
+
+        // M5: single >= 75 km city is never diluted by closer cities
+        Places sparse = Places.parse(ln(1, "Center", "NL", "52.0000", "5.0000", "Europe/Amsterdam", 204)
+                + ln(2, "NearA", "NL", "52.1000", "5.0000", "Europe/Amsterdam", 204)         // ~11 km
+                + ln(3, "NearB", "NL", "52.2000", "5.0000", "Europe/Amsterdam", 204)         // ~22 km
+                + ln(4, "Far", "NL", "52.7500", "5.0000", "Europe/Amsterdam", 204));         // ~83 km
+        for (long seed = 1; seed <= 50; seed++) {
+            check(sparse.automaticFor("NL", 52.0, 5.0, seed) == 4, "M5 never dilutes a >= 75 km candidate");
+        }
+
+        // M5: tiny country (< 75 km across): fallback picks only from the farthest places (>= 80% maxD), never a 10 km neighbour
+        Places lu = Places.parse(ln(1, "LuxCity", "LU", "49.6116", "6.1319", "Europe/Luxembourg", 270)
+                + ln(2, "Close", "LU", "49.7016", "6.1319", "Europe/Luxembourg", 270)        // ~10 km
+                + ln(3, "Mid", "LU", "49.8500", "6.1319", "Europe/Luxembourg", 270)          // ~26 km
+                + ln(4, "NorthA", "LU", "50.0300", "6.0200", "Europe/Luxembourg", 270)       // ~47 km
+                + ln(5, "NorthB", "LU", "50.0800", "6.0100", "Europe/Luxembourg", 270));     // ~53 km
+        Set<Integer> luPicked = new HashSet<>();
+        for (long seed = 1; seed <= 200; seed++) {
+            int id = lu.automaticFor("LU", 49.6116, 6.1319, seed);
+            luPicked.add(id);
+        }
+        check(luPicked.equals(new HashSet<>(java.util.Arrays.asList(4, 5))), "M5 tiny-country fallback picks farthest only: " + luPicked);
     }
 
     private static String cellLines(int place, int count) {
@@ -318,6 +356,16 @@ public final class PlacesTest {
         check(ops.operatorFor(3).equals("505100"), "mnc 100 has three digits");
         check(ops.operatorFor(4).equals("21400"), "mnc 0 is padded to two digits");
         check(ops.operatorFor(9).isEmpty() && ops.operatorFor(0).isEmpty(), "no cell, no operator");
+        // M4: 3-digit MNC MCCs (e.g. US 310, CA 302) preserve 3-digit width even for unpadded or leading-zero rows
+        CellSubset m4 = CellSubset.parse(
+                ln(10, 310, "010", 1, 1) + ln(11, 310, 20, 1, 2) + ln(12, 310, 0, 1, 3) + ln(13, 302, 1, 1, 4)
+                        + ln(14, 204, 4, 1, 5));
+        check(m4.operatorFor(10).equals("310010"), "M4 US 010 keeps 3 digits: " + m4.operatorFor(10));
+        check(m4.operatorFor(11).equals("310020"), "M4 US 20 pads to 020: " + m4.operatorFor(11));
+        check(m4.operatorFor(12).equals("310000"), "M4 US 0 pads to 000: " + m4.operatorFor(12));
+        check(m4.operatorFor(13).equals("302001"), "M4 CA 1 pads to 001: " + m4.operatorFor(13));
+        check(m4.operatorFor(14).equals("20404"), "M4 NL 4 stays 2 digits: " + m4.operatorFor(14));
+        check(m4.cellsFor(11).get(0).mncStr.equals("020"), "M4 Cell.mncStr carries padded 3-digit width");
         java.util.Locale saved = java.util.Locale.getDefault();
         try {
             java.util.Locale.setDefault(java.util.Locale.forLanguageTag("ar-EG-u-nu-arab"));

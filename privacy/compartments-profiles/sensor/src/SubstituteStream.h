@@ -70,7 +70,7 @@ inline bool substitutes(int32_t type) {
 
 // Writes the first three values of an event of a motion type (and zero as the bias of an uncalibrated one), or the one value of
 // an air pressure event; the rest of the event is left as it is. Returns false, touching nothing, for any other type.
-inline bool substituteEvent(sensors_event_t* e, uint64_t seed, Activity a) {
+inline bool substituteEvent(sensors_event_t* e, uint64_t seed, Activity a, bool southern = false) {
     using namespace substitute_detail;
     if (!substitutes(e->type)) return false;
     if (isPressureType(e->type)) {
@@ -111,10 +111,10 @@ inline bool substituteEvent(sensors_event_t* e, uint64_t seed, Activity a) {
         }
         default: {  // magnetic field, calibrated and uncalibrated
             const float magnitude = perSeed(seed, 3, 32.0f, 52.0f);          // microtesla
-            // shortcut: the dip is the northern one (positive) for every place; the sensor file holds no place, so the
-            // southern-hemisphere sign of audit M3 waits until `sensor_modes` carries a hemisphere per app. A seed-random sign
-            // is worse than this (half the apps of a northern persona would show a southern dip).
-            const float inclination = perSeed(seed, 4, 0.70f, 1.10f);  // radians
+            // Magnetic inclination is positive (downward) in the northern hemisphere and negative (upward) in the southern
+            // hemisphere, driven by the persona place's latitude via `sensor_modes` (audit M3).
+            const float dip = perSeed(seed, 4, 0.70f, 1.10f);  // radians
+            const float inclination = southern ? -dip : dip;
             const float azimuth = perSeed(seed, 5, 0.0f, 6.283185f);
             const float sigma = 0.15f + 0.2f * drive + 0.1f * walk;
             v[0] = magnitude * std::cos(inclination) * std::cos(azimuth) + sigma * gauss(seed, e->timestamp, 7);
@@ -133,7 +133,7 @@ inline bool substituteEvent(sensors_event_t* e, uint64_t seed, Activity a) {
 }
 
 // Applies a mode to one event in place. Returns false when the event is not to be delivered.
-inline bool applyMode(sensors_event_t* e, SensorMode m, uint64_t seed, Activity a) {
+inline bool applyMode(sensors_event_t* e, SensorMode m, uint64_t seed, Activity a, bool southern = false) {
     switch (m) {
         case SensorMode::RAW:
             return true;
@@ -143,7 +143,7 @@ inline bool applyMode(sensors_event_t* e, SensorMode m, uint64_t seed, Activity 
             return true;
         case SensorMode::SUBSTITUTE:
             if (isDerivedMotionType(e->type) || isAdditionalInfoType(e->type)) return false;
-            substituteEvent(e, seed, a);
+            substituteEvent(e, seed, a, southern);
             return true;
         case SensorMode::BLOCKED:
             return !isMotionType(e->type) && !isDerivedMotionType(e->type) && !isAdditionalInfoType(e->type);
@@ -167,11 +167,23 @@ inline bool modeTouches(SensorMode m, int32_t type) {
 // Copies n events from in to out, applies the mode to each copy and leaves out the events that are not to be delivered.
 // in is never written: it is shared with the other connections. Returns the number of events written to out.
 inline size_t copyEventsApplyingMode(const sensors_event_t* in, size_t n, sensors_event_t* out, SensorMode m,
-                                     uint64_t seed, Activity a) {
+                                     uint64_t seed, Activity a, bool southern = false) {
     size_t count = 0;
     for (size_t i = 0; i < n; i++) {
         out[count] = in[i];
-        if (applyMode(&out[count], m, seed, a)) count++;
+        if (applyMode(&out[count], m, seed, a, southern)) count++;
+    }
+    return count;
+}
+
+// Per-event variant that resolves each event's jittered activity against `modes` (audit M3).
+inline size_t copyEventsApplyingMode(const sensors_event_t* in, size_t n, sensors_event_t* out, SensorMode m,
+                                     uint64_t seed, const SensorModeTable& modes, bool southern) {
+    size_t count = 0;
+    for (size_t i = 0; i < n; i++) {
+        out[count] = in[i];
+        const Activity a = modes.activityFor(seed, out[count].timestamp);
+        if (applyMode(&out[count], m, seed, a, southern)) count++;
     }
     return count;
 }

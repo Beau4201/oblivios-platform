@@ -29,6 +29,15 @@ RADIUS_KM = 25.0
 MAX_NAME = 100
 ZONE_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_/+-")
 EARTH_KM = 6371.0088
+# MCCs with 3-digit MNCs (AOSP frameworks/opt/telephony/.../MccTable.java:325-342, audit M4).
+THREE_DIGIT_MNC_MCCS = frozenset({
+    302, 310, 311, 312, 313, 314, 315, 316, 334, 338, 342, 344, 346, 348, 365, 708, 722, 732,
+})
+
+
+def format_mnc(mcc, mnc):
+    width = 3 if mcc in THREE_DIGIT_MNC_MCCS else 2
+    return f"{mnc:0{width}d}"
 
 
 def distance_km(lat1, lon1, lat2, lon2):
@@ -127,7 +136,7 @@ def build(geonames_text, cells_text):
         # nearest first; at equal distance by cell identity, then by the other fields so that the order never depends on the input
         own.sort(key=lambda dc: (round(dc[0], 6), dc[1][5], dc[1][3], dc[1][4]))
         for _, c in own[:MAX_CELLS]:
-            cells.append("%d\t%d\t%d\t%d\t%d\n" % (pid, c[2], c[3], c[4], c[5]))
+            cells.append("%d\t%d\t%s\t%d\t%d\n" % (pid, c[2], format_mnc(c[2], c[3]), c[4], c[5]))
     return "".join(places), "".join(cells)
 
 

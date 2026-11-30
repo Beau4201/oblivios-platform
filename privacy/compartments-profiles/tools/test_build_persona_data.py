@@ -46,6 +46,7 @@ CITIES = "\n".join([
     city(1234567890, "Ten Digits", "ES", 40.42, -3.70, 50000, "Europe/Madrid"),     # ten digits: dropped
     city(13, "Eastside", "FJ", -16.5, 179.95, 50000, "Pacific/Fiji"),               # either side of the antimeridian ...
     city(14, "Westside", "FJ", -16.5, -179.95, 50000, "Pacific/Fiji"),              # ... each finds the cells of the other
+    city(15, "Austin", "US", 30.2672, -97.7431, 961855, "America/Chicago"),         # 3-digit MNC MCC (310, audit M4)
 ]) + "\n"
 
 
@@ -73,6 +74,8 @@ def cells_fixture():
     rows.append(cell("LTE", 214, 1, 600, 23, 39.0, -3.0))                       # Exactly
     rows.append(cell("LTE", 542, 1, 800, 41, -16.5, 179.99))                    # east of the line, 5 km from both fiji cities
     rows.append(cell("LTE", 542, 1, 800, 42, -16.5, -179.99))                   # west of the line
+    rows.append(cell("LTE", 310, 10, 900, 51, 30.2672, -97.7431))               # US MCC 310 MNC 10 -> 010 (M4)
+    rows.append(cell("LTE", 310, 0, 900, 52, 30.2680, -97.7431))                # US MCC 310 MNC 0 -> 000 (M4)
     for i, bad in enumerate((100, 199, 800)):                                   # only out-of-range mcc near Nowhere: the city stays dropped
         rows.append(cell("LTE", bad, 1, 700, 30 + i, 10.0, 10.0))
     return "radio,mcc,net,area,cell,unit,lon,lat,range,samples,changeable,created,updated,averageSignal\n" + "\n".join(rows) + "\n"
@@ -118,8 +121,8 @@ def run_all(bpd):
     names = [x[1] for x in p]
     # kept: Barcelona, Exactly, Madrid, Zaragoza (ES), Amsterdam, Rotterdam (NL), Edge (NO); dropped: the other five
     # the id of a place is its GeoNames id, so the file is in the order of those
-    assert names == ["Madrid", "Barcelona", "Zaragoza", "Exactly", "Amsterdam", "Rotterdam", "Edge", "Eastside", "Westside"], names
-    assert [x[0] for x in p] == ["1", "2", "3", "5", "6", "7", "9", "13", "14"], "ids are the GeoNames ids"
+    assert names == ["Madrid", "Barcelona", "Zaragoza", "Exactly", "Amsterdam", "Rotterdam", "Edge", "Eastside", "Westside", "Austin"], names
+    assert [x[0] for x in p] == ["1", "2", "3", "5", "6", "7", "9", "13", "14", "15"], "ids are the GeoNames ids"
     by = {x[1]: x for x in p}
     assert by["Madrid"][2] == "ES" and by["Madrid"][5] == "Europe/Madrid" and by["Madrid"][6] == "214", by["Madrid"]
     assert by["Amsterdam"][6] == "204" and by["Rotterdam"][6] == "204", "the country's mcc is the common one, not 202"
@@ -151,9 +154,12 @@ def run_all(bpd):
         got = sorted(int(x[4]) for x in c if x[0] == by[side][0])
         assert got == [41, 42], "%s finds the cells on both sides of the antimeridian: %s" % (side, got)
     assert places.endswith("\n") and cells.endswith("\n")
+    austin = [x for x in c if x[0] == by["Austin"][0]]
+    assert [x[2] for x in austin] == ["010", "000"], "M4: US MCC 310 MNCs padded to 3 digits: %s" % austin
+    assert [x[2] for x in amsterdam] == ["04", "08", "08"], "M4: NL MCC 204 MNCs padded to 2 digits: %s" % amsterdam
     assert all(len(x) == 7 for x in p) and all(len(x) == 5 for x in c)
     parsed = check_java(places, cells)
-    assert parsed[0] == "9", parsed
+    assert parsed[0] == "10", parsed
 
 
 def main():

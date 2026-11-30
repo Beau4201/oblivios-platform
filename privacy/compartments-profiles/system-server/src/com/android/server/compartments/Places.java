@@ -22,6 +22,8 @@ import java.util.Set;
 final class Places {
     static final int MAX_LINES = 100000;
     static final double MIN_AUTOMATIC_DISTANCE_M = 150000.0;
+    /** Floor of the adaptive exclusion radius in small countries (owner decision, audit M5). */
+    static final double MIN_SMALL_COUNTRY_DISTANCE_M = 75000.0;
     private static final int MAX_NAME = 100;
     private static final int MAX_ZONE = 64;
 
@@ -320,31 +322,31 @@ final class Places {
                     maxD = d;
                 }
             }
-            // Adaptive exclusion radius for small countries (audit M5): avoids collapsing all apps to one border city.
-            double minDist = Math.min(MIN_AUTOMATIC_DISTANCE_M, Math.max(25_000.0, 0.35 * maxD));
+            // Adaptive exclusion radius for small countries (audit M5): keep at least 75 km whenever any place in the
+            // country reaches it; only when the whole country is closer than 75 km fall back to the farthest places (>= 80% maxD).
+            double minDist = Math.min(MIN_AUTOMATIC_DISTANCE_M, Math.max(MIN_SMALL_COUNTRY_DISTANCE_M, 0.35 * maxD));
             candidates = new ArrayList<>();
             for (int i = 0; i < pool.size(); i++) {
                 if (dists[i] >= minDist) {
                     candidates.add(pool.get(i));
                 }
             }
-            int minPool = Math.min(4, pool.size());
-            if (candidates.isEmpty() || (maxD < 300_000.0 && candidates.size() < minPool)) {
-                Integer[] order = new Integer[pool.size()];
+            if (candidates.isEmpty()) {
+                double farFloor = 0.80 * maxD;
                 for (int i = 0; i < pool.size(); i++) {
-                    order[i] = i;
-                }
-                java.util.Arrays.sort(order, (a, b) -> {
-                    int c = Double.compare(dists[b], dists[a]);
-                    return c != 0 ? c : Integer.compare(pool.get(a).id, pool.get(b).id);
-                });
-                int take = Math.max(minPool, (pool.size() + 1) / 2);
-                candidates = new ArrayList<>(take);
-                for (int i = 0; i < take; i++) {
-                    Place p = pool.get(order[i]);
-                    if (dists[order[i]] >= 10_000.0 || candidates.isEmpty()) {
-                        candidates.add(p);
+                    if (dists[i] >= farFloor) {
+                        candidates.add(pool.get(i));
                     }
+                }
+                if (candidates.isEmpty()) {
+                    // Numerical guard: always include the farthest place.
+                    int best = 0;
+                    for (int i = 1; i < pool.size(); i++) {
+                        if (dists[i] > dists[best]) {
+                            best = i;
+                        }
+                    }
+                    candidates.add(pool.get(best));
                 }
             }
         }

@@ -157,6 +157,15 @@ final class MirrorPlan {
      * activity is not STILL (a file without the line reads as STILL).
      */
     static String sensorModeFile(PolicyStore s, UidResolver r, long salt, ActivityEstimator.Activity activity) {
+        return sensorModeFile(s, r, salt, activity, null, null);
+    }
+
+    /**
+     * The same file with per-uid hemisphere lines ({@code h UID S}) for Isolated apps whose persona place lies in the
+     * southern hemisphere (audit M3: magnetic inclination points upward south of the equator).
+     */
+    static String sensorModeFile(PolicyStore s, UidResolver r, long salt, ActivityEstimator.Activity activity,
+            PersonaFile persona, Places places) {
         SensorMode dflt = mode(s.defaults.profile, s.defaults.value(Cls.SENSORS));
         Map<Integer, SensorMode> perUid = new TreeMap<>();
         for (AppKey k : s.configuredApps()) {
@@ -174,6 +183,21 @@ final class MirrorPlan {
                 perUid.putIfAbsent(uid, baseline);
             }
         }
+        Set<Integer> southern = new TreeSet<>();
+        if (persona != null && places != null) {
+            for (AppKey k : locationApps(s, r, places)) {
+                int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));
+                if (uid >= 0) {
+                    int placeId = persona.placeOf(uid);
+                    if (placeId > 0) {
+                        Places.Place p = places.byId(placeId);
+                        if (p != null && p.lat < 0.0) {
+                            southern.add(uid);
+                        }
+                    }
+                }
+            }
+        }
         StringBuilder out = new StringBuilder(String.format("s %016x\n", salt)).append("d ").append(dflt).append('\n');
         if (activity != ActivityEstimator.Activity.STILL) {
             out.append("t ").append(activity).append('\n');
@@ -182,6 +206,9 @@ final class MirrorPlan {
             if (e.getValue() != dflt) {
                 out.append("a ").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
             }
+        }
+        for (Integer uid : southern) {
+            out.append("h ").append(uid).append(" S\n");
         }
         return out.toString();
     }

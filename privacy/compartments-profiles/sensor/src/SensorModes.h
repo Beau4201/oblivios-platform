@@ -24,6 +24,7 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 
 namespace android {
@@ -107,28 +108,35 @@ public:
     // Replaces the table with what text holds. Any text that is not exactly a file of the format above (a missing or repeated
     // "s" or "d" line, an unknown mode, an app id outside 10000 to 19999, a line without a newline, more than 8192 lines) leaves
     // the status quo and returns false.
+    static constexpr int64_t kMaxTransitionJitterNs = 15LL * 1000 * 1000 * 1000;
+
     bool parse(const std::string& text) {
         uint64_t salt = 0;
         SensorMode dflt = SensorMode::FOLDED;
         Activity activity = Activity::STILL;
         bool haveSalt = false, haveDefault = false, haveActivity = false;
         std::map<uint32_t, SensorMode> perApp;
+        std::set<uint32_t> seenHemi;
+        std::set<uint32_t> southern;
         size_t pos = 0, lines = 0;
         while (pos < text.size()) {
             const size_t nl = text.find('\n', pos);
             if (nl == std::string::npos || ++lines > kMaxLines) { return false; }
             const std::string line = text.substr(pos, nl - pos);
             pos = nl + 1;
-            if (line.size() >= 3 && line[0] == 's' && line[1] == ' ' && !haveSalt && !haveDefault && perApp.empty()) {
+            if (line.size() >= 3 && line[0] == 's' && line[1] == ' ' && !haveSalt && !haveDefault && perApp.empty() &&
+                seenHemi.empty()) {
                 if (!parseHex(line.substr(2), &salt)) { return false; }
                 haveSalt = true;
-            } else if (line.size() >= 3 && line[0] == 'd' && line[1] == ' ' && haveSalt && !haveDefault && perApp.empty()) {
+            } else if (line.size() >= 3 && line[0] == 'd' && line[1] == ' ' && haveSalt && !haveDefault && perApp.empty() &&
+                       seenHemi.empty()) {
                 if (!parseMode(line.substr(2), &dflt)) { return false; }
                 haveDefault = true;
-            } else if (line.size() >= 3 && line[0] == 't' && line[1] == ' ' && haveDefault && !haveActivity && perApp.empty()) {
+            } else if (line.size() >= 3 && line[0] == 't' && line[1] == ' ' && haveDefault && !haveActivity &&
+                       perApp.empty() && seenHemi.empty()) {
                 if (!parseActivity(line.substr(2), &activity)) { return false; }
                 haveActivity = true;
-            } else if (line.size() >= 3 && line[0] == 'a' && line[1] == ' ' && haveDefault) {
+            } else if (line.size() >= 3 && line[0] == 'a' && line[1] == ' ' && haveDefault && seenHemi.empty()) {
                 const size_t sp = line.find(' ', 2);
                 uint64_t uid = 0;
                 SensorMode m;
@@ -136,6 +144,20 @@ public:
                     !isOrdinaryAppUid(uid) ||
                     !parseMode(line.substr(sp + 1), &m) ||
                     !perApp.emplace(static_cast<uint32_t>(uid), m).second) {
+                    return false;
+                }
+            } else if (line.size() >= 3 && line[0] == 'h' && line[1] == ' ' && haveDefault) {
+                const size_t sp = line.find(' ', 2);
+                uint64_t uid = 0;
+                if (sp == std::string::npos || !parseDecimal(line.substr(2, sp - 2), &uid) ||
+                    !isOrdinaryAppUid(uid) ||
+                    !seenHemi.insert(static_cast<uint32_t>(uid)).second) {
+                    return false;
+                }
+                const std::string hemi = line.substr(sp + 1);
+                if (hemi == "S") {
+                    southern.insert(static_cast<uint32_t>(uid));
+                } else if (hemi != "N") {
                     return false;
                 }
             } else {
@@ -146,7 +168,10 @@ public:
         mSalt = salt;
         mDefault = dflt;
         mActivity = activity;
+        mPrevActivity = activity;
+        mTransitionNs = 0;
         mPerApp = std::move(perApp);
+        mSouthern = std::move(southern);
         return true;
     }
 
@@ -158,12 +183,35 @@ public:
         return it != mPerApp.end() ? it->second : mDefault;
     }
 
+    // True when the app's persona place lies in the southern hemisphere (audit M3); SDK sandboxes follow their host uid.
+    bool isSouthern(uid_t uid) const {
+        return shouldFoldFor(uid) && mSouthern.count(hostUid(uid)) != 0;
+    }
+
     // The seed of the invented streams of one app uid: the same for the uid and its SDK sandbox in that user, different across
     // users/profiles, apps and phones.
     uint64_t seedFor(uid_t uid) const { return mix(mSalt ^ (static_cast<uint64_t>(hostUid(uid)) * 0x9E3779B97F4A7C15ull)); }
 
-    // What the phone is doing now, the same for every app: STILL when the file has no "t" line or cannot be used.
+    // What the phone is doing now: STILL when the file has no "t" line or cannot be used.
     Activity activity() const { return mActivity; }
+    Activity prevActivity() const { return mPrevActivity; }
+    int64_t transitionNs() const { return mTransitionNs; }
+
+    // Records the prior activity and boot-time transition timestamp so each app transitions at an independent per-seed offset (audit M3).
+    void setActivityTransition(Activity prev, int64_t transitionNs) {
+        mPrevActivity = prev;
+        mTransitionNs = transitionNs;
+    }
+
+    // Effective activity for an app with `seed` at sensor event timestamp `eventTimestampNs`: holds `mPrevActivity` for a
+    // deterministic per-app, per-transition jitter in [0, kMaxTransitionJitterNs) so two Isolated apps never correlate on
+    // simultaneous activity transitions while two connections of the same app always agree (audit M3).
+    Activity activityFor(uint64_t seed, int64_t eventTimestampNs) const {
+        if (mActivity == mPrevActivity || mTransitionNs <= 0) return mActivity;
+        const uint64_t h = mix(seed ^ static_cast<uint64_t>(mTransitionNs) ^ 0xA171717E55EED001ull);
+        const int64_t delayNs = static_cast<int64_t>(h % static_cast<uint64_t>(kMaxTransitionJitterNs));
+        return (eventTimestampNs - mTransitionNs < delayNs) ? mPrevActivity : mActivity;
+    }
 
     static uint64_t mix(uint64_t z) {
         z += 0x9E3779B97F4A7C15ull;
@@ -175,7 +223,15 @@ public:
 private:
     static constexpr size_t kMaxLines = 8192;
 
-    void reset() { mSalt = 0; mDefault = SensorMode::FOLDED; mActivity = Activity::STILL; mPerApp.clear(); }
+    void reset() {
+        mSalt = 0;
+        mDefault = SensorMode::FOLDED;
+        mActivity = Activity::STILL;
+        mPrevActivity = Activity::STILL;
+        mTransitionNs = 0;
+        mPerApp.clear();
+        mSouthern.clear();
+    }
 
     static bool parseActivity(const std::string& s, Activity* out) {
         if (s == "STILL") *out = Activity::STILL;
@@ -222,7 +278,10 @@ private:
     uint64_t mSalt = 0;
     SensorMode mDefault = SensorMode::FOLDED;
     Activity mActivity = Activity::STILL;
+    Activity mPrevActivity = Activity::STILL;
+    int64_t mTransitionNs = 0;
     std::map<uint32_t, SensorMode> mPerApp;
+    std::set<uint32_t> mSouthern;
 };
 
 }  // namespace android

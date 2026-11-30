@@ -26,6 +26,39 @@ final class CellSubset {
     static final int RETURNED = 8;
     private static final int MAX_DIGITS = 10;
 
+    /**
+     * MCCs whose MNCs are 3 digits wide [verified-in-source: frameworks/opt/telephony/.../MccTable.java:325-342] (audit M4).
+     */
+    static boolean isThreeDigitMncMcc(int mcc) {
+        switch (mcc) {
+            case 302: // Canada
+            case 310: case 311: case 312: case 313: case 314: case 315: case 316: // United States
+            case 334: // Mexico
+            case 338: // Jamaica
+            case 342: // Barbados
+            case 344: // Antigua and Barbuda
+            case 346: // Cayman Islands
+            case 348: // British Virgin Islands
+            case 365: // Anguilla
+            case 708: // Honduras
+            case 722: // Argentina
+            case 732: // Colombia
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /** Formats an integer MNC with its MCC's minimum digit width (3 for {@link #isThreeDigitMncMcc}, 2 otherwise). */
+    static String formatMnc(int mcc, int mnc) {
+        int minWidth = isThreeDigitMncMcc(mcc) ? 3 : 2;
+        String s = Integer.toString(mnc);
+        while (s.length() < minWidth) {
+            s = "0" + s;
+        }
+        return s;
+    }
+
     static final class Cell {
         final int mcc;
         final int mnc;
@@ -34,7 +67,7 @@ final class CellSubset {
         final long cid;
 
         Cell(int mcc, int mnc, int tac, long cid) {
-            this(mcc, mnc, (mnc < 10 ? "0" : "") + mnc, tac, cid);
+            this(mcc, mnc, formatMnc(mcc, mnc), tac, cid);
         }
 
         Cell(int mcc, int mnc, String mncStr, int tac, long cid) {
@@ -107,6 +140,10 @@ final class CellSubset {
             List<Cell> list = out.computeIfAbsent((int) place, k -> new ArrayList<>());
             if (list.size() >= MAX_PER_PLACE) {
                 throw new IllegalArgumentException("too many cells for one place");
+            }
+            int minWidth = isThreeDigitMncMcc((int) mcc) ? 3 : 2;
+            while (mncStr.length() < minWidth) {
+                mncStr = "0" + mncStr;
             }
             list.add(new Cell((int) mcc, (int) mnc, mncStr, (int) tac, cid));
         }

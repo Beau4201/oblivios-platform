@@ -371,6 +371,29 @@ public final class ProfilesTest {
                 .equals("s 0000000000000001\nd SUBSTITUTE\nt DRIVING\na 10200 RAW\na 10300 FOLDED\n"), "driving line");
         check(MirrorPlan.sensorModeFile(PolicyStore.EMPTY, pkg -> -1, 1L, ActivityEstimator.Activity.DRIVING)
                 .equals("s 0000000000000001\nd FOLDED\nt DRIVING\n"), "the line stands without app lines");
+
+        // M3: southern-hemisphere personas emit `h UID S` lines in sensorModeFile; northern personas emit none
+        Places hemiPlaces = Places.parse("1\tAmsterdam\tNL\t52.3676\t4.9041\tEurope/Amsterdam\t204\n"
+                + "2\tSydney\tAU\t-33.8688\t151.2093\tAustralia/Sydney\t505\n");
+        PolicyStore hemiStore = PolicyStore.EMPTY
+                .withApp("com.north.app", ISO.withPlace(1))
+                .withApp("com.south.app", ISO.withPlace(2));
+        Map<String, Integer> hemiUids = Map.of("com.north.app", 10500, "com.south.app", 10600);
+        MirrorPlan.UidResolver hemiResolver = pkg -> hemiUids.getOrDefault(pkg, -1);
+        PersonaFile hemiPersona = PersonaFile.parse(
+                MirrorPlan.personaFile(hemiStore, hemiResolver, 1L, hemiPlaces, "NL", 52.37, 4.90));
+        String hemiFile = MirrorPlan.sensorModeFile(hemiStore, hemiResolver, 1L, ActivityEstimator.Activity.STILL,
+                hemiPersona, hemiPlaces);
+        check(hemiFile.equals("s 0000000000000001\nd FOLDED\na 10500 SUBSTITUTE\na 10600 SUBSTITUTE\nh 10600 S\n"),
+                "M3 southern persona emits h line: " + hemiFile);
+        // Under Isolated default (where the app has no `a` line), southern persona still emits its `h` line
+        PolicyStore hemiDef = PolicyStore.EMPTY.withDefaults(ISO).withApp("com.south.app", ISO.withPlace(2));
+        PersonaFile hemiDefPersona = PersonaFile.parse(
+                MirrorPlan.personaFile(hemiDef, hemiResolver, 1L, hemiPlaces, "NL", 52.37, 4.90));
+        String hemiDefFile = MirrorPlan.sensorModeFile(hemiDef, hemiResolver, 1L, ActivityEstimator.Activity.WALKING,
+                hemiDefPersona, hemiPlaces);
+        check(hemiDefFile.equals("s 0000000000000001\nd SUBSTITUTE\nt WALKING\nh 10600 S\n"),
+                "M3 southern persona under Isolated default still emits h line: " + hemiDefFile);
     }
 
     private static void placeBehaviour() {

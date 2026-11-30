@@ -15,6 +15,7 @@
 #include "SensorModes.h"
 
 #include <cerrno>
+#include <ctime>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -32,11 +33,19 @@ namespace android {
 class SensorModeSource {
 public:
     using Clock = std::function<std::chrono::steady_clock::time_point()>;
+    using BootClock = std::function<int64_t()>;
+
+    static int64_t defaultBootTimeNs() {
+        struct timespec ts;
+        if (clock_gettime(CLOCK_BOOTTIME, &ts) != 0) return 0;
+        return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + static_cast<int64_t>(ts.tv_nsec);
+    }
 
     // requiredOwner is AID_SYSTEM in the service; the test passes its own uid.
     SensorModeSource(std::string path, uid_t requiredOwner,
-                     Clock clock = [] { return std::chrono::steady_clock::now(); })
-        : mPath(std::move(path)), mOwner(requiredOwner), mClock(std::move(clock)),
+                     Clock clock = [] { return std::chrono::steady_clock::now(); },
+                     BootClock bootClock = defaultBootTimeNs)
+        : mPath(std::move(path)), mOwner(requiredOwner), mClock(std::move(clock)), mBootClock(std::move(bootClock)),
           mTable(std::make_shared<const SensorModeTable>()) {}
 
     // The current table. Never null; the status quo (every app folded) until a file has been read.
@@ -91,6 +100,14 @@ private:
         if (!next->parse(text)) {
             return;
         }
+        if (mHaveSignature) {
+            const auto prev = std::atomic_load(&mTable);
+            if (next->activity() != prev->activity()) {
+                next->setActivityTransition(prev->activity(), mBootClock());
+            } else {
+                next->setActivityTransition(prev->prevActivity(), prev->transitionNs());
+            }
+        }
         mHaveSignature = true;
         mIno = st.st_ino;
         mSec = st.st_mtim.tv_sec;
@@ -102,6 +119,7 @@ private:
     const std::string mPath;
     const uid_t mOwner;
     const Clock mClock;
+    const BootClock mBootClock;
     std::mutex mLock;
     std::atomic<std::chrono::steady_clock::rep> mNextCheckTicks{std::numeric_limits<std::chrono::steady_clock::rep>::min()};
     bool mHaveSignature = false;

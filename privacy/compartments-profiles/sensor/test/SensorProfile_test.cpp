@@ -102,12 +102,12 @@ static void table() {
     CHECK(other.parse("s 00112233445566fe\nd SUBSTITUTE\n"));
     CHECK(other.seedFor(10100) != t.seedFor(10100));
 
-    // the status quo before any file, and after a file that is refused
+    // the status quo before any file, and a refused parse preserves the last valid table (audit M6)
     SensorModeTable none;
     CHECK(none.modeFor(10100) == SensorMode::FOLDED);
     CHECK(t.parse("garbage\n") == false);
-    CHECK(t.modeFor(10100) == SensorMode::FOLDED);
-    CHECK(t.modeFor(10400) == SensorMode::FOLDED);
+    CHECK(t.modeFor(10100) == SensorMode::RAW);
+    CHECK(t.modeFor(10400) == SensorMode::SUBSTITUTE);
 
     const char* bad[] = {
         "",
@@ -215,7 +215,7 @@ static void activityLine() {
         SensorModeTable x;
         CHECK(x.parse("s 0000000000000001\nd FOLDED\nt DRIVING\n"));
         CHECK(!x.parse(text));
-        CHECK(x.activity() == Activity::STILL);                         // a refused file leaves the status quo
+        CHECK(x.activity() == Activity::DRIVING);                       // a refused parse preserves the prior table (audit M6)
         CHECK(x.modeFor(10100) == SensorMode::FOLDED);
     }
 
@@ -339,9 +339,9 @@ static void pressureStream() {
     CHECK(at(seedA, 5 * kHour, 1.0f) == at(seedA, 5 * kHour, 1.0f));
     CHECK(at(seedA, 5 * kHour, 1.0f) != at(seedB, 5 * kHour, 1.0f));
 
-    // a day at one sample a minute: plausible, a swing of the weather, no jumps
+    // two days at one sample a minute: plausible multi-day weather swing (±2.5 hPa over 48 h, audit M3), no jumps
     float lo = 2000.0f, hi = 0.0f, maxStep = 0.0f, prev = 0.0f;
-    for (int i = 0; i < 24 * 60; i++) {
+    for (int i = 0; i < 48 * 60; i++) {
         const float v = at(seedA, i * 60LL * 1000000000LL, 1031.7f);
         lo = std::fmin(lo, v);
         hi = std::fmax(hi, v);
@@ -349,7 +349,7 @@ static void pressureStream() {
         prev = v;
     }
     CHECK(lo > 930.0f && hi < 1025.0f);
-    CHECK(hi - lo > 10.0f && hi - lo < 14.0f);
+    CHECK(hi - lo > 4.0f && hi - lo < 6.5f);
     CHECK(maxStep < 0.5f);
 
     // the sensor is not noiseless: samples a second apart are rarely equal
@@ -532,6 +532,81 @@ static void source() {
     rmdir(dir);
 }
 
+static void auditH7AndM3() {
+    // H7: limited-axes uncalibrated bias folding and ADDITIONAL_INFO dropping across FOLDED/SUBSTITUTE/BLOCKED
+    for (int32_t type : {SENSOR_TYPE_ACCELEROMETER_LIMITED_AXES_UNCALIBRATED, SENSOR_TYPE_GYROSCOPE_LIMITED_AXES_UNCALIBRATED}) {
+        CHECK(eventCarriesBias(type));
+        sensors_event_t e = make(type, 100);
+        CHECK(applyMode(&e, SensorMode::FOLDED, 1, Activity::STILL));
+        CHECK(e.data[0] == 1.0f - 4.0f && e.data[3] == 0.0f && e.data[4] == 0.0f && e.data[5] == 0.0f);
+        CHECK(directChannelRefused(SensorMode::FOLDED, type));
+        CHECK(!applyMode(&e, SensorMode::SUBSTITUTE, 1, Activity::STILL));
+        CHECK(!applyMode(&e, SensorMode::BLOCKED, 1, Activity::STILL));
+    }
+    sensors_event_t ai = make(SENSOR_TYPE_ADDITIONAL_INFO, 100);
+    CHECK(applyMode(&ai, SensorMode::RAW, 1, Activity::STILL));
+    CHECK(!applyMode(&ai, SensorMode::FOLDED, 1, Activity::STILL));
+    CHECK(!applyMode(&ai, SensorMode::SUBSTITUTE, 1, Activity::STILL));
+    CHECK(!applyMode(&ai, SensorMode::BLOCKED, 1, Activity::STILL));
+    CHECK(directChannelRefused(SensorMode::FOLDED, SENSOR_TYPE_ADDITIONAL_INFO));
+
+    // M3: hemisphere lines (`h <uid> S|N`) and magnetic inclination sign (northern: z < 0, southern: z > 0)
+    SensorModeTable h;
+    CHECK(h.parse("s 00112233445566ff\nd SUBSTITUTE\na 10100 RAW\nh 10200 S\nh 10300 N\n"));
+    CHECK(!h.isSouthern(10100));
+    CHECK(h.isSouthern(10200));
+    CHECK(h.isSouthern(20200));  // SDK sandbox follows host uid
+    CHECK(!h.isSouthern(10300));
+    CHECK(!h.isSouthern(1000));  // platform uid is never southern
+    CHECK(!h.parse("s 00112233445566ff\nd SUBSTITUTE\nh 10200 S\nh 10200 S\n"));  // duplicate h
+    CHECK(!h.parse("s 00112233445566ff\nd SUBSTITUTE\nh 10200 X\n"));             // invalid hemisphere
+    CHECK(!h.parse("s 00112233445566ff\nd SUBSTITUTE\nh 20200 S\n"));             // sandbox uid refused in file
+    CHECK(!h.parse("s 00112233445566ff\nd SUBSTITUTE\nh 10200 S\na 10100 RAW\n")); // a after h refused
+
+    const uint64_t seed = h.seedFor(10200);
+    sensors_event_t magN = make(SENSOR_TYPE_MAGNETIC_FIELD, 5000000000LL);
+    sensors_event_t magS = make(SENSOR_TYPE_MAGNETIC_FIELD, 5000000000LL);
+    CHECK(substituteEvent(&magN, seed, Activity::STILL, false));
+    CHECK(substituteEvent(&magS, seed, Activity::STILL, true));
+    CHECK(magN.data[2] < -15.0f);  // northern hemisphere: downward vertical component (negative Z)
+    CHECK(magS.data[2] > 15.0f);   // southern hemisphere: upward vertical component (positive Z)
+    CHECK(std::fabs(magnitude(magN) - magnitude(magS)) < 1.5f);
+
+    // M3: per-app activity transition jitter spreads transition times across apps while keeping one app consistent
+    char dir[] = "/tmp/sensor-jitter-XXXXXX";
+    CHECK(mkdtemp(dir) != nullptr);
+    const std::string path = std::string(dir) + "/modes";
+    auto now = std::chrono::steady_clock::time_point{} + std::chrono::hours(1);
+    int64_t bootNs = 100LL * 1000000000LL;
+    SensorModeSource src(path, getuid(), [&now] { return now; }, [&bootNs] { return bootNs; });
+    write(path, "s 00112233445566ff\nd SUBSTITUTE\n");
+    CHECK(src.table()->activity() == Activity::STILL);
+    usleep(15000);
+    write(path, "s 00112233445566ff\nd SUBSTITUTE\nt WALKING\n");
+    now += std::chrono::seconds(2);
+    auto tbl = src.table();
+    CHECK(tbl->activity() == Activity::WALKING);
+    CHECK(tbl->prevActivity() == Activity::STILL);
+    CHECK(tbl->transitionNs() == bootNs);
+    int stillCount = 0, walkCount = 0;
+    const int64_t midTs = bootNs + SensorModeTable::kMaxTransitionJitterNs / 2;
+    for (uid_t uid = 10000; uid < 10040; uid++) {
+        const uint64_t s = tbl->seedFor(uid);
+        CHECK(tbl->activityFor(s, bootNs - 1) == Activity::STILL);
+        CHECK(tbl->activityFor(s, bootNs + SensorModeTable::kMaxTransitionJitterNs) == Activity::WALKING);
+        if (tbl->activityFor(s, midTs) == Activity::STILL) stillCount++;
+        else walkCount++;
+    }
+    CHECK(stillCount > 5 && walkCount > 5);  // apps do not all switch at the same timestamp
+    // Unrelated reload preserves in-flight transition
+    usleep(15000);
+    write(path, "s 00112233445566ff\nd SUBSTITUTE\nt WALKING\na 10100 RAW\n");
+    now += std::chrono::seconds(2);
+    CHECK(src.table()->prevActivity() == Activity::STILL && src.table()->transitionNs() == bootNs);
+    unlink(path.c_str());
+    rmdir(dir);
+}
+
 int main() {
     table();
     activityLine();
@@ -539,6 +614,7 @@ int main() {
     pressureStream();
     modes();
     source();
+    auditH7AndM3();
     if (failures) {
         printf("%d failure(s)\n", failures);
         return 1;
