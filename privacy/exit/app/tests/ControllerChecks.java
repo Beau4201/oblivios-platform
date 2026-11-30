@@ -208,8 +208,11 @@ public final class ControllerChecks {
             }
 
             @Override
-            public void notifyTableLimit(boolean active) {
-                log.add("tableLimit:" + active);
+            public void notifyTableLimit(Policy.Warning warning) {
+                log.add("tableLimit:" + (warning != null));
+                if (warning != null) {
+                    log.add("tableLimitWarning:" + warning);
+                }
             }
 
             @Override
@@ -937,6 +940,8 @@ public final class ControllerChecks {
         lim.controller.start(0);
         lim.controller.tick(0);
         check(lim.count("tableLimit:true") == 1, "M7: table limit posts notification once: " + lim.log);
+        check(lim.last.warnings.contains(Policy.Warning.TOO_MANY_TOR_APPS) && lim.count("tableLimitWarning:TOO_MANY_TOR_APPS") == 1,
+                "M7: the notification names the worst limit (Tor apps without a network): " + lim.log);
         lim.controller.changed(100);
         check(lim.count("tableLimit:true") == 1, "M7: repeated push does not spam notification");
         lim.apps = java.util.Collections.emptyList();

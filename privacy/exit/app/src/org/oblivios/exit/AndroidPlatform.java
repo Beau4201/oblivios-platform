@@ -306,10 +306,10 @@ final class AndroidPlatform implements PlatformApi {
     }
 
     @Override
-    public void notifyTableLimit(boolean active) {
+    public void notifyTableLimit(Policy.Warning warning) {
         try {
-            if (active) {
-                notifier.postTableLimit();
+            if (warning != null) {
+                notifier.postTableLimit(warning);
             } else {
                 notifier.cancelTableLimit();
             }

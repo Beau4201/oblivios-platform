@@ -125,13 +125,16 @@ final class Notifier {
     }
 
     /** Warns the user when policy table limits are exceeded so a fallback is never silent (audit M7). */
-    void postTableLimit() {
+    void postTableLimit(Policy.Warning warning) {
         NotificationManager nm = ctx.getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CHANNEL, ctx.getString(R.string.notif_channel_name),
                 NotificationManager.IMPORTANCE_DEFAULT));
         PendingIntent open = PendingIntent.getActivity(ctx, TABLE_LIMIT_ID, new Intent(ctx, ExitSettingsActivity.class),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        String text = ctx.getString(R.string.warn_masks_off);
+        // The same texts as the warnings of the settings screen (ExitSettingsActivity.warningText).
+        int textId = warning == Policy.Warning.MASK_TIER_OFF_TOO_MANY_APPS ? R.string.warn_masks_off
+                : warning == Policy.Warning.TOO_MANY_OPEN_APPS ? R.string.warn_too_many_open : R.string.warn_too_many;
+        String text = ctx.getString(textId);
         nm.notify(TABLE_LIMIT_ID, new Notification.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_compartments)
                 .setVisibility(Notification.VISIBILITY_SECRET)

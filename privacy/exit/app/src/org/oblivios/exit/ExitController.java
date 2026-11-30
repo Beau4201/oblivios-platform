@@ -69,8 +69,8 @@ public final class ExitController {
     private long prefsRetryMs;
     /** True when TorNet registration was held because placeCountries() was unreadable; tick() retries (audit H5). */
     private boolean countriesPending;
-    /** Whether a user-visible table-limit warning notification is currently posted (audit M7). */
-    private boolean tableLimitNotified;
+    /** The table-limit warning whose notification is currently posted, or null (audit M7). */
+    private Policy.Warning tableLimitShown;
     private final Map<Long, String> sentOverrides = new HashMap<>();
     /** The exit country the daemon holds for each app uid (the place of an Isolated app on Tor). */
     private final Map<Long, String> sentCountries = new HashMap<>();
@@ -354,12 +354,20 @@ public final class ExitController {
     }
 
     private void updateTableLimitNotification(Policy.Out out) {
-        boolean limitHit = out != null && (out.warnings.contains(Policy.Warning.MASK_TIER_OFF_TOO_MANY_APPS)
-                || out.warnings.contains(Policy.Warning.TOO_MANY_TOR_APPS)
-                || out.warnings.contains(Policy.Warning.TOO_MANY_OPEN_APPS));
-        if (limitHit != tableLimitNotified) {
-            tableLimitNotified = limitHit;
-            platform.notifyTableLimit(limitHit);
+        // The worst first: an app on Tor without a network, then the masked tier off, then the open apps cut.
+        Policy.Warning hit = null;
+        if (out != null) {
+            for (Policy.Warning w : new Policy.Warning[] {Policy.Warning.TOO_MANY_TOR_APPS,
+                    Policy.Warning.MASK_TIER_OFF_TOO_MANY_APPS, Policy.Warning.TOO_MANY_OPEN_APPS}) {
+                if (out.warnings.contains(w)) {
+                    hit = w;
+                    break;
+                }
+            }
+        }
+        if (hit != tableLimitShown) {
+            tableLimitShown = hit;
+            platform.notifyTableLimit(hit);
         }
     }
 

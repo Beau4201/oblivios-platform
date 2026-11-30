@@ -55,8 +55,8 @@ public interface PlatformApi {
     /** The speed guard passes a company on to an app (ADR-188): tell the user once, with the action "Hide again". */
     void notifyPromotion(long uid, int company);
 
-    /** Table limits were exceeded or cleared (audit M7): post or cancel a user-visible warning notification. */
-    default void notifyTableLimit(boolean active) {}
+    /** A table limit was exceeded (the warning says which) or cleared (null), audit M7: post or cancel a user-visible notification. */
+    default void notifyTableLimit(Policy.Warning warning) {}
 
     /** The state for the screens and the status line. */
     void publish(Status status);
