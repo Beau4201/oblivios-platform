@@ -1030,6 +1030,23 @@ cd packages/services/Telecomm && git checkout -b oblivios-2026110200 && \
   real setup-flow backend (not test scaffolding), mirroring
   `set-duress-credentials`'s existing dispatch pattern exactly.
 
+## Decoy content seeding 2026-12-04 (`packages-apps-settings/0006` to `0008`)
+
+Task 15 of the foundation plan `2026-11-25-duress-decoy-content.md`, in part. Written in the disposable repository
+`.worktrees/decoy-seeder`, landed with `git am` on Settings branch `oblivios-2026110200` from `69945953b93`
+(`6d6dde78b97`, `9071beab51e`, `6e8c970d6f3`; tree `ecf9d89b2756`) and exported with `git format-patch`.
+
+- `0006`: the set-up seeds before it sets the decoy PIN, so an interrupted set-up leaves a user without a credential,
+  which `changePin` refuses and `setUp` resumes; the screens show "set up" and "remove" for it. `VolumeCounter`.
+  `Ops.seed` is still empty.
+- `0007`: `SurfaceWriter` and `DecoySeeder`. No caller yet.
+- `0008`: `Settings-core` links `oblivios-decoy-content-prebuilt`.
+
+The module comes from the repository `vendor/oblivios/decoy-content` on the build server (`b24cf96`), which holds
+`decoy-content-core.jar` from `oblivios-services` `8f29e68` (SHA-256 `9dc77848dc97c8d9563055717c8fd75a8d9a7f09433f3e63ee6559bf84e47c27`).
+It is not exported: the jar holds the pool and the bundle, which are not published before a release (ADR-411). Without
+that repository `0008` does not build.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why

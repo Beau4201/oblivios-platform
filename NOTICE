@@ -19,7 +19,7 @@ UPSTREAM PROJECTS MODIFIED BY THE PATCHES
 
 Licences were read from the upstream sources at the revisions pinned in
 oblivios-manifest (manifest/upstream-2026100600.xml, tag 2026100600, the baseline
-the patches apply to), for every file that a patch modifies (263 files in 23
+the patches apply to), for every file that a patch modifies (264 files in 23
 projects). The licence files at the root of each project and the top of each
 modified file were read on 2026-11-30; the answers are in oblivios-docs,
 sbom/evidence/upstream-licences.json. "Header" means the licence header at the top
@@ -33,7 +33,7 @@ of the modified upstream files.
 | frameworks/native                | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 2 of 2 modified files |
 | packages/apps/Launcher3          | Apache-2.0               | no licence file in the project root; header on 7 of 8 modified files |
 | packages/apps/Multiuser          | Apache-2.0               | NOTICE in the project root; header on 2 of 2 modified files |
-| packages/apps/Settings           | Apache-2.0               | NOTICE in the project root; header on 18 of 21 modified files |
+| packages/apps/Settings           | Apache-2.0               | NOTICE in the project root; header on 18 of 22 modified files |
 | packages/apps/Updater            | MIT                      | LICENSE in the project root; header on 0 of 1 modified files |
 | packages/inputmethods/LatinIME   | Apache-2.0               | NOTICE in the project root; header on 28 of 29 modified files |
 | packages/modules/Bluetooth       | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 20 of 22 modified files |
@@ -61,7 +61,7 @@ binary images, and the licence of the project applies to them. One more
 ReferenceGlobalRootComponent.java, which exists at the pinned revision with an
 Apache-2.0 header; the evidence reads that header from the .java file.
 
-The patches create 180 files in these projects; the rule under "LICENCE" applies to
+The patches create 185 files in these projects; the rule under "LICENCE" applies to
 them.
 
 THIRD-PARTY MATERIAL
