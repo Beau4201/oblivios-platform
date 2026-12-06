@@ -6,6 +6,7 @@ org/oblivios/passwords/core/Reply.kt
 org/oblivios/passwords/core/Wire.kt
 org/oblivios/passwords/core/SiteText.kt
 org/oblivios/passwords/core/ClipGuard.kt
+org/oblivios/passwords/seed/DecoySeeder.kt
 org/oblivios/passwords/fill/FieldClassifier.kt
 org/oblivios/passwords/fill/FillPlanner.kt
 org/oblivios/passwords/fill/ChipPolicy.kt

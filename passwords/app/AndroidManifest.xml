@@ -43,6 +43,15 @@
             </intent-filter>
         </activity>
 
+        <!--
+          The decoy's vault is made by the app at the set-up (ADR-432). Not exported: only the system uid (Settings) reaches
+          it, and the code checks that uid again. check-static.sh counts no new exported component.
+        -->
+        <provider
+            android:name="org.oblivios.passwords.seed.DecoyVaultSeedProvider"
+            android:authorities="org.oblivios.passwords.decoyseed"
+            android:exported="false" />
+
         <activity
             android:name="org.oblivios.passwords.fill.FillAuthActivity"
             android:excludeFromRecents="true"

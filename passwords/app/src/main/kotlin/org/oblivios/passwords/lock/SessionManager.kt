@@ -269,6 +269,17 @@ class SessionManager(
         publish(policy.stateAtStart())
     }
 
+    /**
+     * Removes the vault that a failed decoy seeding made (ADR-432), so that the next seeding starts over. Only the seeding
+     * calls it, on a vault it made in this call; it is the second place that removes a vault file.
+     */
+    fun discardSeededVault() {
+        (state as? LockState.Unlocked)?.let { VaultCore.lock(it.handle) }
+        files.deleteAll()
+        policy.forget()
+        publish(policy.stateAtStart())
+    }
+
     /** After a passphrase unlock a biometric key that the system invalidated is removed, so the switch can be turned on again. */
     private fun dropInvalidatedBiometrics() {
         if (files.hasBiometricWrapper() && !gateway.biometricsStillValid()) disableBiometrics()
