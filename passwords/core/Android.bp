@@ -4,8 +4,9 @@ package {
 }
 
 // The Rust core of the Passwords app (ADR-185): built outside the tree from oblivios-services/vault-core (SOURCE.md
-// holds the commit, the toolchain and the hash; check-prebuilt.sh compares the file with it). arm64 only: lynx and
-// stallion are the only targets. NDK variant, so the check of the ELF files holds it to libc, libdl and libm.
+// holds the commit, the toolchain and the hash; check-prebuilt.sh compares each file with it). arm64 for lynx and
+// stallion, x86_64 for the emulator image (a second library, built by build-android-x86_64.sh). NDK variant, so the check
+// of the ELF files holds it to libc, libdl and libm.
 cc_prebuilt_library_shared {
     name: "libvault_core",
     sdk_version: "current",
@@ -25,7 +26,7 @@ cc_prebuilt_library_shared {
             enabled: false,
         },
         x86_64: {
-            enabled: false,
+            srcs: ["x86_64/libvault_core.so"],
         },
         riscv64: {
             enabled: false,

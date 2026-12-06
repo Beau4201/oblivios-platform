@@ -15,6 +15,7 @@ build-server trees, as the repository rules require; exported with `git format-p
 | --- | --- | --- | --- | --- |
 | `vendor/adevtool` | `e4aca7568bc7` | `config/mk/google_devices/common/device-common.mk` `fe456150e5c6` | `vendor-adevtool/0001` | `PRODUCT_PACKAGES += PasswordsApp` on every Pixel target, in the common file like AirPods and the Data Map. The module is defined in `vendor/freeholdos/passwords`. |
 | `frameworks/base` | `3a3e6af27a53` | `core/res/res/values/config.xml` `9124ee97ec80` | `frameworks-base/0001` | Three resource values name the app as default: `config_defaultAutofillService`, `config_enabledCredentialProviderService` and `config_primaryCredentialProviderService` (read in `SettingsProvider.java` and `AutofillManagerServiceImpl.java` of the same tree). |
+| `build/make` | `20bda264ec71` | `target/product/media_system.mk` `424844a` | `build-make/0001` | `PRODUCT_PACKAGES += PasswordsApp` next to `Seedvault`, so every product has the app, the emulator's `sdk_phone64_x86_64` included (it inherits `media_system.mk` through `generic_system.mk`, read in the tree, not measured on a built product). Written 2026-12-06 in the disposable repository `.worktrees/emu-passwords`, not landed. Needs the x86_64 core below. |
 
 Both patches were checked with `git apply --check` against the live trees on 2026-10-22; nothing was changed there. The `vendor/adevtool` patch was authored on `fe4c53c7b8c8` first and re-authored on 2026-10-22 on `e4aca7568bc7` (the Compartments commit that added `exitd` and `ExitApp` to the same file moved the hunk); a later commit in that tree needs the same again.
 
@@ -52,6 +53,18 @@ The defaults the frameworks patch sets apply when the secure setting is still em
 One more commit landed on 2026-11-03 with `git apply` and `git commit` (tree clean at `cefe344` before, no build running, the sha256 of `app/src/main/kotlin/org/freeholdos/passwords/ui/AppController.kt` equal to this package before the edit): `7663544ec628` (`PWM-014`: the clipboard is cleared 30 seconds after a copy although the platform reports one copy twice). New pure class `core/ClipGuard.kt` (only a change a second or more after our own set counts as a copy of somebody else) and `AppController.copy` uses it; the sha256 of both files equals this package. Checks: `tools/run-host-checks.sh` through `remote.sh host-checks` (12 test classes passed, `ClipGuard` 7 checks), `tools/run-mutations.py "clip:"` (5 of 5 mutants killed), `remote.sh typecheck` (44 Kotlin files, no error). Not built, not on a device (`PWM-014` is to be rerun after the next image). The tests and tools are in this package only, as before.
 
 One more commit landed on 2026-11-09 as `7c98905` (tree clean at `158fdf9`, no build running, `git apply --check -p2` then `git apply -p2` of the patch of the platform commit `8349021`, committer `FreeholdOS Build`, tree clean after the commit; the sha256 of `keys/AndroidKeyGateway.kt` (`026c7e3e…`) and `keys/KeyGateway.kt` (`d85e53a7…`) equal this repository's): `PWM-028`, a locked device no longer makes `biometricsStillValid` throw (Keystore `DEVICE_LOCKED`, seen on `stallion` `2026110503`, `STALLION-009`). The type check passed on a scratch copy (44 Kotlin files) and fails on a copy with a broken symbol; no host check covers the change (the file is Android-side); not module-built, not on a device.
+
+## Emulator image (2026-12-06, ADR-432)
+
+The decoy's vault is made by the app at the set-up, so the emulator image needs the app, and the emulator is x86_64. Two
+parts, written and checked, not landed on the build server, not built into an image:
+
+- `core/x86_64/libvault_core.so`, a second prebuilt of the Rust core (hash, size, toolchain and the two-build comparison in
+  `core/SOURCE.md`), with `x86_64` enabled in `core/Android.bp` and both libraries checked by `core/check-prebuilt.sh`.
+- the `build/make` patch above.
+
+The package's own landing copy and the module build of `PasswordsApp` for the emulator target are still to run; until
+then no image holds the app, and the decoy's set-up skips the vault when the package is missing.
 
 ## Not shipped
 
