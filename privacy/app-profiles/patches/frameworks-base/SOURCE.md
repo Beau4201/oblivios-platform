@@ -20,3 +20,14 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 ```bash
 git -C frameworks/base am privacy/app-profiles/patches/frameworks-base/000*.patch
 ```
+
+## Landing 2026-12-09 `[measured]`
+
+The twelve patches of the six App Profiles packages (`frameworks-base` 0001 to 0006, `packages-modules-permission`,
+`packages-providers-contactsprovider`, `packages-providers-mediaprovider`, `system-sepolicy` and `system-vold` 0001 each)
+landed on the build tree with `git am`, one project each, on top of the decoy series (`credential/duress-unlock-decoy`).
+The dry-run before it (each patch `git apply --cached` to a temporary index, the work tree untouched) refused none. Heads
+after the landing: `frameworks/base` `b28fa7cf41ba` (from `ca8139f2109b`), Permission `d508f5addc07`, ContactsProvider
+`8147819b9ee4`, MediaProvider `d097a9efa32f`, `system/sepolicy` `124fe4b631ec`, `system/vold` `5d36b773963c`; every work tree
+clean. Permission, ContactsProvider and vold stood on a detached head and now have the branch `oblivios-2026110200`. The series
+is not module-built: the first emulator build of the tree is its first compile (ADR-416).

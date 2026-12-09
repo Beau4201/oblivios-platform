@@ -1,5 +1,14 @@
 # Source record: network exit (ADR-178)
 
+## Landing 2026-12-09: the per-user and per-package choice of App Profiles (Task 9, ADR-371)
+
+`app/` of this directory differed from `vendor/oblivios/exit/app` of the build tree in 14 files (`AndroidManifest.xml`,
+`res/values/strings.xml`, `ICompartmentsPolicy.aidl` and eleven sources under `src/org/oblivios/exit/`: `ActionReceiver`,
+`AndroidPlatform`, `Choices`, `ControlCodec`, `ExitController`, `ExitRuntime`, `Notifier`, `PlatformApi`, `Policy`,
+`ProfileClient`, `UidRanges`); `tests` and `tools` exist only here. The 14 files were copied and committed once in the vendor
+repository (14 files changed, 488 insertions, 94 deletions; the `exitd` peer-user check of ADR-198 is not among them). The
+unit tests and the mutation run were not repeated after the copy; the first compile is the emulator build.
+
 ## Landing 2026-11-05: the Tor agent identity (review finding A10)
 
 Platform commit `2a60084` (`app/src/org/freeholdos/exit/AndroidPlatform.java`: the gone Tor agent is an identity, not a flag a late callback can set on its successor) landed on `vendor/freeholdos/exit` as `ff3b24c` with a copy (tree clean at `87a78a1`, no job running, a dry-run `rsync -rlc --exclude tests --exclude tools` of `app/` showed this one file, its sha256 equals this repository's, a second dry run empty). Not compiled: the next module build or image build compiles it (hidden platform API).
