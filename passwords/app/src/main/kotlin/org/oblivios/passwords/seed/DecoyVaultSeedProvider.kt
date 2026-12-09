@@ -79,8 +79,9 @@ class DecoyVaultSeedProvider : ContentProvider() {
     private fun parse(b: Bundle): SeedLogin? {
         val domain = b.getString(K_DOMAIN) ?: return null
         val username = b.getString(K_USERNAME) ?: return null
-        val password = b.getCharArray(K_PASSWORD) ?: return null
+        // The check first: a password array taken before a refusal would stay unwiped in this process until it is collected.
         if (!b.containsKey(K_CREATED)) return null
+        val password = b.getCharArray(K_PASSWORD) ?: return null
         return SeedLogin(domain, username, password, b.getLong(K_CREATED), if (b.containsKey(K_LAST_USED)) b.getLong(K_LAST_USED) else null)
     }
 

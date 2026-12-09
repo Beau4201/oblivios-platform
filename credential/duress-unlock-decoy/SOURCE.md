@@ -1068,8 +1068,28 @@ in the order of its repository. They live on this branch only; `main` does not h
 | `packages-services-mms` | `0001` | `decoy-sms/mms` | 1 |
 
 State: written in the disposable repositories; not landed on a build tree, not built as one bundle, not run on an
-emulator or a device. The independent review of all of phase C (owner, 2026-12-05) is open and comes before any
-landing; each landing needs the owner's yes.
+emulator or a device. The independent review of all of phase C (owner, 2026-12-05) was made on 2026-12-09 and its
+fixes follow below; each landing needs the owner's yes.
+
+Review fix round, 2026-12-09: 11 more patches after the independent review (its findings are numbered F-01 to F-28 in
+the review record), so the series holds 74. Each is one commit of a disposable repository.
+
+| Package directory | Numbers | Source repository (`.worktrees/`) | Findings |
+| --- | --- | --- | --- |
+| `frameworks-base` | `0067` to `0069` | `decoy-fixes` | F-01 (the future-time filters of the history rows no longer wrap), F-08 (`sendStoredMessage` is closed to a decoy), F-14 (only user 0 restores usage), F-15 (a job of an unknown user is not persisted) |
+| `packages-modules-wifi` | `0006`, `0007` | `decoy-wifi` | F-04 (a backup in a decoy holds none of the owner's passwords), F-13 (log line only on a debuggable build) |
+| `packages-apps-settings` | `0050`, `0051` | `decoy-seeder` | F-05, F-06, F-10, F-12, F-13, F-17, F-19, F-20, F-21, F-22, F-25, F-27 and the hook comment of F-24 |
+| `packages-services-mms` | `0002` | `decoy-fix-services-mms` | F-08 (a decoy's download tells no owner app), F-15 |
+| `packages-services-telephony` | `0003` | `decoy-fix-services-telephony` | F-15 |
+| `packages-services-telecomm` | `0003` | `decoy-fix-services-telecomm` | F-13 |
+| `packages-apps-deskclock` | `0002` | `decoy-fix-apps-deskclock` | F-18 (the provider stays unexported) |
+
+`decoy-fixes` and the four `decoy-fix-*` repositories are plain `git init` repositories seeded read-only from the build
+server's files (`decoy-fixes`: the 14 `frameworks/base` files that `0052` to `0066` change, with those patches applied;
+base commit `2dcf13a`). The Passwords app's seed provider checks `created_ms` before it takes the password array (F-25,
+a commit of this repository, not a patch). F-03 is a clamp in `oblivios-services` (`UsageSurface`). Findings not
+changed, with the reason, are in the plan `2026-12-08-decoy-usage-and-access-history.md` and the status record: F-02,
+F-07 and F-11 are choices of the owner; F-09 and F-16 do not hold on the upstream source.
 
 Bases:
 
