@@ -1095,6 +1095,16 @@ emulator) are left as they are; F-09 and F-16 do not hold on the upstream source
 Before the module build of the series, `oblivios-services` is built at `9ec6527` or later and its jar replaces the
 vendored one (recorded at `8f29e68`, F-28): `packages-apps-settings/0046` and `0047` need `UsageRestore`.
 
+Landing and module build, 2026-12-09 `[measured]`: the 81 patches of `0001` to `0008` (Wi-Fi) and the others landed with `git am`
+on the build server's tree, one project each (the two projects of `packages-services-telephony` as noted above), and the trees
+were clean afterwards. The vendored `decoy-content` is at `6426f00c75ed`. One module build of the eight modules (`framework-minus-apex`,
+`services`, `service-wifi`, `telephony-common`, `TeleService`, `Telecom`, `MmsService`, `DeskClock`, `Settings`; script
+`tools/build-vm/build-decoy-phase-c-modules.sh`) built all but `service-wifi`, which failed at `WifiConfigManager.java:804`. `0009`
+landed on `packages/modules/Wifi` (head `5890643776ca` to `a08972917ea3`) and `m -j6 service-wifi` ended with exit code 0 (1 min 14 s,
+`wifi-service-pre-jarjar` javac ran, `service-wifi.jar` written). That second build used the same script with the module list cut
+to `service-wifi`. Not run: nothing of this series on the emulator or a device, the service-level tests of usage stats, app-ops and the
+Wi-Fi `isOwn` path, and F-11 and F-26. The seven patches added by this round were not replayed in a scratch clone.
+
 Bases:
 
 - `packages-apps-settings`: `69945953b93` with `0006` to `0008` applied. Three `base:` commits of `decoy-seeder` stay out
