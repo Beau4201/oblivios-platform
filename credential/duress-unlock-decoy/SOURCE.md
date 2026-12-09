@@ -1072,12 +1072,12 @@ emulator or a device. The independent review of all of phase C (owner, 2026-12-0
 fixes follow below; each landing needs the owner's yes.
 
 Review fix round, 2026-12-09: 18 more patches after the independent review (its findings are numbered F-01 to F-28 in
-the review record), so the series holds 81. Each is one commit of a disposable repository.
+the review record), so the series holds 82. Each is one commit of a disposable repository.
 
 | Package directory | Numbers | Source repository (`.worktrees/`) | Findings |
 | --- | --- | --- | --- |
 | `frameworks-base` | `0067` to `0071` | `decoy-fixes` | F-01 (the future-time filters of the history rows no longer wrap), F-08 (`sendStoredMessage` is closed to a decoy), F-14 (only user 0 restores usage), F-15 (a job of an unknown user is not persisted), F-02 (`0070`: `addDecoyPastUse` answers with the begin of the daily file, the floor below which it drops stays), F-24 (`0071`: the hook comments) |
-| `packages-modules-wifi` | `0006` to `0008` | `decoy-wifi` | F-04 (a backup in a decoy holds none of the owner's passwords), F-13 (log line only on a debuggable build), F-24 |
+| `packages-modules-wifi` | `0006` to `0009` | `decoy-wifi` | F-04 (a backup in a decoy holds none of the owner's passwords), F-13 (log line only on a debuggable build), F-24; `0009`: the module has no `Build.IS_DEBUGGABLE` (the module build of 2026-12-09 failed at `WifiConfigManager.java:804`), so the line asks `mBuildProperties.isUserBuild()` |
 | `packages-apps-settings` | `0050` to `0053` | `decoy-seeder` | F-05, F-06, F-10, F-12, F-13, F-17, F-19, F-20, F-21, F-22, F-25, F-27 and the hook comment of F-24 (`0050`, `0051`); F-02 (`0052`: the roll-forward drops the app-ops accesses that lie before that floor, so the two histories tell the same days); F-23 (`0053`: the largest list size of the Wi-Fi hand-over is refused) |
 | `packages-services-mms` | `0002` | `decoy-fix-services-mms` | F-08 (a decoy's download tells no owner app), F-15 |
 | `packages-services-telephony` | `0003`, `0004` | `decoy-fix-services-telephony` | F-15, F-24 |
@@ -1115,6 +1115,10 @@ commit, the exported files applied in order with `git am --3way` give the same t
 tree. The seven patches added afterwards (`frameworks-base/0070`, `0071`, `packages-modules-wifi/0008`,
 `packages-apps-settings/0052`, `0053`, `packages-services-telephony/0004`, `packages-services-telecomm/0004`) are the
 `git format-patch` output of the head commits and were not replayed in a scratch clone.
+
+The directory `packages-services-telephony` holds the patches of two projects: `0001` and `0004` belong to
+`packages/services/Telephony`, `0002` and `0003` to `frameworks/opt/telephony` (their files lie under
+`src/java/com/android/internal/telephony/`). The landing of 2026-12-09 applied them that way.
 
 Not exported: `emu-passwords` (its commit is `passwords/patches/build-make/0001` already), `decoy-content-vendor`
 (the build server repository `vendor/oblivios/decoy-content`, see above). `NOTICE` is not updated on this branch: the
