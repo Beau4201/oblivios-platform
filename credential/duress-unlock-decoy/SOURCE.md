@@ -1047,6 +1047,54 @@ The module comes from the repository `vendor/oblivios/decoy-content` on the buil
 It is not exported: the jar holds the pool and the bundle, which are not published before a release (ADR-411). Without
 that repository `0008` does not build.
 
+## Decoy content, phase C, exported 2026-12-09 (not landed): 63 patches on branch `decoy-phase-c`
+
+The platform code of phase C of the decoy content (foundation plan `2026-11-25-duress-decoy-content.md`, ADR-408,
+ADR-418 to ADR-435) was written in disposable repositories under `.worktrees/`. Each commit that is neither a `base:`
+commit nor already exported is exported with `git format-patch -1 <commit> --start-number <n>`, one patch per commit,
+in the order of its repository. They live on this branch only; `main` does not hold them.
+
+| Package directory | Numbers | Source repository (`.worktrees/`) | Patches |
+| --- | --- | --- | --- |
+| `packages-apps-settings` | `0009` to `0049` | `decoy-seeder` (branch `screen-2`) | 41 |
+| `packages-modules-wifi` | `0004`, `0005` | `decoy-wifi` (branch `decoy-view`) | 2 |
+| `packages-apps-deskclock` | `0001` | `decoy-clock` | 1 |
+| `frameworks-base` | `0052` to `0054` | `decoy-sms/frameworks-base` | 3 |
+| `frameworks-base` | `0055` | `decoy-calls/frameworks-base` | 1 |
+| `frameworks-base` | `0056` | `decoy-usagejob` | 1 |
+| `frameworks-base` | `0057` to `0066` | `decoy-history/frameworks-base` | 10 |
+| `packages-services-telephony` | `0001`, `0002` | `decoy-calls/telephony`, `decoy-sms/telephony` | 2 |
+| `packages-services-telecomm` | `0002` | `decoy-calls/telecomm` | 1 |
+| `packages-services-mms` | `0001` | `decoy-sms/mms` | 1 |
+
+State: written in the disposable repositories; not landed on a build tree, not built as one bundle, not run on an
+emulator or a device. The independent review of all of phase C (owner, 2026-12-05) is open and comes before any
+landing; each landing needs the owner's yes.
+
+Bases:
+
+- `packages-apps-settings`: `69945953b93` with `0006` to `0008` applied. Three `base:` commits of `decoy-seeder` stay out
+  of the export because they hold the tree as it was: `Android.bp` (`9fc77c1dc`, before `0009`), and
+  `strings_oblivios.xml` (`b542a3395`, between `0009` and `0010`). The numbers `0009` and later therefore need those two files as the
+  build tree holds them.
+- `frameworks-base` `0053`: needs `MmsServiceBroker.java` as the build tree holds it (`base: MmsServiceBroker as built`,
+  `170b7b5c8` of `decoy-sms/frameworks-base`, between `0052` and `0053`).
+- All other projects: the first commit of the source repository is `base: files as built` (or the named revision); the build
+  server revision it was taken from was not recorded there, and the match with the build server is not checked.
+- `frameworks-base/0052` to `0066` come from four repositories that change disjoint files. Their overlap with `0001` to
+  `0051` is not checked.
+
+Verified 2026-12-09: in a scratch clone of each of the 11 source repositories, reset to the parent of its first exported
+commit, the exported files applied in order with `git am --3way` give the same tree as the source repository's head
+(11 of 11; for `decoy-seeder` and `decoy-sms/frameworks-base` with the `base:` commits above replayed with
+`git cherry-pick` at their place). This proves the files equal the source commits, not that they apply to the build
+tree.
+
+Not exported: `emu-passwords` (its commit is `passwords/patches/build-make/0001` already), `decoy-content-vendor`
+(the build server repository `vendor/oblivios/decoy-content`, see above). `NOTICE` is not updated on this branch: the
+patches create 67 files in projects that include `packages/services/Telephony`, `packages/services/Mms` and
+`packages/apps/DeskClock`, and its count and project table are updated when the series is merged to `main`.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
