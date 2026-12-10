@@ -1105,6 +1105,12 @@ landed on `packages/modules/Wifi` (head `5890643776ca` to `a08972917ea3`) and `m
 to `service-wifi`. Not run: nothing of this series on the emulator or a device, the service-level tests of usage stats, app-ops and the
 Wi-Fi `isOwn` path, and F-11 and F-26. The seven patches added by this round were not replayed in a scratch clone.
 
+`packages-services-telecomm/0005`, landed 2026-12-10 (head `bdc1ccad6840`): the two hooks of `0003` asked
+`Build.IS_DEBUGGABLE`, which the module build of Telecom does not have. The image ships that variant
+(`RELEASE_TELECOM_MAINLINE_MODULE` is true: `service-telecom` and `telecom-util-lib`), while the module build of
+2026-12-09 compiled the app target `Telecom`; the emulator build failed on both lines. The hooks ask
+`Build.TYPE` now, and the build script names the two module targets.
+
 Bases:
 
 - `packages-apps-settings`: `69945953b93` with `0006` to `0008` applied. Three `base:` commits of `decoy-seeder` stay out
