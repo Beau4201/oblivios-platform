@@ -1139,6 +1139,20 @@ The two patches of `frameworks/opt/telephony` (files under `src/java/com/android
 were moved because the SBOM maps a patch directory to one manifest project. The landing of 2026-12-09 applied them to
 `frameworks/opt/telephony`; the content is unchanged. `packages-services-telephony` keeps `0001` and `0004`.
 
+Emulator round fixes, 2026-12-11 (ADR-438, ADR-440): 9 more patches, so the series holds 91 (the 82 above, plus eight in
+existing package directories and `packages-modules-appsearch/0001`, a package directory of its own for the project
+`packages/modules/AppSearch`). The fix of `PRF-001`, `PRF-022` and `PRF-023` is `privacy/app-profiles/patches/frameworks-base/0007`. Each is one commit of a disposable repository, exported with `git format-patch` and not replayed
+in a scratch clone. Written, not landed, not built, not run on an emulator or a device.
+
+| Package directory | Numbers | Source repository (`.worktrees/`) | Rows |
+| --- | --- | --- | --- |
+| `packages-apps-settings` | `0054` to `0059` | `decoy-setup-ui` (base `d01e0f4b3782`, which is `0053`) | `DUR-161` to `DUR-163` (`0054`); `DUR-050` (`0055`: Auto confirm unlock stays off while a decoy PIN of unknown or another length exists); `DUR-172` (`0056`, and `0057`, which sets the default face after the input type, as a password type sets a monospace one); `DUR-164` to `DUR-170` (`0058`: searchable country lists with the SIM's country first, no contradicting open choices next to an entry, the dialog theme for the time picker, even row spacing, the advice in a dialog, labelled mailbox fields, singular titles and full summaries); `DUR-069` (`0059`: the finger list uses the stock preference class and adapter) |
+| `frameworks-base` | `0072`, `0073` | `duress-emu-fixes` (base `b28fa7cf41ba`) | `DUR-094` (`0072`: the settings mirror removes a key the owner does not have), `DUR-171` (`0073`: a switch into the decoy keeps the owner's brightness) |
+| `packages-modules-appsearch` | `0001` | `duress-appsearch` (base `91ac55a`: the two maintenance services as in the emulator tree, `4a8ffaab447b`) | `DUR-119` (ADR-316: the indexer jobs of a decoy user are not persisted) |
+
+`DUR-121` is not in this list: its patch is `frameworks-base` commit `f084347ea8a9` on the build tree, already landed there.
+The `NOTICE` counts are as `build-sbom.py --notice` prints them. `DUR-160` is a fix in `oblivios-services` (`11d09d7`), not a patch.
+
 Not exported: `emu-passwords` (its commit is `passwords/patches/build-make/0001` already), `decoy-content-vendor`
 (the build server repository `vendor/oblivios/decoy-content`, see above). `NOTICE` counts the series since 2026-12-11 (its counts and table as `build-sbom.py --notice` prints them, with
 `frameworks/opt/telephony`, `packages/services/Mms` and `packages/apps/DeskClock` added), because the SBOM is built from

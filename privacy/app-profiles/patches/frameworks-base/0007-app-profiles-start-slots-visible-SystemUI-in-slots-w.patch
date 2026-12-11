@@ -1,0 +1,187 @@
+From b0b27bfe415309c9be962e0b17d54d7c39822c71 Mon Sep 17 00:00:00 2001
+From: fix <fix@local>
+Date: Fri, 11 Dec 2026 18:25:06 +0100
+Subject: [PATCH] app-profiles: start slots visible, SystemUI in slots without
+ a process, no idle system process in a slot
+
+---
+ packages/SystemUI/AndroidManifest.xml         |  3 +++
+ .../com/android/server/am/ProcessRecord.java  | 21 +++++++++++++++++++
+ .../android/server/am/psc/OomAdjuster.java    | 10 ++++++++-
+ .../server/am/psc/ProcessRecordInternal.java  |  8 +++++++
+ .../appprofiles/AppProfilesService.java       |  5 ++++-
+ .../server/pm/UserSystemPackageInstaller.java |  8 +++++--
+ .../pm/UserSystemPackageInstallerTest.java    |  1 +
+ 7 files changed, 52 insertions(+), 4 deletions(-)
+
+diff --git a/packages/SystemUI/AndroidManifest.xml b/packages/SystemUI/AndroidManifest.xml
+index d2a7ba0..f3a3e91 100644
+--- a/packages/SystemUI/AndroidManifest.xml
++++ b/packages/SystemUI/AndroidManifest.xml
+@@ -594,7 +594,10 @@
+         <service android:name=".recordissue.IssueRecordingService"
+                  android:foregroundServiceType="systemExempted"/>
+ 
++        <!-- systemUserOnly: the receiver does nothing in another user, and its broadcast would
++             start a SystemUI process in every profile and secondary user (PRF-023). -->
+         <receiver android:name=".BootReceiver"
++            android:systemUserOnly="true"
+             android:exported="false">
+             <intent-filter>
+                 <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+diff --git a/services/core/java/com/android/server/am/ProcessRecord.java b/services/core/java/com/android/server/am/ProcessRecord.java
+index 869e892..ce73e35 100644
+--- a/services/core/java/com/android/server/am/ProcessRecord.java
++++ b/services/core/java/com/android/server/am/ProcessRecord.java
+@@ -42,6 +42,7 @@ import android.content.ComponentName;
+ import android.content.pm.ApplicationInfo;
+ import android.content.pm.PackageManagerInternal;
+ import android.content.pm.ProcessInfo;
++import android.content.pm.UserInfo;
+ import android.content.pm.VersionedPackage;
+ import android.content.res.CompatibilityInfo;
+ import android.os.Binder;
+@@ -69,12 +70,14 @@ import com.android.internal.app.procstats.ProcessState;
+ import com.android.internal.app.procstats.ProcessStats;
+ import com.android.internal.os.Zygote;
+ import com.android.server.FgThread;
++import com.android.server.LocalServices;
+ import com.android.server.am.psc.Constants.OomAdjust;
+ import com.android.server.am.psc.OomAdjuster;
+ import com.android.server.am.psc.OomAdjusterImpl.ProcessRecordNode;
+ import com.android.server.am.psc.PlatformCompatCache.CachedCompatChangeId;
+ import com.android.server.am.psc.ProcessRecordInternal;
+ import com.android.server.am.psc.ProcessServiceRecordInternal;
++import com.android.server.pm.UserManagerInternal;
+ import com.android.server.wm.WindowProcessController;
+ import com.android.server.wm.WindowProcessListener;
+ 
+@@ -592,6 +595,23 @@ class ProcessRecord extends ProcessRecordInternal implements WindowProcessListen
+         mWindowProcessController.dump(pw, prefix);
+     }
+ 
++    /** ObliviOS (ADR-371, PRF-001): a system app process in an APP_SLOT user. Fixed at start. */
++    private final boolean mAppSlotSystemProcess;
++
++    private static boolean computeAppSlotSystemProcess(ApplicationInfo info, int userId) {
++        if (info == null || !info.isSystemApp() || userId == UserHandle.USER_SYSTEM) {
++            return false;
++        }
++        final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++        final UserInfo user = umi == null ? null : umi.getUserInfo(userId);
++        return user != null && user.isAppSlotProfile();
++    }
++
++    @Override
++    public boolean isAppSlotSystemProcess() {
++        return mAppSlotSystemProcess;
++    }
++
+     ProcessRecord(ActivityManagerService _service, ApplicationInfo _info, String _processName,
+             int _uid) {
+         this(_service, _info, _processName, _uid, null, -1, null);
+@@ -627,6 +647,7 @@ class ProcessRecord extends ProcessRecordInternal implements WindowProcessListen
+             }
+         }
+         processInfo = procInfo;
++        mAppSlotSystemProcess = computeAppSlotSystemProcess(_info, userId);
+         appZygote = (UserHandle.getAppId(_uid) >= Process.FIRST_APP_ZYGOTE_ISOLATED_UID
+                 && UserHandle.getAppId(_uid) <= Process.LAST_APP_ZYGOTE_ISOLATED_UID);
+         sdkSandboxClientAppPackage = _sdkSandboxClientAppPackage;
+diff --git a/services/core/java/com/android/server/am/psc/OomAdjuster.java b/services/core/java/com/android/server/am/psc/OomAdjuster.java
+index f927002..2402ab2 100644
+--- a/services/core/java/com/android/server/am/psc/OomAdjuster.java
++++ b/services/core/java/com/android/server/am/psc/OomAdjuster.java
+@@ -1438,7 +1438,15 @@ public abstract class OomAdjuster {
+                         }
+                         break;
+                     case PROCESS_STATE_CACHED_EMPTY:
+-                        if (numEmpty > mOomConstants.mCurTrimEmptyProcesses
++                        if (app.isAppSlotSystemProcess()) {
++                            // ObliviOS (ADR-371, PRF-001): an unused app slot keeps no system
++                            // process; it starts again on demand.
++                            app.killLocked("empty app slot system process",
++                                    "empty app slot system process",
++                                    ApplicationExitInfo.REASON_OTHER,
++                                    ApplicationExitInfo.SUBREASON_TRIM_EMPTY,
++                                    true);
++                        } else if (numEmpty > mOomConstants.mCurTrimEmptyProcesses
+                                 && app.getLastActivityTime() < oldTime) {
+                             app.killLocked("empty for " + ((now
+                                     - app.getLastActivityTime()) / 1000) + "s",
+diff --git a/services/core/java/com/android/server/am/psc/ProcessRecordInternal.java b/services/core/java/com/android/server/am/psc/ProcessRecordInternal.java
+index 262bfbc..eb03a97 100644
+--- a/services/core/java/com/android/server/am/psc/ProcessRecordInternal.java
++++ b/services/core/java/com/android/server/am/psc/ProcessRecordInternal.java
+@@ -851,6 +851,14 @@ public abstract class ProcessRecordInternal {
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-371, PRF-001): whether this is a system app process in an APP_SLOT user, which
++     * {@link OomAdjuster} kills as soon as it holds nothing, so that an unused slot runs no process.
++     */
++    public boolean isAppSlotSystemProcess() {
++        return false;
++    }
++
+     /** Initializes the observers and the last time that the state of the process was changed. */
+     public void init(Observer observer, StartedServiceObserver startedServiceObserver, long now) {
+         mObserver = observer;
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index b35e582..f8aeaff 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -419,7 +419,10 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+         @Override
+         public boolean startAndUnlockSlotUser(int slotUserId) {
+             try {
+-                return ActivityManager.getService().startUserInBackground(slotUserId);
++                // Visible with its parent (PRF-022): a profile started in the background is not
++                // visible, and the activity starter refuses to resume an activity of a user that
++                // is not visible.
++                return ActivityManager.getService().startProfileWithListener(slotUserId, null);
+             } catch (RemoteException e) {
+                 return false;
+             }
+diff --git a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
+index f2b0cc2..c7bd221 100644
+--- a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
++++ b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
+@@ -518,7 +518,10 @@ class UserSystemPackageInstaller {
+     /**
+      * Strict minimal system package allowlist for ObliviOS {@code APP_SLOT} profiles (ADR-371).
+      * Bypasses {@code IMPLICIT_ALLOWLIST} and {@code PROFILE} XML inheritance so zero persistent
+-     * duplicate system daemons spawn in a profile slot.
++     * duplicate system daemons spawn in a profile slot. SystemUI is installed because SystemUI and
++     * WM Shell create a context of their own package for every profile of the current user and
++     * die without it (PRF-023); it runs no process in a slot (its BootReceiver is
++     * systemUserOnly, and an empty system process of a slot is killed by the OomAdjuster).
+      */
+     @VisibleForTesting
+     static final Set<String> APP_SLOT_ALLOWLIST = Set.of(
+@@ -526,7 +529,8 @@ class UserSystemPackageInstaller {
+             "com.android.providers.settings",
+             "app.vanadium.webview",
+             "com.android.permissioncontroller",
+-            "com.android.intentresolver");
++            "com.android.intentresolver",
++            "com.android.systemui");
+ 
+     @VisibleForTesting
+     static @NonNull Set<String> resolveAppSlotAllowlist() {
+diff --git a/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java b/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
+index ad4ec74..919643f 100644
+--- a/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
++++ b/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
+@@ -580,6 +580,7 @@ public class UserSystemPackageInstallerTest {
+         assertTrue(allowlisted.contains("com.android.providers.settings"));
+         assertTrue(allowlisted.contains("com.android.permissioncontroller"));
+         assertTrue(allowlisted.contains("com.android.intentresolver"));
++        assertTrue(allowlisted.contains("com.android.systemui"));
+         assertFalse(allowlisted.contains("com.android.providers.media.module"));
+         assertFalse(allowlisted.contains("com.android.providers.contacts"));
+         assertFalse(allowlisted.contains("com.android.settings"));
+-- 
+2.47.3
+

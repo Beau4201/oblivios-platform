@@ -14,6 +14,7 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | `0004-app-profiles-redirect-ContactsContract-and-ContactSc.patch` | Task 6 | Redirect `ContactsContract.AUTHORITY` and `ContactScopesApi.SCOPED_CONTACTS_PROVIDER_AUTHORITY` to parent user 0 in `ContentProvider.isAuthorityRedirectedForCloneProfile()` (zero `ContactsProvider` process in `APP_SLOT`). |
 | `0005-app-profiles-quiesce-APP_SLOT-children-on-Duress-swi.patch` | Task 7 | Freeze and quiesce all `APP_SLOT` children of user 0 atomically in `RealUserQuiescer.quiesce(0)`/`unquiesce(0)` on Duress switch (including slots already stopped by the framework). |
 | `0006-app-profiles-clear-Compartments-policy-on-profile-de.patch` | Task 8 | Clear the slot's per-`(userId, packageName)` Compartments policy via `CompartmentsInternal.removeAppPolicy(slotUserId, packageName)` in `AppProfilesService.PlatformBridge.uninstallPackageFromSlot`. |
+| `0007-app-profiles-start-slots-visible-SystemUI-in-slots-w.patch` | Fix (`PRF-001`, `PRF-022`, `PRF-023`) | Start a slot with `startProfileWithListener` so it is visible with its parent (`PRF-022`); `com.android.systemui` joins `APP_SLOT_ALLOWLIST` and SystemUI's `BootReceiver` becomes `systemUserOnly`, so a slot has no second SystemUI (`PRF-023`); the OomAdjuster kills a system app process of an `APP_SLOT` user as soon as it is cached-empty (`PRF-001`). Source repository `.worktrees/app-profiles-slots` (base `b28fa7cf41ba`). Written and type-checked against the emulator image's jars with a planted-error control, not landed, not built (ADR-440). |
 
 ## Apply
 
