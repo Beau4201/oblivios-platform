@@ -1063,7 +1063,8 @@ in the order of its repository. They live on this branch only; `main` does not h
 | `frameworks-base` | `0055` | `decoy-calls/frameworks-base` | 1 |
 | `frameworks-base` | `0056` | `decoy-usagejob` | 1 |
 | `frameworks-base` | `0057` to `0066` | `decoy-history/frameworks-base` | 10 |
-| `packages-services-telephony` | `0001`, `0002` | `decoy-calls/telephony`, `decoy-sms/telephony` | 2 |
+| `packages-services-telephony` | `0001` | `decoy-calls/telephony` | 1 |
+| `frameworks-opt-telephony` | `0001` | `decoy-sms/telephony` | 1 |
 | `packages-services-telecomm` | `0002` | `decoy-calls/telecomm` | 1 |
 | `packages-services-mms` | `0001` | `decoy-sms/mms` | 1 |
 
@@ -1080,7 +1081,8 @@ the review record), so the series holds 82. Each is one commit of a disposable r
 | `packages-modules-wifi` | `0006` to `0009` | `decoy-wifi` | F-04 (a backup in a decoy holds none of the owner's passwords), F-13 (log line only on a debuggable build), F-24; `0009`: the module has no `Build.IS_DEBUGGABLE` (the module build of 2026-12-09 failed at `WifiConfigManager.java:804`), so the line asks `mBuildProperties.isUserBuild()` (equal to `!Build.IS_DEBUGGABLE` on the user, userdebug and eng builds; they differ only for a user build with `ro.debuggable=1`, which is not built, so no `isDebuggable()` of its own in `BuildProperties`) |
 | `packages-apps-settings` | `0050` to `0053` | `decoy-seeder` | F-05, F-06, F-10, F-12, F-13, F-17, F-19, F-20, F-21, F-22, F-25, F-27 and the hook comment of F-24 (`0050`, `0051`); F-02 (`0052`: the roll-forward drops the app-ops accesses that lie before that floor, so the two histories tell the same days); F-23 (`0053`: the largest list size of the Wi-Fi hand-over is refused) |
 | `packages-services-mms` | `0002` | `decoy-fix-services-mms` | F-08 (a decoy's download tells no owner app), F-15 |
-| `packages-services-telephony` | `0003`, `0004` | `decoy-fix-services-telephony` | F-15, F-24 |
+| `frameworks-opt-telephony` | `0002` | `decoy-fix-services-telephony` | F-15 |
+| `packages-services-telephony` | `0004` | `decoy-fix-services-telephony` | F-24 |
 | `packages-services-telecomm` | `0003`, `0004` | `decoy-fix-services-telecomm` | F-13, F-24 |
 | `packages-apps-deskclock` | `0002` | `decoy-fix-apps-deskclock` | F-18 (the provider stays unexported), F-24 |
 
@@ -1096,7 +1098,7 @@ Before the module build of the series, `oblivios-services` is built at `9ec6527`
 vendored one (recorded at `8f29e68`, F-28): `packages-apps-settings/0046` and `0047` need `UsageRestore`.
 
 Landing and module build, 2026-12-09 `[measured]`: the 81 patches of `0001` to `0008` (Wi-Fi) and the others landed with `git am`
-on the build server's tree, one project each (the two projects of `packages-services-telephony` as noted above), and the trees
+on the build server's tree, one project each (`frameworks/opt/telephony` as noted below), and the trees
 were clean afterwards. The vendored `decoy-content` is at `6426f00c75ed`. One module build of the eight modules (`framework-minus-apex`,
 `services`, `service-wifi`, `telephony-common`, `TeleService`, `Telecom`, `MmsService`, `DeskClock`, `Settings`; script
 `tools/build-vm/build-decoy-phase-c-modules.sh`) built all but `service-wifi`, which failed at `WifiConfigManager.java:804`. `0009`
@@ -1132,9 +1134,10 @@ tree. The seven patches added afterwards (`frameworks-base/0070`, `0071`, `packa
 `packages-apps-settings/0052`, `0053`, `packages-services-telephony/0004`, `packages-services-telecomm/0004`) are the
 `git format-patch` output of the head commits and were not replayed in a scratch clone.
 
-The directory `packages-services-telephony` holds the patches of two projects: `0001` and `0004` belong to
-`packages/services/Telephony`, `0002` and `0003` to `frameworks/opt/telephony` (their files lie under
-`src/java/com/android/internal/telephony/`). The landing of 2026-12-09 applied them that way.
+The two patches of `frameworks/opt/telephony` (files under `src/java/com/android/internal/telephony/`) are
+`frameworks-opt-telephony/0001` and `0002`; until 2026-12-11 they were `packages-services-telephony/0002` and `0003`, and
+were moved because the SBOM maps a patch directory to one manifest project. The landing of 2026-12-09 applied them to
+`frameworks/opt/telephony`; the content is unchanged. `packages-services-telephony` keeps `0001` and `0004`.
 
 Not exported: `emu-passwords` (its commit is `passwords/patches/build-make/0001` already), `decoy-content-vendor`
 (the build server repository `vendor/oblivios/decoy-content`, see above). `NOTICE` is not updated on this branch: the
