@@ -1140,9 +1140,9 @@ were moved because the SBOM maps a patch directory to one manifest project. The 
 `frameworks/opt/telephony`; the content is unchanged. `packages-services-telephony` keeps `0001` and `0004`.
 
 Not exported: `emu-passwords` (its commit is `passwords/patches/build-make/0001` already), `decoy-content-vendor`
-(the build server repository `vendor/oblivios/decoy-content`, see above). `NOTICE` is not updated on this branch: the
-patches create 67 files in projects that include `packages/services/Telephony`, `packages/services/Mms` and
-`packages/apps/DeskClock`, and its count and project table are updated when the series is merged to `main`.
+(the build server repository `vendor/oblivios/decoy-content`, see above). `NOTICE` counts the series since 2026-12-11 (its counts and table as `build-sbom.py --notice` prints them, with
+`frameworks/opt/telephony`, `packages/services/Mms` and `packages/apps/DeskClock` added), because the SBOM is built from
+this branch and checks those claims.
 
 ## Verification trail
 
