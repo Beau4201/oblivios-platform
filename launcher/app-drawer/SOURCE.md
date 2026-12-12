@@ -68,8 +68,9 @@ them (`DRW-014`). The seven names are `app_group_*` in `res/values*/oblivios_app
 missing, copied from AOSP's translations of strings with the same English text: core res `app_category_game`,
 `social_notification_channel_label`, `news_notification_channel_label`,
 `keyboard_shortcut_group_applications_maps`, `app_category_productivity`, `app_category_accessibility`, and
-PermissionController `privdash_label_other`. The 85 XML files compile with `aapt2`; the Kotlin change is not compiled.
-Not landed, not built.
+PermissionController `privdash_label_other`. The 85 XML files compile with `aapt2`; the Kotlin change compiled with the build tree.
+Landed and built on 2026-12-12; `DRW-014` fails on the emulator image: the Maps group's source string is an app name, which
+35 locales read as `Maps` and Arabic as `Google Maps`.
 
 ## Rebase notes
 
