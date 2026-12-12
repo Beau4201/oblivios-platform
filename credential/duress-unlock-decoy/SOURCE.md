@@ -1047,7 +1047,7 @@ The module comes from the repository `vendor/oblivios/decoy-content` on the buil
 It is not exported: the jar holds the pool and the bundle, which are not published before a release (ADR-411). Without
 that repository `0008` does not build.
 
-## Decoy content, phase C, exported 2026-12-09 (not landed): 63 patches on branch `decoy-phase-c`
+## Decoy content, phase C, exported and landed 2026-12-09: 63 patches on branch `decoy-phase-c`
 
 The platform code of phase C of the decoy content (foundation plan `2026-11-25-duress-decoy-content.md`, ADR-408,
 ADR-418 to ADR-435) was written in disposable repositories under `.worktrees/`. Each commit that is neither a `base:`
@@ -1068,9 +1068,9 @@ in the order of its repository. They live on this branch only; `main` does not h
 | `packages-services-telecomm` | `0002` | `decoy-calls/telecomm` | 1 |
 | `packages-services-mms` | `0001` | `decoy-sms/mms` | 1 |
 
-State: written in the disposable repositories; not landed on a build tree, not built as one bundle, not run on an
-emulator or a device. The independent review of all of phase C (owner, 2026-12-05) was made on 2026-12-09 and its
-fixes follow below; each landing needs the owner's yes.
+State: written in the disposable repositories and landed on the build tree on 2026-12-09. The independent review of all
+of phase C (owner, 2026-12-05) was made on 2026-12-09 and its fixes follow below. What has run is in the validation
+matrix of `oblivios-foundation`.
 
 Review fix round, 2026-12-09: 18 more patches after the independent review (its findings are numbered F-01 to F-28 in
 the review record), so the series holds 82. Each is one commit of a disposable repository.
@@ -1142,14 +1142,15 @@ were moved because the SBOM maps a patch directory to one manifest project. The 
 Emulator round fixes, 2026-12-11 (ADR-438, ADR-440): 9 more patches, so the series holds 91 (the 82 above, plus eight in
 existing package directories and `packages-modules-appsearch/0001`, a package directory of its own for the project
 `packages/modules/AppSearch`). The fix of `PRF-001`, `PRF-022` and `PRF-023` is `privacy/app-profiles/patches/frameworks-base/0007`. Each is one commit of a disposable repository, exported with `git format-patch` and not replayed
-in a scratch clone. Written, not landed, not built, not run on an emulator or a device.
+in a scratch clone. Landed on the build tree on 2026-12-12, built into an emulator image and run there; no `lynx` image
+holds them. The row results are in the validation matrix of `oblivios-foundation`.
 
 | Package directory | Numbers | Source repository (`.worktrees/`) | Rows |
 | --- | --- | --- | --- |
 | `packages-apps-settings` | `0054` to `0059` | `decoy-setup-ui` (base `d01e0f4b3782`, which is `0053`) | `DUR-161` to `DUR-163` (`0054`); `DUR-050` (`0055`: Auto confirm unlock stays off while a decoy PIN of unknown or another length exists); `DUR-172` (`0056`, and `0057`, which sets the default face after the input type, as a password type sets a monospace one); `DUR-164` to `DUR-170` (`0058`: searchable country lists with the SIM's country first, no contradicting open choices next to an entry, the dialog theme for the time picker, even row spacing, the advice in a dialog, labelled mailbox fields, singular titles and full summaries); `DUR-069` (`0059`: the finger list uses the stock preference class and adapter) |
 | `frameworks-base` | `0072`, `0073` | `duress-emu-fixes` (base `b28fa7cf41ba`) | `DUR-094` (`0072`: the settings mirror removes a key the owner does not have), `DUR-171` (`0073`: a switch into the decoy keeps the owner's brightness) |
-| `frameworks-base` | `0074` | `emu-round-2` (base `b28fa7cf41ba`) | `DUR-024`: a match routed to the decoy sends no authentication success for user 0 to the state listeners (failed-attempt count, agent sessions) and finishes its client without success (lockout state of `AuthSessionCoordinator`). Type-checked against the emulator image's jars with planted-error controls, not landed, not built. |
-| `frameworks-base` | `0075` | `emu-round-2` (on `memory/decoy-stop-on-switch` `frameworks-base/0001` and `0072`) | `DUR-173`: no switch to a decoy that has no second credential yet; `DUR-093`: the failure lines of the decoy routes are written on debuggable builds only. Type-checked against the emulator image's jars with planted-error controls, not landed, not built. |
+| `frameworks-base` | `0074` | `emu-round-2` (base `b28fa7cf41ba`) | `DUR-024`: a match routed to the decoy sends no authentication success for user 0 to the state listeners (failed-attempt count, agent sessions) and finishes its client without success (lockout state of `AuthSessionCoordinator`). Type-checked against the emulator image's jars with planted-error controls. |
+| `frameworks-base` | `0075` | `emu-round-2` (on `memory/decoy-stop-on-switch` `frameworks-base/0001` and `0072`) | `DUR-173`: no switch to a decoy that has no second credential yet; `DUR-093`: the failure lines of the decoy routes are written on debuggable builds only. Type-checked against the emulator image's jars with planted-error controls. |
 | `packages-modules-appsearch` | `0001` | `duress-appsearch` (base `91ac55a`: the two maintenance services as in the emulator tree, `4a8ffaab447b`) | `DUR-119` (ADR-316: the indexer jobs of a decoy user are not persisted) |
 
 Forensic fixes of ADR-312 and ADR-314, exported 2026-12-12 (ADR-443): 7 more patches. They were written on 2026-11-24
@@ -1158,7 +1159,8 @@ landing of 2026-12-12 (copied from the emulator tree, whose projects have the sa
 `duress-dur116` and `duress-settings-0006` were replayed on it without a conflict, each comment fix-up folded into its
 commit. The package copies give the same tree as the replay. Type-checked with `javac` against the emulator image's jars,
 base against head with one planted type error per file as control: no new error in the six `frameworks/base` files; in
-`DuressUnlockMainActivity` only the new string, which the old `R` lacks. Not landed, not built.
+`DuressUnlockMainActivity` only the new string, which the old `R` lacks. Landed in the second landing of 2026-12-12 and
+built; `DUR-116` to `DUR-119` pass on the emulator image, `DUR-028` and `DUR-120` are not run.
 
 | Package directory | Numbers | Rows |
 | --- | --- | --- |
@@ -1176,7 +1178,9 @@ this branch and checks those claims.
 Fixes of the emulator round of 2026-12-12 (ADR-443, ADR-444): 4 more patches of `packages-apps-settings`, on `0060`,
 which is on `05439ac152be`. Each is one commit of a disposable repository that held only the touched files; the package copies give
 the same tree as that repository. Type-checked with `javac` against the emulator image's jars with one planted type error
-per file as control: the only new error is the new string, which the old `R` lacks. Not landed, not built, not run.
+per file as control: the only new error is the new string, which the old `R` lacks. Landed in the second landing of
+2026-12-12, built and run on the emulator image: `DUR-174` passes; `DUR-069`, `DUR-167` and `DUR-175` fail (corrections
+below), and `DUR-176` is a new defect of `0062`.
 
 | Number | Row | Fix | Checked beside the type check |
 | --- | --- | --- | --- |
