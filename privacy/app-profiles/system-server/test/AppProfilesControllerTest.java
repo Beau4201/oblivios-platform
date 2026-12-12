@@ -349,7 +349,30 @@ public final class AppProfilesControllerTest {
         check(p2.liveSlots.size() == 1, "no second slot created on duplicate label");
     }
 
+    private static void startSlotsStartsEverySlotAfterBoot() {
+        FakePorts ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        AppProfilesController ctrl = new AppProfilesController(ports);
+        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        ctrl.createProfile(0, "com.whatsapp", "Second", (byte) 0, (byte) 0, false, false, false, 1);
+
+        AppProfilesController afterBoot = new AppProfilesController(ports);
+        ports.events.clear();
+        afterBoot.reconcileOnBoot();
+        check(ports.events.isEmpty(), "reconcile starts no slot: user 0 is still locked");
+        afterBoot.startSlots();
+        check(ports.events.equals(java.util.List.of("startSlot:11", "startSlot:12")), "every slot started");
+
+        ports.failSlotStart = true;
+        ports.events.clear();
+        afterBoot.startSlots();
+        check(ports.events.equals(java.util.List.of("startSlot:11", "startSlot:12")),
+                "a slot that does not start does not stop the others");
+        check(ports.liveSlots.size() == 2, "a slot that does not start is kept");
+    }
+
     public static void main(String[] args) {
+        startSlotsStartsEverySlotAfterBoot();
         rejectsNonSystemCaller();
         rejectsPlatformSignedAndUninstalledPackage();
         rollsBackSlotWhenInstallFails();

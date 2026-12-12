@@ -104,6 +104,16 @@ public final class AppProfilesController {
         mPorts.notifyProfilesChanged();
     }
 
+    /**
+     * Starts every slot once user 0 is unlocked. The framework starts only initialized profiles, so a
+     * slot whose initialization a reboot cut off would otherwise never start again.
+     */
+    public synchronized void startSlots() {
+        for (SlotRecord slot : mStore.slots()) {
+            mPorts.startAndUnlockSlotUser(slot.slotUserId);
+        }
+    }
+
     public synchronized AppProfileRecord createProfile(
             int callingUserId,
             String packageName,

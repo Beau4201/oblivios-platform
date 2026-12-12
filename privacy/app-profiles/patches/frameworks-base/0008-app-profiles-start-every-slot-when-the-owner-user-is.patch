@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 12 Dec 2026 03:49:52 +0100
+Subject: [PATCH] app-profiles: start every slot when the owner user is
+ unlocked
+
+The framework starts only initialized profiles. A reboot between the create of
+a slot and the end of its ACTION_USER_INITIALIZE broadcast left a slot that
+never started again.
+---
+ .../appprofiles/AppProfilesController.java     | 10 ++++++++++
+ .../server/appprofiles/AppProfilesService.java | 18 ++++++++++++++++++
+ 2 files changed, 28 insertions(+)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index c7fa39d..d90630c 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -104,6 +104,16 @@ public final class AppProfilesController {
+         mPorts.notifyProfilesChanged();
+     }
+ 
++    /**
++     * Starts every slot once user 0 is unlocked. The framework starts only initialized profiles, so a
++     * slot whose initialization a reboot cut off would otherwise never start again.
++     */
++    public synchronized void startSlots() {
++        for (SlotRecord slot : mStore.slots()) {
++            mPorts.startAndUnlockSlotUser(slot.slotUserId);
++        }
++    }
++
+     public synchronized AppProfileRecord createProfile(
+             int callingUserId,
+             String packageName,
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index f8aeaff..42b53a5 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -104,6 +104,13 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+                 mService.onBootReady();
+             }
+         }
++
++        @Override
++        public void onUserUnlocked(TargetUser user) {
++            if (user.getUserIdentifier() == UserHandle.USER_SYSTEM) {
++                mService.onOwnerUnlocked();
++            }
++        }
+     }
+ 
+     private void onBootReady() {
+@@ -117,6 +124,17 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+         }
+     }
+ 
++    private void onOwnerUnlocked() {
++        final long token = Binder.clearCallingIdentity();
++        try {
++            mController.startSlots();
++        } catch (Throwable t) {
++            Slog.e(TAG, "Failed to start app slots", t);
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
+     private int enforcePermissionAndSystemUser(String permission) {
+         mContext.enforceCallingOrSelfPermission(permission, TAG);
+         final int callingUserId = UserHandle.getCallingUserId();
