@@ -1152,6 +1152,19 @@ in a scratch clone. Written, not landed, not built, not run on an emulator or a 
 | `frameworks-base` | `0075` | `emu-round-2` (on `memory/decoy-stop-on-switch` `frameworks-base/0001` and `0072`) | `DUR-173`: no switch to a decoy that has no second credential yet; `DUR-093`: the failure lines of the decoy routes are written on debuggable builds only. Type-checked against the emulator image's jars with planted-error controls, not landed, not built. |
 | `packages-modules-appsearch` | `0001` | `duress-appsearch` (base `91ac55a`: the two maintenance services as in the emulator tree, `4a8ffaab447b`) | `DUR-119` (ADR-316: the indexer jobs of a decoy user are not persisted) |
 
+Forensic fixes of ADR-312 and ADR-314, exported 2026-12-12 (ADR-443): 7 more patches. They were written on 2026-11-24
+and 25, built into an emulator image of that time, and never exported. The base is the files of the build tree after the
+landing of 2026-12-12 (copied from the emulator tree, whose projects have the same tree hashes): the fix commits of
+`duress-dur116` and `duress-settings-0006` were replayed on it without a conflict, each comment fix-up folded into its
+commit. The package copies give the same tree as the replay. Type-checked with `javac` against the emulator image's jars,
+base against head with one planted type error per file as control: no new error in the six `frameworks/base` files; in
+`DuressUnlockMainActivity` only the new string, which the old `R` lacks. Not landed, not built.
+
+| Package directory | Numbers | Rows |
+| --- | --- | --- |
+| `frameworks-base` | `0076` to `0081` | `DUR-116` (`0076` graphics statistics, `0077` job store unchanged write), `DUR-117` (`0078`), `DUR-118` (`0079`), `DUR-028` and `DUR-120` (`0080`), `DUR-119` (`0081`) |
+| `packages-apps-settings` | `0060` | `DUR-028` (the confirmation text of Remove Duress Unlock) |
+
 `DUR-121` is not in this list: its patch is `frameworks-base` commit `f084347ea8a9` on the build tree, already landed there.
 The `NOTICE` counts are as `build-sbom.py --notice` prints them. `DUR-160` is a fix in `oblivios-services` (`11d09d7`), not a patch.
 
