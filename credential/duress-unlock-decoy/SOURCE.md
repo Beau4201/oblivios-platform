@@ -1187,6 +1187,18 @@ per file as control: the only new error is the new string, which the old `R` lac
 
 `0064` widens what the system uid holds: `0061` to `0063` do not depend on it.
 
+### Corrections after the emulator run of the second landing (2026-12-12)
+
+`DUR-069`, `DUR-167` and `DUR-175` still failed on the image that holds `0060` to `0064`; the rows carry the causes. Each
+patch is one commit of a disposable repository that held only the touched files, on the build server's heads
+(`frameworks/base` `4c3a7b872afd`, Settings `f1b5c8c7ef9e`). Not landed, not built, not run.
+
+| Number | Row | Fix | Checked |
+| --- | --- | --- | --- |
+| `frameworks-base/0082` | `DUR-175` | a client gets a message store without `FLAG_SINGLE_USER`, so it keeps the owner's and the decoy's instance apart (ADR-423); the process that runs the provider keeps the flag | `DecoyProviderRoutingTest` (6 tests) passes, does not compile against the old class, and three mutations each fail it; `typecheck-duress-frameworks.sh` `OK`, `FAILED` with a planted error. A change in the provider holder of `system_server` |
+| `0065` | `DUR-167`, `DUR-176` | the check mark of a choice row is inset so that the text sets the row height; pad 14 dp | `javac` with a planted error as control; the layout shows only on a build |
+| `0066` | `DUR-069` | the finger list puts the two-target overlay on its theme before the set-up wizard layout copies it | `javac` with a planted error as control; the inflation shows only on a build |
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
