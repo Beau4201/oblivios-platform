@@ -1173,6 +1173,17 @@ Not exported: `emu-passwords` (its commit is `passwords/patches/build-make/0001`
 `frameworks/opt/telephony`, `packages/services/Mms` and `packages/apps/DeskClock` added), because the SBOM is built from
 this branch and checks those claims.
 
+Fixes of the emulator round of 2026-12-12 (ADR-443): 3 more patches of `packages-apps-settings`, on `0060`, which is on
+`05439ac152be`. Each is one commit of a disposable repository that held only the touched files; the package copies give
+the same tree as that repository. Type-checked with `javac` against the emulator image's jars with one planted type error
+per file as control: the only new error is the new string, which the old `R` lacks. Not landed, not built, not run.
+
+| Number | Row | Fix | Checked beside the type check |
+| --- | --- | --- | --- |
+| `0061` | `DUR-069` | `DuressUnlockFingerActivity` takes the expressive set-up wizard preference theme, as the rows of its adapter need it | none: a layout that fails to inflate shows only on a build |
+| `0062` | `DUR-167` | every row of a choice dialog keeps 48 dp as its minimum height, in place of the row layout's larger one | none |
+| `0063` | `DUR-174` | the set-up writes in a chosen language that has conversations, and says which language to choose where none has | `DecoySetupAnswersTest` (44 tests) passes; five mutations of the new method each fail it |
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why

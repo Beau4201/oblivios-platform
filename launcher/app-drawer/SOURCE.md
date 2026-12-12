@@ -60,6 +60,17 @@ right-to-left layout (`DRW-018`); `res/values-*/oblivios_app_drawer.xml` of 84 l
 copied from AOSP's translations of SystemUI `controls_media_title` and Settings `header_category_system`
 (`DRW-014`). The XML files compile with `aapt2`; the code is checked by the module build of the landing.
 
+### `0005`: the other group names in the phone's language (2026-12-12)
+
+Base `6b5d8c61a111`. `CategoryGroups.titleRes` named Games, Social, News, Maps, Productivity, Accessibility and Other
+with `topic_category_*`, which upstream marks `translatable="false"`; those strings stay for the upstream code that uses
+them (`DRW-014`). The seven names are `app_group_*` in `res/values*/oblivios_app_drawer.xml`, 84 locales, none
+missing, copied from AOSP's translations of strings with the same English text: core res `app_category_game`,
+`social_notification_channel_label`, `news_notification_channel_label`,
+`keyboard_shortcut_group_applications_maps`, `app_category_productivity`, `app_category_accessibility`, and
+PermissionController `privdash_label_other`. The 85 XML files compile with `aapt2`; the Kotlin change is not compiled.
+Not landed, not built.
+
 ## Rebase notes
 
 The upstream lines the patches touch: `BubbleTextView.shouldUseTheme`; the

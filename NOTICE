@@ -29,7 +29,7 @@ of the modified upstream files.
 | -------------------------------- | ------------------------ | ----- |
 | build/make                       | Apache-2.0               | no licence file in the project root; header on 2 of 3 modified files |
 | build/release                    | Not established          | no licence file in the project root; the patches modify no upstream file, they only create files (ObliviOS work, Apache-2.0) |
-| frameworks/base                  | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 136 of 146 modified files |
+| frameworks/base                  | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 136 of 149 modified files |
 | frameworks/native                | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 2 of 2 modified files |
 | frameworks/opt/telephony         | Apache-2.0               | no licence file in the project root; header on 3 of 3 modified files |
 | packages/apps/DeskClock          | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 1 of 1 modified files |
