@@ -52,6 +52,14 @@ showed as a flash on random apps. Checks: `javac` of the two files against the t
 errors as the baseline (missing class path entries) and none new, and a planted unknown symbol in each file is
 reported; the new test is not run (it needs the multivalent test build). Not measured: the launcher's heap after load (`DRW-017`).
 
+### `0004`: the three findings of the emulator run (2026-12-12)
+
+Base `81ed81c4fd`. `AllAppsGridAdapter.setAppsPerRow` makes the span count divisible by the two groups of a row
+(`DRW-013`: with 5 columns each group took 2 of 5 spans); `CategoryGroupView` mirrors the 2 by 2 preview in a
+right-to-left layout (`DRW-018`); `res/values-*/oblivios_app_drawer.xml` of 84 locales holds "Media" and "System",
+copied from AOSP's translations of SystemUI `controls_media_title` and Settings `header_category_system`
+(`DRW-014`). The XML files compile with `aapt2`; the code is checked by the module build of the landing.
+
 ## Rebase notes
 
 The upstream lines the patches touch: `BubbleTextView.shouldUseTheme`; the
