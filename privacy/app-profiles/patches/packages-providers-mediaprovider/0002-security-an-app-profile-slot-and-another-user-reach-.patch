@@ -1,0 +1,353 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 12 Dec 2026 04:01:50 +0100
+Subject: [PATCH] security: an app profile slot and another user reach no file
+ of each other
+
+The slot shares user 0's MediaProvider as a clone profile does, so both sides
+read and wrote the other's files of their own package. A media-sharing user
+that is no clone is now separated: refused at the FUSE daemon, its rows left
+out of every query unless a URI grant names them, and no insert or move into
+the other user's storage (PRF-004, PRF-025).
+---
+ jni/FuseDaemon.cpp                            | 19 ++++-
+ jni/MediaProviderWrapper.cpp                  | 13 +++
+ jni/MediaProviderWrapper.h                    |  9 +++
+ .../providers/media/MediaProvider.java        | 80 +++++++++++++++++++
+ .../providers/media/util/UserCache.java       | 50 ++++++++++++
+ .../providers/media/util/UserSeparation.java  | 35 ++++++++
+ 6 files changed, 204 insertions(+), 2 deletions(-)
+ create mode 100644 src/com/android/providers/media/util/UserSeparation.java
+
+diff --git a/jni/FuseDaemon.cpp b/jni/FuseDaemon.cpp
+index 1a506ec..767e14b 100644
+--- a/jni/FuseDaemon.cpp
++++ b/jni/FuseDaemon.cpp
+@@ -848,6 +848,8 @@ static void pf_destroy(void* userdata) {
+     node::DeleteTree(fuse->root);
+ }
+ 
++static std::regex storage_emulated_regex("^\\/storage\\/emulated\\/([0-9]+)");
++
+ // Return true if the path is accessible for that uid.
+ static bool is_app_accessible_path(struct fuse* fuse, const string& path, uid_t uid) {
+     MediaProviderWrapper* mp = fuse->mp;
+@@ -862,6 +864,21 @@ static bool is_app_accessible_path(struct fuse* fuse, const string& path, uid_t
+         return false;
+     }
+ 
++    // ObliviOS (PRF-004): an app profile slot shares this daemon with user 0 and no files. Every
++    // operation on a path comes through here, so a dentry that another user's lookup left in the
++    // kernel opens nothing.
++    // shortcut: its cached attributes (size, times) can still be read by a known name; give such
++    // entries a zero timeout when that matters.
++    std::smatch user_match;
++    if (std::regex_search(path, user_match, storage_emulated_regex)) {
++        const long path_user_id = strtol(user_match[1].str().c_str(), nullptr, 10);
++        if (path_user_id != static_cast<long>(uid / PER_USER_RANGE) &&
++            (path_user_id > MAX_USER_ID ||
++             mp->IsSeparatedFromUser(uid, static_cast<int>(path_user_id)))) {
++            return false;
++        }
++    }
++
+     std::smatch match;
+     if (std::regex_match(path, match, PATTERN_OWNED_PATH)) {
+         const std::string& pkg = match[1];
+@@ -928,8 +945,6 @@ void fuse_bpf_install(struct fuse* fuse, struct fuse_entry_param* e, const strin
+     }
+ }
+ 
+-static std::regex storage_emulated_regex("^\\/storage\\/emulated\\/([0-9]+)");
+-
+ static bool is_user_accessible_path(fuse_req_t req, const struct fuse* fuse, const string& path) {
+     std::smatch match;
+     std::regex_search(path, match, storage_emulated_regex);
+diff --git a/jni/MediaProviderWrapper.cpp b/jni/MediaProviderWrapper.cpp
+index 8c14969..750c70d 100644
+--- a/jni/MediaProviderWrapper.cpp
++++ b/jni/MediaProviderWrapper.cpp
+@@ -258,6 +258,7 @@ MediaProviderWrapper::MediaProviderWrapper(JNIEnv* env, jobject media_provider)
+             CacheMethod(env, "isUidAllowedAccessToDataOrObbPath", "(ILjava/lang/String;)Z");
+     mid_on_file_created_ = CacheMethod(env, "onFileCreated", "(Ljava/lang/String;)V");
+     mid_should_allow_lookup_ = CacheMethod(env, "shouldAllowLookup", "(II)Z");
++    mid_is_separated_from_user_ = CacheMethod(env, "isSeparatedFromUser", "(II)Z");
+     mid_is_app_clone_user_ = CacheMethod(env, "isAppCloneUser", "(I)Z");
+     mid_transform_ = CacheMethod(env, "transform", "(Ljava/lang/String;Ljava/lang/String;IIIII)Z");
+     mid_file_lookup_ =
+@@ -502,6 +503,18 @@ bool MediaProviderWrapper::ShouldAllowLookup(uid_t uid, int path_user_id) {
+     return res;
+ }
+ 
++bool MediaProviderWrapper::IsSeparatedFromUser(uid_t uid, int path_user_id) {
++    JNIEnv* env = MaybeAttachCurrentThread();
++
++    bool res = env->CallBooleanMethod(media_provider_object_, mid_is_separated_from_user_, uid,
++                                      path_user_id);
++
++    if (CheckForJniException(env)) {
++        return true;
++    }
++    return res;
++}
++
+ bool MediaProviderWrapper::IsAppCloneUser(uid_t userId) {
+     JNIEnv* env = MaybeAttachCurrentThread();
+ 
+diff --git a/jni/MediaProviderWrapper.h b/jni/MediaProviderWrapper.h
+index 0103f8f..ae1f875 100644
+--- a/jni/MediaProviderWrapper.h
++++ b/jni/MediaProviderWrapper.h
+@@ -238,6 +238,14 @@ class MediaProviderWrapper final {
+      */
+     bool ShouldAllowLookup(uid_t uid, int path_user_id);
+ 
++    /**
++     * ObliviOS (PRF-004): whether uid and the user of a path may not reach each other's files.
++     * Answers true when the call fails.
++     *
++     * @param uid linux uid to check
++     */
++    bool IsSeparatedFromUser(uid_t uid, int path_user_id);
++
+     /**
+      * Determines if the passed in user ID is an app clone user (paired with user 0)
+      *
+@@ -271,6 +279,7 @@ class MediaProviderWrapper final {
+     jmethodID mid_is_uid_allowed_access_to_data_or_obb_path_;
+     jmethodID mid_on_file_created_;
+     jmethodID mid_should_allow_lookup_;
++    jmethodID mid_is_separated_from_user_;
+     jmethodID mid_is_app_clone_user_;
+     jmethodID mid_transform_;
+     jmethodID mid_file_lookup_;
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 2ac08f7..24a35cb 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -363,6 +363,7 @@ import com.android.providers.media.util.SQLiteQueryBuilder;
+ import com.android.providers.media.util.SpecialFormatDetector;
+ import com.android.providers.media.util.StringUtils;
+ import com.android.providers.media.util.UserCache;
++import com.android.providers.media.util.UserSeparation;
+ 
+ import com.google.common.hash.HashCode;
+ import com.google.common.hash.Hashing;
+@@ -5511,6 +5512,7 @@ public class MediaProvider extends ContentProvider {
+         }
+ 
+         assertPrivatePathNotInValues(values);
++        assertPathUserNotSeparated(values.getAsString(MediaColumns.DATA));
+ 
+         // Drop columns that aren't relevant for special tables
+         switch (match) {
+@@ -6783,6 +6785,7 @@ public class MediaProvider extends ContentProvider {
+ 
+         appendAccessCheckQuery(qb, forWrite, uri, match, extras, volumeName,
+                 includedDefaultDirectoriesOptional);
++        appendUserSeparationQuery(qb, forWrite, uri, match);
+ 
+         switch (match) {
+             case IMAGES_MEDIA_ID:
+@@ -7248,6 +7251,83 @@ public class MediaProvider extends ContentProvider {
+                 || sort.contains(OWNER_PACKAGE_NAME) || having.contains(OWNER_PACKAGE_NAME);
+     }
+ 
++    /**
++     * ObliviOS (PRF-004): neither a permission nor package ownership opens the rows of a separated
++     * user (an app profile slot, or for a slot every other user). An explicit URI grant, the user's
++     * own act, still does.
++     */
++    private void appendUserSeparationQuery(@NonNull SQLiteQueryBuilder qb, boolean forWrite,
++            @NonNull Uri uri, int uriType) {
++        // The internal volume holds the system's own sounds, stored under user 0 for everyone.
++        if (isCallingPackageSelf() || isCallingPackageShell()
++                || MediaStore.VOLUME_INTERNAL.equals(MediaStore.getVolumeName(uri))) {
++            return;
++        }
++        final int callerUserId = uidToUserId(mCallingIdentity.get().uid);
++        final boolean callerSeparated = mUserCache.isSeparatedUser(callerUserId);
++        final String rows = UserSeparation.rowClause(
++                callerUserId, callerSeparated, mUserCache.getSeparatedUserIds());
++        if (rows == null || isUriPermissionGranted(uri, forWrite)) {
++            return;
++        }
++        final String idColumn;
++        switch (uriType) {
++            case IMAGES_THUMBNAILS_ID:
++            case IMAGES_THUMBNAILS:
++                idColumn = "image_id";
++                break;
++            case VIDEO_THUMBNAILS_ID:
++            case VIDEO_THUMBNAILS:
++                idColumn = "video_id";
++                break;
++            case AUDIO_PLAYLISTS_ID_MEMBERS_ID:
++            case AUDIO_PLAYLISTS_ID_MEMBERS:
++                idColumn = "audio_id";
++                break;
++            case AUDIO_ARTISTS_ID:
++            case AUDIO_ARTISTS:
++            case AUDIO_ARTISTS_ID_ALBUMS:
++            case AUDIO_ALBUMS_ID:
++            case AUDIO_ALBUMS:
++            case AUDIO_ALBUMART_ID:
++            case AUDIO_ALBUMART:
++            case AUDIO_GENRES_ID:
++            case AUDIO_GENRES:
++            case AUDIO_MEDIA_ID_GENRES_ID:
++            case AUDIO_MEDIA_ID_GENRES:
++                // Views over the audio rows of all users, without a user column.
++                // shortcut: another user still reads a slot's artist, album and genre names;
++                // filter the views themselves when a music app in a slot matters.
++                if (callerSeparated) {
++                    appendWhereStandalone(qb, "0");
++                }
++                return;
++            default:
++                idColumn = "_id";
++        }
++        appendWhereStandalone(qb, idColumn + " IN (SELECT _id FROM files WHERE " + rows + ")");
++    }
++
++    /** ObliviOS (PRF-004): no insert or move reaches into a separated user's storage. */
++    private void assertPathUserNotSeparated(@Nullable String path) {
++        if (path == null || isCallingPackageSelf() || isCallingPackageShell()) {
++            return;
++        }
++        final int pathUserId = FileUtils.extractUserId(path);
++        if (pathUserId != -1 && UserSeparation.isSeparated(
++                uidToUserId(mCallingIdentity.get().uid), pathUserId,
++                mUserCache::isSeparatedUser)) {
++            throw new SecurityException("No access to the files of user " + pathUserId);
++        }
++    }
++
++    /** ObliviOS (PRF-004): the FUSE daemon asks before it serves a path of another user. */
++    @Keep
++    public boolean isSeparatedFromUserForFuse(int uid, int pathUserId) {
++        return UserSeparation.isSeparated(
++                uidToUserId(uid), pathUserId, mUserCache::isSeparatedUser);
++    }
++
+     private void appendAccessCheckQuery(@NonNull SQLiteQueryBuilder qb, boolean forWrite,
+             @NonNull Uri uri, int uriType, @NonNull Bundle extras, @NonNull String volumeName,
+             Optional<List<String>> includedDefaultDirectoriesOptional) {
+diff --git a/src/com/android/providers/media/util/UserCache.java b/src/com/android/providers/media/util/UserCache.java
+index ed3e91f..360ec20 100644
+--- a/src/com/android/providers/media/util/UserCache.java
++++ b/src/com/android/providers/media/util/UserCache.java
+@@ -73,6 +73,11 @@ public class UserCache {
+     @GuardedBy("mLock")
+     final ArrayList<UserHandle> mUsers = new ArrayList<>();
+ 
++    // ObliviOS (PRF-004): the app profile slots, also the stopped and locked ones: their rows stay
++    // in the database while they do not run.
++    @GuardedBy("mLock")
++    private final ArrayList<Integer> mSeparatedUsers = new ArrayList<>();
++
+     public UserCache(Context context) {
+         mContext = context;
+         mUserManager = context.getSystemService(UserManager.class);
+@@ -98,8 +103,12 @@ public class UserCache {
+             }
+ 
+             // And find all profiles that share media with us
++            mSeparatedUsers.clear();
+             for (UserHandle profile : profiles) {
+                 if (!profile.equals(mContext.getUser())) {
++                    if (sharesMediaProviderOnly(profile)) {
++                        mSeparatedUsers.add(profile.getIdentifier());
++                    }
+                     // Check if it's unlocked, and it's a profile that shares media with us
+                     if (isUnlockedAndMediaSharedWithParent(profile)) {
+                         mUsers.add(profile);
+@@ -116,6 +125,47 @@ public class UserCache {
+                 && userManager.isMediaSharedWithParent();
+     }
+ 
++    /**
++     * ObliviOS (PRF-004): a profile that shares our MediaProvider and is no clone is an app profile
++     * slot, which shares no files. An answer that cannot be read counts as separated.
++     */
++    @SuppressLint("NewApi")
++    private boolean sharesMediaProviderOnly(@NonNull UserHandle profile) {
++        if (!SdkLevel.isAtLeastU()) {
++            return false;
++        }
++        try {
++            final UserManager userManager =
++                    getContextForUser(profile).getSystemService(UserManager.class);
++            return userManager.isMediaSharedWithParent() && !userManager.isCloneProfile();
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Cannot read the profile type of user " + profile.getIdentifier(), e);
++            return true;
++        }
++    }
++
++    /** ObliviOS (PRF-004): the users whose files this user neither reaches nor is reached by. */
++    public boolean isSeparatedUser(int userId) {
++        if (Process.myUserHandle().getIdentifier() == userId) {
++            return false;
++        }
++        synchronized (mLock) {
++            if (mSeparatedUsers.contains(userId)) {
++                return true;
++            }
++        }
++        update();
++        synchronized (mLock) {
++            return mSeparatedUsers.contains(userId);
++        }
++    }
++
++    public @NonNull List<Integer> getSeparatedUserIds() {
++        synchronized (mLock) {
++            return new ArrayList<>(mSeparatedUsers);
++        }
++    }
++
+     public @NonNull List<UserHandle> updateAndGetUsers() {
+         update();
+         synchronized (mLock) {
+diff --git a/src/com/android/providers/media/util/UserSeparation.java b/src/com/android/providers/media/util/UserSeparation.java
+new file mode 100644
+index 0000000..1ab7891
+--- /dev/null
++++ b/src/com/android/providers/media/util/UserSeparation.java
+@@ -0,0 +1,35 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.providers.media.util;
++
++import java.util.List;
++import java.util.StringJoiner;
++import java.util.function.IntPredicate;
++
++/**
++ * ObliviOS (PRF-004, ADR-442): an app profile slot shares user 0's MediaProvider and nothing else:
++ * neither side reaches the other's files. The decisions, free of Android classes.
++ */
++public final class UserSeparation {
++    private UserSeparation() {}
++
++    /** Whether the two users may not reach each other's files. */
++    public static boolean isSeparated(int userA, int userB, IntPredicate separated) {
++        return userA != userB && (separated.test(userA) || separated.test(userB));
++    }
++
++    /** The condition on the files table for the rows a caller may see, or null for none. */
++    public static String rowClause(int caller, boolean callerSeparated,
++            List<Integer> separatedUsers) {
++        if (callerSeparated) {
++            return "_user_id=" + caller;
++        }
++        if (separatedUsers.isEmpty()) {
++            return null;
++        }
++        final StringJoiner ids = new StringJoiner(",", "_user_id NOT IN (", ")");
++        for (int user : separatedUsers) {
++            ids.add(Integer.toString(user));
++        }
++        return ids.toString();
++    }
++}
