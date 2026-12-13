@@ -18,6 +18,8 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <!-- The policy service of the profiles (ADR-208) checks this permission on every call but getProfile; only this app holds it. -->
     <uses-permission android:name="org.oblivios.permission.MANAGE_COMPARTMENTS" />
+    <!-- Dedicated Tripwire service (ADR-449): only this app reads activity and changes Tripwire settings in User 0. -->
+    <uses-permission android:name="org.oblivios.permission.MANAGE_TRIPWIRE" />
 
     <!-- Persistent and direct-boot aware: the process starts at boot, before the first unlock, and the apps on Tor lose the
          default network from that moment (F11). -->
@@ -84,6 +86,23 @@
         <activity
             android:name=".ExitPlaceActivity"
             android:label="@string/place_title"
+            android:excludeFromRecents="true"
+            android:exported="false" />
+
+        <!-- Tripwire screens inside Compartments (ADR-449): opened from Compartments pages only. -->
+        <activity
+            android:name=".TripwireOverviewActivity"
+            android:label="@string/tripwire_overview_title"
+            android:excludeFromRecents="true"
+            android:exported="false" />
+        <activity
+            android:name=".TripwireSettingsActivity"
+            android:label="@string/tripwire_settings_title"
+            android:excludeFromRecents="true"
+            android:exported="false" />
+        <activity
+            android:name=".TripwireAppActivity"
+            android:label="@string/tripwire_title"
             android:excludeFromRecents="true"
             android:exported="false" />
 

@@ -19,6 +19,7 @@ import androidx.preference.PreferenceScreen;
 
 import com.android.internal.compartments.CompartmentsAppPolicy;
 import com.android.internal.compartments.CompartmentsPlace;
+import com.android.internal.tripwire.TripwireAppDetail;
 import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity;
 import com.android.settingslib.widget.FooterPreference;
 
@@ -71,6 +72,8 @@ public final class ExitAppActivity extends CollapsingToolbarBaseActivity {
         /** The row of the network address; null while the page shows no such row. */
         private ListPreference addressPref;
         private ProfileClient profiles;
+        private TripwireClient tripwire;
+        private TripwireAppDetail tripwireDetail;
         /** The place id of the app as the service reported it when the page was last built; -1 when it has no place. */
         private int placeId = -1;
         /** The place the persona has now (also an Automatic one), 0 when none can be made, -1 when the location is not substituted. */
@@ -87,6 +90,7 @@ public final class ExitAppActivity extends CollapsingToolbarBaseActivity {
             int personaPlaceId = -1;
             CompartmentsPlace place;
             CompartmentsPlace personaPlace;
+            TripwireAppDetail tripwireDetail;
         }
 
         @Override
@@ -95,6 +99,7 @@ public final class ExitAppActivity extends CollapsingToolbarBaseActivity {
             rt = ExitRuntime.get(ctx);
             names = rt.companyNames();
             profiles = ProfileClient.find();
+            tripwire = TripwireClient.find();
             pkg = packageOf(requireActivity().getIntent());
             try {
                 info = pkg == null ? null : ctx.getPackageManager().getApplicationInfo(pkg, 0);
@@ -165,6 +170,9 @@ public final class ExitAppActivity extends CollapsingToolbarBaseActivity {
                 l.place = l.placeId > 0 ? profiles.getPlace(l.placeId) : null;
                 l.personaPlace = l.personaPlaceId > 0 ? profiles.getPlace(l.personaPlaceId) : null;
             }
+            if (tripwire.available()) {
+                l.tripwireDetail = tripwire.getAppDetail(0, pkg);
+            }
             return l;
         }
 
@@ -198,6 +206,11 @@ public final class ExitAppActivity extends CollapsingToolbarBaseActivity {
             }
             for (Status.Promoted q : promoted) {
                 shape.append("|p").append(q.company);
+            }
+            tripwireDetail = l.tripwireDetail;
+            if (tripwireDetail != null) {
+                shape.append("|tw").append(tripwireDetail.totalSessions).append('.').append(tripwireDetail.bgSessions)
+                        .append('.').append(tripwireDetail.decoyHits);
             }
             if (policy != null) {
                 // a change of the profile or of a value builds the rows again: which rows exist and what they show follow it
@@ -334,6 +347,23 @@ public final class ExitAppActivity extends CollapsingToolbarBaseActivity {
                 return true;
             });
             group.addPreference(row);
+
+            if (tripwireDetail != null) {
+                Preference twRow = new Preference(ctx);
+                twRow.setPersistent(false);
+                twRow.setTitle(R.string.tripwire_title);
+                if (tripwireDetail.decoyHits > 0) {
+                    twRow.setSummary(getString(R.string.tripwire_app_row_bait_summary,
+                            tripwireDetail.decoyHits, tripwireDetail.totalSessions));
+                } else if (tripwireDetail.totalSessions > 0) {
+                    twRow.setSummary(getString(R.string.tripwire_app_row_summary,
+                            tripwireDetail.totalSessions, tripwireDetail.bgSessions));
+                } else {
+                    twRow.setSummary(R.string.tripwire_app_row_empty);
+                }
+                twRow.setIntent(TripwireAppActivity.intentFor(ctx, 0, pkg));
+                group.addPreference(twRow);
+            }
 
             PreferenceCategory details = category(ctx, R.string.details_title);
             screen.addPreference(details);

@@ -38,6 +38,7 @@ API_PERMISSIONS = [
     (r"\.(getInstalledApplications|queryIntentActivities)\(", {"QUERY_ALL_PACKAGES"}),
     # The Compartments policy service (ADR-208) checks MANAGE_COMPARTMENTS on every call but getProfile. A name with a dot is the full name.
     (r"ServiceManager|ICompartmentsPolicy", {"org.oblivios.permission.MANAGE_COMPARTMENTS"}),
+    (r"ITripwireService", {"org.oblivios.permission.MANAGE_TRIPWIRE"}),
 ]
 
 # ADR-206, ADR-208: no string claims what the image does not hold. A string of the app that names a location, a place, the time

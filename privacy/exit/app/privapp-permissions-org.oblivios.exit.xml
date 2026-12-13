@@ -9,5 +9,6 @@
         <permission name="android.permission.MANAGE_USERS"/>
         <permission name="android.permission.INTERACT_ACROSS_USERS_FULL"/>
         <permission name="org.oblivios.permission.MANAGE_COMPARTMENTS"/>
+        <permission name="org.oblivios.permission.MANAGE_TRIPWIRE"/>
     </privapp-permissions>
 </permissions>
