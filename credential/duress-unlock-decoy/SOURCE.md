@@ -43,7 +43,7 @@ anything this package records.
 
 The 20 `frameworks/base` commits landed on the build server branch `oblivios-2026110200` after the exported `0007`, exported
 with `git format-patch --start-number=8 7bc79c21e815..f37fb2df8d95` on the build server (tree clean, head `f37fb2df8d95`, no
-build running). The patch of ADR-239, exported as `0008` on 2026-11-16 and not landed, is renumbered (`0028`, and `0031` after the
+build running). The patch of ADR-239, exported as `0008` on 2026-11-16 and landed on 2026-12-12, is renumbered (`0028`, and `0031` after the
 fix below) so that the order of the package is the order of the build tree with the unlanded patch last.
 
 | Patches | Build server commits | Work (ADR-274 unless named) |
@@ -58,7 +58,7 @@ fix below) so that the order of the package is the order of the build tree with 
 | `0028` | `d51d94ab697f` | the stage deletes stored pictures of users that are not of the decoy type (ADR-295) |
 | `0029` | `5c229a93473a` | the return's early match at the first stage of the owner's check (ADR-295) |
 | `0030` | `e8a409514b01` | a typed credential skips the check that cannot match when the decoy credential is in memory (ADR-295) |
-| `0031` | not landed | ADR-239, see the D10 section below |
+| `0031` | `61e05a8ec980` (landed 2026-12-12) | ADR-239, see the D10 section below |
 | `0032` to `0036` | `daec3d72ab60`, `2dbebf6c1434`, `a83ef9ed4dd2`, `41d009af25db`, `f14f297d88e1` | the kept gesture handle, its position and its end on a return, and the stage under the status bar (ADR-296, two sections below) |
 | `0037`, `0038` | `ee08be82668c`, `58b299cf759f` | the kept handle placed by a container, and the keyguard of a held exit hidden at the end of the hold (ADR-296, three sections below) |
 | `0039` to `0042` | `6e711c75ccc5`, `c44edce75068`, `c79f774acaee`, `64d5500760c3` | a failed authorized switch locks the device again (ADR-300); one Wi-Fi tracker outside headless system user mode, no region sample without its stop layer, a user change taken in after the pad flight (ADR-301); four sections below |
@@ -323,7 +323,7 @@ calls it where the real owner's credential just matched for user 0 on the primar
 are on the build server branch tip (`frameworks/base` `7bc79c21e815`, tree clean). Checked: a plain-JVM harness with stubs of
 `LockSettingsStorage`, `UserHandle` and `Slog` fails to compile before the change and passes after it; two mutants (wrong user id,
 no removal) are killed; `typecheck-duress-frameworks.sh`: `typecheck: OK` (0 errors in base and head). The call site in
-`LockSettingsService` is covered by the type check only. Not landed, not built, not on a device. A finger unlock of the owner does not
+`LockSettingsService` is covered by the type check only. Landed on 2026-12-12, not run on a device. A finger unlock of the owner does not
 clear it (it is not a credential check); the first unlock after a boot always is one. Renumbered `0028` on 2026-11-22 and moved
 onto the landed range, then `0031` the same day after `0028` to `0030` landed: the same ten lines, its call now stands before
 the clear of `DecoySessionCredential` in `LockSettingsService`; it applies with plain `git am` after `0030`.

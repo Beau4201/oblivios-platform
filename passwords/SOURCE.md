@@ -57,14 +57,13 @@ One more commit landed on 2026-11-09 as `7c98905` (tree clean at `158fdf9`, no b
 ## Emulator image (2026-12-06, ADR-432)
 
 The decoy's vault is made by the app at the set-up, so the emulator image needs the app, and the emulator is x86_64. Two
-parts, written and checked, not landed on the build server, not built into an image:
+parts, landed on the build tree on 2026-12-12 and built into the emulator image of that day:
 
 - `core/x86_64/libvault_core.so`, a second prebuilt of the Rust core (hash, size, toolchain and the two-build comparison in
   `core/SOURCE.md`), with `x86_64` enabled in `core/Android.bp` and both libraries checked by `core/check-prebuilt.sh`.
 - the `build/make` patch above.
 
-The package's own landing copy and the module build of `PasswordsApp` for the emulator target are still to run; until
-then no image holds the app, and the decoy's set-up skips the vault when the package is missing.
+The decoy's set-up skips the vault when the package is missing. No `lynx` image holds these two parts.
 
 ## Not shipped
 

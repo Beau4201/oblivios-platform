@@ -21,7 +21,7 @@ repositories). The anchor is the `persist.vendor.intelligence=off` line, away fr
 ## Amendment 2026-11-16: only the decoy is stopped (review A3, ADR-238)
 
 `0001` above set `fw.stop_bg_users_on_switch=1`, which stops every secondary user when the device switches away from it. The owner
-chose on 2026-11-16 that only the decoy is stopped. Two new patches, not landed, not built:
+chose on 2026-11-16 that only the decoy is stopped. Two new patches, landed on the build tree on 2026-12-12 (`aa5efa3a5796`, `673c1dbd`), not run on a phone:
 
 | Patch | Subject | Files | Change |
 | --- | --- | --- | --- |

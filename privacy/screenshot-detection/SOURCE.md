@@ -27,7 +27,7 @@ on the server, committed as the base, edited and exported with `git format-patch
 `7cffcfdc1c14`. Android 17 `CP3A.261005.002` has a single caller path to detect a recording: `IWindowManager.registerScreenRecordingCallback`
 (permission `DETECT_SCREEN_RECORDING`), enforced in `WindowManagerService.registerScreenRecordingCallback`, which calls
 `ScreenRecordingCallbackController.register`; the patch sits in the controller so that every caller of it is covered.
-Not landed on the build tree, not built, not run on a device.
+Landed on the build tree on 2026-12-12 (`49c0da28f39e`), not run on a device.
 
 The only caller of `notifyScreenshotListeners` is SystemUI's `ScreenshotDetectionController.maybeNotifyOfScreenshot`
 (read on the build server).
