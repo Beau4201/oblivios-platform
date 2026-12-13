@@ -1,6 +1,6 @@
 # tripwire
 
-Slice 1 of ObliviOS Tripwire (ADR-449, amending ADR-311; design in `docs/superpowers/specs/2026-12-13-tripwire-design.md`, plan in `docs/superpowers/plans/2026-12-13-tripwire-slice1.md` in `oblivios-foundation`): dedicated `TripwireService` in `system_server`, passive AppOps counting across all 5 data surfaces, three write-only hooks (installed apps, accessibility, silent clipboard probe), SELinux isolation to Compartments (`org.oblivios.exit` / `exit_app`), and Compartments UI (`privacy/exit/app/`).
+Slice 1 of ObliviOS Tripwire (ADR-449, amending ADR-311; design in `docs/superpowers/specs/2026-12-13-tripwire-design.md` in `oblivios-foundation`): dedicated `TripwireService` in `system_server`, passive AppOps counting across all 5 data surfaces, three write-only hooks (installed apps, accessibility, silent clipboard probe), SELinux isolation to Compartments (`org.oblivios.exit` / `exit_app`), and Compartments UI (`privacy/exit/app/`).
 
 State: authored and host/mutation/SELinux/type-checked (`SOURCE.md`). Not landed on the build tree, not module-built, and not run on emulator or hardware. Slices 2 and 3 (per-class active decoys and generators) remain gated on per-class ADRs (ADR-168).
 
