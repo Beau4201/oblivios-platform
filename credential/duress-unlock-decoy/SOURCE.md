@@ -1234,6 +1234,16 @@ Both patches change a boundary. `0068` changes the lock state the Keystore sees 
 decoy PIN is set. `mediaprovider/0001` lets the system uid set the modification time of a file it moves through the media
 store; an app gets nothing.
 
+### Phase C additions (ADR-446 to ADR-448)
+
+Written on the build server's head `frameworks/base` `10c19e249616`. Not landed, not built.
+
+| Patch | Row | Change | Checked |
+| --- | --- | --- | --- |
+| `frameworks-base/0083` | `DUR-180` | an app installed into a decoy that asks for the contacts gets Contact Scopes with no scope before it is visible there, so it believes it holds the permission and reads no contact (ADR-448) | `DecoyContactScopesTest` (2 tests) passes, does not compile against an empty class, and three mutations each fail it; `typecheck-duress-frameworks.sh` `OK`, `FAILED` with a planted error; not run |
+
+`0083` changes what a picked app may read in the decoy. It takes nothing from another user and grants no runtime permission.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
