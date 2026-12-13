@@ -1215,6 +1215,19 @@ Written on the build server's heads (Settings `02b5d03a1a20`, DeskClock `a7578f7
 
 `0003` changes the permission boundary of the clock app: the provider is exported, and only a holder of an internal permission that no package can hold passes it.
 
+### The writers after the alarms (2026-12-13)
+
+Written on the build server's heads (Settings `02b5d03a1a20`, MediaProvider `edb17bb7d953`). Not landed, not built.
+
+| Patch | Row | Fix | Checked |
+| --- | --- | --- | --- |
+| `packages-apps-settings/0068` | `DUR-179` | after the decoy's start the set-up has the trust service refresh the device-locked state, which defaults to locked and which a start and unlock do not refresh; the Keystore refused the key of the decoy's vault | `javac` against the built classes, and fails with a planted error; not run |
+| `packages-apps-settings/0068`, `packages-providers-mediaprovider/0001` | `DUR-178` | the set-up sends the time of a picture with the publishing update and the media provider, which owns the file, sets it before its rename and scan; the set-up's own call was refused (`EPERM`) | `javac` against the module's own class path (19 classes; a planted error fails), and Settings as above; not run |
+
+Both change a boundary. `0068` changes the lock state the Keystore sees for a user without a credential, before the
+decoy PIN is set. `mediaprovider/0001` lets the system uid set the modification time of a file it moves through the media
+store; an app gets nothing.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
