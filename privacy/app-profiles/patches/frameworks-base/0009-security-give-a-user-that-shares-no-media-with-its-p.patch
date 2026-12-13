@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 13 Dec 2026 16:37:52 +0100
+Subject: [PATCH] security: give a user that shares no media with its parent no
+ provider of user 0
+
+The app profile redirect (ADR-371) added contacts and ContactScopes to the
+authorities a slot takes from its parent. The provider lookup keeps user 0's
+record for every redirected authority while the caller's own provider is not
+published, also for a user that shares nothing with its parent. A system
+caller in such a user, the decoy set-up among them, then read and wrote the
+owner's contacts (DUR-177).
+---
+ .../com/android/server/am/ContentProviderHelper.java | 12 +++++++-----
+ 1 file changed, 7 insertions(+), 5 deletions(-)
+
+diff --git a/services/core/java/com/android/server/am/ContentProviderHelper.java b/services/core/java/com/android/server/am/ContentProviderHelper.java
+index 30d1d08..ad12edc 100644
+--- a/services/core/java/com/android/server/am/ContentProviderHelper.java
++++ b/services/core/java/com/android/server/am/ContentProviderHelper.java
+@@ -242,12 +242,14 @@ public class ContentProviderHelper {
+                                         r == null ? callingUid : r.uid, cpr.mUid)) {
+                         userId = UserHandle.USER_SYSTEM;
+                         checkCrossUser = false;
+-                    } else if (isAuthorityRedirectedForCloneProfileCached(name)) {
+-                        if (isMediaSharedWithParent) {
+-                            userId = umInternal.getProfileParentId(userId);
+-                            checkCrossUser = false;
+-                        }
++                    } else if (isAuthorityRedirectedForCloneProfileCached(name)
++                            && isMediaSharedWithParent) {
++                        userId = umInternal.getProfileParentId(userId);
++                        checkCrossUser = false;
+                     } else {
++                        // ObliviOS: a user that shares nothing with its parent gets no provider of
++                        // user 0. Kept while its own was not published, a system caller in it read
++                        // and wrote the owner's contacts (DUR-177).
+                         cpr = null;
+                         cpi = null;
+                     }
