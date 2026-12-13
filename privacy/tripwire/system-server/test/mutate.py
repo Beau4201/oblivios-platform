@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Mutation check for the Tripwire pure core: every mutant must make a test fail.
+Usage: mutate.py [FILE.java ...]"""
+import concurrent.futures
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+MUTANTS = [
+    # SurfaceCatalog
+    ("SurfaceCatalog.java", "accepts channel 17",
+     "return channel >= 0 && channel < CHANNEL_COUNT;",
+     "return channel >= 0 && channel <= CHANNEL_COUNT;"),
+    ("SurfaceCatalog.java", "accepts surface 5",
+     "return surface >= 0 && surface < SURFACE_COUNT;",
+     "return surface >= 0 && surface <= SURFACE_COUNT;"),
+    ("SurfaceCatalog.java", "bg mic labeled OBSERVED instead of INFERRED",
+     "if (isBackground && (channel == CHANNEL_MICROPHONE_BG || channel == CHANNEL_CAMERA_BG))",
+     "if (isBackground && channel == CHANNEL_CAMERA_BG)"),
+    ("SurfaceCatalog.java", "bg cam labeled OBSERVED instead of INFERRED",
+     "if (isBackground && (channel == CHANNEL_MICROPHONE_BG || channel == CHANNEL_CAMERA_BG))",
+     "if (isBackground && channel == CHANNEL_MICROPHONE_BG)"),
+    ("SurfaceCatalog.java", "fg mic labeled INFERRED",
+     "if (isBackground && (channel == CHANNEL_MICROPHONE_BG || channel == CHANNEL_CAMERA_BG))",
+     "if (channel == CHANNEL_MICROPHONE_BG || channel == CHANNEL_CAMERA_BG)"),
+    ("SurfaceCatalog.java", "validPackage accepts single-segment name",
+     "return !segStart && segments >= 2;",
+     "return !segStart && segments >= 1;"),
+
+    # SessionCoalescer
+    ("SessionCoalescer.java", "coalescer window off-by-one fails to start new session at 60s",
+     "|| (nowMs - prev) >= SESSION_WINDOW_MS;",
+     "|| (nowMs - prev) > SESSION_WINDOW_MS + 1000;"),
+    ("SessionCoalescer.java", "coalescer counts every burst call as a new session",
+     "boolean isNew = prev == null || nowMs < prev || (nowMs - prev) >= SESSION_WINDOW_MS;",
+     "boolean isNew = true;"),
+    ("SessionCoalescer.java", "active restart within 60s erroneously starts new session",
+     "boolean isNew = st.lastFinishMs < 0L || nowMs < st.lastFinishMs\n                || (nowMs - st.lastFinishMs) >= SESSION_WINDOW_MS;",
+     "boolean isNew = true;"),
+    ("SessionCoalescer.java", "active restart after 60s erroneously merges",
+     "boolean isNew = st.lastFinishMs < 0L || nowMs < st.lastFinishMs\n                || (nowMs - st.lastFinishMs) >= SESSION_WINDOW_MS;",
+     "boolean isNew = false;"),
+
+    # TripwireStore
+    ("TripwireStore.java", "eviction ignores MAX_PACKAGES_PER_USER cap",
+     "if (u.apps.size() >= MAX_PACKAGES_PER_USER) {\n                evictOne(u);",
+     "if (false) {\n                evictOne(u);"),
+    ("TripwireStore.java", "eviction drops bait-hit app instead of oldest non-bait app",
+     "String victim = victimNoBait != null ? victimNoBait : victimAny;",
+     "String victim = victimAny;"),
+    ("TripwireStore.java", "recent event ring ignores MAX_RECENT_EVENTS cap",
+     "if (u.recent.size() >= MAX_RECENT_EVENTS) {",
+     "if (false) {"),
+    ("TripwireStore.java", "enabling history leaks pre-enable memory baseline to disk",
+     "u.baseline = snapshotBaseline(u);",
+     "u.baseline.clear();"),
+    ("TripwireStore.java", "persistableDeltas returns data when history is off",
+     "if (u == null || !u.historyEnabled) {",
+     "if (u == null) {"),
+    ("TripwireStore.java", "mergePersistedHistory keeps expired entries",
+     "if (cc != null && cc.lastSeenSec >= cutoffSec) {",
+     "if (cc != null) {"),
+    ("TripwireStore.java", "clearApp skips recent event purge",
+     "if (it.next().packageName.equals(packageName)) {",
+     "if (false) {"),
+
+    # DecoyPolicy
+    ("DecoyPolicy.java", "default history enabled instead of memory-only",
+     "new DecoyPolicy(false, DEFAULT_RETENTION_DAYS, true, Collections.emptyMap());",
+     "new DecoyPolicy(true, DEFAULT_RETENTION_DAYS, true, Collections.emptyMap());"),
+    ("DecoyPolicy.java", "default bait disabled instead of enabled",
+     "new DecoyPolicy(false, DEFAULT_RETENTION_DAYS, true, Collections.emptyMap());",
+     "new DecoyPolicy(false, DEFAULT_RETENTION_DAYS, false, Collections.emptyMap());"),
+    ("DecoyPolicy.java", "retentionDays accepts 0",
+     "if (retentionDays < MIN_RETENTION_DAYS || retentionDays > MAX_RETENTION_DAYS)",
+     "if (retentionDays < 0 || retentionDays > MAX_RETENTION_DAYS)"),
+    ("DecoyPolicy.java", "retentionDays accepts 91",
+     "if (retentionDays < MIN_RETENTION_DAYS || retentionDays > MAX_RETENTION_DAYS)",
+     "if (retentionDays < MIN_RETENTION_DAYS || retentionDays > MAX_RETENTION_DAYS + 1)"),
+    ("DecoyPolicy.java", "modeFor ignores defaultBaitEnabled for FILES_MEDIA",
+     "if (mDefaultBaitEnabled && surface == SurfaceCatalog.SURFACE_FILES_MEDIA)",
+     "if (false && surface == SurfaceCatalog.SURFACE_FILES_MEDIA)"),
+    ("DecoyPolicy.java", "seedFor ignores userId",
+     "bb.putInt(userId);",
+     "bb.putInt(0);"),
+    ("DecoyPolicy.java", "seedFor ignores deviceSalt",
+     "bb.putLong(deviceSalt);",
+     "bb.putLong(0L);"),
+
+    # HistoryCodec
+    ("HistoryCodec.java", "verifyFrame skips CRC check",
+     "if ((int) crc.getValue() != expectedCrc) {",
+     "if (false) {"),
+    ("HistoryCodec.java", "verifyFrame skips magic check",
+     "if (magic != expectedMagic) {",
+     "if (false) {"),
+    ("HistoryCodec.java", "verifyFrame skips version check",
+     "if (version != VERSION) {",
+     "if (false) {"),
+    ("HistoryCodec.java", "verifyFrame accepts oversize frame",
+     "if (raw == null || raw.length < 9 || raw.length > MAX_BYTES)",
+     "if (raw == null || raw.length < 9)"),
+    ("HistoryCodec.java", "decodeHistory ignores trailing bytes",
+     "if (bais.available() != 0) {\n                return Collections.emptyMap();",
+     "if (false) {\n                return Collections.emptyMap();"),
+    ("HistoryCodec.java", "decodeConfig ignores trailing bytes",
+     "if (bais.available() != 0) {\n                return DecoyPolicy.DEFAULT;",
+     "if (false) {\n                return DecoyPolicy.DEFAULT;"),
+]
+
+
+def main():
+    wanted = set(sys.argv[1:])
+    mutants = [m for m in MUTANTS if not wanted or m[0] in wanted]
+    src_dir = ROOT / "src" / "com" / "android" / "server" / "tripwire"
+    test_dir = ROOT / "test"
+
+    survived = []
+    with tempfile.TemporaryDirectory(prefix="tripwire-mut-") as td:
+        base = pathlib.Path(td)
+        shutil.copytree(src_dir, base / "src")
+        shutil.copytree(test_dir, base / "test")
+        # Compile baseline once so each mutant recompiles only the one mutated file.
+        base_out = base / "base_out"
+        base_out.mkdir()
+        base_srcs = [str(p) for p in sorted((base / "src").glob("*.java"))]
+        base_tests = [str(p) for p in sorted((base / "test").glob("*.java"))]
+        bp = subprocess.run(["javac", "--release", "17", "-d", str(base_out)] + base_srcs + base_tests,
+                            capture_output=True, text=True, timeout=30)
+        if bp.returncode != 0:
+            print("ERROR baseline compile failed:\n" + bp.stderr)
+            sys.exit(2)
+
+        def run_one(item):
+            idx, (fname, desc, old, new) = item
+            work = base / f"m{idx}"
+            work.mkdir()
+            src_copy = work / fname
+            text = (base / "src" / fname).read_text(encoding="utf-8")
+            count = text.count(old)
+            if count != 1:
+                return ("error", idx, fname, f"{desc}: expected 1 match, found {count}")
+            src_copy.write_text(text.replace(old, new, 1), encoding="utf-8")
+            out = work / "out"
+            out.mkdir()
+            cp = subprocess.run(["javac", "--release", "17", "-cp", str(base_out), "-d", str(out), str(src_copy)],
+                                capture_output=True, text=True, timeout=20)
+            if cp.returncode != 0:
+                return ("killed", idx, fname, desc)
+            try:
+                rp = subprocess.run(["java", "-ea", "-cp", f"{out}:{base_out}",
+                                     "com.android.server.tripwire.TripwireCoreTest"],
+                                    capture_output=True, text=True, timeout=15)
+            except subprocess.TimeoutExpired:
+                return ("killed", idx, fname, desc)
+            if rp.returncode == 0:
+                return ("survived", idx, fname, desc)
+            return ("killed", idx, fname, desc)
+
+        workers = min(8, os.cpu_count() or 4)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+            for status, idx, fname, desc in ex.map(run_one, enumerate(mutants, 1)):
+                if status == "error":
+                    print(f"ERROR mutant #{idx} ({fname}): {desc}", flush=True)
+                    sys.exit(2)
+                if status == "survived":
+                    survived.append((idx, fname, desc))
+                    print(f"SURVIVED #{idx} ({fname}): {desc}", flush=True)
+
+    total = len(mutants)
+    killed = total - len(survived)
+    print(f"Tripwire core mutation check: {killed}/{total} mutants killed")
+    if survived:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
