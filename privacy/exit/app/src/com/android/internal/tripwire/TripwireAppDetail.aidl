@@ -17,4 +17,6 @@ parcelable TripwireAppDetail {
     TripwireChannelRecord[] channels;
     /** Effective decoy mode per surface (length SurfaceCatalog.SURFACE_COUNT = 5). */
     int[] decoyModes;
+    /** AppProfilesService badge label for APP_SLOT profiles; empty or null for User 0. */
+    String profileLabel;
 }

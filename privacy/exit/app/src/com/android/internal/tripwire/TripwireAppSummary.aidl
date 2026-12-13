@@ -14,4 +14,6 @@ parcelable TripwireAppSummary {
     int decoyHits;
     /** Channel ids that recorded at least one touch. */
     int[] channels;
+    /** AppProfilesService badge label for APP_SLOT profiles; empty or null for User 0. */
+    String profileLabel;
 }

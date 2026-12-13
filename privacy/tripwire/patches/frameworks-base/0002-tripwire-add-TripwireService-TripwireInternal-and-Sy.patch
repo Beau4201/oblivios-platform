@@ -1,19 +1,21 @@
-From 7ac6d84dce326a3dc8cd4e170ef677b77bcb66c1 Mon Sep 17 00:00:00 2001
+From f541c6c78f001d4d79b69e032a6326d0566d5dac Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
-Date: Sun, 13 Dec 2026 19:26:03 +0100
+Date: Sun, 13 Dec 2026 20:35:08 +0100
 Subject: [PATCH 2/3] tripwire: add TripwireService, TripwireInternal and
- SystemServer wiring (ADR-449)
+ SystemServer registration (ADR-449)
 
 ---
- .../android/server/tripwire/DecoyPolicy.java  | 231 +++++
- .../android/server/tripwire/HistoryCodec.java | 251 +++++
- .../server/tripwire/SessionCoalescer.java     | 218 ++++
- .../server/tripwire/SurfaceCatalog.java       | 141 +++
- .../server/tripwire/TripwireInternal.java     |  39 +
- .../server/tripwire/TripwireService.java      | 935 ++++++++++++++++++
- .../server/tripwire/TripwireStore.java        | 547 ++++++++++
- .../java/com/android/server/SystemServer.java |   5 +
- 8 files changed, 2367 insertions(+)
+ .../compartments/CompartmentsInternal.java    |   12 +
+ .../CompartmentsPolicyService.java            |   33 +
+ .../android/server/tripwire/DecoyPolicy.java  |  240 ++++
+ .../android/server/tripwire/HistoryCodec.java |  256 ++++
+ .../server/tripwire/SessionCoalescer.java     |  234 ++++
+ .../server/tripwire/SurfaceCatalog.java       |  141 +++
+ .../server/tripwire/TripwireInternal.java     |   39 +
+ .../server/tripwire/TripwireService.java      | 1101 +++++++++++++++++
+ .../server/tripwire/TripwireStore.java        |  676 ++++++++++
+ .../java/com/android/server/SystemServer.java |    5 +
+ 10 files changed, 2737 insertions(+)
  create mode 100644 services/core/java/com/android/server/tripwire/DecoyPolicy.java
  create mode 100644 services/core/java/com/android/server/tripwire/HistoryCodec.java
  create mode 100644 services/core/java/com/android/server/tripwire/SessionCoalescer.java
@@ -22,12 +24,79 @@ Subject: [PATCH 2/3] tripwire: add TripwireService, TripwireInternal and
  create mode 100644 services/core/java/com/android/server/tripwire/TripwireService.java
  create mode 100644 services/core/java/com/android/server/tripwire/TripwireStore.java
 
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsInternal.java b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
+index 6408a76..4c44b74 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsInternal.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
+@@ -30,6 +30,18 @@ public interface CompartmentsInternal {
+      */
+     void removeAppPolicy(int userId, String packageName);
+ 
++    /**
++     * Whether the app of this uid currently has the Identified ({@code TRUSTED}, non-Custom) Compartments profile (ADR-449).
++     * Returns false for non-app uids or unknown packages.
++     */
++    boolean isIdentified(int uid);
++
++    /**
++     * Whether {@code (userId, packageName)} currently has the Identified ({@code TRUSTED}, non-Custom) Compartments profile
++     * (ADR-449).
++     */
++    boolean isIdentified(int userId, String packageName);
++
+     /** The place of one app and the track that moves its real fixes there. The values never change after the view is made. */
+     final class PersonaView {
+         public final int placeId;
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+index 4436c31..b413121 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+@@ -1212,6 +1212,39 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+             change(-1, Profile.PROTECTED.ordinal(), s -> s.without(userId, packageName));
+         }
+ 
++        @Override
++        public boolean isIdentified(int uid) {
++            uid = appUidOf(uid);
++            if (!UserHandle.isApp(uid)) {
++                return false;
++            }
++            int userId = UserHandle.getUserId(uid);
++            final long token = Binder.clearCallingIdentity();
++            try {
++                String[] pkgs = mContext.getPackageManager().getPackagesForUid(uid);
++                if (pkgs == null || pkgs.length == 0) {
++                    return false;
++                }
++                for (String pkg : pkgs) {
++                    if (isIdentified(userId, pkg)) {
++                        return true;
++                    }
++                }
++                return false;
++            } finally {
++                Binder.restoreCallingIdentity(token);
++            }
++        }
++
++        @Override
++        public boolean isIdentified(int userId, String packageName) {
++            if (!PolicyStore.validUserId(userId) || !PolicyStore.validPackage(packageName)) {
++                return false;
++            }
++            AppPolicy p = mStore.policyOf(userId, packageName);
++            return p.profile == Profile.TRUSTED && !p.isCustom();
++        }
++
+         /** The SDK sandbox of an app runs under a uid of its own (P21); its persona and its withheld location are the app's. */
+         private int appUidOf(int uid) {
+             return Process.isSdkSandboxUid(uid) ? Process.getAppUidForSdkSandboxUid(uid) : uid;
 diff --git a/services/core/java/com/android/server/tripwire/DecoyPolicy.java b/services/core/java/com/android/server/tripwire/DecoyPolicy.java
 new file mode 100644
-index 0000000..6876c79
+index 0000000..06a8141
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/DecoyPolicy.java
-@@ -0,0 +1,231 @@
+@@ -0,0 +1,240 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.server.tripwire;
 +
@@ -160,12 +229,21 @@ index 0000000..6876c79
 +    }
 +
 +    public int modeFor(int userId, String packageName, int surface) {
++        return modeFor(userId, packageName, surface, false);
++    }
++
++    /**
++     * Effective decoy mode for {@code (userId, packageName, surface)}.
++     * Identified apps ({@code Profile.TRUSTED}) never receive {@link #DECOY_BAIT}
++     * (neither by default nor from a stale override, ADR-449).
++     */
++    public int modeFor(int userId, String packageName, int surface, boolean isIdentified) {
 +        OverrideKey key = new OverrideKey(userId, packageName, surface);
 +        Integer explicit = mOverrides.get(key);
 +        if (explicit != null) {
-+            return explicit;
++            return (isIdentified && explicit == DECOY_BAIT) ? DECOY_OFF : explicit;
 +        }
-+        if (mDefaultBaitEnabled && surface == SurfaceCatalog.SURFACE_FILES_MEDIA) {
++        if (!isIdentified && mDefaultBaitEnabled && surface == SurfaceCatalog.SURFACE_FILES_MEDIA) {
 +            return DECOY_BAIT;
 +        }
 +        return DECOY_OFF;
@@ -261,10 +339,10 @@ index 0000000..6876c79
 +}
 diff --git a/services/core/java/com/android/server/tripwire/HistoryCodec.java b/services/core/java/com/android/server/tripwire/HistoryCodec.java
 new file mode 100644
-index 0000000..98b162b
+index 0000000..5743850
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/HistoryCodec.java
-@@ -0,0 +1,251 @@
+@@ -0,0 +1,256 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.server.tripwire;
 +
@@ -290,7 +368,7 @@ index 0000000..98b162b
 +    public static final int HISTORY_MAGIC = 0x54574831; // "TWH1"
 +    public static final int CONFIG_MAGIC = 0x54574331;  // "TWC1"
 +    public static final int VERSION = 1;
-+    public static final int MAX_BYTES = 1024 * 1024;
++    public static final int MAX_BYTES = 2 * 1024 * 1024;
 +
 +    private HistoryCodec() {}
 +
@@ -361,9 +439,14 @@ index 0000000..98b162b
 +                if (chCount <= 0 || chCount > SurfaceCatalog.CHANNEL_COUNT) {
 +                    return Collections.emptyMap();
 +                }
++                int seenChannelMask = 0;
 +                List<TripwireStore.ChannelCounters> list = new ArrayList<>(chCount);
 +                for (int j = 0; j < chCount; j++) {
 +                    int ch = dis.readInt();
++                    if (!SurfaceCatalog.isValidChannel(ch) || (seenChannelMask & (1 << ch)) != 0) {
++                        return Collections.emptyMap();
++                    }
++                    seenChannelMask |= (1 << ch);
 +                    int fg = dis.readInt();
 +                    int bg = dis.readInt();
 +                    int den = dis.readInt();
@@ -470,7 +553,7 @@ index 0000000..98b162b
 +        return out;
 +    }
 +
-+    private static byte[] verifyFrame(byte[] raw, int expectedMagic) {
++    static byte[] verifyFrame(byte[] raw, int expectedMagic) {
 +        if (raw == null || raw.length < 9 || raw.length > MAX_BYTES) {
 +            return null;
 +        }
@@ -518,10 +601,10 @@ index 0000000..98b162b
 +}
 diff --git a/services/core/java/com/android/server/tripwire/SessionCoalescer.java b/services/core/java/com/android/server/tripwire/SessionCoalescer.java
 new file mode 100644
-index 0000000..36e54c4
+index 0000000..c988bd7
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/SessionCoalescer.java
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,234 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.server.tripwire;
 +
@@ -632,6 +715,13 @@ index 0000000..36e54c4
 +        DiscreteKey key = new DiscreteKey(userId, packageName, channel, isBackground, wasDenied, isDecoyHit);
 +        Long prev = mDiscreteLastMs.get(key);
 +        boolean isNew = prev == null || nowMs < prev || (nowMs - prev) >= SESSION_WINDOW_MS;
++        if (isNew && !wasDenied && !isDecoyHit) {
++            ActiveState act = mActiveStates.get(new ActiveKey(userId, packageName, channel, isBackground));
++            if (act != null && (act.active || (act.lastFinishMs >= 0L
++                    && nowMs >= act.lastFinishMs && (nowMs - act.lastFinishMs) < SESSION_WINDOW_MS))) {
++                isNew = false;
++            }
++        }
 +        if (prev == null && mDiscreteLastMs.size() >= MAX_KEYS) {
 +            Iterator<DiscreteKey> it = mDiscreteLastMs.keySet().iterator();
 +            if (it.hasNext()) {
@@ -645,9 +735,11 @@ index 0000000..36e54c4
 +
 +    /**
 +     * Records an active-op start/finish transition (microphone, camera, location).
++     * A stray stop with no prior active state is ignored so it cannot suppress the first start.
 +     */
 +    public void onActiveTransition(int userId, String packageName, int channel,
 +            boolean active, boolean isBackground, long nowMs) {
++        ActiveKey key = new ActiveKey(userId, packageName, channel, isBackground);
 +        if (!active) {
 +            // An app may start in foreground and finish in background (or vice versa):
 +            // clear active state across both keys so a finished op cannot stay stuck active.
@@ -657,8 +749,13 @@ index 0000000..36e54c4
 +                other.active = false;
 +                other.lastFinishMs = nowMs;
 +            }
++            ActiveState st = mActiveStates.get(key);
++            if (st != null && st.active) {
++                st.active = false;
++                st.lastFinishMs = nowMs;
++            }
++            return;
 +        }
-+        ActiveKey key = new ActiveKey(userId, packageName, channel, isBackground);
 +        ActiveState st = mActiveStates.get(key);
 +        if (st == null) {
 +            if (mActiveStates.size() >= MAX_KEYS) {
@@ -671,21 +768,23 @@ index 0000000..36e54c4
 +            st = new ActiveState();
 +            mActiveStates.put(key, st);
 +        }
-+        st.active = active;
-+        if (!active) {
-+            st.lastFinishMs = nowMs;
-+        }
++        st.active = true;
 +    }
 +
 +    /**
 +     * Marks a continuous op active and returns true if this starts a new session
-+     * (i.e. not already active and at least {@link #SESSION_WINDOW_MS} after the
-+     * previous finish).
++     * (i.e. not already active, not within {@link #SESSION_WINDOW_MS} of a recent
++     * discrete session on the same channel, and at least {@link #SESSION_WINDOW_MS}
++     * after the previous finish).
 +     */
 +    public boolean consumeActiveStart(int userId, String packageName, int channel,
 +            boolean isBackground, long nowMs) {
 +        ActiveKey key = new ActiveKey(userId, packageName, channel, isBackground);
 +        ActiveState st = mActiveStates.get(key);
++        Long prevDiscrete = mDiscreteLastMs.get(
++                new DiscreteKey(userId, packageName, channel, isBackground, false, false));
++        boolean recentDiscrete = prevDiscrete != null && nowMs >= prevDiscrete
++                && (nowMs - prevDiscrete) < SESSION_WINDOW_MS;
 +        if (st == null) {
 +            if (mActiveStates.size() >= MAX_KEYS) {
 +                Iterator<ActiveKey> it = mActiveStates.keySet().iterator();
@@ -697,13 +796,13 @@ index 0000000..36e54c4
 +            st = new ActiveState();
 +            st.active = true;
 +            mActiveStates.put(key, st);
-+            return true;
++            return !recentDiscrete;
 +        }
 +        if (st.active) {
 +            return false;
 +        }
-+        boolean isNew = st.lastFinishMs < 0L || nowMs < st.lastFinishMs
-+                || (nowMs - st.lastFinishMs) >= SESSION_WINDOW_MS;
++        boolean isNew = !recentDiscrete && (st.lastFinishMs < 0L || nowMs < st.lastFinishMs
++                || (nowMs - st.lastFinishMs) >= SESSION_WINDOW_MS);
 +        st.active = true;
 +        return isNew;
 +    }
@@ -934,10 +1033,10 @@ index 0000000..4ccba87
 +}
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
 new file mode 100644
-index 0000000..fe484bf
+index 0000000..68b522a
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
-@@ -0,0 +1,935 @@
+@@ -0,0 +1,1101 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.server.tripwire;
 +
@@ -946,12 +1045,12 @@ index 0000000..fe484bf
 +import android.app.ActivityManager;
 +import android.app.ActivityManagerInternal;
 +import android.app.AppOpsManager;
++import android.app.appprofiles.AppProfileInfo;
 +import android.content.BroadcastReceiver;
 +import android.content.Context;
 +import android.content.Intent;
 +import android.content.IntentFilter;
 +import android.content.pm.PackageManager;
-+import android.content.pm.PackageManagerInternal;
 +import android.content.pm.UserInfo;
 +import android.net.Uri;
 +import android.os.Binder;
@@ -974,6 +1073,7 @@ index 0000000..fe484bf
 +import com.android.internal.tripwire.TripwireSettings;
 +import com.android.server.LocalServices;
 +import com.android.server.SystemService;
++import com.android.server.appprofiles.AppProfilesInternal;
 +import com.android.server.compartments.CompartmentsInternal;
 +import com.android.server.pm.UserManagerInternal;
 +
@@ -983,6 +1083,8 @@ index 0000000..fe484bf
 +import java.nio.ByteBuffer;
 +import java.security.SecureRandom;
 +import java.util.ArrayList;
++import java.util.Collections;
++import java.util.HashSet;
 +import java.util.LinkedHashSet;
 +import java.util.List;
 +import java.util.Map;
@@ -1016,6 +1118,7 @@ index 0000000..fe484bf
 +    private static final int MAX_QUEUE_DEPTH = 256;
 +    private static final long HISTORY_FLUSH_INTERVAL_MS = 5 * 60_000L;
 +
++    // 13 discrete noted ops (clipboard reads are hooked directly in ClipboardService).
 +    private static final int[] WATCHED_NOTED_OPS = {
 +        AppOpsManager.OP_FINE_LOCATION,
 +        AppOpsManager.OP_COARSE_LOCATION,
@@ -1027,22 +1130,25 @@ index 0000000..fe484bf
 +        AppOpsManager.OP_READ_CALENDAR,
 +        AppOpsManager.OP_READ_MEDIA_IMAGES,
 +        AppOpsManager.OP_READ_MEDIA_VIDEO,
++        AppOpsManager.OP_READ_MEDIA_AUDIO,
 +        AppOpsManager.OP_READ_EXTERNAL_STORAGE,
 +        AppOpsManager.OP_MANAGE_EXTERNAL_STORAGE,
 +    };
 +
++    // 4 continuous started ops (LocationProviderManager starts OP_MONITOR_LOCATION / HIGH_POWER).
 +    private static final int[] WATCHED_STARTED_OPS = {
 +        AppOpsManager.OP_RECORD_AUDIO,
 +        AppOpsManager.OP_CAMERA,
-+        AppOpsManager.OP_FINE_LOCATION,
-+        AppOpsManager.OP_COARSE_LOCATION,
++        AppOpsManager.OP_MONITOR_LOCATION,
++        AppOpsManager.OP_MONITOR_HIGH_POWER_LOCATION,
 +    };
 +
-+    private static final int[] WATCHED_ACTIVE_OPS = {
-+        AppOpsManager.OP_RECORD_AUDIO,
-+        AppOpsManager.OP_CAMERA,
-+        AppOpsManager.OP_FINE_LOCATION,
-+        AppOpsManager.OP_COARSE_LOCATION,
++    // String[] overload of startWatchingActive dispatches onto BackgroundThread.getExecutor().
++    private static final String[] WATCHED_ACTIVE_OPS = {
++        AppOpsManager.OPSTR_RECORD_AUDIO,
++        AppOpsManager.OPSTR_CAMERA,
++        AppOpsManager.OPSTR_MONITOR_LOCATION,
++        AppOpsManager.OPSTR_MONITOR_HIGH_POWER_LOCATION,
 +    };
 +
 +    private final Context mContext;
@@ -1052,7 +1158,13 @@ index 0000000..fe484bf
 +    private final ConcurrentHashMap<Integer, Boolean> mDecoyUserCache = new ConcurrentHashMap<>();
 +    private final ConcurrentHashMap<Integer, String> mPackageOfUid = new ConcurrentHashMap<>();
 +    private final ConcurrentHashMap<String, Boolean> mPlatformSignedCache = new ConcurrentHashMap<>();
-+    private final Object mConfigLock = new Object();
++    private final ConcurrentHashMap<Integer, Boolean> mPlatformSignedUidCache = new ConcurrentHashMap<>();
++
++    // Serializes all config/history state transitions and CE disk I/O (config.v1, salt, history.v1).
++    private final Object mStorageLock = new Object();
++    private final Set<Integer> mUnlockedUsers = new HashSet<>();
++    private final Set<Integer> mLoadedUsers = new HashSet<>();
++    private final Set<Integer> mPendingHistoryDeleteUsers = new HashSet<>();
 +
 +    private volatile DecoyPolicy mPolicy = DecoyPolicy.DEFAULT;
 +    private volatile long mSalt = new SecureRandom().nextLong();
@@ -1060,7 +1172,6 @@ index 0000000..fe484bf
 +
 +    private ActivityManagerInternal mAm;
 +    private UserManagerInternal mUmi;
-+    private PackageManagerInternal mPmi;
 +    private AppOpsManager mAppOps;
 +
 +    private final TripwireInternal mInternal = new TripwireInternal() {
@@ -1137,7 +1248,6 @@ index 0000000..fe484bf
 +    void systemReady() {
 +        mAm = LocalServices.getService(ActivityManagerInternal.class);
 +        mUmi = LocalServices.getService(UserManagerInternal.class);
-+        mPmi = LocalServices.getService(PackageManagerInternal.class);
 +        mAppOps = mContext.getSystemService(AppOpsManager.class);
 +
 +        IntentFilter pkgFilter = new IntentFilter();
@@ -1150,6 +1260,7 @@ index 0000000..fe484bf
 +            public void onReceive(Context context, Intent intent) {
 +                mPackageOfUid.clear();
 +                mPlatformSignedCache.clear();
++                mPlatformSignedUidCache.clear();
 +                if (Intent.ACTION_PACKAGE_FULLY_REMOVED.equals(intent.getAction())) {
 +                    Uri data = intent.getData();
 +                    String pkg = data != null ? data.getSchemeSpecificPart() : null;
@@ -1199,8 +1310,7 @@ index 0000000..fe484bf
 +                            return;
 +                        }
 +                        boolean denied = result != AppOpsManager.MODE_ALLOWED;
-+                        boolean usedSub = isLocationLike(ch) && hasCompartmentsPersona(uid);
-+                        enqueueTouch(uid, packageName, ch, denied, false, usedSub, false, false);
++                        enqueueTouch(uid, packageName, ch, denied, false, false, false, false);
 +                    });
 +            mAppOps.startWatchingStarted(WATCHED_STARTED_OPS,
 +                    (op, uid, packageName, attributionTag, flags, result) -> {
@@ -1209,22 +1319,21 @@ index 0000000..fe484bf
 +                            return;
 +                        }
 +                        boolean denied = result != AppOpsManager.MODE_ALLOWED;
-+                        boolean usedSub = isLocationLike(ch) && hasCompartmentsPersona(uid);
 +                        if (denied) {
-+                            enqueueTouch(uid, packageName, ch, true, false, usedSub, false, false);
++                            enqueueTouch(uid, packageName, ch, true, false, false, false, false);
 +                        } else {
-+                            enqueueTouch(uid, packageName, ch, false, false, usedSub, true, true);
++                            enqueueTouch(uid, packageName, ch, false, false, false, true, true);
 +                        }
 +                    });
-+            mAppOps.startWatchingActive(WATCHED_ACTIVE_OPS, (op, uid, packageName, active) -> {
-+                int opCode = AppOpsManager.strOpToOp(op);
-+                int ch = channelForOp(opCode);
-+                if (ch < 0) {
-+                    return;
-+                }
-+                boolean usedSub = isLocationLike(ch) && hasCompartmentsPersona(uid);
-+                enqueueTouch(uid, packageName, ch, false, false, usedSub, true, active);
-+            });
++            mAppOps.startWatchingActive(WATCHED_ACTIVE_OPS, BackgroundThread.getExecutor(),
++                    (op, uid, packageName, active) -> {
++                        int opCode = AppOpsManager.strOpToOp(op);
++                        int ch = channelForOp(opCode);
++                        if (ch < 0) {
++                            return;
++                        }
++                        enqueueTouch(uid, packageName, ch, false, false, false, true, active);
++                    });
 +        } catch (RuntimeException e) {
 +            Slog.e(TAG, "failed to register AppOps watchers", e);
 +        }
@@ -1241,7 +1350,12 @@ index 0000000..fe484bf
 +        if (userId < 0 || isDecoyUser(userId)) {
 +            return;
 +        }
-+        mHandler.post(() -> flushHistoryForUser(userId));
++        mHandler.post(() -> {
++            synchronized (mStorageLock) {
++                flushHistoryForUserLocked(userId, System.currentTimeMillis());
++                mUnlockedUsers.remove(userId);
++            }
++        });
 +    }
 +
 +    private void loadUserOnUnlock(int userId) {
@@ -1249,23 +1363,47 @@ index 0000000..fe484bf
 +            return;
 +        }
 +        long nowMs = System.currentTimeMillis();
-+        if (userId == UserHandle.USER_SYSTEM) {
-+            synchronized (mConfigLock) {
++        synchronized (mStorageLock) {
++            mUnlockedUsers.add(userId);
++            if (userId == UserHandle.USER_SYSTEM) {
 +                mSalt = loadOrCreateSaltLocked();
-+                DecoyPolicy loaded = readConfigLocked();
-+                mPolicy = loaded;
++                mPolicy = readConfigLocked();
 +                mOwnerUnlocked = true;
-+                mStore.setHistoryEnabled(UserHandle.USER_SYSTEM, loaded.historyEnabled(),
-+                        loaded.retentionDays(), nowMs);
++                finishUserUnlockLocked(UserHandle.USER_SYSTEM, nowMs);
++                // Any APP_SLOT that unlocked before User 0 loaded config.v1 can now finish loading.
++                for (int u : new ArrayList<>(mUnlockedUsers)) {
++                    if (u != UserHandle.USER_SYSTEM && !mLoadedUsers.contains(u)) {
++                        finishUserUnlockLocked(u, nowMs);
++                    }
++                }
++            } else if (mOwnerUnlocked) {
++                finishUserUnlockLocked(userId, nowMs);
 +            }
 +        }
++    }
++
++    private void finishUserUnlockLocked(int userId, long nowMs) {
++        if (mLoadedUsers.contains(userId)) {
++            return;
++        }
++        mLoadedUsers.add(userId);
++        boolean pendingDelete = mPendingHistoryDeleteUsers.remove(userId);
 +        DecoyPolicy current = mPolicy;
++        if (pendingDelete) {
++            deleteHistoryFileLocked(userId);
++            if (current.historyEnabled()) {
++                mStore.setHistoryEnabled(userId, true, current.retentionDays(), nowMs);
++            }
++            return;
++        }
 +        if (current.historyEnabled()) {
-+            mStore.setHistoryEnabled(userId, true, current.retentionDays(), nowMs);
-+            Map<String, List<TripwireStore.ChannelCounters>> hist = readHistoryFile(userId);
++            mStore.restoreHistoryEnabledOnUnlock(userId, current.retentionDays(), nowMs);
++            Map<String, List<TripwireStore.ChannelCounters>> hist = readHistoryFileLocked(userId);
 +            if (!hist.isEmpty()) {
 +                mStore.mergePersistedHistory(userId, hist, nowMs);
 +            }
++        } else {
++            deleteHistoryFileLocked(userId);
 +        }
 +    }
 +
@@ -1291,7 +1429,7 @@ index 0000000..fe484bf
 +        final long nowMs = System.currentTimeMillis();
 +        mHandler.post(() -> {
 +            try {
-+                if (isDecoyUser(userId)) {
++                if (isDecoyUser(userId) || isPlatformSignedUid(uid)) {
 +                    return;
 +                }
 +                String pkg = resolvePackage(uid, packageName);
@@ -1299,14 +1437,16 @@ index 0000000..fe484bf
 +                    return;
 +                }
 +                boolean isBg = isBackgroundUid(uid);
++                boolean effectiveSub = usedSubstitute
++                        || (isLocationLike(channel) && hasCompartmentsPersona(uid));
 +                if (isActiveEvent) {
 +                    if (activeState) {
-+                        mStore.recordActiveStart(userId, pkg, channel, isBg, usedSubstitute, nowMs);
++                        mStore.recordActiveStart(userId, pkg, channel, isBg, effectiveSub, nowMs);
 +                    } else {
 +                        mStore.recordActiveStop(userId, pkg, channel, isBg, nowMs);
 +                    }
 +                } else {
-+                    mStore.record(userId, pkg, channel, isBg, wasDenied, isDecoyHit, usedSubstitute, nowMs);
++                    mStore.record(userId, pkg, channel, isBg, wasDenied, isDecoyHit, effectiveSub, nowMs);
 +                }
 +            } finally {
 +                mQueued.decrementAndGet();
@@ -1338,6 +1478,7 @@ index 0000000..fe484bf
 +                    chs[j] = s.channels.get(j).channel;
 +                }
 +                item.channels = chs;
++                item.profileLabel = resolveProfileLabel(s.userId, s.packageName);
 +                out[i] = item;
 +            }
 +            return out;
@@ -1357,6 +1498,7 @@ index 0000000..fe484bf
 +            TripwireAppDetail detail = new TripwireAppDetail();
 +            detail.userId = userId;
 +            detail.packageName = packageName;
++            detail.profileLabel = resolveProfileLabel(userId, packageName);
 +            if (snap != null) {
 +                detail.lastSeenSec = snap.lastSeenSec;
 +                detail.totalSessions = snap.totalSessions;
@@ -1385,8 +1527,11 @@ index 0000000..fe484bf
 +            DecoyPolicy policy = mPolicy;
 +            int[] modes = new int[SurfaceCatalog.SURFACE_COUNT];
 +            boolean platformSigned = isPlatformSigned(packageName);
++            boolean identified = !platformSigned && isIdentifiedApp(userId, packageName);
 +            for (int s = 0; s < SurfaceCatalog.SURFACE_COUNT; s++) {
-+                modes[s] = platformSigned ? DecoyPolicy.DECOY_OFF : policy.modeFor(userId, packageName, s);
++                modes[s] = platformSigned
++                        ? DecoyPolicy.DECOY_OFF
++                        : policy.modeFor(userId, packageName, s, identified);
 +            }
 +            detail.decoyModes = modes;
 +            return detail;
@@ -1415,15 +1560,21 @@ index 0000000..fe484bf
 +        long token = Binder.clearCallingIdentity();
 +        try {
 +            long nowMs = System.currentTimeMillis();
-+            synchronized (mConfigLock) {
++            synchronized (mStorageLock) {
 +                mPolicy = mPolicy.withHistory(enabled, retentionDays);
 +                writeConfigLocked(mPolicy);
-+            }
-+            Set<Integer> users = ownerAndSlotUserIds();
-+            for (int u : users) {
-+                mStore.setHistoryEnabled(u, enabled, retentionDays, nowMs);
-+                if (!enabled) {
-+                    deleteHistoryFile(u);
++                Set<Integer> users = ownerAndSlotUserIds();
++                for (int u : users) {
++                    mStore.setHistoryEnabled(u, enabled, retentionDays, nowMs);
++                    if (!enabled) {
++                        if (mUnlockedUsers.contains(u)) {
++                            deleteHistoryFileLocked(u);
++                        } else {
++                            mPendingHistoryDeleteUsers.add(u);
++                        }
++                    } else if (mUnlockedUsers.contains(u) && mLoadedUsers.contains(u)) {
++                        flushHistoryForUserLocked(u, nowMs);
++                    }
 +                }
 +            }
 +            EventLog.writeEvent(EVENT_TRIPWIRE_HISTORY, UserHandle.USER_SYSTEM, enabled ? 1 : 0, retentionDays);
@@ -1437,7 +1588,7 @@ index 0000000..fe484bf
 +        enforceManage();
 +        long token = Binder.clearCallingIdentity();
 +        try {
-+            synchronized (mConfigLock) {
++            synchronized (mStorageLock) {
 +                mPolicy = mPolicy.withDefaultBait(enabled);
 +                writeConfigLocked(mPolicy);
 +            }
@@ -1464,7 +1615,10 @@ index 0000000..fe484bf
 +            if (isPlatformSigned(packageName)) {
 +                throw new IllegalArgumentException("platform-signed packages accept no Tripwire decoy");
 +            }
-+            synchronized (mConfigLock) {
++            if (mode == DecoyPolicy.DECOY_BAIT && isIdentifiedApp(userId, packageName)) {
++                throw new IllegalArgumentException("Identified packages accept no Tripwire invisible bait");
++            }
++            synchronized (mStorageLock) {
 +                mPolicy = mPolicy.withAppOverride(userId, packageName, surface, mode);
 +                writeConfigLocked(mPolicy);
 +            }
@@ -1479,10 +1633,16 @@ index 0000000..fe484bf
 +        enforceManage();
 +        long token = Binder.clearCallingIdentity();
 +        try {
-+            Set<Integer> users = ownerAndSlotUserIds();
-+            for (int u : users) {
-+                mStore.clearUser(u);
-+                deleteHistoryFile(u);
++            synchronized (mStorageLock) {
++                Set<Integer> users = ownerAndSlotUserIds();
++                for (int u : users) {
++                    mStore.clearUser(u);
++                    if (mUnlockedUsers.contains(u)) {
++                        deleteHistoryFileLocked(u);
++                    } else {
++                        mPendingHistoryDeleteUsers.add(u);
++                    }
++                }
 +            }
 +            EventLog.writeEvent(EVENT_TRIPWIRE_CLEARED, UserHandle.USER_SYSTEM);
 +        } finally {
@@ -1497,9 +1657,11 @@ index 0000000..fe484bf
 +        long token = Binder.clearCallingIdentity();
 +        try {
 +            requireOwnerOrSlotUser(userId);
-+            mStore.clearApp(userId, packageName);
-+            if (mPolicy.historyEnabled()) {
-+                flushHistoryForUser(userId);
++            synchronized (mStorageLock) {
++                mStore.clearApp(userId, packageName);
++                if (mPolicy.historyEnabled()) {
++                    flushHistoryForUserLocked(userId, System.currentTimeMillis());
++                }
 +            }
 +            EventLog.writeEvent(EVENT_TRIPWIRE_CLEARED, userId);
 +        } finally {
@@ -1511,12 +1673,29 @@ index 0000000..fe484bf
 +    public void reportExternalTouch(int targetUid, String targetPackage, int channel,
 +            boolean wasDenied, boolean isDecoyHit, boolean usedSubstitute) {
 +        mContext.enforceCallingPermission(PERM_REPORT, TAG + " report");
-+        enqueueTouch(targetUid, targetPackage, channel, wasDenied, isDecoyHit, usedSubstitute, false, false);
++        final int callingUser = UserHandle.getCallingUserId();
++        long token = Binder.clearCallingIdentity();
++        try {
++            if (isDecoyUser(callingUser)) {
++                return;
++            }
++            if (targetUid < 0 || UserHandle.getAppId(targetUid) < Process.FIRST_APPLICATION_UID) {
++                return;
++            }
++            String verifiedPkg = verifyPackageForUid(targetUid, targetPackage);
++            if (verifiedPkg == null) {
++                return;
++            }
++            enqueueTouch(targetUid, verifiedPkg, channel, wasDenied, isDecoyHit, usedSubstitute, false, false);
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
 +    }
 +
 +    @Override
 +    public TripwireDecoyConfig getDecoyConfigForUid(int targetUid, int surface) {
 +        mContext.enforceCallingPermission(PERM_READ_DECOY_CONFIG, TAG + " decoy config");
++        final int callingUser = UserHandle.getCallingUserId();
 +        TripwireDecoyConfig cfg = new TripwireDecoyConfig();
 +        cfg.mode = DecoyPolicy.DECOY_OFF;
 +        cfg.seed = 0L;
@@ -1525,6 +1704,9 @@ index 0000000..fe484bf
 +        }
 +        long token = Binder.clearCallingIdentity();
 +        try {
++            if (isDecoyUser(callingUser)) {
++                return cfg;
++            }
 +            int mode = resolveDecoyMode(targetUid, surface);
 +            cfg.mode = mode;
 +            cfg.seed = mode == DecoyPolicy.DECOY_OFF ? 0L : resolveDecoySeed(targetUid);
@@ -1542,14 +1724,15 @@ index 0000000..fe484bf
 +            return DecoyPolicy.DECOY_OFF;
 +        }
 +        int userId = UserHandle.getUserId(uid);
-+        if (isDecoyUser(userId)) {
++        if (isDecoyUser(userId) || isPlatformSignedUid(uid)) {
 +            return DecoyPolicy.DECOY_OFF;
 +        }
 +        String pkg = resolvePackage(uid, null);
 +        if (!SurfaceCatalog.validPackage(pkg) || isPlatformSigned(pkg)) {
 +            return DecoyPolicy.DECOY_OFF;
 +        }
-+        return mPolicy.modeFor(userId, pkg, surface);
++        boolean identified = isIdentifiedUid(uid);
++        return mPolicy.modeFor(userId, pkg, surface, identified);
 +    }
 +
 +    private long resolveDecoySeed(int uid) {
@@ -1557,11 +1740,11 @@ index 0000000..fe484bf
 +            return 0L;
 +        }
 +        int userId = UserHandle.getUserId(uid);
-+        if (isDecoyUser(userId)) {
++        if (isDecoyUser(userId) || isPlatformSignedUid(uid)) {
 +            return 0L;
 +        }
 +        String pkg = resolvePackage(uid, null);
-+        if (!SurfaceCatalog.validPackage(pkg)) {
++        if (!SurfaceCatalog.validPackage(pkg) || isPlatformSigned(pkg)) {
 +            return 0L;
 +        }
 +        return DecoyPolicy.seedFor(mSalt, userId, pkg);
@@ -1637,6 +1820,47 @@ index 0000000..fe484bf
 +        return c != null && c.hasPersona(uid);
 +    }
 +
++    private boolean isIdentifiedUid(int uid) {
++        CompartmentsInternal c = LocalServices.getService(CompartmentsInternal.class);
++        return c != null && c.isIdentified(uid);
++    }
++
++    private boolean isIdentifiedApp(int userId, String packageName) {
++        CompartmentsInternal c = LocalServices.getService(CompartmentsInternal.class);
++        return c != null && c.isIdentified(userId, packageName);
++    }
++
++    @Nullable
++    private String resolveProfileLabel(int userId, String packageName) {
++        if (userId <= UserHandle.USER_SYSTEM || packageName == null) {
++            return null;
++        }
++        AppProfilesInternal api = LocalServices.getService(AppProfilesInternal.class);
++        if (api == null) {
++            return null;
++        }
++        AppProfileInfo info = api.getProfile(packageName, userId);
++        return (info != null && info.label != null && !info.label.isEmpty()) ? info.label : null;
++    }
++
++    private boolean isPlatformSignedUid(int uid) {
++        if (uid < 0 || UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {
++            return true;
++        }
++        Boolean cached = mPlatformSignedUidCache.get(uid);
++        if (cached != null) {
++            return cached;
++        }
++        try {
++            boolean signed = mContext.getPackageManager().checkSignatures(uid, Process.SYSTEM_UID)
++                    == PackageManager.SIGNATURE_MATCH;
++            mPlatformSignedUidCache.put(uid, signed);
++            return signed;
++        } catch (RuntimeException e) {
++            return false;
++        }
++    }
++
 +    private boolean isPlatformSigned(String packageName) {
 +        if (packageName == null) {
 +            return false;
@@ -1664,46 +1888,77 @@ index 0000000..fe484bf
 +        if (cached != null) {
 +            return cached;
 +        }
-+        if (mPmi == null) {
++        String chosen = firstValidPackageForUid(uid);
++        if (chosen != null) {
++            mPackageOfUid.put(uid, chosen);
++        }
++        return chosen;
++    }
++
++    @Nullable
++    private String verifyPackageForUid(int uid, @Nullable String supplied) {
++        String[] pkgs = mContext.getPackageManager().getPackagesForUid(uid);
++        if (pkgs == null || pkgs.length == 0) {
 +            return null;
 +        }
-+        String raw = mPmi.getNameForUid(uid);
-+        if (raw == null) {
++        if (supplied != null) {
++            if (!SurfaceCatalog.validPackage(supplied)) {
++                return null;
++            }
++            for (String p : pkgs) {
++                if (supplied.equals(p)) {
++                    return supplied;
++                }
++            }
 +            return null;
 +        }
-+        int colon = raw.indexOf(':');
-+        String candidate = colon > 0 ? raw.substring(0, colon) : raw;
-+        if (SurfaceCatalog.validPackage(candidate)) {
-+            mPackageOfUid.put(uid, candidate);
-+            return candidate;
++        return smallestValidPackage(pkgs);
++    }
++
++    @Nullable
++    private String firstValidPackageForUid(int uid) {
++        String[] pkgs = mContext.getPackageManager().getPackagesForUid(uid);
++        return pkgs == null ? null : smallestValidPackage(pkgs);
++    }
++
++    @Nullable
++    private static String smallestValidPackage(String[] pkgs) {
++        String best = null;
++        for (String p : pkgs) {
++            if (SurfaceCatalog.validPackage(p) && (best == null || p.compareTo(best) < 0)) {
++                best = p;
++            }
 +        }
-+        return null;
++        return best;
 +    }
 +
 +    private void removeAppOnWorker(int userId, String packageName) {
-+        mStore.clearApp(userId, packageName);
-+        synchronized (mConfigLock) {
++        synchronized (mStorageLock) {
++            mStore.clearApp(userId, packageName);
 +            DecoyPolicy next = mPolicy.withoutApp(userId, packageName);
 +            if (!next.equals(mPolicy)) {
 +                mPolicy = next;
 +                writeConfigLocked(mPolicy);
 +            }
-+        }
-+        if (mPolicy.historyEnabled()) {
-+            flushHistoryForUser(userId);
++            if (mPolicy.historyEnabled()) {
++                flushHistoryForUserLocked(userId, System.currentTimeMillis());
++            }
 +        }
 +    }
 +
 +    private void removeUserOnWorker(int userId) {
-+        mStore.clearUser(userId);
-+        synchronized (mConfigLock) {
++        synchronized (mStorageLock) {
++            mStore.clearUser(userId);
++            mUnlockedUsers.remove(userId);
++            mLoadedUsers.remove(userId);
++            mPendingHistoryDeleteUsers.remove(userId);
 +            DecoyPolicy next = mPolicy.withoutUser(userId);
 +            if (!next.equals(mPolicy)) {
 +                mPolicy = next;
 +                writeConfigLocked(mPolicy);
 +            }
++            deleteHistoryFileLocked(userId);
 +        }
-+        deleteHistoryFile(userId);
 +    }
 +
 +    // ---------------------------------------------------------------- storage (CE only)
@@ -1714,21 +1969,25 @@ index 0000000..fe484bf
 +    }
 +
 +    private void flushAllHistoryLockedSafe() {
-+        if (!mOwnerUnlocked || !mPolicy.historyEnabled()) {
-+            return;
-+        }
-+        for (int u : ownerAndSlotUserIds()) {
-+            flushHistoryForUser(u);
++        synchronized (mStorageLock) {
++            if (!mOwnerUnlocked || !mPolicy.historyEnabled()) {
++                return;
++            }
++            long nowMs = System.currentTimeMillis();
++            for (int u : ownerAndSlotUserIds()) {
++                flushHistoryForUserLocked(u, nowMs);
++            }
 +        }
 +    }
 +
-+    private void flushHistoryForUser(int userId) {
-+        if (!mOwnerUnlocked || isDecoyUser(userId) || !mPolicy.historyEnabled()) {
++    private void flushHistoryForUserLocked(int userId, long nowMs) {
++        if (!mOwnerUnlocked || !mUnlockedUsers.contains(userId) || !mLoadedUsers.contains(userId)
++                || isDecoyUser(userId) || !mPolicy.historyEnabled()) {
 +            return;
 +        }
-+        Map<String, List<TripwireStore.ChannelCounters>> deltas = mStore.persistableDeltas(userId);
++        Map<String, List<TripwireStore.ChannelCounters>> deltas = mStore.persistableDeltas(userId, nowMs);
 +        if (deltas.isEmpty()) {
-+            deleteHistoryFile(userId);
++            deleteHistoryFileLocked(userId);
 +            return;
 +        }
 +        File dir = userCeDir(userId);
@@ -1739,36 +1998,39 @@ index 0000000..fe484bf
 +        writeAtomic(af, HistoryCodec.encodeHistory(deltas));
 +    }
 +
-+    private Map<String, List<TripwireStore.ChannelCounters>> readHistoryFile(int userId) {
++    private Map<String, List<TripwireStore.ChannelCounters>> readHistoryFileLocked(int userId) {
 +        File dir = new File(Environment.getDataSystemCeDirectory(userId), "tripwire");
 +        File f = new File(dir, "history.v1");
-+        if (!f.isFile() || f.length() > HistoryCodec.MAX_BYTES) {
-+            return java.util.Collections.emptyMap();
++        AtomicFile af = new AtomicFile(f);
++        if (!af.exists() || (f.isFile() && f.length() > HistoryCodec.MAX_BYTES)) {
++            return Collections.emptyMap();
 +        }
 +        try {
-+            return HistoryCodec.decodeHistory(new AtomicFile(f).readFully());
++            return HistoryCodec.decodeHistory(af.readFully());
 +        } catch (IOException e) {
 +            Slog.w(TAG, "history.v1 unreadable for user " + userId + ", starting empty");
-+            return java.util.Collections.emptyMap();
++            return Collections.emptyMap();
 +        }
 +    }
 +
-+    private void deleteHistoryFile(int userId) {
++    private void deleteHistoryFileLocked(int userId) {
 +        File dir = new File(Environment.getDataSystemCeDirectory(userId), "tripwire");
-+        File f = new File(dir, "history.v1");
-+        if (f.exists() && !f.delete()) {
-+            Slog.w(TAG, "could not delete history.v1 for user " + userId);
++        if (!dir.isDirectory()) {
++            return;
 +        }
++        // AtomicFile.delete() removes base, .new, and legacy .bak so an interrupted write cannot resurrect.
++        new AtomicFile(new File(dir, "history.v1")).delete();
 +    }
 +
 +    private DecoyPolicy readConfigLocked() {
 +        File dir = new File(Environment.getDataSystemCeDirectory(UserHandle.USER_SYSTEM), "tripwire");
 +        File f = new File(dir, "config.v1");
-+        if (!f.isFile() || f.length() > HistoryCodec.MAX_BYTES) {
++        AtomicFile af = new AtomicFile(f);
++        if (!af.exists() || (f.isFile() && f.length() > HistoryCodec.MAX_BYTES)) {
 +            return DecoyPolicy.DEFAULT;
 +        }
 +        try {
-+            return HistoryCodec.decodeConfig(new AtomicFile(f).readFully());
++            return HistoryCodec.decodeConfig(af.readFully());
 +        } catch (IOException e) {
 +            Slog.w(TAG, "config.v1 unreadable, resetting to defaults");
 +            return DecoyPolicy.DEFAULT;
@@ -1845,6 +2107,8 @@ index 0000000..fe484bf
 +        switch (op) {
 +            case AppOpsManager.OP_FINE_LOCATION:
 +            case AppOpsManager.OP_COARSE_LOCATION:
++            case AppOpsManager.OP_MONITOR_LOCATION:
++            case AppOpsManager.OP_MONITOR_HIGH_POWER_LOCATION:
 +                return SurfaceCatalog.CHANNEL_LOCATION;
 +            case AppOpsManager.OP_WIFI_SCAN:
 +                return SurfaceCatalog.CHANNEL_WIFI_SCAN;
@@ -1864,6 +2128,7 @@ index 0000000..fe484bf
 +                return SurfaceCatalog.CHANNEL_CALENDAR;
 +            case AppOpsManager.OP_READ_MEDIA_IMAGES:
 +            case AppOpsManager.OP_READ_MEDIA_VIDEO:
++            case AppOpsManager.OP_READ_MEDIA_AUDIO:
 +                return SurfaceCatalog.CHANNEL_PHOTOS_MEDIA;
 +            case AppOpsManager.OP_READ_EXTERNAL_STORAGE:
 +            case AppOpsManager.OP_MANAGE_EXTERNAL_STORAGE:
@@ -1875,10 +2140,10 @@ index 0000000..fe484bf
 +}
 diff --git a/services/core/java/com/android/server/tripwire/TripwireStore.java b/services/core/java/com/android/server/tripwire/TripwireStore.java
 new file mode 100644
-index 0000000..f264270
+index 0000000..30f0026
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/TripwireStore.java
-@@ -0,0 +1,547 @@
+@@ -0,0 +1,676 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.server.tripwire;
 +
@@ -1927,8 +2192,8 @@ index 0000000..f264270
 +            }
 +            if (fgSessions < 0 || bgSessions < 0 || deniedAttempts < 0
 +                    || decoyHits < 0 || substituteSessions < 0
-+                    || firstSeenSec < 0L || lastSeenSec < 0L) {
-+                throw new IllegalArgumentException("negative counter or timestamp");
++                    || firstSeenSec < 0L || lastSeenSec < 0L || firstSeenSec > lastSeenSec) {
++                throw new IllegalArgumentException("invalid counter or timestamp");
 +            }
 +            this.channel = channel;
 +            this.fgSessions = fgSessions;
@@ -2019,6 +2284,9 @@ index 0000000..f264270
 +        long firstSeenSec;
 +        long lastSeenSec;
 +        int label = SurfaceCatalog.LABEL_OBSERVED;
++        long persistFirstSeenSec = -1L;
++        long persistLastSeenSec = -1L;
++        int persistLabel = SurfaceCatalog.LABEL_OBSERVED;
 +
 +        MutableCounters(long nowSec) {
 +            firstSeenSec = nowSec;
@@ -2136,9 +2404,12 @@ index 0000000..f264270
 +            boolean startSession, long nowSec) {
 +        UserState u = userState(userId);
 +        AppRecord app = u.apps.get(packageName);
++        if (!startSession && (app == null || app.channels.get(channel) == null)) {
++            return;
++        }
 +        if (app == null) {
 +            if (u.apps.size() >= MAX_PACKAGES_PER_USER) {
-+                evictOne(u);
++                evictOne(userId, u);
 +            }
 +            app = new AppRecord(packageName, nowSec);
 +            u.apps.put(packageName, app);
@@ -2160,6 +2431,17 @@ index 0000000..f264270
 +        int lbl = SurfaceCatalog.labelFor(channel, isBackground, isDecoyHit);
 +        if (lbl == SurfaceCatalog.LABEL_INFERRED) {
 +            c.label = SurfaceCatalog.LABEL_INFERRED;
++        }
++        if (u.historyEnabled && (startSession || c.persistFirstSeenSec >= 0L)) {
++            if (c.persistFirstSeenSec < 0L || nowSec < c.persistFirstSeenSec) {
++                c.persistFirstSeenSec = nowSec;
++            }
++            if (nowSec > c.persistLastSeenSec) {
++                c.persistLastSeenSec = nowSec;
++            }
++            if (lbl == SurfaceCatalog.LABEL_INFERRED) {
++                c.persistLabel = SurfaceCatalog.LABEL_INFERRED;
++            }
 +        }
 +        if (startSession) {
 +            if (isBackground) {
@@ -2184,7 +2466,7 @@ index 0000000..f264270
 +        }
 +    }
 +
-+    private void evictOne(UserState u) {
++    private void evictOne(int userId, UserState u) {
 +        String victimNoBait = null;
 +        long victimNoBaitSeen = Long.MAX_VALUE;
 +        String victimAny = null;
@@ -2203,6 +2485,7 @@ index 0000000..f264270
 +        if (victim != null) {
 +            u.apps.remove(victim);
 +            u.baseline.remove(victim);
++            mCoalescer.clearApp(userId, victim);
 +        }
 +    }
 +
@@ -2257,6 +2540,12 @@ index 0000000..f264270
 +        return out;
 +    }
 +
++    /**
++     * Live history opt-in/opt-out or retention update. Enabling from off snapshots the
++     * pre-enable baseline and resets persistable timestamps/labels so pre-opt-in touches
++     * never leak to disk (ADR-157, ADR-449). Updating retention while enabled prunes
++     * entries outside the new retention window immediately.
++     */
 +    public synchronized void setHistoryEnabled(int userId, boolean enabled, int retentionDays, long nowMs) {
 +        if (userId < 0) {
 +            throw new IllegalArgumentException("negative userId: " + userId);
@@ -2270,20 +2559,53 @@ index 0000000..f264270
 +        u.retentionDays = retentionDays;
 +        if (!enabled) {
 +            u.baseline.clear();
++            resetPersistMetadata(u);
 +            return;
 +        }
 +        if (!wasEnabled) {
 +            // Snapshot pre-enable live memory counts so enabling history never persists
 +            // counts recorded while history was off (ADR-157, ADR-449).
 +            u.baseline = snapshotBaseline(u);
++            resetPersistMetadata(u);
++        } else {
++            pruneExpired(userId, u, nowMs);
 +        }
 +    }
 +
-+    public synchronized Map<String, List<ChannelCounters>> persistableDeltas(int userId) {
++    /**
++     * Restores already-enabled history state when a user unlocks after boot: unlike a
++     * live off-to-on toggle, pre-unlock BFU touches arrived while history was already
++     * opted in and must not be subtracted into a baseline.
++     */
++    public synchronized void restoreHistoryEnabledOnUnlock(int userId, int retentionDays, long nowMs) {
++        if (userId < 0) {
++            throw new IllegalArgumentException("negative userId: " + userId);
++        }
++        if (retentionDays < MIN_RETENTION_DAYS || retentionDays > MAX_RETENTION_DAYS) {
++            throw new IllegalArgumentException("retentionDays out of range: " + retentionDays);
++        }
++        UserState u = userState(userId);
++        u.historyEnabled = true;
++        u.retentionDays = retentionDays;
++        u.baseline.clear();
++        for (AppRecord r : u.apps.values()) {
++            for (MutableCounters c : r.channels.values()) {
++                if (c.persistFirstSeenSec < 0L) {
++                    c.persistFirstSeenSec = c.firstSeenSec;
++                    c.persistLastSeenSec = c.lastSeenSec;
++                    c.persistLabel = c.label;
++                }
++            }
++        }
++        pruneExpired(userId, u, nowMs);
++    }
++
++    public synchronized Map<String, List<ChannelCounters>> persistableDeltas(int userId, long nowMs) {
 +        UserState u = mUsers.get(userId);
 +        if (u == null || !u.historyEnabled) {
 +            return Collections.emptyMap();
 +        }
++        long cutoffSec = cutoffSec(u.retentionDays, nowMs);
 +        Map<String, List<ChannelCounters>> out = new TreeMap<>();
 +        for (AppRecord r : u.apps.values()) {
 +            Map<Integer, MutableCounters> baseApp = u.baseline.get(r.packageName);
@@ -2298,8 +2620,16 @@ index 0000000..f264270
 +                int dec = Math.max(0, live.decoyHits - (base == null ? 0 : base.decoyHits));
 +                int sub = Math.max(0, live.substituteSessions - (base == null ? 0 : base.substituteSessions));
 +                if (fg > 0 || bg > 0 || den > 0 || dec > 0 || sub > 0) {
++                    long last = live.persistLastSeenSec >= 0L ? live.persistLastSeenSec : live.lastSeenSec;
++                    if (last < cutoffSec) {
++                        continue;
++                    }
++                    long first = live.persistFirstSeenSec >= 0L ? live.persistFirstSeenSec : live.firstSeenSec;
++                    if (first > last) {
++                        first = last;
++                    }
 +                    list.add(new ChannelCounters(ch, fg, bg, den, dec, sub,
-+                            live.firstSeenSec, live.lastSeenSec, live.label));
++                            first, last, live.persistLabel));
 +                }
 +            }
 +            if (!list.isEmpty()) {
@@ -2311,7 +2641,7 @@ index 0000000..f264270
 +
 +    /**
 +     * Merges persisted history loaded on user unlock into live memory, pruning entries
-+     * older than the configured retention window while leaving pre-unlock baseline intact.
++     * older than the configured retention window while leaving pre-unlock counts intact.
 +     */
 +    public synchronized void mergePersistedHistory(int userId,
 +            Map<String, List<ChannelCounters>> loaded, long nowMs) {
@@ -2319,8 +2649,7 @@ index 0000000..f264270
 +            return;
 +        }
 +        UserState u = userState(userId);
-+        long nowSec = Math.max(0L, nowMs) / 1000L;
-+        long cutoffSec = Math.max(0L, nowSec - (long) u.retentionDays * SECONDS_PER_DAY);
++        long cutoffSec = cutoffSec(u.retentionDays, nowMs);
 +        for (Map.Entry<String, List<ChannelCounters>> e : loaded.entrySet()) {
 +            String pkg = e.getKey();
 +            if (!SurfaceCatalog.validPackage(pkg) || e.getValue() == null) {
@@ -2338,7 +2667,7 @@ index 0000000..f264270
 +            AppRecord app = u.apps.get(pkg);
 +            if (app == null) {
 +                if (u.apps.size() >= MAX_PACKAGES_PER_USER) {
-+                    evictOne(u);
++                    evictOne(userId, u);
 +                }
 +                app = new AppRecord(pkg, kept.get(0).lastSeenSec);
 +                u.apps.put(pkg, app);
@@ -2368,8 +2697,73 @@ index 0000000..f264270
 +                if (cc.label == SurfaceCatalog.LABEL_INFERRED) {
 +                    cur.label = SurfaceCatalog.LABEL_INFERRED;
 +                }
++                if (cur.persistFirstSeenSec < 0L || cc.firstSeenSec < cur.persistFirstSeenSec) {
++                    cur.persistFirstSeenSec = cc.firstSeenSec;
++                }
++                if (cc.lastSeenSec > cur.persistLastSeenSec) {
++                    cur.persistLastSeenSec = cc.lastSeenSec;
++                }
++                if (cc.label == SurfaceCatalog.LABEL_INFERRED) {
++                    cur.persistLabel = SurfaceCatalog.LABEL_INFERRED;
++                }
 +            }
 +        }
++    }
++
++    private void pruneExpired(int userId, UserState u, long nowMs) {
++        long cutoffSec = cutoffSec(u.retentionDays, nowMs);
++        Iterator<Map.Entry<String, AppRecord>> appIt = u.apps.entrySet().iterator();
++        while (appIt.hasNext()) {
++            Map.Entry<String, AppRecord> entry = appIt.next();
++            String pkg = entry.getKey();
++            AppRecord r = entry.getValue();
++            Map<Integer, MutableCounters> baseApp = u.baseline.get(pkg);
++            long maxSeen = 0L;
++            Iterator<Map.Entry<Integer, MutableCounters>> chIt = r.channels.entrySet().iterator();
++            while (chIt.hasNext()) {
++                Map.Entry<Integer, MutableCounters> chEntry = chIt.next();
++                MutableCounters c = chEntry.getValue();
++                if (c.lastSeenSec < cutoffSec) {
++                    chIt.remove();
++                    if (baseApp != null) {
++                        baseApp.remove(chEntry.getKey());
++                    }
++                } else if (c.lastSeenSec > maxSeen) {
++                    maxSeen = c.lastSeenSec;
++                }
++            }
++            if (r.channels.isEmpty()) {
++                appIt.remove();
++                u.baseline.remove(pkg);
++                mCoalescer.clearApp(userId, pkg);
++            } else {
++                r.lastSeenSec = maxSeen;
++                if (baseApp != null && baseApp.isEmpty()) {
++                    u.baseline.remove(pkg);
++                }
++            }
++        }
++        Iterator<RecentEvent> recIt = u.recent.iterator();
++        while (recIt.hasNext()) {
++            if (recIt.next().atSec < cutoffSec) {
++                recIt.remove();
++            }
++        }
++    }
++
++    private static void resetPersistMetadata(UserState u) {
++        for (AppRecord r : u.apps.values()) {
++            for (MutableCounters c : r.channels.values()) {
++                c.persistFirstSeenSec = -1L;
++                c.persistLastSeenSec = -1L;
++                c.persistLabel = SurfaceCatalog.LABEL_OBSERVED;
++            }
++        }
++    }
++
++    private static long cutoffSec(int retentionDays, long nowMs) {
++        long nowSec = Math.max(0L, nowMs) / 1000L;
++        return Math.max(0L, nowSec - (long) retentionDays * SECONDS_PER_DAY);
 +    }
 +
 +    public synchronized void clearUser(int userId) {

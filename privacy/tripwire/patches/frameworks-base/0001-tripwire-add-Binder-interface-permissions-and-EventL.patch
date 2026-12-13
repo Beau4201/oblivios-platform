@@ -1,20 +1,20 @@
-From 92aa0694cc9a418074952ac8a53c220d210fbdb5 Mon Sep 17 00:00:00 2001
+From 2afc87b11525c313fdeb712fa57e841081b7ed91 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
-Date: Sun, 13 Dec 2026 19:25:51 +0100
-Subject: [PATCH 1/3] tripwire: add Binder interface, permissions and EventLog
+Date: Sun, 13 Dec 2026 20:33:35 +0100
+Subject: [PATCH 1/3] tripwire: add Binder interface, permissions, and EventLog
  tags (ADR-449)
 
 ---
  .../internal/tripwire/ITripwireService.aidl   | 52 +++++++++++++++++++
- .../internal/tripwire/TripwireAppDetail.aidl  | 20 +++++++
- .../internal/tripwire/TripwireAppSummary.aidl | 17 ++++++
+ .../internal/tripwire/TripwireAppDetail.aidl  | 22 ++++++++
+ .../internal/tripwire/TripwireAppSummary.aidl | 19 +++++++
  .../tripwire/TripwireChannelRecord.aidl       | 20 +++++++
  .../tripwire/TripwireDecoyConfig.aidl         | 11 ++++
  .../internal/tripwire/TripwireSettings.aidl   | 12 +++++
  core/res/AndroidManifest.xml                  | 24 +++++++++
  core/res/res/values/strings.xml               |  6 +++
  .../com/android/server/EventLogTags.logtags   |  5 ++
- 9 files changed, 167 insertions(+)
+ 9 files changed, 171 insertions(+)
  create mode 100644 core/java/com/android/internal/tripwire/ITripwireService.aidl
  create mode 100644 core/java/com/android/internal/tripwire/TripwireAppDetail.aidl
  create mode 100644 core/java/com/android/internal/tripwire/TripwireAppSummary.aidl
@@ -82,10 +82,10 @@ index 0000000..eecef54
 +}
 diff --git a/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl b/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl
 new file mode 100644
-index 0000000..cc19e7d
+index 0000000..ee2bb94
 --- /dev/null
 +++ b/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,22 @@
 +/*
 + * SPDX-License-Identifier: Apache-2.0
 + */
@@ -105,13 +105,15 @@ index 0000000..cc19e7d
 +    TripwireChannelRecord[] channels;
 +    /** Effective decoy mode per surface (length SurfaceCatalog.SURFACE_COUNT = 5). */
 +    int[] decoyModes;
++    /** AppProfilesService badge label for APP_SLOT profiles; empty or null for User 0. */
++    String profileLabel;
 +}
 diff --git a/core/java/com/android/internal/tripwire/TripwireAppSummary.aidl b/core/java/com/android/internal/tripwire/TripwireAppSummary.aidl
 new file mode 100644
-index 0000000..0485ebe
+index 0000000..1b83228
 --- /dev/null
 +++ b/core/java/com/android/internal/tripwire/TripwireAppSummary.aidl
-@@ -0,0 +1,17 @@
+@@ -0,0 +1,19 @@
 +/*
 + * SPDX-License-Identifier: Apache-2.0
 + */
@@ -128,6 +130,8 @@ index 0000000..0485ebe
 +    int decoyHits;
 +    /** Channel ids that recorded at least one touch. */
 +    int[] channels;
++    /** AppProfilesService badge label for APP_SLOT profiles; empty or null for User 0. */
++    String profileLabel;
 +}
 diff --git a/core/java/com/android/internal/tripwire/TripwireChannelRecord.aidl b/core/java/com/android/internal/tripwire/TripwireChannelRecord.aidl
 new file mode 100644
