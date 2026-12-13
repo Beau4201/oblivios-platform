@@ -82,39 +82,45 @@ public final class TripwireOverviewActivity extends CollapsingToolbarBaseActivit
             screen.addPreference(intro);
 
             TripwirePresenter.OverviewPartition part = TripwirePresenter.partitionOverview(l.items);
-            PackageManager pm = ctx.getPackageManager();
 
             if (!part.baitHits.isEmpty()) {
                 PreferenceCategory baitGroup = category(ctx, R.string.tripwire_bait_hits_title);
                 screen.addPreference(baitGroup);
                 for (TripwirePresenter.OverviewItem item : part.baitHits) {
-                    baitGroup.addPreference(appRow(ctx, pm, item, true));
+                    baitGroup.addPreference(appRow(ctx, item, true));
                 }
             }
 
-            PreferenceCategory recentGroup = category(ctx, R.string.tripwire_recent_title);
-            screen.addPreference(recentGroup);
-            if (part.recent.isEmpty()) {
-                recentGroup.addPreference(ExitSettingsActivity.note(
-                        ctx, null, getString(R.string.tripwire_no_activity)));
-            } else {
-                for (TripwirePresenter.OverviewItem item : part.recent) {
-                    recentGroup.addPreference(appRow(ctx, pm, item, false));
+            // Bait-hit apps are not repeated under Recent; say "no activity" only when both groups are empty.
+            if (!part.recent.isEmpty() || part.baitHits.isEmpty()) {
+                PreferenceCategory recentGroup = category(ctx, R.string.tripwire_recent_title);
+                screen.addPreference(recentGroup);
+                if (part.recent.isEmpty()) {
+                    recentGroup.addPreference(ExitSettingsActivity.note(
+                            ctx, null, getString(R.string.tripwire_no_activity)));
+                } else {
+                    for (TripwirePresenter.OverviewItem item : part.recent) {
+                        recentGroup.addPreference(appRow(ctx, item, false));
+                    }
                 }
             }
 
             FooterPreference footer = new FooterPreference(ctx);
             boolean hist = l.settings != null && l.settings.historyEnabled;
-            footer.setSummary(hist
-                    ? getString(R.string.tripwire_overview_footer_history, l.settings.retentionDays)
-                    : getString(R.string.tripwire_overview_footer_memory));
+            if (hist) {
+                String daysText = getResources().getQuantityString(
+                        R.plurals.tripwire_retention_days, l.settings.retentionDays, l.settings.retentionDays);
+                footer.setSummary(getString(R.string.tripwire_overview_footer_history, daysText));
+            } else {
+                footer.setSummary(getString(R.string.tripwire_overview_footer_memory));
+            }
             screen.addPreference(footer);
         }
 
-        private Preference appRow(Context ctx, PackageManager pm,
-                TripwirePresenter.OverviewItem item, boolean emphasizeBait) {
+        private Preference appRow(Context ctx, TripwirePresenter.OverviewItem item, boolean emphasizeBait) {
             Preference p = new Preference(ctx);
             p.setPersistent(false);
+            PackageManager pm = TripwireAppActivity.packageManagerForUser(ctx, item.userId);
             CharSequence label = item.packageName;
             try {
                 ApplicationInfo info = pm.getApplicationInfo(item.packageName, 0);
@@ -124,7 +130,11 @@ public final class TripwireOverviewActivity extends CollapsingToolbarBaseActivit
                 // Keep package name when app icon cannot be resolved.
             }
             if (item.userId > 0) {
-                p.setTitle(getString(R.string.tripwire_profile_label, label, item.userId));
+                if (item.profileLabel != null && !item.profileLabel.isEmpty()) {
+                    p.setTitle(getString(R.string.tripwire_profile_badge_label, label, item.profileLabel));
+                } else {
+                    p.setTitle(getString(R.string.tripwire_profile_label, label, item.userId));
+                }
             } else {
                 p.setTitle(label);
             }
@@ -133,12 +143,18 @@ public final class TripwireOverviewActivity extends CollapsingToolbarBaseActivit
                             System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
                     : "";
             if (emphasizeBait) {
-                p.setSummary(getString(R.string.tripwire_row_bait_summary, item.decoyHits, ago));
+                String hits = getResources().getQuantityString(
+                        R.plurals.tripwire_bait_hits, item.decoyHits, item.decoyHits);
+                p.setSummary(getString(R.string.tripwire_row_bait_summary, hits, ago));
             } else if (item.bgSessions > 0) {
+                String sessions = getResources().getQuantityString(
+                        R.plurals.tripwire_sessions, item.totalSessions, item.totalSessions);
                 p.setSummary(getString(R.string.tripwire_row_bg_summary,
-                        item.totalSessions, item.bgSessions, ago));
+                        sessions, item.bgSessions, ago));
             } else {
-                p.setSummary(getString(R.string.tripwire_row_fg_summary, item.totalSessions, ago));
+                String sessions = getResources().getQuantityString(
+                        R.plurals.tripwire_sessions, item.totalSessions, item.totalSessions);
+                p.setSummary(getString(R.string.tripwire_row_fg_summary, sessions, ago));
             }
             p.setIntent(TripwireAppActivity.intentFor(ctx, item.userId, item.packageName));
             return p;

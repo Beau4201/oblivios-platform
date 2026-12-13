@@ -28,6 +28,33 @@ public final class TripwirePresenter {
     public static final int DECOY_BAIT = 1;
     public static final int DECOY_SUBSTITUTE = 2;
 
+    public static final int CHANNEL_CLIPBOARD_SILENT = 11;
+
+    /** Non-exclusive channel display flags preventing denied/bait counts from hiding allowed/bg sessions (TW-05). */
+    public static final class ChannelDisplay {
+        public final boolean showBait;
+        public final boolean showDenied;
+        public final boolean isSilentClipboard;
+        public final boolean showSessions;
+        public final int totalSessions;
+        public final int bgSessions;
+        public final int deniedAttempts;
+        public final int decoyHits;
+
+        ChannelDisplay(boolean showBait, boolean showDenied, boolean isSilentClipboard,
+                boolean showSessions, int totalSessions, int bgSessions,
+                int deniedAttempts, int decoyHits) {
+            this.showBait = showBait;
+            this.showDenied = showDenied;
+            this.isSilentClipboard = isSilentClipboard;
+            this.showSessions = showSessions;
+            this.totalSessions = totalSessions;
+            this.bgSessions = bgSessions;
+            this.deniedAttempts = deniedAttempts;
+            this.decoyHits = decoyHits;
+        }
+    }
+
     private static final int[] CHANNEL_TO_SURFACE = {
         SURFACE_SURROUNDINGS, // 0 LOCATION
         SURFACE_SURROUNDINGS, // 1 WIFI_SCAN
@@ -93,9 +120,15 @@ public final class TripwirePresenter {
         public final int bgSessions;
         public final int decoyHits;
         public final int[] channels;
+        public final String profileLabel;
 
         public OverviewItem(int userId, String packageName, long lastSeenSec,
                 int totalSessions, int bgSessions, int decoyHits, int[] channels) {
+            this(userId, packageName, lastSeenSec, totalSessions, bgSessions, decoyHits, channels, null);
+        }
+
+        public OverviewItem(int userId, String packageName, long lastSeenSec,
+                int totalSessions, int bgSessions, int decoyHits, int[] channels, String profileLabel) {
             this.userId = userId;
             this.packageName = packageName;
             this.lastSeenSec = lastSeenSec;
@@ -103,6 +136,7 @@ public final class TripwirePresenter {
             this.bgSessions = bgSessions;
             this.decoyHits = decoyHits;
             this.channels = channels == null ? new int[0] : channels.clone();
+            this.profileLabel = (profileLabel != null && !profileLabel.isEmpty()) ? profileLabel : null;
         }
     }
 
@@ -165,8 +199,7 @@ public final class TripwirePresenter {
                 }
                 if (item.decoyHits > 0) {
                     bait.add(item);
-                }
-                if (item.totalSessions > 0 || item.decoyHits > 0) {
+                } else if (item.totalSessions > 0) {
                     recent.add(item);
                 }
             }
@@ -193,10 +226,30 @@ public final class TripwirePresenter {
     }
 
     /**
-     * Offers one-tap switch to Substituted only for non-platform-signed apps that are not
-     * already Substituted (ADR-211, ADR-311, ADR-449). Never offers blocking.
+     * Computes non-exclusive display flags for a channel row so denied attempts or bait hits
+     * never hide allowed or background sessions, and "silent reads denied" stays scoped to
+     * {@link #CHANNEL_CLIPBOARD_SILENT} (TW-05).
      */
-    public static boolean shouldOfferSubstituteAction(int currentProfile, boolean isPlatformSigned) {
-        return !isPlatformSigned && currentProfile != ProfileRows.PROFILE_ISOLATED;
+    public static ChannelDisplay describeChannel(int channel, int fgSessions, int bgSessions,
+            int deniedAttempts, int decoyHits) {
+        int total = Math.max(0, fgSessions) + Math.max(0, bgSessions);
+        int bg = Math.max(0, bgSessions);
+        int denied = Math.max(0, deniedAttempts);
+        int bait = Math.max(0, decoyHits);
+        boolean showBait = bait > 0;
+        boolean showDenied = denied > 0;
+        boolean isSilentClip = channel == CHANNEL_CLIPBOARD_SILENT;
+        boolean showSessions = total > 0 && (total > denied + bait || (bg > 0 && !isSilentClip));
+        return new ChannelDisplay(showBait, showDenied, isSilentClip, showSessions,
+                total, bg, denied, bait);
+    }
+
+    /**
+     * Offers one-tap switch to Substituted only for non-platform-signed apps whose effective
+     * Compartments identity ({@link ProfileRows#identityOf}) is not already Substituted
+     * (ADR-211, ADR-311, ADR-449). Never offers blocking.
+     */
+    public static boolean shouldOfferSubstituteAction(int currentIdentity, boolean isPlatformSigned) {
+        return !isPlatformSigned && currentIdentity != ProfileRows.PROFILE_ISOLATED;
     }
 }

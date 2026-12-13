@@ -140,7 +140,7 @@ public final class ExitSettingsActivity extends CollapsingToolbarBaseActivity {
                     d.tripwireSettings = ts;
                     List<TripwirePresenter.OverviewItem> items = tripwire.getOverview();
                     TripwirePresenter.OverviewPartition part = TripwirePresenter.partitionOverview(items);
-                    d.tripwireActiveApps = part.recent.size();
+                    d.tripwireActiveApps = part.baitHits.size() + part.recent.size();
                     int hits = 0;
                     for (TripwirePresenter.OverviewItem item : part.baitHits) {
                         hits += item.decoyHits;
@@ -359,21 +359,23 @@ public final class ExitSettingsActivity extends CollapsingToolbarBaseActivity {
                 overridesPref.setSummary(allowed == 0 ? getString(R.string.overrides_none) : getString(R.string.overrides_summary, allowed));
             }
             if (tripwireOverviewPref != null) {
-                tripwireOverviewPref.setSummary(loaded.tripwireBaitHits > 0
-                        ? getString(R.string.tripwire_overview_summary_bait,
-                                loaded.tripwireBaitHits, loaded.tripwireActiveApps)
-                        : getString(R.string.tripwire_overview_summary_clean,
-                                loaded.tripwireActiveApps));
+                if (loaded.tripwireBaitHits > 0) {
+                    String hits = getResources().getQuantityString(
+                            R.plurals.tripwire_bait_hits, loaded.tripwireBaitHits, loaded.tripwireBaitHits);
+                    tripwireOverviewPref.setSummary(getString(
+                            R.string.tripwire_overview_summary_bait, hits, loaded.tripwireActiveApps));
+                } else {
+                    tripwireOverviewPref.setSummary(getString(
+                            R.string.tripwire_overview_summary_clean, loaded.tripwireActiveApps));
+                }
             }
             if (tripwireSettingsPref != null) {
                 TripwireSettings ts = loaded.tripwireSettings;
                 CharSequence mode = ts != null && ts.historyEnabled
                         ? getString(R.string.tripwire_mode_history, ts.retentionDays)
                         : getString(R.string.tripwire_mode_memory);
-                CharSequence bait = ts == null || ts.defaultBaitEnabled
-                        ? getString(R.string.tripwire_bait_on)
-                        : getString(R.string.tripwire_bait_off);
-                tripwireSettingsPref.setSummary(getString(R.string.tripwire_settings_summary, mode, bait));
+                // Slice 1: show memory/history mode only; invisible bait is Slice 3 (TW-04).
+                tripwireSettingsPref.setSummary(mode);
             }
         }
 

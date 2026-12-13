@@ -65,21 +65,30 @@ def check(app):
                 res_xml[os.path.join(root, f)] = read(os.path.join(root, f))
 
     strings = {}
+    plurals = {}
     for path, text in res_xml.items():
         if os.sep + "values" in path:
-            for s in ET.fromstring(text).iter("string"):
+            root = ET.fromstring(text)
+            for s in root.iter("string"):
                 strings[s.get("name")] = "".join(s.itertext())
+            for pl in root.iter("plurals"):
+                plurals[pl.get("name")] = ["".join(it.itertext()) for it in pl.iter("item")]
     drawables = {os.path.splitext(f)[0] for r, _, fs in os.walk(os.path.join(app, "res", "drawable")) for f in fs} \
         if os.path.isdir(os.path.join(app, "res", "drawable")) else set()
 
-    used_s, used_d = set(), set()
+    used_s, used_p, used_d = set(), set(), set()
     for text in list(src.values()) + [manifest] + [t for p, t in res_xml.items() if os.sep + "values" not in p]:
         used_s |= set(re.findall(r"R\.string\.(\w+)", text)) | set(re.findall(r"@string/(\w+)", text))
+        used_p |= set(re.findall(r"R\.plurals\.(\w+)", text)) | set(re.findall(r"@plurals/(\w+)", text))
         used_d |= set(re.findall(r"R\.drawable\.(\w+)", text)) | set(re.findall(r"@drawable/(\w+)", text))
     for n in sorted(used_s - set(strings)):
         problems.append(f"string {n} is used and not defined")
     for n in sorted(set(strings) - used_s):
         problems.append(f"string {n} is defined and not used")
+    for n in sorted(used_p - set(plurals)):
+        problems.append(f"plurals {n} is used and not defined")
+    for n in sorted(set(plurals) - used_p):
+        problems.append(f"plurals {n} is defined and not used")
     for n in sorted(used_d - drawables):
         problems.append(f"drawable {n} is used and not defined")
     for n in sorted(drawables - used_d):
@@ -124,6 +133,13 @@ def check(app):
         for w in FORBIDDEN_WORDS:
             if re.search(r"\b" + re.escape(w) + r"\b", v):
                 problems.append(f"string {n} uses the old word {w}")
+    for n, items in plurals.items():
+        for v in items:
+            if re.search(r"%(?!\d+\$|%)", v):
+                problems.append(f"plurals {n} has a placeholder without a number")
+            for w in FORBIDDEN_WORDS:
+                if re.search(r"\b" + re.escape(w) + r"\b", v):
+                    problems.append(f"plurals {n} uses the old word {w}")
     return problems
 
 

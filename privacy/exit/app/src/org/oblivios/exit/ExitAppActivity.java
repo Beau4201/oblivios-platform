@@ -353,11 +353,17 @@ public final class ExitAppActivity extends CollapsingToolbarBaseActivity {
                 twRow.setPersistent(false);
                 twRow.setTitle(R.string.tripwire_title);
                 if (tripwireDetail.decoyHits > 0) {
-                    twRow.setSummary(getString(R.string.tripwire_app_row_bait_summary,
-                            tripwireDetail.decoyHits, tripwireDetail.totalSessions));
+                    String hits = getResources().getQuantityString(
+                            R.plurals.tripwire_bait_hits, tripwireDetail.decoyHits, tripwireDetail.decoyHits);
+                    String sessions = getResources().getQuantityString(
+                            R.plurals.tripwire_sessions, tripwireDetail.totalSessions, tripwireDetail.totalSessions);
+                    twRow.setSummary(getString(R.string.tripwire_app_row_bait_summary, hits, sessions));
                 } else if (tripwireDetail.totalSessions > 0) {
-                    twRow.setSummary(getString(R.string.tripwire_app_row_summary,
-                            tripwireDetail.totalSessions, tripwireDetail.bgSessions));
+                    String sessions = getResources().getQuantityString(
+                            R.plurals.tripwire_sessions, tripwireDetail.totalSessions, tripwireDetail.totalSessions);
+                    twRow.setSummary(tripwireDetail.bgSessions > 0
+                            ? getString(R.string.tripwire_app_row_summary_bg, sessions, tripwireDetail.bgSessions)
+                            : sessions);
                 } else {
                     twRow.setSummary(R.string.tripwire_app_row_empty);
                 }

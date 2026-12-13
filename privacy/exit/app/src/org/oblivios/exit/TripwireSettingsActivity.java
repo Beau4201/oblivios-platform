@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.oblivios.exit;
 
+import android.app.AlertDialog;
 import android.content.Context;
 import android.os.Bundle;
 import android.view.MenuItem;
@@ -17,8 +18,9 @@ import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity;
 import com.android.settingslib.widget.FooterPreference;
 
 /**
- * Tripwire settings page inside Compartments (ADR-449): optional history toggle,
- * retention window (1 to 90 days), default invisible bait toggle, and clear-all action.
+ * Tripwire settings page inside Compartments (ADR-449, Slice 1): optional history toggle,
+ * retention window (1 to 90 days), and clear-all action with confirmation dialog.
+ * Invisible bait controls appear only once Slice 3 MediaProvider bait lands (TW-04).
  */
 public final class TripwireSettingsActivity extends CollapsingToolbarBaseActivity {
     private static final int[] RETENTION_CHOICES = {1, 7, 14, 30, 90};
@@ -100,8 +102,9 @@ public final class TripwireSettingsActivity extends CollapsingToolbarBaseActivit
                 CharSequence[] entries = new CharSequence[RETENTION_CHOICES.length];
                 CharSequence[] values = new CharSequence[RETENTION_CHOICES.length];
                 for (int i = 0; i < RETENTION_CHOICES.length; i++) {
-                    entries[i] = getString(R.string.tripwire_retention_days, RETENTION_CHOICES[i]);
-                    values[i] = Integer.toString(RETENTION_CHOICES[i]);
+                    int d = RETENTION_CHOICES[i];
+                    entries[i] = getResources().getQuantityString(R.plurals.tripwire_retention_days, d, d);
+                    values[i] = Integer.toString(d);
                 }
                 daysPref.setEntries(entries);
                 daysPref.setEntryValues(values);
@@ -115,33 +118,12 @@ public final class TripwireSettingsActivity extends CollapsingToolbarBaseActivit
                 histCat.addPreference(daysPref);
             }
 
-            PreferenceCategory baitCat = category(ctx, R.string.tripwire_decoys_category);
-            screen.addPreference(baitCat);
-
-            SwitchPreferenceCompat baitSwitch = new SwitchPreferenceCompat(ctx);
-            baitSwitch.setPersistent(false);
-            baitSwitch.setTitle(R.string.tripwire_default_bait_title);
-            baitSwitch.setSummary(R.string.tripwire_default_bait_summary);
-            baitSwitch.setChecked(s.defaultBaitEnabled);
-            baitSwitch.setOnPreferenceChangeListener((p, v) -> {
-                boolean on = (Boolean) v;
-                ProfileClient.write(() -> tripwire.setDefaultBaitEnabled(on), ok -> reader.run());
-                return false;
-            });
-            baitCat.addPreference(baitSwitch);
-
             Preference clear = new Preference(ctx);
             clear.setPersistent(false);
             clear.setTitle(R.string.tripwire_clear_all_title);
             clear.setSummary(R.string.tripwire_clear_all_summary);
             clear.setOnPreferenceClickListener(x -> {
-                ProfileClient.write(() -> tripwire.clearAll(), ok -> {
-                    Context c = getContext();
-                    if (c != null && ok) {
-                        Toast.makeText(c, R.string.tripwire_cleared_toast, Toast.LENGTH_SHORT).show();
-                    }
-                    reader.run();
-                });
+                confirmClearAll(ctx);
                 return true;
             });
             screen.addPreference(clear);
@@ -149,6 +131,22 @@ public final class TripwireSettingsActivity extends CollapsingToolbarBaseActivit
             FooterPreference footer = new FooterPreference(ctx);
             footer.setSummary(R.string.tripwire_settings_footer);
             screen.addPreference(footer);
+        }
+
+        private void confirmClearAll(Context ctx) {
+            new AlertDialog.Builder(ctx)
+                    .setTitle(R.string.tripwire_clear_all_dialog_title)
+                    .setMessage(R.string.tripwire_clear_all_dialog_message)
+                    .setPositiveButton(R.string.tripwire_clear_all_confirm, (d, which) ->
+                            ProfileClient.write(() -> tripwire.clearAll(), ok -> {
+                                Context c = getContext();
+                                if (c != null && ok) {
+                                    Toast.makeText(c, R.string.tripwire_cleared_toast, Toast.LENGTH_SHORT).show();
+                                }
+                                reader.run();
+                            }))
+                    .setNegativeButton(R.string.tripwire_clear_all_cancel, null)
+                    .show();
         }
 
         private static PreferenceCategory category(Context ctx, int title) {

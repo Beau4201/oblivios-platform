@@ -34,28 +34,25 @@ final class TripwireClient {
     }
 
     private ITripwireService service() {
-        if (!mLooked) {
-            ITripwireService found = null;
-            try {
-                Method get = Class.forName("android.os.ServiceManager").getMethod("getService", String.class);
-                IBinder binder = (IBinder) get.invoke(null, SERVICE_NAME);
-                found = binder == null ? null : ITripwireService.Stub.asInterface(binder);
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                // Image without TripwireService: stay unavailable cleanly.
-            }
-            mService = found;
-            mLooked = true;
+        ITripwireService current = mService;
+        if (mLooked && (current == null || current.asBinder().isBinderAlive())) {
+            return current;
         }
+        ITripwireService found = null;
+        try {
+            Method get = Class.forName("android.os.ServiceManager").getMethod("getService", String.class);
+            IBinder binder = (IBinder) get.invoke(null, SERVICE_NAME);
+            found = binder == null ? null : ITripwireService.Stub.asInterface(binder);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            // Image without TripwireService: stay unavailable cleanly.
+        }
+        mService = found;
+        mLooked = true;
         return mService;
     }
 
     boolean available() {
-        ITripwireService s = service();
-        if (s != null && !s.asBinder().isBinderAlive()) {
-            mLooked = false;
-            s = service();
-        }
-        return s != null;
+        return service() != null;
     }
 
     List<TripwirePresenter.OverviewItem> getOverview() {
@@ -73,7 +70,7 @@ final class TripwireClient {
                 if (a != null && a.packageName != null) {
                     out.add(new TripwirePresenter.OverviewItem(
                             a.userId, a.packageName, a.lastSeenSec,
-                            a.totalSessions, a.bgSessions, a.decoyHits, a.channels));
+                            a.totalSessions, a.bgSessions, a.decoyHits, a.channels, a.profileLabel));
                 }
             }
             return out;

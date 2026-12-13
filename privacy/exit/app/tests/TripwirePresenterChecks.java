@@ -68,11 +68,11 @@ public final class TripwirePresenterChecks {
         TripwirePresenter.OverviewPartition part = TripwirePresenter.partitionOverview(items);
         check(part.baitHits.size() == 1 && part.baitHits.get(0).packageName.equals("com.example.bait"),
                 "only bait-hit app in baitHits");
-        check(part.recent.size() == 3, "zero-session app omitted from recent");
+        // TW-10: bait-hit apps partition out of recent (no duplicate rows).
+        check(part.recent.size() == 2, "bait-hit and zero-session apps omitted from recent, got " + part.recent.size());
         check(part.recent.get(0).packageName.equals("com.example.new")
                 && part.recent.get(0).userId == 11, "most recent app first with slot userId preserved");
-        check(part.recent.get(1).packageName.equals("com.example.bait"), "second most recent");
-        check(part.recent.get(2).packageName.equals("com.example.old"), "oldest last");
+        check(part.recent.get(1).packageName.equals("com.example.old"), "oldest non-bait last");
         passed++;
     }
 
@@ -89,10 +89,36 @@ public final class TripwirePresenterChecks {
                 "Unlinked third-party gets Substitute action");
         check(TripwirePresenter.shouldOfferSubstituteAction(ProfileRows.PROFILE_TRUSTED, false),
                 "Identified third-party gets Substitute action");
+        check(TripwirePresenter.shouldOfferSubstituteAction(ProfileRows.IDENTITY_CUSTOM, false),
+                "Custom policy based on Substituted still offers Give substitute data (TW-10)");
         check(!TripwirePresenter.shouldOfferSubstituteAction(ProfileRows.PROFILE_ISOLATED, false),
                 "Already Substituted hides action");
         check(!TripwirePresenter.shouldOfferSubstituteAction(ProfileRows.PROFILE_PROTECTED, true),
                 "Platform-signed system app never gets action (ADR-211)");
+
+        // TW-05: denied attempts and bait hits must not hide allowed or background sessions.
+        TripwirePresenter.ChannelDisplay locMixed = TripwirePresenter.describeChannel(0, 31, 20, 1, 0);
+        check(locMixed.showSessions && locMixed.totalSessions == 51 && locMixed.bgSessions == 20
+                && locMixed.showDenied && !locMixed.isSilentClipboard && !locMixed.showBait,
+                "location mixed denied+allowed shows both sessions/bg and neutral denied");
+
+        TripwirePresenter.ChannelDisplay clipSilent = TripwirePresenter.describeChannel(11, 0, 3, 3, 0);
+        check(!clipSilent.showSessions && clipSilent.showDenied && clipSilent.isSilentClipboard,
+                "silent clipboard denied uses silent-reads wording only");
+
+        TripwirePresenter.ChannelDisplay contactsDeniedOnly = TripwirePresenter.describeChannel(7, 1, 0, 1, 0);
+        check(!contactsDeniedOnly.showSessions && contactsDeniedOnly.showDenied
+                && !contactsDeniedOnly.isSilentClipboard,
+                "contacts fg denied uses neutral denied wording");
+
+        TripwirePresenter.ChannelDisplay baitMixed = TripwirePresenter.describeChannel(14, 5, 1, 0, 2);
+        check(baitMixed.showBait && baitMixed.showSessions && baitMixed.totalSessions == 6
+                && baitMixed.bgSessions == 1,
+                "bait hits with normal sessions shows both");
+
+        TripwirePresenter.ChannelDisplay baitOnly = TripwirePresenter.describeChannel(16, 2, 0, 0, 2);
+        check(baitOnly.showBait && !baitOnly.showSessions,
+                "bait-only channel does not duplicate count as regular sessions");
         passed++;
     }
 }

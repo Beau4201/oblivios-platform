@@ -72,6 +72,11 @@ PACKAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "
 CORE = os.path.join(PACKAGE, "system-server", "src", "com", "android", "server", "compartments", "Profiles.java")
 ROW_CONSTANTS = {"PROFILE": "Profile", "CLASS": "Cls", "VALUE": "Value"}
 
+# ADR-206, ADR-208, ADR-449 (TW-04): no string claims active invisible bait files until Slice 3 MediaProvider bait lands.
+TRIPWIRE_PACKAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tripwire")
+TRIPWIRE_BAIT_NAME = re.compile(r"^(tripwire_default_bait|tripwire_bait_(on|off)|tripwire_decoys_category)")
+TRIPWIRE_BAIT_TEXT = re.compile(r"\binvisible bait\b|\bbait files?\b", re.I)
+
 
 def attr(el, name):
     return el.get(ANDROID + name)
@@ -130,8 +135,40 @@ def check(app, package=PACKAGE):
     problems += receiver_scopes(os.path.join(app, "src"))
     rows_java = os.path.join(app, "src", "org", "oblivios", "exit", "ProfileRows.java")
     problems += patch_claims(os.path.join(app, "res", "values", "strings.xml"), package)
+    problems += tripwire_bait_claims(os.path.join(app, "res", "values", "strings.xml"))
     problems += row_patches(rows_java, package)
     problems += row_numbers(rows_java)
+    return problems
+
+
+def has_tripwire_mediaprovider_patch(tripwire_package=TRIPWIRE_PACKAGE):
+    """Whether privacy/tripwire ships the Slice 3 MediaProvider patch that plants invisible bait files."""
+    folder = os.path.join(tripwire_package, "patches", "packages-providers-mediaprovider")
+    if not os.path.isdir(folder):
+        return False
+    for name in os.listdir(folder):
+        if not name.endswith(".patch"):
+            continue
+        with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as f:
+            if any(line.startswith("diff --git ") and "MediaProvider.java" in line for line in f):
+                return True
+    return False
+
+
+def tripwire_bait_claims(strings, tripwire_package=TRIPWIRE_PACKAGE):
+    """Tripwire invisible-bait strings require the Slice 3 MediaProvider bait patch (ADR-206, ADR-208, TW-04)."""
+    if has_tripwire_mediaprovider_patch(tripwire_package):
+        return []
+    problems = []
+    root = ET.parse(strings).getroot()
+    for tag in ("string", "plurals"):
+        for el in root.iter(tag):
+            name = el.get("name") or ""
+            text = "".join(el.itertext())
+            if TRIPWIRE_BAIT_NAME.match(name) or TRIPWIRE_BAIT_TEXT.search(text):
+                problems.append(
+                    f"{tag} {name} claims Tripwire invisible bait files without a Slice 3 MediaProvider patch"
+                )
     return problems
 
 

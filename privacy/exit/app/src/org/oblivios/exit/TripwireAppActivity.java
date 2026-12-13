@@ -7,6 +7,8 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.UserHandle;
+import android.text.TextUtils;
 import android.text.format.DateUtils;
 import android.view.MenuItem;
 import android.widget.Toast;
@@ -21,6 +23,7 @@ import com.android.internal.tripwire.TripwireChannelRecord;
 import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity;
 import com.android.settingslib.widget.FooterPreference;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -35,6 +38,18 @@ public final class TripwireAppActivity extends CollapsingToolbarBaseActivity {
         return new Intent(ctx, TripwireAppActivity.class)
                 .setData(Uri.fromParts("package", pkg, null))
                 .putExtra(EXTRA_USER_ID, userId);
+    }
+
+    /** Returns a PackageManager scoped to {@code userId} so APP_SLOT icons/signatures resolve (TW-10). */
+    static PackageManager packageManagerForUser(Context ctx, int userId) {
+        if (userId <= 0) {
+            return ctx.getPackageManager();
+        }
+        try {
+            return ctx.createContextAsUser(UserHandle.of(userId), 0).getPackageManager();
+        } catch (RuntimeException e) {
+            return ctx.getPackageManager();
+        }
     }
 
     @Override
@@ -53,6 +68,14 @@ public final class TripwireAppActivity extends CollapsingToolbarBaseActivity {
     }
 
     public static final class AppFragment extends CalmPreferenceFragment {
+        private static final String STATE_HAS_UNDO = "tw_has_undo";
+        private static final String STATE_UNDO_PROFILE = "tw_undo_profile";
+        private static final String STATE_UNDO_SENSORS = "tw_undo_sensors";
+        private static final String STATE_UNDO_LOOPBACK = "tw_undo_loopback";
+        private static final String STATE_UNDO_SETTINGS = "tw_undo_settings";
+        private static final String STATE_UNDO_LOCATION = "tw_undo_location";
+        private static final String STATE_UNDO_HAD_ENTRY = "tw_undo_had_entry";
+
         private TripwireClient tripwire;
         private ProfileClient profiles;
         private String pkg;
@@ -74,9 +97,32 @@ public final class TripwireAppActivity extends CollapsingToolbarBaseActivity {
             Intent intent = requireActivity().getIntent();
             pkg = ExitAppActivity.packageOf(intent);
             userId = intent == null ? 0 : Math.max(0, intent.getIntExtra(EXTRA_USER_ID, 0));
+            if (savedInstanceState != null && savedInstanceState.getBoolean(STATE_HAS_UNDO, false)) {
+                undoSnapshot = TripwirePresenter.captureUndo(
+                        savedInstanceState.getInt(STATE_UNDO_PROFILE),
+                        savedInstanceState.getInt(STATE_UNDO_SENSORS),
+                        savedInstanceState.getInt(STATE_UNDO_LOOPBACK),
+                        savedInstanceState.getInt(STATE_UNDO_SETTINGS),
+                        savedInstanceState.getInt(STATE_UNDO_LOCATION),
+                        savedInstanceState.getBoolean(STATE_UNDO_HAD_ENTRY));
+            }
             setPreferenceScreen(getPreferenceManager().createPreferenceScreen(ctx));
             if (pkg == null) {
                 requireActivity().finish();
+            }
+        }
+
+        @Override
+        public void onSaveInstanceState(Bundle outState) {
+            super.onSaveInstanceState(outState);
+            if (undoSnapshot != null) {
+                outState.putBoolean(STATE_HAS_UNDO, true);
+                outState.putInt(STATE_UNDO_PROFILE, undoSnapshot.profile);
+                outState.putInt(STATE_UNDO_SENSORS, undoSnapshot.sensors);
+                outState.putInt(STATE_UNDO_LOOPBACK, undoSnapshot.loopback);
+                outState.putInt(STATE_UNDO_SETTINGS, undoSnapshot.settings);
+                outState.putInt(STATE_UNDO_LOCATION, undoSnapshot.location);
+                outState.putBoolean(STATE_UNDO_HAD_ENTRY, undoSnapshot.hadEntry);
             }
         }
 
@@ -103,7 +149,7 @@ public final class TripwireAppActivity extends CollapsingToolbarBaseActivity {
             PreferenceScreen screen = getPreferenceScreen();
             screen.removeAll();
 
-            PackageManager pm = ctx.getPackageManager();
+            PackageManager pm = packageManagerForUser(ctx, userId);
             CharSequence label = pkg;
             ApplicationInfo info = null;
             try {
@@ -114,8 +160,21 @@ public final class TripwireAppActivity extends CollapsingToolbarBaseActivity {
             }
             boolean platformSigned = pm.checkSignatures(pkg, "android") == PackageManager.SIGNATURE_MATCH;
 
+            String profileLabel = l.detail != null ? l.detail.profileLabel : null;
+            CharSequence displayTitle;
+            if (userId > 0) {
+                if (profileLabel != null && !profileLabel.isEmpty()) {
+                    displayTitle = getString(R.string.tripwire_profile_badge_label, label, profileLabel);
+                } else {
+                    displayTitle = getString(R.string.tripwire_profile_label, label, userId);
+                }
+            } else {
+                displayTitle = label;
+            }
+            requireActivity().setTitle(displayTitle);
+
             Preference header = ExitSettingsActivity.note(ctx,
-                    userId > 0 ? getString(R.string.tripwire_profile_label, label, userId) : label,
+                    displayTitle,
                     identitySummary(ctx, l.policy, platformSigned));
             if (info != null) {
                 header.setIcon(pm.getApplicationIcon(info));
@@ -149,7 +208,8 @@ public final class TripwireAppActivity extends CollapsingToolbarBaseActivity {
                     });
                     actCat.addPreference(undo);
                 }
-                if (TripwirePresenter.shouldOfferSubstituteAction(l.policy.profile, false)) {
+                int currentIdentity = effectiveIdentity(l.policy);
+                if (TripwirePresenter.shouldOfferSubstituteAction(currentIdentity, false)) {
                     Preference sub = new Preference(ctx);
                     sub.setPersistent(false);
                     sub.setTitle(R.string.tripwire_substitute_title);
@@ -185,6 +245,15 @@ public final class TripwireAppActivity extends CollapsingToolbarBaseActivity {
             FooterPreference footer = new FooterPreference(ctx);
             footer.setSummary(R.string.tripwire_app_footer);
             screen.addPreference(footer);
+        }
+
+        private static int effectiveIdentity(CompartmentsAppPolicy policy) {
+            try {
+                return ProfileRows.identityOf(
+                        policy.profile, policy.sensors, policy.loopback, policy.settings, policy.location);
+            } catch (IllegalArgumentException e) {
+                return ProfileRows.IDENTITY_CUSTOM;
+            }
         }
 
         private void switchToSubstituted(CompartmentsAppPolicy prior) {
@@ -262,18 +331,31 @@ public final class TripwireAppActivity extends CollapsingToolbarBaseActivity {
                     ? DateUtils.getRelativeTimeSpanString(rec.lastSeenSec * 1000L,
                             System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
                     : "";
-            int total = rec.fgSessions + rec.bgSessions;
-            CharSequence summary;
-            if (rec.decoyHits > 0) {
-                summary = getString(R.string.tripwire_channel_bait_summary, label, rec.decoyHits, ago);
-            } else if (rec.deniedAttempts > 0) {
-                summary = getString(R.string.tripwire_channel_denied_summary, label, rec.deniedAttempts, ago);
-            } else if (rec.bgSessions > 0) {
-                summary = getString(R.string.tripwire_channel_bg_summary, label, total, rec.bgSessions, ago);
-            } else {
-                summary = getString(R.string.tripwire_channel_fg_summary, label, total, ago);
+            TripwirePresenter.ChannelDisplay d = TripwirePresenter.describeChannel(
+                    rec.channel, rec.fgSessions, rec.bgSessions, rec.deniedAttempts, rec.decoyHits);
+            List<CharSequence> parts = new ArrayList<>(5);
+            parts.add(label);
+            if (d.showBait) {
+                parts.add(getResources().getQuantityString(
+                        R.plurals.tripwire_bait_hits, d.decoyHits, d.decoyHits));
             }
-            return ExitSettingsActivity.note(ctx, title, summary);
+            if (d.showSessions) {
+                String sessions = getResources().getQuantityString(
+                        R.plurals.tripwire_sessions, d.totalSessions, d.totalSessions);
+                parts.add(d.bgSessions > 0
+                        ? getString(R.string.tripwire_sessions_with_bg, sessions, d.bgSessions)
+                        : sessions);
+            }
+            if (d.showDenied) {
+                int pluralRes = d.isSilentClipboard
+                        ? R.plurals.tripwire_silent_reads_denied
+                        : R.plurals.tripwire_denied_attempts;
+                parts.add(getResources().getQuantityString(pluralRes, d.deniedAttempts, d.deniedAttempts));
+            }
+            if (ago.length() > 0) {
+                parts.add(ago);
+            }
+            return ExitSettingsActivity.note(ctx, title, TextUtils.join(" · ", parts));
         }
 
         private static int channelTitleRes(int channel) {
