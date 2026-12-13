@@ -1200,7 +1200,7 @@ patch is one commit of a disposable repository that held only the touched files,
 | Number | Row | Fix | Checked |
 | --- | --- | --- | --- |
 | `frameworks-base/0082` | `DUR-175` | a client gets a message store without `FLAG_SINGLE_USER`, so it keeps the owner's and the decoy's instance apart (ADR-423); the process that runs the provider keeps the flag | `DecoyProviderRoutingTest` (6 tests) passes, does not compile against the old class, and three mutations each fail it; `typecheck-duress-frameworks.sh` `OK`, `FAILED` with a planted error. A change in the provider holder of `system_server` |
-| `0065` | `DUR-167`, `DUR-176` | the check mark of a choice row is inset so that the text sets the row height; pad 14 dp | `javac` with a planted error as control; the layout shows only on a build |
+| `0065` | `DUR-167`, `DUR-176` | the spacing of a choice row is in a row style and a row layout on the dialog's theme, so a list measures the rows it draws; the check mark is inset to count as 20 dp; 14 dp above and below. It replaces an earlier `0065` that only inset the mark, on which the list was still cut off | `javac` of the changed activity with only the two new resource ids missing; a probe app on the emulator (heights in the engineering notes); the resources compile only in a build |
 | `0066` | `DUR-069` | the finger list puts the two-target overlay on its theme before the set-up wizard layout copies it | `javac` with a planted error as control; the inflation shows only on a build |
 
 ## Verification trail

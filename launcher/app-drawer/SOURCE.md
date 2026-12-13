@@ -72,6 +72,13 @@ PermissionController `privdash_label_other`. The 85 XML files compile with `aapt
 Landed and built on 2026-12-12; `DRW-014` fails on the emulator image: the Maps group's source string is an app name, which
 35 locales read as `Maps` and Arabic as `Google Maps`.
 
+### `0006`: the Maps group takes the platform's category name (2026-12-13)
+
+Base `8a1b6b468d88`. `CategoryGroups.title` names the Maps group with `ApplicationInfo.getCategoryTitle` for
+`CATEGORY_MAPS` ("Maps & Navigation", translated by core res), and `app_group_maps` is removed from the 85 XML files
+(`DRW-014`). No other user of `titleRes` or `app_group_maps` is in the tree. Not landed, not built: the Kotlin change
+has not been compiled. Whether the longer name fits on a group card is not seen.
+
 ## Rebase notes
 
 The upstream lines the patches touch: `BubbleTextView.shouldUseTheme`; the

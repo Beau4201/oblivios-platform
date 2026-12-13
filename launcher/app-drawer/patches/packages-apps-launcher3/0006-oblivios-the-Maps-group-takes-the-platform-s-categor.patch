@@ -1,0 +1,1164 @@
+From 80ac6d2c76d56dc6cc135147c464c36542232519 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 13 Dec 2026 02:21:38 +0100
+Subject: [PATCH] oblivios: the Maps group takes the platform's category name
+
+The group's own string read "Maps" in 35 locales and "Google Maps" in Arabic. ApplicationInfo.getCategoryTitle gives the platform's translation of the maps category, so the group's own strings go.
+---
+ res/values-af/oblivios_app_drawer.xml             |  1 -
+ res/values-am/oblivios_app_drawer.xml             |  1 -
+ res/values-ar/oblivios_app_drawer.xml             |  1 -
+ res/values-as/oblivios_app_drawer.xml             |  1 -
+ res/values-az/oblivios_app_drawer.xml             |  1 -
+ res/values-b+sr+Latn/oblivios_app_drawer.xml      |  1 -
+ res/values-be/oblivios_app_drawer.xml             |  1 -
+ res/values-bg/oblivios_app_drawer.xml             |  1 -
+ res/values-bn/oblivios_app_drawer.xml             |  1 -
+ res/values-bs/oblivios_app_drawer.xml             |  1 -
+ res/values-ca/oblivios_app_drawer.xml             |  1 -
+ res/values-cs/oblivios_app_drawer.xml             |  1 -
+ res/values-da/oblivios_app_drawer.xml             |  1 -
+ res/values-de/oblivios_app_drawer.xml             |  1 -
+ res/values-el/oblivios_app_drawer.xml             |  1 -
+ res/values-en-rAU/oblivios_app_drawer.xml         |  1 -
+ res/values-en-rCA/oblivios_app_drawer.xml         |  1 -
+ res/values-en-rGB/oblivios_app_drawer.xml         |  1 -
+ res/values-en-rIN/oblivios_app_drawer.xml         |  1 -
+ res/values-en-rXC/oblivios_app_drawer.xml         |  1 -
+ res/values-es-rUS/oblivios_app_drawer.xml         |  1 -
+ res/values-es/oblivios_app_drawer.xml             |  1 -
+ res/values-et/oblivios_app_drawer.xml             |  1 -
+ res/values-eu/oblivios_app_drawer.xml             |  1 -
+ res/values-fa/oblivios_app_drawer.xml             |  1 -
+ res/values-fi/oblivios_app_drawer.xml             |  1 -
+ res/values-fr-rCA/oblivios_app_drawer.xml         |  1 -
+ res/values-fr/oblivios_app_drawer.xml             |  1 -
+ res/values-gl/oblivios_app_drawer.xml             |  1 -
+ res/values-gu/oblivios_app_drawer.xml             |  1 -
+ res/values-hi/oblivios_app_drawer.xml             |  1 -
+ res/values-hr/oblivios_app_drawer.xml             |  1 -
+ res/values-hu/oblivios_app_drawer.xml             |  1 -
+ res/values-hy/oblivios_app_drawer.xml             |  1 -
+ res/values-in/oblivios_app_drawer.xml             |  1 -
+ res/values-is/oblivios_app_drawer.xml             |  1 -
+ res/values-it/oblivios_app_drawer.xml             |  1 -
+ res/values-iw/oblivios_app_drawer.xml             |  1 -
+ res/values-ja/oblivios_app_drawer.xml             |  1 -
+ res/values-ka/oblivios_app_drawer.xml             |  1 -
+ res/values-kk/oblivios_app_drawer.xml             |  1 -
+ res/values-km/oblivios_app_drawer.xml             |  1 -
+ res/values-kn/oblivios_app_drawer.xml             |  1 -
+ res/values-ko/oblivios_app_drawer.xml             |  1 -
+ res/values-ky/oblivios_app_drawer.xml             |  1 -
+ res/values-lo/oblivios_app_drawer.xml             |  1 -
+ res/values-lt/oblivios_app_drawer.xml             |  1 -
+ res/values-lv/oblivios_app_drawer.xml             |  1 -
+ res/values-mk/oblivios_app_drawer.xml             |  1 -
+ res/values-ml/oblivios_app_drawer.xml             |  1 -
+ res/values-mn/oblivios_app_drawer.xml             |  1 -
+ res/values-mr/oblivios_app_drawer.xml             |  1 -
+ res/values-ms/oblivios_app_drawer.xml             |  1 -
+ res/values-my/oblivios_app_drawer.xml             |  1 -
+ res/values-nb/oblivios_app_drawer.xml             |  1 -
+ res/values-ne/oblivios_app_drawer.xml             |  1 -
+ res/values-nl/oblivios_app_drawer.xml             |  1 -
+ res/values-or/oblivios_app_drawer.xml             |  1 -
+ res/values-pa/oblivios_app_drawer.xml             |  1 -
+ res/values-pl/oblivios_app_drawer.xml             |  1 -
+ res/values-pt-rPT/oblivios_app_drawer.xml         |  1 -
+ res/values-pt/oblivios_app_drawer.xml             |  1 -
+ res/values-ro/oblivios_app_drawer.xml             |  1 -
+ res/values-ru/oblivios_app_drawer.xml             |  1 -
+ res/values-si/oblivios_app_drawer.xml             |  1 -
+ res/values-sk/oblivios_app_drawer.xml             |  1 -
+ res/values-sl/oblivios_app_drawer.xml             |  1 -
+ res/values-sq/oblivios_app_drawer.xml             |  1 -
+ res/values-sr/oblivios_app_drawer.xml             |  1 -
+ res/values-sv/oblivios_app_drawer.xml             |  1 -
+ res/values-sw/oblivios_app_drawer.xml             |  1 -
+ res/values-ta/oblivios_app_drawer.xml             |  1 -
+ res/values-te/oblivios_app_drawer.xml             |  1 -
+ res/values-th/oblivios_app_drawer.xml             |  1 -
+ res/values-tl/oblivios_app_drawer.xml             |  1 -
+ res/values-tr/oblivios_app_drawer.xml             |  1 -
+ res/values-uk/oblivios_app_drawer.xml             |  1 -
+ res/values-ur/oblivios_app_drawer.xml             |  1 -
+ res/values-uz/oblivios_app_drawer.xml             |  1 -
+ res/values-vi/oblivios_app_drawer.xml             |  1 -
+ res/values-zh-rCN/oblivios_app_drawer.xml         |  1 -
+ res/values-zh-rHK/oblivios_app_drawer.xml         |  1 -
+ res/values-zh-rTW/oblivios_app_drawer.xml         |  1 -
+ res/values-zu/oblivios_app_drawer.xml             |  1 -
+ res/values/oblivios_app_drawer.xml                |  1 -
+ .../launcher3/allapps/category/CategoryGroups.kt  | 15 ++++++++++++---
+ 86 files changed, 12 insertions(+), 88 deletions(-)
+
+diff --git a/res/values-af/oblivios_app_drawer.xml b/res/values-af/oblivios_app_drawer.xml
+index 66ebbe6..075d487 100644
+--- a/res/values-af/oblivios_app_drawer.xml
++++ b/res/values-af/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Speletjies"</string>
+     <string name="app_group_social">"Sosiaal"</string>
+     <string name="app_group_news">"Nuus"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Produktiwiteit"</string>
+     <string name="app_group_accessibility">"Toeganklikheid"</string>
+     <string name="app_group_other">"Ander"</string>
+diff --git a/res/values-am/oblivios_app_drawer.xml b/res/values-am/oblivios_app_drawer.xml
+index f3fe127..edbc081 100644
+--- a/res/values-am/oblivios_app_drawer.xml
++++ b/res/values-am/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"ጨዋታዎች"</string>
+     <string name="app_group_social">"ማህበራዊ"</string>
+     <string name="app_group_news">"ዜና"</string>
+-    <string name="app_group_maps">"ካርታዎች"</string>
+     <string name="app_group_productivity">"ውጤታማነት"</string>
+     <string name="app_group_accessibility">"ተደራሽነት"</string>
+     <string name="app_group_other">"ሌላ"</string>
+diff --git a/res/values-ar/oblivios_app_drawer.xml b/res/values-ar/oblivios_app_drawer.xml
+index 4a5936a..df55b2b 100644
+--- a/res/values-ar/oblivios_app_drawer.xml
++++ b/res/values-ar/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"الألعاب"</string>
+     <string name="app_group_social">"التواصل الاجتماعي"</string>
+     <string name="app_group_news">"الأخبار"</string>
+-    <string name="app_group_maps">"‏خرائط Google"</string>
+     <string name="app_group_productivity">"الإنتاجية"</string>
+     <string name="app_group_accessibility">"أدوات تسهيل الاستخدام"</string>
+     <string name="app_group_other">"غير ذلك"</string>
+diff --git a/res/values-as/oblivios_app_drawer.xml b/res/values-as/oblivios_app_drawer.xml
+index b9ff974..b13bf41 100644
+--- a/res/values-as/oblivios_app_drawer.xml
++++ b/res/values-as/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"গেম"</string>
+     <string name="app_group_social">"সামাজিক"</string>
+     <string name="app_group_news">"বাতৰি"</string>
+-    <string name="app_group_maps">"মেপ"</string>
+     <string name="app_group_productivity">"উৎপাদনশীলতা"</string>
+     <string name="app_group_accessibility">"সাধ্য সুবিধা"</string>
+     <string name="app_group_other">"অন্য"</string>
+diff --git a/res/values-az/oblivios_app_drawer.xml b/res/values-az/oblivios_app_drawer.xml
+index faf8691..a30cca6 100644
+--- a/res/values-az/oblivios_app_drawer.xml
++++ b/res/values-az/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Oyunlar"</string>
+     <string name="app_group_social">"Sosial"</string>
+     <string name="app_group_news">"Xəbərlər"</string>
+-    <string name="app_group_maps">"Xəritə"</string>
+     <string name="app_group_productivity">"Məhsuldarlıq"</string>
+     <string name="app_group_accessibility">"Əlçatımlılıq"</string>
+     <string name="app_group_other">"Digər"</string>
+diff --git a/res/values-b+sr+Latn/oblivios_app_drawer.xml b/res/values-b+sr+Latn/oblivios_app_drawer.xml
+index e85cb98..f52e9d2 100644
+--- a/res/values-b+sr+Latn/oblivios_app_drawer.xml
++++ b/res/values-b+sr+Latn/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Igre"</string>
+     <string name="app_group_social">"Društvene mreže"</string>
+     <string name="app_group_news">"Vesti"</string>
+-    <string name="app_group_maps">"Mape"</string>
+     <string name="app_group_productivity">"Produktivnost"</string>
+     <string name="app_group_accessibility">"Pristupačnost"</string>
+     <string name="app_group_other">"Drugo"</string>
+diff --git a/res/values-be/oblivios_app_drawer.xml b/res/values-be/oblivios_app_drawer.xml
+index 9dae4c0..5716516 100644
+--- a/res/values-be/oblivios_app_drawer.xml
++++ b/res/values-be/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Гульні"</string>
+     <string name="app_group_social">"Сацыяльныя сеткі"</string>
+     <string name="app_group_news">"Навіны"</string>
+-    <string name="app_group_maps">"Карты"</string>
+     <string name="app_group_productivity">"Прадукцыйнасць"</string>
+     <string name="app_group_accessibility">"Спецыяльныя магчымасці"</string>
+     <string name="app_group_other">"Іншае"</string>
+diff --git a/res/values-bg/oblivios_app_drawer.xml b/res/values-bg/oblivios_app_drawer.xml
+index 06e3e94..d83ad80 100644
+--- a/res/values-bg/oblivios_app_drawer.xml
++++ b/res/values-bg/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Игри"</string>
+     <string name="app_group_social">"Социални мрежи"</string>
+     <string name="app_group_news">"Новини"</string>
+-    <string name="app_group_maps">"Карти"</string>
+     <string name="app_group_productivity">"Производителност"</string>
+     <string name="app_group_accessibility">"Достъпност"</string>
+     <string name="app_group_other">"Друго"</string>
+diff --git a/res/values-bn/oblivios_app_drawer.xml b/res/values-bn/oblivios_app_drawer.xml
+index ff27f1c..f00757c 100644
+--- a/res/values-bn/oblivios_app_drawer.xml
++++ b/res/values-bn/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"গেম"</string>
+     <string name="app_group_social">"সোশ্যাল"</string>
+     <string name="app_group_news">"খবর"</string>
+-    <string name="app_group_maps">"ম্যাপ"</string>
+     <string name="app_group_productivity">"উৎপাদনশীলতা"</string>
+     <string name="app_group_accessibility">"অ্যাক্সেসিবিলিটি"</string>
+     <string name="app_group_other">"অন্য"</string>
+diff --git a/res/values-bs/oblivios_app_drawer.xml b/res/values-bs/oblivios_app_drawer.xml
+index 30eae8f..a6976fc 100644
+--- a/res/values-bs/oblivios_app_drawer.xml
++++ b/res/values-bs/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Igre"</string>
+     <string name="app_group_social">"Društveni mediji"</string>
+     <string name="app_group_news">"Vijesti"</string>
+-    <string name="app_group_maps">"Mape"</string>
+     <string name="app_group_productivity">"Produktivnost"</string>
+     <string name="app_group_accessibility">"Pristupačnost"</string>
+     <string name="app_group_other">"Drugo"</string>
+diff --git a/res/values-ca/oblivios_app_drawer.xml b/res/values-ca/oblivios_app_drawer.xml
+index 8d7d03d..57c89b5 100644
+--- a/res/values-ca/oblivios_app_drawer.xml
++++ b/res/values-ca/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Jocs"</string>
+     <string name="app_group_social">"Social"</string>
+     <string name="app_group_news">"Notícies"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Productivitat"</string>
+     <string name="app_group_accessibility">"Accessibilitat"</string>
+     <string name="app_group_other">"Altres"</string>
+diff --git a/res/values-cs/oblivios_app_drawer.xml b/res/values-cs/oblivios_app_drawer.xml
+index f4b75dd..ed8fa2b 100644
+--- a/res/values-cs/oblivios_app_drawer.xml
++++ b/res/values-cs/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Hry"</string>
+     <string name="app_group_social">"Sociální sítě"</string>
+     <string name="app_group_news">"Zprávy"</string>
+-    <string name="app_group_maps">"Mapy"</string>
+     <string name="app_group_productivity">"Produktivita"</string>
+     <string name="app_group_accessibility">"Přístupnost"</string>
+     <string name="app_group_other">"Jiné"</string>
+diff --git a/res/values-da/oblivios_app_drawer.xml b/res/values-da/oblivios_app_drawer.xml
+index e401b0e..610d8b2 100644
+--- a/res/values-da/oblivios_app_drawer.xml
++++ b/res/values-da/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Spil"</string>
+     <string name="app_group_social">"Socialt"</string>
+     <string name="app_group_news">"Nyheder"</string>
+-    <string name="app_group_maps">"Kort"</string>
+     <string name="app_group_productivity">"Produktivitet"</string>
+     <string name="app_group_accessibility">"Hjælpefunktioner"</string>
+     <string name="app_group_other">"Andet"</string>
+diff --git a/res/values-de/oblivios_app_drawer.xml b/res/values-de/oblivios_app_drawer.xml
+index 0f9d9bc..eb8a0d4 100644
+--- a/res/values-de/oblivios_app_drawer.xml
++++ b/res/values-de/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Spiele"</string>
+     <string name="app_group_social">"Soziale Netzwerke"</string>
+     <string name="app_group_news">"Aktuelles"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Effizienz"</string>
+     <string name="app_group_accessibility">"Bedienungshilfen"</string>
+     <string name="app_group_other">"Sonstiges"</string>
+diff --git a/res/values-el/oblivios_app_drawer.xml b/res/values-el/oblivios_app_drawer.xml
+index 2618ff2..85a2445 100644
+--- a/res/values-el/oblivios_app_drawer.xml
++++ b/res/values-el/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Παιχνίδια"</string>
+     <string name="app_group_social">"Κοινωνικά δίκτυα"</string>
+     <string name="app_group_news">"Ειδήσεις"</string>
+-    <string name="app_group_maps">"Χάρτες"</string>
+     <string name="app_group_productivity">"Παραγωγικότητα"</string>
+     <string name="app_group_accessibility">"Προσβασιμότητα"</string>
+     <string name="app_group_other">"Άλλο"</string>
+diff --git a/res/values-en-rAU/oblivios_app_drawer.xml b/res/values-en-rAU/oblivios_app_drawer.xml
+index 4b92455..c23a373 100644
+--- a/res/values-en-rAU/oblivios_app_drawer.xml
++++ b/res/values-en-rAU/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Games"</string>
+     <string name="app_group_social">"Social"</string>
+     <string name="app_group_news">"News"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Productivity"</string>
+     <string name="app_group_accessibility">"Accessibility"</string>
+     <string name="app_group_other">"Other"</string>
+diff --git a/res/values-en-rCA/oblivios_app_drawer.xml b/res/values-en-rCA/oblivios_app_drawer.xml
+index 4b92455..c23a373 100644
+--- a/res/values-en-rCA/oblivios_app_drawer.xml
++++ b/res/values-en-rCA/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Games"</string>
+     <string name="app_group_social">"Social"</string>
+     <string name="app_group_news">"News"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Productivity"</string>
+     <string name="app_group_accessibility">"Accessibility"</string>
+     <string name="app_group_other">"Other"</string>
+diff --git a/res/values-en-rGB/oblivios_app_drawer.xml b/res/values-en-rGB/oblivios_app_drawer.xml
+index 4b92455..c23a373 100644
+--- a/res/values-en-rGB/oblivios_app_drawer.xml
++++ b/res/values-en-rGB/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Games"</string>
+     <string name="app_group_social">"Social"</string>
+     <string name="app_group_news">"News"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Productivity"</string>
+     <string name="app_group_accessibility">"Accessibility"</string>
+     <string name="app_group_other">"Other"</string>
+diff --git a/res/values-en-rIN/oblivios_app_drawer.xml b/res/values-en-rIN/oblivios_app_drawer.xml
+index 4b92455..c23a373 100644
+--- a/res/values-en-rIN/oblivios_app_drawer.xml
++++ b/res/values-en-rIN/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Games"</string>
+     <string name="app_group_social">"Social"</string>
+     <string name="app_group_news">"News"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Productivity"</string>
+     <string name="app_group_accessibility">"Accessibility"</string>
+     <string name="app_group_other">"Other"</string>
+diff --git a/res/values-en-rXC/oblivios_app_drawer.xml b/res/values-en-rXC/oblivios_app_drawer.xml
+index 31215b1..1cf9880 100644
+--- a/res/values-en-rXC/oblivios_app_drawer.xml
++++ b/res/values-en-rXC/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"‎‏‎‎‎‎‎‏‎‏‏‏‎‎‎‎‎‎‏‎‎‏‎‎‎‎‏‏‏‏‏‏‎‏‏‏‏‏‎‏‏‏‎‏‏‎‎‏‏‎‎‎‏‎‏‎‏‏‏‏‏‏‏‎‎‏‎‏‏‏‏‏‏‏‎‎‏‎‎‎‎‎‏‏‏‏‏‏‎‏‏‎‏‏‎‎Games‎‏‎‎‏‎"</string>
+     <string name="app_group_social">"‎‏‎‎‎‎‎‏‎‏‏‏‎‎‎‎‎‎‏‎‎‏‎‎‎‎‏‏‏‏‎‎‏‏‎‏‏‏‏‎‏‎‎‏‏‎‏‏‏‏‏‎‎‏‏‏‏‎‎‏‎‏‏‎‏‏‏‏‎‎‏‎‎‎‏‎‏‎‎‏‎‎‏‏‏‎‏‎‎‏‎Social‎‏‎‎‏‎"</string>
+     <string name="app_group_news">"‎‏‎‎‎‎‎‏‎‏‏‏‎‎‎‎‎‎‏‎‎‏‎‎‎‎‏‏‏‏‏‏‎‏‏‏‎‏‏‏‎‏‎‏‏‎‎‎‏‏‏‎‎‏‎‎‏‎‏‎‏‎‏‎‏‏‎‎‎‎‎‎‏‏‏‎‎‏‎‎‏‏‏‏‏‎‎‎‎‏‎‏‏‏‏‎News‎‏‎‎‏‎"</string>
+-    <string name="app_group_maps">"‎‏‎‎‎‎‎‏‎‏‏‏‎‎‎‎‎‎‏‎‎‏‎‎‎‎‏‏‏‏‏‏‏‏‏‎‏‏‏‎‎‏‎‏‎‏‎‎‎‎‎‏‎‎‏‏‎‏‏‏‏‎‏‎‏‎‎‏‏‎‏‎‏‏‏‏‎‏‏‏‎‎‎‏‎‎‏‏‎‎‎‏‏‏‏‏‎Maps‎‏‎‎‏‎"</string>
+     <string name="app_group_productivity">"‎‏‎‎‎‎‎‏‎‏‏‏‎‎‎‎‎‎‏‎‎‏‎‎‎‎‏‏‏‏‏‎‏‏‏‎‎‏‏‎‎‏‏‎‎‎‏‎‏‏‎‏‎‎‏‎‏‎‏‏‎‏‎‎‎‏‏‏‎‏‏‎‏‏‏‏‏‎‎‎‎‏‏‎‏‎‎‏‏‏‏‎‏‏‎Productivity‎‏‎‎‏‎"</string>
+     <string name="app_group_accessibility">"‎‏‎‎‎‎‎‏‎‏‏‏‎‎‎‎‎‎‏‎‎‏‎‎‎‎‏‏‏‏‏‏‏‏‎‏‏‏‎‎‎‎‏‏‎‎‏‎‏‎‎‎‎‏‏‏‏‎‏‏‎‏‎‎‎‎‎‏‎‏‎‏‎‏‏‏‎‎‎‏‏‏‎‏‎‏‎‏‎‏‏‎‎‎‏‏‎Accessibility‎‏‎‎‏‎"</string>
+     <string name="app_group_other">"‎‏‎‎‎‎‎‏‎‏‏‏‎‎‎‎‎‎‏‎‎‏‎‎‎‎‏‏‏‏‏‏‎‏‏‎‎‏‏‎‏‏‏‏‏‎‏‏‏‏‏‎‏‏‏‏‏‎‏‎‎‎‏‏‎‎‎‏‏‎‏‏‏‎‏‏‎‎‏‏‎‏‎‏‏‏‏‏‏‎‎‎‎‎‏‎Other‎‏‎‎‏‎"</string>
+diff --git a/res/values-es-rUS/oblivios_app_drawer.xml b/res/values-es-rUS/oblivios_app_drawer.xml
+index d259236..22962a1 100644
+--- a/res/values-es-rUS/oblivios_app_drawer.xml
++++ b/res/values-es-rUS/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Juegos"</string>
+     <string name="app_group_social">"Redes sociales"</string>
+     <string name="app_group_news">"Noticias"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Productividad"</string>
+     <string name="app_group_accessibility">"Accesibilidad"</string>
+     <string name="app_group_other">"Otro"</string>
+diff --git a/res/values-es/oblivios_app_drawer.xml b/res/values-es/oblivios_app_drawer.xml
+index 27e1f7e..bb3073e 100644
+--- a/res/values-es/oblivios_app_drawer.xml
++++ b/res/values-es/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Juegos"</string>
+     <string name="app_group_social">"Social"</string>
+     <string name="app_group_news">"Noticias"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Productividad"</string>
+     <string name="app_group_accessibility">"Accesibilidad"</string>
+     <string name="app_group_other">"Otro"</string>
+diff --git a/res/values-et/oblivios_app_drawer.xml b/res/values-et/oblivios_app_drawer.xml
+index 0d1a42b..d44cc92 100644
+--- a/res/values-et/oblivios_app_drawer.xml
++++ b/res/values-et/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Mängud"</string>
+     <string name="app_group_social">"Suhtlus"</string>
+     <string name="app_group_news">"Uudised"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Produktiivsus"</string>
+     <string name="app_group_accessibility">"Juurdepääsetavus"</string>
+     <string name="app_group_other">"Muu"</string>
+diff --git a/res/values-eu/oblivios_app_drawer.xml b/res/values-eu/oblivios_app_drawer.xml
+index 737adf9..3f1c928 100644
+--- a/res/values-eu/oblivios_app_drawer.xml
++++ b/res/values-eu/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Jokoak"</string>
+     <string name="app_group_social">"Sare sozialak"</string>
+     <string name="app_group_news">"Albisteak"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Produktibitatea"</string>
+     <string name="app_group_accessibility">"Erabilerraztasuna"</string>
+     <string name="app_group_other">"Beste bat"</string>
+diff --git a/res/values-fa/oblivios_app_drawer.xml b/res/values-fa/oblivios_app_drawer.xml
+index 5a80dcc..ea91464 100644
+--- a/res/values-fa/oblivios_app_drawer.xml
++++ b/res/values-fa/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"بازی"</string>
+     <string name="app_group_social">"اجتماعی"</string>
+     <string name="app_group_news">"اخبار"</string>
+-    <string name="app_group_maps">"نقشه"</string>
+     <string name="app_group_productivity">"بهره‌وری"</string>
+     <string name="app_group_accessibility">"دسترس‌پذیری"</string>
+     <string name="app_group_other">"غیره"</string>
+diff --git a/res/values-fi/oblivios_app_drawer.xml b/res/values-fi/oblivios_app_drawer.xml
+index e84e2e2..83cbe04 100644
+--- a/res/values-fi/oblivios_app_drawer.xml
++++ b/res/values-fi/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Pelit"</string>
+     <string name="app_group_social">"Some"</string>
+     <string name="app_group_news">"Uutiset"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Tuottavuus"</string>
+     <string name="app_group_accessibility">"Esteettömyys"</string>
+     <string name="app_group_other">"Muu"</string>
+diff --git a/res/values-fr-rCA/oblivios_app_drawer.xml b/res/values-fr-rCA/oblivios_app_drawer.xml
+index cd274e2..bb97e6b 100644
+--- a/res/values-fr-rCA/oblivios_app_drawer.xml
++++ b/res/values-fr-rCA/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Jeux"</string>
+     <string name="app_group_social">"Médias sociaux"</string>
+     <string name="app_group_news">"Actualités"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Productivité"</string>
+     <string name="app_group_accessibility">"Accessibilité"</string>
+     <string name="app_group_other">"Autre"</string>
+diff --git a/res/values-fr/oblivios_app_drawer.xml b/res/values-fr/oblivios_app_drawer.xml
+index 239654d..6e85e93 100644
+--- a/res/values-fr/oblivios_app_drawer.xml
++++ b/res/values-fr/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Jeux"</string>
+     <string name="app_group_social">"Réseaux sociaux"</string>
+     <string name="app_group_news">"Actualités"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Productivité"</string>
+     <string name="app_group_accessibility">"Accessibilité"</string>
+     <string name="app_group_other">"Autre"</string>
+diff --git a/res/values-gl/oblivios_app_drawer.xml b/res/values-gl/oblivios_app_drawer.xml
+index 3d436c8..e6cb076 100644
+--- a/res/values-gl/oblivios_app_drawer.xml
++++ b/res/values-gl/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Xogos"</string>
+     <string name="app_group_social">"Social"</string>
+     <string name="app_group_news">"Novidades"</string>
+-    <string name="app_group_maps">"Mapas"</string>
+     <string name="app_group_productivity">"Produtividade"</string>
+     <string name="app_group_accessibility">"Accesibilidade"</string>
+     <string name="app_group_other">"Outro"</string>
+diff --git a/res/values-gu/oblivios_app_drawer.xml b/res/values-gu/oblivios_app_drawer.xml
+index f587070..1680b37 100644
+--- a/res/values-gu/oblivios_app_drawer.xml
++++ b/res/values-gu/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"રમતો"</string>
+     <string name="app_group_social">"સામાજિક"</string>
+     <string name="app_group_news">"ન્યૂઝ"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"ઉત્પાદકતા"</string>
+     <string name="app_group_accessibility">"ઍક્સેસિબિલિટી"</string>
+     <string name="app_group_other">"અન્ય"</string>
+diff --git a/res/values-hi/oblivios_app_drawer.xml b/res/values-hi/oblivios_app_drawer.xml
+index 180f22e..47f5f41 100644
+--- a/res/values-hi/oblivios_app_drawer.xml
++++ b/res/values-hi/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"गेम"</string>
+     <string name="app_group_social">"सोशल"</string>
+     <string name="app_group_news">"खबरें"</string>
+-    <string name="app_group_maps">"मैप"</string>
+     <string name="app_group_productivity">"उत्पादकता"</string>
+     <string name="app_group_accessibility">"सुलभता"</string>
+     <string name="app_group_other">"दूसरी अनुमतियां"</string>
+diff --git a/res/values-hr/oblivios_app_drawer.xml b/res/values-hr/oblivios_app_drawer.xml
+index fc091c5..495a3e9 100644
+--- a/res/values-hr/oblivios_app_drawer.xml
++++ b/res/values-hr/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Igre"</string>
+     <string name="app_group_social">"Društvene mreže"</string>
+     <string name="app_group_news">"Vijesti"</string>
+-    <string name="app_group_maps">"Karte"</string>
+     <string name="app_group_productivity">"Produktivnost"</string>
+     <string name="app_group_accessibility">"Pristupačnost"</string>
+     <string name="app_group_other">"Drugo"</string>
+diff --git a/res/values-hu/oblivios_app_drawer.xml b/res/values-hu/oblivios_app_drawer.xml
+index c45c78f..6b0d7a8 100644
+--- a/res/values-hu/oblivios_app_drawer.xml
++++ b/res/values-hu/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Játékok"</string>
+     <string name="app_group_social">"Közösségi"</string>
+     <string name="app_group_news">"Hírek"</string>
+-    <string name="app_group_maps">"Térkép"</string>
+     <string name="app_group_productivity">"Irodai alkalmazások"</string>
+     <string name="app_group_accessibility">"Kisegítő alkalmazások"</string>
+     <string name="app_group_other">"Egyéb"</string>
+diff --git a/res/values-hy/oblivios_app_drawer.xml b/res/values-hy/oblivios_app_drawer.xml
+index 990ce61..d541d72 100644
+--- a/res/values-hy/oblivios_app_drawer.xml
++++ b/res/values-hy/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Խաղեր"</string>
+     <string name="app_group_social">"Սոցցանցեր"</string>
+     <string name="app_group_news">"Նորություններ"</string>
+-    <string name="app_group_maps">"Քարտեզներ"</string>
+     <string name="app_group_productivity">"Արդյունավետություն"</string>
+     <string name="app_group_accessibility">"Հատուկ գործառույթներ"</string>
+     <string name="app_group_other">"Այլ"</string>
+diff --git a/res/values-in/oblivios_app_drawer.xml b/res/values-in/oblivios_app_drawer.xml
+index a916112..b7b3577 100644
+--- a/res/values-in/oblivios_app_drawer.xml
++++ b/res/values-in/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Game"</string>
+     <string name="app_group_social">"Sosial"</string>
+     <string name="app_group_news">"Berita"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Produktivitas"</string>
+     <string name="app_group_accessibility">"Aksesibilitas"</string>
+     <string name="app_group_other">"Lainnya"</string>
+diff --git a/res/values-is/oblivios_app_drawer.xml b/res/values-is/oblivios_app_drawer.xml
+index 57f34a0..6c0fc0d 100644
+--- a/res/values-is/oblivios_app_drawer.xml
++++ b/res/values-is/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Leikir"</string>
+     <string name="app_group_social">"Samfélag"</string>
+     <string name="app_group_news">"Fréttir"</string>
+-    <string name="app_group_maps">"Kort"</string>
+     <string name="app_group_productivity">"Aðstoð"</string>
+     <string name="app_group_accessibility">"Aðgengi"</string>
+     <string name="app_group_other">"Annað"</string>
+diff --git a/res/values-it/oblivios_app_drawer.xml b/res/values-it/oblivios_app_drawer.xml
+index d331d2d..fd0c764 100644
+--- a/res/values-it/oblivios_app_drawer.xml
++++ b/res/values-it/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Giochi"</string>
+     <string name="app_group_social">"Social"</string>
+     <string name="app_group_news">"Novità"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Produttività"</string>
+     <string name="app_group_accessibility">"Accessibilità"</string>
+     <string name="app_group_other">"Altro"</string>
+diff --git a/res/values-iw/oblivios_app_drawer.xml b/res/values-iw/oblivios_app_drawer.xml
+index 46dd043..b1d45f4 100644
+--- a/res/values-iw/oblivios_app_drawer.xml
++++ b/res/values-iw/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"משחקים"</string>
+     <string name="app_group_social">"רשתות חברתיות"</string>
+     <string name="app_group_news">"חדשות"</string>
+-    <string name="app_group_maps">"מפות"</string>
+     <string name="app_group_productivity">"פרודוקטיביות"</string>
+     <string name="app_group_accessibility">"נגישות"</string>
+     <string name="app_group_other">"אחר"</string>
+diff --git a/res/values-ja/oblivios_app_drawer.xml b/res/values-ja/oblivios_app_drawer.xml
+index 8dc9d74..f6fe47f 100644
+--- a/res/values-ja/oblivios_app_drawer.xml
++++ b/res/values-ja/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"ゲーム"</string>
+     <string name="app_group_social">"ソーシャル"</string>
+     <string name="app_group_news">"ニュース"</string>
+-    <string name="app_group_maps">"マップ"</string>
+     <string name="app_group_productivity">"仕事効率化"</string>
+     <string name="app_group_accessibility">"ユーザー補助"</string>
+     <string name="app_group_other">"その他"</string>
+diff --git a/res/values-ka/oblivios_app_drawer.xml b/res/values-ka/oblivios_app_drawer.xml
+index 425ab01..4ddc70d 100644
+--- a/res/values-ka/oblivios_app_drawer.xml
++++ b/res/values-ka/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"თამაშები"</string>
+     <string name="app_group_social">"სოციალური ქსელები"</string>
+     <string name="app_group_news">"ახალი ამბები"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"პროდუქტიულობა"</string>
+     <string name="app_group_accessibility">"მარტივი წვდომა"</string>
+     <string name="app_group_other">"სხვა"</string>
+diff --git a/res/values-kk/oblivios_app_drawer.xml b/res/values-kk/oblivios_app_drawer.xml
+index b76fa6a..00ddfcb 100644
+--- a/res/values-kk/oblivios_app_drawer.xml
++++ b/res/values-kk/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Ойындар"</string>
+     <string name="app_group_social">"Әлеуметтік желі"</string>
+     <string name="app_group_news">"Жаңалықтар"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Өнімділік"</string>
+     <string name="app_group_accessibility">"Арнайы мүмкіндіктер"</string>
+     <string name="app_group_other">"Басқа"</string>
+diff --git a/res/values-km/oblivios_app_drawer.xml b/res/values-km/oblivios_app_drawer.xml
+index 1ee2cf0..ddff248 100644
+--- a/res/values-km/oblivios_app_drawer.xml
++++ b/res/values-km/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"ហ្គេម"</string>
+     <string name="app_group_social">"សង្គម"</string>
+     <string name="app_group_news">"ព័ត៌មាន"</string>
+-    <string name="app_group_maps">"ផែនទី"</string>
+     <string name="app_group_productivity">"ផលិត​ភាព"</string>
+     <string name="app_group_accessibility">"ភាពងាយស្រួល"</string>
+     <string name="app_group_other">"ផ្សេងៗ"</string>
+diff --git a/res/values-kn/oblivios_app_drawer.xml b/res/values-kn/oblivios_app_drawer.xml
+index ab95618..2764349 100644
+--- a/res/values-kn/oblivios_app_drawer.xml
++++ b/res/values-kn/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"ಗೇಮ್‌ಗಳು"</string>
+     <string name="app_group_social">"ಸಾಮಾಜಿಕ"</string>
+     <string name="app_group_news">"ಸುದ್ದಿ"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"ಉತ್ಪಾದಕತೆ"</string>
+     <string name="app_group_accessibility">"ಆ್ಯಕ್ಸೆಸಿಬಿಲಿಟಿ"</string>
+     <string name="app_group_other">"ಇತರ"</string>
+diff --git a/res/values-ko/oblivios_app_drawer.xml b/res/values-ko/oblivios_app_drawer.xml
+index 8b1c4e4..704279a 100644
+--- a/res/values-ko/oblivios_app_drawer.xml
++++ b/res/values-ko/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"게임"</string>
+     <string name="app_group_social">"소셜"</string>
+     <string name="app_group_news">"뉴스"</string>
+-    <string name="app_group_maps">"지도"</string>
+     <string name="app_group_productivity">"생산성"</string>
+     <string name="app_group_accessibility">"접근성"</string>
+     <string name="app_group_other">"기타"</string>
+diff --git a/res/values-ky/oblivios_app_drawer.xml b/res/values-ky/oblivios_app_drawer.xml
+index 3bbdeea..1561550 100644
+--- a/res/values-ky/oblivios_app_drawer.xml
++++ b/res/values-ky/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Оюндар"</string>
+     <string name="app_group_social">"Коомдук тармактар"</string>
+     <string name="app_group_news">"Жаңылыктар"</string>
+-    <string name="app_group_maps">"Карталар"</string>
+     <string name="app_group_productivity">"Майнаптуулук"</string>
+     <string name="app_group_accessibility">"Атайын мүмкүнчүлүктөр"</string>
+     <string name="app_group_other">"Башка"</string>
+diff --git a/res/values-lo/oblivios_app_drawer.xml b/res/values-lo/oblivios_app_drawer.xml
+index 06d3ac3..4655846 100644
+--- a/res/values-lo/oblivios_app_drawer.xml
++++ b/res/values-lo/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"ເກມ"</string>
+     <string name="app_group_social">"ສັງຄົມ"</string>
+     <string name="app_group_news">"ຂ່າວ"</string>
+-    <string name="app_group_maps">"ແຜນທີ່"</string>
+     <string name="app_group_productivity">"ຜະລິດຕະພາບ"</string>
+     <string name="app_group_accessibility">"ການຊ່ວຍເຂົ້າເຖິງ"</string>
+     <string name="app_group_other">"ອື່ນໆ"</string>
+diff --git a/res/values-lt/oblivios_app_drawer.xml b/res/values-lt/oblivios_app_drawer.xml
+index c048bfb..3930b01 100644
+--- a/res/values-lt/oblivios_app_drawer.xml
++++ b/res/values-lt/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Žaidimai"</string>
+     <string name="app_group_social">"Socialiniai tinklai"</string>
+     <string name="app_group_news">"Naujienos"</string>
+-    <string name="app_group_maps">"Žemėlapiai"</string>
+     <string name="app_group_productivity">"Produktyvumas"</string>
+     <string name="app_group_accessibility">"Pritaikomumas"</string>
+     <string name="app_group_other">"Kita"</string>
+diff --git a/res/values-lv/oblivios_app_drawer.xml b/res/values-lv/oblivios_app_drawer.xml
+index 564584c..635fa0c 100644
+--- a/res/values-lv/oblivios_app_drawer.xml
++++ b/res/values-lv/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Spēles"</string>
+     <string name="app_group_social">"Sociālie tīkli"</string>
+     <string name="app_group_news">"Ziņas"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Produktivitāte"</string>
+     <string name="app_group_accessibility">"Pieejamība"</string>
+     <string name="app_group_other">"Cita"</string>
+diff --git a/res/values-mk/oblivios_app_drawer.xml b/res/values-mk/oblivios_app_drawer.xml
+index fcfeb2a..2cda2c2 100644
+--- a/res/values-mk/oblivios_app_drawer.xml
++++ b/res/values-mk/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Игри"</string>
+     <string name="app_group_social">"Друштвени"</string>
+     <string name="app_group_news">"Вести"</string>
+-    <string name="app_group_maps">"Карти"</string>
+     <string name="app_group_productivity">"Продуктивност"</string>
+     <string name="app_group_accessibility">"Пристапност"</string>
+     <string name="app_group_other">"Друго"</string>
+diff --git a/res/values-ml/oblivios_app_drawer.xml b/res/values-ml/oblivios_app_drawer.xml
+index fa7095b..7a57c10 100644
+--- a/res/values-ml/oblivios_app_drawer.xml
++++ b/res/values-ml/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"ഗെയിമുകള്‍"</string>
+     <string name="app_group_social">"സാമൂഹികം"</string>
+     <string name="app_group_news">"വാർത്തകൾ"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"ഉല്‍‌പ്പാദനക്ഷമത"</string>
+     <string name="app_group_accessibility">"ഉപയോഗസഹായി"</string>
+     <string name="app_group_other">"മറ്റുള്ളവ"</string>
+diff --git a/res/values-mn/oblivios_app_drawer.xml b/res/values-mn/oblivios_app_drawer.xml
+index 5590ae4..8ce7e0d 100644
+--- a/res/values-mn/oblivios_app_drawer.xml
++++ b/res/values-mn/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Тоглоом"</string>
+     <string name="app_group_social">"Сошиал"</string>
+     <string name="app_group_news">"Мэдээ"</string>
+-    <string name="app_group_maps">"Газрын зураг"</string>
+     <string name="app_group_productivity">"Бүтээмж"</string>
+     <string name="app_group_accessibility">"Хүртээмж"</string>
+     <string name="app_group_other">"Бусад"</string>
+diff --git a/res/values-mr/oblivios_app_drawer.xml b/res/values-mr/oblivios_app_drawer.xml
+index 0de01e4..ac3d3e1 100644
+--- a/res/values-mr/oblivios_app_drawer.xml
++++ b/res/values-mr/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"गेम"</string>
+     <string name="app_group_social">"सोशल"</string>
+     <string name="app_group_news">"बातम्या"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"उत्पादनक्षमता"</string>
+     <string name="app_group_accessibility">"अ‍ॅक्सेसिबिलिटी"</string>
+     <string name="app_group_other">"इतर"</string>
+diff --git a/res/values-ms/oblivios_app_drawer.xml b/res/values-ms/oblivios_app_drawer.xml
+index 32b693b..cb7a044 100644
+--- a/res/values-ms/oblivios_app_drawer.xml
++++ b/res/values-ms/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Permainan"</string>
+     <string name="app_group_social">"Sosial"</string>
+     <string name="app_group_news">"Berita"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Produktiviti"</string>
+     <string name="app_group_accessibility">"Kebolehaksesan"</string>
+     <string name="app_group_other">"Lain-lain"</string>
+diff --git a/res/values-my/oblivios_app_drawer.xml b/res/values-my/oblivios_app_drawer.xml
+index 140ec07..77874d7 100644
+--- a/res/values-my/oblivios_app_drawer.xml
++++ b/res/values-my/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"ဂိမ်းများ"</string>
+     <string name="app_group_social">"လူမှုရေး"</string>
+     <string name="app_group_news">"သတင်း"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"ထုတ်လုပ်နိုင်မှု"</string>
+     <string name="app_group_accessibility">"အများသုံးနိုင်မှု"</string>
+     <string name="app_group_other">"အခြား"</string>
+diff --git a/res/values-nb/oblivios_app_drawer.xml b/res/values-nb/oblivios_app_drawer.xml
+index e722dc1..c335fe5 100644
+--- a/res/values-nb/oblivios_app_drawer.xml
++++ b/res/values-nb/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Spill"</string>
+     <string name="app_group_social">"Sosialt"</string>
+     <string name="app_group_news">"Nyheter"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Produktivitet"</string>
+     <string name="app_group_accessibility">"Tilgjengelighet"</string>
+     <string name="app_group_other">"Annet"</string>
+diff --git a/res/values-ne/oblivios_app_drawer.xml b/res/values-ne/oblivios_app_drawer.xml
+index 64e893f..34a9411 100644
+--- a/res/values-ne/oblivios_app_drawer.xml
++++ b/res/values-ne/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"खेलहरू"</string>
+     <string name="app_group_social">"सोसल मिडिया"</string>
+     <string name="app_group_news">"समाचार"</string>
+-    <string name="app_group_maps">"नक्सा"</string>
+     <string name="app_group_productivity">"उत्पादकत्व"</string>
+     <string name="app_group_accessibility">"एक्सेसिबिलिटी"</string>
+     <string name="app_group_other">"अन्य"</string>
+diff --git a/res/values-nl/oblivios_app_drawer.xml b/res/values-nl/oblivios_app_drawer.xml
+index c411cad..50facd3 100644
+--- a/res/values-nl/oblivios_app_drawer.xml
++++ b/res/values-nl/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Games"</string>
+     <string name="app_group_social">"Sociaal"</string>
+     <string name="app_group_news">"Nieuws"</string>
+-    <string name="app_group_maps">"Kaarten"</string>
+     <string name="app_group_productivity">"Productiviteit"</string>
+     <string name="app_group_accessibility">"Toe­gankelijk­heid"</string>
+     <string name="app_group_other">"Overig"</string>
+diff --git a/res/values-or/oblivios_app_drawer.xml b/res/values-or/oblivios_app_drawer.xml
+index 20a7ae2..2d8f4a4 100644
+--- a/res/values-or/oblivios_app_drawer.xml
++++ b/res/values-or/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"ଗେମ୍‌"</string>
+     <string name="app_group_social">"ସୋସିଆଲ"</string>
+     <string name="app_group_news">"ନ୍ୟୁଜ"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"ଉତ୍ପାଦକତା"</string>
+     <string name="app_group_accessibility">"ଆକ୍ସେସିବିଲିଟୀ"</string>
+     <string name="app_group_other">"ଅନ୍ୟ"</string>
+diff --git a/res/values-pa/oblivios_app_drawer.xml b/res/values-pa/oblivios_app_drawer.xml
+index de2bd93..56594b6 100644
+--- a/res/values-pa/oblivios_app_drawer.xml
++++ b/res/values-pa/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"ਗੇਮਾਂ"</string>
+     <string name="app_group_social">"ਸੋਸ਼ਲ ਐਪਾਂ"</string>
+     <string name="app_group_news">"ਖਬਰਾਂ"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"ਉਤਪਾਦਕਤਾ"</string>
+     <string name="app_group_accessibility">"ਪਹੁੰਚਯੋਗਤਾ"</string>
+     <string name="app_group_other">"ਹੋਰ"</string>
+diff --git a/res/values-pl/oblivios_app_drawer.xml b/res/values-pl/oblivios_app_drawer.xml
+index 2cb3d20..b2acb63 100644
+--- a/res/values-pl/oblivios_app_drawer.xml
++++ b/res/values-pl/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Gry"</string>
+     <string name="app_group_social">"Społecznościowe"</string>
+     <string name="app_group_news">"Wiadomości"</string>
+-    <string name="app_group_maps">"Mapy"</string>
+     <string name="app_group_productivity">"Produktywność"</string>
+     <string name="app_group_accessibility">"Ułatwienia dostępu"</string>
+     <string name="app_group_other">"Inne"</string>
+diff --git a/res/values-pt-rPT/oblivios_app_drawer.xml b/res/values-pt-rPT/oblivios_app_drawer.xml
+index 8915346..2a1f95f 100644
+--- a/res/values-pt-rPT/oblivios_app_drawer.xml
++++ b/res/values-pt-rPT/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Jogos"</string>
+     <string name="app_group_social">"Redes sociais"</string>
+     <string name="app_group_news">"Notícias"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Produtividade"</string>
+     <string name="app_group_accessibility">"Acessibilidade"</string>
+     <string name="app_group_other">"Outra"</string>
+diff --git a/res/values-pt/oblivios_app_drawer.xml b/res/values-pt/oblivios_app_drawer.xml
+index 7d1cc8a..113bc4d 100644
+--- a/res/values-pt/oblivios_app_drawer.xml
++++ b/res/values-pt/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Jogos"</string>
+     <string name="app_group_social">"Social"</string>
+     <string name="app_group_news">"Notícias"</string>
+-    <string name="app_group_maps">"Mapas"</string>
+     <string name="app_group_productivity">"Produtividade"</string>
+     <string name="app_group_accessibility">"Acessibilidade"</string>
+     <string name="app_group_other">"Outras"</string>
+diff --git a/res/values-ro/oblivios_app_drawer.xml b/res/values-ro/oblivios_app_drawer.xml
+index 8a3cb1f..7aa16db 100644
+--- a/res/values-ro/oblivios_app_drawer.xml
++++ b/res/values-ro/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Jocuri"</string>
+     <string name="app_group_social">"Rețele sociale"</string>
+     <string name="app_group_news">"Știri"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Productivitate"</string>
+     <string name="app_group_accessibility">"Accesibilitate"</string>
+     <string name="app_group_other">"Altele"</string>
+diff --git a/res/values-ru/oblivios_app_drawer.xml b/res/values-ru/oblivios_app_drawer.xml
+index d228af1..260f0bf 100644
+--- a/res/values-ru/oblivios_app_drawer.xml
++++ b/res/values-ru/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Игры"</string>
+     <string name="app_group_social">"Общение"</string>
+     <string name="app_group_news">"Новости"</string>
+-    <string name="app_group_maps">"Карты"</string>
+     <string name="app_group_productivity">"Работа"</string>
+     <string name="app_group_accessibility">"Специальные возможности"</string>
+     <string name="app_group_other">"Другое"</string>
+diff --git a/res/values-si/oblivios_app_drawer.xml b/res/values-si/oblivios_app_drawer.xml
+index 5671582..6e359e8 100644
+--- a/res/values-si/oblivios_app_drawer.xml
++++ b/res/values-si/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"ක්‍රීඩා"</string>
+     <string name="app_group_social">"සමාජයීය"</string>
+     <string name="app_group_news">"පුවත්"</string>
+-    <string name="app_group_maps">"සිතියම්"</string>
+     <string name="app_group_productivity">"ඵලදායිතාව"</string>
+     <string name="app_group_accessibility">"ප්‍රවේශ්‍යතාව"</string>
+     <string name="app_group_other">"වෙනත්"</string>
+diff --git a/res/values-sk/oblivios_app_drawer.xml b/res/values-sk/oblivios_app_drawer.xml
+index cd1f8c9..f058b36 100644
+--- a/res/values-sk/oblivios_app_drawer.xml
++++ b/res/values-sk/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Hry"</string>
+     <string name="app_group_social">"Sociálne siete"</string>
+     <string name="app_group_news">"Správy"</string>
+-    <string name="app_group_maps">"Mapy"</string>
+     <string name="app_group_productivity">"Kancelárske"</string>
+     <string name="app_group_accessibility">"Dostupnosť"</string>
+     <string name="app_group_other">"Iné"</string>
+diff --git a/res/values-sl/oblivios_app_drawer.xml b/res/values-sl/oblivios_app_drawer.xml
+index f481212..8276889 100644
+--- a/res/values-sl/oblivios_app_drawer.xml
++++ b/res/values-sl/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Igre"</string>
+     <string name="app_group_social">"Družbeno"</string>
+     <string name="app_group_news">"Novice"</string>
+-    <string name="app_group_maps">"Zemljevidi"</string>
+     <string name="app_group_productivity">"Storilnost"</string>
+     <string name="app_group_accessibility">"Dostopnost"</string>
+     <string name="app_group_other">"Drugo"</string>
+diff --git a/res/values-sq/oblivios_app_drawer.xml b/res/values-sq/oblivios_app_drawer.xml
+index 52a440b..f759dca 100644
+--- a/res/values-sq/oblivios_app_drawer.xml
++++ b/res/values-sq/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Lojëra"</string>
+     <string name="app_group_social">"Sociale"</string>
+     <string name="app_group_news">"Lajme"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Produktivitet"</string>
+     <string name="app_group_accessibility">"Qasshmëria"</string>
+     <string name="app_group_other">"Tjetër"</string>
+diff --git a/res/values-sr/oblivios_app_drawer.xml b/res/values-sr/oblivios_app_drawer.xml
+index 1bb73ba..48aa80c 100644
+--- a/res/values-sr/oblivios_app_drawer.xml
++++ b/res/values-sr/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Игре"</string>
+     <string name="app_group_social">"Друштвене мреже"</string>
+     <string name="app_group_news">"Вести"</string>
+-    <string name="app_group_maps">"Мапе"</string>
+     <string name="app_group_productivity">"Продуктивност"</string>
+     <string name="app_group_accessibility">"Приступачност"</string>
+     <string name="app_group_other">"Друго"</string>
+diff --git a/res/values-sv/oblivios_app_drawer.xml b/res/values-sv/oblivios_app_drawer.xml
+index 512d53e..fcb12f9 100644
+--- a/res/values-sv/oblivios_app_drawer.xml
++++ b/res/values-sv/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Spel"</string>
+     <string name="app_group_social">"Socialt"</string>
+     <string name="app_group_news">"Nyheter"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"Produktivitet"</string>
+     <string name="app_group_accessibility">"Tillgänglighet"</string>
+     <string name="app_group_other">"Annat"</string>
+diff --git a/res/values-sw/oblivios_app_drawer.xml b/res/values-sw/oblivios_app_drawer.xml
+index bf29e92..c5b30fd 100644
+--- a/res/values-sw/oblivios_app_drawer.xml
++++ b/res/values-sw/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Michezo"</string>
+     <string name="app_group_social">"Mitandao ya Kijamii"</string>
+     <string name="app_group_news">"Habari"</string>
+-    <string name="app_group_maps">"Ramani"</string>
+     <string name="app_group_productivity">"Tija"</string>
+     <string name="app_group_accessibility">"Ufikivu"</string>
+     <string name="app_group_other">"Nyingine"</string>
+diff --git a/res/values-ta/oblivios_app_drawer.xml b/res/values-ta/oblivios_app_drawer.xml
+index 0db32fc..6588a23 100644
+--- a/res/values-ta/oblivios_app_drawer.xml
++++ b/res/values-ta/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"கேம்ஸ்"</string>
+     <string name="app_group_social">"சமூகம்"</string>
+     <string name="app_group_news">"செய்திகள்"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"உற்பத்தித்திறன்"</string>
+     <string name="app_group_accessibility">"மாற்றுத்திறன் வசதி"</string>
+     <string name="app_group_other">"மற்றவை"</string>
+diff --git a/res/values-te/oblivios_app_drawer.xml b/res/values-te/oblivios_app_drawer.xml
+index d1a1fef..b1a9625 100644
+--- a/res/values-te/oblivios_app_drawer.xml
++++ b/res/values-te/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"గేమ్‌లు"</string>
+     <string name="app_group_social">"సోషల్ మీడియా"</string>
+     <string name="app_group_news">"వార్తలు"</string>
+-    <string name="app_group_maps">"Maps"</string>
+     <string name="app_group_productivity">"ఉత్పాదకత"</string>
+     <string name="app_group_accessibility">"యాక్సెసిబిలిటీ"</string>
+     <string name="app_group_other">"ఇతరం"</string>
+diff --git a/res/values-th/oblivios_app_drawer.xml b/res/values-th/oblivios_app_drawer.xml
+index f265a39..0a6d994 100644
+--- a/res/values-th/oblivios_app_drawer.xml
++++ b/res/values-th/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"เกม"</string>
+     <string name="app_group_social">"โซเชียล"</string>
+     <string name="app_group_news">"ข่าว"</string>
+-    <string name="app_group_maps">"แผนที่"</string>
+     <string name="app_group_productivity">"ประสิทธิภาพการทำงาน"</string>
+     <string name="app_group_accessibility">"การช่วยเหลือพิเศษ"</string>
+     <string name="app_group_other">"อื่นๆ"</string>
+diff --git a/res/values-tl/oblivios_app_drawer.xml b/res/values-tl/oblivios_app_drawer.xml
+index aa95328..3e3c810 100644
+--- a/res/values-tl/oblivios_app_drawer.xml
++++ b/res/values-tl/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Mga Laro"</string>
+     <string name="app_group_social">"Social"</string>
+     <string name="app_group_news">"Balita"</string>
+-    <string name="app_group_maps">"Mga Mapa"</string>
+     <string name="app_group_productivity">"Productivity"</string>
+     <string name="app_group_accessibility">"Pagiging Accessible"</string>
+     <string name="app_group_other">"Iba pa"</string>
+diff --git a/res/values-tr/oblivios_app_drawer.xml b/res/values-tr/oblivios_app_drawer.xml
+index dc790eb..5a98a38 100644
+--- a/res/values-tr/oblivios_app_drawer.xml
++++ b/res/values-tr/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Oyunlar"</string>
+     <string name="app_group_social">"Sosyal"</string>
+     <string name="app_group_news">"Haberler"</string>
+-    <string name="app_group_maps">"Haritalar"</string>
+     <string name="app_group_productivity">"Verimlilik"</string>
+     <string name="app_group_accessibility">"Erişilebilirlik"</string>
+     <string name="app_group_other">"Diğer"</string>
+diff --git a/res/values-uk/oblivios_app_drawer.xml b/res/values-uk/oblivios_app_drawer.xml
+index 670eaf6..4d445d1 100644
+--- a/res/values-uk/oblivios_app_drawer.xml
++++ b/res/values-uk/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Ігри"</string>
+     <string name="app_group_social">"Соцмережі"</string>
+     <string name="app_group_news">"Новини"</string>
+-    <string name="app_group_maps">"Карти"</string>
+     <string name="app_group_productivity">"Продуктивність"</string>
+     <string name="app_group_accessibility">"Доступність"</string>
+     <string name="app_group_other">"Інше"</string>
+diff --git a/res/values-ur/oblivios_app_drawer.xml b/res/values-ur/oblivios_app_drawer.xml
+index 956b66a..bab55b8 100644
+--- a/res/values-ur/oblivios_app_drawer.xml
++++ b/res/values-ur/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"گیمز"</string>
+     <string name="app_group_social">"سوشل"</string>
+     <string name="app_group_news">"خبریں"</string>
+-    <string name="app_group_maps">"نقشے"</string>
+     <string name="app_group_productivity">"پروڈکٹیوٹی"</string>
+     <string name="app_group_accessibility">"ایکسیسبیلٹی"</string>
+     <string name="app_group_other">"دیگر"</string>
+diff --git a/res/values-uz/oblivios_app_drawer.xml b/res/values-uz/oblivios_app_drawer.xml
+index 969a34d..36fc9b4 100644
+--- a/res/values-uz/oblivios_app_drawer.xml
++++ b/res/values-uz/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"O‘yinlar"</string>
+     <string name="app_group_social">"Ijtimoiy"</string>
+     <string name="app_group_news">"Yangiliklar"</string>
+-    <string name="app_group_maps">"Xaritalar"</string>
+     <string name="app_group_productivity">"Ish va unumdorlik"</string>
+     <string name="app_group_accessibility">"Qulayliklar"</string>
+     <string name="app_group_other">"Boshqa"</string>
+diff --git a/res/values-vi/oblivios_app_drawer.xml b/res/values-vi/oblivios_app_drawer.xml
+index 5cbbc51..7721ce0 100644
+--- a/res/values-vi/oblivios_app_drawer.xml
++++ b/res/values-vi/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Trò chơi"</string>
+     <string name="app_group_social">"Mạng xã hội"</string>
+     <string name="app_group_news">"Tin tức"</string>
+-    <string name="app_group_maps">"Bản đồ"</string>
+     <string name="app_group_productivity">"Sản xuất"</string>
+     <string name="app_group_accessibility">"Hỗ trợ tiếp cận"</string>
+     <string name="app_group_other">"Khác"</string>
+diff --git a/res/values-zh-rCN/oblivios_app_drawer.xml b/res/values-zh-rCN/oblivios_app_drawer.xml
+index 79c16dd..3cb2c1b 100644
+--- a/res/values-zh-rCN/oblivios_app_drawer.xml
++++ b/res/values-zh-rCN/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"游戏"</string>
+     <string name="app_group_social">"社交"</string>
+     <string name="app_group_news">"资讯"</string>
+-    <string name="app_group_maps">"地图"</string>
+     <string name="app_group_productivity">"办公"</string>
+     <string name="app_group_accessibility">"无障碍"</string>
+     <string name="app_group_other">"其他"</string>
+diff --git a/res/values-zh-rHK/oblivios_app_drawer.xml b/res/values-zh-rHK/oblivios_app_drawer.xml
+index fa0fa07..5d9d147 100644
+--- a/res/values-zh-rHK/oblivios_app_drawer.xml
++++ b/res/values-zh-rHK/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"遊戲"</string>
+     <string name="app_group_social">"社交"</string>
+     <string name="app_group_news">"新聞"</string>
+-    <string name="app_group_maps">"地圖"</string>
+     <string name="app_group_productivity">"生產力應用程式"</string>
+     <string name="app_group_accessibility">"無障礙功能"</string>
+     <string name="app_group_other">"其他"</string>
+diff --git a/res/values-zh-rTW/oblivios_app_drawer.xml b/res/values-zh-rTW/oblivios_app_drawer.xml
+index 9f7bdcb..9394844 100644
+--- a/res/values-zh-rTW/oblivios_app_drawer.xml
++++ b/res/values-zh-rTW/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"遊戲"</string>
+     <string name="app_group_social">"社群"</string>
+     <string name="app_group_news">"新聞"</string>
+-    <string name="app_group_maps">"地圖"</string>
+     <string name="app_group_productivity">"工作效率"</string>
+     <string name="app_group_accessibility">"無障礙工具"</string>
+     <string name="app_group_other">"其他"</string>
+diff --git a/res/values-zu/oblivios_app_drawer.xml b/res/values-zu/oblivios_app_drawer.xml
+index c501bca..5f1b921 100644
+--- a/res/values-zu/oblivios_app_drawer.xml
++++ b/res/values-zu/oblivios_app_drawer.xml
+@@ -9,7 +9,6 @@
+     <string name="app_group_games">"Amageyimu"</string>
+     <string name="app_group_social">"Imithombo yezokuxhumana"</string>
+     <string name="app_group_news">"Izindaba"</string>
+-    <string name="app_group_maps">"Amamephu"</string>
+     <string name="app_group_productivity">"Ukukhiqiza"</string>
+     <string name="app_group_accessibility">"Ukufinyeleleka"</string>
+     <string name="app_group_other">"Okunye"</string>
+diff --git a/res/values/oblivios_app_drawer.xml b/res/values/oblivios_app_drawer.xml
+index d972378..384cce2 100644
+--- a/res/values/oblivios_app_drawer.xml
++++ b/res/values/oblivios_app_drawer.xml
+@@ -18,7 +18,6 @@
+     <string name="app_group_news">News</string>
+ 
+     <!-- Name of the group of maps apps. -->
+-    <string name="app_group_maps">Maps</string>
+ 
+     <!-- Name of the group of productivity apps. -->
+     <string name="app_group_productivity">Productivity</string>
+diff --git a/src/com/android/launcher3/allapps/category/CategoryGroups.kt b/src/com/android/launcher3/allapps/category/CategoryGroups.kt
+index 580be66..c4bac8d 100644
+--- a/src/com/android/launcher3/allapps/category/CategoryGroups.kt
++++ b/src/com/android/launcher3/allapps/category/CategoryGroups.kt
+@@ -17,6 +17,7 @@
+ package com.android.launcher3.allapps.category
+ 
+ import android.content.Context
++import android.content.pm.ApplicationInfo
+ import com.android.launcher3.R
+ import com.android.launcher3.allapps.BaseAllAppsAdapter
+ import com.android.launcher3.model.data.AppInfo
+@@ -44,14 +45,22 @@ class CategoryGroupItem(val group: AppGroup, val title: String, val apps: List<A
+ /** Builds the drawer group items: grouping, localized titles, cards sorted by title, Other last. */
+ object CategoryGroups {
+ 
++    /** Maps takes the platform's name of the category, "Maps & Navigation" in every language. */
+     @JvmStatic
+-    fun titleRes(group: AppGroup): Int =
++    fun title(context: Context, group: AppGroup): String =
++        if (group == AppGroup.MAPS) {
++            ApplicationInfo.getCategoryTitle(context, ApplicationInfo.CATEGORY_MAPS).toString()
++        } else {
++            context.getString(titleRes(group))
++        }
++
++    private fun titleRes(group: AppGroup): Int =
+         when (group) {
+             AppGroup.GAMES -> R.string.app_group_games
+             AppGroup.MEDIA -> R.string.app_group_media
+             AppGroup.SOCIAL -> R.string.app_group_social
+             AppGroup.NEWS -> R.string.app_group_news
+-            AppGroup.MAPS -> R.string.app_group_maps
++            AppGroup.MAPS -> error("named by the platform")
+             AppGroup.PRODUCTIVITY -> R.string.app_group_productivity
+             AppGroup.ACCESSIBILITY -> R.string.app_group_accessibility
+             AppGroup.SYSTEM -> R.string.app_group_system
+@@ -68,7 +77,7 @@ object CategoryGroups {
+         return AppGrouper.group(apps, categoryOf) {
+                 (it.runtimeStatusFlags and ItemInfoWithIcon.FLAG_SYSTEM_YES) != 0
+             }
+-            .map { CategoryGroupItem(it.group, context.getString(titleRes(it.group)), it.apps) }
++            .map { CategoryGroupItem(it.group, title(context, it.group), it.apps) }
+             .sortedWith(
+                 compareBy<CategoryGroupItem> { it.group == AppGroup.OTHER }
+                     .thenComparator { a, b -> collator.compare(a.title, b.title) }
+-- 
+2.47.3
+

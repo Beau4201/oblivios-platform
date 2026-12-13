@@ -7,10 +7,11 @@ the internal record "app drawer" (not published) and ADR-141 in the decision log
 
 ## Layout
 
-- `patches/packages-apps-launcher3/` — three exported patches on Launcher3: `0001` themed
+- `patches/packages-apps-launcher3/` — six exported patches on Launcher3: `0001` themed
   icons in the drawer and the grouping logic with its unit test, `0002` the group items, container view,
   opened card, adapter wiring and every later fix (the squashed landed `0003` to `0012`, see `SOURCE.md`), `0003` the
-  drawer apps loaded with the theme icon from the start (ADR-183).
+  drawer apps loaded with the theme icon from the start (ADR-183), `0004` to `0006` the findings of the emulator runs
+  and the group names (`DRW-013`, `DRW-014`, `DRW-018`; `0006` not landed).
 - `SOURCE.md` — base commit, what each patch changes and why it diverges from
   upstream, rebase notes and the verification so far.
 
