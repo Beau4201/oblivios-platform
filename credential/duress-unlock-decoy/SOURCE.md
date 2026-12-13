@@ -1244,6 +1244,14 @@ Written on the build server's head `frameworks/base` `10c19e249616`. Not landed,
 
 `0083` changes what a picked app may read in the decoy. It takes nothing from another user and grants no runtime permission.
 
+| Patch | Row | Change | Checked |
+| --- | --- | --- | --- |
+| `packages-modules-bluetooth/0001` | `DUR-181` | the stack that serves a decoy lists no paired device, holds quiet mode, is never connectable, refuses a pairing, and drops a link with a paired device without broadcasting it (ADR-446). Written on `packages/modules/Bluetooth` `e5b95392d881` | `typecheck-decoy-bluetooth.sh` `OK` with 0 errors in base, `FAILED` with a planted error; no JVM test, each change is one condition on a platform object; not run |
+
+The Bluetooth patch changes a boundary of the Bluetooth stack for one user type. It writes nothing to the pairing store. The
+stack's cleanup removes unbonded devices from its own store against the (now empty) list; that store is per user, in the
+decoy's device-protected storage, so no record of the owner is touched.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
