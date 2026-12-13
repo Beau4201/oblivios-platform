@@ -1224,7 +1224,11 @@ Written on the build server's heads (Settings `02b5d03a1a20`, MediaProvider `edb
 | `packages-apps-settings/0068` | `DUR-179` | after the decoy's start the set-up has the trust service refresh the device-locked state, which defaults to locked and which a start and unlock do not refresh; the Keystore refused the key of the decoy's vault | `javac` against the built classes, and fails with a planted error; not run |
 | `packages-apps-settings/0068`, `packages-providers-mediaprovider/0001` | `DUR-178` | the set-up sends the time of a picture with the publishing update and the media provider, which owns the file, sets it before its rename and scan; the set-up's own call was refused (`EPERM`) | `javac` against the module's own class path (19 classes; a planted error fails), and Settings as above; not run |
 
-Both change a boundary. `0068` changes the lock state the Keystore sees for a user without a credential, before the
+`DUR-179` has a second cause, fixed outside this package: the decoy vault's seeding call now waits for the start of the
+Passwords app (`passwords/app`, `DecoyVaultSeedProvider`, commit `07e6160`; vendored into the tree by
+`git am -p2` on `vendor/oblivios/passwords`). Not landed, not built.
+
+Both patches change a boundary. `0068` changes the lock state the Keystore sees for a user without a credential, before the
 decoy PIN is set. `mediaprovider/0001` lets the system uid set the modification time of a file it moves through the media
 store; an app gets nothing.
 
