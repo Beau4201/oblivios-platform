@@ -1204,6 +1204,17 @@ patch is one commit of a disposable repository that held only the touched files,
 | `0065` | `DUR-167`, `DUR-176` | the spacing of a choice row is in a row style and a row layout on the dialog's theme, so a list measures the rows it draws; the check mark is inset to count as 20 dp; 14 dp above and below. It replaces an earlier `0065` that only inset the mark, on which the list was still cut off | `javac` of the changed activity with only the two new resource ids missing; a probe app on the emulator (heights in the engineering notes); the resources compile only in a build |
 | `0066` | `DUR-069` | the finger list puts the two-target overlay on its theme before the set-up wizard layout copies it | `javac` with a planted error as control; the inflation shows only on a build |
 
+### Corrections after the emulator run of the third landing (2026-12-13)
+
+Written on the build server's heads (Settings `02b5d03a1a20`, DeskClock `a7578f7c2bbb`). Not landed, not built.
+
+| Patch | Row | Fix | Checked |
+| --- | --- | --- | --- |
+| `packages-apps-settings/0067` | `DUR-069` | the finger list adds the stock gap decoration of the expressive design, which the preference fragment adds and this list, without a fragment, did not | `javac` of the changed activity passes, and fails with a planted error; the gap shows only on a build |
+| `packages-apps-deskclock/0003` | `DUR-175` | the clock provider is exported again behind the internal permission `WRITE_ALARMS`, as `0001` had it; `0002` had removed it on the assumption that the system uid reaches a provider that is not exported, which the set-up disproved (`SecurityException`) | the manifest equals the state of `0001` byte for byte and parses; a build with the provider exported (a probe without the permission) passed the alarm step on the emulator; the permission check itself is not run |
+
+`0003` changes the permission boundary of the clock app: the provider is exported, and only a holder of an internal permission that no package can hold passes it.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
