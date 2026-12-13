@@ -76,7 +76,7 @@ Landed and built on 2026-12-12; `DRW-014` fails on the emulator image: the Maps 
 
 Base `8a1b6b468d88`. `CategoryGroups.title` names the Maps group with `ApplicationInfo.getCategoryTitle` for
 `CATEGORY_MAPS` ("Maps & Navigation", translated by core res), and `app_group_maps` is removed from the 85 XML files
-(`DRW-014`). No other user of `titleRes` or `app_group_maps` is in the tree. Not landed, not built: the Kotlin change
+(`DRW-014`). No other user of `titleRes` or `app_group_maps` is in the tree. Landed on 2026-12-13 (head `d9f8ac2406ae`), not built: the Kotlin change
 has not been compiled. Whether the longer name fits on a group card is not seen.
 
 ## Rebase notes

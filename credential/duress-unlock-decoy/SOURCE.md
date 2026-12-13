@@ -1195,7 +1195,8 @@ below), and `DUR-176` is a new defect of `0062`.
 
 `DUR-069`, `DUR-167` and `DUR-175` still failed on the image that holds `0060` to `0064`; the rows carry the causes. Each
 patch is one commit of a disposable repository that held only the touched files, on the build server's heads
-(`frameworks/base` `4c3a7b872afd`, Settings `f1b5c8c7ef9e`). Not landed, not built, not run.
+(`frameworks/base` `4c3a7b872afd`, Settings `f1b5c8c7ef9e`). Landed on the build tree on 2026-12-13 (heads
+`649b7825277b` and `02b5d03a1a20`); not built, not run.
 
 | Number | Row | Fix | Checked |
 | --- | --- | --- | --- |
