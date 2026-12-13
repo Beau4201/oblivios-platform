@@ -124,6 +124,16 @@ public final class SessionCoalescer {
      */
     public void onActiveTransition(int userId, String packageName, int channel,
             boolean active, boolean isBackground, long nowMs) {
+        if (!active) {
+            // An app may start in foreground and finish in background (or vice versa):
+            // clear active state across both keys so a finished op cannot stay stuck active.
+            ActiveKey otherKey = new ActiveKey(userId, packageName, channel, !isBackground);
+            ActiveState other = mActiveStates.get(otherKey);
+            if (other != null && other.active) {
+                other.active = false;
+                other.lastFinishMs = nowMs;
+            }
+        }
         ActiveKey key = new ActiveKey(userId, packageName, channel, isBackground);
         ActiveState st = mActiveStates.get(key);
         if (st == null) {

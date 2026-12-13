@@ -26,6 +26,7 @@ public final class TripwireCoreTest {
         removePackagePurgesOnlyTargetUser();
         decoySeedIsDeterministicAndIsolatedAcrossUserAndPackage();
         decoyPolicyValidationAndBounds();
+        activeStopClearsAcrossFgBgTransition();
         System.out.println("TripwireCoreTest: " + passed + " tests PASSED");
     }
 
@@ -378,6 +379,18 @@ public final class TripwireCoreTest {
                 == DecoyPolicy.DECOY_OFF, "files_media off when defaultBait disabled");
         check(withOv.withoutApp(0, "com.a.b").modeFor(0, "com.a.b", SurfaceCatalog.SURFACE_PEOPLE)
                 == DecoyPolicy.DECOY_OFF, "withoutApp clears overrides");
+        passed++;
+    }
+
+    private static void activeStopClearsAcrossFgBgTransition() {
+        TripwireStore store = new TripwireStore();
+        long t0 = 1_700_000_000_000L;
+        // Start recording mic in foreground, transition to background before stopping, then start in foreground >60s later.
+        store.recordActiveStart(0, "com.example.rec", SurfaceCatalog.CHANNEL_MICROPHONE_BG, false, false, t0);
+        store.recordActiveStop(0, "com.example.rec", SurfaceCatalog.CHANNEL_MICROPHONE_BG, true, t0 + 10_000L);
+        store.recordActiveStart(0, "com.example.rec", SurfaceCatalog.CHANNEL_MICROPHONE_BG, false, false, t0 + 80_000L);
+        TripwireStore.AppSnapshot snap = store.snapshotApp(0, "com.example.rec");
+        check(snap != null && snap.totalSessions == 2, "fg->bg->stop must not leave fg active stuck");
         passed++;
     }
 }

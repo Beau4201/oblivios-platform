@@ -1,19 +1,19 @@
-From df50c67944d0fac28c9c57f2a332a5aad95e1f07 Mon Sep 17 00:00:00 2001
+From 7ac6d84dce326a3dc8cd4e170ef677b77bcb66c1 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
-Date: Sun, 13 Dec 2026 19:15:04 +0100
+Date: Sun, 13 Dec 2026 19:26:03 +0100
 Subject: [PATCH 2/3] tripwire: add TripwireService, TripwireInternal and
  SystemServer wiring (ADR-449)
 
 ---
  .../android/server/tripwire/DecoyPolicy.java  | 231 +++++
  .../android/server/tripwire/HistoryCodec.java | 251 +++++
- .../server/tripwire/SessionCoalescer.java     | 208 ++++
+ .../server/tripwire/SessionCoalescer.java     | 218 ++++
  .../server/tripwire/SurfaceCatalog.java       | 141 +++
  .../server/tripwire/TripwireInternal.java     |  39 +
- .../server/tripwire/TripwireService.java      | 923 ++++++++++++++++++
- .../server/tripwire/TripwireStore.java        | 547 +++++++++++
+ .../server/tripwire/TripwireService.java      | 935 ++++++++++++++++++
+ .../server/tripwire/TripwireStore.java        | 547 ++++++++++
  .../java/com/android/server/SystemServer.java |   5 +
- 8 files changed, 2345 insertions(+)
+ 8 files changed, 2367 insertions(+)
  create mode 100644 services/core/java/com/android/server/tripwire/DecoyPolicy.java
  create mode 100644 services/core/java/com/android/server/tripwire/HistoryCodec.java
  create mode 100644 services/core/java/com/android/server/tripwire/SessionCoalescer.java
@@ -518,10 +518,10 @@ index 0000000..98b162b
 +}
 diff --git a/services/core/java/com/android/server/tripwire/SessionCoalescer.java b/services/core/java/com/android/server/tripwire/SessionCoalescer.java
 new file mode 100644
-index 0000000..1121768
+index 0000000..36e54c4
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/SessionCoalescer.java
-@@ -0,0 +1,208 @@
+@@ -0,0 +1,218 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.server.tripwire;
 +
@@ -648,6 +648,16 @@ index 0000000..1121768
 +     */
 +    public void onActiveTransition(int userId, String packageName, int channel,
 +            boolean active, boolean isBackground, long nowMs) {
++        if (!active) {
++            // An app may start in foreground and finish in background (or vice versa):
++            // clear active state across both keys so a finished op cannot stay stuck active.
++            ActiveKey otherKey = new ActiveKey(userId, packageName, channel, !isBackground);
++            ActiveState other = mActiveStates.get(otherKey);
++            if (other != null && other.active) {
++                other.active = false;
++                other.lastFinishMs = nowMs;
++            }
++        }
 +        ActiveKey key = new ActiveKey(userId, packageName, channel, isBackground);
 +        ActiveState st = mActiveStates.get(key);
 +        if (st == null) {
@@ -924,10 +934,10 @@ index 0000000..4ccba87
 +}
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
 new file mode 100644
-index 0000000..9906c6d
+index 0000000..fe484bf
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
-@@ -0,0 +1,923 @@
+@@ -0,0 +1,935 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.server.tripwire;
 +
@@ -1041,6 +1051,7 @@ index 0000000..9906c6d
 +    private final AtomicInteger mQueued = new AtomicInteger(0);
 +    private final ConcurrentHashMap<Integer, Boolean> mDecoyUserCache = new ConcurrentHashMap<>();
 +    private final ConcurrentHashMap<Integer, String> mPackageOfUid = new ConcurrentHashMap<>();
++    private final ConcurrentHashMap<String, Boolean> mPlatformSignedCache = new ConcurrentHashMap<>();
 +    private final Object mConfigLock = new Object();
 +
 +    private volatile DecoyPolicy mPolicy = DecoyPolicy.DEFAULT;
@@ -1138,6 +1149,7 @@ index 0000000..9906c6d
 +            @Override
 +            public void onReceive(Context context, Intent intent) {
 +                mPackageOfUid.clear();
++                mPlatformSignedCache.clear();
 +                if (Intent.ACTION_PACKAGE_FULLY_REMOVED.equals(intent.getAction())) {
 +                    Uri data = intent.getData();
 +                    String pkg = data != null ? data.getSchemeSpecificPart() : null;
@@ -1283,7 +1295,7 @@ index 0000000..9906c6d
 +                    return;
 +                }
 +                String pkg = resolvePackage(uid, packageName);
-+                if (!SurfaceCatalog.validPackage(pkg)) {
++                if (!SurfaceCatalog.validPackage(pkg) || isPlatformSigned(pkg)) {
 +                    return;
 +                }
 +                boolean isBg = isBackgroundUid(uid);
@@ -1626,9 +1638,18 @@ index 0000000..9906c6d
 +    }
 +
 +    private boolean isPlatformSigned(String packageName) {
++        if (packageName == null) {
++            return false;
++        }
++        Boolean cached = mPlatformSignedCache.get(packageName);
++        if (cached != null) {
++            return cached;
++        }
 +        try {
-+            return mContext.getPackageManager().checkSignatures(packageName, "android")
++            boolean signed = mContext.getPackageManager().checkSignatures(packageName, "android")
 +                    == PackageManager.SIGNATURE_MATCH;
++            mPlatformSignedCache.put(packageName, signed);
++            return signed;
 +        } catch (RuntimeException e) {
 +            return false;
 +        }
@@ -1707,6 +1728,7 @@ index 0000000..9906c6d
 +        }
 +        Map<String, List<TripwireStore.ChannelCounters>> deltas = mStore.persistableDeltas(userId);
 +        if (deltas.isEmpty()) {
++            deleteHistoryFile(userId);
 +            return;
 +        }
 +        File dir = userCeDir(userId);

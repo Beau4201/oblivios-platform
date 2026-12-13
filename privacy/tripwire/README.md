@@ -6,7 +6,7 @@ State: authored and host/mutation/SELinux/type-checked (`SOURCE.md`). Not landed
 
 | Path | Content |
 | --- | --- |
-| `system-server/src/com/android/server/tripwire/` | Pure Android-free core: `SurfaceCatalog` (5 surfaces, 19 channels, default posture), `SessionCoalescer` (5-minute session buckets, bounded ring per user), `DecoyPolicy` (per-app mode and invisible-bait defaults), `TripwireStore` (in-memory state, baseline subtraction, eviction bounds), `HistoryCodec` (CRC-32C binary codec with 1 MiB ceiling and strict trailing-byte checks). |
+| `system-server/src/com/android/server/tripwire/` | Pure Android-free core: `SurfaceCatalog` (5 surfaces, 17 channels, observation labels), `SessionCoalescer` (60-second quiet-window session coalescing, bounded LRU), `DecoyPolicy` (per-app mode and invisible-bait defaults), `TripwireStore` (in-memory state, baseline subtraction, eviction bounds), `HistoryCodec` (CRC-32C binary codec with 1 MiB ceiling and strict trailing-byte checks). |
 | `system-server/test/` | `TripwireCoreTest.java` (10 host tests under `--release 17 -Xlint:all -Werror`), `run.sh`, `mutate.py` (30 parallel mutants across all 5 core files). |
 | `patches/frameworks-base/` | `0001` (AIDL, `@hide` permissions, EventLog tags `51720`–`51722`), `0002` (`TripwireService`, `TripwireInternal`, core copies, `SystemServer`), `0003` (write-only hooks in `ComputerEngine`, `AbstractAccessibilityServiceConnection`, `ClipboardService`). |
 | `patches/system-sepolicy/` | `0001` (`tripwire_service` type, `service_contexts`, `exit_app`-only `find` + `neverallow`, `shell`/`traceur_app`/`system_app` exclusions, `service_fuzzer_bindings.go` exemption). |

@@ -134,16 +134,19 @@ public final class ExitSettingsActivity extends CollapsingToolbarBaseActivity {
             Defaults d = new Defaults();
             d.policy = profiles.available() ? profiles.getDefaults() : null;
             if (tripwire.available()) {
-                d.tripwireAvailable = true;
-                List<TripwirePresenter.OverviewItem> items = tripwire.getOverview();
-                TripwirePresenter.OverviewPartition part = TripwirePresenter.partitionOverview(items);
-                d.tripwireActiveApps = part.recent.size();
-                int hits = 0;
-                for (TripwirePresenter.OverviewItem item : part.baitHits) {
-                    hits += item.decoyHits;
+                TripwireSettings ts = tripwire.getSettings();
+                if (ts != null) {
+                    d.tripwireAvailable = true;
+                    d.tripwireSettings = ts;
+                    List<TripwirePresenter.OverviewItem> items = tripwire.getOverview();
+                    TripwirePresenter.OverviewPartition part = TripwirePresenter.partitionOverview(items);
+                    d.tripwireActiveApps = part.recent.size();
+                    int hits = 0;
+                    for (TripwirePresenter.OverviewItem item : part.baitHits) {
+                        hits += item.decoyHits;
+                    }
+                    d.tripwireBaitHits = hits;
                 }
-                d.tripwireBaitHits = hits;
-                d.tripwireSettings = tripwire.getSettings();
             }
             return d;
         }

@@ -91,7 +91,7 @@ public final class TripwireAppActivity extends CollapsingToolbarBaseActivity {
         private Loaded read() {
             Loaded l = new Loaded();
             l.detail = tripwire.getAppDetail(userId, pkg);
-            l.policy = profiles.available() ? profiles.getApp(pkg) : null;
+            l.policy = profiles.available() ? profiles.getAppForUser(userId, pkg) : null;
             return l;
         }
 
@@ -163,8 +163,12 @@ public final class TripwireAppActivity extends CollapsingToolbarBaseActivity {
                     Preference already = new Preference(ctx);
                     already.setPersistent(false);
                     already.setTitle(R.string.tripwire_already_substituted_title);
-                    already.setSummary(R.string.tripwire_already_substituted_summary);
-                    already.setIntent(ExitAppActivity.intentFor(ctx, pkg));
+                    if (userId == 0) {
+                        already.setSummary(R.string.tripwire_already_substituted_summary);
+                        already.setIntent(ExitAppActivity.intentFor(ctx, pkg));
+                    } else {
+                        already.setSelectable(false);
+                    }
                     actCat.addPreference(already);
                 }
             }
@@ -187,7 +191,7 @@ public final class TripwireAppActivity extends CollapsingToolbarBaseActivity {
             TripwirePresenter.UndoSnapshot captured = TripwirePresenter.captureUndo(
                     prior.profile, prior.sensors, prior.loopback, prior.settings, prior.location,
                     prior.configured);
-            ProfileClient.write(() -> profiles.setProfile(pkg, ProfileRows.PROFILE_ISOLATED), ok -> {
+            ProfileClient.write(() -> profiles.setProfileForUser(userId, pkg, ProfileRows.PROFILE_ISOLATED), ok -> {
                 Context c = getContext();
                 if (ok) {
                     undoSnapshot = captured;
@@ -209,11 +213,11 @@ public final class TripwireAppActivity extends CollapsingToolbarBaseActivity {
                 for (TripwirePresenter.RestoreStep step : steps) {
                     boolean ok;
                     if (step.kind == TripwirePresenter.RestoreStep.KIND_CLEAR_APP) {
-                        ok = profiles.clearApp(pkg);
+                        ok = profiles.clearAppForUser(userId, pkg);
                     } else if (step.kind == TripwirePresenter.RestoreStep.KIND_SET_PROFILE) {
-                        ok = profiles.setProfile(pkg, step.arg1);
+                        ok = profiles.setProfileForUser(userId, pkg, step.arg1);
                     } else {
-                        ok = profiles.setClassValue(pkg, step.arg1, step.arg2);
+                        ok = profiles.setClassValueForUser(userId, pkg, step.arg1, step.arg2);
                     }
                     if (!ok) {
                         return false;
