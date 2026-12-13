@@ -214,7 +214,7 @@ def main():
             if cp.returncode != 0:
                 return ("killed", idx, fname, desc)
             try:
-                rp = subprocess.run(["java", "-ea", "-cp", f"{out}:{base_out}",
+                rp = subprocess.run(["java", "-ea", f"-Djava.io.tmpdir={out}", "-cp", f"{out}:{base_out}",
                                      "com.android.server.tripwire.TripwireCoreTest"],
                                     capture_output=True, text=True, timeout=15)
             except subprocess.TimeoutExpired:
