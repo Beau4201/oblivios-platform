@@ -130,12 +130,21 @@ public final class DecoyPolicy {
     }
 
     public int modeFor(int userId, String packageName, int surface) {
+        return modeFor(userId, packageName, surface, false);
+    }
+
+    /**
+     * Effective decoy mode for {@code (userId, packageName, surface)}.
+     * Identified apps ({@code Profile.TRUSTED}) never receive {@link #DECOY_BAIT}
+     * (neither by default nor from a stale override, ADR-449).
+     */
+    public int modeFor(int userId, String packageName, int surface, boolean isIdentified) {
         OverrideKey key = new OverrideKey(userId, packageName, surface);
         Integer explicit = mOverrides.get(key);
         if (explicit != null) {
-            return explicit;
+            return (isIdentified && explicit == DECOY_BAIT) ? DECOY_OFF : explicit;
         }
-        if (mDefaultBaitEnabled && surface == SurfaceCatalog.SURFACE_FILES_MEDIA) {
+        if (!isIdentified && mDefaultBaitEnabled && surface == SurfaceCatalog.SURFACE_FILES_MEDIA) {
             return DECOY_BAIT;
         }
         return DECOY_OFF;

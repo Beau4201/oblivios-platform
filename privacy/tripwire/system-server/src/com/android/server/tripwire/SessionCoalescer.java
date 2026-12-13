@@ -108,6 +108,13 @@ public final class SessionCoalescer {
         DiscreteKey key = new DiscreteKey(userId, packageName, channel, isBackground, wasDenied, isDecoyHit);
         Long prev = mDiscreteLastMs.get(key);
         boolean isNew = prev == null || nowMs < prev || (nowMs - prev) >= SESSION_WINDOW_MS;
+        if (isNew && !wasDenied && !isDecoyHit) {
+            ActiveState act = mActiveStates.get(new ActiveKey(userId, packageName, channel, isBackground));
+            if (act != null && (act.active || (act.lastFinishMs >= 0L
+                    && nowMs >= act.lastFinishMs && (nowMs - act.lastFinishMs) < SESSION_WINDOW_MS))) {
+                isNew = false;
+            }
+        }
         if (prev == null && mDiscreteLastMs.size() >= MAX_KEYS) {
             Iterator<DiscreteKey> it = mDiscreteLastMs.keySet().iterator();
             if (it.hasNext()) {
@@ -121,9 +128,11 @@ public final class SessionCoalescer {
 
     /**
      * Records an active-op start/finish transition (microphone, camera, location).
+     * A stray stop with no prior active state is ignored so it cannot suppress the first start.
      */
     public void onActiveTransition(int userId, String packageName, int channel,
             boolean active, boolean isBackground, long nowMs) {
+        ActiveKey key = new ActiveKey(userId, packageName, channel, isBackground);
         if (!active) {
             // An app may start in foreground and finish in background (or vice versa):
             // clear active state across both keys so a finished op cannot stay stuck active.
@@ -133,8 +142,13 @@ public final class SessionCoalescer {
                 other.active = false;
                 other.lastFinishMs = nowMs;
             }
+            ActiveState st = mActiveStates.get(key);
+            if (st != null && st.active) {
+                st.active = false;
+                st.lastFinishMs = nowMs;
+            }
+            return;
         }
-        ActiveKey key = new ActiveKey(userId, packageName, channel, isBackground);
         ActiveState st = mActiveStates.get(key);
         if (st == null) {
             if (mActiveStates.size() >= MAX_KEYS) {
@@ -147,21 +161,23 @@ public final class SessionCoalescer {
             st = new ActiveState();
             mActiveStates.put(key, st);
         }
-        st.active = active;
-        if (!active) {
-            st.lastFinishMs = nowMs;
-        }
+        st.active = true;
     }
 
     /**
      * Marks a continuous op active and returns true if this starts a new session
-     * (i.e. not already active and at least {@link #SESSION_WINDOW_MS} after the
-     * previous finish).
+     * (i.e. not already active, not within {@link #SESSION_WINDOW_MS} of a recent
+     * discrete session on the same channel, and at least {@link #SESSION_WINDOW_MS}
+     * after the previous finish).
      */
     public boolean consumeActiveStart(int userId, String packageName, int channel,
             boolean isBackground, long nowMs) {
         ActiveKey key = new ActiveKey(userId, packageName, channel, isBackground);
         ActiveState st = mActiveStates.get(key);
+        Long prevDiscrete = mDiscreteLastMs.get(
+                new DiscreteKey(userId, packageName, channel, isBackground, false, false));
+        boolean recentDiscrete = prevDiscrete != null && nowMs >= prevDiscrete
+                && (nowMs - prevDiscrete) < SESSION_WINDOW_MS;
         if (st == null) {
             if (mActiveStates.size() >= MAX_KEYS) {
                 Iterator<ActiveKey> it = mActiveStates.keySet().iterator();
@@ -173,13 +189,13 @@ public final class SessionCoalescer {
             st = new ActiveState();
             st.active = true;
             mActiveStates.put(key, st);
-            return true;
+            return !recentDiscrete;
         }
         if (st.active) {
             return false;
         }
-        boolean isNew = st.lastFinishMs < 0L || nowMs < st.lastFinishMs
-                || (nowMs - st.lastFinishMs) >= SESSION_WINDOW_MS;
+        boolean isNew = !recentDiscrete && (st.lastFinishMs < 0L || nowMs < st.lastFinishMs
+                || (nowMs - st.lastFinishMs) >= SESSION_WINDOW_MS);
         st.active = true;
         return isNew;
     }

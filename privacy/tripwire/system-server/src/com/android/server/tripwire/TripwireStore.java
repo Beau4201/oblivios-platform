@@ -46,8 +46,8 @@ public final class TripwireStore {
             }
             if (fgSessions < 0 || bgSessions < 0 || deniedAttempts < 0
                     || decoyHits < 0 || substituteSessions < 0
-                    || firstSeenSec < 0L || lastSeenSec < 0L) {
-                throw new IllegalArgumentException("negative counter or timestamp");
+                    || firstSeenSec < 0L || lastSeenSec < 0L || firstSeenSec > lastSeenSec) {
+                throw new IllegalArgumentException("invalid counter or timestamp");
             }
             this.channel = channel;
             this.fgSessions = fgSessions;
@@ -138,6 +138,9 @@ public final class TripwireStore {
         long firstSeenSec;
         long lastSeenSec;
         int label = SurfaceCatalog.LABEL_OBSERVED;
+        long persistFirstSeenSec = -1L;
+        long persistLastSeenSec = -1L;
+        int persistLabel = SurfaceCatalog.LABEL_OBSERVED;
 
         MutableCounters(long nowSec) {
             firstSeenSec = nowSec;
@@ -255,9 +258,12 @@ public final class TripwireStore {
             boolean startSession, long nowSec) {
         UserState u = userState(userId);
         AppRecord app = u.apps.get(packageName);
+        if (!startSession && (app == null || app.channels.get(channel) == null)) {
+            return;
+        }
         if (app == null) {
             if (u.apps.size() >= MAX_PACKAGES_PER_USER) {
-                evictOne(u);
+                evictOne(userId, u);
             }
             app = new AppRecord(packageName, nowSec);
             u.apps.put(packageName, app);
@@ -279,6 +285,17 @@ public final class TripwireStore {
         int lbl = SurfaceCatalog.labelFor(channel, isBackground, isDecoyHit);
         if (lbl == SurfaceCatalog.LABEL_INFERRED) {
             c.label = SurfaceCatalog.LABEL_INFERRED;
+        }
+        if (u.historyEnabled && (startSession || c.persistFirstSeenSec >= 0L)) {
+            if (c.persistFirstSeenSec < 0L || nowSec < c.persistFirstSeenSec) {
+                c.persistFirstSeenSec = nowSec;
+            }
+            if (nowSec > c.persistLastSeenSec) {
+                c.persistLastSeenSec = nowSec;
+            }
+            if (lbl == SurfaceCatalog.LABEL_INFERRED) {
+                c.persistLabel = SurfaceCatalog.LABEL_INFERRED;
+            }
         }
         if (startSession) {
             if (isBackground) {
@@ -303,7 +320,7 @@ public final class TripwireStore {
         }
     }
 
-    private void evictOne(UserState u) {
+    private void evictOne(int userId, UserState u) {
         String victimNoBait = null;
         long victimNoBaitSeen = Long.MAX_VALUE;
         String victimAny = null;
@@ -322,6 +339,7 @@ public final class TripwireStore {
         if (victim != null) {
             u.apps.remove(victim);
             u.baseline.remove(victim);
+            mCoalescer.clearApp(userId, victim);
         }
     }
 
@@ -376,6 +394,12 @@ public final class TripwireStore {
         return out;
     }
 
+    /**
+     * Live history opt-in/opt-out or retention update. Enabling from off snapshots the
+     * pre-enable baseline and resets persistable timestamps/labels so pre-opt-in touches
+     * never leak to disk (ADR-157, ADR-449). Updating retention while enabled prunes
+     * entries outside the new retention window immediately.
+     */
     public synchronized void setHistoryEnabled(int userId, boolean enabled, int retentionDays, long nowMs) {
         if (userId < 0) {
             throw new IllegalArgumentException("negative userId: " + userId);
@@ -389,20 +413,53 @@ public final class TripwireStore {
         u.retentionDays = retentionDays;
         if (!enabled) {
             u.baseline.clear();
+            resetPersistMetadata(u);
             return;
         }
         if (!wasEnabled) {
             // Snapshot pre-enable live memory counts so enabling history never persists
             // counts recorded while history was off (ADR-157, ADR-449).
             u.baseline = snapshotBaseline(u);
+            resetPersistMetadata(u);
+        } else {
+            pruneExpired(userId, u, nowMs);
         }
     }
 
-    public synchronized Map<String, List<ChannelCounters>> persistableDeltas(int userId) {
+    /**
+     * Restores already-enabled history state when a user unlocks after boot: unlike a
+     * live off-to-on toggle, pre-unlock BFU touches arrived while history was already
+     * opted in and must not be subtracted into a baseline.
+     */
+    public synchronized void restoreHistoryEnabledOnUnlock(int userId, int retentionDays, long nowMs) {
+        if (userId < 0) {
+            throw new IllegalArgumentException("negative userId: " + userId);
+        }
+        if (retentionDays < MIN_RETENTION_DAYS || retentionDays > MAX_RETENTION_DAYS) {
+            throw new IllegalArgumentException("retentionDays out of range: " + retentionDays);
+        }
+        UserState u = userState(userId);
+        u.historyEnabled = true;
+        u.retentionDays = retentionDays;
+        u.baseline.clear();
+        for (AppRecord r : u.apps.values()) {
+            for (MutableCounters c : r.channels.values()) {
+                if (c.persistFirstSeenSec < 0L) {
+                    c.persistFirstSeenSec = c.firstSeenSec;
+                    c.persistLastSeenSec = c.lastSeenSec;
+                    c.persistLabel = c.label;
+                }
+            }
+        }
+        pruneExpired(userId, u, nowMs);
+    }
+
+    public synchronized Map<String, List<ChannelCounters>> persistableDeltas(int userId, long nowMs) {
         UserState u = mUsers.get(userId);
         if (u == null || !u.historyEnabled) {
             return Collections.emptyMap();
         }
+        long cutoffSec = cutoffSec(u.retentionDays, nowMs);
         Map<String, List<ChannelCounters>> out = new TreeMap<>();
         for (AppRecord r : u.apps.values()) {
             Map<Integer, MutableCounters> baseApp = u.baseline.get(r.packageName);
@@ -417,8 +474,16 @@ public final class TripwireStore {
                 int dec = Math.max(0, live.decoyHits - (base == null ? 0 : base.decoyHits));
                 int sub = Math.max(0, live.substituteSessions - (base == null ? 0 : base.substituteSessions));
                 if (fg > 0 || bg > 0 || den > 0 || dec > 0 || sub > 0) {
+                    long last = live.persistLastSeenSec >= 0L ? live.persistLastSeenSec : live.lastSeenSec;
+                    if (last < cutoffSec) {
+                        continue;
+                    }
+                    long first = live.persistFirstSeenSec >= 0L ? live.persistFirstSeenSec : live.firstSeenSec;
+                    if (first > last) {
+                        first = last;
+                    }
                     list.add(new ChannelCounters(ch, fg, bg, den, dec, sub,
-                            live.firstSeenSec, live.lastSeenSec, live.label));
+                            first, last, live.persistLabel));
                 }
             }
             if (!list.isEmpty()) {
@@ -430,7 +495,7 @@ public final class TripwireStore {
 
     /**
      * Merges persisted history loaded on user unlock into live memory, pruning entries
-     * older than the configured retention window while leaving pre-unlock baseline intact.
+     * older than the configured retention window while leaving pre-unlock counts intact.
      */
     public synchronized void mergePersistedHistory(int userId,
             Map<String, List<ChannelCounters>> loaded, long nowMs) {
@@ -438,8 +503,7 @@ public final class TripwireStore {
             return;
         }
         UserState u = userState(userId);
-        long nowSec = Math.max(0L, nowMs) / 1000L;
-        long cutoffSec = Math.max(0L, nowSec - (long) u.retentionDays * SECONDS_PER_DAY);
+        long cutoffSec = cutoffSec(u.retentionDays, nowMs);
         for (Map.Entry<String, List<ChannelCounters>> e : loaded.entrySet()) {
             String pkg = e.getKey();
             if (!SurfaceCatalog.validPackage(pkg) || e.getValue() == null) {
@@ -457,7 +521,7 @@ public final class TripwireStore {
             AppRecord app = u.apps.get(pkg);
             if (app == null) {
                 if (u.apps.size() >= MAX_PACKAGES_PER_USER) {
-                    evictOne(u);
+                    evictOne(userId, u);
                 }
                 app = new AppRecord(pkg, kept.get(0).lastSeenSec);
                 u.apps.put(pkg, app);
@@ -487,8 +551,73 @@ public final class TripwireStore {
                 if (cc.label == SurfaceCatalog.LABEL_INFERRED) {
                     cur.label = SurfaceCatalog.LABEL_INFERRED;
                 }
+                if (cur.persistFirstSeenSec < 0L || cc.firstSeenSec < cur.persistFirstSeenSec) {
+                    cur.persistFirstSeenSec = cc.firstSeenSec;
+                }
+                if (cc.lastSeenSec > cur.persistLastSeenSec) {
+                    cur.persistLastSeenSec = cc.lastSeenSec;
+                }
+                if (cc.label == SurfaceCatalog.LABEL_INFERRED) {
+                    cur.persistLabel = SurfaceCatalog.LABEL_INFERRED;
+                }
             }
         }
+    }
+
+    private void pruneExpired(int userId, UserState u, long nowMs) {
+        long cutoffSec = cutoffSec(u.retentionDays, nowMs);
+        Iterator<Map.Entry<String, AppRecord>> appIt = u.apps.entrySet().iterator();
+        while (appIt.hasNext()) {
+            Map.Entry<String, AppRecord> entry = appIt.next();
+            String pkg = entry.getKey();
+            AppRecord r = entry.getValue();
+            Map<Integer, MutableCounters> baseApp = u.baseline.get(pkg);
+            long maxSeen = 0L;
+            Iterator<Map.Entry<Integer, MutableCounters>> chIt = r.channels.entrySet().iterator();
+            while (chIt.hasNext()) {
+                Map.Entry<Integer, MutableCounters> chEntry = chIt.next();
+                MutableCounters c = chEntry.getValue();
+                if (c.lastSeenSec < cutoffSec) {
+                    chIt.remove();
+                    if (baseApp != null) {
+                        baseApp.remove(chEntry.getKey());
+                    }
+                } else if (c.lastSeenSec > maxSeen) {
+                    maxSeen = c.lastSeenSec;
+                }
+            }
+            if (r.channels.isEmpty()) {
+                appIt.remove();
+                u.baseline.remove(pkg);
+                mCoalescer.clearApp(userId, pkg);
+            } else {
+                r.lastSeenSec = maxSeen;
+                if (baseApp != null && baseApp.isEmpty()) {
+                    u.baseline.remove(pkg);
+                }
+            }
+        }
+        Iterator<RecentEvent> recIt = u.recent.iterator();
+        while (recIt.hasNext()) {
+            if (recIt.next().atSec < cutoffSec) {
+                recIt.remove();
+            }
+        }
+    }
+
+    private static void resetPersistMetadata(UserState u) {
+        for (AppRecord r : u.apps.values()) {
+            for (MutableCounters c : r.channels.values()) {
+                c.persistFirstSeenSec = -1L;
+                c.persistLastSeenSec = -1L;
+                c.persistLabel = SurfaceCatalog.LABEL_OBSERVED;
+            }
+        }
+    }
+
+    private static long cutoffSec(int retentionDays, long nowMs) {
+        long nowSec = Math.max(0L, nowMs) / 1000L;
+        return Math.max(0L, nowSec - (long) retentionDays * SECONDS_PER_DAY);
     }
 
     public synchronized void clearUser(int userId) {

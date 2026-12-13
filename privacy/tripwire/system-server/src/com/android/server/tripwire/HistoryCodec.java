@@ -23,7 +23,7 @@ public final class HistoryCodec {
     public static final int HISTORY_MAGIC = 0x54574831; // "TWH1"
     public static final int CONFIG_MAGIC = 0x54574331;  // "TWC1"
     public static final int VERSION = 1;
-    public static final int MAX_BYTES = 1024 * 1024;
+    public static final int MAX_BYTES = 2 * 1024 * 1024;
 
     private HistoryCodec() {}
 
@@ -94,9 +94,14 @@ public final class HistoryCodec {
                 if (chCount <= 0 || chCount > SurfaceCatalog.CHANNEL_COUNT) {
                     return Collections.emptyMap();
                 }
+                int seenChannelMask = 0;
                 List<TripwireStore.ChannelCounters> list = new ArrayList<>(chCount);
                 for (int j = 0; j < chCount; j++) {
                     int ch = dis.readInt();
+                    if (!SurfaceCatalog.isValidChannel(ch) || (seenChannelMask & (1 << ch)) != 0) {
+                        return Collections.emptyMap();
+                    }
+                    seenChannelMask |= (1 << ch);
                     int fg = dis.readInt();
                     int bg = dis.readInt();
                     int den = dis.readInt();
@@ -203,7 +208,7 @@ public final class HistoryCodec {
         return out;
     }
 
-    private static byte[] verifyFrame(byte[] raw, int expectedMagic) {
+    static byte[] verifyFrame(byte[] raw, int expectedMagic) {
         if (raw == null || raw.length < 9 || raw.length > MAX_BYTES) {
             return null;
         }

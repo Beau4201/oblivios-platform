@@ -27,6 +27,14 @@ public final class TripwireCoreTest {
         decoySeedIsDeterministicAndIsolatedAcrossUserAndPackage();
         decoyPolicyValidationAndBounds();
         activeStopClearsAcrossFgBgTransition();
+        strayActiveStopDoesNotSuppressFirstSession();
+        evictionClearsCoalescerAndAvoidsZeroSessionZombie();
+        activeAndDiscreteLocationCrossCoalesce();
+        liveHistoryEnableIsolatesPreEnableTimestampAndLabel();
+        decodeHistoryRejectsDuplicateChannelAndInvertedTimestamps();
+        maxOverridesConfigEncodesAndRoundTrips();
+        retentionShorteningAndPersistableDeltasPruneExpired();
+        identifiedAppsNeverReceiveDecoyBait();
         System.out.println("TripwireCoreTest: " + passed + " tests PASSED");
     }
 
@@ -162,16 +170,16 @@ public final class TripwireCoreTest {
             store.record(0, "com.example.app", SurfaceCatalog.CHANNEL_LOCATION,
                     false, false, false, true, t0 + (i * 120_000L));
         }
-        check(store.persistableDeltas(0).isEmpty(), "history off -> nothing persistable");
+        check(store.persistableDeltas(0, t0 + 300_000L).isEmpty(), "history off -> nothing persistable");
 
         store.setHistoryEnabled(0, true, 14, t0 + 400_000L);
-        check(store.persistableDeltas(0).isEmpty(), "just enabled -> pre-existing memory baseline excluded");
+        check(store.persistableDeltas(0, t0 + 400_000L).isEmpty(), "just enabled -> pre-existing memory baseline excluded");
 
         store.record(0, "com.example.app", SurfaceCatalog.CHANNEL_LOCATION,
                 false, false, false, true, t0 + 500_000L);
         store.record(0, "com.example.app", SurfaceCatalog.CHANNEL_LOCATION,
                 false, false, false, true, t0 + 620_000L);
-        Map<String, List<TripwireStore.ChannelCounters>> deltas = store.persistableDeltas(0);
+        Map<String, List<TripwireStore.ChannelCounters>> deltas = store.persistableDeltas(0, t0 + 620_000L);
         check(deltas.size() == 1 && deltas.containsKey("com.example.app"), "1 app in delta");
         TripwireStore.ChannelCounters cc = deltas.get("com.example.app").get(0);
         check(cc.fgSessions == 2 && cc.substituteSessions == 2, "exactly 2 post-enable sessions persisted, got " + cc.fgSessions);
@@ -182,7 +190,7 @@ public final class TripwireCoreTest {
 
         // Disabling history clears persistable deltas immediately.
         store.setHistoryEnabled(0, false, 14, t0 + 700_000L);
-        check(store.persistableDeltas(0).isEmpty(), "history disabled -> persistable empty");
+        check(store.persistableDeltas(0, t0 + 700_000L).isEmpty(), "history disabled -> persistable empty");
         passed++;
     }
 
@@ -202,7 +210,7 @@ public final class TripwireCoreTest {
                 SurfaceCatalog.CHANNEL_BLUETOOTH_SCAN, 3, 0, 0, 0, 0,
                 nowSec - 20 * 86400L, nowSec - 20 * 86400L, SurfaceCatalog.LABEL_OBSERVED)));
 
-        store.setHistoryEnabled(0, true, 7, nowMs);
+        store.restoreHistoryEnabledOnUnlock(0, 7, nowMs);
         store.mergePersistedHistory(0, loaded, nowMs);
 
         TripwireStore.AppSnapshot merged = store.snapshotApp(0, "com.example.pre");
@@ -211,9 +219,12 @@ public final class TripwireCoreTest {
         check(cc.fgSessions == 1 && cc.bgSessions == 5, "persisted (1 fg, 4 bg) + pre-unlock (1 bg) merged");
         check(store.snapshotApp(0, "com.example.old") == null, "expired history pruned");
 
-        // Persistable deltas keep persisted history + post-enable touches (pre-unlock touch was before enable).
-        Map<String, List<TripwireStore.ChannelCounters>> persisted = store.persistableDeltas(0);
+        // Unlock restoration preserves pre-unlock BFU touches as well as merged persisted history (TW-03).
+        Map<String, List<TripwireStore.ChannelCounters>> persisted = store.persistableDeltas(0, nowMs);
         check(persisted.containsKey("com.example.pre"), "merged history stays persistable");
+        TripwireStore.ChannelCounters pcc = persisted.get("com.example.pre").get(0);
+        check(pcc.fgSessions == 1 && pcc.bgSessions == 5,
+                "unlock restore must keep pre-unlock BFU touch in persistable deltas, got bg=" + pcc.bgSessions);
         check(!persisted.containsKey("com.example.old"), "expired not re-persisted");
         passed++;
     }
@@ -245,10 +256,11 @@ public final class TripwireCoreTest {
         check(HistoryCodec.decodeHistory(badVer).isEmpty(), "crc-valid bad version -> empty");
         byte[] trailingHist = appendAndSign(encoded, (byte) 0x7F);
         check(HistoryCodec.decodeHistory(trailingHist).isEmpty(), "crc-valid trailing byte -> empty");
-        // Build a structurally valid, CRC-signed config frame exceeding MAX_BYTES (4096 x ~252 B > 1 MiB)
-        // so only the MAX_BYTES DoS bound rejects it.
-        byte[] oversizeCfg = buildValidOversizeConfigFrame();
+        // Build a CRC-signed frame exceeding MAX_BYTES (2 MiB) and verify verifyFrame rejects it directly.
+        byte[] oversizeCfg = buildOversizeSignedFrame();
         check(oversizeCfg.length > HistoryCodec.MAX_BYTES, "oversize test frame > MAX_BYTES");
+        check(HistoryCodec.verifyFrame(oversizeCfg, HistoryCodec.CONFIG_MAGIC) == null,
+                "verifyFrame must reject frame > MAX_BYTES");
         check(HistoryCodec.decodeConfig(oversizeCfg).equals(DecoyPolicy.DEFAULT), "crc-valid oversize -> DEFAULT");
 
         // Config round-trip & corrupt recovery (including CRC-valid trailing byte).
@@ -284,36 +296,15 @@ public final class TripwireCoreTest {
         return out;
     }
 
-    private static byte[] buildValidOversizeConfigFrame() {
-        try {
-            java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
-            java.io.DataOutputStream dos = new java.io.DataOutputStream(baos);
-            dos.writeInt(HistoryCodec.CONFIG_MAGIC);
-            dos.writeByte(HistoryCodec.VERSION);
-            dos.writeByte(1);
-            dos.writeInt(14);
-            dos.writeByte(1);
-            int count = DecoyPolicy.MAX_OVERRIDES;
-            dos.writeInt(count);
-            String pad = "a".repeat(235);
-            for (int i = 0; i < count; i++) {
-                String pkg = "com.example.p" + i + "." + pad;
-                byte[] utf8 = pkg.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                dos.writeInt(0);
-                dos.writeShort(utf8.length);
-                dos.write(utf8);
-                dos.writeByte(0);
-                dos.writeByte(1);
-            }
-            dos.flush();
-            byte[] payload = baos.toByteArray();
-            byte[] out = new byte[payload.length + 4];
-            System.arraycopy(payload, 0, out, 0, payload.length);
-            writeCrc(out);
-            return out;
-        } catch (java.io.IOException e) {
-            throw new AssertionError(e);
-        }
+    private static byte[] buildOversizeSignedFrame() {
+        byte[] out = new byte[HistoryCodec.MAX_BYTES + 16];
+        out[0] = (byte) (HistoryCodec.CONFIG_MAGIC >>> 24);
+        out[1] = (byte) (HistoryCodec.CONFIG_MAGIC >>> 16);
+        out[2] = (byte) (HistoryCodec.CONFIG_MAGIC >>> 8);
+        out[3] = (byte) HistoryCodec.CONFIG_MAGIC;
+        out[4] = (byte) HistoryCodec.VERSION;
+        writeCrc(out);
+        return out;
     }
 
     private static void writeCrc(byte[] frame) {
@@ -391,6 +382,191 @@ public final class TripwireCoreTest {
         store.recordActiveStart(0, "com.example.rec", SurfaceCatalog.CHANNEL_MICROPHONE_BG, false, false, t0 + 80_000L);
         TripwireStore.AppSnapshot snap = store.snapshotApp(0, "com.example.rec");
         check(snap != null && snap.totalSessions == 2, "fg->bg->stop must not leave fg active stuck");
+        passed++;
+    }
+
+    private static void strayActiveStopDoesNotSuppressFirstSession() {
+        SessionCoalescer c = new SessionCoalescer();
+        long t0 = 1_700_000_000_000L;
+        // Stray stop with no prior active start must not suppress the first real start within 60 s (TW-09).
+        c.onActiveTransition(0, "com.example.mic", SurfaceCatalog.CHANNEL_MICROPHONE_BG, false, false, t0);
+        check(c.consumeActiveStart(0, "com.example.mic", SurfaceCatalog.CHANNEL_MICROPHONE_BG, false, t0 + 5_000L),
+                "first active start after stray stop must count");
+        passed++;
+    }
+
+    private static void evictionClearsCoalescerAndAvoidsZeroSessionZombie() {
+        TripwireStore store = new TripwireStore();
+        long t0 = 1_700_000_000_000L;
+        // Fill store to MAX_PACKAGES_PER_USER with com.example.p0 strictly oldest (2 s earlier in epoch seconds).
+        store.record(0, "com.example.p0", SurfaceCatalog.CHANNEL_LOCATION,
+                false, false, false, false, t0);
+        for (int i = 1; i < TripwireStore.MAX_PACKAGES_PER_USER; i++) {
+            store.record(0, "com.example.p" + i, SurfaceCatalog.CHANNEL_LOCATION,
+                    false, false, false, false, t0 + 2_000L);
+        }
+        // Trigger eviction of com.example.p0.
+        store.record(0, "com.example.extra", SurfaceCatalog.CHANNEL_LOCATION,
+                false, false, false, false, t0 + 5_000L);
+        check(store.snapshotApp(0, "com.example.p0") == null, "p0 evicted");
+        // p0 touches same channel within 60 s of its original touch: must start a fresh session, never a 0-session zombie (TW-09).
+        store.record(0, "com.example.p0", SurfaceCatalog.CHANNEL_LOCATION,
+                false, false, false, false, t0 + 10_000L);
+        TripwireStore.AppSnapshot revived = store.snapshotApp(0, "com.example.p0");
+        check(revived != null && revived.totalSessions == 1,
+                "revived package after eviction must have 1 session, not 0-session zombie");
+        passed++;
+    }
+
+    private static void activeAndDiscreteLocationCrossCoalesce() {
+        TripwireStore store = new TripwireStore();
+        long t0 = 1_700_000_000_000L;
+        // Active listener start (OP_MONITOR_LOCATION) followed by fix delivery (OP_FINE_LOCATION) must be 1 session (TW-08).
+        store.recordActiveStart(0, "com.example.maps", SurfaceCatalog.CHANNEL_LOCATION, false, false, t0);
+        store.record(0, "com.example.maps", SurfaceCatalog.CHANNEL_LOCATION, false, false, false, false, t0 + 5_000L);
+        store.recordActiveStop(0, "com.example.maps", SurfaceCatalog.CHANNEL_LOCATION, false, t0 + 10_000L);
+        store.record(0, "com.example.maps", SurfaceCatalog.CHANNEL_LOCATION, false, false, false, false, t0 + 20_000L);
+        TripwireStore.AppSnapshot snap = store.snapshotApp(0, "com.example.maps");
+        check(snap != null && snap.totalSessions == 1,
+                "active start + discrete fix within quiet window must coalesce into 1 session, got "
+                        + (snap == null ? -1 : snap.totalSessions));
+        // After >= 60 s quiet, a new active start begins session 2.
+        store.recordActiveStart(0, "com.example.maps", SurfaceCatalog.CHANNEL_LOCATION, false, false, t0 + 90_000L);
+        snap = store.snapshotApp(0, "com.example.maps");
+        check(snap.totalSessions == 2, "session 2 after 60 s quiet");
+        // Discrete call followed shortly by active start also coalesces.
+        store.record(0, "com.example.nav", SurfaceCatalog.CHANNEL_LOCATION, true, false, false, false, t0);
+        store.recordActiveStart(0, "com.example.nav", SurfaceCatalog.CHANNEL_LOCATION, true, false, t0 + 10_000L);
+        check(store.snapshotApp(0, "com.example.nav").totalSessions == 1,
+                "discrete then active within 60 s must coalesce into 1 session");
+        passed++;
+    }
+
+    private static void liveHistoryEnableIsolatesPreEnableTimestampAndLabel() {
+        TripwireStore store = new TripwireStore();
+        long t0 = 1_700_000_000_000L;
+        // Pre-opt-in background mic session sets firstSeen = t0/1000 and LABEL_INFERRED.
+        store.recordActiveStart(0, "com.example.voice", SurfaceCatalog.CHANNEL_MICROPHONE_BG, true, false, t0);
+        store.recordActiveStop(0, "com.example.voice", SurfaceCatalog.CHANNEL_MICROPHONE_BG, true, t0 + 5_000L);
+        // Live opt-in at t0 + 200 s.
+        long enableMs = t0 + 200_000L;
+        store.setHistoryEnabled(0, true, 7, enableMs);
+        // Post-opt-in foreground mic session at t0 + 300 s (OBSERVED, not INFERRED).
+        long postMs = t0 + 300_000L;
+        store.recordActiveStart(0, "com.example.voice", SurfaceCatalog.CHANNEL_MICROPHONE_BG, false, false, postMs);
+        Map<String, List<TripwireStore.ChannelCounters>> deltas = store.persistableDeltas(0, postMs);
+        TripwireStore.ChannelCounters cc = deltas.get("com.example.voice").get(0);
+        check(cc.fgSessions == 1 && cc.bgSessions == 0, "only post-enable fg session persisted");
+        check(cc.firstSeenSec == postMs / 1000L,
+                "persisted firstSeenSec must not leak pre-opt-in timestamp: got " + cc.firstSeenSec);
+        check(cc.label == SurfaceCatalog.LABEL_OBSERVED,
+                "persisted label must not leak pre-opt-in LABEL_INFERRED: got " + cc.label);
+        passed++;
+    }
+
+    private static void decodeHistoryRejectsDuplicateChannelAndInvertedTimestamps() {
+        // Build a CRC-valid history frame with duplicate channel 0 (TW-09).
+        byte[] dupFrame = buildRawHistoryFrame("com.example.dup", new long[][] {
+                {0, 1, 0, 0, 0, 0, 1000L, 2000L, 0},
+                {0, 2, 0, 0, 0, 0, 1500L, 2500L, 0},
+        });
+        check(HistoryCodec.decodeHistory(dupFrame).isEmpty(), "duplicate channel in history must be rejected");
+        // Build a CRC-valid history frame with firstSeenSec > lastSeenSec (TW-09).
+        byte[] invFrame = buildRawHistoryFrame("com.example.inv", new long[][] {
+                {0, 1, 0, 0, 0, 0, 3000L, 2000L, 0},
+        });
+        check(HistoryCodec.decodeHistory(invFrame).isEmpty(), "firstSeenSec > lastSeenSec must be rejected");
+        passed++;
+    }
+
+    private static byte[] buildRawHistoryFrame(String pkg, long[][] rows) {
+        try {
+            java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+            java.io.DataOutputStream dos = new java.io.DataOutputStream(baos);
+            dos.writeInt(HistoryCodec.HISTORY_MAGIC);
+            dos.writeByte(HistoryCodec.VERSION);
+            dos.writeInt(1);
+            byte[] utf8 = pkg.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            dos.writeShort(utf8.length);
+            dos.write(utf8);
+            dos.writeInt(rows.length);
+            for (long[] r : rows) {
+                dos.writeInt((int) r[0]);
+                dos.writeInt((int) r[1]);
+                dos.writeInt((int) r[2]);
+                dos.writeInt((int) r[3]);
+                dos.writeInt((int) r[4]);
+                dos.writeInt((int) r[5]);
+                dos.writeLong(r[6]);
+                dos.writeLong(r[7]);
+                dos.writeByte((int) r[8]);
+            }
+            dos.flush();
+            byte[] payload = baos.toByteArray();
+            byte[] out = new byte[payload.length + 4];
+            System.arraycopy(payload, 0, out, 0, payload.length);
+            writeCrc(out);
+            return out;
+        } catch (java.io.IOException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static void maxOverridesConfigEncodesAndRoundTrips() {
+        DecoyPolicy p = DecoyPolicy.DEFAULT;
+        String pad = "a".repeat(235);
+        for (int i = 0; i < DecoyPolicy.MAX_OVERRIDES; i++) {
+            p = p.withAppOverride(0, "com.example.p" + i + "." + pad, 0, DecoyPolicy.DECOY_BAIT);
+        }
+        byte[] encoded = HistoryCodec.encodeConfig(p);
+        check(HistoryCodec.decodeConfig(encoded).equals(p), "full MAX_OVERRIDES config must encode and round-trip");
+        passed++;
+    }
+
+    private static void retentionShorteningAndPersistableDeltasPruneExpired() {
+        TripwireStore store = new TripwireStore();
+        long dayMs = 86_400_000L;
+        long nowMs = 1_700_000_000_000L;
+        // History enabled at 30 days; merge a 10-day-old app and a 1-day-old app.
+        store.restoreHistoryEnabledOnUnlock(0, 30, nowMs);
+        Map<String, List<TripwireStore.ChannelCounters>> loaded = new LinkedHashMap<>();
+        long nowSec = nowMs / 1000L;
+        loaded.put("com.example.ten", List.of(new TripwireStore.ChannelCounters(
+                SurfaceCatalog.CHANNEL_CONTACTS, 2, 0, 0, 0, 0,
+                nowSec - 10 * 86400L, nowSec - 10 * 86400L, SurfaceCatalog.LABEL_OBSERVED)));
+        loaded.put("com.example.one", List.of(new TripwireStore.ChannelCounters(
+                SurfaceCatalog.CHANNEL_CONTACTS, 1, 0, 0, 0, 0,
+                nowSec - 86400L, nowSec - 86400L, SurfaceCatalog.LABEL_OBSERVED)));
+        store.mergePersistedHistory(0, loaded, nowMs);
+        check(store.persistableDeltas(0, nowMs).size() == 2, "both within 30d window");
+
+        // Shortening retention to 7 days immediately prunes the 10-day-old app from RAM and deltas (TW-03).
+        store.setHistoryEnabled(0, true, 7, nowMs);
+        check(store.snapshotApp(0, "com.example.ten") == null, "10-day-old app pruned on retention shrink");
+        check(store.snapshotApp(0, "com.example.one") != null, "1-day-old app kept");
+        check(store.persistableDeltas(0, nowMs).size() == 1, "only 1-day-old app remains persistable");
+
+        // Advancing clock by 8 days makes the 1-day-old app expire inside persistableDeltas(0, futureMs) (TW-03).
+        check(store.persistableDeltas(0, nowMs + 8 * dayMs).isEmpty(),
+                "persistableDeltas must enforce retentionDays against nowMs");
+        passed++;
+    }
+
+    private static void identifiedAppsNeverReceiveDecoyBait() {
+        DecoyPolicy p = DecoyPolicy.DEFAULT
+                .withAppOverride(0, "com.example.bank", SurfaceCatalog.SURFACE_FILES_MEDIA, DecoyPolicy.DECOY_BAIT)
+                .withAppOverride(0, "com.example.bank", SurfaceCatalog.SURFACE_PEOPLE, DecoyPolicy.DECOY_SUBSTITUTE);
+        // Non-identified app gets default DECOY_BAIT on FILES_MEDIA.
+        check(p.modeFor(0, "com.example.regular", SurfaceCatalog.SURFACE_FILES_MEDIA, false) == DecoyPolicy.DECOY_BAIT,
+                "non-identified app receives default bait");
+        // Identified app never gets DECOY_BAIT (neither default nor stale override, TW-06).
+        check(p.modeFor(0, "com.example.regular", SurfaceCatalog.SURFACE_FILES_MEDIA, true) == DecoyPolicy.DECOY_OFF,
+                "identified app must not receive default bait");
+        check(p.modeFor(0, "com.example.bank", SurfaceCatalog.SURFACE_FILES_MEDIA, true) == DecoyPolicy.DECOY_OFF,
+                "identified app must not receive DECOY_BAIT from override");
+        // Non-bait explicit override still respects explicit mode.
+        check(p.modeFor(0, "com.example.bank", SurfaceCatalog.SURFACE_PEOPLE, true) == DecoyPolicy.DECOY_SUBSTITUTE,
+                "explicit substitute override unaffected");
         passed++;
     }
 }
