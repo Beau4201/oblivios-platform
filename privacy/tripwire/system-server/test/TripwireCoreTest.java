@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.android.server.tripwire;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,6 +38,8 @@ public final class TripwireCoreTest {
         maxOverridesConfigEncodesAndRoundTrips();
         retentionShorteningAndPersistableDeltasPruneExpired();
         identifiedAppsNeverReceiveDecoyBait();
+        liveOptInBeforeProfileLoadKeepsBaseline();
+        pendingWipesPersistAndStayPerUser();
         System.out.println("TripwireCoreTest: " + passed + " tests PASSED");
     }
 
@@ -549,6 +554,47 @@ public final class TripwireCoreTest {
         // Advancing clock by 8 days makes the 1-day-old app expire inside persistableDeltas(0, futureMs) (TW-03).
         check(store.persistableDeltas(0, nowMs + 8 * dayMs).isEmpty(),
                 "persistableDeltas must enforce retentionDays against nowMs");
+        passed++;
+    }
+
+    private static void liveOptInBeforeProfileLoadKeepsBaseline() {
+        TripwireStore store = new TripwireStore();
+        long nowMs = 1_700_000_000_000L;
+        // A slot records while history is off, the owner opts in, and only then is the slot loaded (TW-03).
+        store.record(10, "com.example.slot", SurfaceCatalog.CHANNEL_CONTACTS, false, false, false, false, nowMs);
+        store.setHistoryEnabled(10, true, 7, nowMs);
+        store.restoreHistoryEnabledOnUnlock(10, 7, nowMs);
+        check(store.persistableDeltas(10, nowMs).isEmpty(), "pre-opt-in counts of an unloaded profile stay off disk");
+        passed++;
+    }
+
+    private static void pendingWipesPersistAndStayPerUser() {
+        try {
+            File dir = Files.createTempDirectory("tripwire-wipes").toFile();
+            PendingWipes wipes = new PendingWipes(dir);
+            wipes.markUser(1);
+            wipes.markApp(1, "com.example.one");
+            wipes.markApp(10, "com.example.ten");
+            // A new instance reads the same files: the marks survive a reboot (TW-03).
+            PendingWipes reread = new PendingWipes(dir);
+            check(reread.isUserMarked(1) && !reread.isUserMarked(10), "user mark is per user");
+            check(reread.markedApps(1).equals(Set.of("com.example.one")), "user 1 must not see user 10's app");
+            check(reread.markedApps(10).equals(Set.of("com.example.ten")), "app mark kept for user 10");
+            boolean rejected = false;
+            try {
+                reread.markApp(1, "../config.v1");
+            } catch (IllegalArgumentException expected) {
+                rejected = true;
+            }
+            check(rejected, "a mark never names a path");
+            reread.done(1);
+            check(!reread.isUserMarked(1) && reread.markedApps(1).isEmpty(), "done drops user 1's marks");
+            check(reread.markedApps(10).size() == 1, "done leaves user 10's marks");
+            reread.done(10);
+            check(dir.delete(), "no marker left behind");
+        } catch (IOException e) {
+            throw new AssertionError("FAIL: " + e);
+        }
         passed++;
     }
 

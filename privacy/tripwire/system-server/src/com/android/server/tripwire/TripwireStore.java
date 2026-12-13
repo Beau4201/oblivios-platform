@@ -439,8 +439,13 @@ public final class TripwireStore {
             throw new IllegalArgumentException("retentionDays out of range: " + retentionDays);
         }
         UserState u = userState(userId);
-        u.historyEnabled = true;
         u.retentionDays = retentionDays;
+        if (u.historyEnabled) {
+            // The owner opted in while this profile was not loaded yet: that baseline stands.
+            pruneExpired(userId, u, nowMs);
+            return;
+        }
+        u.historyEnabled = true;
         u.baseline.clear();
         for (AppRecord r : u.apps.values()) {
             for (MutableCounters c : r.channels.values()) {

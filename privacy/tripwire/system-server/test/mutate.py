@@ -99,6 +99,27 @@ MUTANTS = [
      "if (it.next().packageName.equals(packageName)) {",
      "if (false) {"),
 
+    ("TripwireStore.java", "unlock restore drops the baseline of a live opt-in",
+     "if (u.historyEnabled) {\n            // The owner opted in",
+     "if (false) {\n            // The owner opted in"),
+
+    # PendingWipes
+    ("PendingWipes.java", "app marks leak between users sharing a digit prefix",
+     "String prefix = name(userId) + \"-\";",
+     "String prefix = name(userId);"),
+    ("PendingWipes.java", "app mark accepts a path",
+     "if (!SurfaceCatalog.validPackage(packageName)) {",
+     "if (false) {"),
+    ("PendingWipes.java", "done keeps the user mark",
+     "new File(mDir, name(userId)).delete();",
+     "// omitted"),
+    ("PendingWipes.java", "done keeps the app marks",
+     "new File(mDir, name(userId) + \"-\" + app).delete();",
+     "// omitted"),
+    ("PendingWipes.java", "user mark never written",
+     "new File(mDir, name(userId)).createNewFile();",
+     "// omitted"),
+
     # DecoyPolicy
     ("DecoyPolicy.java", "default history enabled instead of memory-only",
      "new DecoyPolicy(false, DEFAULT_RETENTION_DAYS, true, Collections.emptyMap());",

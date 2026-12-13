@@ -19,6 +19,7 @@ CORE_FILES = (
     "DecoyPolicy.java",
     "TripwireStore.java",
     "HistoryCodec.java",
+    "PendingWipes.java",
 )
 
 AIDL_FILES = (

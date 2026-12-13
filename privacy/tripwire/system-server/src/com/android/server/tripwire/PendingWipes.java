@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.server.tripwire;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.HashSet;
+import java.util.Set;
+
+/**
+ * Clears that could not reach a user's CE history file because that profile was not unlocked,
+ * kept as empty marker files in the owner's CE directory until the profile's history is loaded
+ * again. Without them a reboot would restore what the owner cleared.
+ */
+public final class PendingWipes {
+    private static final String PREFIX = "wipe-";
+
+    private final File mDir;
+
+    public PendingWipes(File dir) {
+        mDir = dir;
+    }
+
+    public void markUser(int userId) throws IOException {
+        new File(mDir, name(userId)).createNewFile();
+    }
+
+    public void markApp(int userId, String packageName) throws IOException {
+        if (!SurfaceCatalog.validPackage(packageName)) {
+            throw new IllegalArgumentException("invalid package name");
+        }
+        new File(mDir, name(userId) + "-" + packageName).createNewFile();
+    }
+
+    public boolean isUserMarked(int userId) {
+        return new File(mDir, name(userId)).exists();
+    }
+
+    public Set<String> markedApps(int userId) {
+        String prefix = name(userId) + "-";
+        Set<String> apps = new HashSet<>();
+        for (String file : list()) {
+            if (file.startsWith(prefix)) {
+                apps.add(file.substring(prefix.length()));
+            }
+        }
+        return apps;
+    }
+
+    /** Drops every marker of {@code userId} once its history file reflects the clears. */
+    public void done(int userId) {
+        for (String app : markedApps(userId)) {
+            new File(mDir, name(userId) + "-" + app).delete();
+        }
+        new File(mDir, name(userId)).delete();
+    }
+
+    private String[] list() {
+        String[] files = mDir.list();
+        return files == null ? new String[0] : files;
+    }
+
+    private static String name(int userId) {
+        if (userId < 0) {
+            throw new IllegalArgumentException("negative userId: " + userId);
+        }
+        return PREFIX + userId;
+    }
+}

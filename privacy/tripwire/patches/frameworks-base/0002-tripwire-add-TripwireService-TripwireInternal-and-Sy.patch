@@ -1,4 +1,4 @@
-From f541c6c78f001d4d79b69e032a6326d0566d5dac Mon Sep 17 00:00:00 2001
+From fc117728f4a0979032ebce1c3cb5f906b3d494da Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sun, 13 Dec 2026 20:35:08 +0100
 Subject: [PATCH 2/3] tripwire: add TripwireService, TripwireInternal and
@@ -9,15 +9,17 @@ Subject: [PATCH 2/3] tripwire: add TripwireService, TripwireInternal and
  .../CompartmentsPolicyService.java            |   33 +
  .../android/server/tripwire/DecoyPolicy.java  |  240 ++++
  .../android/server/tripwire/HistoryCodec.java |  256 ++++
+ .../android/server/tripwire/PendingWipes.java |   68 +
  .../server/tripwire/SessionCoalescer.java     |  234 ++++
- .../server/tripwire/SurfaceCatalog.java       |  141 +++
+ .../server/tripwire/SurfaceCatalog.java       |  141 ++
  .../server/tripwire/TripwireInternal.java     |   39 +
- .../server/tripwire/TripwireService.java      | 1101 +++++++++++++++++
- .../server/tripwire/TripwireStore.java        |  676 ++++++++++
+ .../server/tripwire/TripwireService.java      | 1153 +++++++++++++++++
+ .../server/tripwire/TripwireStore.java        |  681 ++++++++++
  .../java/com/android/server/SystemServer.java |    5 +
- 10 files changed, 2737 insertions(+)
+ 11 files changed, 2862 insertions(+)
  create mode 100644 services/core/java/com/android/server/tripwire/DecoyPolicy.java
  create mode 100644 services/core/java/com/android/server/tripwire/HistoryCodec.java
+ create mode 100644 services/core/java/com/android/server/tripwire/PendingWipes.java
  create mode 100644 services/core/java/com/android/server/tripwire/SessionCoalescer.java
  create mode 100644 services/core/java/com/android/server/tripwire/SurfaceCatalog.java
  create mode 100644 services/core/java/com/android/server/tripwire/TripwireInternal.java
@@ -599,6 +601,80 @@ index 0000000..5743850
 +        return new String(b, StandardCharsets.UTF_8);
 +    }
 +}
+diff --git a/services/core/java/com/android/server/tripwire/PendingWipes.java b/services/core/java/com/android/server/tripwire/PendingWipes.java
+new file mode 100644
+index 0000000..268ac35
+--- /dev/null
++++ b/services/core/java/com/android/server/tripwire/PendingWipes.java
+@@ -0,0 +1,68 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.server.tripwire;
++
++import java.io.File;
++import java.io.IOException;
++import java.util.HashSet;
++import java.util.Set;
++
++/**
++ * Clears that could not reach a user's CE history file because that profile was not unlocked,
++ * kept as empty marker files in the owner's CE directory until the profile's history is loaded
++ * again. Without them a reboot would restore what the owner cleared.
++ */
++public final class PendingWipes {
++    private static final String PREFIX = "wipe-";
++
++    private final File mDir;
++
++    public PendingWipes(File dir) {
++        mDir = dir;
++    }
++
++    public void markUser(int userId) throws IOException {
++        new File(mDir, name(userId)).createNewFile();
++    }
++
++    public void markApp(int userId, String packageName) throws IOException {
++        if (!SurfaceCatalog.validPackage(packageName)) {
++            throw new IllegalArgumentException("invalid package name");
++        }
++        new File(mDir, name(userId) + "-" + packageName).createNewFile();
++    }
++
++    public boolean isUserMarked(int userId) {
++        return new File(mDir, name(userId)).exists();
++    }
++
++    public Set<String> markedApps(int userId) {
++        String prefix = name(userId) + "-";
++        Set<String> apps = new HashSet<>();
++        for (String file : list()) {
++            if (file.startsWith(prefix)) {
++                apps.add(file.substring(prefix.length()));
++            }
++        }
++        return apps;
++    }
++
++    /** Drops every marker of {@code userId} once its history file reflects the clears. */
++    public void done(int userId) {
++        for (String app : markedApps(userId)) {
++            new File(mDir, name(userId) + "-" + app).delete();
++        }
++        new File(mDir, name(userId)).delete();
++    }
++
++    private String[] list() {
++        String[] files = mDir.list();
++        return files == null ? new String[0] : files;
++    }
++
++    private static String name(int userId) {
++        if (userId < 0) {
++            throw new IllegalArgumentException("negative userId: " + userId);
++        }
++        return PREFIX + userId;
++    }
++}
 diff --git a/services/core/java/com/android/server/tripwire/SessionCoalescer.java b/services/core/java/com/android/server/tripwire/SessionCoalescer.java
 new file mode 100644
 index 0000000..c988bd7
@@ -1033,10 +1109,10 @@ index 0000000..4ccba87
 +}
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
 new file mode 100644
-index 0000000..68b522a
+index 0000000..8ef1a2b
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
-@@ -0,0 +1,1101 @@
+@@ -0,0 +1,1153 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.server.tripwire;
 +
@@ -1084,6 +1160,7 @@ index 0000000..68b522a
 +import java.security.SecureRandom;
 +import java.util.ArrayList;
 +import java.util.Collections;
++import java.util.HashMap;
 +import java.util.HashSet;
 +import java.util.LinkedHashSet;
 +import java.util.List;
@@ -1164,7 +1241,6 @@ index 0000000..68b522a
 +    private final Object mStorageLock = new Object();
 +    private final Set<Integer> mUnlockedUsers = new HashSet<>();
 +    private final Set<Integer> mLoadedUsers = new HashSet<>();
-+    private final Set<Integer> mPendingHistoryDeleteUsers = new HashSet<>();
 +
 +    private volatile DecoyPolicy mPolicy = DecoyPolicy.DEFAULT;
 +    private volatile long mSalt = new SecureRandom().nextLong();
@@ -1383,27 +1459,37 @@ index 0000000..68b522a
 +    }
 +
 +    private void finishUserUnlockLocked(int userId, long nowMs) {
-+        if (mLoadedUsers.contains(userId)) {
-+            return;
-+        }
-+        mLoadedUsers.add(userId);
-+        boolean pendingDelete = mPendingHistoryDeleteUsers.remove(userId);
++        // A profile stopped and started again was loaded before: live memory is then authoritative.
++        boolean firstLoad = mLoadedUsers.add(userId);
 +        DecoyPolicy current = mPolicy;
-+        if (pendingDelete) {
++        PendingWipes wipes = pendingWipesLocked();
++        boolean userWiped = wipes != null && wipes.isUserMarked(userId);
++        Set<String> wipedApps = wipes != null ? wipes.markedApps(userId) : Collections.emptySet();
++        boolean wiped = userWiped || !wipedApps.isEmpty();
++        if (!current.historyEnabled()) {
 +            deleteHistoryFileLocked(userId);
-+            if (current.historyEnabled()) {
-+                mStore.setHistoryEnabled(userId, true, current.retentionDays(), nowMs);
++        } else {
++            Map<String, List<TripwireStore.ChannelCounters>> hist = Collections.emptyMap();
++            if (firstLoad) {
++                mStore.restoreHistoryEnabledOnUnlock(userId, current.retentionDays(), nowMs);
++                if (!userWiped) {
++                    hist = new HashMap<>(readHistoryFileLocked(userId));
++                    hist.keySet().removeAll(wipedApps);
++                }
 +            }
-+            return;
-+        }
-+        if (current.historyEnabled()) {
-+            mStore.restoreHistoryEnabledOnUnlock(userId, current.retentionDays(), nowMs);
-+            Map<String, List<TripwireStore.ChannelCounters>> hist = readHistoryFileLocked(userId);
++            // Delete before rewriting, so a failed write cannot leave cleared records behind.
++            if (wiped) {
++                deleteHistoryFileLocked(userId);
++            }
 +            if (!hist.isEmpty()) {
 +                mStore.mergePersistedHistory(userId, hist, nowMs);
 +            }
-+        } else {
-+            deleteHistoryFileLocked(userId);
++            if (wiped) {
++                flushHistoryForUserLocked(userId, nowMs);
++            }
++        }
++        if (wiped) {
++            wipes.done(userId);
 +        }
 +    }
 +
@@ -1561,18 +1647,18 @@ index 0000000..68b522a
 +        try {
 +            long nowMs = System.currentTimeMillis();
 +            synchronized (mStorageLock) {
++                boolean wasEnabled = mPolicy.historyEnabled();
 +                mPolicy = mPolicy.withHistory(enabled, retentionDays);
 +                writeConfigLocked(mPolicy);
 +                Set<Integer> users = ownerAndSlotUserIds();
 +                for (int u : users) {
-+                    mStore.setHistoryEnabled(u, enabled, retentionDays, nowMs);
++                    // What a not-yet-loaded profile recorded before unlock was already opted in.
++                    if (mLoadedUsers.contains(u) || !enabled || !wasEnabled) {
++                        mStore.setHistoryEnabled(u, enabled, retentionDays, nowMs);
++                    }
 +                    if (!enabled) {
-+                        if (mUnlockedUsers.contains(u)) {
-+                            deleteHistoryFileLocked(u);
-+                        } else {
-+                            mPendingHistoryDeleteUsers.add(u);
-+                        }
-+                    } else if (mUnlockedUsers.contains(u) && mLoadedUsers.contains(u)) {
++                        wipeHistoryLocked(u);
++                    } else {
 +                        flushHistoryForUserLocked(u, nowMs);
 +                    }
 +                }
@@ -1637,11 +1723,7 @@ index 0000000..68b522a
 +                Set<Integer> users = ownerAndSlotUserIds();
 +                for (int u : users) {
 +                    mStore.clearUser(u);
-+                    if (mUnlockedUsers.contains(u)) {
-+                        deleteHistoryFileLocked(u);
-+                    } else {
-+                        mPendingHistoryDeleteUsers.add(u);
-+                    }
++                    wipeHistoryLocked(u);
 +                }
 +            }
 +            EventLog.writeEvent(EVENT_TRIPWIRE_CLEARED, UserHandle.USER_SYSTEM);
@@ -1658,10 +1740,7 @@ index 0000000..68b522a
 +        try {
 +            requireOwnerOrSlotUser(userId);
 +            synchronized (mStorageLock) {
-+                mStore.clearApp(userId, packageName);
-+                if (mPolicy.historyEnabled()) {
-+                    flushHistoryForUserLocked(userId, System.currentTimeMillis());
-+                }
++                clearAppRecordsLocked(userId, packageName);
 +            }
 +            EventLog.writeEvent(EVENT_TRIPWIRE_CLEARED, userId);
 +        } finally {
@@ -1934,14 +2013,11 @@ index 0000000..68b522a
 +
 +    private void removeAppOnWorker(int userId, String packageName) {
 +        synchronized (mStorageLock) {
-+            mStore.clearApp(userId, packageName);
++            clearAppRecordsLocked(userId, packageName);
 +            DecoyPolicy next = mPolicy.withoutApp(userId, packageName);
 +            if (!next.equals(mPolicy)) {
 +                mPolicy = next;
 +                writeConfigLocked(mPolicy);
-+            }
-+            if (mPolicy.historyEnabled()) {
-+                flushHistoryForUserLocked(userId, System.currentTimeMillis());
 +            }
 +        }
 +    }
@@ -1951,7 +2027,10 @@ index 0000000..68b522a
 +            mStore.clearUser(userId);
 +            mUnlockedUsers.remove(userId);
 +            mLoadedUsers.remove(userId);
-+            mPendingHistoryDeleteUsers.remove(userId);
++            PendingWipes wipes = pendingWipesLocked();
++            if (wipes != null) {
++                wipes.done(userId);
++            }
 +            DecoyPolicy next = mPolicy.withoutUser(userId);
 +            if (!next.equals(mPolicy)) {
 +                mPolicy = next;
@@ -1962,6 +2041,55 @@ index 0000000..68b522a
 +    }
 +
 +    // ---------------------------------------------------------------- storage (CE only)
++
++    private boolean isHistoryReachableLocked(int userId) {
++        return mOwnerUnlocked && mUnlockedUsers.contains(userId) && mLoadedUsers.contains(userId);
++    }
++
++    private void wipeHistoryLocked(int userId) {
++        if (isHistoryReachableLocked(userId)) {
++            deleteHistoryFileLocked(userId);
++            return;
++        }
++        PendingWipes wipes = pendingWipesLocked();
++        if (wipes == null) {
++            Slog.w(TAG, "cannot defer history wipe of user " + userId);
++            return;
++        }
++        try {
++            wipes.markUser(userId);
++        } catch (IOException e) {
++            Slog.w(TAG, "cannot defer history wipe of user " + userId, e);
++        }
++    }
++
++    private void clearAppRecordsLocked(int userId, String packageName) {
++        mStore.clearApp(userId, packageName);
++        if (!mPolicy.historyEnabled()) {
++            return;
++        }
++        if (isHistoryReachableLocked(userId)) {
++            flushHistoryForUserLocked(userId, System.currentTimeMillis());
++            return;
++        }
++        PendingWipes wipes = pendingWipesLocked();
++        if (wipes == null) {
++            Slog.w(TAG, "cannot defer history wipe of user " + userId);
++            return;
++        }
++        try {
++            wipes.markApp(userId, packageName);
++        } catch (IOException e) {
++            Slog.w(TAG, "cannot defer history wipe of user " + userId, e);
++        }
++    }
++
++    /** Markers live in the owner's CE directory, which is open whenever the owner can clear. */
++    @Nullable
++    private PendingWipes pendingWipesLocked() {
++        File dir = userCeDir(UserHandle.USER_SYSTEM);
++        return dir == null ? null : new PendingWipes(dir);
++    }
 +
 +    private void scheduleHistoryFlush() {
 +        mHandler.removeCallbacks(mFlushRunnable);
@@ -2140,10 +2268,10 @@ index 0000000..68b522a
 +}
 diff --git a/services/core/java/com/android/server/tripwire/TripwireStore.java b/services/core/java/com/android/server/tripwire/TripwireStore.java
 new file mode 100644
-index 0000000..30f0026
+index 0000000..872d572
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/TripwireStore.java
-@@ -0,0 +1,676 @@
+@@ -0,0 +1,681 @@
 +// SPDX-License-Identifier: Apache-2.0
 +package com.android.server.tripwire;
 +
@@ -2585,8 +2713,13 @@ index 0000000..30f0026
 +            throw new IllegalArgumentException("retentionDays out of range: " + retentionDays);
 +        }
 +        UserState u = userState(userId);
-+        u.historyEnabled = true;
 +        u.retentionDays = retentionDays;
++        if (u.historyEnabled) {
++            // The owner opted in while this profile was not loaded yet: that baseline stands.
++            pruneExpired(userId, u, nowMs);
++            return;
++        }
++        u.historyEnabled = true;
 +        u.baseline.clear();
 +        for (AppRecord r : u.apps.values()) {
 +            for (MutableCounters c : r.channels.values()) {

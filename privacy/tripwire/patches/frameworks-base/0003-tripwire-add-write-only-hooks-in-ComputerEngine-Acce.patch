@@ -1,4 +1,4 @@
-From 5b3e5d933430e673d2131970064f87f9499856eb Mon Sep 17 00:00:00 2001
+From 9dbd847b7dce4fdacc4cf2214e8a59ee5cc12535 Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Sun, 13 Dec 2026 20:35:46 +0100
 Subject: [PATCH 3/3] tripwire: add write-only hooks in ComputerEngine,
