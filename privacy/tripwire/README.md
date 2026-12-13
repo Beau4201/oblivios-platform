@@ -6,17 +6,17 @@ State: authored and host/mutation/SELinux/type-checked (`SOURCE.md`). Not landed
 
 | Path | Content |
 | --- | --- |
-| `system-server/src/com/android/server/tripwire/` | Pure Android-free core: `SurfaceCatalog` (5 surfaces, 17 channels, observation labels), `SessionCoalescer` (60-second quiet-window session coalescing, bounded LRU), `DecoyPolicy` (per-app mode and invisible-bait defaults), `TripwireStore` (in-memory state, baseline subtraction, eviction bounds), `HistoryCodec` (CRC-32C binary codec with 1 MiB ceiling and strict trailing-byte checks). |
-| `system-server/test/` | `TripwireCoreTest.java` (10 host tests under `--release 17 -Xlint:all -Werror`), `run.sh`, `mutate.py` (30 parallel mutants across all 5 core files). |
+| `system-server/src/com/android/server/tripwire/` | Pure Android-free core: `SurfaceCatalog` (5 surfaces, 17 channels, observation labels), `SessionCoalescer` (60-second quiet-window session coalescing, bounded LRU), `DecoyPolicy` (per-app mode and invisible-bait defaults), `TripwireStore` (in-memory state, baseline subtraction, eviction bounds), `HistoryCodec` (CRC-32C binary codec with 2 MiB ceiling and strict trailing-byte checks), `PendingWipes` (marker files for history deletes of a profile that is not reachable). |
+| `system-server/test/` | `TripwireCoreTest.java` (21 host tests under `--release 17 -Xlint:all -Werror`), `run.sh`, `mutate.py` (49 parallel mutants across all 6 core files). |
 | `patches/frameworks-base/` | `0001` (AIDL, `@hide` permissions, EventLog tags `51720`–`51722`), `0002` (`TripwireService`, `TripwireInternal`, core copies, `SystemServer`), `0003` (write-only hooks in `ComputerEngine`, `AbstractAccessibilityServiceConnection`, `ClipboardService`). |
 | `patches/system-sepolicy/` | `0001` (`tripwire_service` type, `service_contexts`, `exit_app`-only `find` + `neverallow`, `shell`/`traceur_app`/`system_app` exclusions, `service_fuzzer_bindings.go` exemption). |
-| `tools/` | `check-copies.py` (verifies byte-for-byte match between `system-server/src/` and `patches/frameworks-base/0002`), `check-sepolicy.py` (verifies required rules and exclusions in `patches/system-sepolicy/0001`), `typecheck-frameworks-remote.sh` (read-only remote type-check against exact ninja `javac` classpaths with per-file error probes). |
+| `tools/` | `check-copies.py` (verifies byte-for-byte match between `system-server/src/` and `patches/frameworks-base/0002`, and between the ExitApp AIDL copies and `0001`), `check-sepolicy.py` (verifies required rules and exclusions in `patches/system-sepolicy/0001`), `typecheck-frameworks-remote.sh` (read-only remote type-check against exact ninja `javac` classpaths with per-file error probes). |
 
 Run locally:
 
 ```sh
 privacy/tripwire/system-server/test/run.sh
-privacy/tripwire/system-server/test/mutate.py
+python3 privacy/tripwire/system-server/test/mutate.py
 python3 privacy/tripwire/tools/check-copies.py
 python3 privacy/tripwire/tools/check-sepolicy.py
 ```
