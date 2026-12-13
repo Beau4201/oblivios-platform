@@ -1,0 +1,104 @@
+From 5598fe4fc107fe068f7e136413cb60eb9688caa0 Mon Sep 17 00:00:00 2001
+From: ObliviOS Build <build@oblivios.local>
+Date: Sun, 13 Dec 2026 19:07:35 +0100
+Subject: [PATCH] sepolicy: add tripwire_service type, exit_app find rule and
+ neverallows (ADR-449)
+
+---
+ build/soong/service_fuzzer_bindings.go | 1 +
+ private/service.te                     | 1 +
+ private/service_contexts               | 1 +
+ private/shell.te                       | 1 +
+ private/system_app.te                  | 1 +
+ private/traceur_app.te                 | 1 +
+ private/tripwire_service.te            | 6 ++++++
+ 7 files changed, 12 insertions(+)
+ create mode 100644 private/tripwire_service.te
+
+diff --git a/build/soong/service_fuzzer_bindings.go b/build/soong/service_fuzzer_bindings.go
+index aad98f6..b61ce30 100644
+--- a/build/soong/service_fuzzer_bindings.go
++++ b/build/soong/service_fuzzer_bindings.go
+@@ -299,6 +299,7 @@ var (
+ 		"d2d_connectivity":                                                     EXCEPTION_NO_FUZZER,
+ 		"dataloader_manager":                                                   EXCEPTION_NO_FUZZER,
+ 		"datamap":                                                             EXCEPTION_NO_FUZZER,
++		"tripwire":                                                            EXCEPTION_NO_FUZZER,
+ 		"dbinfo":                                                               EXCEPTION_NO_FUZZER,
+ 		"device_config":                                                        EXCEPTION_NO_FUZZER,
+ 		"device_config_updatable":                                              EXCEPTION_NO_FUZZER,
+diff --git a/private/service.te b/private/service.te
+index 6c3001c..8b7bb57 100644
+--- a/private/service.te
++++ b/private/service.te
+@@ -27,6 +27,7 @@ type mediacodeclist_generator_service,  service_manager_type;
+ type mediatuner_service,             app_api_service, service_manager_type;
+ type mmd_service,                    service_manager_type;
+ type oblivios_app_profiles_service,  system_server_service, service_manager_type;
++type tripwire_service,               system_server_service, service_manager_type;
+ type on_device_intelligence_service, app_api_service, system_server_service, service_manager_type, isolated_compute_allowed_service;
+ type content_safety_service,         app_api_service, system_server_service, service_manager_type, isolated_compute_allowed_service;
+ type pcc_sandbox_native_service,     app_api_service, system_server_service, service_manager_type;
+diff --git a/private/service_contexts b/private/service_contexts
+index 34d3e3a..1e72b37 100644
+--- a/private/service_contexts
++++ b/private/service_contexts
+@@ -414,6 +414,7 @@ nfc                                       u:object_r:nfc_service:s0
+ notification                              u:object_r:notification_service:s0
+ npu                                       u:object_r:npu_service:s0
+ oblivios_app_profiles                     u:object_r:oblivios_app_profiles_service:s0
++tripwire                                  u:object_r:tripwire_service:s0
+ oem_lock                                  u:object_r:oem_lock_service:s0
+ ondevicepersonalization_system_service    u:object_r:ondevicepersonalization_system_service:s0
+ on_device_intelligence                    u:object_r:on_device_intelligence_service:s0
+diff --git a/private/shell.te b/private/shell.te
+index 7aead48..ba01870 100644
+--- a/private/shell.te
++++ b/private/shell.te
+@@ -386,6 +386,7 @@ allow shell {
+   # ObliviOS (ADR-371): shell is an app domain, kept out by app_profiles_service.te.
+   -oblivios_app_profiles_service
+   -datamap_service
++  -tripwire_service
+   -dnsresolver_service
+   -gatekeeper_service
+   -hal_frp_service
+diff --git a/private/system_app.te b/private/system_app.te
+index 397ac43..c955c6f 100644
+--- a/private/system_app.te
++++ b/private/system_app.te
+@@ -111,6 +111,7 @@ allow system_app {
+   service_manager_type
+   -apex_service
+   -datamap_service
++  -tripwire_service
+   -dnsresolver_service
+   -dumpstate_service
+   -installd_service
+diff --git a/private/traceur_app.te b/private/traceur_app.te
+index b0d387b..8bb55a4 100644
+--- a/private/traceur_app.te
++++ b/private/traceur_app.te
+@@ -33,6 +33,7 @@ allow traceur_app {
+   -apex_service
+   -compartments_service
+   -datamap_service
++  -tripwire_service
+   -dnsresolver_service
+   -gatekeeper_service
+   -incident_service
+diff --git a/private/tripwire_service.te b/private/tripwire_service.te
+new file mode 100644
+index 0000000..3232945
+--- /dev/null
++++ b/private/tripwire_service.te
+@@ -0,0 +1,6 @@
++# SPDX-License-Identifier: Apache-2.0
++# Dedicated Tripwire service in system_server (ADR-311, ADR-449).
++# Only the Compartments exit app (exit_app) may find the tripwire Binder service in Slice 1.
++# Every other app domain (untrusted_app, shell, traceur_app, system_app, datamap_app) is kept out.
++allow exit_app tripwire_service:service_manager find;
++neverallow { appdomain -exit_app } tripwire_service:service_manager find;
+-- 
+2.47.3
+
