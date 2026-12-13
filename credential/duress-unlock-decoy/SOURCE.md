@@ -1236,8 +1236,9 @@ store; an app gets nothing.
 
 ### Phase C additions (ADR-446 to ADR-448)
 
-Written on the build server's heads `frameworks/base` `10c19e249616` and `packages/apps/Settings` `2c283c3cf9a6`. Not
-landed, not built.
+Written on the build server's heads `frameworks/base` `10c19e249616`, `packages/apps/Settings` `2c283c3cf9a6` and
+`packages/modules/Bluetooth` `e5b95392d881`. Landed with `git am` on 2026-12-13, heads after it `4a309cc22dc1`,
+`2b53d47e2b59` and `5e46e19d7929`, and every touched file equal by `sha256sum` to the disposable repository. Not built.
 
 | Patch | Row | Change | Checked |
 | --- | --- | --- | --- |
