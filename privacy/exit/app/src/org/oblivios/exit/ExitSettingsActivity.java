@@ -15,7 +15,10 @@ import androidx.preference.PreferenceScreen;
 import androidx.preference.SwitchPreferenceCompat;
 
 import com.android.internal.compartments.CompartmentsAppPolicy;
+import com.android.internal.tripwire.TripwireSettings;
 import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity;
+
+import java.util.List;
 import com.android.settingslib.widget.ButtonPreference;
 import com.android.settingslib.widget.FooterPreference;
 import com.android.settingslib.widget.TopIntroPreference;
@@ -72,6 +75,10 @@ public final class ExitSettingsActivity extends CollapsingToolbarBaseActivity {
         /** The row of the default for new apps; null when the page has no identity group. */
         private Preference defaultPref;
         private ProfileClient profiles;
+        private TripwireClient tripwire;
+        /** The Tripwire overview and settings rows; null when the service is absent. */
+        private Preference tripwireOverviewPref;
+        private Preference tripwireSettingsPref;
         /** The defaults of the service as the last read reported them (X1, G8); null until the first read ends. */
         private Defaults loaded;
         private final ProfileClient.Reader<Defaults> reader = new ProfileClient.Reader<>(this::read, v -> {
@@ -82,6 +89,10 @@ public final class ExitSettingsActivity extends CollapsingToolbarBaseActivity {
         private static final class Defaults {
             /** Null when the service cannot say. */
             CompartmentsAppPolicy policy;
+            boolean tripwireAvailable;
+            int tripwireActiveApps;
+            int tripwireBaitHits;
+            TripwireSettings tripwireSettings;
         }
 
         @Override
@@ -90,6 +101,7 @@ public final class ExitSettingsActivity extends CollapsingToolbarBaseActivity {
             rt = ExitRuntime.get(ctx);
             names = rt.companyNames();
             profiles = ProfileClient.find();
+            tripwire = TripwireClient.find();
             setPreferenceScreen(getPreferenceManager().createPreferenceScreen(ctx));
             AppIndex.load(ctx, main, i -> {
                 index = i;
@@ -121,6 +133,21 @@ public final class ExitSettingsActivity extends CollapsingToolbarBaseActivity {
         private Defaults read() {
             Defaults d = new Defaults();
             d.policy = profiles.available() ? profiles.getDefaults() : null;
+            if (tripwire.available()) {
+                TripwireSettings ts = tripwire.getSettings();
+                if (ts != null) {
+                    d.tripwireAvailable = true;
+                    d.tripwireSettings = ts;
+                    List<TripwirePresenter.OverviewItem> items = tripwire.getOverview();
+                    TripwirePresenter.OverviewPartition part = TripwirePresenter.partitionOverview(items);
+                    d.tripwireActiveApps = part.baitHits.size() + part.recent.size();
+                    int hits = 0;
+                    for (TripwirePresenter.OverviewItem item : part.baitHits) {
+                        hits += item.decoyHits;
+                    }
+                    d.tripwireBaitHits = hits;
+                }
+            }
             return d;
         }
 
@@ -161,7 +188,8 @@ public final class ExitSettingsActivity extends CollapsingToolbarBaseActivity {
             for (Status.Promoted q : s.status.promotions) {
                 k.append('|').append(q.uid).append(':').append(q.company);
             }
-            k.append('|').append(index.listed.size()).append('|').append(loaded.policy != null);
+            k.append('|').append(index.listed.size()).append('|').append(loaded.policy != null)
+                    .append('|').append(loaded.tripwireAvailable);
             return k.toString();
         }
 
@@ -171,6 +199,8 @@ public final class ExitSettingsActivity extends CollapsingToolbarBaseActivity {
             defaultPref = null;
             appsPref = null;
             overridesPref = null;
+            tripwireOverviewPref = null;
+            tripwireSettingsPref = null;
             if (s.consent == Consent.UNSET) {
                 PreferenceCategory ask = new PreferenceCategory(ctx);
                 ask.setPersistent(false);
@@ -217,6 +247,21 @@ public final class ExitSettingsActivity extends CollapsingToolbarBaseActivity {
                 appsPref = appsRow(ctx);
                 appsPref.setSummary(R.string.apps_identity_summary);
                 group.addPreference(appsPref);
+            }
+
+            if (loaded.tripwireAvailable) {
+                PreferenceCategory tw = category(ctx, R.string.tripwire_title);
+                screen.addPreference(tw);
+                tripwireOverviewPref = new Preference(ctx);
+                tripwireOverviewPref.setPersistent(false);
+                tripwireOverviewPref.setTitle(R.string.tripwire_overview_title);
+                tripwireOverviewPref.setIntent(new Intent(ctx, TripwireOverviewActivity.class));
+                tw.addPreference(tripwireOverviewPref);
+                tripwireSettingsPref = new Preference(ctx);
+                tripwireSettingsPref.setPersistent(false);
+                tripwireSettingsPref.setTitle(R.string.tripwire_settings_title);
+                tripwireSettingsPref.setIntent(new Intent(ctx, TripwireSettingsActivity.class));
+                tw.addPreference(tripwireSettingsPref);
             }
 
             PreferenceCategory network = category(ctx, R.string.address_title);
@@ -312,6 +357,25 @@ public final class ExitSettingsActivity extends CollapsingToolbarBaseActivity {
             if (overridesPref != null) {
                 int allowed = Presenter.overrideRows(s.choices, names).size();
                 overridesPref.setSummary(allowed == 0 ? getString(R.string.overrides_none) : getString(R.string.overrides_summary, allowed));
+            }
+            if (tripwireOverviewPref != null) {
+                if (loaded.tripwireBaitHits > 0) {
+                    String hits = getResources().getQuantityString(
+                            R.plurals.tripwire_bait_hits, loaded.tripwireBaitHits, loaded.tripwireBaitHits);
+                    tripwireOverviewPref.setSummary(getString(
+                            R.string.tripwire_overview_summary_bait, hits, loaded.tripwireActiveApps));
+                } else {
+                    tripwireOverviewPref.setSummary(getString(
+                            R.string.tripwire_overview_summary_clean, loaded.tripwireActiveApps));
+                }
+            }
+            if (tripwireSettingsPref != null) {
+                TripwireSettings ts = loaded.tripwireSettings;
+                CharSequence mode = ts != null && ts.historyEnabled
+                        ? getString(R.string.tripwire_mode_history, ts.retentionDays)
+                        : getString(R.string.tripwire_mode_memory);
+                // Slice 1: show memory/history mode only; invisible bait is Slice 3 (TW-04).
+                tripwireSettingsPref.setSummary(mode);
             }
         }
 

@@ -1,0 +1,344 @@
+From 9dbd847b7dce4fdacc4cf2214e8a59ee5cc12535 Mon Sep 17 00:00:00 2001
+From: ObliviOS Build <build@oblivios.local>
+Date: Sun, 13 Dec 2026 20:35:46 +0100
+Subject: [PATCH 3/3] tripwire: add write-only hooks in ComputerEngine,
+ Accessibility and Clipboard (ADR-449)
+
+Includes TW-01 (Clipboard background + metadata hooks), TW-02 (Accessibility node/focus hooks), TW-07 (ComputerEngine broad-enumeration filter + Binder UID check), and TW-13 (AppProfilesService slot uninstall cleanup).
+---
+ ...bstractAccessibilityServiceConnection.java | 30 ++++++
+ .../appprofiles/AppProfilesService.java       |  5 +
+ .../server/clipboard/ClipboardService.java    | 97 +++++++++++++------
+ .../com/android/server/pm/ComputerEngine.java | 38 ++++++++
+ 4 files changed, 141 insertions(+), 29 deletions(-)
+
+diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
+index b5cb564..a6387c2 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
++++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
+@@ -608,6 +608,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+             if (!mSecurityPolicy.checkAccessibilityAccess(this)) {
+                 return null;
+             }
++            noteTripwireAccessibilityScreenRead();
+ 
+             final long identity = Binder.clearCallingIdentity();
+             try {
+@@ -664,6 +665,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+             if (!mSecurityPolicy.checkAccessibilityAccess(this)) {
+                 return null;
+             }
++            noteTripwireAccessibilityScreenRead();
+             final long identity = Binder.clearCallingIdentity();
+             try {
+                 AccessibilityWindowInfo window =
+@@ -727,6 +729,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+         if (!mSecurityPolicy.checkAccessibilityAccess(this)) {
+             return null;
+         }
++        noteTripwireAccessibilityScreenRead();
+         final int interrogatingPid = Binder.getCallingPid();
+         callback = replaceCallbackIfNeeded(callback, resolvedWindowId, interactionId,
+                 interrogatingPid, interrogatingTid);
+@@ -803,6 +806,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+         if (!mSecurityPolicy.checkAccessibilityAccess(this)) {
+             return null;
+         }
++        noteTripwireAccessibilityScreenRead();
+         final int interrogatingPid = Binder.getCallingPid();
+         callback = replaceCallbackIfNeeded(callback, resolvedWindowId, interactionId,
+                 interrogatingPid, interrogatingTid);
+@@ -880,6 +884,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+         if (!mSecurityPolicy.checkAccessibilityAccess(this)) {
+             return null;
+         }
++        noteTripwireAccessibilityScreenRead();
+         final int interrogatingPid = Binder.getCallingPid();
+         callback = replaceCallbackIfNeeded(callback, resolvedWindowId, interactionId,
+                 interrogatingPid, interrogatingTid);
+@@ -959,6 +964,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+         if (!mSecurityPolicy.checkAccessibilityAccess(this)) {
+             return null;
+         }
++        noteTripwireAccessibilityScreenRead();
+         final int interrogatingPid = Binder.getCallingPid();
+         callback = replaceCallbackIfNeeded(callback, resolvedWindowId, interactionId,
+                 interrogatingPid, interrogatingTid);
+@@ -1036,6 +1042,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+         if (!mSecurityPolicy.checkAccessibilityAccess(this)) {
+             return null;
+         }
++        noteTripwireAccessibilityScreenRead();
+         final int interrogatingPid = Binder.getCallingPid();
+         callback = replaceCallbackIfNeeded(callback, resolvedWindowId, interactionId,
+                 interrogatingPid, interrogatingTid);
+@@ -1458,6 +1465,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+                     interactionId);
+             return;
+         }
++        noteTripwireAccessibilityScreenRead();
+ 
+         final long identity = Binder.clearCallingIdentity();
+         try {
+@@ -1556,6 +1564,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+                     callback);
+             return;
+         }
++        noteTripwireAccessibilityScreenRead();
+ 
+         // Private virtual displays are created by the ap and is not allowed to access by other
+         // aps.  We assume the contents on this display should not be captured.
+@@ -2916,4 +2925,25 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+         setTestBrailleDisplayData_enforcePermission();
+         throw new UnsupportedOperationException();
+     }
++
++    /** ObliviOS (ADR-449): write-only Tripwire notification for accessibility screen reads. */
++    private void noteTripwireAccessibilityScreenRead() {
++        final android.content.pm.ResolveInfo ri = mAccessibilityServiceInfo != null
++                ? mAccessibilityServiceInfo.getResolveInfo() : null;
++        final android.content.pm.ServiceInfo si = ri != null ? ri.serviceInfo : null;
++        final android.content.pm.ApplicationInfo ai = si != null ? si.applicationInfo : null;
++        if (ai == null || android.os.UserHandle.getAppId(ai.uid)
++                < android.os.Process.FIRST_APPLICATION_UID) {
++            return;
++        }
++        final String pkg = mComponentName != null ? mComponentName.getPackageName() : ai.packageName;
++        final com.android.server.tripwire.TripwireInternal tw =
++                com.android.server.LocalServices.getService(
++                        com.android.server.tripwire.TripwireInternal.class);
++        if (tw != null) {
++            tw.recordTouch(ai.uid, pkg,
++                    com.android.server.tripwire.SurfaceCatalog.CHANNEL_ACCESSIBILITY_SCREEN,
++                    false, false, false);
++        }
++    }
+ }
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index 42b53a5..d679bed 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -472,6 +472,11 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+                 if (ci != null) {
+                     ci.removeAppPolicy(slotUserId, packageName);
+                 }
++                final com.android.server.tripwire.TripwireInternal tw =
++                        LocalServices.getService(com.android.server.tripwire.TripwireInternal.class);
++                if (tw != null) {
++                    tw.removeAppRecords(slotUserId, packageName);
++                }
+                 return true;
+             } catch (RemoteException e) {
+                 return false;
+diff --git a/services/core/java/com/android/server/clipboard/ClipboardService.java b/services/core/java/com/android/server/clipboard/ClipboardService.java
+index 49d65c7..fb3116b 100644
+--- a/services/core/java/com/android/server/clipboard/ClipboardService.java
++++ b/services/core/java/com/android/server/clipboard/ClipboardService.java
+@@ -694,16 +694,23 @@ public class ClipboardService extends SystemService {
+             final int intendingUserId = UserHandle.getUserId(intendingUid);
+             final int intendingDeviceId = getIntendingDeviceId(deviceId, intendingUid);
+             final boolean isDefaultIme = isDefaultIme(intendingUserId, pkg);
+-            if (!clipboardAccessAllowed(
+-                            AppOpsManager.OP_READ_CLIPBOARD,
+-                            pkg,
+-                            attributionTag,
+-                            intendingUid,
+-                            intendingUserId,
+-                            intendingDeviceId,
+-                            true /* shouldNoteOp */,
+-                            isDefaultIme)
+-                    || isDeviceLocked(intendingUserId, deviceId)) {
++            final boolean accessAllowed = clipboardAccessAllowed(
++                    AppOpsManager.OP_READ_CLIPBOARD,
++                    pkg,
++                    attributionTag,
++                    intendingUid,
++                    intendingUserId,
++                    intendingDeviceId,
++                    true /* shouldNoteOp */,
++                    isDefaultIme);
++            if (!accessAllowed) {
++                // ObliviOS (ADR-449, TW-01): mAppOps.checkPackage already verified pkg ownership.
++                if (intendingDeviceId != DEVICE_ID_INVALID) {
++                    noteTripwireClipboard(intendingUid, pkg, true);
++                }
++                return null;
++            }
++            if (isDeviceLocked(intendingUserId, deviceId)) {
+                 return null;
+             }
+             final ClipboardAccess.ClipboardReadPolicy readPolicy =
+@@ -714,6 +721,7 @@ public class ClipboardService extends SystemService {
+                         mAccess.getPayloadReadAccessLocked(readPolicy.readAllowed,
+                                 intendingUid, intendingUserId, intendingDeviceId);
+                 if (readAccess == ClipboardAccess.PayloadReadAccess.DENIED) {
++                    noteTripwireClipboard(intendingUid, pkg, true);
+                     if (readPolicy.showAccessDeniedNotification) {
+                         showAccessDeniedNotificationLocked(pkg, intendingUid, intendingUserId,
+                                 intendingDeviceId, deviceId);
+@@ -744,6 +752,7 @@ public class ClipboardService extends SystemService {
+                         isDefaultIme);
+                 notifyTextClassifierLocked(clipboard, pkg, intendingUid);
+                 if (clipboard.primaryClip != null) {
++                    noteTripwireClipboard(intendingUid, pkg, false);
+                     scheduleWriteClipDataStatsLocked(clipboard.primaryClip,
+                             clipboard.primaryClipUid, intendingUid, wasAccessShown,
+                             isUserInitiated);
+@@ -764,16 +773,24 @@ public class ClipboardService extends SystemService {
+             final int intendingUserId = UserHandle.getUserId(intendingUid);
+             final int intendingDeviceId = getIntendingDeviceId(deviceId, intendingUid);
+             final boolean isDefaultIme = isDefaultIme(intendingUserId, callingPackage);
+-            if (!clipboardAccessAllowed(
+-                            AppOpsManager.OP_READ_CLIPBOARD,
+-                            callingPackage,
+-                            attributionTag,
+-                            intendingUid,
+-                            intendingUserId,
+-                            intendingDeviceId,
+-                            false /* shouldNoteOp */,
+-                            isDefaultIme)
+-                    || isDeviceLocked(intendingUserId, deviceId)) {
++            final boolean accessAllowed = clipboardAccessAllowed(
++                    AppOpsManager.OP_READ_CLIPBOARD,
++                    callingPackage,
++                    attributionTag,
++                    intendingUid,
++                    intendingUserId,
++                    intendingDeviceId,
++                    false /* shouldNoteOp */,
++                    isDefaultIme);
++            if (!accessAllowed) {
++                // ObliviOS (ADR-449, TW-01): record background/unfocused metadata probes; foreground
++                // TextView paste-toolbar checks pass clipboardAccessAllowed and stay uncounted here.
++                if (intendingDeviceId != DEVICE_ID_INVALID) {
++                    noteTripwireClipboard(intendingUid, callingPackage, true);
++                }
++                return null;
++            }
++            if (isDeviceLocked(intendingUserId, deviceId)) {
+                 return null;
+             }
+             final boolean readAllowedForPackage = mAccess.clipboardReadAllowedForPackage(
+@@ -790,15 +807,22 @@ public class ClipboardService extends SystemService {
+             final int intendingUid = getIntendingUid(callingPackage, userId);
+             final int intendingUserId = UserHandle.getUserId(intendingUid);
+             final int intendingDeviceId = getIntendingDeviceId(deviceId, intendingUid);
+-            if (!clipboardAccessAllowed(
+-                            AppOpsManager.OP_READ_CLIPBOARD,
+-                            callingPackage,
+-                            attributionTag,
+-                            intendingUid,
+-                            intendingUserId,
+-                            intendingDeviceId,
+-                            false)
+-                    || isDeviceLocked(intendingUserId, deviceId)) {
++            final boolean accessAllowed = clipboardAccessAllowed(
++                    AppOpsManager.OP_READ_CLIPBOARD,
++                    callingPackage,
++                    attributionTag,
++                    intendingUid,
++                    intendingUserId,
++                    intendingDeviceId,
++                    false);
++            if (!accessAllowed) {
++                // ObliviOS (ADR-449, TW-01): record background/unfocused presence probes.
++                if (intendingDeviceId != DEVICE_ID_INVALID) {
++                    noteTripwireClipboard(intendingUid, callingPackage, true);
++                }
++                return false;
++            }
++            if (isDeviceLocked(intendingUserId, deviceId)) {
+                 return false;
+             }
+             final boolean readAllowedForPackage = mAccess.clipboardReadAllowedForPackage(
+@@ -1930,4 +1954,19 @@ public class ClipboardService extends SystemService {
+         }
+         return uid;
+     }
++
++    /** ObliviOS (ADR-449): write-only Tripwire notification for clipboard reads and denied probes. */
++    private static void noteTripwireClipboard(int uid, String pkg, boolean denied) {
++        if (UserHandle.getAppId(uid) >= Process.FIRST_APPLICATION_UID) {
++            final com.android.server.tripwire.TripwireInternal tw =
++                    com.android.server.LocalServices.getService(
++                            com.android.server.tripwire.TripwireInternal.class);
++            if (tw != null) {
++                tw.recordTouch(uid, pkg,
++                        denied ? com.android.server.tripwire.SurfaceCatalog.CHANNEL_CLIPBOARD_SILENT
++                               : com.android.server.tripwire.SurfaceCatalog.CHANNEL_CLIPBOARD_PASTE,
++                        denied, false, false);
++            }
++        }
++    }
+ }
+diff --git a/services/core/java/com/android/server/pm/ComputerEngine.java b/services/core/java/com/android/server/pm/ComputerEngine.java
+index 68a6b1f..0fa7ffe 100644
+--- a/services/core/java/com/android/server/pm/ComputerEngine.java
++++ b/services/core/java/com/android/server/pm/ComputerEngine.java
+@@ -527,6 +527,13 @@ public class ComputerEngine implements Computer {
+             }
+         }
+ 
++        final String effectivePkg = intent.getPackage();
++        if (comp == null && effectivePkg == null && !resolveForStart
++                && Binder.getCallingUid() == filterCallingUid
++                && isBroadAppEnumerationIntent(intent)) {
++            noteTripwireInstalledApps(filterCallingUid);
++        }
++
+         flags = updateFlagsForResolve(flags, userId, filterCallingUid, resolveForStart,
+                 comp != null || pkgName != null /*onlyExposedExplicitly*/,
+                 isImplicitImageCaptureIntentAndNotSetByDpc(intent, userId, resolvedType,
+@@ -1713,6 +1720,7 @@ public class ComputerEngine implements Computer {
+ 
+         Slog.i(TAG, "getInstalledPackages: callingUid=" + callingUid + " flags=" + flags
+                + " updatedFlags=" + updatedFlags + " userId=" + userId);
++        noteTripwireInstalledApps(callingUid);
+ 
+         return getInstalledPackagesBody(updatedFlags, userId, callingUid);
+     }
+@@ -4736,6 +4744,9 @@ public class ComputerEngine implements Computer {
+                     false /* checkShell */,
+                     "get installed application info");
+         }
++        if (Binder.getCallingUid() == callingUid) {
++            noteTripwireInstalledApps(callingUid);
++        }
+ 
+         ArrayList<ApplicationInfo> list;
+         final ArrayMap<String, ? extends PackageStateInternal> packageStates =
+@@ -6022,4 +6033,31 @@ public class ComputerEngine implements Computer {
+     public UserInfo[] getUserInfos() {
+         return mInjector.getUserManagerInternal().getUserInfos();
+     }
++
++    /** ObliviOS (ADR-449, TW-07): true only for broad package/launcher enumeration shapes. */
++    private static boolean isBroadAppEnumerationIntent(Intent intent) {
++        if (intent == null) {
++            return false;
++        }
++        final String action = intent.getAction();
++        if (action == null || action.isEmpty()) {
++            return true;
++        }
++        return Intent.ACTION_MAIN.equals(action)
++                && intent.hasCategory(Intent.CATEGORY_LAUNCHER);
++    }
++
++    /** ObliviOS (ADR-449): write-only Tripwire notification for third-party app enumeration. */
++    private static void noteTripwireInstalledApps(int uid) {
++        if (UserHandle.getAppId(uid) >= Process.FIRST_APPLICATION_UID) {
++            final com.android.server.tripwire.TripwireInternal tw =
++                    com.android.server.LocalServices.getService(
++                            com.android.server.tripwire.TripwireInternal.class);
++            if (tw != null) {
++                tw.recordTouch(uid, null,
++                        com.android.server.tripwire.SurfaceCatalog.CHANNEL_INSTALLED_APPS,
++                        false, false, false);
++            }
++        }
++    }
+ }
+-- 
+2.47.3
+

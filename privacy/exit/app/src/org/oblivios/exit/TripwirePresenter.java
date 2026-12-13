@@ -1,0 +1,255 @@
+// SPDX-License-Identifier: Apache-2.0
+package org.oblivios.exit;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * Pure presentation, sorting, label classification, and Compartments Undo logic for
+ * Tripwire screens inside Compartments (ADR-449). Uses no Android framework classes so
+ * host JVM checks verify it directly.
+ */
+public final class TripwirePresenter {
+    private TripwirePresenter() {}
+
+    public static final int SURFACE_SURROUNDINGS = 0;
+    public static final int SURFACE_BEHAVIOUR = 1;
+    public static final int SURFACE_PEOPLE = 2;
+    public static final int SURFACE_SECRETS = 3;
+    public static final int SURFACE_FILES_MEDIA = 4;
+    public static final int SURFACE_COUNT = 5;
+
+    public static final int LABEL_OBSERVED = 0;
+    public static final int LABEL_INFERRED = 1;
+
+    public static final int DECOY_OFF = 0;
+    public static final int DECOY_BAIT = 1;
+    public static final int DECOY_SUBSTITUTE = 2;
+
+    public static final int CHANNEL_CLIPBOARD_SILENT = 11;
+
+    /** Non-exclusive channel display flags preventing denied/bait counts from hiding allowed/bg sessions (TW-05). */
+    public static final class ChannelDisplay {
+        public final boolean showBait;
+        public final boolean showDenied;
+        public final boolean isSilentClipboard;
+        public final boolean showSessions;
+        public final int totalSessions;
+        public final int bgSessions;
+        public final int deniedAttempts;
+        public final int decoyHits;
+
+        ChannelDisplay(boolean showBait, boolean showDenied, boolean isSilentClipboard,
+                boolean showSessions, int totalSessions, int bgSessions,
+                int deniedAttempts, int decoyHits) {
+            this.showBait = showBait;
+            this.showDenied = showDenied;
+            this.isSilentClipboard = isSilentClipboard;
+            this.showSessions = showSessions;
+            this.totalSessions = totalSessions;
+            this.bgSessions = bgSessions;
+            this.deniedAttempts = deniedAttempts;
+            this.decoyHits = decoyHits;
+        }
+    }
+
+    private static final int[] CHANNEL_TO_SURFACE = {
+        SURFACE_SURROUNDINGS, // 0 LOCATION
+        SURFACE_SURROUNDINGS, // 1 WIFI_SCAN
+        SURFACE_SURROUNDINGS, // 2 BLUETOOTH_SCAN
+        SURFACE_SURROUNDINGS, // 3 INSTALLED_APPS
+        SURFACE_BEHAVIOUR,    // 4 MICROPHONE_BG
+        SURFACE_BEHAVIOUR,    // 5 CAMERA_BG
+        SURFACE_BEHAVIOUR,    // 6 ACCESSIBILITY_SCREEN
+        SURFACE_PEOPLE,       // 7 CONTACTS
+        SURFACE_PEOPLE,       // 8 CALL_LOG
+        SURFACE_PEOPLE,       // 9 MESSAGES
+        SURFACE_PEOPLE,       // 10 CALENDAR
+        SURFACE_SECRETS,      // 11 CLIPBOARD_SILENT
+        SURFACE_SECRETS,      // 12 CLIPBOARD_PASTE
+        SURFACE_SECRETS,      // 13 PASSWORDS_DECOY
+        SURFACE_FILES_MEDIA,  // 14 PHOTOS_MEDIA
+        SURFACE_FILES_MEDIA,  // 15 DOCUMENTS_MEDIA
+        SURFACE_FILES_MEDIA,  // 16 STORAGE_BAIT_FILE
+    };
+
+    /** Exact Compartments policy captured before one-tap Substituted mitigation. */
+    public static final class UndoSnapshot {
+        public final int profile;
+        public final int sensors;
+        public final int loopback;
+        public final int settings;
+        public final int location;
+        public final boolean hadEntry;
+
+        UndoSnapshot(int profile, int sensors, int loopback, int settings, int location, boolean hadEntry) {
+            this.profile = profile;
+            this.sensors = sensors;
+            this.loopback = loopback;
+            this.settings = settings;
+            this.location = location;
+            this.hadEntry = hadEntry;
+        }
+    }
+
+    /** One ordered call to replay against ProfileClient when undoing a mitigation. */
+    public static final class RestoreStep {
+        public static final int KIND_CLEAR_APP = 0;
+        public static final int KIND_SET_PROFILE = 1;
+        public static final int KIND_SET_CLASS = 2;
+
+        public final int kind;
+        public final int arg1;
+        public final int arg2;
+
+        RestoreStep(int kind, int arg1, int arg2) {
+            this.kind = kind;
+            this.arg1 = arg1;
+            this.arg2 = arg2;
+        }
+    }
+
+    /** Android-free mirror of TripwireAppSummary for deterministic sorting and partitioning. */
+    public static final class OverviewItem {
+        public final int userId;
+        public final String packageName;
+        public final long lastSeenSec;
+        public final int totalSessions;
+        public final int bgSessions;
+        public final int decoyHits;
+        public final int[] channels;
+        public final String profileLabel;
+
+        public OverviewItem(int userId, String packageName, long lastSeenSec,
+                int totalSessions, int bgSessions, int decoyHits, int[] channels) {
+            this(userId, packageName, lastSeenSec, totalSessions, bgSessions, decoyHits, channels, null);
+        }
+
+        public OverviewItem(int userId, String packageName, long lastSeenSec,
+                int totalSessions, int bgSessions, int decoyHits, int[] channels, String profileLabel) {
+            this.userId = userId;
+            this.packageName = packageName;
+            this.lastSeenSec = lastSeenSec;
+            this.totalSessions = totalSessions;
+            this.bgSessions = bgSessions;
+            this.decoyHits = decoyHits;
+            this.channels = channels == null ? new int[0] : channels.clone();
+            this.profileLabel = (profileLabel != null && !profileLabel.isEmpty()) ? profileLabel : null;
+        }
+    }
+
+    public static final class OverviewPartition {
+        public final List<OverviewItem> baitHits;
+        public final List<OverviewItem> recent;
+
+        OverviewPartition(List<OverviewItem> baitHits, List<OverviewItem> recent) {
+            this.baitHits = Collections.unmodifiableList(baitHits);
+            this.recent = Collections.unmodifiableList(recent);
+        }
+    }
+
+    public static UndoSnapshot captureUndo(int profile, int sensors, int loopback,
+            int settings, int location, boolean hadEntry) {
+        return new UndoSnapshot(profile, sensors, loopback, settings, location, hadEntry);
+    }
+
+    /**
+     * Computes the exact sequence of ProfileClient mutations that restores {@code prior},
+     * including per-class Custom overrides or Follow-default removal.
+     */
+    public static List<RestoreStep> restoreSteps(UndoSnapshot prior) {
+        if (prior == null) {
+            return Collections.emptyList();
+        }
+        List<RestoreStep> out = new ArrayList<>();
+        if (!prior.hadEntry) {
+            out.add(new RestoreStep(RestoreStep.KIND_CLEAR_APP, 0, 0));
+            return Collections.unmodifiableList(out);
+        }
+        out.add(new RestoreStep(RestoreStep.KIND_SET_PROFILE, prior.profile, 0));
+        int[] classes = {
+            ProfileRows.CLASS_LOCATION,
+            ProfileRows.CLASS_SENSORS,
+            ProfileRows.CLASS_LOOPBACK,
+            ProfileRows.CLASS_SETTINGS,
+        };
+        int[] values = {
+            prior.location,
+            prior.sensors,
+            prior.loopback,
+            prior.settings,
+        };
+        for (int i = 0; i < classes.length; i++) {
+            if (values[i] != ProfileRows.profileDefault(prior.profile, classes[i])) {
+                out.add(new RestoreStep(RestoreStep.KIND_SET_CLASS, classes[i], values[i]));
+            }
+        }
+        return Collections.unmodifiableList(out);
+    }
+
+    public static OverviewPartition partitionOverview(List<OverviewItem> items) {
+        List<OverviewItem> bait = new ArrayList<>();
+        List<OverviewItem> recent = new ArrayList<>();
+        if (items != null) {
+            for (OverviewItem item : items) {
+                if (item == null) {
+                    continue;
+                }
+                if (item.decoyHits > 0) {
+                    bait.add(item);
+                } else if (item.totalSessions > 0) {
+                    recent.add(item);
+                }
+            }
+        }
+        Comparator<OverviewItem> order = Comparator
+                .comparingLong((OverviewItem i) -> i.lastSeenSec).reversed()
+                .thenComparing(Comparator.comparingInt((OverviewItem i) -> i.bgSessions).reversed())
+                .thenComparingInt(i -> i.userId)
+                .thenComparing(i -> i.packageName);
+        bait.sort(order);
+        recent.sort(order);
+        return new OverviewPartition(bait, recent);
+    }
+
+    public static boolean isInferred(int label) {
+        return label == LABEL_INFERRED;
+    }
+
+    public static int surfaceOfChannel(int channel) {
+        if (channel < 0 || channel >= CHANNEL_TO_SURFACE.length) {
+            return SURFACE_SURROUNDINGS;
+        }
+        return CHANNEL_TO_SURFACE[channel];
+    }
+
+    /**
+     * Computes non-exclusive display flags for a channel row so denied attempts or bait hits
+     * never hide allowed or background sessions, and "silent reads denied" stays scoped to
+     * {@link #CHANNEL_CLIPBOARD_SILENT} (TW-05).
+     */
+    public static ChannelDisplay describeChannel(int channel, int fgSessions, int bgSessions,
+            int deniedAttempts, int decoyHits) {
+        int total = Math.max(0, fgSessions) + Math.max(0, bgSessions);
+        int bg = Math.max(0, bgSessions);
+        int denied = Math.max(0, deniedAttempts);
+        int bait = Math.max(0, decoyHits);
+        boolean showBait = bait > 0;
+        boolean showDenied = denied > 0;
+        boolean isSilentClip = channel == CHANNEL_CLIPBOARD_SILENT;
+        boolean showSessions = total > 0 && (total > denied + bait || (bg > 0 && !isSilentClip));
+        return new ChannelDisplay(showBait, showDenied, isSilentClip, showSessions,
+                total, bg, denied, bait);
+    }
+
+    /**
+     * Offers one-tap switch to Substituted only for non-platform-signed apps whose effective
+     * Compartments identity ({@link ProfileRows#identityOf}) is not already Substituted
+     * (ADR-211, ADR-311, ADR-449). Never offers blocking.
+     */
+    public static boolean shouldOfferSubstituteAction(int currentIdentity, boolean isPlatformSigned) {
+        return !isPlatformSigned && currentIdentity != ProfileRows.PROFILE_ISOLATED;
+    }
+}

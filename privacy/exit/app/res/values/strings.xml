@@ -141,4 +141,93 @@
     <string name="identity_visible_downloads_summary">Whether a file of a known name is in the Downloads folder.</string>
     <string name="identity_visible_input_title">What you enter</string>
     <string name="identity_visible_input_summary">An account, a phone number, anything you type into an app.</string>
+
+    <!-- Tripwire screens inside Compartments (ADR-449, Slice 1). -->
+    <string name="tripwire_title">Tripwire</string>
+    <string name="tripwire_overview_title">App activity</string>
+    <string name="tripwire_overview_summary_clean">Watching all apps · %1$d active</string>
+    <string name="tripwire_overview_summary_bait">Watching all apps · %1$s · %2$d active</string>
+    <string name="tripwire_settings_title">Tripwire settings</string>
+    <string name="tripwire_mode_memory">Memory only</string>
+    <string name="tripwire_mode_history">%1$d-day history</string>
+    <string name="tripwire_app_row_empty">No activity recorded yet</string>
+    <string name="tripwire_app_row_summary_bg">%1$s · %2$d in background</string>
+    <string name="tripwire_app_row_bait_summary">%1$s · %2$s</string>
+    <string name="tripwire_overview_intro">Tripwire counts what apps touch on this phone and lets you switch an app to Substituted with Undo. It never blocks an app.</string>
+    <string name="tripwire_bait_hits_title">Bait hits</string>
+    <string name="tripwire_recent_title">Recent app activity</string>
+    <string name="tripwire_no_activity">No activity recorded yet.</string>
+    <string name="tripwire_overview_footer_memory">Kept in memory only (cleared on restart). Tripwire shows what apps touch on this phone; it cannot see what leaves over encrypted connections.</string>
+    <string name="tripwire_overview_footer_history">Keeping up to %1$s of history on this phone. Tripwire shows what apps touch on this phone; it cannot see what leaves over encrypted connections.</string>
+    <string name="tripwire_profile_badge_label">%1$s · %2$s</string>
+    <string name="tripwire_profile_label">%1$s · Profile %2$d</string>
+    <string name="tripwire_row_bait_summary">Observed · %1$s · %2$s</string>
+    <string name="tripwire_row_bg_summary">%1$s (%2$d in background) · %3$s</string>
+    <string name="tripwire_row_fg_summary">%1$s · %2$s</string>
+    <string name="tripwire_history_category">History</string>
+    <string name="tripwire_history_title">Keep Tripwire history</string>
+    <string name="tripwire_history_summary">Off keeps counts in memory only. Turning history on saves only new activity from now on.</string>
+    <string name="tripwire_retention_title">Keep history for</string>
+    <string name="tripwire_clear_all_title">Clear all Tripwire records</string>
+    <string name="tripwire_clear_all_summary">Deletes live counts and any saved history immediately</string>
+    <string name="tripwire_clear_all_dialog_title">Clear all Tripwire records?</string>
+    <string name="tripwire_clear_all_dialog_message">Deletes all live counts and any saved Tripwire history immediately.</string>
+    <string name="tripwire_clear_all_confirm">Clear</string>
+    <string name="tripwire_clear_all_cancel">Cancel</string>
+    <string name="tripwire_cleared_toast">Tripwire records cleared</string>
+    <string name="tripwire_settings_footer">History stays on this phone in encrypted storage and is never included in backups or shown in a Duress session.</string>
+    <string name="tripwire_observed_title">Observed activity</string>
+    <string name="tripwire_action_title">Action</string>
+    <string name="tripwire_undo_title">Undo last change</string>
+    <string name="tripwire_undo_summary">Restore this app to its previous Compartments setting</string>
+    <string name="tripwire_substitute_title">Give substitute data</string>
+    <string name="tripwire_substitute_summary">Switch this app to Substituted (with Undo)</string>
+    <string name="tripwire_already_substituted_title">Currently using substitute data</string>
+    <string name="tripwire_already_substituted_summary">Open Compartments details for this app</string>
+    <string name="tripwire_clear_app_title">Clear activity for this app</string>
+    <string name="tripwire_app_footer">Observed means the system saw the call directly. Inferred means a pattern across observations. Tripwire never blocks apps and never claims data left this phone.</string>
+    <string name="tripwire_switched_toast">Switched to Substituted</string>
+    <string name="tripwire_undone_toast">Previous setting restored</string>
+    <string name="tripwire_identity_status">Device identity: %1$s</string>
+    <string name="tripwire_label_observed">Observed</string>
+    <string name="tripwire_label_inferred">Inferred</string>
+    <string name="tripwire_sessions_with_bg">%1$s (%2$d in background)</string>
+    <string name="tripwire_ch_location">Surroundings — Location</string>
+    <string name="tripwire_ch_wifi">Surroundings — Wi-Fi scans</string>
+    <string name="tripwire_ch_bluetooth">Surroundings — Bluetooth scans</string>
+    <string name="tripwire_ch_installed_apps">Surroundings — Installed apps</string>
+    <string name="tripwire_ch_microphone">Behaviour — Microphone</string>
+    <string name="tripwire_ch_camera">Behaviour — Camera</string>
+    <string name="tripwire_ch_accessibility">Behaviour — Screen reads</string>
+    <string name="tripwire_ch_contacts">People — Contacts</string>
+    <string name="tripwire_ch_call_log">People — Call log</string>
+    <string name="tripwire_ch_messages">People — Messages</string>
+    <string name="tripwire_ch_calendar">People — Calendar</string>
+    <string name="tripwire_ch_clipboard_silent">Secrets — Clipboard (silent)</string>
+    <string name="tripwire_ch_clipboard_paste">Secrets — Clipboard (paste)</string>
+    <string name="tripwire_ch_passwords">Secrets — Passwords decoy</string>
+    <string name="tripwire_ch_photos">Files &amp; media — Photos &amp; media</string>
+    <string name="tripwire_ch_documents">Files &amp; media — Documents</string>
+    <string name="tripwire_ch_storage_bait">Files &amp; media — Decoy file</string>
+
+    <plurals name="tripwire_sessions">
+        <item quantity="one">%1$d session</item>
+        <item quantity="other">%1$d sessions</item>
+    </plurals>
+    <plurals name="tripwire_bait_hits">
+        <item quantity="one">%1$d bait hit</item>
+        <item quantity="other">%1$d bait hits</item>
+    </plurals>
+    <plurals name="tripwire_silent_reads_denied">
+        <item quantity="one">%1$d silent read denied</item>
+        <item quantity="other">%1$d silent reads denied</item>
+    </plurals>
+    <plurals name="tripwire_denied_attempts">
+        <item quantity="one">%1$d denied</item>
+        <item quantity="other">%1$d denied</item>
+    </plurals>
+    <plurals name="tripwire_retention_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
 </resources>

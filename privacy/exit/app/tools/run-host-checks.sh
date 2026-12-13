@@ -17,5 +17,6 @@ fi
 # use the framework need the SDK stubs (typecheck-on-server.sh).
 PURE=$(grep -L '^import android\.' "$APP"/src/org/oblivios/exit/*.java || true)
 # shellcheck disable=SC2086
-javac -Xlint:all -Werror -d "$OUT" $PURE "$APP"/tests/HostChecks.java "$APP"/tests/ControllerChecks.java
+javac -Xlint:all -Werror -d "$OUT" $PURE "$APP"/tests/HostChecks.java "$APP"/tests/ControllerChecks.java "$APP"/tests/TripwirePresenterChecks.java
 java -ea -Dvectors="$APP/tests/vectors.txt" -cp "$OUT" HostChecks
+java -ea -cp "$OUT" TripwirePresenterChecks

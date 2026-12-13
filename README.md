@@ -57,7 +57,7 @@ flowchart LR
 
 ## Packages
 
-There are 25 patch packages (as of 2026-11-30). Each has a `README.md` or `SOURCE.md` with its provenance, its patches and the
+There are 26 patch packages (as of 2026-12-13). Each has a `README.md` or `SOURCE.md` with its provenance, its patches and the
 decisions behind them.
 
 ### Privacy and network
@@ -69,6 +69,7 @@ decisions behind them.
 | [`privacy/identity-surface`](privacy/identity-surface/README.md) | Five patches that reduce the unit-specific values apps can read or derive: boot properties, sensor bias estimates, EUI-64 addresses (ADR-167, ADR-173). |
 | [`privacy/linkability`](privacy/linkability/README.md) | Fourteen patches that close listed channels through which two apps of one user can link themselves to one device: loopback, clipboard, settings tables, vibrator calibration (ADR-174). |
 | [`privacy/screenshot-detection`](privacy/screenshot-detection/README.md) | One patch that stops the system from telling apps that the user took a screenshot. |
+| [`privacy/tripwire`](privacy/tripwire/README.md) | Counts per app what each data surface was asked, in `system_server`, visible in Compartments: authored and host-checked, not built (ADR-449). |
 
 ### App Profiles
 

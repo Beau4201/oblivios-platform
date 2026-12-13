@@ -1,0 +1,264 @@
+From 2afc87b11525c313fdeb712fa57e841081b7ed91 Mon Sep 17 00:00:00 2001
+From: ObliviOS Build <build@oblivios.local>
+Date: Sun, 13 Dec 2026 20:33:35 +0100
+Subject: [PATCH 1/3] tripwire: add Binder interface, permissions, and EventLog
+ tags (ADR-449)
+
+---
+ .../internal/tripwire/ITripwireService.aidl   | 52 +++++++++++++++++++
+ .../internal/tripwire/TripwireAppDetail.aidl  | 22 ++++++++
+ .../internal/tripwire/TripwireAppSummary.aidl | 19 +++++++
+ .../tripwire/TripwireChannelRecord.aidl       | 20 +++++++
+ .../tripwire/TripwireDecoyConfig.aidl         | 11 ++++
+ .../internal/tripwire/TripwireSettings.aidl   | 12 +++++
+ core/res/AndroidManifest.xml                  | 24 +++++++++
+ core/res/res/values/strings.xml               |  6 +++
+ .../com/android/server/EventLogTags.logtags   |  5 ++
+ 9 files changed, 171 insertions(+)
+ create mode 100644 core/java/com/android/internal/tripwire/ITripwireService.aidl
+ create mode 100644 core/java/com/android/internal/tripwire/TripwireAppDetail.aidl
+ create mode 100644 core/java/com/android/internal/tripwire/TripwireAppSummary.aidl
+ create mode 100644 core/java/com/android/internal/tripwire/TripwireChannelRecord.aidl
+ create mode 100644 core/java/com/android/internal/tripwire/TripwireDecoyConfig.aidl
+ create mode 100644 core/java/com/android/internal/tripwire/TripwireSettings.aidl
+
+diff --git a/core/java/com/android/internal/tripwire/ITripwireService.aidl b/core/java/com/android/internal/tripwire/ITripwireService.aidl
+new file mode 100644
+index 0000000..eecef54
+--- /dev/null
++++ b/core/java/com/android/internal/tripwire/ITripwireService.aidl
+@@ -0,0 +1,52 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.internal.tripwire;
++
++import com.android.internal.tripwire.TripwireAppDetail;
++import com.android.internal.tripwire.TripwireAppSummary;
++import com.android.internal.tripwire.TripwireDecoyConfig;
++import com.android.internal.tripwire.TripwireSettings;
++
++/**
++ * Binder interface of the ObliviOS Tripwire service (ADR-311, ADR-449).
++ *
++ * <p>Management and read methods require org.oblivios.permission.MANAGE_TRIPWIRE (held exclusively
++ * by org.oblivios.exit in User 0). External reporting requires REPORT_TRIPWIRE (write-only).
++ * Decoy-config queries require READ_TRIPWIRE_DECOY_CONFIG (zero touch history).
++ *
++ * <p>Transaction order is part of the ABI with org.oblivios.exit; append new methods at the end.
++ */
++interface ITripwireService {
++    /** Overview across User 0 and its APP_SLOT children. */
++    TripwireAppSummary[] getOverview();
++
++    /** Per-surface session breakdown and decoy modes for one (userId, packageName). */
++    TripwireAppDetail getAppDetail(int userId, String packageName);
++
++    /** Current history and default-bait settings. */
++    TripwireSettings getSettings();
++
++    /** Turns per-user CE history on or off (retentionDays in 1..90). */
++    void setHistory(boolean enabled, int retentionDays);
++
++    /** Turns default invisible bait on or off for non-Identified apps. */
++    void setDefaultBaitEnabled(boolean enabled);
++
++    /** Sets an explicit decoy mode (0=off, 1=bait, 2=substitute) for one app surface. */
++    void setAppDecoyMode(int userId, String packageName, int surface, int mode);
++
++    /** Clears all live and persisted touch records for User 0 and its APP_SLOT children. */
++    void clearAll();
++
++    /** Clears touch records for one (userId, packageName). */
++    void clearApp(int userId, String packageName);
++
++    /** Write-only external touch report from allowlisted providers (REPORT_TRIPWIRE). */
++    oneway void reportExternalTouch(int targetUid, String targetPackage, int channel,
++            boolean wasDenied, boolean isDecoyHit, boolean usedSubstitute);
++
++    /** Read-only decoy mode and seed for one target UID (READ_TRIPWIRE_DECOY_CONFIG). */
++    TripwireDecoyConfig getDecoyConfigForUid(int targetUid, int surface);
++}
+diff --git a/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl b/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl
+new file mode 100644
+index 0000000..ee2bb94
+--- /dev/null
++++ b/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl
+@@ -0,0 +1,22 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.internal.tripwire;
++
++import com.android.internal.tripwire.TripwireChannelRecord;
++
++/** Full Tripwire view for one (userId, packageName) instance (ADR-449). */
++parcelable TripwireAppDetail {
++    int userId;
++    String packageName;
++    long lastSeenSec;
++    int totalSessions;
++    int bgSessions;
++    int decoyHits;
++    TripwireChannelRecord[] channels;
++    /** Effective decoy mode per surface (length SurfaceCatalog.SURFACE_COUNT = 5). */
++    int[] decoyModes;
++    /** AppProfilesService badge label for APP_SLOT profiles; empty or null for User 0. */
++    String profileLabel;
++}
+diff --git a/core/java/com/android/internal/tripwire/TripwireAppSummary.aidl b/core/java/com/android/internal/tripwire/TripwireAppSummary.aidl
+new file mode 100644
+index 0000000..1b83228
+--- /dev/null
++++ b/core/java/com/android/internal/tripwire/TripwireAppSummary.aidl
+@@ -0,0 +1,19 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.internal.tripwire;
++
++/** Summary of Tripwire activity for one (userId, packageName) instance (ADR-449). */
++parcelable TripwireAppSummary {
++    int userId;
++    String packageName;
++    long lastSeenSec;
++    int totalSessions;
++    int bgSessions;
++    int decoyHits;
++    /** Channel ids that recorded at least one touch. */
++    int[] channels;
++    /** AppProfilesService badge label for APP_SLOT profiles; empty or null for User 0. */
++    String profileLabel;
++}
+diff --git a/core/java/com/android/internal/tripwire/TripwireChannelRecord.aidl b/core/java/com/android/internal/tripwire/TripwireChannelRecord.aidl
+new file mode 100644
+index 0000000..6229dec
+--- /dev/null
++++ b/core/java/com/android/internal/tripwire/TripwireChannelRecord.aidl
+@@ -0,0 +1,20 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.internal.tripwire;
++
++/** Aggregated session counts for one Tripwire channel of one application (ADR-449). */
++parcelable TripwireChannelRecord {
++    int channel;
++    int surface;
++    int fgSessions;
++    int bgSessions;
++    int deniedAttempts;
++    int decoyHits;
++    int substituteSessions;
++    long firstSeenSec;
++    long lastSeenSec;
++    /** SurfaceCatalog.LABEL_OBSERVED (0) or LABEL_INFERRED (1). */
++    int label;
++}
+diff --git a/core/java/com/android/internal/tripwire/TripwireDecoyConfig.aidl b/core/java/com/android/internal/tripwire/TripwireDecoyConfig.aidl
+new file mode 100644
+index 0000000..0ae5410
+--- /dev/null
++++ b/core/java/com/android/internal/tripwire/TripwireDecoyConfig.aidl
+@@ -0,0 +1,11 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.internal.tripwire;
++
++/** Per-UID decoy mode and deterministic seed returned to authorized providers (ADR-449). */
++parcelable TripwireDecoyConfig {
++    int mode;
++    long seed;
++}
+diff --git a/core/java/com/android/internal/tripwire/TripwireSettings.aidl b/core/java/com/android/internal/tripwire/TripwireSettings.aidl
+new file mode 100644
+index 0000000..6dbe077
+--- /dev/null
++++ b/core/java/com/android/internal/tripwire/TripwireSettings.aidl
+@@ -0,0 +1,12 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.internal.tripwire;
++
++/** Global Tripwire settings for the owner user (ADR-449). */
++parcelable TripwireSettings {
++    boolean historyEnabled;
++    int retentionDays;
++    boolean defaultBaitEnabled;
++}
+diff --git a/core/res/AndroidManifest.xml b/core/res/AndroidManifest.xml
+index 7ed11ae..8c8365c 100644
+--- a/core/res/AndroidManifest.xml
++++ b/core/res/AndroidManifest.xml
+@@ -989,6 +989,30 @@
+         android:description="@string/permdesc_obliviosReadAppProfiles"
+         android:protectionLevel="signature|privileged" />
+ 
++    <!-- Allows the ObliviOS exit app in user 0 to read Tripwire activity and configure
++         Tripwire settings and per-app decoy modes (ADR-449). Only that app holds it.
++         @hide -->
++    <permission android:name="org.oblivios.permission.MANAGE_TRIPWIRE"
++        android:label="@string/permlab_obliviosManageTripwire"
++        android:description="@string/permdesc_obliviosManageTripwire"
++        android:protectionLevel="signature|privileged" />
++
++    <!-- Allows allowlisted ObliviOS providers to send write-only Tripwire touch and bait-hit
++         reports (ADR-449). Grants no read access to Tripwire records.
++         @hide -->
++    <permission android:name="org.oblivios.permission.REPORT_TRIPWIRE"
++        android:label="@string/permlab_obliviosReportTripwire"
++        android:description="@string/permdesc_obliviosReportTripwire"
++        android:protectionLevel="signature|privileged" />
++
++    <!-- Allows allowlisted decoy-serving providers to read only per-UID Tripwire decoy mode
++         and deterministic seed (ADR-449). Grants no access to touch history.
++         @hide -->
++    <permission android:name="org.oblivios.permission.READ_TRIPWIRE_DECOY_CONFIG"
++        android:label="@string/permlab_obliviosReadTripwireDecoyConfig"
++        android:description="@string/permdesc_obliviosReadTripwireDecoyConfig"
++        android:protectionLevel="signature|privileged" />
++
+     <!-- Allows an app to update the verification status of E2EE contact keys owned by other apps.
+         <p>This permission is only granted to system apps.
+         <p>Protection level: signature|privileged
+diff --git a/core/res/res/values/strings.xml b/core/res/res/values/strings.xml
+index b359be5..255e93c 100644
+--- a/core/res/res/values/strings.xml
++++ b/core/res/res/values/strings.xml
+@@ -1321,6 +1321,12 @@
+     <string name="permdesc_obliviosManageAppProfiles">Allows creating, editing, and deleting isolated app profiles and profile slots.</string>
+     <string name="permlab_obliviosReadAppProfiles">read app profiles</string>
+     <string name="permdesc_obliviosReadAppProfiles">Allows reading app profile labels, badges, and slot assignments.</string>
++    <string name="permlab_obliviosManageTripwire">manage Tripwire activity and decoys</string>
++    <string name="permdesc_obliviosManageTripwire">Allows Compartments in the owner user to read Tripwire activity records and change Tripwire settings and decoy modes.</string>
++    <string name="permlab_obliviosReportTripwire">report Tripwire touches</string>
++    <string name="permdesc_obliviosReportTripwire">Allows system providers to submit write-only Tripwire touch and bait-hit notifications.</string>
++    <string name="permlab_obliviosReadTripwireDecoyConfig">read Tripwire decoy configuration</string>
++    <string name="permdesc_obliviosReadTripwireDecoyConfig">Allows system providers to read per-app Tripwire decoy mode and seed without reading touch records.</string>
+ 
+     <string name="permlab_obliviosManageCompartments">manage how apps are kept apart</string>
+     <!-- Description of an application permission. Only the ObliviOS exit app holds it.
+diff --git a/services/core/java/com/android/server/EventLogTags.logtags b/services/core/java/com/android/server/EventLogTags.logtags
+index 01af3ef..2e2745c 100644
+--- a/services/core/java/com/android/server/EventLogTags.logtags
++++ b/services/core/java/com/android/server/EventLogTags.logtags
+@@ -312,3 +312,8 @@ option java_package com.android.server
+ # Compartments (ADR-208): a profile or a value changed. class is -1 for a profile or the defaults.
+ # Never the package name.
+ 51710 compartments_changed (class|1),(value|1)
++
++# Tripwire (ADR-449): settings changes only. Never package names, UIDs, or touch records.
++51720 tripwire_history (user|1),(enabled|1),(days|1)
++51721 tripwire_cleared (user|1)
++51722 tripwire_decoy_changed (surface|1),(mode|1)
+-- 
+2.47.3
+

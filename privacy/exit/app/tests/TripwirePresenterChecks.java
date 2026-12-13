@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: Apache-2.0
+import org.oblivios.exit.ProfileRows;
+import org.oblivios.exit.TripwirePresenter;
+
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Host JVM tests for TripwirePresenter (overview partitioning, labels, Undo restoration; ADR-449).
+ */
+public final class TripwirePresenterChecks {
+    private static int passed = 0;
+
+    public static void main(String[] args) {
+        undoRestoresExactPriorCustomPolicy();
+        undoClearsAppEntryWhenAppFollowedDefault();
+        overviewSortsBaitHitsFirstThenRecent();
+        channelSurfacesAndSubstituteActionGating();
+        System.out.println("TripwirePresenterChecks: " + passed + " tests PASSED");
+    }
+
+    private static void check(boolean cond, String msg) {
+        if (!cond) {
+            throw new AssertionError("FAIL: " + msg);
+        }
+    }
+
+    private static void undoRestoresExactPriorCustomPolicy() {
+        // Prior Custom policy: Protected profile, Location=Real, Sensors=Substitute (override!),
+        // Loopback=Blocked, Settings=Blocked, hadEntry=true.
+        TripwirePresenter.UndoSnapshot snap = TripwirePresenter.captureUndo(
+                ProfileRows.PROFILE_PROTECTED,
+                ProfileRows.VALUE_SUBSTITUTE,
+                ProfileRows.VALUE_BLOCKED,
+                ProfileRows.VALUE_BLOCKED,
+                ProfileRows.VALUE_REAL,
+                true);
+        List<TripwirePresenter.RestoreStep> steps = TripwirePresenter.restoreSteps(snap);
+        check(steps.size() == 2, "expected setProfile + 1 class override, got " + steps.size());
+        check(steps.get(0).kind == TripwirePresenter.RestoreStep.KIND_SET_PROFILE
+                && steps.get(0).arg1 == ProfileRows.PROFILE_PROTECTED, "first step restores Protected profile");
+        check(steps.get(1).kind == TripwirePresenter.RestoreStep.KIND_SET_CLASS
+                && steps.get(1).arg1 == ProfileRows.CLASS_SENSORS
+                && steps.get(1).arg2 == ProfileRows.VALUE_SUBSTITUTE, "second step restores Sensors=Substitute");
+        passed++;
+    }
+
+    private static void undoClearsAppEntryWhenAppFollowedDefault() {
+        TripwirePresenter.UndoSnapshot snap = TripwirePresenter.captureUndo(
+                ProfileRows.PROFILE_PROTECTED,
+                ProfileRows.VALUE_REAL,
+                ProfileRows.VALUE_BLOCKED,
+                ProfileRows.VALUE_BLOCKED,
+                ProfileRows.VALUE_REAL,
+                false);
+        List<TripwirePresenter.RestoreStep> steps = TripwirePresenter.restoreSteps(snap);
+        check(steps.size() == 1 && steps.get(0).kind == TripwirePresenter.RestoreStep.KIND_CLEAR_APP,
+                "follow-default app restores via clearApp");
+        passed++;
+    }
+
+    private static void overviewSortsBaitHitsFirstThenRecent() {
+        List<TripwirePresenter.OverviewItem> items = Arrays.asList(
+                new TripwirePresenter.OverviewItem(0, "com.example.old", 100L, 2, 0, 0, new int[] {0}),
+                new TripwirePresenter.OverviewItem(0, "com.example.bait", 150L, 1, 1, 2, new int[] {16}),
+                new TripwirePresenter.OverviewItem(11, "com.example.new", 300L, 4, 2, 0, new int[] {3, 4}),
+                new TripwirePresenter.OverviewItem(0, "com.example.empty", 400L, 0, 0, 0, new int[0]));
+        TripwirePresenter.OverviewPartition part = TripwirePresenter.partitionOverview(items);
+        check(part.baitHits.size() == 1 && part.baitHits.get(0).packageName.equals("com.example.bait"),
+                "only bait-hit app in baitHits");
+        // TW-10: bait-hit apps partition out of recent (no duplicate rows).
+        check(part.recent.size() == 2, "bait-hit and zero-session apps omitted from recent, got " + part.recent.size());
+        check(part.recent.get(0).packageName.equals("com.example.new")
+                && part.recent.get(0).userId == 11, "most recent app first with slot userId preserved");
+        check(part.recent.get(1).packageName.equals("com.example.old"), "oldest non-bait last");
+        passed++;
+    }
+
+    private static void channelSurfacesAndSubstituteActionGating() {
+        check(TripwirePresenter.isInferred(TripwirePresenter.LABEL_INFERRED), "inferred true");
+        check(!TripwirePresenter.isInferred(TripwirePresenter.LABEL_OBSERVED), "observed false");
+        check(TripwirePresenter.surfaceOfChannel(0) == TripwirePresenter.SURFACE_SURROUNDINGS, "loc");
+        check(TripwirePresenter.surfaceOfChannel(4) == TripwirePresenter.SURFACE_BEHAVIOUR, "mic");
+        check(TripwirePresenter.surfaceOfChannel(7) == TripwirePresenter.SURFACE_PEOPLE, "contacts");
+        check(TripwirePresenter.surfaceOfChannel(11) == TripwirePresenter.SURFACE_SECRETS, "clip");
+        check(TripwirePresenter.surfaceOfChannel(16) == TripwirePresenter.SURFACE_FILES_MEDIA, "bait");
+
+        check(TripwirePresenter.shouldOfferSubstituteAction(ProfileRows.PROFILE_PROTECTED, false),
+                "Unlinked third-party gets Substitute action");
+        check(TripwirePresenter.shouldOfferSubstituteAction(ProfileRows.PROFILE_TRUSTED, false),
+                "Identified third-party gets Substitute action");
+        check(TripwirePresenter.shouldOfferSubstituteAction(ProfileRows.IDENTITY_CUSTOM, false),
+                "Custom policy based on Substituted still offers Give substitute data (TW-10)");
+        check(!TripwirePresenter.shouldOfferSubstituteAction(ProfileRows.PROFILE_ISOLATED, false),
+                "Already Substituted hides action");
+        check(!TripwirePresenter.shouldOfferSubstituteAction(ProfileRows.PROFILE_PROTECTED, true),
+                "Platform-signed system app never gets action (ADR-211)");
+
+        // TW-05: denied attempts and bait hits must not hide allowed or background sessions.
+        TripwirePresenter.ChannelDisplay locMixed = TripwirePresenter.describeChannel(0, 31, 20, 1, 0);
+        check(locMixed.showSessions && locMixed.totalSessions == 51 && locMixed.bgSessions == 20
+                && locMixed.showDenied && !locMixed.isSilentClipboard && !locMixed.showBait,
+                "location mixed denied+allowed shows both sessions/bg and neutral denied");
+
+        TripwirePresenter.ChannelDisplay clipSilent = TripwirePresenter.describeChannel(11, 0, 3, 3, 0);
+        check(!clipSilent.showSessions && clipSilent.showDenied && clipSilent.isSilentClipboard,
+                "silent clipboard denied uses silent-reads wording only");
+
+        TripwirePresenter.ChannelDisplay contactsDeniedOnly = TripwirePresenter.describeChannel(7, 1, 0, 1, 0);
+        check(!contactsDeniedOnly.showSessions && contactsDeniedOnly.showDenied
+                && !contactsDeniedOnly.isSilentClipboard,
+                "contacts fg denied uses neutral denied wording");
+
+        TripwirePresenter.ChannelDisplay baitMixed = TripwirePresenter.describeChannel(14, 5, 1, 0, 2);
+        check(baitMixed.showBait && baitMixed.showSessions && baitMixed.totalSessions == 6
+                && baitMixed.bgSessions == 1,
+                "bait hits with normal sessions shows both");
+
+        TripwirePresenter.ChannelDisplay baitOnly = TripwirePresenter.describeChannel(16, 2, 0, 0, 2);
+        check(baitOnly.showBait && !baitOnly.showSessions,
+                "bait-only channel does not duplicate count as regular sessions");
+        passed++;
+    }
+}

@@ -50,7 +50,7 @@ if [ -n "$STMT_FILE" ]; then
   # the options hold paths relative to the tree
   (cd "$T" && "$JAVAC" -proc:none -Xlint:-options -Xlint:unchecked -Xlint:deprecation $BOOT $CPOPT -d "$OUT/classes" $SRCS)
 else
-  SRCS=$(find "$A/src" "$OUT/gen" -name '*.java' | grep -v -E '/(ExitSettingsActivity|ExitAppsActivity|ExitAppActivity|ExitOverridesActivity|ExitVisibleActivity)\.java$'; echo "$OUT/stubsrc/org/oblivios/exit/ExitSettingsActivity.java")
+  SRCS=$(find "$A/src" "$OUT/gen" -name '*.java' | grep -v -E '/(ExitSettingsActivity|ExitAppsActivity|ExitAppActivity|ExitOverridesActivity|ExitVisibleActivity|TripwireOverviewActivity|TripwireSettingsActivity|TripwireAppActivity)\.java$'; echo "$OUT/stubsrc/org/oblivios/exit/ExitSettingsActivity.java")
   SRCS=$(echo "$SRCS" | sort)
   "$JAVAC" -proc:none -Xlint:-options -Xlint:unchecked -Xlint:deprecation -cp "$CP" -d "$OUT/classes" $SRCS
 fi
