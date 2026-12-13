@@ -7,9 +7,13 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.os.UserHandle
 import java.security.SecureRandom
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.oblivios.passwords.PasswordsApplication
 import org.oblivios.passwords.core.Entry
 import org.oblivios.passwords.data.SaveResult
@@ -52,6 +56,7 @@ class DecoyVaultSeedProvider : ContentProvider() {
             // The app cannot read its user's type (UserManager.isUserOfType needs MANAGE_USERS): Settings checks the type,
             // this refuses the owner's user, which is the one that matters.
             if (UserHandle.myUserId() == OWNER_USER_ID) return answer(SeedResult.REFUSED, "owner")
+            if (!awaitApplication()) return answer(SeedResult.FAILED, "start")
             val app = context?.applicationContext as? PasswordsApplication ?: return answer(SeedResult.FAILED, null)
             val raw = extras?.getParcelableArrayList(EXTRA_LOGINS, Bundle::class.java)
             if (passphrase == null || raw == null || raw.size > DecoySeeder.MAX_LOGINS) return answer(SeedResult.REFUSED, "shape")
@@ -74,6 +79,17 @@ class DecoyVaultSeedProvider : ContentProvider() {
             passphrase?.fill('\u0000')
             logins.forEach(SeedLogin::wipe)
         }
+    }
+
+    /**
+     * Waits until `Application.onCreate` has run: the system publishes a process's providers before it, so the call that
+     * starts the process arrives on a binder thread while the session does not exist yet (DUR-179). A message to the main
+     * thread runs after it. Only the system uid gets here, so the caller is never this main thread.
+     */
+    private fun awaitApplication(): Boolean {
+        val started = CountDownLatch(1)
+        Handler(Looper.getMainLooper()).post { started.countDown() }
+        return started.await(START_TIMEOUT_S, TimeUnit.SECONDS)
     }
 
     private fun parse(b: Bundle): SeedLogin? {
@@ -100,6 +116,7 @@ class DecoyVaultSeedProvider : ContentProvider() {
     companion object {
         /** The owner's user: the one that is never seeded. `UserHandle.USER_SYSTEM` is not in the system SDK stubs. */
         const val OWNER_USER_ID = 0
+        private const val START_TIMEOUT_S = 10L
         const val AUTHORITY = "org.oblivios.passwords.decoyseed"
         const val METHOD_SEED = "seed"
         const val EXTRA_PASSPHRASE = "passphrase"
