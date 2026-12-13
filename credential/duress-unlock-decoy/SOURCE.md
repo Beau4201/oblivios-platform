@@ -1207,7 +1207,8 @@ patch is one commit of a disposable repository that held only the touched files,
 ### Corrections after the emulator run of the third landing (2026-12-13)
 
 Written on the build server's heads (Settings `02b5d03a1a20`, DeskClock `a7578f7c2bbb`). Landed on the build tree on
-2026-12-13 (heads DeskClock `6e3914f55984`, Settings `2c283c3cf9a6`), not built.
+2026-12-13 (heads DeskClock `6e3914f55984`, Settings `2c283c3cf9a6`); built into the emulator image
+of 2026-12-13.
 
 | Patch | Row | Fix | Checked |
 | --- | --- | --- | --- |
@@ -1219,7 +1220,8 @@ Written on the build server's heads (Settings `02b5d03a1a20`, DeskClock `a7578f7
 ### The writers after the alarms (2026-12-13)
 
 Written on the build server's heads (Settings `02b5d03a1a20`, MediaProvider `edb17bb7d953`). Landed on the build tree
-on 2026-12-13 (heads Settings `2c283c3cf9a6`, MediaProvider `a4a7885b9fc2`), not built.
+on 2026-12-13 (heads Settings `2c283c3cf9a6`, MediaProvider `a4a7885b9fc2`); built into the emulator image
+of 2026-12-13.
 
 | Patch | Row | Fix | Checked |
 | --- | --- | --- | --- |
@@ -1228,7 +1230,8 @@ on 2026-12-13 (heads Settings `2c283c3cf9a6`, MediaProvider `a4a7885b9fc2`), not
 
 `DUR-179` has a second cause, fixed outside this package: the decoy vault's seeding call now waits for the start of the
 Passwords app (`passwords/app`, `DecoyVaultSeedProvider`, commit `07e6160`; vendored into the tree by
-`git am -p2` on `vendor/oblivios/passwords`). Vendored on 2026-12-13 (head `96df44d63bff`), not built.
+`git am -p2` on `vendor/oblivios/passwords`). Vendored on 2026-12-13 (head `96df44d63bff`); built into the emulator
+image of 2026-12-13, on which `DUR-175`, `DUR-177`, `DUR-178` and `DUR-179` pass.
 
 Both patches change a boundary. `0068` changes the lock state the Keystore sees for a user without a credential, before the
 decoy PIN is set. `mediaprovider/0001` lets the system uid set the modification time of a file it moves through the media
