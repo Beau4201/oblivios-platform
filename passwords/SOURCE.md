@@ -65,6 +65,12 @@ parts, landed on the build tree on 2026-12-12 and built into the emulator image 
 
 The decoy's set-up skips the vault when the package is missing. No `lynx` image holds these two parts.
 
+`DUR-179` (2026-12-13): the seeding call waits until `Application.onCreate` has run
+(`seed/DecoyVaultSeedProvider`, platform commit `07e6160`), as the call that starts the process arrives before it and the
+seeding then answered `FAILED`. Vendored into the build tree and the emulator tree the same day with `git am -p2` (head
+`96df44d63bff`, from `880d7e19aae1`, tree clean); the file equals this package. Type-checked against the built classes
+with a planted-error control; not built.
+
 ## Not shipped
 
 `app/tests/` (host checks, guard tests) and `app/tools/` (the checks, the type check, the mutation run) stay in this repository.
