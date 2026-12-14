@@ -40,6 +40,13 @@ WORD_H = 73
 WORD_CX = 226
 WORD_CY = 389
 
+# Wordmark reveal of the approved reference, in wordmark viewBox units: the clip rect is 80 tall and its bottom
+# stays at y=15, so the word grows from the baseline up.
+WORD_VB_Y = -54.46
+WORD_VB_H = 59.16
+WORD_CLIP_BOTTOM = 15.0
+WORD_CLIP_H = 80.0
+
 # Pre-warm charcoal colour (ADR-450).
 MARK_MUTED_RGB = (138, 130, 127)
 
@@ -625,15 +632,16 @@ def _render_single_frame(
             ]
         )
 
-    if state.word_opacity > 1e-4 and state.word_clip_frac > 1e-4:
-        clip_h = max(1, round(WORD_H * state.word_clip_frac))
+    visible_from = WORD_CLIP_BOTTOM - WORD_CLIP_H * state.word_clip_frac
+    clip_top = max(0, round((visible_from - WORD_VB_Y) * WORD_H / WORD_VB_H))
+    if state.word_opacity > 1e-4 and clip_top < WORD_H:
         wx = WORD_CX - WORD_W // 2
-        wy = WORD_CY - WORD_H // 2 + round(state.word_ty)
+        wy = WORD_CY - WORD_H // 2 + round(state.word_ty) + clip_top
         w_geo = f"{wx:+d}{wy:+d}"
 
         cmd.extend(["(", str(assets["wordmark_1x"])])
-        if clip_h < WORD_H:
-            cmd.extend(["-crop", f"{WORD_W}x{clip_h}+0+0", "+repage"])
+        if clip_top > 0:
+            cmd.extend(["-crop", f"{WORD_W}x{WORD_H - clip_top}+0+{clip_top}", "+repage"])
         if state.word_opacity < 0.9999:
             cmd.extend(
                 [

@@ -21,7 +21,7 @@ Pixel output depends on the Chromium and ImageMagick rasterizer versions; exact 
 
 | File | Bytes | SHA-256 |
 | --- | --- | --- |
-| `bootanimation.zip` | 7,508,341 | `42ff29136fe331b3c4b250b9aa0e5d2eed2a53b3705168414eb02649fa721b07` |
+| `bootanimation.zip` | 7,519,371 | `5c29e9328b2588894cd7ca9b740a097b0a94d7f95544321647ef67df3b679765` |
 | `shutdownanimation.zip` | 1,267,157 | `e7c8a30f7ca0a66fcdff1296cefe897dc68095604f40fa4d9d63cc7fdce68b93` |
 | `android-logo-mask.png` | 60,947 | `dea1dc78c78513d09e2ab2ef2287b84ce2d3751835fc45ff192cb05ce3e67daa` |
 | `android-logo-shine.png` | 81 | `aef44ad83ab5b15b385eb4c9c011783721a70dee99b61b31521553047efb3b86` |

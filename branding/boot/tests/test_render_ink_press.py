@@ -223,6 +223,25 @@ class TestRenderInkPress(unittest.TestCase):
                 )
                 self.assertGreater(float(res.stdout.strip()), 0.2, f"{zp.name} {part}/{idx:04d} mark is dark")
 
+    def test_wordmark_reveals_from_the_baseline_up(self) -> None:
+        # The approved reference (bootscreen-2026-12-14.html) keeps the clip rect's bottom fixed and moves its top up.
+        import subprocess
+
+        idx = next(i for i in range(50) if 0.4 <= evaluate_boot_frame(i * 1000.0 / 60).word_clip_frac <= 0.7)
+        with tempfile.TemporaryDirectory() as td:
+            screen = Path(td) / "screen.png"
+            screen.write_bytes(simulate_bootanimation_frame(self.boot_zip, "part0", idx, (452, 646)))
+            # Wordmark band: resting rows 352..425, up to 12 px lower while it rises.
+            box = subprocess.run(
+                ["magick", str(screen), "-crop", "312x90+70+350", "+repage", "-alpha", "off",
+                 "-threshold", "10%", "-format", "%@", "info:"],
+                capture_output=True, text=True, check=True,
+            ).stdout.strip()
+        size, _x, y = box.split("+")
+        top, height = int(y), int(size.split("x")[1])
+        self.assertGreater(top, 25, f"top of the wordmark is visible first (frame {idx}, box {box})")
+        self.assertGreater(top + height, 60, f"baseline is not visible (frame {idx}, box {box})")
+
     def test_mutations_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)
