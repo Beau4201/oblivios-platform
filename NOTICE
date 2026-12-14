@@ -19,7 +19,7 @@ UPSTREAM PROJECTS MODIFIED BY THE PATCHES
 
 Licences were read from the upstream sources at the revisions pinned in
 oblivios-manifest (manifest/upstream-2026100600.xml, tag 2026100600, the baseline
-the patches apply to), for every file that a patch modifies (310 files in 28
+the patches apply to), for every file that a patch modifies (311 files in 29
 projects). The licence files at the root of each project and the top of each
 modified file were read on 2026-12-14; the answers are in oblivios-docs,
 sbom/evidence/upstream-licences.json. "Header" means the licence header at the top
@@ -27,6 +27,7 @@ of the modified upstream files.
 
 | Project (AOSP path)              | Licence                  | Basis |
 | -------------------------------- | ------------------------ | ----- |
+| branding                         | MIT                      | LICENSE in the project root; header on 0 of 1 modified files |
 | build/make                       | Apache-2.0               | no licence file in the project root; header on 2 of 3 modified files |
 | build/release                    | Not established          | no licence file in the project root; the patches modify no upstream file, they only create files (ObliviOS work, Apache-2.0) |
 | device/generic/goldfish          | Apache-2.0               | no licence file in the project root; header on 1 of 1 modified files |
@@ -56,8 +57,8 @@ of the modified upstream files.
 | system/vold                      | Apache-2.0               | no licence file in the project root; header on 2 of 2 modified files |
 | vendor/adevtool                  | MIT                      | LICENSE in the project root; header on 0 of 5 modified files |
 
-The licence of packages/apps/Updater and vendor/adevtool is that of GrapheneOS, the
-publisher of those projects. A project without a licence file in its root takes the
+The licence of branding, packages/apps/Updater and vendor/adevtool is that of GrapheneOS,
+the publisher of those projects. A project without a licence file in its root takes the
 licence of the headers of its files. A modified upstream file without a header takes
 the licence of its project; the files concerned are the ones marked "no header" in
 sbom/evidence/upstream-licences.json. Two modified files of frameworks/base are
