@@ -3,7 +3,7 @@
 Design: `docs/superpowers/specs/2026-12-13-tripwire-design.md` in `oblivios-foundation` (ADR-449, amending ADR-311).
 Open work: `docs/product/status-privacy-and-identity.md` in `oblivios-foundation`, section Tripwire.
 
-State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored and verified by host unit tests, mutation tests, copy checks, SELinux static checks, and read-only remote type-checks against the exact module `javac` classpaths. **Not landed** on the build tree, **not module-built**, **not image-built**, and **not tested on emulator or physical hardware** (`TRP-001`..`TRP-014` remain `NOT_RUN`).
+State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored and verified by host unit tests, mutation tests, copy checks, SELinux static checks, and read-only remote type-checks against the exact module `javac` classpaths. Landed on the build tree and the emulator tree on 2026-12-14 (with `privacy/exit/app/` copied into `vendor/oblivios/exit`); **not module-built**, **not image-built**, and **not tested on emulator or physical hardware** (`TRP-001`..`TRP-014` remain `NOT_RUN`).
 
 ## Base
 
