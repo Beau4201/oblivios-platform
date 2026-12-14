@@ -1,0 +1,29 @@
+From 75ba6c332057fe65b5ad2c7f69748326384a6058 Mon Sep 17 00:00:00 2001
+From: ObliviOS Build <build@oblivios.local>
+Date: Mon, 14 Dec 2026 03:27:10 +0100
+Subject: [PATCH] oblivios: install Ink Press boot animation in emulator
+ (ADR-450)
+
+Add oblivios_bootanimation and oblivios_shutdownanimation from
+vendor/oblivios/bootanimation to PRODUCT_PACKAGES on the emulator
+phone product so functional boot animation verification runs on
+the emulator (ADR-306).
+---
+ product/base_phone.mk | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/product/base_phone.mk b/product/base_phone.mk
+index b630dd1..32d4029 100644
+--- a/product/base_phone.mk
++++ b/product/base_phone.mk
+@@ -41,3 +41,8 @@ PRODUCT_COPY_FILES += \
+     device/generic/goldfish/display_settings.xml:$(TARGET_COPY_OUT_VENDOR)/etc/display_settings.xml \
+ 
+ endif
++
++# ObliviOS Ink Press boot and shutdown animations (ADR-450).
++PRODUCT_PACKAGES += \
++    oblivios_bootanimation \
++    oblivios_shutdownanimation
+-- 
+2.47.3
