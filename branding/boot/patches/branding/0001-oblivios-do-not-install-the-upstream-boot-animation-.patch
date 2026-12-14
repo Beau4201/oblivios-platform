@@ -1,0 +1,29 @@
+From 1515a7454c1b8fe5009224465e55481d6e5c5a08 Mon Sep 17 00:00:00 2001
+From: ObliviOS Build <build@oblivios.local>
+Date: Mon, 14 Dec 2026 15:47:53 +0100
+Subject: [PATCH] oblivios: do not install the upstream boot animation zip
+ (ADR-450)
+
+Soong emits the install rule of every module, also of one that no product lists, and Kati stops on two rules for /product/media/bootanimation.zip: the upstream bootanimation_zip and oblivios_bootanimation of vendor/oblivios/bootanimation. Disable the upstream module.
+---
+ Android.bp | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/Android.bp b/Android.bp
+index 3791c47..4904342 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -11,6 +11,10 @@ license {
+ 
+ prebuilt_media {
+     name: "bootanimation_zip",
++    // ObliviOS: Soong writes the install rule of every module, also one that no product lists, and Kati
++    // refuses two rules for /product/media/bootanimation.zip. The Ink Press archives of
++    // vendor/oblivios/bootanimation install that path (ADR-450).
++    enabled: false,
+     product_specific: true,
+     filename: "bootanimation.zip",
+     symlinks: ["bootanimation-dark.zip"],
+-- 
+2.47.3
+
