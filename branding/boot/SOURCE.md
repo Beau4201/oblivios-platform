@@ -1,107 +1,56 @@
 # Source record
 
-## Fix 2026-11-05: the upstream boot animation zip is not shipped (`build-make/0001`)
+## ADR-450: Ink Press A1 boot, shutdown and fallback assets (2026-12-14)
 
-Tag `2026110200` adds the upstream project `branding` and installs its `bootanimation_zip` (GrapheneOS logo, 540 frames) into every product through `build/make` `target/product/base_product.mk` (upstream commit `90e8e1d7f2`, 2026-10-09). The boot animation service plays `/product/media/bootanimation.zip` in preference to the textures of `framework-res.apk`, so on `lynx` `2026110501` the boot showed the GrapheneOS logo and the bar window stayed black although the two PNGs of `0002` were in the image `[measured: framework-res.apk and the source blobs equal, a replay of the service on the flashed image]`. With `/product/media` hidden by an empty tmpfs the same replay showed the track `1A3B35` and the segment `4AC2A3`.
+Supersedes ADR-152 and ADR-156 (SovereignOS lighthouse) and amends ADR-219.
 
-- `build-make/0001`: removes `bootanimation_zip` from `PRODUCT_PACKAGES` in `base_product.mk` and from the generic filesystem module list in `target/product/generic/Android.bp` (the emulator products). Why it diverges from upstream: see the comment in the patch.
-- Base: `build/make` `3ec7131c58`, branch `freeholdos-2026110200` (new, made from the detached HEAD of the tag). Authored in a disposable repository seeded from the build server (blob checksums equal), landed with `git am -3` as `b965238b6d`, tree clean, every touched file's sha256 equal to the disposable repository's. Not built.
-- Check on the next image: no `bootanimation.zip` under `/product/media`, then `BOOT-009`, then the owner's `BOOT-003`.
+### Source vectors
 
-## Refreshed for manifest tag 2026110200 (2026-11-05)
+Copied verbatim from `oblivios-foundation/branding/logo-cloud/variants/` (ADR-249, Roboto Flex weight 600 SIL OFL 1.1 no RFN, glyph outlines only — no runtime font loaded or shipped):
 
-`patches/frameworks-base/0002` was regenerated against the textures of the new upstream revision (`frameworks/base` `ad133394d443`): upstream replaced `android-logo-mask.png` and `android-logo-shine.png` again, so the old binary diff no longer applied. The post-image blobs are unchanged (`d2a775989077` and `6761fae91b8d`, read back from the new patch); only the pre-image of each file and the byte counts of the stat changed. Message, author and date are the original ones. `BOOT-009` failed on the first image of the tag (`lynx` `2026110501`) because of the upstream boot animation zip, not because of these textures (the fix is `build-make/0001`, above); it is to be run again on the next image.
+- `source/logo-dark.svg`: SHA-256 `328235f4e88fb3ad3e278569df8bbfdee70433697346842b98ae7b7ba35ec22f`
+- `source/wordmark-dark.svg`: SHA-256 `8a63e881404ab4e01d9c6adce5fe00cbfe9517d9a09cd08d5b2338e393ba6139`
 
-## Approved design
+### Tool versions used to produce `expected-assets.sha256`
 
-- Reference page: the internal record "lighthouse" (not published),
-  approved by the owner on 2026-10-11. The mask and the loading texture are the
-  still picture and the bar of that page.
-- Decision: ADR-152. It supersedes ADR-019; the Aegis artwork, its Superdesign
-  draft, its generated preview and its two flat patches are removed from this
-  package.
+- Python 3.13.5 (stdlib only)
+- ImageMagick 7.1.1-43 Q16 x86_64
+- Chromium 156.0.8078.149 (Debian GNU/Linux 13, headless single-shot SVG rasterization)
 
-## Typeface
+Pixel output depends on the Chromium and ImageMagick rasterizer versions; exact SHA-256 hashes of all four generated files are pinned in `expected-assets.sha256` and verified by `tests/test_boot_assets.sh`:
 
-- Manrope SemiBold, latin subset, file `manrope-latin-600-normal.ttf`
-- Source: Arch package `ttf-manrope` 5.2.5-1 (upstream fontsource.org/fonts/manrope)
-- File SHA-256: `886ac5757cab2d72cc47025ee1b94ae0a621ed9cda123e6deb6fddc2b878f768`
-- Licence: SIL Open Font License 1.1 with Reserved Font Name (package metadata
-  `OFL-1.1-RFN`). Only glyph outlines are retained, as vector paths in
-  `source/lighthouse-mask.svg`; no font is loaded or shipped. The licence text
-  is not embedded in this file, so confirm the terms before release.
+| File | Bytes | SHA-256 |
+| --- | --- | --- |
+| `bootanimation.zip` | 7,519,371 | `5c29e9328b2588894cd7ca9b740a097b0a94d7f95544321647ef67df3b679765` |
+| `shutdownanimation.zip` | 1,267,157 | `e7c8a30f7ca0a66fcdff1296cefe897dc68095604f40fa4d9d63cc7fdce68b93` |
+| `android-logo-mask.png` | 60,947 | `dea1dc78c78513d09e2ab2ef2287b84ce2d3751835fc45ff192cb05ce3e67daa` |
+| `android-logo-shine.png` | 81 | `aef44ad83ab5b15b385eb4c9c011783721a70dee99b61b31521553047efb3b86` |
 
-## Tools used to produce the committed files
+### Measured host archive budgets
 
-- fontTools 4.66.1 (`tools/make_sources.py`)
-- rsvg-convert 2.62.4 (cairo 1.18.6)
-- ImageMagick 7.1.2-32 Q16-HDRI
+- `bootanimation.zip` (60 fps): `part0` 50 frames (`c 1 0`, single texture slot max `0.68 MiB`), `part1` 81 active sheen frames (`f 0 60 ... 18`, cached loop total `54.74 MiB` <= `63 MB` spec budget, freed via `glDeleteTextures` at exit).
+- `shutdownanimation.zip` (60 fps): `part0` 42 frames (`p 1 0`, single texture slot max `0.68 MiB`), `part1` 1 frame (`16 x 16` `#000000`, `1,024` bytes).
+- 30 fps fallback (`--fps 30`): `part0` 25 frames, `part1` 41 active sheen frames (`PAUSE 30`, `f` exit 9 frames), `shutdownanimation.zip` 21 + 1 frames.
 
-The pixel output depends on these versions; the recorded hashes are in
-`expected-assets.sha256` and checked by `tests/test_boot_assets.sh`.
+### Patches and bases
 
-## Generated assets
+Every patch was authored in a disposable `git init` repository from verified baseline blobs and checked with `git apply --check` before export.
 
-See `expected-assets.sha256`. No other generated file is committed.
+| Patch | Target project | Baseline | Post-image blob(s) | Purpose |
+| --- | --- | --- | --- | --- |
+| `build-make/0001-oblivios-do-not-ship-the-upstream-boot-animation-z.patch` | `build/make` | tag `2026110200` (`3ec7131c58`) | `base_product.mk`, `target/product/generic/Android.bp` | Exclude upstream GrapheneOS `bootanimation_zip` so it never collides with `oblivios_bootanimation` on `/product/media/bootanimation.zip`. |
+| `frameworks-base/0001-oblivios-static-boot-fallback-assets-ADR-450.patch` | `frameworks/base` | stock tag `2026110200` (`ad133394d443`: `android-logo-mask.png` `5512c0ad8a83`, `android-logo-shine.png` `c5d126392eeb`) | `android-logo-mask.png` `9614ea3be823`, `android-logo-shine.png` `e26ba2147eca` | Replace upstream fallback PNGs with the static ObliviOS Ink Press lockup (`452 x 428`) and `16 x 16` `#000000` shine. Zero C++ diff against stock `BootAnimation.cpp`. |
+| `vendor-adevtool/0001-oblivios-install-ink-press-boot-and-shutdown-animations.patch` | `vendor/adevtool` | post-Guardian-removal `device-common.mk` (`90c97be40e20`) | `device-common.mk` `abd32188982b` | Add `oblivios_bootanimation` and `oblivios_shutdownanimation` to `PRODUCT_PACKAGES` on every Pixel target. |
+| `device-generic-goldfish/0001-oblivios-install-ink-press-boot-animation-in-emulator.patch` | `device/generic/goldfish` | post-Guardian-removal `product/base_phone.mk` (`b630dd1ea016`) | `product/base_phone.mk` `32d40299b77e` | Install `oblivios_bootanimation` and `oblivios_shutdownanimation` on the emulator phone product (ADR-306). |
 
-## Patches
+### Build-tree landing notes (not yet landed)
 
-Base: the stock GrapheneOS files of `frameworks/base` as they were before the
-ADR-019 commits (`376774862cf9^` on the build server, branch
-`sovereignos-2026091900-r2`), `cmds/bootanimation/BootAnimation.cpp` unchanged upstream
-(1949 lines; the clear colour is `glClearColor(0,0,0,1)` on line 803). The two
-PNGs of the stock tree have the sha256 `75efac98...` (mask) and `73c2cb64...`
-(shine), equal to upstream commit `0f505137b78e`.
+1. **`frameworks/base` delta on existing build trees:** Existing build-server branches already carry the superseded ADR-019/152 commits touching `cmds/bootanimation/BootAnimation.cpp` (clear colour `#030706` and 60 fps `android()` sleep) and the lighthouse PNGs. When landing on that tree, apply a clean revert commit restoring stock `cmds/bootanimation/BootAnimation.cpp` (`glClearColor(0, 0, 0, 1)`, zero C++ diff against tag `2026110200`) and replacing the two fallback PNGs with blobs `9614ea3be823` and `e26ba2147eca` (matching `frameworks-base/0001` on a stock tree).
+2. **`vendor/oblivios/bootanimation/`:** Copy `vendor/Android.bp` together with the generated `bootanimation.zip` and `shutdownanimation.zip` and verify SHA-256 parity against `expected-assets.sha256`.
+3. **`vendor/adevtool` version pins:** Any commit in `vendor/adevtool` invalidates `vendor/google_devices/{lynx,stallion}/adevtool-version-check.mk`. After landing `vendor-adevtool/0001`, update both device pins to the new `vendor/adevtool` HEAD.
+4. **Release gate:** Sync the updated `check-required-packages.sh` (requiring `/product/media/{bootanimation,bootanimation-dark,userspace-reboot,shutdownanimation}.zip` with `ZIP_STORED` and `452 646` `desc.txt`) to `/srv/oblivios/tools/` before building or signing a release candidate.
 
-| Landed commit | Subject | Files | Why it diverges from upstream |
-| --- | --- | --- | --- |
-| `frameworks-base/0001` | boot clear colour matches the boot picture | `cmds/bootanimation/BootAnimation.cpp` (one line and a comment) | A display taller than the mask shows the clear colour above and below it, so it must equal the picture's top and bottom rows. |
-| `frameworks-base/0002` | redraw at 60 fps | `cmds/bootanimation/BootAnimation.cpp` (the sleep constant and its comment) | The bar moves a fixed 4 px per redraw; the stock 12 fps would move it in 20 px steps. Unchanged from ADR-019. |
-| `frameworks-base/0003` | boot picture assets | the two PNGs under `core/res/assets/images/` | The picture itself. The loading texture is 720 x 256: the renderer lines a texture up with the bottom edge of the mask, so only the rows behind the window are needed (0.74 MB instead of 6.2 MB). |
+### Not checked
 
-The exported series was squashed on 2026-10-13 into two patches: `0001` is the landed `0001` and
-`0002` (clear colour and 60 fps, one file), `0002` is the landed `0003` (the two PNGs). On the
-stock files the two patches give the same tree as the three landed commits applied in order,
-checked in a disposable repository seeded from the build server. The table lists the three
-landed commits under their landed numbers.
-
-The three patches were authored in a disposable local repository that held only
-the three files at the stock blobs (`sovereignos-platform/.worktrees/boot-lighthouse-patches`).
-`git am` of the three landed patches on the stock files gives the blobs
-`BootAnimation.cpp` `673b4b6d`, `android-logo-mask.png` `d2a77598` and
-`android-logo-shine.png` `6761fae9` (the first version of the shine, `dff60465`, was 720 x 2160 and left
-the loading bar empty, see below). The build server tree already carries the
-ADR-019 versions of the clear colour and the redraw, so the change that is
-landed there is a single delta commit on that state, authored the same way; it
-gives the same three blobs. The package patches are the reproducible form for
-a clean upstream tree.
-
-The delta commit was landed with `git am` on 2026-10-11 as `aa9f259fd762` in
-`frameworks/base`, build-server branch `sovereignos-2026091900-r2`, on top of
-`eb4138d4688d` (`memory/cached-process-cap` `0001`). No build was running, the
-tree was clean and `git apply --check` passed first. The blobs read back from
-`HEAD` were the three above, with the first shine.
-
-The first shine was wrong. The boot picture ran on `lynx` image `2026101101` with the loading bar missing and the
-picture still. `drawTexturedQuad` maps y as `mapLinear(yStart, 0, height, -1, 1)`, GL's y-up convention, so the
-2160-row shine sat on the bottom of the mask and the window (screen row 2152) showed row 1912 of it, the clear
-colour. A frame captured on the device (`screencap` during a replay of the service) matched a simulation with the
-shine on the bottom edge to 5e-8 of the pixels and differed by 8e-5 from the one on the top edge. The fix is a
-256-row shine with the track on rows 2 to 18; the real renderer, run with it (the file bind-mounted over
-`framework-res.apk` for the replay only, restored and compared by sha256 afterwards), draws the dark track and a
-mint segment at changing positions in eight frames. Landed as the delta commit `fda11b7a2c9d` in
-`frameworks/base` (no build was running, tree clean, `git apply --check` first); `HEAD` reads back the shine `6761fae9`
-and the mask `d2a77598`. Package patch `0003` (now `0002`) was regenerated against the stock blobs and gives the same two blobs.
-
-## Apply
-
-On the build server, with no build running and the tree clean at the expected
-`HEAD`, on a tree that does not yet carry the ADR-019 commits:
-
-```sh
-cd frameworks/base && git am <path>/branding/boot/patches/frameworks-base/000[12]-*.patch
-```
-
-## Not checked
-
-Resemblance to existing logos, illustrations or trademarks has not been checked.
+- Logo trademark and resemblance review remains tracked in `oblivios-foundation/docs/research/licensing-and-branding-review.md` (ADR-249).
+- Build-server landing, emulator functional replay (`BOOT-009`), and on-device `lynx`/`stallion` validation (`BOOT-003`–`BOOT-007`) are pending owner approval (Task 5).

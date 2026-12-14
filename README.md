@@ -101,7 +101,7 @@ Per-app multi-instance profiles in stripped profile slots (ADR-371, ADR-373), on
 | [`keyboard/autofill-chips`](keyboard/autofill-chips/README.md) | Logins of the Passwords app as chips in the suggestion strip of the on-screen keyboard. |
 | [`keyboard/restyle`](keyboard/restyle/README.md) | The restyle of the on-screen keyboard. |
 | [`launcher/app-drawer`](launcher/app-drawer/README.md) | The app drawer with themed icons and automatic category groups. |
-| [`branding/boot`](branding/boot/README.md) | The boot picture: reproducible textures and three patches for `frameworks/base` and `build/make` (ADR-152). |
+| [`branding/boot`](branding/boot/README.md) | The `Ink Press` boot and shutdown animations and the static fallback pictures, generated reproducibly, with patches for `build/make`, `frameworks/base`, `vendor/adevtool` and `device/generic/goldfish` (ADR-450). |
 
 ### Memory, physical protection and release
 

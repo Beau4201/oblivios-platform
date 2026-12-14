@@ -2,31 +2,31 @@ From 9dfd87a90dd42b0c81717e8cbf9771d3cbf4429d Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
 Date: Thu, 5 Nov 2026 14:32:47 +0100
 Subject: [PATCH] oblivios: do not ship the upstream boot animation zip
- (ADR-152)
+ (ADR-450)
 
 GrapheneOS tag 2026110200 installs bootanimation_zip into every product
-through base_product.mk. BootAnimation plays /product/media/bootanimation.zip
-in preference to the textures of framework-res, so the ObliviOS boot picture
-of ADR-152 never showed (lynx 2026110501: upstream logo, empty bar window).
+through base_product.mk. ObliviOS ships its own Ink Press A1 boot and
+shutdown archives via vendor/oblivios/bootanimation (ADR-450, superseding
+ADR-152 and amending ADR-219); keeping upstream bootanimation_zip in
+PRODUCT_PACKAGES would collide on /product/media/bootanimation.zip.
 
-Drop the package from the product list and from the generic filesystem
-module list. The built-in renderer and its textures take over again.
+Drop the upstream package from the product list and from the generic
+filesystem module list.
 ---
  target/product/base_product.mk    | 4 +++-
  target/product/generic/Android.bp | 1 -
  2 files changed, 3 insertions(+), 2 deletions(-)
 
 diff --git a/target/product/base_product.mk b/target/product/base_product.mk
-index 612fa4c..1547a4f 100644
 --- a/target/product/base_product.mk
 +++ b/target/product/base_product.mk
 @@ -15,8 +15,10 @@
  #
  
  # Base modules and settings for the product partition.
-+# ObliviOS: bootanimation_zip (upstream GrapheneOS logo animation) is not shipped. The boot
-+# animation service plays /product/media/bootanimation.zip in preference to the textures of
-+# framework-res, so the zip would hide the ObliviOS boot picture (ADR-152).
++# ObliviOS: bootanimation_zip (upstream GrapheneOS logo animation) is not shipped. ObliviOS
++# installs its own trimmed Ink Press boot and shutdown archives under /product/media/ via
++# vendor/oblivios/bootanimation (ADR-450).
  PRODUCT_PACKAGES += \
 -    bootanimation_zip \
      build_flag_product \

@@ -1,66 +1,41 @@
-# ObliviOS boot picture
+# ObliviOS boot screen (`Ink Press · A1 Measured`)
 
-The lighthouse boot picture of the built-in boot renderer (ADR-152, which
-supersedes ADR-019). Design:
-the internal record "boot picture design" (not published);
-visual reference: the internal record "lighthouse" (not published).
+Deterministic boot, userspace-reboot, shutdown and static fallback assets for ObliviOS (ADR-450, superseding ADR-152 and ADR-156 and amending ADR-219).
 
-## What it is
+## What this package produces
 
-`BootAnimation::android()` in `frameworks/base` (`cmds/bootanimation/BootAnimation.cpp`)
-draws two textures: a static mask, centred on the display, over a texture that
-scrolls horizontally at a constant 240 px/s. This package replaces both PNGs
-and the clear colour:
+All assets use the verbatim official ObliviOS cloud-with-server mark (`source/logo-dark.svg`, ADR-249) and `ObliviOS` wordmark (`source/wordmark-dark.svg`) on pure OLED black (`#000000`).
 
-| File | Size | Texture memory | Content |
+| File | Installed path / target | Size / format | Content |
 | --- | --- | --- | --- |
-| `core/res/assets/images/android-logo-mask.png` | 1080 x 2400 | 10.4 MB | The whole picture: sky, lighthouse with two beams, island, still water, the name. A 260 x 5 window at (410, 2152) is transparent. |
-| `core/res/assets/images/android-logo-shine.png` | 720 x 256 | 0.74 MB | The loading bar behind the window: a dark track with one mint segment. |
+| `bootanimation.zip` | `/product/media/bootanimation.zip` (+ symlinks `bootanimation-dark.zip`, `userspace-reboot.zip`) | Stored-only ZIP (`ZIP_STORED`), `452 x 646 @ 60 fps` (30 fps fallback via `--fps 30`) | `part0` (`c 1 0`, 50 frames, 0.84 s focus-blur press entrance, 1 GPU texture slot <= 0.68 MiB); `part1` (`f 0 60 ... 18`, 81 diagonal sheen frames + 1.0 s `PAUSE` + 300 ms hardware `uFade` exit, 54.74 MiB GPU freed at exit). |
+| `shutdownanimation.zip` | `/product/media/shutdownanimation.zip` | Stored-only ZIP (`ZIP_STORED`), `452 x 646 @ 60 fps` | `part0` (`p 1 0`, 42 frames, 0.70 s reverse press-out, 1 GPU texture slot <= 0.68 MiB); `part1` (`p 0 60`, single `16 x 16` `#000000` hold). |
+| `android-logo-mask.png` | `frameworks/base/core/res/assets/images/android-logo-mask.png` | `452 x 428` opaque PNG32 on `#000000` | Static Ink Press resting lockup used only if archives are absent; zero transparent cutout window. |
+| `android-logo-shine.png` | `frameworks/base/core/res/assets/images/android-logo-shine.png` | `16 x 16` opaque PNG32 (`#000000`) | Neutral black shine paired with the opaque mask under stock `glClearColor(0, 0, 0, 1)`. |
 
-The PNG names are fixed by the renderer; the content is original artwork.
+## Renderer invariants
 
-## Rules the renderer imposes
-
-- The scrolling texture is drawn twice, side by side, starting at the mask's left
-  edge minus an offset. It must be at least as wide as the window's right edge
-  (670 px), or part of the bar is blank in every pass.
-  `tests/test_boot_assets.sh` simulates the renderer and fails otherwise.
-- It is lined up with the mask's BOTTOM edge, not the top: `drawTexturedQuad`
-  maps y with GL's y-up convention, so a texture of any height sits on the
-  bottom of the mask. Row y of the 256-row texture is row y + 2144 of the mask,
-  and the window rows 2152 to 2156 are rows 8 to 12 of it. A 2160-row texture
-  with the bar on rows 2146 and below (the first version) put the bar under the
-  opaque bottom of the mask and left the window empty and the boot picture
-  still (measured on `lynx`, 2026-10-11).
-- Scrolling is linear at 240 px/s: the segment crosses the 260 px window in
-  about 1.5 s and the pattern repeats every 3.0 s. Eased motion is not possible.
-- A display taller than 2400 px shows the clear colour above and below the
-  mask. The mask's top and bottom rows are `#030706`, the clear colour set by
-  patch `0001`, so no seam shows.
+- Every ZIP entry is stored uncompressed (`ZIP_STORED`); `BootAnimation::preloadZip()` rejects deflated entries.
+- Every part carries `trim.txt` with one `WxH+X+Y` line per PNG frame in lexicographical order, bounded strictly inside `452 x 646`. The bottom `218 px` of the `452 x 646` box provides optical upward centring on `1080 x 2400` (`lynx`) and `1080 x 2424` (`stallion`) at zero GPU texture cost.
+- `BootAnimation.cpp` returns to unmodified upstream GrapheneOS (`glClearColor(0, 0, 0, 1)` and stock `android()`).
 
 ## Generate and test
 
 ```sh
 branding/boot/tools/generate_boot_assets.sh /tmp/boot-assets
+branding/boot/tools/generate_boot_assets.sh /tmp/boot-assets-30 --fps 30
 branding/boot/tests/test_boot_assets.sh
 ```
 
-Needs `rsvg-convert`, ImageMagick 7 (`magick`, `identify`) and `sha256sum`.
-The SVGs in `source/` are the committed truth; `tools/make_sources.py`
-documents how they were derived and is not part of the build.
+Needs Python 3.13 (stdlib only), ImageMagick 7 (`magick`), headless `chromium`, and `sha256sum`. Zero network requests.
+Generated bytes are deterministic (stripped PNG chunks, sorted ZIP entries, fixed `1980-01-01 00:00:00` timestamp, empty extra fields) and pinned in `expected-assets.sha256`.
 
-The mask carries up to 0.75 of one 8-bit level of noise in the colour channels
-(never alpha) to break up banding in the dark gradients. The noise is a pure
-function of the pixel position, so the output is byte-identical on every run.
+## Packaging and patches
 
-## Patches
+- `vendor/Android.bp` — Soong `prebuilt_media` modules (`oblivios_bootanimation`, `oblivios_shutdownanimation`) for `vendor/oblivios/bootanimation/`.
+- `patches/build-make/0001-*.patch` — excludes upstream GrapheneOS `bootanimation_zip`.
+- `patches/frameworks-base/0001-*.patch` — replaces upstream fallback PNGs with static ObliviOS fallback (zero C++ diff on stock `BootAnimation.cpp`).
+- `patches/vendor-adevtool/0001-*.patch` — installs both Soong modules via `device-common.mk`.
+- `patches/device-generic-goldfish/0001-*.patch` — installs both Soong modules in the emulator phone product.
 
-`patches/frameworks-base/0001` and `0002`, to be applied in order with `git am`
-on the stock GrapheneOS files; see `SOURCE.md` for the bases, the landing and
-what each patch changes.
-
-## Not done
-
-Boot time, memory, CPU, heat and banding are not measured on a device;
-marks and scene are not checked against existing logos or trademarks.
-See the `BOOT-*` rows of the validation matrix.
+See `SOURCE.md` for patch bases, build-tree delta notes, and `adevtool-version-check.mk` pin requirements.

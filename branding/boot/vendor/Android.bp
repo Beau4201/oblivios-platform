@@ -1,0 +1,21 @@
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+prebuilt_media {
+    name: "oblivios_bootanimation",
+    product_specific: true,
+    filename: "bootanimation.zip",
+    symlinks: [
+        "bootanimation-dark.zip",
+        "userspace-reboot.zip",
+    ],
+    src: "bootanimation.zip",
+}
+
+prebuilt_media {
+    name: "oblivios_shutdownanimation",
+    product_specific: true,
+    filename: "shutdownanimation.zip",
+    src: "shutdownanimation.zip",
+}

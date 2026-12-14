@@ -70,18 +70,17 @@ them.
 
 THIRD-PARTY MATERIAL
 
-branding/boot contains vector outlines of glyphs of the typeface Manrope
-SemiBold. The font file is not shipped and no font is loaded.
+branding/boot contains vector outlines of glyphs of the typeface Roboto Flex
+(weight 600) in its wordmark. The font file is not shipped and no font is loaded.
 
-  Manrope
-  Copyright 2019 The Manrope Project Authors (https://github.com/sharanda/manrope)
+  Roboto Flex
+  Copyright 2017 The Roboto Flex Project Authors (https://github.com/TypeNetwork/Roboto-Flex)
   SIL Open Font License, Version 1.1 (licenses/OFL-1.1.txt)
 
-The copyright line is the one embedded in the font file (SHA-256
-886ac5757cab2d72cc47025ee1b94ae0a621ed9cda123e6deb6fddc2b878f768). That string
-does not declare a Reserved Font Name; the distribution package metadata does.
-Whether the outlines in the PNG files are a modified version in the sense of
-the licence has not been legally reviewed.
+The copyright line is the one embedded in the Roboto Flex file of the Android
+platform tree; the font declares no Reserved Font Name. Whether the outlines in
+the generated pictures are a modified version in the sense of the licence has
+not been legally reviewed.
 
 Natural Earth (land outlines and country borders of the Data Map app, datamap/app/res/raw/land.bin)
   Natural Earth, public domain (https://www.naturalearthdata.com/about/terms-of-use/). No licence conditions;
