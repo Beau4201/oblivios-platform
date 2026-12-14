@@ -17,12 +17,14 @@ SOURCE_DIR = BOOT_ROOT / "source"
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
+from generate_fallback_assets import generate_fallback_pngs  # noqa: E402
 from render_ink_press import (  # noqa: E402
     BootFrameState,
     build_boot_archives,
     cubic_bezier,
     evaluate_boot_frame,
     evaluate_shutdown_frame,
+    simulate_bootanimation_frame,
     verify_archive_structure,
 )
 
@@ -287,6 +289,170 @@ class TestRenderInkPress(unittest.TestCase):
                     dst.writestr(zi, data)
             with self.assertRaisesRegex(ValueError, "dimension|match"):
                 verify_archive_structure(m4, expected_parts={"part0": 50, "part1": 81}, canvas=(452, 646))
+
+
+    def test_renderer_composition_matches_spec_geometry(self) -> None:
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+
+            # Simulate BootAnimation.cpp:1600-1623 on lynx (1080x2400)
+            lynx_rest = td_path / "lynx_rest.png"
+            lynx_rest.write_bytes(
+                simulate_bootanimation_frame(self.boot_zip, "part0", 49, (1080, 2400))
+            )
+            lynx_sheen = td_path / "lynx_sheen.png"
+            lynx_sheen.write_bytes(
+                simulate_bootanimation_frame(self.boot_zip, "part1", 40, (1080, 2400))
+            )
+            lynx_loop_rest = td_path / "lynx_loop_rest.png"
+            lynx_loop_rest.write_bytes(
+                simulate_bootanimation_frame(self.boot_zip, "part1", 80, (1080, 2400))
+            )
+
+            # Top and bottom rows must be pure #000000
+            for crop in ("1080x1+0+0", "1080x1+0+2399"):
+                val = subprocess.run(
+                    ["magick", str(lynx_rest), "-crop", crop, "+repage", "-alpha", "off", "-format", "%[fx:maxima]", "info:"],
+                    capture_output=True, text=True, check=True,
+                ).stdout.strip()
+                self.assertEqual(float(val), 0.0, f"non-black border in {crop}")
+
+            # Brick-red mark pixel present near server tower (x=500..580, y=975..1055)
+            brick_frac = float(
+                subprocess.run(
+                    [
+                        "magick", str(lynx_rest), "-crop", "80x80+500+975", "+repage",
+                        "-fx", "(u.r>0.70 && u.g<0.50 && u.b<0.45) ? 1 : 0",
+                        "-format", "%[fx:mean]", "info:",
+                    ],
+                    capture_output=True, text=True, check=True,
+                ).stdout.strip()
+            )
+            self.assertGreater(brick_frac, 0.05, f"brick-red server tower missing (frac={brick_frac})")
+
+            # Off-white #F2EDED pixel present in wordmark band (x=390..690, y=1235..1295)
+            word_frac = float(
+                subprocess.run(
+                    [
+                        "magick", str(lynx_rest), "-crop", "300x60+390+1235", "+repage",
+                        "-fx", "(u.r>0.85 && u.g>0.85 && u.b>0.85) ? 1 : 0",
+                        "-format", "%[fx:mean]", "info:",
+                    ],
+                    capture_output=True, text=True, check=True,
+                ).stdout.strip()
+            )
+            self.assertGreater(word_frac, 0.05, f"off-white wordmark missing (frac={word_frac})")
+
+            # Peak sheen frame (part1 idx 40) must have higher max luminance inside mark than rest frame (part1 idx 80)
+            sheen_max = float(
+                subprocess.run(
+                    ["magick", str(lynx_sheen), "-crop", "448x271+316+879", "+repage", "-alpha", "off", "-colorspace", "Gray", "-format", "%[fx:maxima]", "info:"],
+                    capture_output=True, text=True, check=True,
+                ).stdout.strip()
+            )
+            rest_max = float(
+                subprocess.run(
+                    ["magick", str(lynx_loop_rest), "-crop", "448x271+316+879", "+repage", "-alpha", "off", "-colorspace", "Gray", "-format", "%[fx:maxima]", "info:"],
+                    capture_output=True, text=True, check=True,
+                ).stdout.strip()
+            )
+            self.assertGreater(sheen_max, rest_max + 0.1, f"sheen not brighter: {sheen_max} vs {rest_max}")
+
+            # Stallion (1080x2424): features shift by +12 px with #000000 top/bottom borders
+            stallion_rest = td_path / "stallion_rest.png"
+            stallion_rest.write_bytes(
+                simulate_bootanimation_frame(self.boot_zip, "part0", 49, (1080, 2424))
+            )
+            for crop in ("1080x12+0+0", "1080x12+0+2412"):
+                val = subprocess.run(
+                    ["magick", str(stallion_rest), "-crop", crop, "+repage", "-alpha", "off", "-format", "%[fx:maxima]", "info:"],
+                    capture_output=True, text=True, check=True,
+                ).stdout.strip()
+                self.assertEqual(float(val), 0.0, f"stallion non-black border in {crop}")
+            stallion_word_frac = float(
+                subprocess.run(
+                    [
+                        "magick", str(stallion_rest), "-crop", "300x60+390+1247", "+repage",
+                        "-fx", "(u.r>0.85 && u.g>0.85 && u.b>0.85) ? 1 : 0",
+                        "-format", "%[fx:mean]", "info:",
+                    ],
+                    capture_output=True, text=True, check=True,
+                ).stdout.strip()
+            )
+            self.assertGreater(stallion_word_frac, 0.05, "stallion wordmark not shifted +12px")
+
+    def test_fallback_assets_contain_oblivios_and_no_lighthouse(self) -> None:
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as td:
+            mask_png, shine_png = generate_fallback_pngs(SOURCE_DIR, Path(td))
+            mask_data = mask_png.read_bytes()
+            shine_data = shine_png.read_bytes()
+
+            # Dimensions: 452x428 mask, 16x16 shine
+            self.assertEqual(struct.unpack(">II", mask_data[16:24]), (452, 428))
+            self.assertEqual(struct.unpack(">II", shine_data[16:24]), (16, 16))
+            # No timestamp chunks
+            for data in (mask_data, shine_data):
+                chunks = png_chunk_types(data)
+                self.assertNotIn(b"tIME", chunks)
+                self.assertNotIn(b"tEXt", chunks)
+
+            # Pure #000000 opaque corners, zero transparent loading-bar window (min alpha == 1.0)
+            min_alpha = float(
+                subprocess.run(
+                    ["magick", str(mask_png), "-format", "%[fx:minima.a]", "info:"],
+                    capture_output=True, text=True, check=True,
+                ).stdout.strip()
+            )
+            self.assertEqual(min_alpha, 1.0, "fallback mask must be completely opaque (no transparent cutout)")
+            for cx, cy in ((0, 0), (451, 0), (0, 427), (451, 427)):
+                px = subprocess.run(
+                    ["magick", str(mask_png), "-format", f"%[hex:p{{{cx},{cy}}}]", "info:"],
+                    capture_output=True, text=True, check=True,
+                ).stdout.strip()
+                self.assertEqual(px.upper(), "000000FF", f"corner ({cx},{cy}) is {px}")
+
+            # Brick-red mark present, #F2EDED wordmark present, zero mint #4FD1B0 lighthouse pixels
+            brick = float(
+                subprocess.run(
+                    ["magick", str(mask_png), "-crop", "120x120+166+78", "+repage", "-fx", "(u.r>0.70 && u.g<0.50 && u.b<0.45) ? 1 : 0", "-format", "%[fx:mean]", "info:"],
+                    capture_output=True, text=True, check=True,
+                ).stdout.strip()
+            )
+            self.assertGreater(brick, 0.05)
+            word = float(
+                subprocess.run(
+                    ["magick", str(mask_png), "-crop", "312x73+70+352", "+repage", "-fx", "(u.r>0.85 && u.g>0.85 && u.b>0.85) ? 1 : 0", "-format", "%[fx:mean]", "info:"],
+                    capture_output=True, text=True, check=True,
+                ).stdout.strip()
+            )
+            self.assertGreater(word, 0.05)
+            mint = float(
+                subprocess.run(
+                    ["magick", str(mask_png), "-fx", "(u.g>0.55 && u.r<0.40 && u.b>0.50) ? 1 : 0", "-format", "%[fx:mean]", "info:"],
+                    capture_output=True, text=True, check=True,
+                ).stdout.strip()
+            )
+            self.assertEqual(mint, 0.0, "old SovereignOS mint lighthouse pixels found")
+
+            # Shine is 16x16 pure #000000 opaque
+            shine_max = float(
+                subprocess.run(
+                    ["magick", str(shine_png), "-alpha", "off", "-format", "%[fx:maxima]", "info:"],
+                    capture_output=True, text=True, check=True,
+                ).stdout.strip()
+            )
+            shine_alpha = float(
+                subprocess.run(
+                    ["magick", str(shine_png), "-format", "%[fx:minima.a]", "info:"],
+                    capture_output=True, text=True, check=True,
+                ).stdout.strip()
+            )
+            self.assertEqual(shine_max, 0.0)
+            self.assertEqual(shine_alpha, 1.0)
 
 
 if __name__ == "__main__":

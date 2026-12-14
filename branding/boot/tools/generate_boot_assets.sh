@@ -1,26 +1,29 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Render the two boot textures from source/*.svg, deterministically.
+# Render the Ink Press A1 boot/shutdown archives and static fallback PNGs deterministically (ADR-450).
 set -euo pipefail
 
-if [[ $# -ne 1 ]]; then echo "usage: $0 OUTPUT_DIRECTORY" >&2; exit 64; fi
-for tool in rsvg-convert magick sha256sum; do
+if [[ $# -lt 1 || $# -gt 3 ]]; then
+  echo "usage: $0 OUTPUT_DIRECTORY [--fps 60|30]" >&2
+  exit 64
+fi
+
+out="$1"
+shift
+fps_args=("$@")
+
+for tool in python3 magick sha256sum; do
   command -v "$tool" >/dev/null 2>&1 || { echo "$tool is required" >&2; exit 69; }
 done
+if ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1 && ! command -v google-chrome >/dev/null 2>&1; then
+  echo "chromium (headless) is required" >&2
+  exit 69
+fi
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-out="$1"; mkdir -p "$out"
-work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+mkdir -p "$out"
 
-rsvg-convert --format=png --width=1080 --height=2400 --output="$work/mask.png" "$root_dir/source/lighthouse-mask.svg"
-rsvg-convert --format=png --width=720  --height=256 --output="$work/shine.png" "$root_dir/source/lighthouse-shine.svg"
+python3 "$root_dir/tools/render_ink_press.py" --source "$root_dir/source" --out "$out" "${fps_args[@]}" >/dev/null
+python3 "$root_dir/tools/generate_fallback_assets.py" --source "$root_dir/source" --out "$out" >/dev/null
 
-# The dark sky and sea gradients would show 8-bit bands on an OLED panel. Add up to +-0.75 of one 8-bit level
-# of fixed pseudo-random noise to the colour channels (never alpha), so band edges break up. The noise is a pure
-# function of the pixel position, so the output is byte-identical on every run.
-magick "$work/mask.png" -channel RGB \
-  -fx 'zz=sin(i*12.9898+j*78.233)*43758.5453; u+((zz-floor(zz))-0.5)*1.5/255' +channel \
-  -strip -define png:exclude-chunk=all "$out/android-logo-mask.png"
-magick "$work/shine.png" -strip -define png:exclude-chunk=all "$out/android-logo-shine.png"
-
-sha256sum "$out/android-logo-mask.png" "$out/android-logo-shine.png"
+( cd "$out" && sha256sum bootanimation.zip shutdownanimation.zip android-logo-mask.png android-logo-shine.png )

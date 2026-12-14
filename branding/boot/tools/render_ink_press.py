@@ -940,6 +940,79 @@ def verify_archive_structure(
     return stats
 
 
+def simulate_bootanimation_frame(
+    zip_path: Path, part: str, frame_idx: int, display_size: tuple[int, int]
+) -> bytes:
+    """Simulate BootAnimation.cpp:1600-1623 composition (including GL y-flip) onto display_size."""
+    display_w, display_h = display_size
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        desc_hdr = zf.read("desc.txt").decode("ascii").splitlines()[0].split()
+        anim_w, anim_h = int(desc_hdr[0]), int(desc_hdr[1])
+
+        trim_lines = zf.read(f"{part}/trim.txt").decode("ascii").splitlines()
+        if frame_idx < 0 or frame_idx >= len(trim_lines):
+            raise IndexError(f"frame_idx {frame_idx} out of range for {part} ({len(trim_lines)} frames)")
+        m = TRIM_LINE_RE.match(trim_lines[frame_idx])
+        if not m:
+            raise ValueError(f"malformed trim.txt line: {trim_lines[frame_idx]!r}")
+        trim_w, trim_h, trim_x, trim_y = (int(m.group(i)) for i in range(1, 5))
+
+        pngs = sorted(
+            n for n in zf.namelist() if n.startswith(f"{part}/") and n.endswith(".png")
+        )
+        frame_bytes = zf.read(pngs[frame_idx])
+        pw, ph = _png_dimensions(frame_bytes)
+        if (pw, ph) != (trim_w, trim_h):
+            raise ValueError(f"trim.txt {trim_w}x{trim_h} != PNG {pw}x{ph}")
+
+    # Exact BootAnimation.cpp:1600-1623 placement math:
+    #   animationX = (display.width - animation.width) / 2
+    #   animationY = (display.height - animation.height) / 2
+    #   xc = animationX + frame.trimX
+    #   yc = animationY + frame.trimY
+    #   GL bottom-left origin y: gl_y = display.height - (yc + frame.trimHeight)
+    animation_x = (display_w - anim_w) // 2
+    animation_y = (display_h - anim_h) // 2
+    xc = animation_x + trim_x
+    yc = animation_y + trim_y
+    gl_bottom_y = display_h - (yc + trim_h)
+    if gl_bottom_y < 0 or gl_bottom_y + trim_h > display_h or xc < 0 or xc + trim_w > display_w:
+        raise ValueError(
+            f"frame out of display bounds {display_w}x{display_h}: xc={xc}, yc={yc}, gl_y={gl_bottom_y}"
+        )
+    # Convert GL y-up bottom edge back to top-down screen y for PNG output.
+    screen_top_y = display_h - (gl_bottom_y + trim_h)
+
+    with tempfile.TemporaryDirectory() as td:
+        td_path = Path(td)
+        frame_path = td_path / "frame.png"
+        out_path = td_path / "screen.png"
+        frame_path.write_bytes(frame_bytes)
+        _run(
+            [
+                "magick",
+                "-size",
+                f"{display_w}x{display_h}",
+                "xc:#000000",
+                str(frame_path),
+                "-gravity",
+                "NorthWest",
+                "-geometry",
+                f"+{xc}+{screen_top_y}",
+                "-compose",
+                "Over",
+                "-composite",
+                "-alpha",
+                "opaque",
+                "-strip",
+                "-define",
+                "png:exclude-chunk=all",
+                f"PNG32:{out_path}",
+            ]
+        )
+        return out_path.read_bytes()
+
+
 def _sha256(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
