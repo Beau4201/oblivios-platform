@@ -9,9 +9,10 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.MenuItem;
+import android.view.View;
 import android.widget.Toast;
 
+import androidx.fragment.app.FragmentActivity;
 import androidx.preference.ListPreference;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
@@ -20,8 +21,6 @@ import androidx.preference.PreferenceScreen;
 import com.android.internal.compartments.CompartmentsAppPolicy;
 import com.android.internal.compartments.CompartmentsPlace;
 import com.android.internal.tripwire.TripwireAppDetail;
-import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity;
-import com.android.settingslib.widget.FooterPreference;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -35,7 +34,7 @@ import java.util.Locale;
  * ({@code package:<name>}); the page is exported for the platform's Settings app only (the permission {@code NETWORK_SETTINGS}) and
  * ignores a package that is not installed.
  */
-public final class ExitAppActivity extends CollapsingToolbarBaseActivity {
+public final class ExitAppActivity extends FragmentActivity {
     /** The intent that opens the page of {@code pkg}. */
     static Intent intentFor(Context ctx, String pkg) {
         return new Intent(ctx, ExitAppActivity.class).setData(Uri.fromParts("package", pkg, null));
@@ -53,16 +52,7 @@ public final class ExitAppActivity extends CollapsingToolbarBaseActivity {
         setContentView(R.layout.app_activity);
     }
 
-    @Override
-    public boolean onOptionsItemSelected(MenuItem item) {
-        if (item.getItemId() == android.R.id.home) {
-            finish();
-            return true;
-        }
-        return super.onOptionsItemSelected(item);
-    }
-
-    public static final class AppFragment extends CalmPreferenceFragment implements ExitRuntime.Listener {
+    public static final class AppFragment extends SetupPageFragment implements ExitRuntime.Listener {
         private final Handler main = new Handler(Looper.getMainLooper());
         private ExitRuntime rt;
         private CompanyNames names;
@@ -110,6 +100,16 @@ public final class ExitAppActivity extends CollapsingToolbarBaseActivity {
             if (info == null) {
                 requireActivity().finish();
             }
+        }
+
+        @Override
+        public void onViewCreated(View view, Bundle savedInstanceState) {
+            super.onViewCreated(view, savedInstanceState);
+            if (info != null) {
+                PackageManager pm = requireContext().getPackageManager();
+                header(pm.getApplicationIcon(info), getString(R.string.app_headline, pm.getApplicationLabel(info)));
+            }
+            built = "";  // a new view draws its rows and its sentence again
         }
 
         @Override
@@ -236,19 +236,15 @@ public final class ExitAppActivity extends CollapsingToolbarBaseActivity {
                 List<Status.Promoted> promoted, CompartmentsAppPolicy policy) {
             screen.removeAll();
             addressPref = null;
-            PackageManager pm = ctx.getPackageManager();
-            CharSequence label = pm.getApplicationLabel(info);
-            Preference header = ExitSettingsActivity.note(ctx, label, null);
-            header.setIcon(pm.getApplicationIcon(info));
-            screen.addPreference(header);
+            CharSequence label = ctx.getPackageManager().getApplicationLabel(info);
             if (fixed) {
-                screen.addPreference(ExitSettingsActivity.note(ctx, null, getString(R.string.app_exempt)));
+                description(R.string.app_exempt);
                 return;
             }
 
-            CharSequence footerText = policy == null ? null : addIdentity(ctx, screen, policy, label);
+            description(policy == null ? null : addIdentity(ctx, screen, policy, label));
 
-            PreferenceCategory network = category(ctx, R.string.address_title);
+            PreferenceCategory network = group(ctx);
             screen.addPreference(network);
             Choices.Choice[] options = Presenter.options();
             int[] indexes = new int[options.length];
@@ -262,6 +258,7 @@ public final class ExitAppActivity extends CollapsingToolbarBaseActivity {
                 choose(options[Integer.parseInt((String) v)]);
                 return false;
             });
+            addressPref.setIcon(R.drawable.ic_globe_24);
             network.addPreference(addressPref);
 
             if (!promoted.isEmpty()) {
@@ -301,19 +298,6 @@ public final class ExitAppActivity extends CollapsingToolbarBaseActivity {
                 });
                 hosts.addPreference(p);
             }
-
-            if (footerText != null) {
-                FooterPreference footer = new FooterPreference(ctx);
-                footer.setSummary(footerText);
-                screen.addPreference(footer);
-            }
-        }
-
-        private PreferenceCategory category(Context ctx, int title) {
-            PreferenceCategory c = new PreferenceCategory(ctx);
-            c.setPersistent(false);
-            c.setTitle(title);
-            return c;
         }
 
         /**
@@ -336,11 +320,9 @@ public final class ExitAppActivity extends CollapsingToolbarBaseActivity {
             } catch (IllegalArgumentException e) {
                 return null;
             }
-            PreferenceCategory group = category(ctx, R.string.identity_title);
+            PreferenceCategory group = group(ctx);
             screen.addPreference(group);
-            Preference row = new Preference(ctx);
-            row.setPersistent(false);
-            row.setTitle(R.string.identity_title);
+            Preference row = row(ctx, R.drawable.ic_shield_24, R.string.identity_title);
             row.setSummary(identity == ProfileRows.IDENTITY_CUSTOM ? R.string.identity_custom : ProfileText.profileName(identity));
             row.setOnPreferenceClickListener(x -> {
                 startActivity(ExitIdentityActivity.intentForApp(ctx, pkg));
@@ -349,9 +331,7 @@ public final class ExitAppActivity extends CollapsingToolbarBaseActivity {
             group.addPreference(row);
 
             if (tripwireDetail != null) {
-                Preference twRow = new Preference(ctx);
-                twRow.setPersistent(false);
-                twRow.setTitle(R.string.tripwire_title);
+                Preference twRow = row(ctx, R.drawable.ic_eye_24, R.string.tripwire_title);
                 if (tripwireDetail.decoyHits > 0) {
                     String hits = getResources().getQuantityString(
                             R.plurals.tripwire_bait_hits, tripwireDetail.decoyHits, tripwireDetail.decoyHits);
@@ -371,12 +351,13 @@ public final class ExitAppActivity extends CollapsingToolbarBaseActivity {
                 group.addPreference(twRow);
             }
 
-            PreferenceCategory details = category(ctx, R.string.details_title);
+            PreferenceCategory details = group(ctx);
             screen.addPreference(details);
             for (ProfileRows.Row r : rows) {
                 final int cls = r.cls;
                 ListPreference pref = ProfileText.choice(ctx, "app_class_" + cls, ProfileText.classTitle(cls), r.values,
                         v -> ProfileText.valueName(cls, v), r.current);
+                pref.setIcon(ProfileText.classIcon(cls));
                 pref.setOnPreferenceChangeListener((p, v) -> {
                     int value = Integer.parseInt((String) v);
                     ((ListPreference) p).setValue((String) v);  // shown at once; changed() builds the page again from the service, which puts a refused value back
@@ -388,7 +369,7 @@ public final class ExitAppActivity extends CollapsingToolbarBaseActivity {
 
             ProfileRows.PlaceRow place = ProfileRows.placeRow(policy.location, personaPlaceId);
             if (place != ProfileRows.PlaceRow.HIDDEN) {
-                PreferenceCategory placeGroup = category(ctx, R.string.place_title);
+                PreferenceCategory placeGroup = group(ctx);
                 screen.addPreference(placeGroup);
                 placeGroup.addPreference(place == ProfileRows.PlaceRow.SHOWN ? placeRow(ctx)
                         : ExitSettingsActivity.note(ctx, getString(R.string.place_title), getString(R.string.place_not_available)));
@@ -405,17 +386,15 @@ public final class ExitAppActivity extends CollapsingToolbarBaseActivity {
                 }
             }
 
-            String footer = getString(R.string.app_footer_details);
+            String intro = getString(R.string.app_intro);
             // P11: no place can be made, so the service took the location permissions of this app; say so
             return personaPlaceId == 0 && place == ProfileRows.PlaceRow.NOT_AVAILABLE
-                    ? getString(R.string.app_footer_no_place, label) + " " + footer : footer;
+                    ? getString(R.string.app_footer_no_place, label) + " " + intro : intro;
         }
 
         /** The row that opens the place page: Automatic with the country it resolves to, the name of the place, or none. */
         private Preference placeRow(Context ctx) {
-            Preference row = new Preference(ctx);
-            row.setPersistent(false);
-            row.setTitle(R.string.place_title);
+            Preference row = row(ctx, R.drawable.ic_location_24, R.string.place_title);
             if (placeId == 0) {
                 row.setSummary(getString(R.string.place_summary_automatic, AndroidPlatform.ownCountry(ctx)));
             } else if (place != null) {

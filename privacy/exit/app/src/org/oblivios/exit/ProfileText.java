@@ -48,6 +48,19 @@ final class ProfileText {
         }
     }
 
+    static int classIcon(int cls) {
+        switch (cls) {
+            case ProfileRows.CLASS_LOOPBACK:
+                return R.drawable.ic_apps_24;
+            case ProfileRows.CLASS_SETTINGS:
+                return R.drawable.ic_device_24;
+            case ProfileRows.CLASS_LOCATION:
+                return R.drawable.ic_location_24;
+            default:
+                return R.drawable.ic_sensors_24;
+        }
+    }
+
     static int valueName(int cls, int value) {
         if (value == ProfileRows.VALUE_BLOCKED) {
             switch (cls) {

@@ -4,25 +4,24 @@ package org.oblivios.exit;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.os.Bundle;
-import android.view.MenuItem;
+import android.view.View;
 import android.widget.Toast;
 
+import androidx.fragment.app.FragmentActivity;
 import androidx.preference.ListPreference;
-import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 import androidx.preference.SwitchPreferenceCompat;
 
 import com.android.internal.tripwire.TripwireSettings;
-import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity;
-import com.android.settingslib.widget.FooterPreference;
+import com.android.settingslib.widget.ActionButtonsPreference;
 
 /**
  * Tripwire settings page inside Compartments (ADR-449, Slice 1): optional history toggle,
  * retention window (1 to 90 days), and clear-all action with confirmation dialog.
  * Invisible bait controls appear only once Slice 3 MediaProvider bait lands (TW-04).
  */
-public final class TripwireSettingsActivity extends CollapsingToolbarBaseActivity {
+public final class TripwireSettingsActivity extends FragmentActivity {
     private static final int[] RETENTION_CHOICES = {1, 7, 14, 30, 90};
 
     @Override
@@ -31,16 +30,7 @@ public final class TripwireSettingsActivity extends CollapsingToolbarBaseActivit
         setContentView(R.layout.tripwire_settings_activity);
     }
 
-    @Override
-    public boolean onOptionsItemSelected(MenuItem item) {
-        if (item.getItemId() == android.R.id.home) {
-            finish();
-            return true;
-        }
-        return super.onOptionsItemSelected(item);
-    }
-
-    public static final class SettingsFragment extends CalmPreferenceFragment {
+    public static final class SettingsFragment extends SetupPageFragment {
         private TripwireClient tripwire;
         private final ProfileClient.Reader<TripwireSettings> reader =
                 new ProfileClient.Reader<>(this::read, this::render);
@@ -50,6 +40,13 @@ public final class TripwireSettingsActivity extends CollapsingToolbarBaseActivit
             Context ctx = requireContext();
             tripwire = TripwireClient.find();
             setPreferenceScreen(getPreferenceManager().createPreferenceScreen(ctx));
+        }
+
+        @Override
+        public void onViewCreated(View view, Bundle savedInstanceState) {
+            super.onViewCreated(view, savedInstanceState);
+            header(R.drawable.ic_clock_24, R.string.tripwire_settings_title);
+            description(R.string.tripwire_settings_intro);
         }
 
         @Override
@@ -78,11 +75,12 @@ public final class TripwireSettingsActivity extends CollapsingToolbarBaseActivit
             PreferenceScreen screen = getPreferenceScreen();
             screen.removeAll();
 
-            PreferenceCategory histCat = category(ctx, R.string.tripwire_history_category);
+            PreferenceCategory histCat = group(ctx);
             screen.addPreference(histCat);
 
             SwitchPreferenceCompat histSwitch = new SwitchPreferenceCompat(ctx);
             histSwitch.setPersistent(false);
+            histSwitch.setIcon(R.drawable.ic_clock_24);
             histSwitch.setTitle(R.string.tripwire_history_title);
             histSwitch.setSummary(R.string.tripwire_history_summary);
             histSwitch.setChecked(s.historyEnabled);
@@ -97,6 +95,7 @@ public final class TripwireSettingsActivity extends CollapsingToolbarBaseActivit
                 ListPreference daysPref = new ListPreference(ctx);
                 daysPref.setPersistent(false);
                 daysPref.setKey("tripwire_retention_days");
+                daysPref.setIcon(R.drawable.ic_clock_24);
                 daysPref.setTitle(R.string.tripwire_retention_title);
                 daysPref.setDialogTitle(R.string.tripwire_retention_title);
                 CharSequence[] entries = new CharSequence[RETENTION_CHOICES.length];
@@ -118,19 +117,16 @@ public final class TripwireSettingsActivity extends CollapsingToolbarBaseActivit
                 histCat.addPreference(daysPref);
             }
 
-            Preference clear = new Preference(ctx);
+            // The one destructive action of the page is the button row of Settings; the theme's dialog confirms it.
+            ActionButtonsPreference clear = new ActionButtonsPreference(ctx);
             clear.setPersistent(false);
-            clear.setTitle(R.string.tripwire_clear_all_title);
-            clear.setSummary(R.string.tripwire_clear_all_summary);
-            clear.setOnPreferenceClickListener(x -> {
-                confirmClearAll(ctx);
-                return true;
-            });
-            screen.addPreference(clear);
-
-            FooterPreference footer = new FooterPreference(ctx);
-            footer.setSummary(R.string.tripwire_settings_footer);
-            screen.addPreference(footer);
+            clear.setButton1Text(R.string.tripwire_clear_all_title);
+            clear.setButton1Icon(R.drawable.ic_trash_24);
+            clear.setButton1OnClickListener(v -> confirmClearAll(ctx));
+            clear.setButton1Visible(true);
+            PreferenceCategory action = group(ctx);
+            screen.addPreference(action);
+            action.addPreference(clear);
         }
 
         private void confirmClearAll(Context ctx) {
@@ -147,13 +143,6 @@ public final class TripwireSettingsActivity extends CollapsingToolbarBaseActivit
                             }))
                     .setNegativeButton(R.string.tripwire_clear_all_cancel, null)
                     .show();
-        }
-
-        private static PreferenceCategory category(Context ctx, int title) {
-            PreferenceCategory c = new PreferenceCategory(ctx);
-            c.setPersistent(false);
-            c.setTitle(title);
-            return c;
         }
     }
 }

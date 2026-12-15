@@ -5,33 +5,24 @@ import android.content.Context;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.MenuItem;
+import android.view.View;
 
+import androidx.fragment.app.FragmentActivity;
 import androidx.preference.Preference;
+import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
-
-import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity;
 
 import java.util.List;
 
 /** The hosts that the user chose to show the real address to, one row per app and company; a tap hides the address again. */
-public final class ExitOverridesActivity extends CollapsingToolbarBaseActivity {
+public final class ExitOverridesActivity extends FragmentActivity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         setContentView(R.layout.overrides_activity);
     }
 
-    @Override
-    public boolean onOptionsItemSelected(MenuItem item) {
-        if (item.getItemId() == android.R.id.home) {
-            finish();
-            return true;
-        }
-        return super.onOptionsItemSelected(item);
-    }
-
-    public static final class OverridesFragment extends CalmPreferenceFragment implements ExitRuntime.Listener {
+    public static final class OverridesFragment extends SetupPageFragment implements ExitRuntime.Listener {
         private final Handler main = new Handler(Looper.getMainLooper());
         private ExitRuntime rt;
         private CompanyNames names;
@@ -48,6 +39,13 @@ public final class ExitOverridesActivity extends CollapsingToolbarBaseActivity {
                 index = i;
                 render();
             });
+        }
+
+        @Override
+        public void onViewCreated(View view, Bundle savedInstanceState) {
+            super.onViewCreated(view, savedInstanceState);
+            header(R.drawable.ic_check_24, R.string.overrides_title);
+            built = "";  // a new view draws its sentence again
         }
 
         @Override
@@ -94,9 +92,9 @@ public final class ExitOverridesActivity extends CollapsingToolbarBaseActivity {
             }
             built = shape.toString();
             screen.removeAll();
-            if (rows.isEmpty()) {
-                screen.addPreference(ExitSettingsActivity.note(ctx, null, getString(R.string.overrides_empty)));
-            }
+            description(rows.isEmpty() ? R.string.overrides_empty : R.string.overrides_intro);
+            PreferenceCategory group = group(ctx);
+            screen.addPreference(group);
             for (Presenter.OverrideRow r : rows) {
                 String company = r.companyName != null ? r.companyName : getString(R.string.notif_unknown_company);
                 Preference p = new Preference(ctx);
@@ -111,7 +109,10 @@ public final class ExitOverridesActivity extends CollapsingToolbarBaseActivity {
                     rt.setShowsAddress(r.pkg, r.company, false);
                     return true;
                 });
-                screen.addPreference(p);
+                group.addPreference(p);
+            }
+            if (rows.isEmpty()) {
+                screen.removePreference(group);  // an empty card is no row
             }
         }
     }

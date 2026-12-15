@@ -7,15 +7,15 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
-import android.view.MenuItem;
+import android.view.View;
 import android.widget.Toast;
 
+import androidx.fragment.app.FragmentActivity;
 import androidx.preference.Preference;
+import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 
 import com.android.internal.compartments.CompartmentsAppPolicy;
-import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity;
-import com.android.settingslib.widget.FooterPreference;
 import com.android.settingslib.widget.SelectorWithWidgetPreference;
 
 import java.util.Arrays;
@@ -26,7 +26,7 @@ import java.util.Arrays;
  * sets the default for new apps. A tap goes to the service and the rows are built again from what the service reports, so the
  * page never shows an identity that was not stored. Not exported: the pages of Compartments open it.
  */
-public final class ExitIdentityActivity extends CollapsingToolbarBaseActivity {
+public final class ExitIdentityActivity extends FragmentActivity {
     /** The page of one app: its identity, or Follow default. */
     static Intent intentForApp(Context ctx, String pkg) {
         return new Intent(ctx, ExitIdentityActivity.class).setData(Uri.fromParts("package", pkg, null));
@@ -41,21 +41,9 @@ public final class ExitIdentityActivity extends CollapsingToolbarBaseActivity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         setContentView(R.layout.identity_activity);
-        if (ExitAppActivity.packageOf(getIntent()) == null) {
-            setTitle(R.string.identity_defaults_profile);
-        }
     }
 
-    @Override
-    public boolean onOptionsItemSelected(MenuItem item) {
-        if (item.getItemId() == android.R.id.home) {
-            finish();
-            return true;
-        }
-        return super.onOptionsItemSelected(item);
-    }
-
-    public static final class IdentityFragment extends CalmPreferenceFragment {
+    public static final class IdentityFragment extends SetupPageFragment {
         private ProfileClient profiles;
         /** Null for the default for new apps. */
         private String pkg;
@@ -87,6 +75,12 @@ public final class ExitIdentityActivity extends CollapsingToolbarBaseActivity {
             if (pkg != null && (info == null || Policy.EXEMPT_PACKAGES.contains(pkg) || !UidRanges.isAppUid(info.uid))) {
                 requireActivity().finish();
             }
+        }
+
+        @Override
+        public void onViewCreated(View view, Bundle savedInstanceState) {
+            super.onViewCreated(view, savedInstanceState);
+            header(R.drawable.ic_shield_24, pkg == null ? R.string.identity_defaults_profile : R.string.identity_title);
         }
 
         @Override
@@ -128,27 +122,29 @@ public final class ExitIdentityActivity extends CollapsingToolbarBaseActivity {
             }
             int selected;
             int[] choices;
+            PreferenceCategory radios = group(ctx);
+            screen.addPreference(radios);
             if (pkg == null) {
-                screen.addPreference(ExitSettingsActivity.note(ctx, null, getString(R.string.identity_default_description)));
+                description(R.string.identity_default_description);
                 selected = defaults.profile;
                 choices = ProfileRows.profileChoices(true);
             } else {
-                PackageManager pm = ctx.getPackageManager();
-                Preference header = ExitSettingsActivity.note(ctx, pm.getApplicationLabel(info), null);
-                header.setIcon(pm.getApplicationIcon(info));
-                screen.addPreference(header);
+                description(getString(R.string.identity_app_description, ctx.getPackageManager().getApplicationLabel(info)));
                 selected = ProfileRows.selectedChoice(l.configured, app.profile);
                 choices = ProfileRows.profileChoices(false);
-                screen.addPreference(radio(ctx, ProfileRows.CHOICE_FOLLOW_DEFAULT, selected, R.string.identity_follow_default,
+                radios.addPreference(radio(ctx, ProfileRows.CHOICE_FOLLOW_DEFAULT, selected, R.string.identity_follow_default,
                         getString(R.string.identity_follow_default_summary, getString(ProfileText.profileName(defaults.profile)))));
             }
             for (int profile : choices) {
-                screen.addPreference(radio(ctx, profile, selected, ProfileText.profileName(profile),
+                radios.addPreference(radio(ctx, profile, selected, ProfileText.profileName(profile),
                         getString(ProfileText.profileSummary(profile))));
             }
-            FooterPreference footer = new FooterPreference(ctx);
-            footer.setSummary(pkg == null ? R.string.identity_footer_default : R.string.identity_footer_app);
-            screen.addPreference(footer);
+            PreferenceCategory good = new PreferenceCategory(ctx);
+            good.setPersistent(false);
+            good.setTitle(R.string.identity_good_to_know);
+            screen.addPreference(good);
+            good.addPreference(ExitSettingsActivity.note(ctx, R.drawable.ic_info_24, R.string.identity_warn_title,
+                    pkg == null ? R.string.identity_warn_default : R.string.identity_warn_app));
         }
 
         private SelectorWithWidgetPreference radio(Context ctx, int value, int selected, int title, String summary) {
@@ -167,10 +163,17 @@ public final class ExitIdentityActivity extends CollapsingToolbarBaseActivity {
         /** The tapped radio shows at once; the page is built again from the service when the change ends. */
         private void checkOnly(SelectorWithWidgetPreference chosen) {
             PreferenceScreen screen = getPreferenceScreen();
-            for (int i = 0; i < screen.getPreferenceCount(); i++) {
-                Preference p = screen.getPreference(i);
-                if (p instanceof SelectorWithWidgetPreference) {
-                    ((SelectorWithWidgetPreference) p).setChecked(p == chosen);
+            for (int g = 0; g < screen.getPreferenceCount(); g++) {
+                Preference group = screen.getPreference(g);
+                if (!(group instanceof PreferenceCategory)) {
+                    continue;
+                }
+                PreferenceCategory c = (PreferenceCategory) group;
+                for (int i = 0; i < c.getPreferenceCount(); i++) {
+                    Preference p = c.getPreference(i);
+                    if (p instanceof SelectorWithWidgetPreference) {
+                        ((SelectorWithWidgetPreference) p).setChecked(p == chosen);
+                    }
                 }
             }
         }

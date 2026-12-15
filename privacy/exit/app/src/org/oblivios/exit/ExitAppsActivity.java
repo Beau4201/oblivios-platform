@@ -6,16 +6,15 @@ import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.Menu;
-import android.view.MenuItem;
-import android.widget.SearchView;
+import android.view.View;
 
+import androidx.fragment.app.FragmentActivity;
+import androidx.preference.EditTextPreference;
 import androidx.preference.Preference;
+import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 
 import com.android.internal.compartments.CompartmentsAppPolicy;
-import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity;
-import com.android.settingslib.widget.FooterPreference;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -30,46 +29,14 @@ import java.util.Set;
  * toolbar. A tap on an app opens the page of that app ({@link ExitAppActivity}), the same page that the app's info page in
  * Settings opens, so an app is set in one place.
  */
-public final class ExitAppsActivity extends CollapsingToolbarBaseActivity {
+public final class ExitAppsActivity extends FragmentActivity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         setContentView(R.layout.apps_activity);
     }
 
-    @Override
-    public boolean onCreateOptionsMenu(Menu menu) {
-        getMenuInflater().inflate(R.menu.apps_menu, menu);
-        SearchView search = (SearchView) menu.findItem(R.id.search).getActionView();
-        search.setQueryHint(getString(R.string.apps_search_hint));
-        search.setOnQueryTextListener(new SearchView.OnQueryTextListener() {
-            @Override
-            public boolean onQueryTextSubmit(String q) {
-                return true;
-            }
-
-            @Override
-            public boolean onQueryTextChange(String q) {
-                AppsFragment f = (AppsFragment) getSupportFragmentManager().findFragmentById(R.id.fragment_container_view);
-                if (f != null) {
-                    f.setQuery(q);
-                }
-                return true;
-            }
-        });
-        return true;
-    }
-
-    @Override
-    public boolean onOptionsItemSelected(MenuItem item) {
-        if (item.getItemId() == android.R.id.home) {
-            finish();
-            return true;
-        }
-        return super.onOptionsItemSelected(item);
-    }
-
-    public static final class AppsFragment extends CalmPreferenceFragment implements ExitRuntime.Listener {
+    public static final class AppsFragment extends SetupPageFragment implements ExitRuntime.Listener {
         private final Handler main = new Handler(Looper.getMainLooper());
         private ExitRuntime rt;
         private AppIndex index = AppIndex.EMPTY;
@@ -109,8 +76,35 @@ public final class ExitAppsActivity extends CollapsingToolbarBaseActivity {
         }
 
         void setQuery(String q) {
-            query = q == null ? "" : q;
+            query = q == null ? "" : q.trim();
             render();
+        }
+
+        @Override
+        public void onViewCreated(View view, Bundle savedInstanceState) {
+            super.onViewCreated(view, savedInstanceState);
+            header(R.drawable.ic_apps_24, R.string.apps_title);
+            description(R.string.apps_intro);
+            built = "";  // a new view draws its rows again
+        }
+
+        /** The search of the list: a row above it that asks for the words, as the search of Settings does on a setup page. */
+        private Preference searchRow(Context ctx) {
+            EditTextPreference p = new EditTextPreference(ctx);
+            p.setKey("apps_search");
+            p.setPersistent(false);
+            p.setIcon(R.drawable.ic_search_24dp);
+            p.setTitle(R.string.apps_search_hint);
+            p.setDialogTitle(R.string.apps_search_hint);
+            p.setText(query);
+            if (!query.isEmpty()) {
+                p.setSummary(query);
+            }
+            p.setOnPreferenceChangeListener((x, v) -> {
+                setQuery((String) v);
+                return false;
+            });
+            return p;
         }
 
         @Override
@@ -155,6 +149,11 @@ public final class ExitAppsActivity extends CollapsingToolbarBaseActivity {
             if (!shape.toString().equals(built)) {
                 screen.removeAll();
                 rows.clear();
+                PreferenceCategory search = group(ctx);
+                screen.addPreference(search);
+                search.addPreference(searchRow(ctx));
+                PreferenceCategory apps = group(ctx);
+                screen.addPreference(apps);
                 for (Presenter.AppRow r : list) {
                     Preference p = new Preference(ctx);
                     p.setKey(r.pkg);
@@ -167,11 +166,8 @@ public final class ExitAppsActivity extends CollapsingToolbarBaseActivity {
                     }
                     p.setIntent(ExitAppActivity.intentFor(ctx, r.pkg));
                     rows.put(r.pkg, p);
-                    screen.addPreference(p);
+                    apps.addPreference(p);
                 }
-                FooterPreference footer = new FooterPreference(ctx);
-                footer.setSummary(R.string.apps_footer);
-                screen.addPreference(footer);
                 built = shape.toString();
             }
             listed = list;
@@ -237,7 +233,8 @@ public final class ExitAppsActivity extends CollapsingToolbarBaseActivity {
                         }
                     }
                     p.setSummary(identity == null ? address
-                            : r.choice == Choices.Choice.DIRECT ? identity : identity + " · " + address);
+                            : r.choice == Choices.Choice.DIRECT ? identity
+                            : getString(r.choice == Choices.Choice.TOR ? R.string.apps_row_tor : R.string.apps_row_open, identity));
                 }
             }
         }

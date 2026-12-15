@@ -49,6 +49,13 @@ public final class ExitSettingsActivity extends FragmentActivity {
         return p;
     }
 
+    /** A line that shows text with an icon and is not a control: a "how it works" row of the setup screens. */
+    static Preference note(Context ctx, int icon, int title, int summary) {
+        Preference p = note(ctx, ctx.getText(title), ctx.getText(summary));
+        p.setIcon(icon);
+        return p;
+    }
+
     public static final class MainFragment extends SetupPageFragment implements ExitRuntime.Listener {
         private final Handler main = new Handler(Looper.getMainLooper());
         private ExitRuntime rt;
@@ -297,21 +304,6 @@ public final class ExitSettingsActivity extends FragmentActivity {
                     promoted.addPreference(promotedRow(ctx, q));
                 }
             }
-        }
-
-        /** A card group without a heading. */
-        private PreferenceCategory group(Context ctx) {
-            PreferenceCategory c = new PreferenceCategory(ctx);
-            c.setPersistent(false);
-            return c;
-        }
-
-        private Preference row(Context ctx, int icon, int title) {
-            Preference p = new Preference(ctx);
-            p.setPersistent(false);
-            p.setIcon(icon);
-            p.setTitle(title);
-            return p;
         }
 
         private Preference appsRow(Context ctx) {
