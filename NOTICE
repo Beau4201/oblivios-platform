@@ -19,7 +19,7 @@ UPSTREAM PROJECTS MODIFIED BY THE PATCHES
 
 Licences were read from the upstream sources at the revisions pinned in
 oblivios-manifest (manifest/upstream-2026100600.xml, tag 2026100600, the baseline
-the patches apply to), for every file that a patch modifies (313 files in 29
+the patches apply to), for every file that a patch modifies (315 files in 29
 projects). The licence files at the root of each project and the top of each
 modified file were read on 2026-12-14; the answers are in oblivios-docs,
 sbom/evidence/upstream-licences.json. "Header" means the licence header at the top
@@ -31,7 +31,7 @@ of the modified upstream files.
 | build/make                       | Apache-2.0               | no licence file in the project root; header on 2 of 3 modified files |
 | build/release                    | Not established          | no licence file in the project root; the patches modify no upstream file, they only create files (ObliviOS work, Apache-2.0) |
 | device/generic/goldfish          | Apache-2.0               | no licence file in the project root; header on 1 of 1 modified files |
-| frameworks/base                  | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 143 of 153 modified files |
+| frameworks/base                  | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 144 of 154 modified files |
 | frameworks/native                | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 2 of 2 modified files |
 | frameworks/opt/telephony         | Apache-2.0               | no licence file in the project root; header on 3 of 3 modified files |
 | packages/apps/DeskClock          | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 1 of 1 modified files |
@@ -48,7 +48,7 @@ of the modified upstream files.
 | packages/modules/Uwb             | Apache-2.0               | NOTICE in the project root; header on 1 of 1 modified files |
 | packages/modules/Wifi            | Apache-2.0               | no licence file in the project root; header on 6 of 6 modified files |
 | packages/providers/ContactsProvider | Apache-2.0               | no licence file in the project root; header on 1 of 4 modified files |
-| packages/providers/MediaProvider | Apache-2.0               | no licence file in the project root; header on 8 of 8 modified files |
+| packages/providers/MediaProvider | Apache-2.0               | no licence file in the project root; header on 9 of 9 modified files |
 | packages/services/Mms            | Apache-2.0               | no licence file in the project root; header on 2 of 2 modified files |
 | packages/services/Telecomm       | Apache-2.0               | no licence file in the project root; header on 6 of 6 modified files |
 | packages/services/Telephony      | Apache-2.0               | no licence file in the project root; header on 1 of 1 modified files |
