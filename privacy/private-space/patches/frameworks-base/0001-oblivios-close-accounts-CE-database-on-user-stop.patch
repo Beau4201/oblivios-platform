@@ -1,0 +1,68 @@
+From a24ac5794c3f93e40fb135ccfec2004602deb86d Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Tue, 15 Dec 2026 04:53:29 +0100
+Subject: [PATCH] oblivios: close accounts CE database on user stop
+
+---
+ .../android/server/accounts/AccountsDb.java   | 13 ++++++++++-
+ .../server/accounts/AccountsDbTest.java       | 22 +++++++++++++++++++
+ 2 files changed, 34 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/accounts/AccountsDb.java b/services/core/java/com/android/server/accounts/AccountsDb.java
+index 338aee3..eaecd02 100644
+--- a/services/core/java/com/android/server/accounts/AccountsDb.java
++++ b/services/core/java/com/android/server/accounts/AccountsDb.java
+@@ -1454,7 +1454,18 @@ class AccountsDb implements AutoCloseable {
+ 
+     @Override
+     public void close() {
+-        mDeDatabase.close();
++        // ObliviOS (PS-12): mCeDatabase is a separate CeDatabaseHelper, not SQLite-ATTACHed
++        // to mDeDatabase. Close it on user stop so system_server releases all open FDs on
++        // accounts_ce.db before vold evicts the user's CE encryption key.
++        mDeDatabase.mCeAttached = false;
++        try {
++            if (mCeDatabase != null) {
++                mCeDatabase.close();
++            }
++        } finally {
++            mCeDatabase = null;
++            mDeDatabase.close();
++        }
+     }
+ 
+     static void deleteDbFileWarnIfFailed(File dbFile) {
+diff --git a/services/tests/servicestests/src/com/android/server/accounts/AccountsDbTest.java b/services/tests/servicestests/src/com/android/server/accounts/AccountsDbTest.java
+index 414080e..8345ebd 100644
+--- a/services/tests/servicestests/src/com/android/server/accounts/AccountsDbTest.java
++++ b/services/tests/servicestests/src/com/android/server/accounts/AccountsDbTest.java
+@@ -467,4 +467,26 @@ public class AccountsDbTest {
+         assertEquals(0, insertionPoint);
+         assertEquals(1, insertionPoint2);
+     }
++
++    @Test
++    public void testCloseDetachesAndClosesCeDatabase() {
++        mAccountsDb.attachCeDatabase(ceDb);
++        Account account = new Account("name", "example.com");
++        mAccountsDb.insertCeAccount(account, "password");
++        assertTrue(mAccountsDb.isCeDatabaseAttached());
++
++        mAccountsDb.close();
++        assertFalse(mAccountsDb.isCeDatabaseAttached());
++
++        // Second close must be idempotent and never throw.
++        mAccountsDb.close();
++        assertFalse(mAccountsDb.isCeDatabaseAttached());
++    }
++
++    @Test
++    public void testCloseWithoutAttachedCeDatabaseIsSafe() {
++        assertFalse(mAccountsDb.isCeDatabaseAttached());
++        mAccountsDb.close();
++        assertFalse(mAccountsDb.isCeDatabaseAttached());
++    }
+ }
+-- 
+2.47.3
+
