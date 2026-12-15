@@ -11,7 +11,6 @@ import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.google.android.setupdesign.DividerItemDecoration;
 import com.google.android.setupdesign.GlifPreferenceLayout;
 
 /**
@@ -22,9 +21,9 @@ public abstract class SetupPageFragment extends CalmPreferenceFragment {
     @Override
     public RecyclerView onCreateRecyclerView(LayoutInflater inflater, ViewGroup parent, Bundle savedInstanceState) {
         GlifPreferenceLayout page = (GlifPreferenceLayout) parent;
-        RecyclerView list = page.onCreateRecyclerView(inflater, parent, savedInstanceState);
-        page.setDividerItemDecoration(new DividerItemDecoration());  // the cards of SettingsLib separate the rows
-        return list;
+        // No setDividerItemDecoration here: new DividerItemDecoration() has no divider drawable, and RecyclerMixin.updateDivider
+        // then wraps null and throws on the first layout. Stock Settings leaves the default in the expressive style too.
+        return page.onCreateRecyclerView(inflater, parent, savedInstanceState);
     }
 
     /** A card group without a heading. */
