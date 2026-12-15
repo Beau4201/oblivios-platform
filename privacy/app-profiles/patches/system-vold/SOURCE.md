@@ -8,7 +8,7 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 
 | Patch | Task | Summary |
 | --- | --- | --- |
-| `0001-app-profiles-bind-mount-per-slot-Android-media-and-t.patch` | Task 5 | Bind-mount `/data/media/<slot>/Android/media` onto `/mnt/user/<slot>/<label>/<slot>/Android/media` (with symmetric unmount) for shared-storage profiles (`APP_SLOT`/`CLONE`), and replace single `mSharedStorageMountPath` string with `std::map<int, std::string> mSharedStorageMountPaths` keyed by peer userId so up to 8 `APP_SLOT` profiles sharing user 0 do not overwrite each other's mount records. |
+| `0001-bind-mount-per-slot-media.patch` | Task 5 | Bind-mount `/data/media/<slot>/Android/media` onto `/mnt/user/<slot>/<label>/<slot>/Android/media` (with symmetric unmount) for shared-storage profiles (`APP_SLOT`/`CLONE`), and replace single `mSharedStorageMountPath` string with `std::map<int, std::string> mSharedStorageMountPaths` keyed by peer userId so up to 8 `APP_SLOT` profiles sharing user 0 do not overwrite each other's mount records. |
 
 ## Apply
 

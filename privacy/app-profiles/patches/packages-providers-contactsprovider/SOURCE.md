@@ -8,7 +8,7 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 
 | Patch | Task | Summary |
 | --- | --- | --- |
-| `0001-app-profiles-enforce-calling-user-ContactScopes-and-.patch` | Task 6 | Use `Binder.getCallingUserHandle()` in `ScopedContactsProvider.getCallerGosPackageState()` and `ContactScopesUiHelper.getAppScopesViewModel()`, block writes from any caller with `shouldUseParentsContacts()` in `ContactsProvider2.areContactWritesEnabled()`, and add cross-user `APP_SLOT` tests in `ContactScopesDeviceTest`. |
+| `0001-enforce-contact-scopes-block-slot-writes.patch` | Task 6 | Use `Binder.getCallingUserHandle()` in `ScopedContactsProvider.getCallerGosPackageState()` and `ContactScopesUiHelper.getAppScopesViewModel()`, block writes from any caller with `shouldUseParentsContacts()` in `ContactsProvider2.areContactWritesEnabled()`, and add cross-user `APP_SLOT` tests in `ContactScopesDeviceTest`. |
 
 ## Apply
 

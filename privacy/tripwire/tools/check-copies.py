@@ -10,8 +10,8 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "system-server" / "src" / "com" / "android" / "server" / "tripwire"
 EXIT_AIDL = ROOT.parent / "exit" / "app" / "src" / "com" / "android" / "internal" / "tripwire"
-PATCH_0001 = ROOT / "patches" / "frameworks-base" / "0001-tripwire-add-Binder-interface-permissions-and-EventL.patch"
-PATCH_0002 = ROOT / "patches" / "frameworks-base" / "0002-tripwire-add-TripwireService-TripwireInternal-and-Sy.patch"
+PATCH_0001 = ROOT / "patches" / "frameworks-base" / "0001-binder-interface-permissions-event-log.patch"
+PATCH_0002 = ROOT / "patches" / "frameworks-base" / "0002-service-internal-and-registration.patch"
 
 CORE_FILES = (
     "SurfaceCatalog.java",

@@ -8,7 +8,7 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 
 | Patch | Task | Summary |
 | --- | --- | --- |
-| `0001-app-profiles-extend-PermissionController-clone-check.patch` | Task 4 | Add `UserUtils.isAppSlotProfile()`, include it in `UserUtils.isProfile()` and `SmsRoleBehavior.isAvailableAsUser()`, and route `KotlinUtils.kt:639` photo picker requests from `APP_SLOT` users to the parent profile's MediaProvider. |
+| `0001-permission-controller-clone-checks.patch` | Task 4 | Add `UserUtils.isAppSlotProfile()`, include it in `UserUtils.isProfile()` and `SmsRoleBehavior.isAvailableAsUser()`, and route `KotlinUtils.kt:639` photo picker requests from `APP_SLOT` users to the parent profile's MediaProvider. |
 
 ## Clone-profile site sweep classification (Task 4 Step 1)
 

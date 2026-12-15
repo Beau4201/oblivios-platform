@@ -5,7 +5,7 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-PATCH = ROOT / "patches" / "system-sepolicy" / "0001-sepolicy-add-tripwire_service-type-exit_app-find-rul.patch"
+PATCH = ROOT / "patches" / "system-sepolicy" / "0001-service-type-find-rule-neverallows.patch"
 
 REQUIRED_SNIPPETS = (
     ("service type declaration", "+type tripwire_service,               system_server_service, service_manager_type;"),

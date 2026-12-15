@@ -55,7 +55,7 @@ def sync():
 
 P = CP / "patches"
 SPECS = [
-    ("frameworks/base", P / "frameworks-base/0037-compartments-fix-audit-findings-C1-H1-H6-H8-H9-M2-M4.patch",
+    ("frameworks/base", P / "frameworks-base/0037-audit-fixes-round-one.patch",
      "compartments: fix audit findings C1, H1, H6, H8, H9, M2, M4, M5, M8, L1, L4",
      "Enforces Compartments persona/withheld checks in GeofenceManager (C1) and\n"
      "CompanionDeviceManager (H9), sets native TZ and user.timezone in PersonaProcess\n"
@@ -63,37 +63,37 @@ SPECS = [
      "ContentObserver notifications (H8), adds policy.bin.bak fail-closed recovery and\n"
      "unconfigured Isolated+BLOCKED handling (M2), fixes roaming/MNC/small-country/\n"
      "Trusted-loopback default/header/clamps (M4, M5, M8, L1, L4)."),
-    ("frameworks/native", P / "frameworks-native/0008-sensorservice-fix-audit-findings-H7-M3-M6.patch",
+    ("frameworks/native", P / "frameworks-native/0008-audit-fixes-round-two.patch",
      "sensorservice: fix audit findings H7, M3, M6",
      "Folds bias for limited-axes uncalibrated sensors (40, 41), drops ADDITIONAL_INFO\n"
      "and derived/vendor-private motion sensors (H7), gives the synthetic streams a\n"
      "phase and frequency per seed, Gaussian noise and a slow barometer (M3), and\n"
      "hardens SensorModeSource (st_ino, st_size, EINTR) and parse() (M6)."),
-    ("packages/modules/DnsResolver", EX / "patches/packages-modules-DnsResolver/0003-resolver-fix-audit-findings-C2-C4-H3.patch",
+    ("packages/modules/DnsResolver", EX / "patches/packages-modules-DnsResolver/0003-audit-fixes.patch",
      "resolver: fix audit findings C2, C4, H3",
      "Skips Private DNS for names of the exit mask list unless the mode is strict, so\n"
      "that Masked Destinations take the per-uid port-53 path of exitd (C2), never\n"
      "caches on TorNet and rejects fake-range answers (C4), and accepts underscores\n"
      "in query names (H3)."),
-    ("packages/modules/Wifi", P / "packages-modules-wifi/0009-wifi-fix-audit-findings-C3-M1-L1.patch",
+    ("packages/modules/Wifi", P / "packages-modules-wifi/0009-audit-fixes.patch",
      "wifi: fix audit findings C3, M1, L1",
      "Enforces persona checks centrally in checkCallers*LocationPermission, returns\n"
      "persona country in getCountryCode (C3), replaces persona-disclosing exception\n"
      "messages with upstream strings (M1), and syncs PersonaFile/PersonaReader (L1)."),
-    ("packages/services/Telephony", P / "packages-services-Telephony/0009-telephony-fix-audit-findings-H6-M4-L1.patch",
+    ("packages/services/Telephony", P / "packages-services-Telephony/0009-audit-fixes.patch",
      "telephony: fix audit findings H6, M4, L1",
      "Guards ITelephony.getNetworkCountryIsoForPhone server-side (H6), uses per-app\n"
      "seeded cells and differentiated signal strengths (M4), and syncs\n"
      "PersonaFile/PersonaReader (L1)."),
-    ("packages/modules/Bluetooth", P / "packages-modules-bluetooth/0008-bluetooth-sync-PersonaFile-and-PersonaReader-L1.patch",
+    ("packages/modules/Bluetooth", P / "packages-modules-bluetooth/0008-sync-persona-file-and-reader.patch",
      "bluetooth: sync PersonaFile and PersonaReader (L1)",
      "Drops the unused salt header from PersonaFile and caches fstat metadata in\n"
      "PersonaReader (audit L1)."),
-    ("packages/modules/Connectivity", P / "packages-modules-connectivity/0005-connectivity-sync-PersonaFile-and-PersonaReader-L1.patch",
+    ("packages/modules/Connectivity", P / "packages-modules-connectivity/0005-sync-persona-file-and-reader.patch",
      "connectivity: sync PersonaFile and PersonaReader (L1)",
      "Drops the unused salt header from PersonaFile and caches fstat metadata in\n"
      "PersonaReader (audit L1). The BPF check of the loopback stays as it is (D8)."),
-    ("packages/modules/Uwb", P / "packages-modules-uwb/0001-uwb-refuse-ranging-for-persona-apps-H9.patch",
+    ("packages/modules/Uwb", P / "packages-modules-uwb/0001-refuse-uwb-ranging-for-persona.patch",
      "uwb: refuse ranging for persona apps (H9)",
      "Refuses UwbServiceImpl.openRanging for callers with a Compartments persona\n"
      "using PersonaReader/PersonaFile (audit H9)."),

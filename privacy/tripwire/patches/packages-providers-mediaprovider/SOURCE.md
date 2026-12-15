@@ -8,7 +8,7 @@ Design: ADR-449; the full record of the Tripwire patches is [`../../SOURCE.md`](
 
 | Patch | Task | Summary |
 | --- | --- | --- |
-| `0001-tripwire-note-every-media-AppOp-check-of-MediaProvid.patch` | Fix (`TRP-006`) | `config_disable_appop_optimisations` defaults to `true`, so MediaProvider notes the media AppOp at every data-delivery check and Tripwire counts every read of Files and media, not the first only. Landed on the emulator tree on 2026-12-15 (head `3cc7f6967`); not module-built, not run on an image. |
+| `0001-note-media-appop-checks.patch` | Fix (`TRP-006`) | `config_disable_appop_optimisations` defaults to `true`, so MediaProvider notes the media AppOp at every data-delivery check and Tripwire counts every read of Files and media, not the first only. Landed on the emulator tree on 2026-12-15 (head `3cc7f6967`); not module-built, not run on an image. |
 
 ## Apply
 
