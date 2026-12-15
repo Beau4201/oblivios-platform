@@ -79,6 +79,9 @@ Per-app multi-instance profiles in stripped profile slots (ADR-371, ADR-373), on
 | Package | What it does |
 | --- | --- |
 | [`privacy/app-profiles/patches/frameworks-base`](privacy/app-profiles/patches/frameworks-base/SOURCE.md) | Six patches: the `APP_SLOT` user type, the `AppProfilesService` with its AIDL and permissions, the shared-parent wiring, Contacts redirection, Duress quiescing and the Compartments policy delete hook. |
+| [`privacy/app-profiles/patches/frameworks-libs-systemui`](privacy/app-profiles/patches/frameworks-libs-systemui/SOURCE.md) | One patch: the icon loader draws the badge of an App Profiles profile (`BitmapInfo.profileBadge`, twelve glyphs, eight colours). |
+| [`privacy/app-profiles/patches/packages-apps-launcher3`](privacy/app-profiles/patches/packages-apps-launcher3/SOURCE.md) | One patch: Launcher3 badges a profile's icon and adds Add a profile, Edit name and badge and Delete profile to the long-press menu. |
+| [`privacy/app-profiles/patches/packages-apps-settings`](privacy/app-profiles/patches/packages-apps-settings/SOURCE.md) | Two patches: the Settings pages of App Profiles (add flow, name and badge, manage, delete, overview, App Info rows, uninstall choice) and the exported edit and delete pages for the Launcher3 menu. |
 | [`privacy/app-profiles/patches/packages-modules-permission`](privacy/app-profiles/patches/packages-modules-permission/SOURCE.md) | One patch: `PermissionController` treats `APP_SLOT` users as profiles, like clone profiles. |
 | [`privacy/app-profiles/patches/packages-providers-contactsprovider`](privacy/app-profiles/patches/packages-providers-contactsprovider/SOURCE.md) | One patch: `ContactsProvider` enforces the calling user's contact scopes. |
 | [`privacy/app-profiles/patches/packages-providers-mediaprovider`](privacy/app-profiles/patches/packages-providers-mediaprovider/SOURCE.md) | One patch: `FuseUtils.containsMount` recognizes the per-slot `Android/media` bind mount. |
