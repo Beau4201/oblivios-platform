@@ -1261,6 +1261,17 @@ The Bluetooth patch changes a boundary of the Bluetooth stack for one user type.
 stack's cleanup removes unbonded devices from its own store against the (now empty) list; that store is per user, in the
 decoy's device-protected storage, so no record of the owner is touched.
 
+### Phase C addition: the restore list of the standby controller (DUR-146)
+
+Written on the emulator tree's `frameworks/base` `3b5699edcb1a`. Landed with `git am` on 2026-12-15, head after it
+`14b333e4d45c`, both touched files equal by `sha256sum` to the disposable repository. Not built; no row has run.
+
+| Patch | Row | Change | Checked |
+| --- | --- | --- | --- |
+| `frameworks-base/0084` | `DUR-146` | `AppStandbyController.restoreAppsToRare` writes the list of restored apps that are still to be installed only when that list exists. The usage restore of a decoy drops every package that is not installed, so the list never exists, and the writer looped over `null`: the set-up with a history failed and the decoy was removed | `AppStandbyController` compiles against the jars of the last build with 0 errors in base and head and 1 error with a planted one (`typecheck-duress-frameworks.sh` does not cover `apex/jobscheduler`, so a javac run of the file was made by hand); `AppStandbyControllerTests.testRestoreAppsToRare_onlyInstalledApps` is written and not run, as no module test run was made; not run on an image |
+
+The patch changes one guard in upstream code that no earlier ObliviOS patch touches. It takes nothing from another user.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
