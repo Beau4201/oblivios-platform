@@ -9,6 +9,9 @@
         <item name="android:listPreferredItemPaddingStart">@dimen/settingslib_expressive_space_small1</item>
         <item name="android:listPreferredItemPaddingEnd">@dimen/settingslib_expressive_space_small1</item>
         <item name="android:listPreferredItemHeightSmall">@dimen/settingslib_expressive_space_large3</item>
+        <!-- The switch row of SettingsLib reads its size from this attribute; only Theme.SettingsBase.Expressive sets it, and a
+             theme that descends from SudThemeGlifV4 does not: the row then fails with "You must supply a layout_width". -->
+        <item name="expressiveSwitchStyle">@style/SettingslibSwitchStyle.Expressive</item>
     </style>
 
     <style name="PreferenceTheme.Compartments.Setup" parent="PreferenceTheme.SettingsLib.Expressive">
