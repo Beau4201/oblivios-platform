@@ -1,0 +1,178 @@
+From 42406b311b80cdd84e144f8cf87e969bb445f2b3 Mon Sep 17 00:00:00 2001
+From: beau4201 <binglebangle5@proton.me>
+Date: Tue, 15 Dec 2026 03:19:51 +0100
+Subject: [PATCH] app-profiles: serve a slot app's autofill from the owner's
+ autofill service
+
+An App Profiles slot installs no autofill service, so the slot's service lookup found nothing and a slot app got no offer from Passwords (PRF-020). The slot now reads its autofill service from its parent and looks it up and binds it as the parent, so the owner's Passwords app serves it from its one process. The service is read again for each session, the caller check of the service accepts only a caller of the parent, and the system credential service stays bound as the slot. Any other user keeps its own service.
+---
+ .../autofill/AutofillManagerServiceImpl.java  | 35 ++++++++++++++++---
+ .../com/android/server/autofill/Session.java  |  7 ++--
+ .../infra/AbstractPerUserSystemService.java   | 14 ++++++--
+ 3 files changed, 48 insertions(+), 8 deletions(-)
+
+diff --git a/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java b/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java
+index a8c909f..e3d8782 100644
+--- a/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java
++++ b/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java
+@@ -92,6 +92,7 @@ import com.android.internal.logging.MetricsLogger;
+ import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
+ import com.android.internal.os.IResultReceiver;
+ import com.android.server.LocalServices;
++import com.android.server.appprofiles.AppProfilesInternal;
+ import com.android.server.autofill.AutofillManagerService.AutofillCompatState;
+ import com.android.server.autofill.AutofillManagerService.DisabledInfoCache;
+ import com.android.server.autofill.RemoteAugmentedAutofillService.RemoteAugmentedAutofillServiceCallbacks;
+@@ -338,7 +339,7 @@ final class AutofillManagerServiceImpl
+                     // TODO: Remove MATCH_INSTANT flag after completing refactoring the CTS module
+                     //       to make the test autofill service a separate apk.
+                     PackageManager.GET_META_DATA | PackageManager.MATCH_INSTANT,
+-                    mUserId);
++                    getServiceLookupUserId());
+         boolean serviceHasAutofillIntentFilter = false;
+         for (ResolveInfo resolveInfo : resolveInfos) {
+             final ServiceInfo serviceInfo = resolveInfo.serviceInfo;
+@@ -354,10 +355,26 @@ final class AutofillManagerServiceImpl
+             throw new SecurityException("Service does not declare intent filter "
+                             + AutofillService.SERVICE_INTERFACE);
+         }
+-        mInfo = new AutofillServiceInfo(getContext(), serviceComponent, mUserId);
++        mInfo = new AutofillServiceInfo(getContext(), serviceComponent, getServiceLookupUserId());
+         return mInfo.getServiceInfo();
+     }
+ 
++    // oblivios: an App Profiles slot installs no autofill service. It uses the service of its
++    // parent, looked up and bound as the parent, so the owner's Passwords app serves a slot app from
++    // its one process (PRF-020). Any other user keeps its own service.
++    @Override // from PerUserSystemService
++    protected int getServiceLookupUserId() {
++        final AppProfilesInternal appProfiles = LocalServices.getService(AppProfilesInternal.class);
++        if (appProfiles != null && appProfiles.isAppSlotUser(mUserId)) {
++            final int parentId =
++                    LocalServices.getService(UserManagerInternal.class).getProfileParentId(mUserId);
++            if (parentId != mUserId) {
++                return parentId;
++            }
++        }
++        return mUserId;
++    }
++
+     @Nullable
+     String[] getUrlBarResourceIdsForCompatMode(@NonNull String packageName) {
+         return mAutofillCompatState.getUrlBarResourceIds(packageName, mUserId);
+@@ -450,6 +467,11 @@ final class AutofillManagerServiceImpl
+         // but the package is allowlisted for augmented autofill
+         boolean forAugmentedAutofillOnly = (flags
+                 & FLAG_ADD_CLIENT_ENABLED_FOR_AUGMENTED_AUTOFILL_ONLY) != 0;
++        // oblivios: a slot follows its parent's autofill service, so read it again for each session:
++        // no package or setting event of the parent reaches the slot's cached service (PRF-020).
++        if (getServiceLookupUserId() != mUserId) {
++            updateServiceInfoLocked();
++        }
+         if (!isEnabledLocked() && !forAugmentedAutofillOnly) {
+             return 0;
+         }
+@@ -855,7 +877,7 @@ final class AutofillManagerServiceImpl
+                     new RemoteFillService(
+                             getContext(),
+                             mInfo.getServiceInfo().getComponentName(),
+-                            mUserId,
++                            getServiceLookupUserId(),
+                             /* callbacks= */ null,
+                             mMaster.isInstantServiceAllowed(),
+                             /* credentialAutofillService= */ null);
+@@ -1493,7 +1515,11 @@ final class AutofillManagerServiceImpl
+     @GuardedBy("mLock")
+     private boolean isCalledByServiceLocked(@NonNull String methodName, int callingUid) {
+         final String servicePackageName = getServicePackageName();
++        // oblivios: the service of a slot runs as the slot's parent, so only a caller of that user
++        // is the service; a same-named package in the slot is not (PRF-020).
++        final int serviceUserId = getServiceLookupUserId();
+         if (servicePackageName == null
++                || (serviceUserId != mUserId && UserHandle.getUserId(callingUid) != serviceUserId)
+                 || !mPmInternal.isSameApp(servicePackageName, callingUid,
+                         UserHandle.getUserId(callingUid))) {
+             Slog.w(TAG, methodName + "() called by UID " + callingUid
+@@ -1700,7 +1726,8 @@ final class AutofillManagerServiceImpl
+     void requestSavedPasswordCount(IResultReceiver receiver) {
+         RemoteFillService remoteService =
+                 new RemoteFillService(
+-                        getContext(), mInfo.getServiceInfo().getComponentName(), mUserId,
++                        getContext(), mInfo.getServiceInfo().getComponentName(),
++                        getServiceLookupUserId(),
+                         /* callbacks= */ null, mMaster.isInstantServiceAllowed(),
+                         mMaster.mCredentialAutofillService);
+         remoteService.onSavedPasswordCountRequest(receiver);
+diff --git a/services/autofill/java/com/android/server/autofill/Session.java b/services/autofill/java/com/android/server/autofill/Session.java
+index 07cdf08..47adfd7 100644
+--- a/services/autofill/java/com/android/server/autofill/Session.java
++++ b/services/autofill/java/com/android/server/autofill/Session.java
+@@ -1735,13 +1735,16 @@ final class Session
+                         + ", secondary service component name: "
+                         + secondaryServiceComponentName);
+ 
++        // oblivios: the configured autofill service of a slot is bound as the slot's parent, the
++        // system credential service stays bound as the slot (PRF-020).
++        final int configuredServiceUserId = service.getServiceLookupUserId();
+         mRemoteFillService =
+                 primaryServiceComponentName == null
+                         ? null
+                         : new RemoteFillService(
+                                 context,
+                                 primaryServiceComponentName,
+-                                userId,
++                                isPrimaryCredential ? userId : configuredServiceUserId,
+                                 this,
+                                 bindInstantServiceAllowed,
+                                 mCredentialAutofillService);
+@@ -1750,7 +1753,7 @@ final class Session
+                         ? null
+                         : new SecondaryProviderHandler(
+                                 context,
+-                                userId,
++                                isPrimaryCredential ? configuredServiceUserId : userId,
+                                 bindInstantServiceAllowed,
+                                 this::onSecondaryFillResponse,
+                                 secondaryServiceComponentName,
+diff --git a/services/core/java/com/android/server/infra/AbstractPerUserSystemService.java b/services/core/java/com/android/server/infra/AbstractPerUserSystemService.java
+index 452fca4..6bbb4a8 100644
+--- a/services/core/java/com/android/server/infra/AbstractPerUserSystemService.java
++++ b/services/core/java/com/android/server/infra/AbstractPerUserSystemService.java
+@@ -180,6 +180,14 @@ public abstract class AbstractPerUserSystemService<S extends AbstractPerUserSyst
+     /**
+      * Updates the internal reference to the service info, and returns the service's component.
+      */
++    /**
++     * The user whose packages the service component is looked up in. This is the user of this
++     * object, except in a service that lets a user use the service of another user.
++     */
++    protected int getServiceLookupUserId() {
++        return mUserId;
++    }
++
+     @GuardedBy("mLock")
+     protected final ComponentName[] updateServiceInfoListLocked() {
+         if (mMaster.mServiceNameResolver == null) {
+@@ -210,7 +218,7 @@ public abstract class AbstractPerUserSystemService<S extends AbstractPerUserSyst
+                 try {
+                     serviceComponent = ComponentName.unflattenFromString(componentName);
+                     serviceInfo = AppGlobals.getPackageManager().getServiceInfo(serviceComponent,
+-                            0, mUserId);
++                            0, getServiceLookupUserId());
+                     if (serviceInfo == null) {
+                         Slog.e(mTag, "Bad service name: " + componentName);
+                     }
+@@ -274,7 +282,9 @@ public abstract class AbstractPerUserSystemService<S extends AbstractPerUserSyst
+     @Nullable
+     @GuardedBy("mLock")
+     protected final String getComponentNameLocked() {
+-        return mMaster.mServiceNameResolver.getServiceName(mUserId);
++        // oblivios: the name is read for the user whose packages the component is looked up in, so a
++        // component is never named by one user and bound as another (PRF-020).
++        return mMaster.mServiceNameResolver.getServiceName(getServiceLookupUserId());
+     }
+ 
+     /**
+-- 
+2.47.3
+

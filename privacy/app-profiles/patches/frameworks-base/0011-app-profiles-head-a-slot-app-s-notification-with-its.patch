@@ -1,0 +1,52 @@
+From 84948dbcd2b824d677f695a3800785f4a9493b42 Mon Sep 17 00:00:00 2001
+From: beau4201 <binglebangle5@proton.me>
+Date: Tue, 15 Dec 2026 03:13:37 +0100
+Subject: [PATCH] app-profiles: head a slot app's notification with its app
+ name and profile label
+
+A notification of an App Profiles slot app now carries the app name and the profile label as its header name, set after the permission check for a substitute name so no app can set or strip it (PRF-010).
+---
+ .../notification/NotificationManagerService.java    | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
+index 6214610..ebc8b36 100644
+--- a/services/core/java/com/android/server/notification/NotificationManagerService.java
++++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
+@@ -279,6 +279,7 @@ import android.content.ContentResolver;
+ import android.content.Context;
+ import android.content.Intent;
+ import android.content.IntentFilter;
++import android.app.appprofiles.AppProfileInfo;
+ import android.content.pm.ApplicationInfo;
+ import android.content.pm.IPackageManager;
+ import android.content.pm.LauncherApps;
+@@ -416,6 +417,7 @@ import com.android.server.DeviceIdleInternal;
+ import com.android.server.EventLogTags;
+ import com.android.server.IoThread;
+ import com.android.server.LocalServices;
++import com.android.server.appprofiles.AppProfilesInternal;
+ import com.android.server.SystemService;
+ import com.android.server.bitmapoffload.BitmapOffloadContract;
+ import com.android.server.bitmapoffload.BitmapOffloadInternal;
+@@ -9846,6 +9848,17 @@ public class NotificationManagerService extends SystemService {
+             }
+         }
+ 
++        // oblivios: the header of a notification of an App Profiles slot app reads "<app> · <profile>"
++        // (PRF-010). Set here, after the permission check above, so no app can set or strip it.
++        final AppProfilesInternal appProfiles = LocalServices.getService(AppProfilesInternal.class);
++        if (appProfiles != null && appProfiles.isAppSlotUser(userId)) {
++            final AppProfileInfo profile = appProfiles.getProfile(pkg, userId);
++            if (profile != null) {
++                notification.extras.putString(Notification.EXTRA_SUBSTITUTE_APP_NAME,
++                        ai.loadLabel(mPackageManagerClient) + " · " + profile.label);
++            }
++        }
++
+         if (android.app.Flags.nmSummarizationAll()) {
+             if (!notification.supportsSummarization()
+                 || !mAssistants.isAdjustmentAllowed(userId, KEY_SUMMARIZATION)
+-- 
+2.47.3
+
