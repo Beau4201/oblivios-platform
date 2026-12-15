@@ -19,6 +19,11 @@ Not covered: `Launcher.getSupportedShortcuts` (the base class without Quickstep,
 overview menus (`TaskShortcutFactory`, `Modules.kt`), and the badge in Recents and in the taskbar, which draw their icons
 without `ItemInfoWithIcon.newIcon`. A profile's icon there shows no badge until they are read and changed.
 
+## Landing 2026-12-15 `[measured]`
+
+`0001` landed on the emulator tree with `git am` (head `6a0f36f486`, from `d9f8ac2406`) after `frameworks-libs-systemui/0001`; not
+built, not run on an image.
+
 ## Checks `[measured]`
 
 Written in a disposable repository (`.worktrees/launcher3-app-profiles`, base `d9f8ac2406ae`, made with `git init`) next to

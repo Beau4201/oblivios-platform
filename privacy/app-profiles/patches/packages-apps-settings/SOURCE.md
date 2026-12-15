@@ -16,6 +16,10 @@ planned: Settings starts the uninstall and knows the profiles, and `PackageInsta
 The page of a profile in App Info still shows the app's own name as its header, not "Work Messenger": that header is drawn by
 SettingsLib's `AppInfoProvider` and is not part of this patch.
 
+## Landing 2026-12-15 `[measured]`
+
+`0001` and `0002` landed on the emulator tree with `git am` (head `daf5f10a9e9`, from `339e9278af3`); not built, not run on an image.
+
 ## Checks `[measured]`
 
 Written in a disposable repository (`.worktrees/settings-app-profiles`, base `339e9278af3`, made with `git init`), never on

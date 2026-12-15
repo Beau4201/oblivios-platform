@@ -36,11 +36,11 @@ BitmapInfo carries an optional profileBadge (a glyph of twelve and a colour of e
  create mode 100644 res/drawable/ic_app_profile_badge_11.xml
  create mode 100644 res/values/app_profile_badges.xml
 
-diff --git a/res/drawable/ic_app_profile_badge_00.xml b/res/drawable/ic_app_profile_badge_00.xml
+diff --git a/iconloaderlib/res/drawable/ic_app_profile_badge_00.xml b/iconloaderlib/res/drawable/ic_app_profile_badge_00.xml
 new file mode 100644
 index 0000000..4639d75
 --- /dev/null
-+++ b/res/drawable/ic_app_profile_badge_00.xml
++++ b/iconloaderlib/res/drawable/ic_app_profile_badge_00.xml
 @@ -0,0 +1,14 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
@@ -56,11 +56,11 @@ index 0000000..4639d75
 +            android:pathData="M20,6h-4V4c0,-1.11 -0.89,-2 -2,-2h-4c-1.11,0 -2,0.89 -2,2v2H4c-1.11,0 -1.99,0.89 -1.99,2L2,19c0,1.11 0.89,2 2,2h16c1.11,0 2,-0.89 2,-2V8c0,-1.11 -0.89,-2 -2,-2zM14,6h-4V4h4v2z"/>
 +    </group>
 +</vector>
-diff --git a/res/drawable/ic_app_profile_badge_01.xml b/res/drawable/ic_app_profile_badge_01.xml
+diff --git a/iconloaderlib/res/drawable/ic_app_profile_badge_01.xml b/iconloaderlib/res/drawable/ic_app_profile_badge_01.xml
 new file mode 100644
 index 0000000..e9096e5
 --- /dev/null
-+++ b/res/drawable/ic_app_profile_badge_01.xml
++++ b/iconloaderlib/res/drawable/ic_app_profile_badge_01.xml
 @@ -0,0 +1,14 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
@@ -76,11 +76,11 @@ index 0000000..e9096e5
 +            android:pathData="M10,20v-6h4v6h5v-8h3L12,3 2,12h3v8z"/>
 +    </group>
 +</vector>
-diff --git a/res/drawable/ic_app_profile_badge_02.xml b/res/drawable/ic_app_profile_badge_02.xml
+diff --git a/iconloaderlib/res/drawable/ic_app_profile_badge_02.xml b/iconloaderlib/res/drawable/ic_app_profile_badge_02.xml
 new file mode 100644
 index 0000000..419f164
 --- /dev/null
-+++ b/res/drawable/ic_app_profile_badge_02.xml
++++ b/iconloaderlib/res/drawable/ic_app_profile_badge_02.xml
 @@ -0,0 +1,14 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
@@ -96,11 +96,11 @@ index 0000000..419f164
 +            android:pathData="M12,17.27L18.18,21l-1.64,-7.03L22,9.24l-7.19,-0.61L12,2 9.19,8.63 2,9.24l5.46,4.73L5.82,21z"/>
 +    </group>
 +</vector>
-diff --git a/res/drawable/ic_app_profile_badge_03.xml b/res/drawable/ic_app_profile_badge_03.xml
+diff --git a/iconloaderlib/res/drawable/ic_app_profile_badge_03.xml b/iconloaderlib/res/drawable/ic_app_profile_badge_03.xml
 new file mode 100644
 index 0000000..fe7c9c8
 --- /dev/null
-+++ b/res/drawable/ic_app_profile_badge_03.xml
++++ b/iconloaderlib/res/drawable/ic_app_profile_badge_03.xml
 @@ -0,0 +1,14 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
@@ -116,11 +116,11 @@ index 0000000..fe7c9c8
 +            android:pathData="M12,21.35l-1.45,-1.32C5.4,15.36 2,12.28 2,8.5 2,5.42 4.42,3 7.5,3c1.74,0 3.41,0.81 4.5,2.09C13.09,3.81 14.76,3 16.5,3 19.58,3 22,5.42 22,8.5c0,3.78 -3.4,6.86 -8.55,11.54L12,21.35z"/>
 +    </group>
 +</vector>
-diff --git a/res/drawable/ic_app_profile_badge_04.xml b/res/drawable/ic_app_profile_badge_04.xml
+diff --git a/iconloaderlib/res/drawable/ic_app_profile_badge_04.xml b/iconloaderlib/res/drawable/ic_app_profile_badge_04.xml
 new file mode 100644
 index 0000000..ec154ea
 --- /dev/null
-+++ b/res/drawable/ic_app_profile_badge_04.xml
++++ b/iconloaderlib/res/drawable/ic_app_profile_badge_04.xml
 @@ -0,0 +1,14 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
@@ -136,11 +136,11 @@ index 0000000..ec154ea
 +            android:pathData="M12,1L3,5v6c0,5.55 3.84,10.74 9,12 5.16,-1.26 9,-6.45 9,-12V5l-9,-4z"/>
 +    </group>
 +</vector>
-diff --git a/res/drawable/ic_app_profile_badge_05.xml b/res/drawable/ic_app_profile_badge_05.xml
+diff --git a/iconloaderlib/res/drawable/ic_app_profile_badge_05.xml b/iconloaderlib/res/drawable/ic_app_profile_badge_05.xml
 new file mode 100644
 index 0000000..a3870d5
 --- /dev/null
-+++ b/res/drawable/ic_app_profile_badge_05.xml
++++ b/iconloaderlib/res/drawable/ic_app_profile_badge_05.xml
 @@ -0,0 +1,14 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
@@ -156,11 +156,11 @@ index 0000000..a3870d5
 +            android:pathData="M7,2v11h3v9l7,-12h-4l4,-8z"/>
 +    </group>
 +</vector>
-diff --git a/res/drawable/ic_app_profile_badge_06.xml b/res/drawable/ic_app_profile_badge_06.xml
+diff --git a/iconloaderlib/res/drawable/ic_app_profile_badge_06.xml b/iconloaderlib/res/drawable/ic_app_profile_badge_06.xml
 new file mode 100644
 index 0000000..ae195ab
 --- /dev/null
-+++ b/res/drawable/ic_app_profile_badge_06.xml
++++ b/iconloaderlib/res/drawable/ic_app_profile_badge_06.xml
 @@ -0,0 +1,14 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
@@ -176,11 +176,11 @@ index 0000000..ae195ab
 +            android:pathData="M14.4,6L14,4H5v17h2v-7h5.6l0.4,2h7V6z"/>
 +    </group>
 +</vector>
-diff --git a/res/drawable/ic_app_profile_badge_07.xml b/res/drawable/ic_app_profile_badge_07.xml
+diff --git a/iconloaderlib/res/drawable/ic_app_profile_badge_07.xml b/iconloaderlib/res/drawable/ic_app_profile_badge_07.xml
 new file mode 100644
 index 0000000..d1937b1
 --- /dev/null
-+++ b/res/drawable/ic_app_profile_badge_07.xml
++++ b/iconloaderlib/res/drawable/ic_app_profile_badge_07.xml
 @@ -0,0 +1,14 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
@@ -196,11 +196,11 @@ index 0000000..d1937b1
 +            android:pathData="M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM11,19.93c-3.95,-0.49 -7,-3.85 -7,-7.93 0,-0.62 0.08,-1.21 0.21,-1.79L9,15v1c0,1.1 0.9,2 2,2v1.93zM17.9,17.39c-0.26,-0.81 -1,-1.39 -1.9,-1.39h-1v-3c0,-0.55 -0.45,-1 -1,-1H8v-2h2c0.55,0 1,-0.45 1,-1V7h2c1.1,0 2,-0.9 2,-2v-0.41c2.93,1.19 5,4.06 5,7.41 0,2.08 -0.8,3.97 -2.1,5.39z"/>
 +    </group>
 +</vector>
-diff --git a/res/drawable/ic_app_profile_badge_08.xml b/res/drawable/ic_app_profile_badge_08.xml
+diff --git a/iconloaderlib/res/drawable/ic_app_profile_badge_08.xml b/iconloaderlib/res/drawable/ic_app_profile_badge_08.xml
 new file mode 100644
 index 0000000..c328136
 --- /dev/null
-+++ b/res/drawable/ic_app_profile_badge_08.xml
++++ b/iconloaderlib/res/drawable/ic_app_profile_badge_08.xml
 @@ -0,0 +1,14 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
@@ -216,11 +216,11 @@ index 0000000..c328136
 +            android:pathData="M19.35,10.04C18.67,6.59 15.64,4 12,4 9.11,4 6.6,5.64 5.35,8.04 2.34,8.36 0,10.91 0,14c0,3.31 2.69,6 6,6h13c2.76,0 5,-2.24 5,-5 0,-2.64 -2.05,-4.78 -4.65,-4.96z"/>
 +    </group>
 +</vector>
-diff --git a/res/drawable/ic_app_profile_badge_09.xml b/res/drawable/ic_app_profile_badge_09.xml
+diff --git a/iconloaderlib/res/drawable/ic_app_profile_badge_09.xml b/iconloaderlib/res/drawable/ic_app_profile_badge_09.xml
 new file mode 100644
 index 0000000..6723d88
 --- /dev/null
-+++ b/res/drawable/ic_app_profile_badge_09.xml
++++ b/iconloaderlib/res/drawable/ic_app_profile_badge_09.xml
 @@ -0,0 +1,14 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
@@ -236,11 +236,11 @@ index 0000000..6723d88
 +            android:pathData="M18,8h-1V6c0,-2.76 -2.24,-5 -5,-5S7,3.24 7,6v2H6c-1.1,0 -2,0.9 -2,2v10c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V10c0,-1.1 -0.9,-2 -2,-2zM12,17c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2 2,0.9 2,2 -0.9,2 -2,2zM15.1,8H8.9V6c0,-1.71 1.39,-3.1 3.1,-3.1 1.71,0 3.1,1.39 3.1,3.1v2z"/>
 +    </group>
 +</vector>
-diff --git a/res/drawable/ic_app_profile_badge_10.xml b/res/drawable/ic_app_profile_badge_10.xml
+diff --git a/iconloaderlib/res/drawable/ic_app_profile_badge_10.xml b/iconloaderlib/res/drawable/ic_app_profile_badge_10.xml
 new file mode 100644
 index 0000000..eb61a17
 --- /dev/null
-+++ b/res/drawable/ic_app_profile_badge_10.xml
++++ b/iconloaderlib/res/drawable/ic_app_profile_badge_10.xml
 @@ -0,0 +1,14 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
@@ -256,11 +256,11 @@ index 0000000..eb61a17
 +            android:pathData="M12,12c2.21,0 4,-1.79 4,-4s-1.79,-4 -4,-4 -4,1.79 -4,4 1.79,4 4,4zM12,14c-2.67,0 -8,1.34 -8,4v2h16v-2c0,-2.66 -5.33,-4 -8,-4z"/>
 +    </group>
 +</vector>
-diff --git a/res/drawable/ic_app_profile_badge_11.xml b/res/drawable/ic_app_profile_badge_11.xml
+diff --git a/iconloaderlib/res/drawable/ic_app_profile_badge_11.xml b/iconloaderlib/res/drawable/ic_app_profile_badge_11.xml
 new file mode 100644
 index 0000000..3a36421
 --- /dev/null
-+++ b/res/drawable/ic_app_profile_badge_11.xml
++++ b/iconloaderlib/res/drawable/ic_app_profile_badge_11.xml
 @@ -0,0 +1,14 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
@@ -276,11 +276,11 @@ index 0000000..3a36421
 +            android:pathData="M17,3H7c-1.1,0 -1.99,0.9 -1.99,2L5,21l7,-3 7,3V5c0,-1.1 -0.9,-2 -2,-2z"/>
 +    </group>
 +</vector>
-diff --git a/res/values/app_profile_badges.xml b/res/values/app_profile_badges.xml
+diff --git a/iconloaderlib/res/values/app_profile_badges.xml b/iconloaderlib/res/values/app_profile_badges.xml
 new file mode 100644
 index 0000000..a20f2bf
 --- /dev/null
-+++ b/res/values/app_profile_badges.xml
++++ b/iconloaderlib/res/values/app_profile_badges.xml
 @@ -0,0 +1,31 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
@@ -313,10 +313,10 @@ index 0000000..a20f2bf
 +        <item>#FFC2185B</item>
 +    </array>
 +</resources>
-diff --git a/src/com/android/launcher3/BadgeProvider.kt b/src/com/android/launcher3/BadgeProvider.kt
+diff --git a/iconloaderlib/src/com/android/launcher3/BadgeProvider.kt b/iconloaderlib/src/com/android/launcher3/BadgeProvider.kt
 index 5b51211..ed20e87 100644
---- a/src/com/android/launcher3/BadgeProvider.kt
-+++ b/src/com/android/launcher3/BadgeProvider.kt
+--- a/iconloaderlib/src/com/android/launcher3/BadgeProvider.kt
++++ b/iconloaderlib/src/com/android/launcher3/BadgeProvider.kt
 @@ -21,6 +21,7 @@ import android.graphics.Color
  import android.graphics.drawable.Drawable
  import androidx.annotation.ColorRes
@@ -358,10 +358,10 @@ index 5b51211..ed20e87 100644
      object DefaultBadgeProvider : BadgeProvider {
  
          override fun getDrawable(context: Context, type: BadgeType, creationFlag: Int): Drawable =
-diff --git a/src/com/android/launcher3/icons/BitmapInfo.kt b/src/com/android/launcher3/icons/BitmapInfo.kt
+diff --git a/iconloaderlib/src/com/android/launcher3/icons/BitmapInfo.kt b/iconloaderlib/src/com/android/launcher3/icons/BitmapInfo.kt
 index c7df028..e99220d 100644
---- a/src/com/android/launcher3/icons/BitmapInfo.kt
-+++ b/src/com/android/launcher3/icons/BitmapInfo.kt
+--- a/iconloaderlib/src/com/android/launcher3/icons/BitmapInfo.kt
++++ b/iconloaderlib/src/com/android/launcher3/icons/BitmapInfo.kt
 @@ -49,6 +49,9 @@ data class BitmapInfo(
      val badgeInfo: BitmapInfo? = null,
      val delegateFactory: DelegateFactory = SimpleDelegateFactory,

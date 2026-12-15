@@ -13,6 +13,13 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`), ADR-456 (`2026-12-15-setup-s
 SystemUI uses the same lib; this patch changes nothing for it until it sets `profileBadge`. The notification badge of a slot
 app is drawn by SystemUI as before and is not part of this series.
 
+## Landing 2026-12-15 `[measured]`
+
+`0001` landed on the emulator tree with `git am` (head `ca50cf6`, from `2b48d4c`; the project stands on a detached head); not built,
+not run on an image. The first `git am` failed because the patch was made with paths from `iconloaderlib/`, one level too deep: the
+repository is `frameworks/libs/systemui`, so the patch names `iconloaderlib/src/...`. `am --abort` left the tree as it was, and the
+patch in this package is the corrected one.
+
 ## Checks `[measured]`
 
 Written in a disposable repository (`.worktrees/iconloaderlib-app-profiles`, base `2b48d4c9eeaf`, made with `git init`).
