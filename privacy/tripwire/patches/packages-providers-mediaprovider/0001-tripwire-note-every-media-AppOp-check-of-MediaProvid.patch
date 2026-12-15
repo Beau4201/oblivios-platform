@@ -1,0 +1,29 @@
+From dc5bf558cfd94bd71e7dc9e7acb97ae6725ef223 Mon Sep 17 00:00:00 2001
+From: beau4201 <binglebangle5@proton.me>
+Date: Tue, 15 Dec 2026 03:02:01 +0100
+Subject: [PATCH] tripwire: note every media AppOp check of MediaProvider
+
+config_disable_appop_optimisations made MediaProvider note an AppOp only on the first check of a uid for as long as the process lives, so Tripwire counted the first read of Files and media and no later one (TRP-006). The default is now true, so every data-delivery check notes the op.
+---
+ res/values/config.xml | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/res/values/config.xml b/res/values/config.xml
+index e9566b2..e549c57 100644
+--- a/res/values/config.xml
++++ b/res/values/config.xml
+@@ -16,7 +16,10 @@
+ 
+ <resources>
+     <!-- Config to disable AppOp optimisations -->
+-    <bool name="config_disable_appop_optimisations">false</bool>
++    <!-- oblivios: the optimisation notes a media AppOp only on the first check of a uid for as long as
++         the process lives, so Tripwire counted the first read of Files and media and no later one
++         (TRP-006). Note every check. -->
++    <bool name="config_disable_appop_optimisations">true</bool>
+ 
+     <string-array name="config_supported_transcoding_relative_paths" translatable="false">
+       <item>DCIM/Camera/</item>
+-- 
+2.47.3
+
