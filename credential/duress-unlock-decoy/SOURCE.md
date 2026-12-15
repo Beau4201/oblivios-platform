@@ -1283,6 +1283,17 @@ Written on the emulator tree's `frameworks/base` `14b333e4d45c`. Landed with `gi
 
 The patch holds a freeze that the quiesce already made. It does not freeze a process that the quiesce did not reach, and a process woken by an explicit wake during the decoy is frozen again only by the ordinary freezer.
 
+### Phase C addition: a picked app without a versionName (DUR-180)
+
+Written on the emulator tree's `packages/apps/Settings` `3635d8faeb04`. Landed with `git am` on 2026-12-15, head after it
+`37f83ca1aa3`, `DecoyDevice.java` equal by `sha256sum` to the disposable repository. Not built; no row has run on it.
+
+| Patch | Row | Change | Checked |
+| --- | --- | --- | --- |
+| `packages-apps-settings/0071` | `DUR-180` | `DecoyDevice.facts` puts an empty version for a picked app whose manifest has no `versionName`, where it put none and `AppsSurface` then left the app out of the plan, so the decoy got no copy. Measured on the image of 2026-12-14: with both Harvest copies picked, the copy with versionName `1.0` was installed in the decoy and the one with none was not | a javac of the file on the build server: 0 errors in base and head, 1 with a planted error; no unit test (`DecoyDevice` has no test setup); not run on an image |
+
+The version stays empty: none is invented. Nothing in the decoy shows it, and the content check `VVersion` compares it with the same empty value.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
