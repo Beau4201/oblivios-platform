@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- The setup-style pages (ADR-456): the theme of the platform's setup screens, with the preference rows of Settings. -->
+<resources>
+    <style name="Theme.Compartments.Setup" parent="SudThemeGlifV4.DayNight">
+        <item name="preferenceTheme">@style/PreferenceTheme.Compartments.Setup</item>
+        <item name="android:textAppearanceListItem">@style/TextAppearance.SettingsLib.PreferenceTitle</item>
+        <item name="android:textAppearanceListItemSecondary">@style/TextAppearance.SettingsLib.PreferenceSummary</item>
+        <item name="android:listPreferredItemPaddingStart">@dimen/settingslib_expressive_space_small1</item>
+        <item name="android:listPreferredItemPaddingEnd">@dimen/settingslib_expressive_space_small1</item>
+        <item name="android:listPreferredItemHeightSmall">@dimen/settingslib_expressive_space_large3</item>
+    </style>
+
+    <style name="PreferenceTheme.Compartments.Setup" parent="PreferenceTheme.SettingsLib.Expressive">
+        <item name="preferenceFragmentCompatStyle">@style/PreferenceFragmentStyle.Compartments.Setup</item>
+    </style>
+
+    <style name="PreferenceFragmentStyle.Compartments.Setup" parent="PreferenceFragment.Material">
+        <item name="android:layout">@layout/setup_preference</item>
+    </style>
+</resources>

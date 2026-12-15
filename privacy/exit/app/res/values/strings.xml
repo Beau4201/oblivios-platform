@@ -53,8 +53,7 @@
     <string name="apps_summary">%1$d via Tor, %2$d direct</string>
     <string name="apps_summary_none">Trackers only for every app</string>
     <string name="apps_identity_summary">Set what each app can learn</string>
-    <string name="compartments_intro">Choose what apps can learn about your phone and whether their network address stays hidden from trackers.</string>
-    <string name="compartments_explanation">Apps try to recognise your phone and to follow you from one app to another. Compartments gives each app its own view of your phone, so an app cannot tell that other apps run on the same phone and cannot recognise the phone itself. For apps you choose, it can also supply substitute location and sensor data, or send their traffic through Tor. It does not make you invisible: apps and their servers still see your network address (unless the app uses Tor), the phone model, and what you enter yourself, such as an account.</string>
+    <string name="compartments_intro">Choose what apps can learn about your phone and whether their network address stays hidden.</string>
     <string name="apps_search_hint">Search apps</string>
     <string name="apps_footer">An app follows the default for new apps until you set it. When the network address of an app is not Trackers only, the list says so after the dot.</string>
     <string name="app_tor_hint">All traffic via Tor</string>
@@ -145,8 +144,8 @@
     <!-- Tripwire screens inside Compartments (ADR-449, Slice 1). -->
     <string name="tripwire_title">Tripwire</string>
     <string name="tripwire_overview_title">App activity</string>
-    <string name="tripwire_overview_summary_clean">Watching all apps · %1$d active</string>
-    <string name="tripwire_overview_summary_bait">Watching all apps · %1$s · %2$d active</string>
+    <string name="tripwire_overview_summary_clean">Watching all apps, %1$d active</string>
+    <string name="tripwire_overview_summary_bait">Watching all apps, %1$s, %2$d active</string>
     <string name="tripwire_settings_title">Tripwire settings</string>
     <string name="tripwire_mode_memory">Memory only</string>
     <string name="tripwire_mode_history">%1$d-day history</string>

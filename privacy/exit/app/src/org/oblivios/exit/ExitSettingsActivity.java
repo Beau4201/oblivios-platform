@@ -7,8 +7,9 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.MenuItem;
+import android.view.View;
 
+import androidx.fragment.app.FragmentActivity;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
@@ -16,12 +17,9 @@ import androidx.preference.SwitchPreferenceCompat;
 
 import com.android.internal.compartments.CompartmentsAppPolicy;
 import com.android.internal.tripwire.TripwireSettings;
-import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity;
+import com.android.settingslib.widget.ButtonPreference;
 
 import java.util.List;
-import com.android.settingslib.widget.ButtonPreference;
-import com.android.settingslib.widget.FooterPreference;
-import com.android.settingslib.widget.TopIntroPreference;
 
 /**
  * The "Compartments" entry under Network &amp; internet (a preference of the Settings app that starts this activity): the one-time
@@ -30,20 +28,11 @@ import com.android.settingslib.widget.TopIntroPreference;
  * the pages of the Settings app (the collapsing toolbar, the preference widgets and the theme of SettingsLib, as the Updater
  * does); the fragment only draws what {@link Presenter} lists and posts each change to {@link ExitRuntime}.
  */
-public final class ExitSettingsActivity extends CollapsingToolbarBaseActivity {
+public final class ExitSettingsActivity extends FragmentActivity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         setContentView(R.layout.settings_activity);
-    }
-
-    @Override
-    public boolean onOptionsItemSelected(MenuItem item) {
-        if (item.getItemId() == android.R.id.home) {
-            finish();
-            return true;
-        }
-        return super.onOptionsItemSelected(item);
     }
 
     /** A line that shows text and is not a control. */
@@ -60,7 +49,7 @@ public final class ExitSettingsActivity extends CollapsingToolbarBaseActivity {
         return p;
     }
 
-    public static final class MainFragment extends CalmPreferenceFragment implements ExitRuntime.Listener {
+    public static final class MainFragment extends SetupPageFragment implements ExitRuntime.Listener {
         private final Handler main = new Handler(Looper.getMainLooper());
         private ExitRuntime rt;
         private CompanyNames names;
@@ -108,6 +97,13 @@ public final class ExitSettingsActivity extends CollapsingToolbarBaseActivity {
                 built = "";
                 render();
             });
+        }
+
+        @Override
+        public void onViewCreated(View view, Bundle savedInstanceState) {
+            super.onViewCreated(view, savedInstanceState);
+            header(R.drawable.ic_shield_24, R.string.app_name);
+            built = "";  // a new view draws its rows and its sentence again
         }
 
         @Override
@@ -226,22 +222,18 @@ public final class ExitSettingsActivity extends CollapsingToolbarBaseActivity {
         }
 
         /**
-         * The page as the reference shows it (ADR-209): a one-sentence intro, the group of the device identity, the group of the
-         * network address with its switch, the page of what stays visible, and one footer. An image without the policy service
-         * has no identity words: only the network address, with the list of apps in its group, and the address-only footer.
+         * The page as the reference shows it (ADR-456): the sentence under the headline, the default identity and the apps,
+         * Tripwire, then the network address with what Compartments does not hide. An image without the policy service has no
+         * identity words: only the network address, with the list of apps in its group.
          */
         private void buildMain(Context ctx, PreferenceScreen screen, ExitRuntime.Snapshot s) {
             CompartmentsAppPolicy defaults = loaded.policy;
             boolean identity = defaults != null;
+            description(identity ? R.string.compartments_intro : R.string.masked_summary);
             if (identity) {
-                TopIntroPreference intro = new TopIntroPreference(ctx);
-                intro.setTitle(R.string.compartments_intro);  // the widget shows its title, as in GrapheneOS's XML pages
-                screen.addPreference(intro);
-                PreferenceCategory group = category(ctx, R.string.identity_title);
+                PreferenceCategory group = group(ctx);
                 screen.addPreference(group);
-                defaultPref = new Preference(ctx);
-                defaultPref.setPersistent(false);
-                defaultPref.setTitle(R.string.identity_defaults_profile);
+                defaultPref = row(ctx, R.drawable.ic_shield_24, R.string.identity_defaults_profile);
                 defaultPref.setIntent(ExitIdentityActivity.intentForDefaults(ctx));
                 group.addPreference(defaultPref);
                 appsPref = appsRow(ctx);
@@ -250,25 +242,22 @@ public final class ExitSettingsActivity extends CollapsingToolbarBaseActivity {
             }
 
             if (loaded.tripwireAvailable) {
-                PreferenceCategory tw = category(ctx, R.string.tripwire_title);
+                PreferenceCategory tw = group(ctx);
                 screen.addPreference(tw);
-                tripwireOverviewPref = new Preference(ctx);
-                tripwireOverviewPref.setPersistent(false);
-                tripwireOverviewPref.setTitle(R.string.tripwire_overview_title);
+                tripwireOverviewPref = row(ctx, R.drawable.ic_eye_24, R.string.tripwire_overview_title);
                 tripwireOverviewPref.setIntent(new Intent(ctx, TripwireOverviewActivity.class));
                 tw.addPreference(tripwireOverviewPref);
-                tripwireSettingsPref = new Preference(ctx);
-                tripwireSettingsPref.setPersistent(false);
-                tripwireSettingsPref.setTitle(R.string.tripwire_settings_title);
+                tripwireSettingsPref = row(ctx, R.drawable.ic_clock_24, R.string.tripwire_settings_title);
                 tripwireSettingsPref.setIntent(new Intent(ctx, TripwireSettingsActivity.class));
                 tw.addPreference(tripwireSettingsPref);
             }
 
-            PreferenceCategory network = category(ctx, R.string.address_title);
+            PreferenceCategory network = group(ctx);
             screen.addPreference(network);
             switchPref = new SwitchPreferenceCompat(ctx);
             switchPref.setPersistent(false);
             switchPref.setTitle(R.string.masked_title);
+            switchPref.setIcon(R.drawable.ic_globe_24);
             switchPref.setOnPreferenceChangeListener((p, v) -> {
                 ExitRuntime.Snapshot now = rt.snapshot();
                 if (now != null && (Boolean) v != (now.consent == Consent.ON)) {
@@ -285,50 +274,48 @@ public final class ExitSettingsActivity extends CollapsingToolbarBaseActivity {
             if (s.choices.damaged()) {
                 network.addPreference(note(ctx, null, getString(R.string.warn_damaged)));
             }
-            overridesPref = new Preference(ctx);
-            overridesPref.setPersistent(false);
-            overridesPref.setTitle(R.string.overrides_title);
+            overridesPref = row(ctx, R.drawable.ic_check_24, R.string.overrides_title);
             overridesPref.setIntent(new Intent(ctx, ExitOverridesActivity.class));
             network.addPreference(overridesPref);
             if (!identity) {
                 appsPref = appsRow(ctx);
                 network.addPreference(appsPref);
             }
+            if (identity) {
+                Preference visible = row(ctx, R.drawable.ic_info_24, R.string.identity_visible_title);
+                visible.setSummary(R.string.identity_visible_summary);
+                visible.setIntent(new Intent(ctx, ExitVisibleActivity.class));
+                network.addPreference(visible);
+            }
 
             if (!s.status.promotions.isEmpty()) {
-                PreferenceCategory promoted = category(ctx, R.string.promoted_title);
+                PreferenceCategory promoted = group(ctx);
+                promoted.setTitle(R.string.promoted_title);
                 screen.addPreference(promoted);
                 promoted.addPreference(note(ctx, null, getString(R.string.promoted_summary)));
                 for (Status.Promoted q : s.status.promotions) {
                     promoted.addPreference(promotedRow(ctx, q));
                 }
             }
-
-            if (identity) {
-                Preference visible = new Preference(ctx);
-                visible.setPersistent(false);
-                visible.setTitle(R.string.identity_visible_title);
-                visible.setSummary(R.string.identity_visible_summary);
-                visible.setIntent(new Intent(ctx, ExitVisibleActivity.class));
-                screen.addPreference(visible);
-            }
-
-            FooterPreference footer = new FooterPreference(ctx);
-            footer.setSummary(identity ? R.string.compartments_explanation : R.string.masked_summary);
-            screen.addPreference(footer);
         }
 
-        private PreferenceCategory category(Context ctx, int title) {
+        /** A card group without a heading. */
+        private PreferenceCategory group(Context ctx) {
             PreferenceCategory c = new PreferenceCategory(ctx);
             c.setPersistent(false);
-            c.setTitle(title);
             return c;
         }
 
-        private Preference appsRow(Context ctx) {
+        private Preference row(Context ctx, int icon, int title) {
             Preference p = new Preference(ctx);
             p.setPersistent(false);
-            p.setTitle(R.string.apps_title);
+            p.setIcon(icon);
+            p.setTitle(title);
+            return p;
+        }
+
+        private Preference appsRow(Context ctx) {
+            Preference p = row(ctx, R.drawable.ic_apps_24, R.string.apps_title);
             p.setIntent(new Intent(ctx, ExitAppsActivity.class));
             return p;
         }
