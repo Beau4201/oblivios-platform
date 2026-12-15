@@ -1,13 +1,13 @@
-From d437e26aa8e98d8ce6fd9af409f48a3a883bcaa1 Mon Sep 17 00:00:00 2001
+From 1aaa1ea1a7c9aea6a08d03ea32bf36f253f84904 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
-Date: Tue, 15 Dec 2026 04:58:09 +0100
-Subject: [PATCH] oblivios: default immediate session end on lock for private
- space
+Date: Tue, 15 Dec 2026 05:27:13 +0100
+Subject: [PATCH 2/3] oblivios: default immediate session end on lock for
+ private space
 
 ---
  .../android/ext/settings/BoolSetting.java     | 34 +++++++++++++++++--
- .../android/ext/settings/ExtSettings.java     | 27 +++++++++++++--
- 2 files changed, 57 insertions(+), 4 deletions(-)
+ .../android/ext/settings/ExtSettings.java     | 32 +++++++++++++++--
+ 2 files changed, 62 insertions(+), 4 deletions(-)
 
 diff --git a/core/java/android/ext/settings/BoolSetting.java b/core/java/android/ext/settings/BoolSetting.java
 index fc6f808..2a60b99 100644
@@ -91,19 +91,21 @@ index fc6f808..2a60b99 100644
          Function<Context, Boolean> supplier = defaultValueSupplier;
          if (supplier != null) {
 diff --git a/core/java/android/ext/settings/ExtSettings.java b/core/java/android/ext/settings/ExtSettings.java
-index aed9344..43ca2cb 100644
+index aed9344..ca6e1fe 100644
 --- a/core/java/android/ext/settings/ExtSettings.java
 +++ b/core/java/android/ext/settings/ExtSettings.java
-@@ -4,6 +4,8 @@ import android.annotation.BoolRes;
+@@ -4,7 +4,10 @@ import android.annotation.BoolRes;
  import android.annotation.IntegerRes;
  import android.annotation.StringRes;
  import android.content.Context;
 +import android.content.pm.UserInfo;
 +import android.os.UserManager;
  import android.provider.Settings;
++import android.util.Log;
  
  import com.android.internal.R;
-@@ -139,8 +141,13 @@ public class ExtSettings {
+ 
+@@ -139,8 +142,13 @@ public class ExtSettings {
      public static final BoolSetting SHOW_SYSTEM_PROCESS_CRASH_NOTIFICATIONS = new BoolSetting(
              Setting.Scope.GLOBAL, Settings.Global.SHOW_SYSTEM_PROCESS_CRASH_NOTIFICATIONS, false);
  
@@ -119,7 +121,7 @@ index aed9344..43ca2cb 100644
  
      public static final BoolSetting ALLOW_CLIPBOARD_READ_BY_DEFAULT = new BoolSetting(
              Setting.Scope.GLOBAL, Settings.Global.ALLOW_CLIPBOARD_READ_BY_DEFAULT,
-@@ -159,4 +166,20 @@ public class ExtSettings {
+@@ -159,4 +167,24 @@ public class ExtSettings {
      public static Function<Context, String> defaultString(@StringRes int res) {
          return ctx -> ctx.getString(res);
      }
@@ -127,15 +129,19 @@ index aed9344..43ca2cb 100644
 +    private static boolean isPrivateProfileUser(Context ctx, int userId) {
 +        UserManager um = ctx.getSystemService(UserManager.class);
 +        if (um == null) {
++            Log.w("ExtSettings", "UserManager unavailable; defaulting delayed-locking disallow "
++                    + "to false for user " + userId);
 +            return false;
 +        }
-+        if (userId == ctx.getUserId()) {
-+            return um.isPrivateProfile();
-+        }
 +        try {
++            if (userId == ctx.getUserId()) {
++                return um.isPrivateProfile();
++            }
 +            UserInfo ui = um.getUserInfo(userId);
 +            return ui != null && ui.isPrivateProfile();
 +        } catch (SecurityException e) {
++            Log.w("ExtSettings", "SecurityException checking private profile for user " + userId
++                    + "; defaulting delayed-locking disallow to false", e);
 +            return false;
 +        }
 +    }

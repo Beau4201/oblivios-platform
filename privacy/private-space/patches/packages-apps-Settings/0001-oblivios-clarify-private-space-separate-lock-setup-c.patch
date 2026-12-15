@@ -1,0 +1,25 @@
+From 6946de7d1d33450404bb082405c6e6a8873f6b18 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Tue, 15 Dec 2026 05:27:44 +0100
+Subject: [PATCH] oblivios: clarify private space separate-lock setup copy
+
+---
+ res/values/strings.xml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index 73e264d..0f0e4d0 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -1623,7 +1623,7 @@
+     <!-- Title for private space lock setup screen. [CHAR LIMIT=90] -->
+     <string name="private_space_lockscreen_title">Choose a new lock for private space?</string>
+     <!-- Summary for the private space lock setup screen. [CHAR LIMIT=NONE] -->
+-    <string name="private_space_lockscreen_summary">You can set a new lock just for private space, or use the same lock you use to unlock your device</string>
++    <string name="private_space_lockscreen_summary">A separate lock protects private space\u2019s encryption key independently of your device screen lock. You can still choose to use your device screen lock.</string>
+     <!-- Action label to use existing device lock for private space. [CHAR LIMIT=50] -->
+     <string name="private_space_use_screenlock_label">Use screen lock</string>
+     <!-- Label for private space lock setup button to choose a new lock. [CHAR LIMIT=50] -->
+-- 
+2.47.3
+

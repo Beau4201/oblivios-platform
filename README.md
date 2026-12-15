@@ -57,7 +57,7 @@ flowchart LR
 
 ## Packages
 
-There are 26 patch packages (as of 2026-12-13). Each has a `README.md` or `SOURCE.md` with its provenance, its patches and the
+There are 27 patch packages (as of 2026-12-15). Each has a `README.md` or `SOURCE.md` with its provenance, its patches and the
 decisions behind them.
 
 ### Privacy and network
@@ -68,6 +68,7 @@ decisions behind them.
 | [`privacy/exit`](privacy/exit/README.md) | The per-app network exit of Compartments: the `exitd` daemon, the exit app, SELinux domains and a resolver-cache patch (ADR-178, ADR-184). |
 | [`privacy/identity-surface`](privacy/identity-surface/README.md) | Five patches that reduce the unit-specific values apps can read or derive: boot properties, sensor bias estimates, EUI-64 addresses (ADR-167, ADR-173). |
 | [`privacy/linkability`](privacy/linkability/README.md) | Fourteen patches that close listed channels through which two apps of one user can link themselves to one device: loopback, clipboard, settings tables, vibrator calibration (ADR-174). |
+| [`privacy/private-space`](privacy/private-space/README.md) | Hardening patches for Android's Private Space (Slice 1, Area A: immediate CE key eviction, `accounts_ce.db` close on stop, `startWithParent=false`, auto-lock fallback and listener wiring, setup copy). |
 | [`privacy/screenshot-detection`](privacy/screenshot-detection/README.md) | One patch that stops the system from telling apps that the user took a screenshot. |
 | [`privacy/tripwire`](privacy/tripwire/README.md) | Counts per app what each data surface was asked, in `system_server`, visible in Compartments: authored and host-checked, not built (ADR-449). |
 

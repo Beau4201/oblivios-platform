@@ -1,17 +1,26 @@
-From a24ac5794c3f93e40fb135ccfec2004602deb86d Mon Sep 17 00:00:00 2001
+From ded28b6883d4174f83a42fa28cb074785440abb7 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
-Date: Tue, 15 Dec 2026 04:53:29 +0100
-Subject: [PATCH] oblivios: close accounts CE database on user stop
+Date: Tue, 15 Dec 2026 05:26:43 +0100
+Subject: [PATCH 1/3] oblivios: close accounts CE database on user stop
 
 ---
- .../android/server/accounts/AccountsDb.java   | 13 ++++++++++-
- .../server/accounts/AccountsDbTest.java       | 22 +++++++++++++++++++
- 2 files changed, 34 insertions(+), 1 deletion(-)
+ .../android/server/accounts/AccountsDb.java   | 15 ++++++--
+ .../server/accounts/AccountsDbTest.java       | 34 +++++++++++++++++++
+ 2 files changed, 47 insertions(+), 2 deletions(-)
 
 diff --git a/services/core/java/com/android/server/accounts/AccountsDb.java b/services/core/java/com/android/server/accounts/AccountsDb.java
-index 338aee3..eaecd02 100644
+index 338aee3..dea87ef 100644
 --- a/services/core/java/com/android/server/accounts/AccountsDb.java
 +++ b/services/core/java/com/android/server/accounts/AccountsDb.java
+@@ -1345,7 +1345,7 @@ class AccountsDb implements AutoCloseable {
+     }
+ 
+ 
+-    private SQLiteDatabase getReadableCeDb() {
++    SQLiteDatabase getReadableCeDb() {
+         if (!mDeDatabase.mCeAttached) {
+             throw new SQLiteException("CE database is not attached");
+         }
 @@ -1454,7 +1454,18 @@ class AccountsDb implements AutoCloseable {
  
      @Override
@@ -33,10 +42,27 @@ index 338aee3..eaecd02 100644
  
      static void deleteDbFileWarnIfFailed(File dbFile) {
 diff --git a/services/tests/servicestests/src/com/android/server/accounts/AccountsDbTest.java b/services/tests/servicestests/src/com/android/server/accounts/AccountsDbTest.java
-index 414080e..8345ebd 100644
+index 414080e..7ef9dbc 100644
 --- a/services/tests/servicestests/src/com/android/server/accounts/AccountsDbTest.java
 +++ b/services/tests/servicestests/src/com/android/server/accounts/AccountsDbTest.java
-@@ -467,4 +467,26 @@ public class AccountsDbTest {
+@@ -22,6 +22,7 @@ import static org.junit.Assert.assertEquals;
+ import static org.junit.Assert.assertFalse;
+ import static org.junit.Assert.assertNull;
+ import static org.junit.Assert.assertTrue;
++import static org.junit.Assert.fail;
+ import static org.mockito.ArgumentMatchers.anyString;
+ import static org.mockito.Mockito.times;
+ import static org.mockito.Mockito.verify;
+@@ -29,6 +30,8 @@ import static org.mockito.Mockito.verify;
+ import android.accounts.Account;
+ import android.content.Context;
+ import android.database.Cursor;
++import android.database.sqlite.SQLiteDatabase;
++import android.database.sqlite.SQLiteException;
+ import android.database.sqlite.SQLiteStatement;
+ import android.os.Build;
+ import android.util.Pair;
+@@ -467,4 +470,35 @@ public class AccountsDbTest {
          assertEquals(0, insertionPoint);
          assertEquals(1, insertionPoint2);
      }
@@ -47,9 +73,18 @@ index 414080e..8345ebd 100644
 +        Account account = new Account("name", "example.com");
 +        mAccountsDb.insertCeAccount(account, "password");
 +        assertTrue(mAccountsDb.isCeDatabaseAttached());
++        SQLiteDatabase ceSqliteDb = mAccountsDb.getReadableCeDb();
++        assertTrue(ceSqliteDb.isOpen());
 +
 +        mAccountsDb.close();
++        assertFalse(ceSqliteDb.isOpen());
 +        assertFalse(mAccountsDb.isCeDatabaseAttached());
++        try {
++            mAccountsDb.findCeAccountId(account);
++            fail("Expected SQLiteException after close");
++        } catch (SQLiteException expected) {
++            // Expected: CE database is detached and closed.
++        }
 +
 +        // Second close must be idempotent and never throw.
 +        mAccountsDb.close();

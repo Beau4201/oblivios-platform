@@ -45,12 +45,19 @@ public final class PrivateSpaceAreaATest {
         private final Map<Integer, UserInfoStub> users = new HashMap<>();
         private final boolean callerIsPrivateProfile;
         private final boolean throwSecurityOnGetUserInfo;
+        private final boolean throwSecurityOnIsPrivateProfile;
         int isPrivateProfileCalls;
         int getUserInfoCalls;
 
         UserManagerStub(boolean callerIsPrivateProfile, boolean throwSecurityOnGetUserInfo) {
+            this(callerIsPrivateProfile, throwSecurityOnGetUserInfo, false);
+        }
+
+        UserManagerStub(boolean callerIsPrivateProfile, boolean throwSecurityOnGetUserInfo,
+                boolean throwSecurityOnIsPrivateProfile) {
             this.callerIsPrivateProfile = callerIsPrivateProfile;
             this.throwSecurityOnGetUserInfo = throwSecurityOnGetUserInfo;
+            this.throwSecurityOnIsPrivateProfile = throwSecurityOnIsPrivateProfile;
             users.put(USER_SYSTEM, new UserInfoStub(USER_SYSTEM, false));
             users.put(USER_PRIVATE, new UserInfoStub(USER_PRIVATE, true));
             users.put(USER_WORK, new UserInfoStub(USER_WORK, false));
@@ -58,6 +65,9 @@ public final class PrivateSpaceAreaATest {
 
         boolean isPrivateProfile() {
             isPrivateProfileCalls++;
+            if (throwSecurityOnIsPrivateProfile) {
+                throw new SecurityException("missing MANAGE_USERS / QUERY_USERS / INTERACT_ACROSS_USERS");
+            }
             return callerIsPrivateProfile;
         }
 
@@ -161,22 +171,61 @@ public final class PrivateSpaceAreaATest {
         }
     }
 
+    private static int sExtSettingsWarningCount;
+
     /**
      * Exact model of ExtSettings.isPrivateProfileUser(Context, int).
      */
     private static boolean isPrivateProfileUser(ContextStub ctx, int userId) {
         UserManagerStub um = ctx.getUserManager();
         if (um == null) {
+            sExtSettingsWarningCount++;
             return false;
         }
-        if (userId == ctx.getUserId()) {
-            return um.isPrivateProfile();
-        }
         try {
+            if (userId == ctx.getUserId()) {
+                return um.isPrivateProfile();
+            }
             UserInfoStub ui = um.getUserInfo(userId);
             return ui != null && ui.isPrivateProfile();
         } catch (SecurityException e) {
+            sExtSettingsWarningCount++;
             return false;
+        }
+    }
+
+    /**
+     * Exact model of UserManagerService auto-lock keyguard listener lifecycle (PS-02 / PS-REV-02).
+     */
+    static final class AutoLockListenerModel {
+        boolean privateProfileExists;
+        boolean listenerRegistered;
+        int addCalls;
+        int removeCalls;
+        Integer storedPreference;
+
+        void setOrUpdateAutoLockPreferenceForPrivateProfile(int autoLockPreference) {
+            if (!privateProfileExists) {
+                return;
+            }
+            if (autoLockPreference == AUTO_LOCK_ON_DEVICE_LOCK) {
+                if (!listenerRegistered) {
+                    addCalls++;
+                    listenerRegistered = true;
+                }
+            } else {
+                removeCalls++;
+                listenerRegistered = false;
+            }
+        }
+
+        void onSystemReady() {
+            setOrUpdateAutoLockPreferenceForPrivateProfile(resolveAutoLockPreference(storedPreference));
+        }
+
+        void onPrivateProfileCreated() {
+            privateProfileExists = true;
+            setOrUpdateAutoLockPreferenceForPrivateProfile(resolveAutoLockPreference(storedPreference));
         }
     }
 
@@ -327,6 +376,15 @@ public final class PrivateSpaceAreaATest {
         assertTrue(setting.get(psPerUserCtx), "same-user private context -> true without getUserInfo");
         assertEquals(1, psPerUserUm.isPrivateProfileCalls, "same-user path calls isPrivateProfile");
         assertEquals(0, psPerUserUm.getUserInfoCalls, "same-user path skips getUserInfo");
+
+        // Same-user SecurityException (cross-user context without MANAGE_USERS/QUERY_USERS)
+        // must also be caught and logged instead of throwing (PS-REV-03).
+        int warningsBefore = sExtSettingsWarningCount;
+        UserManagerStub deniedSameUserUm = new UserManagerStub(true, true, true);
+        ContextStub deniedSameUserCtx = new ContextStub(USER_PRIVATE, deniedSameUserUm);
+        assertFalse(setting.get(deniedSameUserCtx), "same-user SecurityException -> false");
+        assertEquals(1, deniedSameUserUm.isPrivateProfileCalls, "same-user denied calls isPrivateProfile");
+        assertEquals(warningsBefore + 1, sExtSettingsWarningCount, "same-user SecurityException logged");
     }
 
     private static void testAccountsDbCloseClosesBothAndIsIdempotent() {
@@ -385,6 +443,32 @@ public final class PrivateSpaceAreaATest {
                 "explicit after-restart opt-out preserved");
     }
 
+    private static void testAutoLockListenerArmedOnPostBootCreationAndDeduplicated() {
+        // Scenario 1: Boot with no Private Space, then pm create-user with unset setting (PS-REV-02).
+        AutoLockListenerModel ums = new AutoLockListenerModel();
+        ums.onSystemReady();
+        assertFalse(ums.listenerRegistered, "boot without private space registers nothing");
+        assertEquals(0, ums.addCalls, "zero add calls before creation");
+
+        ums.onPrivateProfileCreated();
+        assertTrue(ums.listenerRegistered, "post-boot creation arms keyguard listener");
+        assertEquals(1, ums.addCalls, "keyguard listener added once on creation");
+
+        // Re-evaluating ON_DEVICE_LOCK must not register a duplicate listener.
+        ums.setOrUpdateAutoLockPreferenceForPrivateProfile(AUTO_LOCK_ON_DEVICE_LOCK);
+        assertEquals(1, ums.addCalls, "duplicate ON_DEVICE_LOCK does not re-add listener");
+
+        // Switching to AFTER_DEVICE_RESTART (e.g. during Settings setup wizard) unregisters cleanly.
+        ums.setOrUpdateAutoLockPreferenceForPrivateProfile(AUTO_LOCK_AFTER_DEVICE_RESTART);
+        assertFalse(ums.listenerRegistered, "AFTER_DEVICE_RESTART unregisters listener");
+        assertEquals(1, ums.removeCalls, "remove called once");
+
+        // Switching back to ON_DEVICE_LOCK (SetupPreFinishDelayFragment) re-registers once.
+        ums.setOrUpdateAutoLockPreferenceForPrivateProfile(AUTO_LOCK_ON_DEVICE_LOCK);
+        assertTrue(ums.listenerRegistered, "ON_DEVICE_LOCK re-registers after removal");
+        assertEquals(2, ums.addCalls, "re-registered exactly once");
+    }
+
     private static void testMutationControlsCatchBrokenImplementations() {
         // Mutant 1: memoizing defaultValueSupplier fails cross-user isolation.
         ContextStub sysCtx = new ContextStub(USER_SYSTEM, new UserManagerStub(false, false));
@@ -411,6 +495,7 @@ public final class PrivateSpaceAreaATest {
                 PrivateSpaceAreaATest::testBoolSettingCrossUserSecurityExceptionAndNullManager,
                 PrivateSpaceAreaATest::testAccountsDbCloseClosesBothAndIsIdempotent,
                 PrivateSpaceAreaATest::testAutoLockFallbackAndOptOutPersistence,
+                PrivateSpaceAreaATest::testAutoLockListenerArmedOnPostBootCreationAndDeduplicated,
                 PrivateSpaceAreaATest::testMutationControlsCatchBrokenImplementations,
         };
         for (int i = 0; i < tests.length; i++) {
