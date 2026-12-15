@@ -1,0 +1,45 @@
+From 46239ccd73b2c4ed6df2cc866afb31b200814809 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Tue, 15 Dec 2026 03:45:13 +0100
+Subject: [PATCH] oblivios: let the autofill chips take the strip from the
+ contact notice
+
+The keyboard shows its notice about contact names at its first layout and until it is tapped or times out, and the chip row yielded to it, so a new phone offered no login chip. The notice now waits while there are chips and returns when they are gone.
+---
+ .../latin/suggestions/SuggestionStripPasteController.java     | 4 ++--
+ .../inputmethod/latin/suggestions/SuggestionStripView.java    | 4 ++++
+ 2 files changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/java/src/com/android/inputmethod/latin/suggestions/SuggestionStripPasteController.java b/java/src/com/android/inputmethod/latin/suggestions/SuggestionStripPasteController.java
+index f66e4c7..3bea089 100644
+--- a/java/src/com/android/inputmethod/latin/suggestions/SuggestionStripPasteController.java
++++ b/java/src/com/android/inputmethod/latin/suggestions/SuggestionStripPasteController.java
+@@ -109,8 +109,8 @@ final class SuggestionStripPasteController
+             return;
+         }
+         mAutofillChipsShown = shown;
+-        if (mImportantNoticeStrip.getVisibility() != View.VISIBLE
+-                && mPasteActions.getVisibility() != View.VISIBLE) {
++        // oblivios: chips take the cell of the contact notice too (owner, 2026-12-15).
++        if (mPasteActions.getVisibility() != View.VISIBLE) {
+             showSuggestionsStrip();
+         }
+     }
+diff --git a/java/src/com/android/inputmethod/latin/suggestions/SuggestionStripView.java b/java/src/com/android/inputmethod/latin/suggestions/SuggestionStripView.java
+index bcb204d..695b828 100644
+--- a/java/src/com/android/inputmethod/latin/suggestions/SuggestionStripView.java
++++ b/java/src/com/android/inputmethod/latin/suggestions/SuggestionStripView.java
+@@ -275,6 +275,10 @@ public final class SuggestionStripView extends RelativeLayout implements
+     // it has been shown once already or not, and if in the setup wizard). If applicable, it shows
+     // the notice. In all cases, it returns true if it was shown, false otherwise.
+     public boolean maybeShowImportantNoticeTitle() {
++        // oblivios: autofill chips come before the contact notice; it may show again when they are gone.
++        if (hasAutofillChips()) {
++            return false;
++        }
+         final SettingsValues currentSettingsValues = Settings.getInstance().getCurrent();
+         if (!ImportantNoticeUtils.shouldShowImportantNotice(getContext(), currentSettingsValues)) {
+             return false;
+-- 
+2.47.3
+

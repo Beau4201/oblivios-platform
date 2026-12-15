@@ -14,6 +14,8 @@ Rules:
   G4  method.xml declares supportsInlineSuggestions and not supportsInlineSuggestionsWithTouchExploration
   G5  the strip layout has the chip row
   G6  the controller offers again after typing only when the editor is empty (ADR-207), and does so somewhere
+  G7  the contact notice never takes the strip from the chips: it does not show while there are chips, and chips that
+      appear take its cell
 """
 import os
 import re
@@ -30,8 +32,25 @@ def strip_comments(text):
     return re.sub(r"//[^\n]*", "", text)
 
 
+NOTICE_GATE = re.compile(r"if\s*\(\s*hasAutofillChips\(\)\s*\)\s*\{\s*return false;")
+
+
+def check_notice(sources):
+    bad = []
+    view = re.search(r"boolean maybeShowImportantNoticeTitle\(\)\s*\{(.*?)showImportantNoticeStrip\(\)",
+                     sources.get("SuggestionStripView.java", ""), re.S)
+    if not view or not NOTICE_GATE.search(view.group(1)):
+        bad.append("G7 SuggestionStripView.java: the contact notice can show over the chips")
+    paste = re.search(r"void setAutofillChipsShown\([^)]*\)\s*\{(.*?)\n    \}",
+                      sources.get("SuggestionStripPasteController.java", ""), re.S)
+    if not paste or "mImportantNoticeStrip" in paste.group(1):
+        bad.append("G7 SuggestionStripPasteController.java: chips that appear do not take the cell of the notice")
+    return bad
+
+
 def check(root):
     bad = []
+    sources = {}
     controller = False
     src = os.path.join(root, "src")
     for dirpath, _, names in os.walk(src):
@@ -40,6 +59,7 @@ def check(root):
                 continue
             path = os.path.join(dirpath, n)
             text = strip_comments(open(path, encoding="utf-8").read())
+            sources[n] = text
             for m in READERS.finditer(text):
                 bad.append(f"G1 {os.path.relpath(path, root)}: {m.group(0)}")
             if n.startswith("AutofillChip"):
@@ -55,6 +75,7 @@ def check(root):
                         bad.append(f"G6 {os.path.relpath(path, root)}: the offer returns without asking whether the field is empty")
     if not controller:
         bad.append("G6 AutofillChipController.java is missing")
+    bad.extend(check_notice(sources))
     manifest = open(os.path.join(root, "AndroidManifest.xml"), encoding="utf-8").read()
     for m in FORBIDDEN_PERMISSION.finditer(re.sub(r"<!--.*?-->", "", manifest, flags=re.S)):
         bad.append(f"G3 AndroidManifest.xml: {m.group(0)}")
@@ -75,6 +96,8 @@ GOOD = {
     "res/layout/suggestions_strip.xml": '<merge><com.android.inputmethod.latin.suggestions.AutofillChipRow android:id="@+id/autofill_chips"/></merge>',
     "src/a/AutofillChipController.java": "class A { void f(Object s) { s.inflate(); if (mPolicy.typed() && mListener.isFieldEmpty()) { mPolicy.onFieldEmpty(); } } }",
     "src/a/Other.java": "// getAutofillHints in a comment is fine\nclass B { void g() { android.util.Log.d(\"t\", \"x\"); } }",
+    "src/a/SuggestionStripView.java": "class V { boolean maybeShowImportantNoticeTitle() { if (hasAutofillChips()) { return false; } c.showImportantNoticeStrip(); return true; } }",
+    "src/a/SuggestionStripPasteController.java": "class P {\n    void setAutofillChipsShown(final boolean shown) {\n        showSuggestionsStrip();\n    }\n    void showImportantNoticeStrip() { mImportantNoticeStrip.setVisibility(0); }\n}",
 }
 
 
@@ -105,6 +128,8 @@ def selftest():
         ("G5 no chip row", {"res/layout/suggestions_strip.xml": "<merge/>"}, "G5"),
         ("G6 offers again without asking the field", {"src/a/AutofillChipController.java": "class A { void f() { mPolicy.onFieldEmpty(); } }"}, "G6"),
         ("G6 never offers again", {"src/a/AutofillChipController.java": "class A { void f(Object s) { s.inflate(); } }"}, "G6"),
+        ("G7 the notice shows over chips", {"src/a/SuggestionStripView.java": "class V { boolean maybeShowImportantNoticeTitle() { c.showImportantNoticeStrip(); return true; } }"}, "G7"),
+        ("G7 chips yield to the notice", {"src/a/SuggestionStripPasteController.java": "class P {\n    void setAutofillChipsShown(final boolean shown) {\n        if (mImportantNoticeStrip.getVisibility() != 0) { showSuggestionsStrip(); }\n    }\n}"}, "G7"),
     ]
     failures = 0
     for name, changes, rule in cases:
