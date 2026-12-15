@@ -53,4 +53,6 @@ git -C packages/apps/Settings am <path>/privacy/private-space/patches/packages-a
   those of the disposable repository and `strings.xml` is `0f0e4d0` as the patch says. The series lie in
   `/srv/oblivios/landing-20261215-private-space/`.
 - Not yet run: module and emulator build (owner, 2026-12-15: no build yet), `AccountsDbTest`, and the emulator rows
-  `PSP-001`, `PSP-002`, `PSP-010` and `PSP-011`. The emulator tree does not hold the three commits.
+  `PSP-001`, `PSP-002`, `PSP-010` and `PSP-011`.
+- Landed on the emulator tree on 2026-12-15 (owner): `frameworks/base` `2e225a9483b3` (tree `ed89b2453fbc`),
+  `packages/apps/Settings` `79ddd02ced4a`; the blobs of the changed files equal those of the build tree. Not built there.

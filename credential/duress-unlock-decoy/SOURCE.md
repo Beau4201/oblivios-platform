@@ -1296,8 +1296,11 @@ The version stays empty: none is invented. Nothing in the decoy shows it, and th
 
 ### Drawn screenshots in Dutch for a Dutch persona (ADR-455)
 
-Written on the build server's `packages/apps/Settings` `3635d8faeb0`. **Not landed**, neither on the build server nor on the
-emulator tree; in no image.
+Written on the build server's `packages/apps/Settings` `3635d8faeb0`. Landed on 2026-12-15 (owner): `450cfe065395` on
+`8f13c2e5e635` on the build tree (branch `oblivios-2026110200`), `339e9278af3f` on the emulator tree, the three changed
+blobs equal on both; in no image. The content library of `oblivios-services` `5e7b040`, rebuilt after a 1000-seed harness
+run (810 plans built, 190 refused, 53 rules, none reporting), is vendored on both trees (`bbc70bf5ecdb`, jar SHA-256
+`8bc0f250d31548fbcf6b44fe2ba67dcc1d725415b95956c43c5ef3b4aee8eba3`).
 
 | Patch | Row | Change | Checked |
 | --- | --- | --- | --- |
