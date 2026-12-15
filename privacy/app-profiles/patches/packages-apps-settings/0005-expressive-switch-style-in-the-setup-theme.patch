@@ -1,0 +1,27 @@
+From e78502f20bb11ea93d23b936f96f475ee6c86b4b Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Tue, 15 Dec 2026 21:14:02 +0100
+Subject: [PATCH] app-profiles: give the setup theme the expressive switch
+ style
+
+---
+ res/values/themes_app_profiles.xml | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/res/values/themes_app_profiles.xml b/res/values/themes_app_profiles.xml
+index 2bea3bd..9287dcc 100644
+--- a/res/values/themes_app_profiles.xml
++++ b/res/values/themes_app_profiles.xml
+@@ -10,6 +10,9 @@
+         <item name="android:listPreferredItemPaddingStart">@dimen/settingslib_expressive_space_small1</item>
+         <item name="android:listPreferredItemPaddingEnd">@dimen/settingslib_expressive_space_small1</item>
+         <item name="android:listPreferredItemHeightSmall">@dimen/settingslib_expressive_space_large3</item>
++        <!-- The switch row of SettingsLib reads its size from this attribute; only Theme.SettingsBase.Expressive sets it, and a
++             theme that descends from SudThemeGlifV4 does not: the row then fails with "You must supply a layout_width". -->
++        <item name="expressiveSwitchStyle">@style/SettingslibSwitchStyle.Expressive</item>
+     </style>
+ 
+     <style name="PreferenceTheme.AppProfiles.Setup" parent="PreferenceTheme.SettingsLib.Expressive">
+-- 
+2.47.3
+
