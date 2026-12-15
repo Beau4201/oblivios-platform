@@ -1,0 +1,2315 @@
+From 8fefa3c6e0ef48bb2b0e87ded6277919890055f9 Mon Sep 17 00:00:00 2001
+From: beau4201 <binglebangle5@proton.me>
+Date: Tue, 15 Dec 2026 16:14:48 +0100
+Subject: [PATCH] app-profiles: add, name, manage and delete a profile in
+ Settings
+
+A flow of four setup-style steps adds a second profile of an app: what it is, the name and badge, what it may see, and ready. The service creates nothing before Create. An overview lists the apps that have profiles and the profile slots, with the Google Play switch of each slot when Play is installed. App Info of a profile gets Edit name and badge and Delete profile; an app that has profiles asks which copies an uninstall removes (ADR-371, ADR-456).
+---
+ AndroidManifest.xml                           |  31 ++
+ res/drawable/ic_app_profile_badge_00.xml      |   8 +
+ res/drawable/ic_app_profile_badge_01.xml      |   8 +
+ res/drawable/ic_app_profile_badge_02.xml      |   8 +
+ res/drawable/ic_app_profile_badge_03.xml      |   8 +
+ res/drawable/ic_app_profile_badge_04.xml      |   8 +
+ res/drawable/ic_app_profile_badge_05.xml      |   8 +
+ res/drawable/ic_app_profile_badge_06.xml      |   8 +
+ res/drawable/ic_app_profile_badge_07.xml      |   8 +
+ res/drawable/ic_app_profile_badge_08.xml      |   8 +
+ res/drawable/ic_app_profile_badge_09.xml      |   8 +
+ res/drawable/ic_app_profile_badge_10.xml      |   8 +
+ res/drawable/ic_app_profile_badge_11.xml      |   8 +
+ res/drawable/ic_app_profile_copy.xml          |   7 +
+ res/drawable/ic_app_profile_edit.xml          |   7 +
+ res/drawable/ic_app_profile_eye.xml           |   7 +
+ res/drawable/ic_app_profile_folder.xml        |   7 +
+ res/drawable/ic_app_profile_play.xml          |   7 +
+ res/layout/app_profile_setup_preference.xml   |   8 +
+ res/values/colors_app_profiles.xml            |  14 +
+ res/values/strings_app_profiles.xml           | 117 ++++++
+ res/values/themes_app_profiles.xml            |  22 ++
+ .../appprofiles/AddAppProfileActivity.java    | 366 ++++++++++++++++++
+ .../settings/appprofiles/AppProfileDraft.java |  55 +++
+ .../appprofiles/AppProfileSetupFragment.java  | 125 ++++++
+ .../settings/appprofiles/AppProfiles.java     | 181 +++++++++
+ .../AppProfilesOverviewActivity.java          | 283 ++++++++++++++
+ .../appprofiles/DeleteAppProfileActivity.java | 120 ++++++
+ .../appprofiles/EditAppProfileActivity.java   | 128 ++++++
+ .../appprofiles/ProfileDraftHost.java         |  26 ++
+ .../appprofiles/ProfileNameFragment.java      | 230 +++++++++++
+ .../spa/app/appinfo/AppInfoSettings.kt        |   1 +
+ .../spa/app/appinfo/AppProfilesPreference.kt  |  86 ++++
+ .../spa/app/appinfo/AppUninstallButton.kt     |  61 +++
+ 34 files changed, 1985 insertions(+)
+ create mode 100644 res/drawable/ic_app_profile_badge_00.xml
+ create mode 100644 res/drawable/ic_app_profile_badge_01.xml
+ create mode 100644 res/drawable/ic_app_profile_badge_02.xml
+ create mode 100644 res/drawable/ic_app_profile_badge_03.xml
+ create mode 100644 res/drawable/ic_app_profile_badge_04.xml
+ create mode 100644 res/drawable/ic_app_profile_badge_05.xml
+ create mode 100644 res/drawable/ic_app_profile_badge_06.xml
+ create mode 100644 res/drawable/ic_app_profile_badge_07.xml
+ create mode 100644 res/drawable/ic_app_profile_badge_08.xml
+ create mode 100644 res/drawable/ic_app_profile_badge_09.xml
+ create mode 100644 res/drawable/ic_app_profile_badge_10.xml
+ create mode 100644 res/drawable/ic_app_profile_badge_11.xml
+ create mode 100644 res/drawable/ic_app_profile_copy.xml
+ create mode 100644 res/drawable/ic_app_profile_edit.xml
+ create mode 100644 res/drawable/ic_app_profile_eye.xml
+ create mode 100644 res/drawable/ic_app_profile_folder.xml
+ create mode 100644 res/drawable/ic_app_profile_play.xml
+ create mode 100644 res/layout/app_profile_setup_preference.xml
+ create mode 100644 res/values/colors_app_profiles.xml
+ create mode 100644 res/values/strings_app_profiles.xml
+ create mode 100644 res/values/themes_app_profiles.xml
+ create mode 100644 src/com/android/settings/appprofiles/AddAppProfileActivity.java
+ create mode 100644 src/com/android/settings/appprofiles/AppProfileDraft.java
+ create mode 100644 src/com/android/settings/appprofiles/AppProfileSetupFragment.java
+ create mode 100644 src/com/android/settings/appprofiles/AppProfiles.java
+ create mode 100644 src/com/android/settings/appprofiles/AppProfilesOverviewActivity.java
+ create mode 100644 src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
+ create mode 100644 src/com/android/settings/appprofiles/EditAppProfileActivity.java
+ create mode 100644 src/com/android/settings/appprofiles/ProfileDraftHost.java
+ create mode 100644 src/com/android/settings/appprofiles/ProfileNameFragment.java
+ create mode 100644 src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 0f0e4db..11cd872 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -122,6 +122,9 @@
+     <uses-permission android:name="android.permission.NETWORK_SETTINGS" />
+     <!-- ObliviOS (ADR-208): the profile label of one app, for the summary of the Compartments row on its info page. -->
+     <uses-permission android:name="org.oblivios.permission.READ_COMPARTMENT_PROFILE" />
++    <!-- App Profiles (ADR-371, ADR-456): the privileged allowlist of this package grants both; the pages call the service. -->
++    <uses-permission android:name="org.oblivios.permission.MANAGE_APP_PROFILES" />
++    <uses-permission android:name="org.oblivios.permission.READ_APP_PROFILES" />
+     <uses-permission android:name="android.permission.TEST_BLACKLISTED_PASSWORD" />
+     <uses-permission android:name="android.permission.USE_RESERVED_DISK" />
+     <uses-permission android:name="android.permission.MANAGE_SCOPED_ACCESS_DIRECTORY_PERMISSIONS" />
+@@ -6505,5 +6508,33 @@
+                 android:value="@string/menu_key_apps"/>
+         </activity>
+ 
++        <!-- App Profiles (ADR-371, ADR-456). Every page ends itself in a user other than the owner. -->
++        <activity android:name=".appprofiles.AppProfilesOverviewActivity"
++            android:label="@string/app_profiles_title"
++            android:theme="@style/Theme.AppProfiles.Setup"
++            android:exported="false" />
++
++        <!-- Started by Launcher3 (long press, "Add profile") and by the overview; only a holder of MANAGE_APP_PROFILES may start
++             it. The configuration changes are handled in place so that the activity is not recreated while the service creates
++             the profile. -->
++        <activity android:name=".appprofiles.AddAppProfileActivity"
++            android:label="@string/app_profiles_title"
++            android:theme="@style/Theme.AppProfiles.Setup"
++            android:permission="org.oblivios.permission.MANAGE_APP_PROFILES"
++            android:excludeFromRecents="true"
++            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|fontScale|density|uiMode|locale|layoutDirection"
++            android:exported="true" />
++
++        <activity android:name=".appprofiles.EditAppProfileActivity"
++            android:label="@string/app_profile_edit_title"
++            android:theme="@style/Theme.AppProfiles.Setup"
++            android:excludeFromRecents="true"
++            android:exported="false" />
++
++        <activity android:name=".appprofiles.DeleteAppProfileActivity"
++            android:label="@string/app_profile_delete_title"
++            android:theme="@style/Theme.AppProfiles.Setup"
++            android:excludeFromRecents="true"
++            android:exported="false" />
+     </application>
+ </manifest>
+diff --git a/res/drawable/ic_app_profile_badge_00.xml b/res/drawable/ic_app_profile_badge_00.xml
+new file mode 100644
+index 0000000..881e62d
+--- /dev/null
++++ b/res/drawable/ic_app_profile_badge_00.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<!-- Badge glyph 0: work. The glyph set is the contract with Launcher3 and SystemUI (index 0..11). -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path android:fillColor="#FF000000" android:pathData="M20,6h-4V4c0,-1.11 -0.89,-2 -2,-2h-4c-1.11,0 -2,0.89 -2,2v2H4c-1.11,0 -1.99,0.89 -1.99,2L2,19c0,1.11 0.89,2 2,2h16c1.11,0 2,-0.89 2,-2V8c0,-1.11 -0.89,-2 -2,-2zM14,6h-4V4h4v2z"/>
++</vector>
+diff --git a/res/drawable/ic_app_profile_badge_01.xml b/res/drawable/ic_app_profile_badge_01.xml
+new file mode 100644
+index 0000000..00468d7
+--- /dev/null
++++ b/res/drawable/ic_app_profile_badge_01.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<!-- Badge glyph 1: home. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path android:fillColor="#FF000000" android:pathData="M10,20v-6h4v6h5v-8h3L12,3 2,12h3v8z"/>
++</vector>
+diff --git a/res/drawable/ic_app_profile_badge_02.xml b/res/drawable/ic_app_profile_badge_02.xml
+new file mode 100644
+index 0000000..064e700
+--- /dev/null
++++ b/res/drawable/ic_app_profile_badge_02.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<!-- Badge glyph 2: star. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path android:fillColor="#FF000000" android:pathData="M12,17.27L18.18,21l-1.64,-7.03L22,9.24l-7.19,-0.61L12,2 9.19,8.63 2,9.24l5.46,4.73L5.82,21z"/>
++</vector>
+diff --git a/res/drawable/ic_app_profile_badge_03.xml b/res/drawable/ic_app_profile_badge_03.xml
+new file mode 100644
+index 0000000..a8d7ee4
+--- /dev/null
++++ b/res/drawable/ic_app_profile_badge_03.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<!-- Badge glyph 3: heart. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path android:fillColor="#FF000000" android:pathData="M12,21.35l-1.45,-1.32C5.4,15.36 2,12.28 2,8.5 2,5.42 4.42,3 7.5,3c1.74,0 3.41,0.81 4.5,2.09C13.09,3.81 14.76,3 16.5,3 19.58,3 22,5.42 22,8.5c0,3.78 -3.4,6.86 -8.55,11.54L12,21.35z"/>
++</vector>
+diff --git a/res/drawable/ic_app_profile_badge_04.xml b/res/drawable/ic_app_profile_badge_04.xml
+new file mode 100644
+index 0000000..6f8dfbe
+--- /dev/null
++++ b/res/drawable/ic_app_profile_badge_04.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<!-- Badge glyph 4: shield. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path android:fillColor="#FF000000" android:pathData="M12,1L3,5v6c0,5.55 3.84,10.74 9,12 5.16,-1.26 9,-6.45 9,-12V5l-9,-4z"/>
++</vector>
+diff --git a/res/drawable/ic_app_profile_badge_05.xml b/res/drawable/ic_app_profile_badge_05.xml
+new file mode 100644
+index 0000000..79288bf
+--- /dev/null
++++ b/res/drawable/ic_app_profile_badge_05.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<!-- Badge glyph 5: bolt. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path android:fillColor="#FF000000" android:pathData="M7,2v11h3v9l7,-12h-4l4,-8z"/>
++</vector>
+diff --git a/res/drawable/ic_app_profile_badge_06.xml b/res/drawable/ic_app_profile_badge_06.xml
+new file mode 100644
+index 0000000..f67d00f
+--- /dev/null
++++ b/res/drawable/ic_app_profile_badge_06.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<!-- Badge glyph 6: flag. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path android:fillColor="#FF000000" android:pathData="M14.4,6L14,4H5v17h2v-7h5.6l0.4,2h7V6z"/>
++</vector>
+diff --git a/res/drawable/ic_app_profile_badge_07.xml b/res/drawable/ic_app_profile_badge_07.xml
+new file mode 100644
+index 0000000..1789670
+--- /dev/null
++++ b/res/drawable/ic_app_profile_badge_07.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<!-- Badge glyph 7: globe. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path android:fillColor="#FF000000" android:pathData="M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM11,19.93c-3.95,-0.49 -7,-3.85 -7,-7.93 0,-0.62 0.08,-1.21 0.21,-1.79L9,15v1c0,1.1 0.9,2 2,2v1.93zM17.9,17.39c-0.26,-0.81 -1,-1.39 -1.9,-1.39h-1v-3c0,-0.55 -0.45,-1 -1,-1H8v-2h2c0.55,0 1,-0.45 1,-1V7h2c1.1,0 2,-0.9 2,-2v-0.41c2.93,1.19 5,4.06 5,7.41 0,2.08 -0.8,3.97 -2.1,5.39z"/>
++</vector>
+diff --git a/res/drawable/ic_app_profile_badge_08.xml b/res/drawable/ic_app_profile_badge_08.xml
+new file mode 100644
+index 0000000..599fcec
+--- /dev/null
++++ b/res/drawable/ic_app_profile_badge_08.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<!-- Badge glyph 8: cloud. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path android:fillColor="#FF000000" android:pathData="M19.35,10.04C18.67,6.59 15.64,4 12,4 9.11,4 6.6,5.64 5.35,8.04 2.34,8.36 0,10.91 0,14c0,3.31 2.69,6 6,6h13c2.76,0 5,-2.24 5,-5 0,-2.64 -2.05,-4.78 -4.65,-4.96z"/>
++</vector>
+diff --git a/res/drawable/ic_app_profile_badge_09.xml b/res/drawable/ic_app_profile_badge_09.xml
+new file mode 100644
+index 0000000..ab6273e
+--- /dev/null
++++ b/res/drawable/ic_app_profile_badge_09.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<!-- Badge glyph 9: lock. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path android:fillColor="#FF000000" android:pathData="M18,8h-1V6c0,-2.76 -2.24,-5 -5,-5S7,3.24 7,6v2H6c-1.1,0 -2,0.9 -2,2v10c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V10c0,-1.1 -0.9,-2 -2,-2zM12,17c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2 2,0.9 2,2 -0.9,2 -2,2zM15.1,8H8.9V6c0,-1.71 1.39,-3.1 3.1,-3.1 1.71,0 3.1,1.39 3.1,3.1v2z"/>
++</vector>
+diff --git a/res/drawable/ic_app_profile_badge_10.xml b/res/drawable/ic_app_profile_badge_10.xml
+new file mode 100644
+index 0000000..d291216
+--- /dev/null
++++ b/res/drawable/ic_app_profile_badge_10.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<!-- Badge glyph 10: person. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path android:fillColor="#FF000000" android:pathData="M12,12c2.21,0 4,-1.79 4,-4s-1.79,-4 -4,-4 -4,1.79 -4,4 1.79,4 4,4zM12,14c-2.67,0 -8,1.34 -8,4v2h16v-2c0,-2.66 -5.33,-4 -8,-4z"/>
++</vector>
+diff --git a/res/drawable/ic_app_profile_badge_11.xml b/res/drawable/ic_app_profile_badge_11.xml
+new file mode 100644
+index 0000000..71903c4
+--- /dev/null
++++ b/res/drawable/ic_app_profile_badge_11.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<!-- Badge glyph 11: bookmark. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path android:fillColor="#FF000000" android:pathData="M17,3H7c-1.1,0 -1.99,0.9 -1.99,2L5,21l7,-3 7,3V5c0,-1.1 -0.9,-2 -2,-2z"/>
++</vector>
+diff --git a/res/drawable/ic_app_profile_copy.xml b/res/drawable/ic_app_profile_copy.xml
+new file mode 100644
+index 0000000..789b7e2
+--- /dev/null
++++ b/res/drawable/ic_app_profile_copy.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:tint="?android:attr/colorAccent">
++    <path android:fillColor="#FF000000" android:pathData="M16,1H4c-1.1,0 -2,0.9 -2,2v14h2V3h12V1zM19,5H8c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2V7c0,-1.1 -0.9,-2 -2,-2zM19,21H8V7h11v14z"/>
++</vector>
+diff --git a/res/drawable/ic_app_profile_edit.xml b/res/drawable/ic_app_profile_edit.xml
+new file mode 100644
+index 0000000..48b20bf
+--- /dev/null
++++ b/res/drawable/ic_app_profile_edit.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path android:fillColor="#FF000000" android:pathData="M3,17.25V21h3.75L17.81,9.94l-3.75,-3.75L3,17.25zM20.71,7.04c0.39,-0.39 0.39,-1.02 0,-1.41l-2.34,-2.34c-0.39,-0.39 -1.02,-0.39 -1.41,0l-1.83,1.83 3.75,3.75 1.83,-1.83z"/>
++</vector>
+diff --git a/res/drawable/ic_app_profile_eye.xml b/res/drawable/ic_app_profile_eye.xml
+new file mode 100644
+index 0000000..de40ac5
+--- /dev/null
++++ b/res/drawable/ic_app_profile_eye.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:tint="?android:attr/colorAccent">
++    <path android:fillColor="#FF000000" android:pathData="M12,4.5C7,4.5 2.73,7.61 1,12c1.73,4.39 6,7.5 11,7.5s9.27,-3.11 11,-7.5c-1.73,-4.39 -6,-7.5 -11,-7.5zM12,17c-2.76,0 -5,-2.24 -5,-5s2.24,-5 5,-5 5,2.24 5,5 -2.24,5 -5,5zM12,9c-1.66,0 -3,1.34 -3,3s1.34,3 3,3 3,-1.34 3,-3 -1.34,-3 -3,-3z"/>
++</vector>
+diff --git a/res/drawable/ic_app_profile_folder.xml b/res/drawable/ic_app_profile_folder.xml
+new file mode 100644
+index 0000000..9ec49e4
+--- /dev/null
++++ b/res/drawable/ic_app_profile_folder.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path android:fillColor="#FF000000" android:pathData="M10,4H4c-1.1,0 -1.99,0.9 -1.99,2L2,18c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V8c0,-1.1 -0.9,-2 -2,-2h-8l-2,-2z"/>
++</vector>
+diff --git a/res/drawable/ic_app_profile_play.xml b/res/drawable/ic_app_profile_play.xml
+new file mode 100644
+index 0000000..94605a6
+--- /dev/null
++++ b/res/drawable/ic_app_profile_play.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path android:fillColor="#FF000000" android:pathData="M8,5v14l11,-7z"/>
++</vector>
+diff --git a/res/layout/app_profile_setup_preference.xml b/res/layout/app_profile_setup_preference.xml
+new file mode 100644
+index 0000000..47b32ad
+--- /dev/null
++++ b/res/layout/app_profile_setup_preference.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<!-- The list of an App Profiles page (ADR-456): the single view Settings uses on its own setup pages. -->
++<com.google.android.setupdesign.GlifPreferenceLayout
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    android:id="@android:id/list_container"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent" />
+diff --git a/res/values/colors_app_profiles.xml b/res/values/colors_app_profiles.xml
+new file mode 100644
+index 0000000..78b2060
+--- /dev/null
++++ b/res/values/colors_app_profiles.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<!-- The eight badge colours of an app profile (index 0..7 of AppProfileInfo.badgeColor). Launcher3 and SystemUI draw the same
++     eight in their own resources; the order is the contract. Each has at least 4.5:1 against the white glyph. -->
++<resources>
++    <color name="app_profile_badge_color_0">#1A73E8</color>
++    <color name="app_profile_badge_color_1">#188038</color>
++    <color name="app_profile_badge_color_2">#B06000</color>
++    <color name="app_profile_badge_color_3">#C5221F</color>
++    <color name="app_profile_badge_color_4">#8E24AA</color>
++    <color name="app_profile_badge_color_5">#00796B</color>
++    <color name="app_profile_badge_color_6">#5F6368</color>
++    <color name="app_profile_badge_color_7">#C2185B</color>
++</resources>
+diff --git a/res/values/strings_app_profiles.xml b/res/values/strings_app_profiles.xml
+new file mode 100644
+index 0000000..9f1fd66
+--- /dev/null
++++ b/res/values/strings_app_profiles.xml
+@@ -0,0 +1,117 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<!-- App Profiles screens of Settings (ADR-456). The copy is that of docs/design/compartments-setup-style-2026-12-15.html. -->
++<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
++    <!-- The profile is named as Android names a work app, profile first: "Work Messenger" (app, profile). -->
++    <string name="app_profile_badged_label">%2$s %1$s</string>
++    <string name="app_profile_list_separator">", "</string>
++
++    <!-- Overview: all profiles -->
++    <string name="app_profiles_title">App profiles</string>
++    <string name="app_profiles_intro">Second copies of apps, each with its own account.</string>
++    <string name="app_profiles_none">None</string>
++    <string name="app_profiles_add_other">Add a profile to another app</string>
++    <string name="app_profiles_pick_app">Choose an app</string>
++    <string name="app_profiles_pick_none">No app can have a profile yet.</string>
++    <string name="app_profiles_technical">Technical</string>
++    <string name="app_profiles_slot_title">Profile slot <xliff:g id="number">%1$d</xliff:g></string>
++    <string name="app_profiles_slot_summary"><xliff:g id="names">%1$s</xliff:g>, <xliff:g id="memory">%2$s</xliff:g></string>
++    <string name="app_profiles_slot_play_title">Google Play in slot <xliff:g id="number">%1$d</xliff:g></string>
++    <string name="app_profiles_play_summary">Uses about 150 to 250 MB of memory.</string>
++    <string name="app_profiles_play_failed">Could not change Google Play for this slot.</string>
++
++    <!-- Add flow, step 1 -->
++    <string name="app_profile_add_title">Add a second <xliff:g id="app">%1$s</xliff:g></string>
++    <string name="app_profile_add_intro">A separate copy with its own account. Your first <xliff:g id="app">%1$s</xliff:g> stays as it is.</string>
++    <string name="app_profile_how_it_works">How it works</string>
++    <string name="app_profile_kept_apart_title">Kept apart</string>
++    <string name="app_profile_kept_apart_summary">Its data is not shared with the first copy.</string>
++    <string name="app_profile_starts_closed_title">Starts closed</string>
++    <string name="app_profile_starts_closed_summary">No contacts, and only the files and photos you pick.</string>
++    <string name="app_profile_continue">Continue</string>
++    <string name="app_profile_back">Back</string>
++
++    <!-- Add flow, step 2: name and badge -->
++    <string name="app_profile_name_headline">Name this profile</string>
++    <string name="app_profile_name_intro">Shown in notifications and Settings. The badge sets its icon apart.</string>
++    <string name="app_profile_name_title">Name</string>
++    <string name="app_profile_name_empty">Enter a name</string>
++    <string name="app_profile_name_taken">A profile of <xliff:g id="app">%1$s</xliff:g> already has this name</string>
++    <string name="app_profile_name_long">Use at most <xliff:g id="count">%1$d</xliff:g> characters</string>
++    <string name="app_profile_name_suggestions">Suggestions</string>
++
++    <string name="app_profile_name_work">Work</string>
++    <string name="app_profile_name_personal">Personal</string>
++    <string name="app_profile_name_secondary">Secondary</string>
++    <string name="app_profile_name_testing">Testing</string>
++    <string name="app_profile_badge_title">Badge</string>
++    <string name="app_profile_badge_summary"><xliff:g id="glyph">%1$s</xliff:g>, <xliff:g id="color">%2$s</xliff:g></string>
++    <string name="app_profile_badge_glyph">Icon</string>
++    <string name="app_profile_badge_color">Colour</string>
++    <string-array name="app_profile_badge_glyph_names">
++        <item>Work</item>
++        <item>Home</item>
++        <item>Star</item>
++        <item>Heart</item>
++        <item>Shield</item>
++        <item>Bolt</item>
++        <item>Flag</item>
++        <item>Globe</item>
++        <item>Cloud</item>
++        <item>Lock</item>
++        <item>Person</item>
++        <item>Bookmark</item>
++    </string-array>
++    <string-array name="app_profile_badge_color_names">
++        <item>Blue</item>
++        <item>Green</item>
++        <item>Amber</item>
++        <item>Red</item>
++        <item>Purple</item>
++        <item>Teal</item>
++        <item>Gray</item>
++        <item>Pink</item>
++    </string-array>
++
++    <!-- Add flow, step 3: what it may see -->
++    <string name="app_profile_access_headline">What may it see?</string>
++    <string name="app_profile_access_intro">You can change this later.</string>
++    <string name="app_profile_files_title">Files and photos</string>
++    <string name="app_profile_files_summary">Only what you pick</string>
++    <string name="app_profile_contacts_title">Contacts</string>
++    <string name="app_profile_contacts_off">Off</string>
++    <string name="app_profile_contacts_on">On</string>
++    <string name="app_profile_identity_title">Device identity</string>
++    <string name="app_profile_play_title">Google Play</string>
++    <string name="app_profile_create">Create</string>
++    <string name="app_profile_creating">Creating the profile</string>
++
++    <!-- Add flow, step 4 -->
++    <string name="app_profile_ready_headline"><xliff:g id="name">%1$s</xliff:g> is ready</string>
++    <string name="app_profile_ready_intro">Sign in with your other account.</string>
++    <string name="app_profile_open">Open</string>
++
++    <!-- Failures of Create -->
++    <string name="app_profile_error_generic">The profile could not be created.</string>
++    <string name="app_profile_error_slots_full">All profile slots are in use. Delete a profile first.</string>
++    <string name="app_profile_error_play">Google Play is not installed.</string>
++    <string name="app_profile_error_install">The app could not be installed in the profile.</string>
++
++    <!-- Manage -->
++    <string name="app_profile_edit_title">Edit name and badge</string>
++    <string name="app_profile_save">Save</string>
++    <string name="app_profile_delete_title">Delete profile</string>
++    <string name="app_profile_delete_headline">Delete <xliff:g id="name">%1$s</xliff:g>?</string>
++    <string name="app_profile_delete_intro">Its account, chats and files are erased. This cannot be undone.</string>
++    <string name="app_profile_what_stays">What stays</string>
++    <string name="app_profile_first_copy_title">Your first <xliff:g id="app">%1$s</xliff:g></string>
++    <string name="app_profile_first_copy_summary">Nothing changes for it.</string>
++    <string name="app_profile_gone">This profile no longer exists.</string>
++
++    <!-- Uninstall of the first copy -->
++    <string name="app_profile_uninstall_title">Uninstall <xliff:g id="app">%1$s</xliff:g>?</string>
++    <string name="app_profile_uninstall_message"><xliff:g id="app">%1$s</xliff:g> also has a profile: <xliff:g id="names">%2$s</xliff:g>.</string>
++    <string name="app_profile_uninstall_keep">Only Personal, keep <xliff:g id="names">%1$s</xliff:g></string>
++    <string name="app_profile_uninstall_all">Every <xliff:g id="app">%1$s</xliff:g>, with all data</string>
++    <string name="app_profile_uninstall_ok">Uninstall</string>
++</resources>
+diff --git a/res/values/themes_app_profiles.xml b/res/values/themes_app_profiles.xml
+new file mode 100644
+index 0000000..2bea3bd
+--- /dev/null
++++ b/res/values/themes_app_profiles.xml
+@@ -0,0 +1,22 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<!-- The App Profiles pages (ADR-456): the theme of the platform's setup screens, with the preference rows of Settings. The same
++     construction as Theme.Compartments.Setup of the Compartments app. -->
++<resources>
++    <style name="Theme.AppProfiles.Setup" parent="SudThemeGlifV4.DayNight">
++        <item name="preferenceTheme">@style/PreferenceTheme.AppProfiles.Setup</item>
++        <item name="android:textAppearanceListItem">@style/TextAppearance.SettingsLib.PreferenceTitle</item>
++        <item name="android:textAppearanceListItemSecondary">@style/TextAppearance.SettingsLib.PreferenceSummary</item>
++        <item name="android:listPreferredItemPaddingStart">@dimen/settingslib_expressive_space_small1</item>
++        <item name="android:listPreferredItemPaddingEnd">@dimen/settingslib_expressive_space_small1</item>
++        <item name="android:listPreferredItemHeightSmall">@dimen/settingslib_expressive_space_large3</item>
++    </style>
++
++    <style name="PreferenceTheme.AppProfiles.Setup" parent="PreferenceTheme.SettingsLib.Expressive">
++        <item name="preferenceFragmentCompatStyle">@style/PreferenceFragmentStyle.AppProfiles.Setup</item>
++    </style>
++
++    <style name="PreferenceFragmentStyle.AppProfiles.Setup" parent="PreferenceFragment.Material">
++        <item name="android:layout">@layout/app_profile_setup_preference</item>
++    </style>
++</resources>
+diff --git a/src/com/android/settings/appprofiles/AddAppProfileActivity.java b/src/com/android/settings/appprofiles/AddAppProfileActivity.java
+new file mode 100644
+index 0000000..be9bdab
+--- /dev/null
++++ b/src/com/android/settings/appprofiles/AddAppProfileActivity.java
+@@ -0,0 +1,366 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.appprofiles;
++
++import android.app.appprofiles.AppProfileInfo;
++import android.app.appprofiles.IAppProfilesService;
++import android.content.Context;
++import android.content.Intent;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
++import android.net.Uri;
++import android.os.Bundle;
++import android.os.UserHandle;
++import android.util.Log;
++import android.view.View;
++import android.widget.Toast;
++
++import androidx.activity.OnBackPressedCallback;
++import androidx.annotation.StringRes;
++import androidx.fragment.app.Fragment;
++import androidx.fragment.app.FragmentActivity;
++import androidx.preference.ListPreference;
++import androidx.preference.Preference;
++import androidx.preference.PreferenceCategory;
++import androidx.preference.PreferenceScreen;
++import androidx.preference.SwitchPreferenceCompat;
++
++import com.android.internal.compartments.ICompartmentsPolicy;
++import com.android.settings.R;
++
++/**
++ * Adds a second profile of an app (ADR-371, ADR-456): four steps in one activity, as the platform's setup flows are. What it is,
++ * the name and the badge, what the profile may see, and "ready". The service creates nothing before "Create" on the third step,
++ * so leaving the flow earlier changes nothing. The caller names the app by a {@code package:} data URI; only a holder of
++ * MANAGE_APP_PROFILES (Launcher3) may start the activity.
++ */
++public class AddAppProfileActivity extends FragmentActivity implements ProfileDraftHost {
++    private static final String TAG = "AddAppProfile";
++    private static final String KEY_STEP = "step";
++    private static final String KEY_CREATED = "created";
++    private static final int STEP_INTRO = 0;
++    private static final int STEP_NAME = 1;
++    private static final int STEP_ACCESS = 2;
++    private static final int STEP_DONE = 3;
++
++    private final AppProfileDraft mDraft = new AppProfileDraft();
++    private CharSequence mAppLabel = "";
++    private int mStep = STEP_INTRO;
++    private boolean mCreating;
++    private long mCreatedId;
++
++    @Override
++    protected void onCreate(Bundle savedInstanceState) {
++        super.onCreate(savedInstanceState);
++        Uri data = getIntent().getData();
++        String pkg = data != null && "package".equals(data.getScheme()) ? data.getSchemeSpecificPart() : null;
++        if (savedInstanceState != null) {
++            mDraft.restore(savedInstanceState);
++            mStep = savedInstanceState.getInt(KEY_STEP);
++            mCreatedId = savedInstanceState.getLong(KEY_CREATED);
++            pkg = mDraft.packageName;
++        } else {
++            mDraft.packageName = pkg;
++        }
++        // Only the owner has profiles, and only an app of the owner can have one.
++        if (!AppProfiles.isOwner() || pkg == null) {
++            finish();
++            return;
++        }
++        try {
++            PackageManager pm = getPackageManager();
++            ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
++            mAppLabel = info.loadLabel(pm);
++        } catch (PackageManager.NameNotFoundException e) {
++            finish();
++            return;
++        }
++        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
++            @Override
++            public void handleOnBackPressed() {
++                if (mCreating) {
++                    return;  // the service is working; the answer comes back to this page
++                }
++                if (mStep == STEP_INTRO || mStep == STEP_DONE) {
++                    finish();
++                } else {
++                    show(mStep - 1);
++                }
++            }
++        });
++        if (savedInstanceState == null) {
++            show(STEP_INTRO);
++        }
++    }
++
++    @Override
++    protected void onSaveInstanceState(Bundle out) {
++        super.onSaveInstanceState(out);
++        mDraft.save(out);
++        out.putInt(KEY_STEP, mStep);
++        out.putLong(KEY_CREATED, mCreatedId);
++    }
++
++    private void show(int step) {
++        mStep = step;
++        Fragment f;
++        switch (step) {
++            case STEP_NAME: f = new ProfileNameFragment(); break;
++            case STEP_ACCESS: f = new AccessFragment(); break;
++            case STEP_DONE: f = new DoneFragment(); break;
++            default: f = new IntroFragment(); break;
++        }
++        getSupportFragmentManager().beginTransaction().replace(android.R.id.content, f).commit();
++    }
++
++    // ProfileDraftHost
++
++    @Override
++    public AppProfileDraft draft() {
++        return mDraft;
++    }
++
++    @Override
++    public CharSequence appLabel() {
++        return mAppLabel;
++    }
++
++    @Override
++    public long editingProfileId() {
++        return 0;
++    }
++
++    @Override
++    public @StringRes int secondaryText() {
++        switch (mStep) {
++            case STEP_INTRO: return R.string.cancel;
++            case STEP_DONE: return R.string.done;
++            default: return R.string.app_profile_back;
++        }
++    }
++
++    @Override
++    public @StringRes int primaryText() {
++        switch (mStep) {
++            case STEP_ACCESS: return R.string.app_profile_create;
++            case STEP_DONE: return R.string.app_profile_open;
++            default: return R.string.app_profile_continue;
++        }
++    }
++
++    @Override
++    public void onSecondary() {
++        if (mStep == STEP_INTRO || mStep == STEP_DONE) {
++            finish();
++        } else {
++            show(mStep - 1);
++        }
++    }
++
++    @Override
++    public void onPrimary() {
++        switch (mStep) {
++            case STEP_ACCESS: create(); break;
++            case STEP_DONE: openProfile(); break;
++            default: show(mStep + 1); break;
++        }
++    }
++
++    /** The one call that changes anything: it runs off the main thread, because the service creates a user and installs the app. */
++    private void create() {
++        if (mCreating) {
++            return;
++        }
++        mCreating = true;
++        setBusy(true);
++        final AppProfileDraft d = mDraft;
++        final String label = d.cleanLabel();
++        new Thread(() -> {
++            AppProfileInfo created = null;
++            int error = R.string.app_profile_error_generic;
++            try {
++                IAppProfilesService service = AppProfiles.service();
++                if (service != null) {
++                    // Files start closed (sharedFiles=false), as the first step says; contacts and Play are the owner's choice.
++                    created = service.createProfile(d.packageName, label, (byte) d.badgeColor, (byte) d.badgeGlyph,
++                            d.wantsGms, false, d.allowContacts, d.identity);
++                }
++            } catch (Exception e) {
++                Log.w(TAG, "createProfile failed", e);
++                error = AppProfiles.errorText(e);
++            }
++            final AppProfileInfo result = created;
++            final int errorText = error;
++            runOnUiThread(() -> afterCreate(result, errorText));
++        }, "app-profile-create").start();
++    }
++
++    private void afterCreate(AppProfileInfo created, @StringRes int errorText) {
++        mCreating = false;
++        if (isDestroyed()) {
++            return;
++        }
++        if (created == null) {
++            setBusy(false);
++            Toast.makeText(this, errorText, Toast.LENGTH_LONG).show();
++            return;
++        }
++        mCreatedId = created.profileId;
++        show(STEP_DONE);
++    }
++
++    private void setBusy(boolean busy) {
++        Fragment f = getSupportFragmentManager().findFragmentById(android.R.id.content);
++        if (f instanceof AccessFragment) {
++            ((AccessFragment) f).setBusy(busy);
++        }
++    }
++
++    /** Starts the app of the new profile, in the slot user, then leaves the flow. */
++    private void openProfile() {
++        AppProfileInfo p = AppProfiles.profile(mCreatedId);
++        if (p != null) {
++            try {
++                UserHandle slot = UserHandle.of(p.slotUserId);
++                Context slotContext = createContextAsUser(slot, 0);
++                Intent launch = slotContext.getPackageManager().getLaunchIntentForPackage(p.packageName);
++                if (launch != null) {
++                    startActivityAsUser(launch, slot);
++                }
++            } catch (RuntimeException e) {
++                Log.w(TAG, "could not open the profile", e);
++            }
++        }
++        finish();
++    }
++
++    /** Step 1: what a second copy is. */
++    public static final class IntroFragment extends AppProfileSetupFragment {
++        @Override
++        public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
++            Context ctx = requireContext();
++            PreferenceScreen screen = getPreferenceManager().createPreferenceScreen(ctx);
++            setPreferenceScreen(screen);
++            PreferenceCategory how = group(ctx, R.string.app_profile_how_it_works);
++            screen.addPreference(how);
++            how.addPreference(note(ctx, AppProfiles.glyph(ctx, 9), R.string.app_profile_kept_apart_title,
++                    R.string.app_profile_kept_apart_summary));
++            how.addPreference(note(ctx, ctx.getDrawable(R.drawable.ic_app_profile_folder),
++                    R.string.app_profile_starts_closed_title, R.string.app_profile_starts_closed_summary));
++        }
++
++        @Override
++        public void onViewCreated(View view, Bundle savedInstanceState) {
++            super.onViewCreated(view, savedInstanceState);
++            ProfileDraftHost host = (ProfileDraftHost) requireActivity();
++            header(requireContext().getDrawable(R.drawable.ic_app_profile_copy),
++                    getString(R.string.app_profile_add_title, host.appLabel()));
++            description(getString(R.string.app_profile_add_intro, host.appLabel()));
++            bar(host.secondaryText(), host::onSecondary, host.primaryText(), host::onPrimary);
++        }
++    }
++
++    /** Step 3: what the profile may see. Everything starts closed; the owner opens what the profile needs. */
++    public static final class AccessFragment extends AppProfileSetupFragment {
++        @Override
++        public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
++            Context ctx = requireContext();
++            AppProfileDraft d = ((ProfileDraftHost) requireActivity()).draft();
++            PreferenceScreen screen = getPreferenceManager().createPreferenceScreen(ctx);
++            setPreferenceScreen(screen);
++            PreferenceCategory card = group(ctx, 0);
++            screen.addPreference(card);
++
++            card.addPreference(note(ctx, ctx.getDrawable(R.drawable.ic_app_profile_folder),
++                    R.string.app_profile_files_title, R.string.app_profile_files_summary));
++
++            SwitchPreferenceCompat contacts = new SwitchPreferenceCompat(ctx);
++            contacts.setPersistent(false);
++            contacts.setIcon(AppProfiles.glyph(ctx, 10));
++            contacts.setTitle(R.string.app_profile_contacts_title);
++            contacts.setSummaryOff(R.string.app_profile_contacts_off);
++            contacts.setSummaryOn(R.string.app_profile_contacts_on);
++            contacts.setChecked(d.allowContacts);
++            contacts.setOnPreferenceChangeListener((p, v) -> {
++                d.allowContacts = (Boolean) v;
++                return true;
++            });
++            card.addPreference(contacts);
++
++            ListPreference identity = new ListPreference(ctx);
++            identity.setPersistent(false);
++            identity.setIcon(AppProfiles.glyph(ctx, 4));
++            identity.setTitle(R.string.app_profile_identity_title);
++            identity.setDialogTitle(R.string.app_profile_identity_title);
++            identity.setEntries(new CharSequence[] {
++                getText(R.string.app_compartments_profile_trusted),
++                getText(R.string.app_compartments_profile_protected),
++                getText(R.string.app_compartments_profile_isolated)});
++            identity.setEntryValues(new CharSequence[] {
++                String.valueOf(ICompartmentsPolicy.PROFILE_TRUSTED),
++                String.valueOf(ICompartmentsPolicy.PROFILE_PROTECTED),
++                String.valueOf(ICompartmentsPolicy.PROFILE_ISOLATED)});
++            identity.setValue(String.valueOf(d.identity));
++            identity.setSummaryProvider(ListPreference.SimpleSummaryProvider.getInstance());
++            identity.setOnPreferenceChangeListener((p, v) -> {
++                d.identity = Integer.parseInt((String) v);
++                return true;
++            });
++            card.addPreference(identity);
++
++            // The Play row exists only where Sandboxed Google Play is installed for the owner (spec of ADR-456).
++            if (AppProfiles.playInstalled(ctx)) {
++                SwitchPreferenceCompat play = new SwitchPreferenceCompat(ctx);
++                play.setPersistent(false);
++                play.setIcon(R.drawable.ic_app_profile_play);
++                play.setTitle(R.string.app_profile_play_title);
++                play.setSummary(R.string.app_profiles_play_summary);
++                play.setChecked(d.wantsGms);
++                play.setOnPreferenceChangeListener((p, v) -> {
++                    d.wantsGms = (Boolean) v;
++                    return true;
++                });
++                card.addPreference(play);
++            }
++        }
++
++        @Override
++        public void onViewCreated(View view, Bundle savedInstanceState) {
++            super.onViewCreated(view, savedInstanceState);
++            ProfileDraftHost host = (ProfileDraftHost) requireActivity();
++            header(requireContext().getDrawable(R.drawable.ic_app_profile_eye), getText(R.string.app_profile_access_headline));
++            description(getText(R.string.app_profile_access_intro));
++            bar(host.secondaryText(), host::onSecondary, host.primaryText(), host::onPrimary);
++        }
++
++        /** While the service creates the profile the page cannot be left or changed. */
++        void setBusy(boolean busy) {
++            setPrimaryEnabled(!busy);
++            setSecondaryEnabled(!busy);
++            if (getView() != null) {
++                description(getText(busy ? R.string.app_profile_creating : R.string.app_profile_access_intro));
++            }
++        }
++    }
++
++    /** Step 4: the profile exists. */
++    public static final class DoneFragment extends AppProfileSetupFragment {
++        @Override
++        public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
++            setPreferenceScreen(getPreferenceManager().createPreferenceScreen(requireContext()));
++        }
++
++        @Override
++        public void onViewCreated(View view, Bundle savedInstanceState) {
++            super.onViewCreated(view, savedInstanceState);
++            ProfileDraftHost host = (ProfileDraftHost) requireActivity();
++            header(requireContext().getDrawable(R.drawable.ic_check_circle_green),
++                    getString(R.string.app_profile_ready_headline,
++                            AppProfiles.badgedLabel(requireContext(), host.appLabel(), host.draft().cleanLabel())));
++            description(getText(R.string.app_profile_ready_intro));
++            bar(host.secondaryText(), host::onSecondary, host.primaryText(), host::onPrimary);
++        }
++    }
++}
+diff --git a/src/com/android/settings/appprofiles/AppProfileDraft.java b/src/com/android/settings/appprofiles/AppProfileDraft.java
+new file mode 100644
+index 0000000..c8e2f9a
+--- /dev/null
++++ b/src/com/android/settings/appprofiles/AppProfileDraft.java
+@@ -0,0 +1,55 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.appprofiles;
++
++import android.os.Bundle;
++
++import com.android.internal.compartments.ICompartmentsPolicy;
++
++/**
++ * What the owner has chosen so far in the flow that adds or edits a profile. Nothing exists in the service until the last
++ * step's "Create" (or "Save"): a flow that is left, or an activity that is killed, leaves no profile behind.
++ */
++final class AppProfileDraft {
++    /** The longest name AppProfilesStore accepts, in code points. */
++    static final int MAX_LABEL_CHARS = 24;
++
++    String packageName;
++    String label = "";
++    int badgeColor;
++    int badgeGlyph;
++    boolean allowContacts;
++    int identity = ICompartmentsPolicy.PROFILE_PROTECTED;
++    boolean wantsGms;
++
++    void save(Bundle out) {
++        out.putString("pkg", packageName);
++        out.putString("label", label);
++        out.putInt("color", badgeColor);
++        out.putInt("glyph", badgeGlyph);
++        out.putBoolean("contacts", allowContacts);
++        out.putInt("identity", identity);
++        out.putBoolean("gms", wantsGms);
++    }
++
++    void restore(Bundle in) {
++        packageName = in.getString("pkg");
++        label = in.getString("label", "");
++        badgeColor = in.getInt("color");
++        badgeGlyph = in.getInt("glyph");
++        allowContacts = in.getBoolean("contacts");
++        identity = in.getInt("identity", ICompartmentsPolicy.PROFILE_PROTECTED);
++        wantsGms = in.getBoolean("gms");
++    }
++
++    String cleanLabel() {
++        return label.trim();
++    }
++
++    boolean labelTooLong() {
++        String l = cleanLabel();
++        return l.codePointCount(0, l.length()) > MAX_LABEL_CHARS;
++    }
++}
+diff --git a/src/com/android/settings/appprofiles/AppProfileSetupFragment.java b/src/com/android/settings/appprofiles/AppProfileSetupFragment.java
+new file mode 100644
+index 0000000..f29d4b7
+--- /dev/null
++++ b/src/com/android/settings/appprofiles/AppProfileSetupFragment.java
+@@ -0,0 +1,125 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.appprofiles;
++
++import android.content.Context;
++import android.graphics.drawable.Drawable;
++import android.os.Bundle;
++import android.view.LayoutInflater;
++import android.view.View;
++import android.view.ViewGroup;
++
++import androidx.annotation.StringRes;
++import androidx.preference.Preference;
++import androidx.preference.PreferenceCategory;
++import androidx.recyclerview.widget.RecyclerView;
++
++import com.android.settingslib.preference.PreferenceFragment;
++
++import com.google.android.setupcompat.template.FooterBarMixin;
++import com.google.android.setupcompat.template.FooterButton;
++import com.google.android.setupdesign.DividerItemDecoration;
++import com.google.android.setupdesign.GlifPreferenceLayout;
++
++/**
++ * A page of the App Profiles screens in the look of the platform's setup screens (ADR-456): an icon, a headline and one sentence
++ * above the preference cards, and a bar at the bottom where the page asks for a decision. The theme
++ * {@code Theme.AppProfiles.Setup} makes the fragment's list a {@link GlifPreferenceLayout}, as Settings does on its own setup
++ * pages. The page keeps no state of its own: the activity that hosts it does.
++ */
++public abstract class AppProfileSetupFragment extends PreferenceFragment {
++    private FooterButton mPrimary;
++    private FooterButton mSecondary;
++
++    @Override
++    public RecyclerView onCreateRecyclerView(LayoutInflater inflater, ViewGroup parent, Bundle savedInstanceState) {
++        GlifPreferenceLayout page = (GlifPreferenceLayout) parent;
++        RecyclerView list = page.onCreateRecyclerView(inflater, parent, savedInstanceState);
++        page.setDividerItemDecoration(new DividerItemDecoration());  // the cards of SettingsLib separate the rows
++        return list;
++    }
++
++    @Override
++    public void onViewCreated(View view, Bundle savedInstanceState) {
++        super.onViewCreated(view, savedInstanceState);
++        getListView().setItemAnimator(null);  // a page that rebuilds its rows must not flash (CMP-046)
++    }
++
++    /** A card group with an optional heading. */
++    protected static PreferenceCategory group(Context ctx, @StringRes int title) {
++        PreferenceCategory c = new PreferenceCategory(ctx);
++        c.setPersistent(false);
++        if (title != 0) {
++            c.setTitle(title);
++        }
++        return c;
++    }
++
++    /** A row with an icon and a title; the caller adds the summary and what a tap does. */
++    protected static Preference row(Context ctx, Drawable icon, CharSequence title) {
++        Preference p = new Preference(ctx);
++        p.setPersistent(false);
++        p.setIcon(icon);
++        p.setTitle(title);
++        return p;
++    }
++
++    /** A row that only explains: no tap, no highlight. */
++    protected static Preference note(Context ctx, Drawable icon, @StringRes int title, @StringRes int summary) {
++        Preference p = row(ctx, icon, ctx.getText(title));
++        p.setSummary(summary);
++        p.setSelectable(false);
++        return p;
++    }
++
++    protected final void header(Drawable icon, CharSequence headline) {
++        GlifPreferenceLayout page = (GlifPreferenceLayout) requireView();
++        page.setIcon(icon);
++        page.setHeaderText(headline);
++    }
++
++    protected final void description(CharSequence text) {
++        ((GlifPreferenceLayout) requireView()).setDescriptionText(text == null ? "" : text);
++    }
++
++    /**
++     * The bar at the bottom of the page: a secondary button on the left and a primary one on the right. A zero text leaves the
++     * button out. The buttons are made once; use {@link #setPrimaryEnabled} afterwards.
++     */
++    protected final void bar(@StringRes int secondary, Runnable onSecondary, @StringRes int primary, Runnable onPrimary) {
++        FooterBarMixin mixin = ((GlifPreferenceLayout) requireView()).getMixin(FooterBarMixin.class);
++        Context ctx = requireContext();
++        if (secondary != 0) {
++            mSecondary = new FooterButton.Builder(ctx)
++                    .setText(secondary)
++                    .setListener(v -> onSecondary.run())
++                    .setButtonType(FooterButton.ButtonType.OTHER)
++                    .setTheme(com.google.android.setupdesign.R.style.SudGlifButton_Secondary)
++                    .build();
++            mixin.setSecondaryButton(mSecondary);
++        }
++        if (primary != 0) {
++            mPrimary = new FooterButton.Builder(ctx)
++                    .setText(primary)
++                    .setListener(v -> onPrimary.run())
++                    .setButtonType(FooterButton.ButtonType.OTHER)
++                    .setTheme(com.google.android.setupdesign.R.style.SudGlifButton_Primary)
++                    .build();
++            mixin.setPrimaryButton(mPrimary);
++        }
++    }
++
++    protected final void setPrimaryEnabled(boolean enabled) {
++        if (mPrimary != null) {
++            mPrimary.setEnabled(enabled);
++        }
++    }
++
++    protected final void setSecondaryEnabled(boolean enabled) {
++        if (mSecondary != null) {
++            mSecondary.setEnabled(enabled);
++        }
++    }
++}
+diff --git a/src/com/android/settings/appprofiles/AppProfiles.java b/src/com/android/settings/appprofiles/AppProfiles.java
+new file mode 100644
+index 0000000..7ceeeb4
+--- /dev/null
++++ b/src/com/android/settings/appprofiles/AppProfiles.java
+@@ -0,0 +1,181 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.appprofiles;
++
++import android.app.appprofiles.AppProfileInfo;
++import android.app.appprofiles.IAppProfilesService;
++import android.app.appprofiles.SlotInfo;
++import android.content.Context;
++import android.content.pm.PackageManager;
++import android.graphics.drawable.Drawable;
++import android.os.RemoteException;
++import android.os.ServiceManager;
++import android.os.UserHandle;
++import android.text.TextUtils;
++import android.util.Log;
++
++import androidx.annotation.Nullable;
++
++import com.android.settings.R;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++
++/**
++ * The client of the App Profiles service for the Settings pages (ADR-371, ADR-456). Every call is a binder call into
++ * {@code system_server} that Settings may make only as the owner user and with MANAGE_APP_PROFILES or READ_APP_PROFILES, so each
++ * answers an empty or null result where the service is missing or refuses, and never throws to the page.
++ */
++public final class AppProfiles {
++    private static final String TAG = "AppProfiles";
++    private static final String SERVICE = "oblivios_app_profiles";
++    private static final String GMS = "com.google.android.gms";
++
++    /** The number of badge colours and glyphs of AppProfileInfo (0..7 and 0..11); Launcher3 and SystemUI draw the same sets. */
++    public static final int COLORS = 8;
++    public static final int GLYPHS = 12;
++
++    private static final int[] COLOR = {
++        R.color.app_profile_badge_color_0, R.color.app_profile_badge_color_1, R.color.app_profile_badge_color_2,
++        R.color.app_profile_badge_color_3, R.color.app_profile_badge_color_4, R.color.app_profile_badge_color_5,
++        R.color.app_profile_badge_color_6, R.color.app_profile_badge_color_7};
++    private static final int[] GLYPH = {
++        R.drawable.ic_app_profile_badge_00, R.drawable.ic_app_profile_badge_01, R.drawable.ic_app_profile_badge_02,
++        R.drawable.ic_app_profile_badge_03, R.drawable.ic_app_profile_badge_04, R.drawable.ic_app_profile_badge_05,
++        R.drawable.ic_app_profile_badge_06, R.drawable.ic_app_profile_badge_07, R.drawable.ic_app_profile_badge_08,
++        R.drawable.ic_app_profile_badge_09, R.drawable.ic_app_profile_badge_10, R.drawable.ic_app_profile_badge_11};
++
++    private AppProfiles() {}
++
++    /** App Profiles belong to the owner user alone; any other user (the Duress decoy among them) shows no entry. */
++    public static boolean isOwner() {
++        return UserHandle.myUserId() == UserHandle.USER_SYSTEM;
++    }
++
++    @Nullable
++    public static IAppProfilesService service() {
++        return IAppProfilesService.Stub.asInterface(ServiceManager.getService(SERVICE));
++    }
++
++    /** Whether Sandboxed Google Play is installed for the owner user: the Play row and switch exist only then. */
++    public static boolean playInstalled(Context context) {
++        try {
++            context.getPackageManager().getPackageInfo(GMS, 0);
++            return true;
++        } catch (PackageManager.NameNotFoundException e) {
++            return false;
++        }
++    }
++
++    public static List<AppProfileInfo> list() {
++        try {
++            IAppProfilesService s = service();
++            return s == null ? Collections.emptyList() : s.listProfiles();
++        } catch (RemoteException | RuntimeException e) {
++            Log.w(TAG, "listProfiles failed", e);
++            return Collections.emptyList();
++        }
++    }
++
++    public static List<AppProfileInfo> listForPackage(String packageName) {
++        try {
++            IAppProfilesService s = service();
++            return s == null ? Collections.emptyList() : s.listProfilesForPackage(packageName);
++        } catch (RemoteException | RuntimeException e) {
++            Log.w(TAG, "listProfilesForPackage failed", e);
++            return Collections.emptyList();
++        }
++    }
++
++    /** The profile of {@code packageName} in the slot user {@code userId}, or null where that user is not a profile slot. */
++    @Nullable
++    public static AppProfileInfo profileOf(String packageName, int userId) {
++        if (userId == UserHandle.USER_SYSTEM) {
++            return null;
++        }
++        try {
++            IAppProfilesService s = service();
++            return s == null ? null : s.getProfile(packageName, userId);
++        } catch (RemoteException | RuntimeException e) {
++            Log.w(TAG, "getProfile failed", e);
++            return null;
++        }
++    }
++
++    @Nullable
++    public static AppProfileInfo profile(long profileId) {
++        for (AppProfileInfo p : list()) {
++            if (p.profileId == profileId) {
++                return p;
++            }
++        }
++        return null;
++    }
++
++    public static List<SlotInfo> slots() {
++        try {
++            IAppProfilesService s = service();
++            return s == null ? Collections.emptyList() : s.listSlots();
++        } catch (RemoteException | RuntimeException e) {
++            Log.w(TAG, "listSlots failed", e);
++            return Collections.emptyList();
++        }
++    }
++
++    /** The labels of the given profiles in one line, "Work, Testing". */
++    public static String names(Context context, List<AppProfileInfo> profiles) {
++        List<String> labels = new ArrayList<>(profiles.size());
++        for (AppProfileInfo p : profiles) {
++            labels.add(p.label);
++        }
++        return TextUtils.join(context.getString(R.string.app_profile_list_separator), labels);
++    }
++
++    /** The name of a profile as the home screen, notifications and Settings give it: profile first, "Work Messenger". */
++    public static String badgedLabel(Context context, CharSequence appLabel, CharSequence profileLabel) {
++        return context.getString(R.string.app_profile_badged_label, appLabel, profileLabel);
++    }
++
++    /** The glyph of a badge on its colour, as a small round badge; an index out of range is drawn as the first. */
++    public static Drawable badge(Context context, int glyph, int color) {
++        Drawable d = context.getDrawable(GLYPH[clamp(glyph, GLYPHS)]).mutate();
++        d.setTint(context.getColor(COLOR[clamp(color, COLORS)]));
++        return d;
++    }
++
++    /** The glyph alone, in the colour of a row icon, for the picker. */
++    public static Drawable glyph(Context context, int glyph) {
++        return context.getDrawable(GLYPH[clamp(glyph, GLYPHS)]).mutate();
++    }
++
++    public static int color(Context context, int color) {
++        return context.getColor(COLOR[clamp(color, COLORS)]);
++    }
++
++    private static int clamp(int index, int count) {
++        return index < 0 || index >= count ? 0 : index;
++    }
++
++    /**
++     * The words for a failed create. The service reports a failure as an IllegalStateException whose message starts with
++     * {@code code=<n>} (the ERROR_ constants of IAppProfilesService); anything else is the generic failure.
++     */
++    public static int errorText(Throwable t) {
++        String m = t.getMessage();
++        if (m != null && m.startsWith("code=")) {
++            if (m.startsWith("code=" + IAppProfilesService.ERROR_SLOTS_FULL)) {
++                return R.string.app_profile_error_slots_full;
++            }
++            if (m.startsWith("code=" + IAppProfilesService.ERROR_GMS_NOT_INSTALLED)) {
++                return R.string.app_profile_error_play;
++            }
++            if (m.startsWith("code=" + IAppProfilesService.ERROR_INSTALL_FAILED)) {
++                return R.string.app_profile_error_install;
++            }
++        }
++        return R.string.app_profile_error_generic;
++    }
++}
+diff --git a/src/com/android/settings/appprofiles/AppProfilesOverviewActivity.java b/src/com/android/settings/appprofiles/AppProfilesOverviewActivity.java
+new file mode 100644
+index 0000000..eef1c38
+--- /dev/null
++++ b/src/com/android/settings/appprofiles/AppProfilesOverviewActivity.java
+@@ -0,0 +1,283 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.appprofiles;
++
++import android.app.AlertDialog;
++import android.app.appprofiles.AppProfileInfo;
++import android.app.appprofiles.IAppProfilesService;
++import android.app.appprofiles.SlotInfo;
++import android.content.Context;
++import android.content.Intent;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
++import android.content.pm.ResolveInfo;
++import android.net.Uri;
++import android.os.Bundle;
++import android.text.TextUtils;
++import android.text.format.Formatter;
++import android.util.Log;
++import android.view.View;
++import android.widget.Toast;
++
++import androidx.fragment.app.FragmentActivity;
++import androidx.preference.Preference;
++import androidx.preference.PreferenceCategory;
++import androidx.preference.PreferenceScreen;
++import androidx.preference.SwitchPreferenceCompat;
++
++import com.android.settings.R;
++import com.android.settings.spa.SpaActivity;
++import com.android.settings.spa.app.appinfo.AppInfoSettingsProvider;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++
++/**
++ * "App profiles" (ADR-371, ADR-456): the apps that have a second copy and the names of their profiles, a row to add a profile to
++ * another app, and the technical list of profile slots with the Google Play switch of each. A tap on an app opens the App Info
++ * page of its profile, where it is renamed or deleted. The activity is not exported; App Info and the owner's Settings list start it.
++ */
++public class AppProfilesOverviewActivity extends FragmentActivity {
++    @Override
++    protected void onCreate(Bundle savedInstanceState) {
++        super.onCreate(savedInstanceState);
++        if (!AppProfiles.isOwner()) {
++            finish();
++            return;
++        }
++        if (savedInstanceState == null) {
++            getSupportFragmentManager().beginTransaction()
++                    .replace(android.R.id.content, new OverviewFragment()).commit();
++        }
++    }
++
++    /** One read of the service: the profiles and the slots. Binder calls, so it is made off the main thread. */
++    private static final class Loaded {
++        final List<AppProfileInfo> profiles;
++        final List<SlotInfo> slots;
++
++        Loaded(List<AppProfileInfo> profiles, List<SlotInfo> slots) {
++            this.profiles = profiles;
++            this.slots = slots;
++        }
++    }
++
++    public static final class OverviewFragment extends AppProfileSetupFragment {
++        private volatile boolean mStopped;
++
++        @Override
++        public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
++            setPreferenceScreen(getPreferenceManager().createPreferenceScreen(requireContext()));
++        }
++
++        @Override
++        public void onViewCreated(View view, Bundle savedInstanceState) {
++            super.onViewCreated(view, savedInstanceState);
++            header(requireContext().getDrawable(R.drawable.ic_app_profile_copy), getText(R.string.app_profiles_title));
++            description(getText(R.string.app_profiles_intro));
++        }
++
++        @Override
++        public void onStart() {
++            super.onStart();
++            mStopped = false;
++            new Thread(() -> {
++                final Loaded loaded = new Loaded(AppProfiles.list(), AppProfiles.slots());
++                Context ctx = getContext();
++                if (ctx != null && getActivity() != null) {
++                    getActivity().runOnUiThread(() -> {
++                        if (!mStopped && getContext() != null) {
++                            render(loaded);
++                        }
++                    });
++                }
++            }, "app-profiles-load").start();
++        }
++
++        @Override
++        public void onStop() {
++            mStopped = true;
++            super.onStop();
++        }
++
++        private void render(Loaded l) {
++            Context ctx = requireContext();
++            PackageManager pm = ctx.getPackageManager();
++            PreferenceScreen screen = getPreferenceScreen();
++            screen.removeAll();
++
++            // One row for each app that has a profile, in the order the service lists the first of them.
++            Map<String, List<AppProfileInfo>> byApp = new LinkedHashMap<>();
++            for (AppProfileInfo p : l.profiles) {
++                byApp.computeIfAbsent(p.packageName, k -> new ArrayList<>()).add(p);
++            }
++            if (!byApp.isEmpty()) {
++                PreferenceCategory apps = group(ctx, 0);
++                screen.addPreference(apps);
++                for (Map.Entry<String, List<AppProfileInfo>> e : byApp.entrySet()) {
++                    apps.addPreference(appRow(ctx, pm, e.getKey(), e.getValue()));
++                }
++            }
++            PreferenceCategory add = group(ctx, 0);
++            screen.addPreference(add);
++            Preference addRow = row(ctx, ctx.getDrawable(R.drawable.ic_add_24dp), getText(R.string.app_profiles_add_other));
++            addRow.setOnPreferenceClickListener(x -> {
++                pickApp();
++                return true;
++            });
++            add.addPreference(addRow);
++
++            if (!l.slots.isEmpty()) {
++                PreferenceCategory tech = group(ctx, R.string.app_profiles_technical);
++                screen.addPreference(tech);
++                boolean play = AppProfiles.playInstalled(ctx);
++                int number = 0;
++                for (SlotInfo slot : l.slots) {
++                    number++;
++                    tech.addPreference(slotRow(ctx, pm, l.profiles, slot, number));
++                    if (play) {
++                        tech.addPreference(slotPlayRow(ctx, slot, number));
++                    }
++                }
++            }
++        }
++
++        private Preference appRow(Context ctx, PackageManager pm, String pkg, List<AppProfileInfo> profiles) {
++            CharSequence label = pkg;
++            android.graphics.drawable.Drawable icon = null;
++            try {
++                ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
++                label = info.loadLabel(pm);
++                icon = info.loadIcon(pm);
++            } catch (PackageManager.NameNotFoundException ignored) {
++                // The app of the owner is gone; the profile still shows, by its package name, so it can be deleted.
++            }
++            final CharSequence appLabel = label;
++            Preference p = row(ctx, icon, appLabel);
++            p.setSummary(AppProfiles.names(ctx, profiles));
++            p.setOnPreferenceClickListener(x -> {
++                openProfileOf(profiles, appLabel);
++                return true;
++            });
++            return p;
++        }
++
++        /** The one profile opens at once; with several, the owner picks which by the name. */
++        private void openProfileOf(List<AppProfileInfo> profiles, CharSequence appLabel) {
++            if (profiles.size() == 1) {
++                openAppInfo(profiles.get(0));
++                return;
++            }
++            CharSequence[] names = new CharSequence[profiles.size()];
++            for (int i = 0; i < names.length; i++) {
++                names[i] = AppProfiles.badgedLabel(requireContext(), appLabel, profiles.get(i).label);
++            }
++            new AlertDialog.Builder(requireContext())
++                    .setItems(names, (d, which) -> openAppInfo(profiles.get(which)))
++                    .show();
++        }
++
++        private void openAppInfo(AppProfileInfo p) {
++            SpaActivity.startSpaActivity(requireContext(),
++                    AppInfoSettingsProvider.INSTANCE.getRoute(p.packageName, p.slotUserId));
++        }
++
++        private Preference slotRow(Context ctx, PackageManager pm, List<AppProfileInfo> all, SlotInfo slot, int number) {
++            List<String> names = new ArrayList<>();
++            for (AppProfileInfo p : all) {
++                if (p.slotUserId == slot.slotUserId) {
++                    CharSequence app = p.packageName;
++                    try {
++                        app = pm.getApplicationInfo(p.packageName, 0).loadLabel(pm);
++                    } catch (PackageManager.NameNotFoundException ignored) {
++                        // shown by its package name
++                    }
++                    names.add(AppProfiles.badgedLabel(ctx, app, p.label));
++                }
++            }
++            Preference p = row(ctx, ctx.getDrawable(R.drawable.ic_app_profile_folder),
++                    getString(R.string.app_profiles_slot_title, number));
++            String joined = TextUtils.join(getString(R.string.app_profile_list_separator), names);
++            p.setSummary(slot.totalPssKb > 0
++                    ? getString(R.string.app_profiles_slot_summary, joined,
++                            Formatter.formatShortFileSize(ctx, slot.totalPssKb * 1024L))
++                    : joined);
++            p.setSelectable(false);
++            return p;
++        }
++
++        private Preference slotPlayRow(Context ctx, SlotInfo slot, int number) {
++            SwitchPreferenceCompat s = new SwitchPreferenceCompat(ctx);
++            s.setPersistent(false);
++            s.setIcon(R.drawable.ic_app_profile_play);
++            s.setTitle(getString(R.string.app_profiles_slot_play_title, number));
++            s.setSummary(R.string.app_profiles_play_summary);
++            s.setChecked(slot.gmsEnabled);
++            s.setOnPreferenceChangeListener((p, v) -> {
++                setPlay(slot.slotUserId, (Boolean) v, s);
++                return false;  // the row follows the service's answer, not the tap
++            });
++            return s;
++        }
++
++        /** Installing or removing Play in a slot takes seconds: off the main thread, and the switch moves only on success. */
++        private void setPlay(int slotUserId, boolean enabled, SwitchPreferenceCompat row) {
++            row.setEnabled(false);
++            new Thread(() -> {
++                boolean ok = false;
++                try {
++                    IAppProfilesService service = AppProfiles.service();
++                    ok = service != null && service.setSlotGmsEnabled(slotUserId, enabled) == IAppProfilesService.RESULT_OK;
++                } catch (Exception e) {
++                    Log.w("AppProfiles", "setSlotGmsEnabled failed", e);
++                }
++                final boolean done = ok;
++                if (getActivity() != null) {
++                    getActivity().runOnUiThread(() -> {
++                        row.setEnabled(true);
++                        if (done) {
++                            row.setChecked(enabled);
++                        } else if (getContext() != null) {
++                            Toast.makeText(getContext(), R.string.app_profiles_play_failed, Toast.LENGTH_LONG).show();
++                        }
++                    });
++                }
++            }, "app-profiles-play").start();
++        }
++
++        /** The apps that can be given a profile: launchable apps of the owner that are not part of the system image. */
++        private void pickApp() {
++            Context ctx = requireContext();
++            PackageManager pm = ctx.getPackageManager();
++            Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
++            final Map<String, CharSequence> labels = new LinkedHashMap<>();
++            for (ResolveInfo ri : pm.queryIntentActivities(main, 0)) {
++                ApplicationInfo ai = ri.activityInfo.applicationInfo;
++                if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) == 0) {
++                    labels.put(ai.packageName, ai.loadLabel(pm));
++                }
++            }
++            if (labels.isEmpty()) {
++                Toast.makeText(ctx, R.string.app_profiles_pick_none, Toast.LENGTH_LONG).show();
++                return;
++            }
++            final List<String> packages = new ArrayList<>(labels.keySet());
++            Collections.sort(packages, (a, b) -> labels.get(a).toString().compareToIgnoreCase(labels.get(b).toString()));
++            CharSequence[] items = new CharSequence[packages.size()];
++            for (int i = 0; i < items.length; i++) {
++                items[i] = labels.get(packages.get(i));
++            }
++            new AlertDialog.Builder(ctx)
++                    .setTitle(R.string.app_profiles_pick_app)
++                    .setItems(items, (d, which) -> startActivity(
++                            new Intent(ctx, AddAppProfileActivity.class)
++                                    .setData(Uri.fromParts("package", packages.get(which), null))))
++                    .show();
++        }
++    }
++}
+diff --git a/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java b/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
+new file mode 100644
+index 0000000..16c96a1
+--- /dev/null
++++ b/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
+@@ -0,0 +1,120 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.appprofiles;
++
++import android.app.appprofiles.AppProfileInfo;
++import android.app.appprofiles.IAppProfilesService;
++import android.content.Context;
++import android.content.pm.PackageManager;
++import android.os.Bundle;
++import android.util.Log;
++import android.view.View;
++import android.widget.Toast;
++
++import androidx.fragment.app.FragmentActivity;
++import androidx.preference.PreferenceCategory;
++import androidx.preference.PreferenceScreen;
++
++import com.android.settings.R;
++
++/**
++ * Asks before a profile is deleted (ADR-371, ADR-456): its account, chats and files are erased and the first copy is not
++ * touched. The profile is named by {@link EditAppProfileActivity#EXTRA_PROFILE_ID}. The service removes the slot user when the
++ * profile was the last in it. Not exported: the App Info page of the profile starts it.
++ */
++public class DeleteAppProfileActivity extends FragmentActivity {
++    private static final String TAG = "DeleteAppProfile";
++
++    private long mProfileId;
++    private CharSequence mAppLabel = "";
++    private String mProfileLabel = "";
++    private boolean mDeleting;
++
++    @Override
++    protected void onCreate(Bundle savedInstanceState) {
++        super.onCreate(savedInstanceState);
++        mProfileId = getIntent().getLongExtra(EditAppProfileActivity.EXTRA_PROFILE_ID, 0);
++        AppProfileInfo p = AppProfiles.isOwner() ? AppProfiles.profile(mProfileId) : null;
++        if (p == null) {
++            Toast.makeText(this, R.string.app_profile_gone, Toast.LENGTH_SHORT).show();
++            finish();
++            return;
++        }
++        mProfileLabel = p.label;
++        try {
++            PackageManager pm = getPackageManager();
++            mAppLabel = pm.getApplicationInfo(p.packageName, 0).loadLabel(pm);
++        } catch (PackageManager.NameNotFoundException e) {
++            mAppLabel = p.packageName;
++        }
++        if (savedInstanceState == null) {
++            getSupportFragmentManager().beginTransaction()
++                    .replace(android.R.id.content, new ConfirmFragment()).commit();
++        }
++    }
++
++    CharSequence appLabel() {
++        return mAppLabel;
++    }
++
++    String badgedLabel() {
++        return AppProfiles.badgedLabel(this, mAppLabel, mProfileLabel);
++    }
++
++    private void delete() {
++        if (mDeleting) {
++            return;
++        }
++        mDeleting = true;
++        new Thread(() -> {
++            boolean ok = false;
++            try {
++                IAppProfilesService service = AppProfiles.service();
++                if (service != null) {
++                    service.deleteProfile(mProfileId);
++                    ok = true;
++                }
++            } catch (Exception e) {
++                Log.w(TAG, "deleteProfile failed", e);
++            }
++            final boolean deleted = ok;
++            runOnUiThread(() -> {
++                mDeleting = false;
++                if (deleted) {
++                    finish();
++                } else {
++                    Toast.makeText(this, R.string.app_profile_error_generic, Toast.LENGTH_LONG).show();
++                }
++            });
++        }, "app-profile-delete").start();
++    }
++
++    /** The confirmation: what is erased, what stays, and a bar with Cancel and Delete profile. */
++    public static final class ConfirmFragment extends AppProfileSetupFragment {
++        @Override
++        public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
++            Context ctx = requireContext();
++            DeleteAppProfileActivity host = (DeleteAppProfileActivity) requireActivity();
++            PreferenceScreen screen = getPreferenceManager().createPreferenceScreen(ctx);
++            setPreferenceScreen(screen);
++            PreferenceCategory stays = group(ctx, R.string.app_profile_what_stays);
++            screen.addPreference(stays);
++            stays.addPreference(row(ctx, ctx.getDrawable(R.drawable.ic_app_profile_copy),
++                    getString(R.string.app_profile_first_copy_title, host.appLabel())));
++            stays.getPreference(0).setSummary(R.string.app_profile_first_copy_summary);
++            stays.getPreference(0).setSelectable(false);
++        }
++
++        @Override
++        public void onViewCreated(View view, Bundle savedInstanceState) {
++            super.onViewCreated(view, savedInstanceState);
++            DeleteAppProfileActivity host = (DeleteAppProfileActivity) requireActivity();
++            header(requireContext().getDrawable(R.drawable.ic_delete_accent),
++                    getString(R.string.app_profile_delete_headline, host.badgedLabel()));
++            description(getText(R.string.app_profile_delete_intro));
++            bar(R.string.cancel, host::finish, R.string.app_profile_delete_title, host::delete);
++        }
++    }
++}
+diff --git a/src/com/android/settings/appprofiles/EditAppProfileActivity.java b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
+new file mode 100644
+index 0000000..d7dbd03
+--- /dev/null
++++ b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
+@@ -0,0 +1,128 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.appprofiles;
++
++import android.app.appprofiles.AppProfileInfo;
++import android.app.appprofiles.IAppProfilesService;
++import android.content.pm.PackageManager;
++import android.os.Bundle;
++import android.util.Log;
++import android.widget.Toast;
++
++import androidx.annotation.StringRes;
++import androidx.fragment.app.FragmentActivity;
++
++import com.android.settings.R;
++
++/**
++ * Edits the name and the badge of a profile (ADR-371, ADR-456): the page of the add flow's second step, with "Save" for
++ * "Continue". The profile is named by the {@link #EXTRA_PROFILE_ID} extra; it is the App Info page of the profile's app that
++ * starts the activity, so the activity is not exported.
++ */
++public class EditAppProfileActivity extends FragmentActivity implements ProfileDraftHost {
++    private static final String TAG = "EditAppProfile";
++    public static final String EXTRA_PROFILE_ID = "org.oblivios.extra.PROFILE_ID";
++
++    private final AppProfileDraft mDraft = new AppProfileDraft();
++    private CharSequence mAppLabel = "";
++    private long mProfileId;
++    private boolean mSaving;
++
++    @Override
++    protected void onCreate(Bundle savedInstanceState) {
++        super.onCreate(savedInstanceState);
++        mProfileId = getIntent().getLongExtra(EXTRA_PROFILE_ID, 0);
++        AppProfileInfo p = AppProfiles.isOwner() ? AppProfiles.profile(mProfileId) : null;
++        if (p == null) {
++            Toast.makeText(this, R.string.app_profile_gone, Toast.LENGTH_SHORT).show();
++            finish();
++            return;
++        }
++        if (savedInstanceState != null) {
++            mDraft.restore(savedInstanceState);
++        } else {
++            mDraft.packageName = p.packageName;
++            mDraft.label = p.label;
++            mDraft.badgeColor = p.badgeColor;
++            mDraft.badgeGlyph = p.badgeIcon;
++        }
++        try {
++            PackageManager pm = getPackageManager();
++            mAppLabel = pm.getApplicationInfo(p.packageName, 0).loadLabel(pm);
++        } catch (PackageManager.NameNotFoundException e) {
++            mAppLabel = p.packageName;
++        }
++        if (savedInstanceState == null) {
++            getSupportFragmentManager().beginTransaction()
++                    .replace(android.R.id.content, new ProfileNameFragment()).commit();
++        }
++    }
++
++    @Override
++    protected void onSaveInstanceState(Bundle out) {
++        super.onSaveInstanceState(out);
++        mDraft.save(out);
++    }
++
++    @Override
++    public AppProfileDraft draft() {
++        return mDraft;
++    }
++
++    @Override
++    public CharSequence appLabel() {
++        return mAppLabel;
++    }
++
++    @Override
++    public long editingProfileId() {
++        return mProfileId;
++    }
++
++    @Override
++    public @StringRes int secondaryText() {
++        return R.string.cancel;
++    }
++
++    @Override
++    public @StringRes int primaryText() {
++        return R.string.app_profile_save;
++    }
++
++    @Override
++    public void onSecondary() {
++        finish();
++    }
++
++    @Override
++    public void onPrimary() {
++        if (mSaving) {
++            return;
++        }
++        mSaving = true;
++        final String label = mDraft.cleanLabel();
++        final int color = mDraft.badgeColor;
++        final int glyph = mDraft.badgeGlyph;
++        new Thread(() -> {
++            boolean ok = false;
++            try {
++                IAppProfilesService service = AppProfiles.service();
++                ok = service != null
++                        && service.updateProfileMetadata(mProfileId, label, (byte) color, (byte) glyph) != null;
++            } catch (Exception e) {
++                Log.w(TAG, "updateProfileMetadata failed", e);
++            }
++            final boolean saved = ok;
++            runOnUiThread(() -> {
++                mSaving = false;
++                if (saved) {
++                    finish();
++                } else {
++                    Toast.makeText(this, R.string.app_profile_error_generic, Toast.LENGTH_LONG).show();
++                }
++            });
++        }, "app-profile-save").start();
++    }
++}
+diff --git a/src/com/android/settings/appprofiles/ProfileDraftHost.java b/src/com/android/settings/appprofiles/ProfileDraftHost.java
+new file mode 100644
+index 0000000..34a5dc8
+--- /dev/null
++++ b/src/com/android/settings/appprofiles/ProfileDraftHost.java
+@@ -0,0 +1,26 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.appprofiles;
++
++import androidx.annotation.StringRes;
++
++/** What a step of the flows that add or edit a profile asks of the activity that hosts it. */
++interface ProfileDraftHost {
++    AppProfileDraft draft();
++
++    /** The label of the app, for the headline and for the check that a name is free. */
++    CharSequence appLabel();
++
++    /** The profile that an edit changes, or 0 when the flow adds one: its own name does not count as taken. */
++    long editingProfileId();
++
++    @StringRes int secondaryText();
++
++    @StringRes int primaryText();
++
++    void onSecondary();
++
++    void onPrimary();
++}
+diff --git a/src/com/android/settings/appprofiles/ProfileNameFragment.java b/src/com/android/settings/appprofiles/ProfileNameFragment.java
+new file mode 100644
+index 0000000..a3a7c7d
+--- /dev/null
++++ b/src/com/android/settings/appprofiles/ProfileNameFragment.java
+@@ -0,0 +1,230 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.appprofiles;
++
++import android.app.AlertDialog;
++import android.app.appprofiles.AppProfileInfo;
++import android.content.Context;
++import android.graphics.drawable.GradientDrawable;
++import android.os.Bundle;
++import android.util.TypedValue;
++import android.view.Gravity;
++import android.view.View;
++import android.widget.GridLayout;
++import android.widget.ImageView;
++import android.widget.LinearLayout;
++import android.widget.TextView;
++
++import androidx.preference.EditTextPreference;
++import androidx.preference.Preference;
++import androidx.preference.PreferenceCategory;
++import androidx.preference.PreferenceScreen;
++
++import com.android.settings.R;
++
++import java.util.Locale;
++
++/**
++ * Step of the add flow and page of the edit flow: the name of the profile and its badge. The name is edited in the dialog of
++ * its row, or taken from four suggestions; the badge is picked from twelve glyphs and eight colours. The step cannot be left
++ * forward while the name is empty, longer than the service accepts, or the name of another profile of the same app.
++ */
++public final class ProfileNameFragment extends AppProfileSetupFragment {
++    private static final String KEY_NAME = "name";
++    private static final String KEY_BADGE = "badge";
++    private static final int[] SUGGESTIONS = {
++        R.string.app_profile_name_work, R.string.app_profile_name_personal,
++        R.string.app_profile_name_secondary, R.string.app_profile_name_testing};
++
++    private ProfileDraftHost mHost;
++    private EditTextPreference mName;
++    private Preference mBadge;
++
++    @Override
++    public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
++        Context ctx = requireContext();
++        mHost = (ProfileDraftHost) requireActivity();
++        PreferenceScreen screen = getPreferenceManager().createPreferenceScreen(ctx);
++        setPreferenceScreen(screen);
++
++        PreferenceCategory main = group(ctx, 0);
++        screen.addPreference(main);
++        mName = new EditTextPreference(ctx);
++        mName.setKey(KEY_NAME);
++        mName.setPersistent(false);
++        mName.setTitle(R.string.app_profile_name_title);
++        mName.setDialogTitle(R.string.app_profile_name_title);
++        mName.setOnPreferenceChangeListener((p, value) -> {
++            mHost.draft().label = String.valueOf(value);
++            refresh();
++            return false;  // the draft holds the name, not the preference
++        });
++        main.addPreference(mName);
++        mBadge = new Preference(ctx);
++        mBadge.setKey(KEY_BADGE);
++        mBadge.setPersistent(false);
++        mBadge.setTitle(R.string.app_profile_badge_title);
++        mBadge.setOnPreferenceClickListener(p -> {
++            showPicker();
++            return true;
++        });
++        main.addPreference(mBadge);
++
++        PreferenceCategory suggestions = group(ctx, R.string.app_profile_name_suggestions);
++        screen.addPreference(suggestions);
++        for (int s : SUGGESTIONS) {
++            Preference p = new Preference(ctx);
++            p.setPersistent(false);
++            p.setTitle(s);
++            p.setOnPreferenceClickListener(x -> {
++                mHost.draft().label = getString(s);
++                refresh();
++                return true;
++            });
++            suggestions.addPreference(p);
++        }
++    }
++
++    @Override
++    public void onViewCreated(View view, Bundle savedInstanceState) {
++        super.onViewCreated(view, savedInstanceState);
++        header(requireContext().getDrawable(R.drawable.ic_app_profile_copy), getText(R.string.app_profile_name_headline));
++        description(getText(R.string.app_profile_name_intro));
++        bar(mHost.secondaryText(), mHost::onSecondary, mHost.primaryText(), mHost::onPrimary);
++        refresh();
++    }
++
++    /** Shows the draft in the rows and lets the bar go on only for a name the service will take. */
++    private void refresh() {
++        Context ctx = requireContext();
++        AppProfileDraft d = mHost.draft();
++        mName.setText(d.label);
++        String problem = problem(d);
++        mName.setSummary(problem != null ? problem : d.cleanLabel());
++        String[] glyphs = getResources().getStringArray(R.array.app_profile_badge_glyph_names);
++        String[] colors = getResources().getStringArray(R.array.app_profile_badge_color_names);
++        mBadge.setIcon(AppProfiles.badge(ctx, d.badgeGlyph, d.badgeColor));
++        mBadge.setSummary(getString(R.string.app_profile_badge_summary, glyphs[d.badgeGlyph], colors[d.badgeColor]));
++        setPrimaryEnabled(problem == null && !d.cleanLabel().isEmpty());
++    }
++
++    /** Why the name cannot be used, in words, or null when it can. An empty name is a prompt, not yet a fault. */
++    private String problem(AppProfileDraft d) {
++        String label = d.cleanLabel();
++        if (label.isEmpty()) {
++            return getString(R.string.app_profile_name_empty);
++        }
++        if (d.labelTooLong()) {
++            return getString(R.string.app_profile_name_long, AppProfileDraft.MAX_LABEL_CHARS);
++        }
++        for (AppProfileInfo p : AppProfiles.listForPackage(d.packageName)) {
++            if (p.profileId != mHost.editingProfileId()
++                    && p.label.toLowerCase(Locale.ROOT).equals(label.toLowerCase(Locale.ROOT))) {
++                return getString(R.string.app_profile_name_taken, mHost.appLabel());
++            }
++        }
++        return null;
++    }
++
++    private int dp(int value) {
++        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value,
++                getResources().getDisplayMetrics());
++    }
++
++    /** One dialog with the twelve glyphs and the eight colours; each tap changes the draft at once, and Done closes it. */
++    private void showPicker() {
++        Context ctx = requireContext();
++        AppProfileDraft d = mHost.draft();
++        LinearLayout root = new LinearLayout(ctx);
++        root.setOrientation(LinearLayout.VERTICAL);
++        root.setPadding(dp(24), dp(8), dp(24), 0);
++        GridLayout glyphGrid = new GridLayout(ctx);
++        glyphGrid.setColumnCount(6);
++        GridLayout colorGrid = new GridLayout(ctx);
++        colorGrid.setColumnCount(4);
++        root.addView(sectionTitle(ctx, R.string.app_profile_badge_glyph));
++        root.addView(glyphGrid);
++        root.addView(sectionTitle(ctx, R.string.app_profile_badge_color));
++        root.addView(colorGrid);
++        String[] glyphNames = getResources().getStringArray(R.array.app_profile_badge_glyph_names);
++        String[] colorNames = getResources().getStringArray(R.array.app_profile_badge_color_names);
++        Runnable[] redraw = new Runnable[1];
++        redraw[0] = () -> {
++            glyphGrid.removeAllViews();
++            colorGrid.removeAllViews();
++            for (int g = 0; g < AppProfiles.GLYPHS; g++) {
++                final int glyph = g;
++                ImageView v = cell(ctx, glyphNames[g]);
++                v.setImageDrawable(AppProfiles.badge(ctx, glyph, d.badgeColor));
++                v.setPadding(dp(10), dp(10), dp(10), dp(10));
++                v.setBackground(glyph == d.badgeGlyph ? ring(ctx) : null);
++                v.setSelected(glyph == d.badgeGlyph);
++                v.setOnClickListener(x -> {
++                    d.badgeGlyph = glyph;
++                    redraw[0].run();
++                });
++                glyphGrid.addView(v);
++            }
++            for (int c = 0; c < AppProfiles.COLORS; c++) {
++                final int color = c;
++                ImageView v = cell(ctx, colorNames[c]);
++                GradientDrawable dot = new GradientDrawable();
++                dot.setShape(GradientDrawable.OVAL);
++                dot.setColor(AppProfiles.color(ctx, color));
++                dot.setSize(dp(32), dp(32));
++                v.setImageDrawable(dot);
++                v.setPadding(dp(8), dp(8), dp(8), dp(8));
++                v.setBackground(color == d.badgeColor ? ring(ctx) : null);
++                v.setSelected(color == d.badgeColor);
++                v.setOnClickListener(x -> {
++                    d.badgeColor = color;
++                    redraw[0].run();
++                });
++                colorGrid.addView(v);
++            }
++        };
++        redraw[0].run();
++        new AlertDialog.Builder(ctx)
++                .setTitle(R.string.app_profile_badge_title)
++                .setView(root)
++                .setPositiveButton(R.string.done, null)
++                .setOnDismissListener(x -> refresh())
++                .show();
++    }
++
++    private TextView sectionTitle(Context ctx, int text) {
++        TextView t = new TextView(ctx);
++        t.setText(text);
++        t.setTextAppearance(android.R.style.TextAppearance_Material_Subhead);
++        t.setPadding(0, dp(16), 0, dp(8));
++        return t;
++    }
++
++    /** A 48 dp touch target that TalkBack reads by the name of the glyph or colour, never by colour alone. */
++    private ImageView cell(Context ctx, String description) {
++        ImageView v = new ImageView(ctx);
++        GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
++        lp.width = dp(48);
++        lp.height = dp(48);
++        v.setLayoutParams(lp);
++        v.setContentDescription(description);
++        v.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
++        v.setClickable(true);
++        v.setFocusable(true);
++        v.setForegroundGravity(Gravity.CENTER);
++        return v;
++    }
++
++    /** The mark of the chosen cell: a ring in the accent colour, so that the choice does not rest on colour alone. */
++    private GradientDrawable ring(Context ctx) {
++        TypedValue accent = new TypedValue();
++        ctx.getTheme().resolveAttribute(android.R.attr.colorAccent, accent, true);
++        GradientDrawable g = new GradientDrawable();
++        g.setShape(GradientDrawable.OVAL);
++        g.setStroke(dp(2), accent.data);
++        g.setColor(0);
++        return g;
++    }
++}
+diff --git a/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt b/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt
+index 77b72cd..77c2f91 100644
+--- a/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt
++++ b/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt
+@@ -172,6 +172,7 @@ private fun AppInfoSettings(packageInfoPresenter: PackageInfoPresenter) {
+             InstantAppDomainsPreference(app)
+             AppDataUsagePreference(app)
+             AppCompartmentsPreference(app)
++            AppProfilesPreference(app)
+             AppTimeSpentPreference(app)
+             AppBatteryPreference(app)
+             AppLocalePreference(app)
+diff --git a/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt b/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
+new file mode 100644
+index 0000000..9a2715d
+--- /dev/null
++++ b/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
+@@ -0,0 +1,86 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.spa.app.appinfo
++
++import android.content.Context
++import android.content.Intent
++import android.content.pm.ApplicationInfo
++import android.os.Process
++import android.os.UserHandle
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.res.stringResource
++import com.android.settings.R
++import com.android.settings.appprofiles.AppProfilesOverviewActivity
++import com.android.settings.appprofiles.AppProfiles
++import com.android.settings.appprofiles.DeleteAppProfileActivity
++import com.android.settings.appprofiles.EditAppProfileActivity
++import com.android.settingslib.spa.framework.compose.LifecycleEffect
++import com.android.settingslib.spa.widget.preference.Preference
++import com.android.settingslib.spa.widget.preference.PreferenceModel
++
++/**
++ * The App Profiles rows of an app's info page (ADR-371, ADR-456). On an app of the owner, "App profiles" opens the list of every
++ * profile, with the names of this app's profiles as its summary. On the copy of an app in a profile slot, "Edit name and badge"
++ * and "Delete profile" manage that profile. Both are absent for a system app, for a system uid, and in any user but the owner
++ * (the Duress decoy among them), as the Compartments row is.
++ */
++@Composable
++fun AppProfilesPreference(app: ApplicationInfo) {
++    if (!AppProfiles.isOwner() ||
++        UserHandle.getAppId(app.uid) < Process.FIRST_APPLICATION_UID ||
++        (app.flags and ApplicationInfo.FLAG_SYSTEM) != 0
++    ) {
++        return
++    }
++    val context = LocalContext.current
++    val userId = UserHandle.getUserId(app.uid)
++    if (userId == UserHandle.USER_SYSTEM) {
++        // Read again whenever the page comes back: the pages that the row opens change the answer.
++        var names by remember(app.packageName) { mutableStateOf(profileNames(context, app.packageName)) }
++        LifecycleEffect(onStart = { names = profileNames(context, app.packageName) })
++        Preference(object : PreferenceModel {
++            override val title = stringResource(R.string.app_profiles_title)
++            override val summary = { names }
++            override val onClick = {
++                context.startActivity(Intent(context, AppProfilesOverviewActivity::class.java))
++            }
++        })
++        return
++    }
++    val profile = remember(app.packageName, userId) { AppProfiles.profileOf(app.packageName, userId) } ?: return
++    Preference(object : PreferenceModel {
++        override val title = stringResource(R.string.app_profile_edit_title)
++        override val onClick = {
++            context.startActivity(
++                Intent(context, EditAppProfileActivity::class.java)
++                    .putExtra(EditAppProfileActivity.EXTRA_PROFILE_ID, profile.profileId)
++            )
++        }
++    })
++    Preference(object : PreferenceModel {
++        override val title = stringResource(R.string.app_profile_delete_title)
++        override val onClick = { startDeleteProfile(context, profile.profileId) }
++    })
++}
++
++/** Asks first, on its own page, then deletes: the profile's data cannot be brought back. */
++internal fun startDeleteProfile(context: Context, profileId: Long) {
++    context.startActivity(
++        Intent(context, DeleteAppProfileActivity::class.java)
++            .putExtra(EditAppProfileActivity.EXTRA_PROFILE_ID, profileId)
++    )
++}
++
++/** The names of the profiles of one package in one line, or "None". */
++private fun profileNames(context: Context, packageName: String): String {
++    val profiles = AppProfiles.listForPackage(packageName)
++    return if (profiles.isEmpty()) context.getString(R.string.app_profiles_none)
++    else AppProfiles.names(context, profiles)
++}
+diff --git a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
+index 8cb2144..eac8e44 100644
+--- a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
++++ b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
+@@ -16,9 +16,13 @@
+ 
+ package com.android.settings.spa.app.appinfo
+ 
++import android.app.AlertDialog
++import android.app.appprofiles.AppProfileInfo
+ import android.app.settings.SettingsEnums
+ import android.content.Intent
+ import android.content.pm.ApplicationInfo
++import android.os.Handler
++import android.os.Looper
+ import android.os.UserHandle
+ import android.os.UserManager
+ import androidx.compose.runtime.Composable
+@@ -28,6 +32,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
+ import androidx.compose.ui.res.vectorResource
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+ import com.android.settings.R
++import com.android.settings.appprofiles.AppProfiles
+ import com.android.settings.applications.specialaccess.deviceadmin.DeviceAdminAdd
+ import com.android.settingslib.spa.widget.button.ActionButton
+ import com.android.settingslib.spaprivileged.model.app.isActiveAdmin
+@@ -35,6 +40,7 @@ import com.android.settingslib.spaprivileged.model.app.userHandle
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.flow.flow
+ import kotlinx.coroutines.flow.flowOn
++import kotlin.concurrent.thread
+ 
+ class AppUninstallButton(private val packageInfoPresenter: PackageInfoPresenter) {
+     private val context = packageInfoPresenter.context
+@@ -84,9 +90,64 @@ class AppUninstallButton(private val packageInfoPresenter: PackageInfoPresenter)
+                 context.startActivityAsUser(uninstallDaIntent, app.userHandle)
+                 return
+         }
++        if (AppProfiles.isOwner() && !app.isSystemApp) {
++            // An app that has profiles asks first which copies go (ADR-371, ADR-456); the copy in a profile slot is deleted as a
++            // profile, so that no record of it is left behind.
++            val userId = UserHandle.getUserId(app.uid)
++            if (userId != UserHandle.USER_SYSTEM) {
++                AppProfiles.profileOf(app.packageName, userId)?.let {
++                    startDeleteProfile(context, it.profileId)
++                    return
++                }
++            } else {
++                val profiles = AppProfiles.listForPackage(app.packageName)
++                if (profiles.isNotEmpty()) {
++                    askWhichCopiesToUninstall(app, profiles)
++                    return
++                }
++            }
++        }
+         packageInfoPresenter.startUninstallActivity()
+     }
+ 
++    /**
++     * "Only Personal, keep Work" uninstalls the app of the owner and leaves the profiles; "Every Messenger, with all data" deletes
++     * the profiles first (the service removes a slot that becomes empty) and then uninstalls the app for every user.
++     */
++    private fun askWhichCopiesToUninstall(app: ApplicationInfo, profiles: List<AppProfileInfo>) {
++        val label = app.loadLabel(context.packageManager)
++        val names = AppProfiles.names(context, profiles)
++        var all = false
++        AlertDialog.Builder(context)
++            .setTitle(context.getString(R.string.app_profile_uninstall_title, label))
++            .setMessage(context.getString(R.string.app_profile_uninstall_message, label, names))
++            .setSingleChoiceItems(
++                arrayOf<CharSequence>(
++                    context.getString(R.string.app_profile_uninstall_keep, names),
++                    context.getString(R.string.app_profile_uninstall_all, label),
++                ),
++                0,
++            ) { _, which -> all = which == 1 }
++            .setPositiveButton(R.string.app_profile_uninstall_ok) { _, _ ->
++                if (!all) {
++                    packageInfoPresenter.startUninstallActivity()
++                } else {
++                    // Binder calls that create and remove users take seconds: off the main thread, then the stock uninstall.
++                    thread(name = "app-profile-uninstall") {
++                        runCatching {
++                            val service = AppProfiles.service()
++                            profiles.forEach { service?.deleteProfile(it.profileId) }
++                        }
++                        Handler(Looper.getMainLooper()).post {
++                            packageInfoPresenter.startUninstallActivity(forAllUsers = true)
++                        }
++                    }
++                }
++            }
++            .setNegativeButton(R.string.cancel, null)
++            .show()
++    }
++
+     private fun isCloneApp(app: ApplicationInfo): Boolean {
+         val userInfo = userManager.getUserInfo(UserHandle.getUserId(app.uid))
+         return userInfo != null && userInfo.isCloneProfile
+-- 
+2.47.3
+

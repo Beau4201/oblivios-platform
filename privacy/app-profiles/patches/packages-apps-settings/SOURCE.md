@@ -1,0 +1,31 @@
+# App Profiles — `packages/apps/Settings` patches
+
+Base repository: `packages/apps/Settings`
+Base HEAD: `339e9278af3` (emulator tree, 2026-12-15)
+ADR: ADR-371 (`2026-11-30-app-profiles-design.md`), ADR-456 (`2026-12-15-setup-style-screens-design.md`)
+
+## Patch series
+
+| Patch | Task | Summary |
+| --- | --- | --- |
+| `0001-app-profiles-add-name-manage-and-delete-a-profile-in.patch` | Task 11, setup-style Task 5 | The App Profiles pages of Settings in the setup-style look, all Java in `com.android.settings.appprofiles` and two Compose rows in `spa/app/appinfo`. **Add:** `AddAppProfileActivity` is four steps in one activity (what it is, name and badge, what it may see, ready); the service creates nothing before `Create`, and `Create` runs off the main thread. The activity is exported only to a holder of `MANAGE_APP_PROFILES` (Launcher3). **Manage:** `ProfileNameFragment` (name with four suggestions, a badge picker of 12 glyphs and 8 colours) serves both the add flow and `EditAppProfileActivity`; `DeleteAppProfileActivity` asks first and names what stays; `AppProfilesOverviewActivity` lists the apps with profiles, the add row (an app picker) and the technical list of slots with the Google Play switch of each slot, present only when Play is installed for the owner. **App Info:** `AppProfilesPreference` shows "App profiles" on an app of the owner and "Edit name and badge" and "Delete profile" on a slot's copy; `AppUninstallButton` asks "Only Personal, keep Work" or "Every Messenger, with all data" for an app that has profiles and sends the slot copy's uninstall to the delete page. Every page finishes itself in a user other than the owner. The glyph set (`ic_app_profile_badge_00` to `_11`) and the eight colours are the contract with Launcher3 and SystemUI by index. |
+
+The uninstall choice is in `AppUninstallButton` of Settings, not in `PackageInstaller` as `packages-modules-permission/SOURCE.md`
+planned: Settings starts the uninstall and knows the profiles, and `PackageInstaller` has no reason to call the service.
+The page of a profile in App Info still shows the app's own name as its header, not "Work Messenger": that header is drawn by
+SettingsLib's `AppInfoProvider` and is not part of this patch.
+
+## Checks `[measured]`
+
+Written in a disposable repository (`.worktrees/settings-app-profiles`, base `339e9278af3`, made with `git init`), never on
+the build server. Type-checked against the classpath of the emulator build's `Settings-core`: `javac` of every Java file and
+`kotlinc` (the compiler and the Compose plugin of the build) of the three Kotlin files, with the R fields of the new
+resources replaced by 0 in a copy, because the emulator build is older than the resources. A planted error in a Java file
+and one in a Kotlin file each fail the check. The resources (layouts, drawables, theme, strings) and the manifest are not
+checked by the compiler: the module build is their first compile. Not built, not seen on a screen.
+
+## Apply
+
+```bash
+git -C packages/apps/Settings am privacy/app-profiles/patches/packages-apps-settings/000*.patch
+```
