@@ -99,6 +99,7 @@
         <!-- Tripwire screens inside Compartments (ADR-449): opened from Compartments pages only. -->
         <activity
             android:name=".TripwireOverviewActivity"
+            android:theme="@style/Theme.Compartments.Setup"
             android:label="@string/tripwire_overview_title"
             android:excludeFromRecents="true"
             android:exported="false" />
@@ -110,6 +111,7 @@
             android:exported="false" />
         <activity
             android:name=".TripwireAppActivity"
+            android:theme="@style/Theme.Compartments.Setup"
             android:label="@string/tripwire_title"
             android:excludeFromRecents="true"
             android:exported="false" />

@@ -27,6 +27,10 @@ CASES = [
     (ACT, "setContentView(R.layout.settings_activity);", 'setContentView(R.layout.settings_activity); getWindow().getDecorView().setBackgroundColor(android.graphics.Color.parseColor("#ffffff"));', "a colour is written into the code"),
     ("res/drawable/ic_compartments.xml", "@android:color/white", "#ffffff", "a colour is written into the resource"),
     (ACT, "R.string.status_idle_summary", "R.string.status_running_summary", "status_idle_summary is defined and not used"),
+    # ADR-456: two facts are joined by a comma from a string resource, never by an interpunct or a dash.
+    (STRINGS, '<string name="owner_only">', '<string name="x">A · B</string>\n    <string name="owner_only">', "string x joins two facts"),
+    (STRINGS, '<string name="owner_only">', '<string name="x">Surroundings — Location</string>\n    <string name="owner_only">', "string x joins two facts"),
+    (ACT, "R.string.status_idle_summary", 'R.string.status_idle_summary + " · "', "ExitSettingsActivity.java: a string literal joins two facts"),
     # The rule of the review of 2026-10-22 (B1) had no case of its own: a call with too few arguments, and a qualified call.
     (NOTIFIER, "R.string.notif_promo_text, label(pkg), host", "R.string.notif_promo_text, host", "passes 1 arguments and the string has 2 placeholders"),
     (NOTIFIER, "ctx.getString(R.string.notif_promo_text, label(pkg), host)", "ctx.getString(R.string.notif_promo_text, label(pkg), host, host)", "passes 3 arguments"),
@@ -34,7 +38,7 @@ CASES = [
     (NOTIFIER, "VISIBILITY_SECRET) // names", "VISIBILITY_PRIVATE) // names", "VISIBILITY_PRIVATE or VISIBILITY_PUBLIC is used"),
     (NOTIFIER, "VISIBILITY_SECRET) // names", "VISIBILITY_PUBLIC) // names", "VISIBILITY_PRIVATE or VISIBILITY_PUBLIC is used"),
     (NOTIFIER, ".setVisibility(Notification.VISIBILITY_SECRET)\n                .setContentTitle(ctx.getString(R.string.consent_title))",
-     ".setContentTitle(ctx.getString(R.string.consent_title))", "3 notification builders and 2 VISIBILITY_SECRET"),
+     ".setContentTitle(ctx.getString(R.string.consent_title))", "4 notification builders and 3 VISIBILITY_SECRET"),
 ]
 for fname, old, new, want in CASES:
     d = tempfile.mkdtemp()

@@ -51,7 +51,11 @@ public final class ExitSettingsActivity extends FragmentActivity {
 
     /** A line that shows text with an icon and is not a control: a "how it works" row of the setup screens. */
     static Preference note(Context ctx, int icon, int title, int summary) {
-        Preference p = note(ctx, ctx.getText(title), ctx.getText(summary));
+        return note(ctx, icon, ctx.getText(title), ctx.getText(summary));
+    }
+
+    static Preference note(Context ctx, int icon, CharSequence title, CharSequence summary) {
+        Preference p = note(ctx, title, summary);
         p.setIcon(icon);
         return p;
     }

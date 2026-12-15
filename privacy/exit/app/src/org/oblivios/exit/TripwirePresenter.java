@@ -75,6 +75,66 @@ public final class TripwirePresenter {
         SURFACE_FILES_MEDIA,  // 16 STORAGE_BAIT_FILE
     };
 
+    /** The kinds of data the rows of the pages draw as an icon (ADR-456); {@link #ICON_NONE} is no icon. */
+    public static final int ICON_NONE = 0;
+    public static final int ICON_LOCATION = 1;
+    public static final int ICON_NEARBY = 2;
+    public static final int ICON_APPS = 3;
+    public static final int ICON_MICROPHONE = 4;
+    public static final int ICON_CAMERA = 5;
+    public static final int ICON_SCREEN = 6;
+    public static final int ICON_CONTACTS = 7;
+    public static final int ICON_CALL_LOG = 8;
+    public static final int ICON_MESSAGES = 9;
+    public static final int ICON_CALENDAR = 10;
+    public static final int ICON_CLIPBOARD = 11;
+    public static final int ICON_PASSWORDS = 12;
+    public static final int ICON_MEDIA = 13;
+    public static final int ICON_FILES = 14;
+
+    private static final int[] CHANNEL_TO_ICON = {
+        ICON_LOCATION,   // 0 LOCATION
+        ICON_NEARBY,     // 1 WIFI_SCAN
+        ICON_NEARBY,     // 2 BLUETOOTH_SCAN
+        ICON_APPS,       // 3 INSTALLED_APPS
+        ICON_MICROPHONE, // 4 MICROPHONE_BG
+        ICON_CAMERA,     // 5 CAMERA_BG
+        ICON_SCREEN,     // 6 ACCESSIBILITY_SCREEN
+        ICON_CONTACTS,   // 7 CONTACTS
+        ICON_CALL_LOG,   // 8 CALL_LOG
+        ICON_MESSAGES,   // 9 MESSAGES
+        ICON_CALENDAR,   // 10 CALENDAR
+        ICON_CLIPBOARD,  // 11 CLIPBOARD_SILENT
+        ICON_CLIPBOARD,  // 12 CLIPBOARD_PASTE
+        ICON_PASSWORDS,  // 13 PASSWORDS_DECOY
+        ICON_MEDIA,      // 14 PHOTOS_MEDIA
+        ICON_FILES,      // 15 DOCUMENTS_MEDIA
+        ICON_FILES,      // 16 STORAGE_BAIT_FILE
+    };
+
+    /** The icon kind of a channel; {@link #ICON_NONE} for a channel that does not exist. */
+    public static int channelIcon(int channel) {
+        return channel < 0 || channel >= CHANNEL_TO_ICON.length ? ICON_NONE : CHANNEL_TO_ICON[channel];
+    }
+
+    /** The icon kinds of a list of channels, each kind once, in the order of the channels. */
+    public static int[] iconKinds(int[] channels) {
+        List<Integer> kinds = new ArrayList<>();
+        if (channels != null) {
+            for (int c : channels) {
+                int kind = channelIcon(c);
+                if (kind != ICON_NONE && !kinds.contains(kind)) {
+                    kinds.add(kind);
+                }
+            }
+        }
+        int[] out = new int[kinds.size()];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = kinds.get(i);
+        }
+        return out;
+    }
+
     /** Exact Compartments policy captured before one-tap Substituted mitigation. */
     public static final class UndoSnapshot {
         public final int profile;

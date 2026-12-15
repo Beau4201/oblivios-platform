@@ -18,6 +18,10 @@ NOTIFICATION_LIMIT = 140
 # Names the pages dropped in ADR-209 (profiles Identified, Unlinked, Substituted; addresses Trackers only, All traffic via Tor,
 # Direct; group Device identity): one vocabulary on every page, notification and warning.
 FORBIDDEN_WORDS = ("Trusted", "Protected", "Isolated", "Extra private", "Standard", "Apps you have not set", "Your identity")
+# Joiners of two facts in one label (ADR-456): the interpunct and the em dash. The Java literals are the quoted forms with spaces
+# around them, which is how a join is written; a comment or a Javadoc line is not a literal.
+JOINERS = ("·", "—")
+JAVA_JOINERS = ('" · "', '" — "', '"·"', '"—"')
 HEX_COLOR = re.compile(r'"#[0-9a-fA-F]{3,8}"')
 JAVA_COLOR = re.compile(r"Color\.(parseColor|rgb|argb|valueOf)\(|0x[fF][fF][0-9a-fA-F]{6}\b")
 
@@ -124,6 +128,17 @@ def check(app):
             problems.append(f"{os.path.relpath(path, app)}: {builders} notification builders and {secret} VISIBILITY_SECRET; every notification is secret")
         if re.search(r"VISIBILITY_(PRIVATE|PUBLIC)", text):
             problems.append(f"{os.path.relpath(path, app)}: VISIBILITY_PRIVATE or VISIBILITY_PUBLIC is used; a notification is secret")
+
+    # ADR-456: no interpunct or dash joins two facts in a label or a summary; a comma from a string resource does.
+    for n, v in strings.items():
+        if any(j in v for j in JOINERS):
+            problems.append(f"string {n} joins two facts with an interpunct or a dash")
+    for n, items in plurals.items():
+        if any(j in v for v in items for j in JOINERS):
+            problems.append(f"plurals {n} joins two facts with an interpunct or a dash")
+    for path, text in src.items():
+        if any(j in text for j in JAVA_JOINERS):
+            problems.append(f"{os.path.relpath(path, app)}: a string literal joins two facts with an interpunct or a dash")
 
     for n, v in strings.items():
         if n.startswith("notif_") and len(v) > NOTIFICATION_LIMIT:

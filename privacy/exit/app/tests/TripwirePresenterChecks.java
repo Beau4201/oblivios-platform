@@ -16,6 +16,7 @@ public final class TripwirePresenterChecks {
         undoClearsAppEntryWhenAppFollowedDefault();
         overviewSortsBaitHitsFirstThenRecent();
         channelSurfacesAndSubstituteActionGating();
+        everyChannelHasAnIcon();
         System.out.println("TripwirePresenterChecks: " + passed + " tests PASSED");
     }
 
@@ -73,6 +74,24 @@ public final class TripwirePresenterChecks {
         check(part.recent.get(0).packageName.equals("com.example.new")
                 && part.recent.get(0).userId == 11, "most recent app first with slot userId preserved");
         check(part.recent.get(1).packageName.equals("com.example.old"), "oldest non-bait last");
+        passed++;
+    }
+
+    /** All 17 channels give an icon kind; the same data kind shares one; a channel that does not exist gives none (ADR-456). */
+    private static void everyChannelHasAnIcon() {
+        for (int c = 0; c < 17; c++) {
+            check(TripwirePresenter.channelIcon(c) != TripwirePresenter.ICON_NONE, "channel " + c + " has an icon");
+        }
+        check(TripwirePresenter.channelIcon(1) == TripwirePresenter.channelIcon(2), "Wi-Fi and Bluetooth scans share one icon");
+        check(TripwirePresenter.channelIcon(11) == TripwirePresenter.channelIcon(12), "both clipboard channels share one icon");
+        check(TripwirePresenter.channelIcon(0) != TripwirePresenter.channelIcon(7), "location and contacts differ");
+        check(TripwirePresenter.channelIcon(-1) == TripwirePresenter.ICON_NONE, "channel -1 has no icon");
+        check(TripwirePresenter.channelIcon(17) == TripwirePresenter.ICON_NONE, "channel 17 has no icon");
+        int[] kinds = TripwirePresenter.iconKinds(new int[] {7, 9, 7, 1, 2, 0});
+        check(java.util.Arrays.equals(kinds, new int[] {
+            TripwirePresenter.channelIcon(7), TripwirePresenter.channelIcon(9),
+            TripwirePresenter.channelIcon(1), TripwirePresenter.channelIcon(0)}),
+                "the icons of an app list each kind once, in the order of the channels");
         passed++;
     }
 

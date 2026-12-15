@@ -337,7 +337,7 @@ public final class ExitAppActivity extends FragmentActivity {
                             R.plurals.tripwire_bait_hits, tripwireDetail.decoyHits, tripwireDetail.decoyHits);
                     String sessions = getResources().getQuantityString(
                             R.plurals.tripwire_sessions, tripwireDetail.totalSessions, tripwireDetail.totalSessions);
-                    twRow.setSummary(getString(R.string.tripwire_app_row_bait_summary, hits, sessions));
+                    twRow.setSummary(hits + getString(R.string.list_separator) + sessions);
                 } else if (tripwireDetail.totalSessions > 0) {
                     String sessions = getResources().getQuantityString(
                             R.plurals.tripwire_sessions, tripwireDetail.totalSessions, tripwireDetail.totalSessions);
