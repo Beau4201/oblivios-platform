@@ -47,5 +47,10 @@ git -C packages/apps/Settings am <path>/privacy/private-space/patches/packages-a
   (`TC_PROBE_ALL=1`) -> `typecheck: FAILED` (621 new errors, in all 3 files).
 - Build-server v2 `AccountsDbTest.java` + `AccountsDb.java` `javac` type-check (2026-12-15, against `services.core.unboosted.jar`, `framework.jar`, `junit`, `mockito`, and `androidx.test`): clean `base rc=0 errors=0`, `head rc=0 errors=0`, `0 new errors -> OK`; planted-error control (`nonExistentMethodForControl()`) -> `rc=1 errors=1`.
 - Build-server v2 `aapt2 compile` check for `packages-apps-Settings/0001` (`res/values/strings.xml`, 2026-12-15): clean `aapt2 base: OK`, `aapt2 head: OK`; planted-error control (unescaped apostrophe) -> `aapt2 control: FAILED (expected)`.
-- Not yet run: landing via `git am`, module and emulator build (`framework-minus-apex`, `services`, `Settings`),
-  `AccountsDbTest`, and the emulator rows `PSP-001`, `PSP-002`, `PSP-010` and `PSP-011`.
+- Landed on the build tree with `git am` on 2026-12-15 (owner): `frameworks/base` `1b9e56b5a28b` (tree
+  `d1548b48d15c`) on `3b5699edcb1a`, `packages/apps/Settings` `8f13c2e5e635` (tree `03a271b11cc2`) on
+  `3635d8faeb04`, branch `oblivios-2026110200` of each, both clean; the blobs of the four `frameworks/base` files equal
+  those of the disposable repository and `strings.xml` is `0f0e4d0` as the patch says. The series lie in
+  `/srv/oblivios/landing-20261215-private-space/`.
+- Not yet run: module and emulator build (owner, 2026-12-15: no build yet), `AccountsDbTest`, and the emulator rows
+  `PSP-001`, `PSP-002`, `PSP-010` and `PSP-011`. The emulator tree does not hold the three commits.
