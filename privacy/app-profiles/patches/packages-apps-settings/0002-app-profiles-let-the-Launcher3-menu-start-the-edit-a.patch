@@ -1,0 +1,42 @@
+From a93a360ba7e03ffaeb5fb701b55d445f43580a79 Mon Sep 17 00:00:00 2001
+From: beau4201 <binglebangle5@proton.me>
+Date: Tue, 15 Dec 2026 16:29:03 +0100
+Subject: [PATCH] app-profiles: let the Launcher3 menu start the edit and
+ delete pages
+
+The edit and delete pages of a profile are exported to a holder of MANAGE_APP_PROFILES, as the add page is, so the long-press menu of Launcher3 can start them with the profile id. Both pages end themselves for an id that is no profile.
+---
+ AndroidManifest.xml | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 11cd872..638ce14 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -6525,16 +6525,21 @@
+             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|fontScale|density|uiMode|locale|layoutDirection"
+             android:exported="true" />
+ 
++        <!-- Started by Settings and by the long-press menu of Launcher3, which names the profile with
++             EXTRA_PROFILE_ID. Like the add page, only a holder of MANAGE_APP_PROFILES may start them, and the service
++             refuses an id that is no profile. -->
+         <activity android:name=".appprofiles.EditAppProfileActivity"
+             android:label="@string/app_profile_edit_title"
+             android:theme="@style/Theme.AppProfiles.Setup"
++            android:permission="org.oblivios.permission.MANAGE_APP_PROFILES"
+             android:excludeFromRecents="true"
+-            android:exported="false" />
++            android:exported="true" />
+ 
+         <activity android:name=".appprofiles.DeleteAppProfileActivity"
+             android:label="@string/app_profile_delete_title"
+             android:theme="@style/Theme.AppProfiles.Setup"
++            android:permission="org.oblivios.permission.MANAGE_APP_PROFILES"
+             android:excludeFromRecents="true"
+-            android:exported="false" />
++            android:exported="true" />
+     </application>
+ </manifest>
+-- 
+2.47.3
+

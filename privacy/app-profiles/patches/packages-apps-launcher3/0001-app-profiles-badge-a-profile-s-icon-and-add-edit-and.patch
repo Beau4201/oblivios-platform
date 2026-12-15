@@ -1,0 +1,437 @@
+From 07fae7d45f675ed6d3a66f4dfdd3411521f8435e Mon Sep 17 00:00:00 2001
+From: beau4201 <binglebangle5@proton.me>
+Date: Tue, 15 Dec 2026 16:29:04 +0100
+Subject: [PATCH] app-profiles: badge a profile's icon and add, edit and delete
+ it from the long-press menu
+
+AppProfiles reads the profile list from the oblivios_app_profiles service (READ_APP_PROFILES), listens for its change broadcast and reloads the model when the list differs. ItemInfoWithIcon sets the badge at draw time, IconCache words the spoken label with the profile name first, and the long-press menu gets Add a profile on an app of the owner and Edit name and badge and Delete profile on a profile's icon; the pages are in Settings (ADR-371, ADR-456).
+---
+ AndroidManifest-common.xml                    |   4 +
+ .../uioverrides/QuickstepLauncher.java        |   4 +
+ res/drawable/ic_app_profile_add.xml           |  12 ++
+ res/drawable/ic_app_profile_delete.xml        |  12 ++
+ res/drawable/ic_app_profile_edit.xml          |  12 ++
+ res/values/oblivios_app_profiles.xml          |  17 +++
+ .../launcher3/appprofiles/AppProfiles.kt      | 139 ++++++++++++++++++
+ .../android/launcher3/graphics/IconLoader.kt  |   2 +-
+ src/com/android/launcher3/icons/IconCache.kt  |  11 ++
+ .../model/data/ItemInfoWithIcon.java          |  13 +-
+ .../launcher3/popup/SystemShortcut.java       |  54 +++++++
+ 11 files changed, 278 insertions(+), 2 deletions(-)
+ create mode 100644 res/drawable/ic_app_profile_add.xml
+ create mode 100644 res/drawable/ic_app_profile_delete.xml
+ create mode 100644 res/drawable/ic_app_profile_edit.xml
+ create mode 100644 res/values/oblivios_app_profiles.xml
+ create mode 100644 src/com/android/launcher3/appprofiles/AppProfiles.kt
+
+diff --git a/AndroidManifest-common.xml b/AndroidManifest-common.xml
+index 342a8c9..14f764a 100644
+--- a/AndroidManifest-common.xml
++++ b/AndroidManifest-common.xml
+@@ -40,6 +40,10 @@
+     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+     <uses-permission android:name="android.permission.READ_DEVICE_CONFIG" />
+     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
++    <!-- App Profiles (ADR-371): READ lists the profiles for the badges, MANAGE lets the long-press actions start
++         the Settings pages that add, edit and delete one. Both are in the privapp allowlist of this app. -->
++    <uses-permission android:name="org.oblivios.permission.READ_APP_PROFILES" />
++    <uses-permission android:name="org.oblivios.permission.MANAGE_APP_PROFILES" />
+     <uses-permission android:name="android.permission.VIBRATE"/>
+     <!-- for rotating surface by arbitrary degree -->
+     <uses-permission android:name="android.permission.ROTATE_SURFACE_FLINGER" />
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+index ce56b79..220a92f 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
++++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+@@ -544,6 +544,10 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+         shortcuts.add(WIDGETS);
+         shortcuts.add(STORAGE_SCOPES);
+         shortcuts.add(CONTACT_SCOPES);
++        // oblivios: App Profiles (ADR-371, ADR-456); each factory returns null for an item it does not apply to
++        shortcuts.add(SystemShortcut.APP_PROFILE_ADD);
++        shortcuts.add(SystemShortcut.APP_PROFILE_EDIT);
++        shortcuts.add(SystemShortcut.APP_PROFILE_DELETE);
+         shortcuts.add(INSTALL);
+         // TODO(b/444744861): Update private space apps to have its own container.
+         boolean isPinnable = itemInfo instanceof ItemInfoWithIcon info
+diff --git a/res/drawable/ic_app_profile_add.xml b/res/drawable/ic_app_profile_add.xml
+new file mode 100644
+index 0000000..efed469
+--- /dev/null
++++ b/res/drawable/ic_app_profile_add.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M19,13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
++</vector>
+diff --git a/res/drawable/ic_app_profile_delete.xml b/res/drawable/ic_app_profile_delete.xml
+new file mode 100644
+index 0000000..9600d43
+--- /dev/null
++++ b/res/drawable/ic_app_profile_delete.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M6,19c0,1.1 0.9,2 2,2h8c1.1,0 2,-0.9 2,-2V7H6v12zM19,4h-3.5l-1,-1h-5l-1,1H5v2h14V4z"/>
++</vector>
+diff --git a/res/drawable/ic_app_profile_edit.xml b/res/drawable/ic_app_profile_edit.xml
+new file mode 100644
+index 0000000..fa19be9
+--- /dev/null
++++ b/res/drawable/ic_app_profile_edit.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24"
++    android:tint="?android:attr/colorControlNormal">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M3,17.25V21h3.75L17.81,9.94l-3.75,-3.75L3,17.25zM20.71,7.04c0.39,-0.39 0.39,-1.02 0,-1.41l-2.34,-2.34c-0.39,-0.39 -1.02,-0.39 -1.41,0l-1.83,1.83 3.75,3.75 1.83,-1.83z"/>
++</vector>
+diff --git a/res/values/oblivios_app_profiles.xml b/res/values/oblivios_app_profiles.xml
+new file mode 100644
+index 0000000..4ef9b91
+--- /dev/null
++++ b/res/values/oblivios_app_profiles.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Resources of the App Profiles actions and labels, in their own file so upstream resource files stay untouched. -->
++<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
++    <!-- Long-press action on an app of the owner: makes a second profile of the app, with its own data. [CHAR LIMIT=24] -->
++    <string name="app_profile_shortcut_add">Add a profile</string>
++
++    <!-- Long-press action on the icon of a profile: change its name or badge. [CHAR LIMIT=30] -->
++    <string name="app_profile_shortcut_edit">Edit name and badge</string>
++
++    <!-- Long-press action on the icon of a profile: remove the profile and its data. [CHAR LIMIT=24] -->
++    <string name="app_profile_shortcut_delete">Delete profile</string>
++
++    <!-- Spoken label of the icon of a profile: the profile name first, as Android names a work app. The text under
++         the icon stays the app name. [CHAR LIMIT=50] -->
++    <string name="app_profile_label_format"><xliff:g id="profile" example="Work">%2$s</xliff:g> <xliff:g id="app" example="Messenger">%1$s</xliff:g></string>
++</resources>
+diff --git a/src/com/android/launcher3/appprofiles/AppProfiles.kt b/src/com/android/launcher3/appprofiles/AppProfiles.kt
+new file mode 100644
+index 0000000..a0890ef
+--- /dev/null
++++ b/src/com/android/launcher3/appprofiles/AppProfiles.kt
+@@ -0,0 +1,139 @@
++/*
++ * Copyright (C) 2026 ObliviOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.android.launcher3.appprofiles
++
++import android.app.appprofiles.AppProfileInfo
++import android.app.appprofiles.IAppProfilesService
++import android.content.BroadcastReceiver
++import android.content.Context
++import android.content.Intent
++import android.content.IntentFilter
++import android.os.Handler
++import android.os.IBinder
++import android.os.Looper
++import android.os.ServiceManager
++import android.os.UserHandle
++import android.util.Log
++import com.android.launcher3.LauncherAppState
++import com.android.launcher3.icons.BitmapInfo
++import com.android.launcher3.util.Executors
++
++/**
++ * The App Profiles of the owner as the home screen needs them: which app in which slot user is a profile, what it is called
++ * and what its badge looks like. The list comes from `oblivios_app_profiles` (`READ_APP_PROFILES`), is read again when the
++ * service says it changed, and the model is reloaded when it differs, so a renamed profile gets its new badge and a deleted
++ * one loses it. Nothing is stored: the service is the only record (ADR-371).
++ */
++object AppProfiles {
++    private const val TAG = "AppProfiles"
++    private const val SERVICE = "oblivios_app_profiles"
++    private const val ACTION_CHANGED = "org.oblivios.appprofiles.ACTION_PROFILES_CHANGED"
++    private const val PERMISSION_READ = "org.oblivios.permission.READ_APP_PROFILES"
++
++    /** Settings pages for a profile; their holders of MANAGE_APP_PROFILES (this app) may start them. */
++    private const val SETTINGS = "com.android.settings"
++    private const val ADD_ACTIVITY = "com.android.settings.appprofiles.AddAppProfileActivity"
++    private const val EDIT_ACTIVITY = "com.android.settings.appprofiles.EditAppProfileActivity"
++    private const val DELETE_ACTIVITY = "com.android.settings.appprofiles.DeleteAppProfileActivity"
++    private const val EXTRA_PROFILE_ID = "org.oblivios.extra.PROFILE_ID"
++
++    @Volatile private var profiles: Map<String, AppProfileInfo> = emptyMap()
++    @Volatile private var signature: String = ""
++    private var started = false
++
++    private fun key(packageName: String, user: UserHandle) = "$packageName/${user.hashCode()}"
++
++    /** The profile of [packageName] in [user], or null when that is no profile (the owner's own copy included). */
++    @JvmStatic
++    fun profileOf(context: Context, packageName: String?, user: UserHandle): AppProfileInfo? {
++        start(context)
++        val all = profiles
++        return if (packageName == null || all.isEmpty()) null else all[key(packageName, user)]
++    }
++
++    /** The [BitmapInfo.profileBadge] of an app in [user], [BitmapInfo.PROFILE_BADGE_NONE] when it is no profile. */
++    @JvmStatic
++    fun badgeOf(context: Context, packageName: String?, user: UserHandle): Int {
++        val profile = profileOf(context, packageName, user) ?: return BitmapInfo.PROFILE_BADGE_NONE
++        return BitmapInfo.profileBadgeOf(profile.badgeIcon.toInt(), profile.badgeColor.toInt())
++    }
++
++    /** The name of the profile ("Work") for the spoken label of the icon, or null for an app that is no profile. */
++    @JvmStatic
++    fun labelOf(context: Context, packageName: String?, user: UserHandle): String? =
++        profileOf(context, packageName, user)?.label
++
++    /** True when the owner may add a profile of [packageName]: a copy in the owner's user, not a system app. */
++    @JvmStatic
++    fun canAddFor(context: Context, packageName: String?, user: UserHandle, isSystemApp: Boolean): Boolean =
++        packageName != null && !isSystemApp && user == android.os.Process.myUserHandle() && service() != null
++
++    @JvmStatic
++    fun addIntent(packageName: String): Intent =
++        Intent().setClassName(SETTINGS, ADD_ACTIVITY).setData(android.net.Uri.fromParts("package", packageName, null))
++
++    @JvmStatic
++    fun editIntent(profile: AppProfileInfo): Intent =
++        Intent().setClassName(SETTINGS, EDIT_ACTIVITY).putExtra(EXTRA_PROFILE_ID, profile.profileId)
++
++    @JvmStatic
++    fun deleteIntent(profile: AppProfileInfo): Intent =
++        Intent().setClassName(SETTINGS, DELETE_ACTIVITY).putExtra(EXTRA_PROFILE_ID, profile.profileId)
++
++    private fun service(): IAppProfilesService? {
++        val binder: IBinder = ServiceManager.getService(SERVICE) ?: return null
++        return IAppProfilesService.Stub.asInterface(binder)
++    }
++
++    @Synchronized
++    private fun start(context: Context) {
++        if (started) return
++        started = true
++        val app = context.applicationContext
++        app.registerReceiver(
++            object : BroadcastReceiver() {
++                override fun onReceive(c: Context, intent: Intent) = refresh(app)
++            },
++            IntentFilter(ACTION_CHANGED),
++            PERMISSION_READ,
++            Handler(Looper.getMainLooper()),
++            Context.RECEIVER_NOT_EXPORTED,
++        )
++        refresh(app)
++    }
++
++    /** Reads the list off the main thread and reloads the model when it is not the list the icons were drawn with. */
++    private fun refresh(app: Context) {
++        Executors.THREAD_POOL_EXECUTOR.execute {
++            val list =
++                try {
++                    service()?.listProfiles()
++                } catch (e: Exception) {
++                    // A caller that lost the permission, or a service that is gone: the home screen shows no badge.
++                    Log.w(TAG, "listProfiles failed", e)
++                    null
++                } ?: emptyList()
++            val next = list.associateBy { key(it.packageName, UserHandle.of(it.slotUserId)) }
++            val nextSignature =
++                list.sortedBy { it.profileId }
++                    .joinToString("|") { "${it.profileId}/${it.label}/${it.badgeColor}/${it.badgeIcon}" }
++            if (nextSignature == signature) return@execute
++            profiles = next
++            signature = nextSignature
++            LauncherAppState.getInstance(app).model.reloadIfActive("AppProfiles")
++        }
++    }
++}
+diff --git a/src/com/android/launcher3/graphics/IconLoader.kt b/src/com/android/launcher3/graphics/IconLoader.kt
+index b6e42d3..74f792d 100644
+--- a/src/com/android/launcher3/graphics/IconLoader.kt
++++ b/src/com/android/launcher3/graphics/IconLoader.kt
+@@ -74,7 +74,7 @@ constructor(
+ 
+         var badge: Drawable? = null
+         if ((info is ItemInfoWithIcon) && !info.matchingLookupFlag.useLowRes()) {
+-            badge = info.bitmap.getBadgeDrawable(context, useTheme)
++            badge = info.withAppProfileBadge(context).getBadgeDrawable(context, useTheme)
+         }
+ 
+         if (info is PendingAddShortcutInfo) {
+diff --git a/src/com/android/launcher3/icons/IconCache.kt b/src/com/android/launcher3/icons/IconCache.kt
+index d867171..63461e1 100644
+--- a/src/com/android/launcher3/icons/IconCache.kt
++++ b/src/com/android/launcher3/icons/IconCache.kt
+@@ -38,6 +38,7 @@ import com.android.launcher3.InvariantDeviceProfile
+ import com.android.launcher3.LauncherSettings.Favorites
+ import com.android.launcher3.LauncherSettings.Favorites.ITEM_TYPE_DEEP_SHORTCUT
+ import com.android.launcher3.Utilities
++import com.android.launcher3.appprofiles.AppProfiles
+ import com.android.launcher3.Utilities.ATLEAST_V
+ import com.android.launcher3.dagger.ApplicationContext
+ import com.android.launcher3.dagger.LauncherAppSingleton
+@@ -581,6 +582,16 @@ constructor(
+                     entry.contentDescription,
+                 )
+             else entry.contentDescription
++        // oblivios: the spoken label of a profile names the profile first ("Work Messenger"); the label under the icon
++        // stays the app name (ADR-456).
++        AppProfiles.labelOf(context, info.targetPackage, info.user)?.let { profile ->
++            info.contentDescription =
++                context.getString(
++                    com.android.launcher3.R.string.app_profile_label_format,
++                    entry.title,
++                    profile,
++                )
++        }
+         info.bitmap = entry.bitmap
+         // Clear any previously set appTitle, if the packageOverride is no longer valid
+         info.appTitle = null
+diff --git a/src/com/android/launcher3/model/data/ItemInfoWithIcon.java b/src/com/android/launcher3/model/data/ItemInfoWithIcon.java
+index c9d0460..f01672c 100644
+--- a/src/com/android/launcher3/model/data/ItemInfoWithIcon.java
++++ b/src/com/android/launcher3/model/data/ItemInfoWithIcon.java
+@@ -26,6 +26,7 @@ import androidx.annotation.NonNull;
+ import androidx.annotation.Nullable;
+ 
+ import com.android.launcher3.Flags;
++import com.android.launcher3.appprofiles.AppProfiles;
+ import com.android.launcher3.automation.AutomationRepository;
+ import com.android.launcher3.graphics.ThemeManager;
+ import com.android.launcher3.homescreenfiles.HomeScreenFilesUtilsKt;
+@@ -369,11 +370,21 @@ public abstract class ItemInfoWithIcon extends ItemInfo {
+         if (!themeManager.isIconThemeEnabled()) {
+             creationFlags &= ~FLAG_THEMED;
+         }
+-        FastBitmapDrawable drawable = bitmap.newIcon(context, creationFlags, iconShape);
++        FastBitmapDrawable drawable = withAppProfileBadge(context).newIcon(
++                context, creationFlags, iconShape);
+         drawable.setDisabled(isDisabled());
+         return drawable;
+     }
+ 
++    /**
++     * oblivios: the bitmap with the badge of the App Profiles profile this item is, if it is one. Set at draw
++     * time and never stored, so a renamed or deleted profile changes the badge on the next draw.
++     */
++    public BitmapInfo withAppProfileBadge(Context context) {
++        return bitmap.withProfileBadge(
++                AppProfiles.badgeOf(context, getTargetPackage(), user));
++    }
++
+     /**
+      * Returns true if the current BitmapInfo can support cropping to custom icon shapes.
+      */
+diff --git a/src/com/android/launcher3/popup/SystemShortcut.java b/src/com/android/launcher3/popup/SystemShortcut.java
+index cec74d8..193be7c 100644
+--- a/src/com/android/launcher3/popup/SystemShortcut.java
++++ b/src/com/android/launcher3/popup/SystemShortcut.java
+@@ -13,6 +13,7 @@ import static com.android.launcher3.testing.shared.ResourceUtils.INVALID_RESOURC
+ 
+ import android.content.ComponentName;
+ import android.content.Context;
++import android.app.appprofiles.AppProfileInfo;
+ import android.content.Intent;
+ import android.content.pm.GosPackageState;
+ import android.content.pm.GosPackageStateFlag;
+@@ -38,6 +39,7 @@ import com.android.launcher3.Flags;
+ import com.android.launcher3.LauncherModel;
+ import com.android.launcher3.LauncherSettings;
+ import com.android.launcher3.R;
++import com.android.launcher3.appprofiles.AppProfiles;
+ import com.android.launcher3.SecondaryDropTarget;
+ import com.android.launcher3.Utilities;
+ import com.android.launcher3.accessibility.LauncherAccessibilityDelegate;
+@@ -349,6 +351,58 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
+         }
+     }
+ 
++    /**
++     * oblivios: the App Profiles actions of the long-press menu (ADR-371, ADR-456). An app of the owner can get a
++     * profile; the icon of a profile can be edited or deleted. The pages are in Settings, which only a holder of
++     * MANAGE_APP_PROFILES (this app) may start.
++     */
++    public static final Factory<ActivityContext> APP_PROFILE_ADD = (context, itemInfo, view) -> {
++        final String pkg = itemInfo.getTargetPackage();
++        final Context c = context.asContext();
++        final boolean system = itemInfo instanceof ItemInfoWithIcon icon
++                && (icon.runtimeStatusFlags & ItemInfoWithIcon.FLAG_SYSTEM_YES) != 0;
++        if (itemInfo.itemType != com.android.launcher3.LauncherSettings.Favorites.ITEM_TYPE_APPLICATION
++                || AppProfiles.profileOf(c, pkg, itemInfo.user) != null
++                || !AppProfiles.canAddFor(c, pkg, itemInfo.user, system)) {
++            return null;
++        }
++        return new AppProfileShortcut<>(R.drawable.ic_app_profile_add,
++                R.string.app_profile_shortcut_add, context, itemInfo, view,
++                AppProfiles.addIntent(pkg));
++    };
++
++    public static final Factory<ActivityContext> APP_PROFILE_EDIT = (context, itemInfo, view) -> {
++        final AppProfileInfo profile = AppProfiles.profileOf(
++                context.asContext(), itemInfo.getTargetPackage(), itemInfo.user);
++        return profile == null ? null : new AppProfileShortcut<>(R.drawable.ic_app_profile_edit,
++                R.string.app_profile_shortcut_edit, context, itemInfo, view,
++                AppProfiles.editIntent(profile));
++    };
++
++    public static final Factory<ActivityContext> APP_PROFILE_DELETE = (context, itemInfo, view) -> {
++        final AppProfileInfo profile = AppProfiles.profileOf(
++                context.asContext(), itemInfo.getTargetPackage(), itemInfo.user);
++        return profile == null ? null : new AppProfileShortcut<>(R.drawable.ic_app_profile_delete,
++                R.string.app_profile_shortcut_delete, context, itemInfo, view,
++                AppProfiles.deleteIntent(profile));
++    };
++
++    public static class AppProfileShortcut<T extends ActivityContext> extends SystemShortcut<T> {
++        private final Intent mIntent;
++
++        AppProfileShortcut(int icon, int label, T target, ItemInfo itemInfo, View originalView,
++                Intent intent) {
++            super(icon, label, target, itemInfo, originalView);
++            mIntent = intent;
++        }
++
++        @Override
++        public void onClick(View view) {
++            AbstractFloatingView.closeAllOpenViews(mTarget);
++            view.getContext().startActivity(mIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
++        }
++    }
++
+     public static final Factory<ActivityContext> REMOVE = RemoveApp::new;
+ 
+     public static class RemoveApp<T extends ActivityContext> extends SystemShortcut<T> {
+-- 
+2.47.3
+

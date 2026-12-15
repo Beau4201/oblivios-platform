@@ -1,0 +1,36 @@
+# App Profiles — `packages/apps/Launcher3` patches
+
+Base repository: `packages/apps/Launcher3`
+Base HEAD: `d9f8ac2406ae` (emulator tree, 2026-12-15)
+ADR: ADR-371 (`2026-11-30-app-profiles-design.md`), ADR-456 (`2026-12-15-setup-style-screens-design.md`)
+
+## Patch series
+
+| Patch | Task | Summary |
+| --- | --- | --- |
+| `0001-app-profiles-badge-a-profile-s-icon-and-add-edit-and.patch` | Task 10, setup-style Task 6 | **Source.** `AppProfiles` (`appprofiles/AppProfiles.kt`) reads the profile list from `oblivios_app_profiles` (`READ_APP_PROFILES`) off the main thread, registers for `ACTION_PROFILES_CHANGED` (a receiver that is not exported, sender permission `READ_APP_PROFILES`) and reloads the model with `reloadIfActive` when the list differs from the one the icons were drawn with. Nothing is stored; the service is the only record. **Badge.** `ItemInfoWithIcon.newIcon` and `IconLoader` (the drag view) draw `bitmap.withProfileBadge(AppProfiles.badgeOf(...))`, so a renamed or deleted profile changes on the next draw and no icon cache entry has to be invalidated (`frameworks-libs-systemui/0001` draws it). **Label.** The label under the icon stays the app name; `IconCache.applyCacheEntry` words the spoken label `<profile> <app>` with the resource `app_profile_label_format`. **Menu.** `SystemShortcut.APP_PROFILE_ADD` (an app of the owner that is not a system app), `APP_PROFILE_EDIT` and `APP_PROFILE_DELETE` (the icon of a profile) are listed by `QuickstepLauncher.getSupportedShortcuts`; each starts the Settings page of `packages-apps-settings` 0001 and 0002 with `Intent.setClassName`, the add page with the package as `package:` data and the others with `org.oblivios.extra.PROFILE_ID`. The manifest declares `READ_APP_PROFILES` and `MANAGE_APP_PROFILES`; both are in the privapp allowlist of this app (`com.android.launcher3.xml`). |
+
+A slot user stays `UserType.MAIN` in `UserCache`, so the stock clone or work badge is never drawn on a profile and no
+site that tests `isCloned` or `isWork` changes; the badge is decided by the profile list and not by the user type. The
+category drawer keys its items by user and package already (ADR-141), so the owner's copy and a profile of one app stay
+two items of one category; no change was needed and none was made.
+
+Not covered: `Launcher.getSupportedShortcuts` (the base class without Quickstep, not built in this product), the taskbar and
+overview menus (`TaskShortcutFactory`, `Modules.kt`), and the badge in Recents and in the taskbar, which draw their icons
+without `ItemInfoWithIcon.newIcon`. A profile's icon there shows no badge until they are read and changed.
+
+## Checks `[measured]`
+
+Written in a disposable repository (`.worktrees/launcher3-app-profiles`, base `d9f8ac2406ae`, made with `git init`) next to
+`.worktrees/iconloaderlib-app-profiles`. Type-checked with the Kotlin compiler and `javac` of the tree against the
+`Launcher3QuickStepLib` classes and the exact class path of its Kotlin build in the emulator build, the lib's changed files
+compiled first and put in front: the unmodified base files give 0 errors, the changed files give 0 errors, and planted
+errors in `AppProfiles.kt`, `ItemInfoWithIcon.java` and `BadgeProvider.kt` are found. The R fields of the new resources are
+replaced by 0 in a copy, because the emulator build is older than the resources. The resources and the manifest are not
+checked by a compiler: the module build is their first compile. Not built, not seen on a screen.
+
+## Apply
+
+```bash
+git -C packages/apps/Launcher3 am privacy/app-profiles/patches/packages-apps-launcher3/000*.patch
+```
