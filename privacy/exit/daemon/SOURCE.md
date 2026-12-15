@@ -20,6 +20,26 @@
 record changing. A new `exitd` is made only by `build-android.sh` from a commit of `oblivios-services`; this file then gets
 the new commit, hash and size, and the comparison of two builds is repeated.
 
+## x86_64/exitd
+
+For the emulator image only (`sdk_phone64_x86_64`, ADR-305); lynx and stallion use `arm64/exitd`. It lets the profile rows
+that need the network exit (`PRF-009`, `PRF-021`) and the mask list rows run on the emulator.
+
+| Item | Value |
+| --- | --- |
+| Source | `oblivios-services`, directory `exit-daemon`, commit `1f71ac5`; its `src/` and `third_party/onionmasq/` are those of `e2ed06f` (the arm64 build): the commits between them only renamed the patch files of `third_party/patches` (`git diff --stat -M e2ed06f 1f71ac5 -- exit-daemon`: 7 renames, no content change in `src`) |
+| Toolchain | AOSP `prebuilts/rust-toolchain` 1.93.1, target `x86_64-linux-android`, `cargo build --release --locked --offline`, `panic = "abort"`, `lto`, `opt-level = "z"`, the AOSP clang-r596125 as linker against a sysroot of the emulator build's bionic (`tools/env-x86_64.sh`) |
+| Build command | `exit-daemon/tools/build-x86_64.sh` on the laptop (`AOSP_TREE=$HOME/aosp/platform-primary`, a work directory with `src/` and `cargo-home/`; the crates are those of the build server's `cargo-home`, copied by `rsync`, 923 MB, checked against `Cargo.lock` by `--locked --offline`); it checks the binary itself |
+| x86_64 SHA-256 | `6cf16ff6923f87c473bbd2c3e65f107944322fd71a8179ab3cb6456c4bb3f459` |
+| x86_64 Size | 18 692 248 bytes |
+| Control protocol | 6 (same source as the arm64 file) |
+| Built | 2026-12-15, 7 min 54 s |
+| Reproduced | built twice from the same source copy into two cargo target directories (`target-x86_64`, `target-x86_64-b`): same SHA-256 and size (2026-12-15) |
+| Needed libraries | `libc.so`, `libdl.so`, `libm.so`, interpreter `/system/bin/linker64` (`llvm-readelf`, read by the build script) |
+| Not read | whether the binary runs on the emulator (`exitd` start, control socket, the tunnel): that is `PRF-009` and `PRF-021` on the next emulator image; the emulator kernel's TUN support; the arm64 binary was not rebuilt here |
+
+`check-prebuilt.sh` compares both files with the hashes above.
+
 ## exit-mask-list.tsv
 
 | Item | Value |

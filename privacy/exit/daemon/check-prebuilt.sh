@@ -40,3 +40,23 @@ if command -v readelf >/dev/null; then
   [[ "$needed" == "libc.so libdl.so libm.so " ]] || { echo "NEEDED is '$needed'" >&2; exit 1; }
 fi
 echo "exitd matches SOURCE.md ($have_size bytes, ${have_hash:0:12}...)"
+
+# The x86_64 file is for the emulator image only (SOURCE.md, "x86_64/exitd"): same hash, size and ELF checks.
+BIN64="$HERE/x86_64/exitd"
+[[ -f "$BIN64" ]] || { echo "missing $BIN64" >&2; exit 1; }
+want_hash64="$(row 'x86_64 SHA-256')"
+want_size64="$(sed -n 's/^| x86_64 Size | \([0-9 ]*\) bytes |$/\1/p' "$HERE/SOURCE.md" | tr -d ' ')"
+[[ -n "$want_hash64" && -n "$want_size64" ]] || { echo "SOURCE.md has no x86_64 SHA-256 or x86_64 Size row" >&2; exit 1; }
+have_hash64="$(sha256sum "$BIN64" | cut -d' ' -f1)"
+have_size64="$(stat -c %s "$BIN64")"
+[[ "$have_hash64" == "$want_hash64" ]] || { echo "x86_64 hash mismatch: file $have_hash64, SOURCE.md $want_hash64" >&2; exit 1; }
+[[ "$have_size64" == "$want_size64" ]] || { echo "x86_64 size mismatch: file $have_size64, SOURCE.md $want_size64" >&2; exit 1; }
+if command -v readelf >/dev/null; then
+  header="$(readelf -h "$BIN64")"
+  grep -q 'Machine:.*X86-64' <<<"$header" || { echo "not an x86-64 ELF" >&2; exit 1; }
+  interp="$(readelf -l "$BIN64" | sed -n 's/.*Requesting program interpreter: \(.*\)\]/\1/p')"
+  [[ "$interp" == "/system/bin/linker64" ]] || { echo "x86_64 interpreter is '$interp'" >&2; exit 1; }
+  needed="$(readelf -d "$BIN64" | sed -n 's/.*(NEEDED).*Shared library: \[\(.*\)\]/\1/p' | sort | tr '\n' ' ')"
+  [[ "$needed" == "libc.so libdl.so libm.so " ]] || { echo "x86_64 NEEDED is '$needed'" >&2; exit 1; }
+fi
+echo "exitd x86_64 matches SOURCE.md ($have_size64 bytes, ${have_hash64:0:12}...)"
