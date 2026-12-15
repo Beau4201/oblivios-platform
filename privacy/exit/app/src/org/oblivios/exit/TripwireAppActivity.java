@@ -153,12 +153,12 @@ public final class TripwireAppActivity extends FragmentActivity {
                     .setText(R.string.tripwire_clear_app_title)
                     .setListener(v -> ProfileClient.write(() -> tripwire.clearApp(userId, pkg), ok -> reader.run()))
                     .setButtonType(FooterButton.ButtonType.OTHER)
-                    .setTheme(R.style.SudGlifButton_Secondary)
+                    .setTheme(com.google.android.setupdesign.R.style.SudGlifButton_Secondary)
                     .build();
             substituteButton = new FooterButton.Builder(ctx)
                     .setText(R.string.tripwire_substitute_title)
                     .setButtonType(FooterButton.ButtonType.OTHER)
-                    .setTheme(R.style.SudGlifButton_Primary)
+                    .setTheme(com.google.android.setupdesign.R.style.SudGlifButton_Primary)
                     .build();
             substituteButton.setVisibility(View.GONE);  // render() shows it when the app can be switched
             bar.setSecondaryButton(clear);
