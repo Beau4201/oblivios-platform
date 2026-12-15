@@ -1,0 +1,95 @@
+From f9e6cf4b160f70439add02b07f8fb8b7e098b5e9 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Tue, 15 Dec 2026 17:24:08 +0100
+Subject: [PATCH] app-profiles: Dutch text of the App Profiles screens of
+ Settings
+
+---
+ res/values-nl/strings_app_profiles.xml | 75 ++++++++++++++++++++++++++
+ 1 file changed, 75 insertions(+)
+ create mode 100644 res/values-nl/strings_app_profiles.xml
+
+diff --git a/res/values-nl/strings_app_profiles.xml b/res/values-nl/strings_app_profiles.xml
+new file mode 100644
+index 0000000..b8069a2
+--- /dev/null
++++ b/res/values-nl/strings_app_profiles.xml
+@@ -0,0 +1,75 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<!-- Dutch text of the App Profiles screens of Settings (ADR-456); the English file is strings_app_profiles.xml. -->
++<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
++    <string name="app_profile_badged_label">%2$s %1$s</string>
++    <string name="app_profile_list_separator">", "</string>
++    <string name="app_profiles_title">App-profielen</string>
++    <string name="app_profiles_intro">Tweede kopieën van apps, elk met een eigen account.</string>
++    <string name="app_profiles_none">Geen</string>
++    <string name="app_profiles_add_other">Profiel toevoegen aan een andere app</string>
++    <string name="app_profiles_pick_app">Kies een app</string>
++    <string name="app_profiles_pick_none">Nog geen enkele app kan een profiel hebben.</string>
++    <string name="app_profiles_technical">Technisch</string>
++    <string name="app_profiles_slot_title">Profielplek <xliff:g id="number">%1$d</xliff:g></string>
++    <string name="app_profiles_slot_summary"><xliff:g id="names">%1$s</xliff:g>, <xliff:g id="memory">%2$s</xliff:g></string>
++    <string name="app_profiles_slot_play_title">Google Play in plek <xliff:g id="number">%1$d</xliff:g></string>
++    <string name="app_profiles_play_summary">Gebruikt ongeveer 150 tot 250 MB geheugen.</string>
++    <string name="app_profiles_play_failed">Google Play kon voor deze plek niet worden gewijzigd.</string>
++    <string name="app_profile_add_title">Een tweede <xliff:g id="app">%1$s</xliff:g> toevoegen</string>
++    <string name="app_profile_add_intro">Een aparte kopie met een eigen account. Je eerste <xliff:g id="app">%1$s</xliff:g> blijft zoals hij is.</string>
++    <string name="app_profile_how_it_works">Hoe het werkt</string>
++    <string name="app_profile_kept_apart_title">Gescheiden</string>
++    <string name="app_profile_kept_apart_summary">De gegevens worden niet gedeeld met de eerste kopie.</string>
++    <string name="app_profile_starts_closed_title">Begint gesloten</string>
++    <string name="app_profile_starts_closed_summary">Geen contacten, en alleen de bestanden en foto\'s die je kiest.</string>
++    <string name="app_profile_continue">Doorgaan</string>
++    <string name="app_profile_back">Terug</string>
++    <string name="app_profile_name_headline">Geef dit profiel een naam</string>
++    <string name="app_profile_name_intro">Te zien in meldingen en Instellingen. De badge maakt het pictogram herkenbaar.</string>
++    <string name="app_profile_name_title">Naam</string>
++    <string name="app_profile_name_empty">Voer een naam in</string>
++    <string name="app_profile_name_taken">Een profiel van <xliff:g id="app">%1$s</xliff:g> heeft al deze naam</string>
++    <string name="app_profile_name_long">Gebruik maximaal <xliff:g id="count">%1$d</xliff:g> tekens</string>
++    <string name="app_profile_name_suggestions">Suggesties</string>
++    <string name="app_profile_name_work">Werk</string>
++    <string name="app_profile_name_personal">Persoonlijk</string>
++    <string name="app_profile_name_secondary">Tweede</string>
++    <string name="app_profile_name_testing">Testen</string>
++    <string name="app_profile_badge_title">Badge</string>
++    <string name="app_profile_badge_summary"><xliff:g id="glyph">%1$s</xliff:g>, <xliff:g id="color">%2$s</xliff:g></string>
++    <string name="app_profile_badge_glyph">Pictogram</string>
++    <string name="app_profile_badge_color">Kleur</string>
++    <string name="app_profile_access_headline">Wat mag het zien?</string>
++    <string name="app_profile_access_intro">Je kunt dit later wijzigen.</string>
++    <string name="app_profile_files_title">Bestanden en foto\'s</string>
++    <string name="app_profile_files_summary">Alleen wat je kiest</string>
++    <string name="app_profile_contacts_title">Contacten</string>
++    <string name="app_profile_contacts_off">Uit</string>
++    <string name="app_profile_contacts_on">Aan</string>
++    <string name="app_profile_identity_title">Apparaatidentiteit</string>
++    <string name="app_profile_play_title">Google Play</string>
++    <string name="app_profile_create">Maken</string>
++    <string name="app_profile_creating">Profiel wordt gemaakt</string>
++    <string name="app_profile_ready_headline"><xliff:g id="name">%1$s</xliff:g> is klaar</string>
++    <string name="app_profile_ready_intro">Meld je aan met je andere account.</string>
++    <string name="app_profile_open">Openen</string>
++    <string name="app_profile_error_generic">Het profiel kon niet worden gemaakt.</string>
++    <string name="app_profile_error_slots_full">Alle profielplekken zijn in gebruik. Verwijder eerst een profiel.</string>
++    <string name="app_profile_error_play">Google Play is niet geïnstalleerd.</string>
++    <string name="app_profile_error_install">De app kon niet in het profiel worden geïnstalleerd.</string>
++    <string name="app_profile_edit_title">Naam en badge bewerken</string>
++    <string name="app_profile_save">Opslaan</string>
++    <string name="app_profile_delete_title">Profiel verwijderen</string>
++    <string name="app_profile_delete_headline"><xliff:g id="name">%1$s</xliff:g> verwijderen?</string>
++    <string name="app_profile_delete_intro">Het account, de chats en de bestanden worden gewist. Dit kan niet ongedaan worden gemaakt.</string>
++    <string name="app_profile_what_stays">Wat blijft</string>
++    <string name="app_profile_first_copy_title">Je eerste <xliff:g id="app">%1$s</xliff:g></string>
++    <string name="app_profile_first_copy_summary">Daar verandert niets aan.</string>
++    <string name="app_profile_gone">Dit profiel bestaat niet meer.</string>
++    <string name="app_profile_uninstall_title"><xliff:g id="app">%1$s</xliff:g> verwijderen?</string>
++    <string name="app_profile_uninstall_message"><xliff:g id="app">%1$s</xliff:g> heeft ook een profiel: <xliff:g id="names">%2$s</xliff:g>.</string>
++    <string name="app_profile_uninstall_keep">Alleen Persoonlijk, <xliff:g id="names">%1$s</xliff:g> behouden</string>
++    <string name="app_profile_uninstall_all">Elke <xliff:g id="app">%1$s</xliff:g>, met alle gegevens</string>
++    <string name="app_profile_uninstall_ok">Verwijderen</string>
++</resources>
+-- 
+2.47.3
+

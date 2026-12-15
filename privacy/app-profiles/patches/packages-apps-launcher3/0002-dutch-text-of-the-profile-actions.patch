@@ -1,0 +1,28 @@
+From 78f0bbce10dee877a75b479be7d64b23a16b6f5c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Tue, 15 Dec 2026 17:24:08 +0100
+Subject: [PATCH] app-profiles: Dutch text of the Launcher3 profile actions
+
+---
+ res/values-nl/oblivios_app_profiles.xml | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+ create mode 100644 res/values-nl/oblivios_app_profiles.xml
+
+diff --git a/res/values-nl/oblivios_app_profiles.xml b/res/values-nl/oblivios_app_profiles.xml
+new file mode 100644
+index 0000000..b06acdf
+--- /dev/null
++++ b/res/values-nl/oblivios_app_profiles.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 ObliviOS. Licensed under the Apache License, Version 2.0.
++     Dutch text of the App Profiles actions and labels; the English file is oblivios_app_profiles.xml. -->
++<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
++    <string name="app_profile_shortcut_add">Profiel toevoegen</string>
++    <string name="app_profile_shortcut_edit">Naam en badge bewerken</string>
++    <string name="app_profile_shortcut_delete">Profiel verwijderen</string>
++    <string name="app_profile_label_format"><xliff:g id="profile" example="Werk">%2$s</xliff:g> <xliff:g id="app" example="Messenger">%1$s</xliff:g></string>
++</resources>
+-- 
+2.47.3
+
