@@ -1272,6 +1272,17 @@ Written on the emulator tree's `frameworks/base` `3b5699edcb1a`. Landed with `gi
 
 The patch changes one guard in upstream code that no earlier ObliviOS patch touches. It takes nothing from another user.
 
+### Phase C addition: the quiesce freeze holds (PRF-016)
+
+Written on the emulator tree's `frameworks/base` `14b333e4d45c`. Landed with `git am` on 2026-12-15, head after it
+`87d3148b215c`, the three touched files equal by `sha256sum` to the disposable repository. Not built; no row has run.
+
+| Patch | Row | Change | Checked |
+| --- | --- | --- | --- |
+| `frameworks-base/0085` | `PRF-016` | the OomAdj callback of `ActivityManagerService` no longer unfreezes an app process (appId from `FIRST_APPLICATION_UID`) of a quiesced user or slot: the first pass that found such a process not cached undid the freeze of the duress switch within a second in 2 of 4 switches. `RealUserQuiescer.holdsFreeze` is the test, and `quiesce` marks the user before the first freeze. System uids, explicit wakes (`unfreezeTemporarily`) and the file-lock and binder unfreezes are unchanged; the return still unfreezes everything | `typecheck-duress-frameworks.sh` `OK` (1 error in base and in head), `FAILED` with `TC_PROBE=9`; three tests added to `RealUserQuiescerTest`, not run (no module test run); not run on an image |
+
+The patch holds a freeze that the quiesce already made. It does not freeze a process that the quiesce did not reach, and a process woken by an explicit wake during the decoy is frozen again only by the ordinary freezer.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
