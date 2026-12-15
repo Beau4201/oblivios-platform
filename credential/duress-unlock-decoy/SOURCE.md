@@ -1294,6 +1294,15 @@ Written on the emulator tree's `packages/apps/Settings` `3635d8faeb04`. Landed w
 
 The version stays empty: none is invented. Nothing in the decoy shows it, and the content check `VVersion` compares it with the same empty value.
 
+### Drawn screenshots in Dutch for a Dutch persona (ADR-455)
+
+Written on the build server's `packages/apps/Settings` `3635d8faeb0`. **Not landed**, neither on the build server nor on the
+emulator tree; in no image.
+
+| Patch | Row | Change | Checked |
+| --- | --- | --- | --- |
+| `packages-apps-settings/0072` | none yet | the words of the three drawn pages (boarding pass, booking or order confirmation, alarm list), the date and the day names follow the persona's language: Dutch for `nl`, English for every other (`DecoyScreens.words`); the owner chose the Dutch words | `DecoyScreensTest` 11 of 11 on the workstation; `tools/build-vm/test-decoy-writers.sh`: 186 tests pass, the type-check of the tree passes and fails with its planted error; not run on an image |
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
