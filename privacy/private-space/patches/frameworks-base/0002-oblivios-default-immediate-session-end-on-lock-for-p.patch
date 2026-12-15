@@ -1,0 +1,145 @@
+From d437e26aa8e98d8ce6fd9af409f48a3a883bcaa1 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Tue, 15 Dec 2026 04:58:09 +0100
+Subject: [PATCH] oblivios: default immediate session end on lock for private
+ space
+
+---
+ .../android/ext/settings/BoolSetting.java     | 34 +++++++++++++++++--
+ .../android/ext/settings/ExtSettings.java     | 27 +++++++++++++--
+ 2 files changed, 57 insertions(+), 4 deletions(-)
+
+diff --git a/core/java/android/ext/settings/BoolSetting.java b/core/java/android/ext/settings/BoolSetting.java
+index fc6f808..2a60b99 100644
+--- a/core/java/android/ext/settings/BoolSetting.java
++++ b/core/java/android/ext/settings/BoolSetting.java
+@@ -9,6 +9,8 @@ import android.annotation.NonNull;
+ import android.annotation.SystemApi;
+ import android.content.Context;
+ 
++import java.util.Objects;
++import java.util.function.BiPredicate;
+ import java.util.function.Function;
+ 
+ /** @hide */
+@@ -16,15 +18,36 @@ import java.util.function.Function;
+ public class BoolSetting extends Setting<BoolSetting> {
+     private boolean defaultValue;
+     private volatile Function<Context, Boolean> defaultValueSupplier;
++    private final BiPredicate<Context, Integer> perUserDefault;
+ 
+     public BoolSetting(@NonNull Scope scope, @NonNull String key, boolean defaultValue) {
+         super(scope, key);
+         this.defaultValue = defaultValue;
++        this.perUserDefault = null;
+     }
+ 
+     public BoolSetting(@NonNull Scope scope, @NonNull String key, @NonNull Function<Context, Boolean> defaultValue) {
+         super(scope, key);
+         defaultValueSupplier = defaultValue;
++        this.perUserDefault = null;
++    }
++
++    private BoolSetting(@NonNull Scope scope, @NonNull String key,
++            @NonNull BiPredicate<Context, Integer> perUserDefault) {
++        super(scope, key);
++        this.perUserDefault = Objects.requireNonNull(perUserDefault);
++    }
++
++    /**
++     * ObliviOS (PS-01): package-private factory with a non-caching per-user default predicate so
++     * a single BoolSetting instance can resolve distinct defaults per user type without altering
++     * {@code @SystemApi} or introducing constructor overload ambiguity with method references.
++     *
++     * @hide
++     */
++    static BoolSetting withPerUserDefault(@NonNull Scope scope, @NonNull String key,
++            @NonNull BiPredicate<Context, Integer> perUserDefault) {
++        return new BoolSetting(scope, key, perUserDefault);
+     }
+ 
+     public final boolean get(@NonNull Context ctx) {
+@@ -36,7 +59,7 @@ public class BoolSetting extends Setting<BoolSetting> {
+         String valueStr = getRaw(ctx, userId);
+ 
+         if (valueStr == null) {
+-            return getDefaultValue(ctx);
++            return getDefaultValue(ctx, userId);
+         }
+ 
+         if (valueStr.equals("true")) {
+@@ -58,13 +81,20 @@ public class BoolSetting extends Setting<BoolSetting> {
+             e.printStackTrace();
+         }
+ 
+-        return getDefaultValue(ctx);
++        return getDefaultValue(ctx, userId);
+     }
+ 
+     public final boolean put(@NonNull Context ctx, boolean val) {
+         return putRaw(ctx, val ? "1" : "0");
+     }
+ 
++    private boolean getDefaultValue(Context ctx, int userId) {
++        if (perUserDefault != null) {
++            return perUserDefault.test(ctx, userId);
++        }
++        return getDefaultValue(ctx);
++    }
++
+     private boolean getDefaultValue(Context ctx) {
+         Function<Context, Boolean> supplier = defaultValueSupplier;
+         if (supplier != null) {
+diff --git a/core/java/android/ext/settings/ExtSettings.java b/core/java/android/ext/settings/ExtSettings.java
+index aed9344..43ca2cb 100644
+--- a/core/java/android/ext/settings/ExtSettings.java
++++ b/core/java/android/ext/settings/ExtSettings.java
+@@ -4,6 +4,8 @@ import android.annotation.BoolRes;
+ import android.annotation.IntegerRes;
+ import android.annotation.StringRes;
+ import android.content.Context;
++import android.content.pm.UserInfo;
++import android.os.UserManager;
+ import android.provider.Settings;
+ 
+ import com.android.internal.R;
+@@ -139,8 +141,13 @@ public class ExtSettings {
+     public static final BoolSetting SHOW_SYSTEM_PROCESS_CRASH_NOTIFICATIONS = new BoolSetting(
+             Setting.Scope.GLOBAL, Settings.Global.SHOW_SYSTEM_PROCESS_CRASH_NOTIFICATIONS, false);
+ 
+-    public static final BoolSetting DISALLOW_DELAYED_LOCKING_ON_USER_STOP = new BoolSetting(
+-            Setting.Scope.PER_USER, Settings.Secure.DISALLOW_DELAYED_LOCKING_ON_USER_STOP, false);
++    // ObliviOS (PS-01): default immediate CE key eviction on stop for Private Space while
++    // keeping false for all other users and honoring explicit per-user settings (0/1).
++    public static final BoolSetting DISALLOW_DELAYED_LOCKING_ON_USER_STOP =
++            BoolSetting.withPerUserDefault(
++                    Setting.Scope.PER_USER,
++                    Settings.Secure.DISALLOW_DELAYED_LOCKING_ON_USER_STOP,
++                    ExtSettings::isPrivateProfileUser);
+ 
+     public static final BoolSetting ALLOW_CLIPBOARD_READ_BY_DEFAULT = new BoolSetting(
+             Setting.Scope.GLOBAL, Settings.Global.ALLOW_CLIPBOARD_READ_BY_DEFAULT,
+@@ -159,4 +166,20 @@ public class ExtSettings {
+     public static Function<Context, String> defaultString(@StringRes int res) {
+         return ctx -> ctx.getString(res);
+     }
++
++    private static boolean isPrivateProfileUser(Context ctx, int userId) {
++        UserManager um = ctx.getSystemService(UserManager.class);
++        if (um == null) {
++            return false;
++        }
++        if (userId == ctx.getUserId()) {
++            return um.isPrivateProfile();
++        }
++        try {
++            UserInfo ui = um.getUserInfo(userId);
++            return ui != null && ui.isPrivateProfile();
++        } catch (SecurityException e) {
++            return false;
++        }
++    }
+ }
+-- 
+2.47.3
+
