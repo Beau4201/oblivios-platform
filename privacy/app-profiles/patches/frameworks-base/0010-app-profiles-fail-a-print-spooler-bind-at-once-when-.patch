@@ -1,0 +1,35 @@
+From ff98e5d4b56b8f8a488bf82f79cef963aaa0e213 Mon Sep 17 00:00:00 2001
+From: beau4201 <binglebangle5@proton.me>
+Date: Tue, 15 Dec 2026 03:02:01 +0100
+Subject: [PATCH] app-profiles: fail a print spooler bind at once when the
+ service does not exist for the user
+
+bindServiceAsUser returns false for a user without PrintSpooler, such as an APP_SLOT, and the bind loop then waited its whole 10 s timeout twice per slot start on the shared android.bg thread. That starved the USER_REMOVED receiver of RegisteredServicesCache and the ACTION_SHUTDOWN receiver of TripwireService into an ANR of the system process (DUR-184).
+---
+ .../com/android/server/print/RemotePrintSpooler.java   | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/services/print/java/com/android/server/print/RemotePrintSpooler.java b/services/print/java/com/android/server/print/RemotePrintSpooler.java
+index b2982f6..857661b 100644
+--- a/services/print/java/com/android/server/print/RemotePrintSpooler.java
++++ b/services/print/java/com/android/server/print/RemotePrintSpooler.java
+@@ -642,7 +642,15 @@ final class RemotePrintSpooler {
+                 flags = Context.BIND_AUTO_CREATE | Context.BIND_FOREGROUND_SERVICE;
+             }
+ 
+-            mContext.bindServiceAsUser(mIntent, mServiceConnection, flags, mUserHandle);
++            // oblivios: bindServiceAsUser returns false when the spooler service does not exist for
++            // this user (an APP_SLOT user has no PrintSpooler). The wait below then ran its whole
++            // timeout, twice per slot start, on the shared android.bg thread and starved the
++            // USER_REMOVED and ACTION_SHUTDOWN receivers of the system server into an ANR (DUR-184).
++            // Release the connection as the API requires and fail at once, as the timeout would.
++            if (!mContext.bindServiceAsUser(mIntent, mServiceConnection, flags, mUserHandle)) {
++                mContext.unbindService(mServiceConnection);
++                throw new TimeoutException("Cannot bind spooler!");
++            }
+ 
+             final long startMillis = SystemClock.uptimeMillis();
+             while (true) {
+-- 
+2.47.3
+
