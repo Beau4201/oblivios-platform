@@ -1,0 +1,72 @@
+From 8967f868882ce2293cd3ad3e47b5c8ca5e4112ed Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Tue, 15 Dec 2026 04:59:50 +0100
+Subject: [PATCH] oblivios: disable start-with-parent and default auto-lock for
+ private space
+
+---
+ .../com/android/server/pm/UserManagerService.java    | 12 ++++++++----
+ .../java/com/android/server/pm/UserTypeFactory.java  |  3 ++-
+ 2 files changed, 10 insertions(+), 5 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index 1e3745d..322c5e2 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -692,7 +692,8 @@ public class UserManagerService extends IUserManager.Stub {
+                 int autoLockPreference =
+                         Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                                 Settings.Secure.PRIVATE_SPACE_AUTO_LOCK,
+-                                Settings.Secure.PRIVATE_SPACE_AUTO_LOCK_AFTER_DEVICE_RESTART,
++                                // ObliviOS (PS-02): default auto-lock to device lock when unset.
++                                Settings.Secure.PRIVATE_SPACE_AUTO_LOCK_ON_DEVICE_LOCK,
+                                 getMainUserIdUnchecked());
+                 Slog.i(LOG_TAG, "Auto-lock settings changed to " + autoLockPreference);
+                 setOrUpdateAutoLockPreferenceForPrivateProfile(autoLockPreference);
+@@ -746,7 +747,8 @@ public class UserManagerService extends IUserManager.Stub {
+         final int privateSpaceAutoLockPreference =
+                 Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                         Settings.Secure.PRIVATE_SPACE_AUTO_LOCK,
+-                        Settings.Secure.PRIVATE_SPACE_AUTO_LOCK_AFTER_DEVICE_RESTART,
++                        // ObliviOS (PS-02): default auto-lock to device lock when unset.
++                        Settings.Secure.PRIVATE_SPACE_AUTO_LOCK_ON_DEVICE_LOCK,
+                         getMainUserIdUnchecked());
+         if (privateSpaceAutoLockPreference
+                 != Settings.Secure.PRIVATE_SPACE_AUTO_LOCK_AFTER_INACTIVITY) {
+@@ -886,7 +888,8 @@ public class UserManagerService extends IUserManager.Stub {
+     void tryAutoLockingPrivateSpaceOnKeyguardChanged(boolean isKeyguardLocked) {
+         int autoLockPreference = Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                 Settings.Secure.PRIVATE_SPACE_AUTO_LOCK,
+-                Settings.Secure.PRIVATE_SPACE_AUTO_LOCK_AFTER_DEVICE_RESTART,
++                // ObliviOS (PS-02): default auto-lock to device lock when unset.
++                Settings.Secure.PRIVATE_SPACE_AUTO_LOCK_ON_DEVICE_LOCK,
+                 getMainUserIdUnchecked());
+         boolean isAutoLockOnDeviceLockSelected =
+                 autoLockPreference == Settings.Secure.PRIVATE_SPACE_AUTO_LOCK_ON_DEVICE_LOCK;
+@@ -1322,7 +1325,8 @@ public class UserManagerService extends IUserManager.Stub {
+             setOrUpdateAutoLockPreferenceForPrivateProfile(
+                     Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                             Settings.Secure.PRIVATE_SPACE_AUTO_LOCK,
+-                            Settings.Secure.PRIVATE_SPACE_AUTO_LOCK_AFTER_DEVICE_RESTART,
++                            // ObliviOS (PS-02): default auto-lock to device lock when unset.
++                            Settings.Secure.PRIVATE_SPACE_AUTO_LOCK_ON_DEVICE_LOCK,
+                             mainUserId));
+         }
+ 
+diff --git a/services/core/java/com/android/server/pm/UserTypeFactory.java b/services/core/java/com/android/server/pm/UserTypeFactory.java
+index fde2470..d0e2608 100644
+--- a/services/core/java/com/android/server/pm/UserTypeFactory.java
++++ b/services/core/java/com/android/server/pm/UserTypeFactory.java
+@@ -389,7 +389,8 @@ public final class UserTypeFactory {
+                 .setDefaultRestrictions(getDefaultPrivateProfileRestrictions())
+                 .setDefaultCrossProfileIntentFilters(getDefaultPrivateCrossProfileIntentFilter())
+                 .setDefaultUserProperties(new UserProperties.Builder()
+-                        .setStartWithParent(true)
++                        // ObliviOS (PS-02): keep Private Space stopped after reboot until explicit unlock.
++                        .setStartWithParent(false)
+                         .setCredentialShareableWithParent(true)
+                         .setAuthAlwaysRequiredToDisableQuietMode(true)
+                         .setAllowStoppingUserWithDelayedLocking(true)
+-- 
+2.47.3
+
