@@ -1,0 +1,35 @@
+From 8058bf33d7aa8682bc133b7c80359061527d29f3 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Tue, 15 Dec 2026 18:14:08 +0100
+Subject: [PATCH] exit: keep the place data out of media_system.mk,
+ generic_system.mk allows only system/ and root/
+
+---
+ target/product/media_system.mk | 11 ++++++-----
+ 1 file changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/target/product/media_system.mk b/target/product/media_system.mk
+index 1efbba1..eb9b6d4 100644
+--- a/target/product/media_system.mk
++++ b/target/product/media_system.mk
+@@ -46,11 +46,12 @@ PRODUCT_PACKAGES += Seedvault
+ # set-up (ADR-185, ADR-432). The Pixel targets also get it from vendor/adevtool; a repeated entry is harmless.
+ PRODUCT_PACKAGES += PasswordsApp
+ 
+-# ObliviOS: the Compartments exit service, its app and the offline place data are part of every image, the emulator's
+-# included, so that the Compartments and Tripwire pages exist there (ADR-184, ADR-186, ADR-208; the emulator image of
+-# 2026-12-14 had none). The Pixel targets also get them from vendor/adevtool; a repeated entry is harmless. exitd pulls in
+-# its init definition and the mask list, ExitApp its permission files, through "required".
+-PRODUCT_PACKAGES += exitd ExitApp compartments-places.tsv compartments-cells.tsv
++# ObliviOS: the Compartments exit service and its app are part of every image, the emulator's included, so that the
++# Compartments and Tripwire pages exist there (ADR-184, ADR-186; the emulator image of 2026-12-14 had none). The Pixel
++# targets also get them from vendor/adevtool; a repeated entry is harmless. exitd pulls in its init definition and the mask
++# list, ExitApp its permission files, through "required". The place data (compartments-*.tsv) install under product/ and
++# generic_system.mk, which inherits this file, allows only root/ and system/: the emulator product names them itself.
++PRODUCT_PACKAGES += exitd ExitApp
+ 
+ # Allowlist for system packages included in media_system.mk
+ PRODUCT_PACKAGES += preinstalled-packages-media-system.xml
+-- 
+2.47.3
+

@@ -1,0 +1,29 @@
+From 875f4b4475a76b4c20d0e622a607127e403d528c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Tue, 15 Dec 2026 18:14:08 +0100
+Subject: [PATCH] exit: ship the Compartments place data on the emulator
+ product
+
+---
+ 64bitonly/product/sdk_phone64_x86_64.mk | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/64bitonly/product/sdk_phone64_x86_64.mk b/64bitonly/product/sdk_phone64_x86_64.mk
+index 85f5f9a..7189667 100644
+--- a/64bitonly/product/sdk_phone64_x86_64.mk
++++ b/64bitonly/product/sdk_phone64_x86_64.mk
+@@ -28,6 +28,11 @@ PRODUCT_SDK_ADDON_SYS_IMG_SOURCE_PROP := \
+ $(call inherit-product, device/generic/goldfish/board/emu64x/details.mk)
+ $(call inherit-product, device/generic/goldfish/product/phone.mk)
+ 
++# ObliviOS: the offline place data of Compartments (ADR-208) for the emulator image, read by the policy service and the
++# Telephony app from /product/etc/compartments. They are named here and not in media_system.mk because generic_system.mk
++# requires the files of every product it inherits to lie under root/ or system/. Defined in vendor/oblivios/compartments-data.
++PRODUCT_PACKAGES += compartments-places.tsv compartments-cells.tsv
++
+ PRODUCT_BRAND := Android
+ PRODUCT_NAME := sdk_phone64_x86_64
+ PRODUCT_DEVICE := emu64x
+-- 
+2.47.3
+
