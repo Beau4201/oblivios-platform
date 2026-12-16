@@ -370,7 +370,9 @@ Verification (2026-12-16):
 
 `system-vold/0001-retry-busy-files-after-50-ms.patch`, base `system/vold` `5d36b77` (equal on the build and emulator
 trees). `waitForBusyFiles` makes its first new removal try 50 ms after the eviction instead of 3200 ms and keeps
-doubling to the same last wait of 51200 ms (ADR-464). Not landed.
+doubling to the same last wait of 51200 ms (ADR-464). Landed by `git am` on 2026-12-16 (owner, no build): build tree
+`system/vold` `a11eb0d` on `5d36b77` (series in `/srv/oblivios/landing-20261216-psp010/`), emulator tree `b02c757` on
+`5d36b77`, both clean, tree `2ce7a6702769`. Not built.
 
 - Cause `[measured]` (`PSP-010`, 2026-12-16): processes of the stopped user exit up to 19 ms after `vold` removes the
   CE key; the inodes they hold stay unlocked until the next try.
