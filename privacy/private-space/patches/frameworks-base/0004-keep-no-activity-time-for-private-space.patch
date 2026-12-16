@@ -1,0 +1,387 @@
+From 50b8b0e2647d012937987423f530342d13adb390 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 16 Dec 2026 05:10:43 +0100
+Subject: [PATCH 4/4] oblivios: keep no time of use in the record of a private
+ space and no removed id in the dump
+
+onUserLoggedIn stored the time of every unlock of a Private Space in its
+user record, which is readable before the first unlock after a reboot, and
+requestQuietModeEnabled stored the time of every lock. dumpsys user listed the
+id of a removed Private Space for as long as the id stayed in the recently
+removed queue.
+
+A Private Space now takes the branch the Duress decoy already has: its record
+keeps its creation time as login time, never 0 because UserDataPreparer
+destroys the data of a user with login time 0 when preparing it fails, and
+the fingerprint stays current. The boot loop replaces a time stored before
+the update. writeUserLP leaves out the quiet mode request time of a Private
+Space; it stays in memory for the statistic that reads it. The ids of removed
+Private Spaces are remembered in a set, filled while the type is still known,
+and left out of the dump; the queue and mRemovingUserIds are unchanged, so an
+id is not reused sooner or later than before.
+---
+ .../com/android/server/pm/UserManagerService.java  |  87 +++++++--
+ .../pm/UserManagerServicePrivateSpaceTest.java     | 204 +++++++++++++++++++++
+ 2 files changed, 274 insertions(+), 17 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index 1e3745d..c54b0e9 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -628,6 +628,14 @@ public class UserManagerService extends IUserManager.Stub {
+     @GuardedBy("mUsersLock")
+     private final LinkedList<Integer> mRecentlyRemovedIds = new LinkedList<>();
+ 
++    /**
++     * ObliviOS: the ids in {@link #mRecentlyRemovedIds} that belonged to a Private Space. Only
++     * {@link #dumpRecentlyRemovedIds} reads it, to leave them out of {@code dumpsys user}; they
++     * stay in the queue and in {@link #mRemovingUserIds}, so id reuse is unchanged.
++     */
++    @GuardedBy("mUsersLock")
++    private final ArraySet<Integer> mRecentlyRemovedPrivateIds = new ArraySet<>();
++
+     @GuardedBy("mUsersLock")
+     private int[] mUserIds;
+ 
+@@ -1283,13 +1291,14 @@ public class UserManagerService extends IUserManager.Stub {
+             applyUserRestrictionsLR(UserHandle.USER_SYSTEM);
+         }
+ 
+-        // ObliviOS: the record of the Duress decoy keeps no time of a login or of a switch (see
+-        // onUserLoggedIn and LifeCycle#onUserSwitching); a time stored before that is replaced
+-        // here, at boot, where the write shows no switch. A decoy never unlocked keeps 0.
++        // ObliviOS: the record of the Duress decoy and of a Private Space keeps no time of a login
++        // or of a switch (see onUserLoggedIn and LifeCycle#onUserSwitching); a time stored before
++        // that is replaced here, at boot, where the write shows no switch. A user never unlocked
++        // keeps 0.
+         synchronized (mUsersLock) {
+             for (int i = 0; i < mUsers.size(); i++) {
+                 final UserData userData = mUsers.valueAt(i);
+-                if (!UserManager.USER_TYPE_FULL_OBLIVIOS_DECOY.equals(userData.info.userType)) {
++                if (!keepsNoLoginTime(userData.info)) {
+                     continue;
+                 }
+                 final long loginTime = userData.info.lastLoggedInTime == 0
+@@ -6055,7 +6064,10 @@ public class UserManagerService extends IUserManager.Stub {
+             serializer.endTag(null, TAG_USER_PROPERTIES);
+         }
+ 
+-        if (userData.getLastRequestQuietModeEnabledMillis() != 0L) {
++        // ObliviOS: the time of the last lock of a Private Space is kept in memory only (it feeds
++        // a statistic); after a reboot the statistic falls back to the creation time.
++        if (userData.getLastRequestQuietModeEnabledMillis() != 0L
++                && !UserManager.USER_TYPE_PROFILE_PRIVATE.equals(userInfo.userType)) {
+             serializer.startTag(/* namespace */ null, TAG_LAST_REQUEST_QUIET_MODE_ENABLED_CALL);
+             serializer.text(String.valueOf(userData.getLastRequestQuietModeEnabledMillis()));
+             serializer.endTag(/* namespace */ null, TAG_LAST_REQUEST_QUIET_MODE_ENABLED_CALL);
+@@ -7493,9 +7505,43 @@ public class UserManagerService extends IUserManager.Stub {
+         // after a reboot or recycling of userIds.
+         mRemovingUserIds.put(userId, true);
+         mRecentlyRemovedIds.add(userId);
++        // ObliviOS: remember, while the user's type is still known, that this id was a Private
++        // Space (dumpRecentlyRemovedIds); a reused id of another type is not one any more.
++        final UserData removed = getUserDataLU(userId);
++        if (removed != null) {
++            if (UserManager.USER_TYPE_PROFILE_PRIVATE.equals(removed.info.userType)) {
++                mRecentlyRemovedPrivateIds.add(userId);
++            } else {
++                mRecentlyRemovedPrivateIds.remove(userId);
++            }
++        }
+         // Keep LRU queue of recently removed IDs for recycling
+         if (mRecentlyRemovedIds.size() > MAX_RECENTLY_REMOVED_IDS_SIZE) {
+-            mRecentlyRemovedIds.removeFirst();
++            final Integer evicted = mRecentlyRemovedIds.removeFirst();
++            if (!mRecentlyRemovedIds.contains(evicted)) {
++                mRecentlyRemovedPrivateIds.remove(evicted);
++            }
++        }
++    }
++
++    /**
++     * ObliviOS: prints the recently removed ids of {@code dumpsys user} without those of a
++     * removed Private Space, which a bug report of user 0 would otherwise name.
++     */
++    @VisibleForTesting
++    void dumpRecentlyRemovedIds(PrintWriter pw) {
++        synchronized (mUsersLock) {
++            if (mRemovingUserIds.size() > 0) {
++                final ArrayList<Integer> shown = new ArrayList<>();
++                for (Integer id : mRecentlyRemovedIds) {
++                    if (!mRecentlyRemovedPrivateIds.contains(id)) {
++                        shown.add(id);
++                    }
++                }
++                if (!shown.isEmpty()) {
++                    pw.println("  Recently removed userIds: " + shown);
++                }
++            }
+         }
+     }
+ 
+@@ -8227,14 +8273,16 @@ public class UserManagerService extends IUserManager.Stub {
+             return;
+         }
+ 
+-        if (UserManager.USER_TYPE_FULL_OBLIVIOS_DECOY.equals(userData.info.userType)) {
++        if (keepsNoLoginTime(userData.info)) {
+             // ObliviOS: the Duress decoy logs in at every duress unlock, so its record keeps no
+             // time of a login (it showed the time of the last one): it keeps its creation time,
+             // never 0, because 0 marks a user that was never unlocked, whose data
+-            // UserDataPreparer destroys when preparing it fails. The fingerprint stays current:
+-            // with an old one every unlock of the decoy would migrate its app data
+-            // (onBeforeStartUser) and send the pre-boot broadcast again
+-            // (UserController#finishUserUnlocked). Written at the first login and once per update.
++            // UserDataPreparer destroys when preparing it fails. The same holds for a Private
++            // Space, whose record would otherwise show when it was last unlocked, in a file that
++            // is readable before the first unlock after a reboot. The fingerprint stays current:
++            // with an old one every unlock would migrate the app data (onBeforeStartUser) and send
++            // the pre-boot broadcast again (UserController#finishUserUnlocked). Written at the
++            // first login and once per update.
+             final long loginTime = decoyLoginTime(userData.info);
+             if (userData.info.lastLoggedInTime != loginTime
+                     || !PackagePartitions.FINGERPRINT.equals(
+@@ -8253,7 +8301,16 @@ public class UserManagerService extends IUserManager.Stub {
+         scheduleWriteUser(userId);
+     }
+ 
+-    /** ObliviOS: the login time a Duress decoy keeps: its creation time, never 0 (onUserLoggedIn). */
++    /** ObliviOS: whether the record of this user keeps no time of a login (onUserLoggedIn). */
++    private static boolean keepsNoLoginTime(UserInfo info) {
++        return UserManager.USER_TYPE_FULL_OBLIVIOS_DECOY.equals(info.userType)
++                || UserManager.USER_TYPE_PROFILE_PRIVATE.equals(info.userType);
++    }
++
++    /**
++     * ObliviOS: the login time a Duress decoy or a Private Space keeps: its creation time, never
++     * 0 (onUserLoggedIn).
++     */
+     private static long decoyLoginTime(UserInfo info) {
+         return info.creationTime > 0 ? info.creationTime : 1L;
+     }
+@@ -8531,11 +8588,7 @@ public class UserManagerService extends IUserManager.Stub {
+                 UserRestrictionsUtils.dumpRestrictions(pw, "    ", mGuestRestrictions);
+             }
+             pw.println();
+-            synchronized (mUsersLock) {
+-                if (mRemovingUserIds.size() > 0) {
+-                    pw.println("  Recently removed userIds: " + mRecentlyRemovedIds);
+-                }
+-            }
++            dumpRecentlyRemovedIds(pw);
+             synchronized (mUserStates) {
+                 pw.print("  Started users state: [");
+                 final int size = mUserStates.states.size();
+diff --git a/services/tests/servicestests/src/com/android/server/pm/UserManagerServicePrivateSpaceTest.java b/services/tests/servicestests/src/com/android/server/pm/UserManagerServicePrivateSpaceTest.java
+new file mode 100644
+index 0000000..a9fb836
+--- /dev/null
++++ b/services/tests/servicestests/src/com/android/server/pm/UserManagerServicePrivateSpaceTest.java
+@@ -0,0 +1,204 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.pm;
++
++import static com.google.common.truth.Truth.assertThat;
++import static com.google.common.truth.Truth.assertWithMessage;
++
++import android.app.PropertyInvalidatedCache;
++import android.content.pm.UserInfo;
++import android.os.Looper;
++import android.os.UserManager;
++import android.platform.test.annotations.Postsubmit;
++
++import androidx.test.InstrumentationRegistry;
++import androidx.test.filters.MediumTest;
++import androidx.test.runner.AndroidJUnit4;
++
++import com.android.server.LocalServices;
++import com.android.server.pm.UserManagerService.UserData;
++
++import org.junit.After;
++import org.junit.Before;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++
++import java.io.ByteArrayInputStream;
++import java.io.ByteArrayOutputStream;
++import java.io.DataOutputStream;
++import java.io.PrintWriter;
++import java.io.StringWriter;
++
++/**
++ * ObliviOS: the record of a Private Space keeps no time of use, and a removed Private Space leaves
++ * no id in {@code dumpsys user} (PS-03, PS-08).
++ *
++ * <p>Run with
++ * {@code atest FrameworksServicesTests:com.android.server.pm.UserManagerServicePrivateSpaceTest}.
++ */
++@Postsubmit
++@RunWith(AndroidJUnit4.class)
++@MediumTest
++public class UserManagerServicePrivateSpaceTest {
++    private static final long CREATED = 1_700_000_000_000L;
++    private static final int SPACE_ID = 900;
++    private static final int OTHER_ID = 901;
++
++    private UserManagerService mUserManagerService;
++
++    @Before
++    public void setup() {
++        // Currently UserManagerService cannot be instantiated twice inside a VM without a cleanup
++        // TODO: Remove once UMS supports proper dependency injection
++        if (Looper.myLooper() == null) {
++            Looper.prepare();
++        }
++        // Disable binder caches in this process.
++        PropertyInvalidatedCache.disableForTestMode();
++
++        LocalServices.removeServiceForTest(UserManagerInternal.class);
++        mUserManagerService = new UserManagerService(InstrumentationRegistry.getContext());
++    }
++
++    @After
++    public void teardown() {
++        // A pending delayed write skips a user that is no longer known.
++        mUserManagerService.removeUserInfo(SPACE_ID);
++        mUserManagerService.removeUserInfo(OTHER_ID);
++    }
++
++    @Test
++    public void privateSpaceLoginKeepsCreationTimeAndUpdatesFingerprint() {
++        UserInfo space = put(SPACE_ID, UserManager.USER_TYPE_PROFILE_PRIVATE, CREATED);
++
++        mUserManagerService.onUserLoggedIn(SPACE_ID);
++
++        assertThat(space.lastLoggedInTime).isEqualTo(CREATED);
++        assertThat(space.lastLoggedInFingerprint).isNotNull();
++    }
++
++    @Test
++    public void privateSpaceLoginNeverStoresZero() {
++        UserInfo space = put(SPACE_ID, UserManager.USER_TYPE_PROFILE_PRIVATE, 0L);
++
++        mUserManagerService.onUserLoggedIn(SPACE_ID);
++
++        assertThat(space.lastLoggedInTime).isEqualTo(1L);
++    }
++
++    @Test
++    public void workProfileLoginStillStoresTheTimeOfTheLogin() {
++        UserInfo work = put(OTHER_ID, UserManager.USER_TYPE_PROFILE_MANAGED, CREATED);
++
++        mUserManagerService.onUserLoggedIn(OTHER_ID);
++
++        assertThat(work.lastLoggedInTime).isGreaterThan(CREATED);
++    }
++
++    @Test
++    public void decoyLoginKeepsCreationTimeAsBefore() {
++        UserInfo decoy = put(OTHER_ID, UserManager.USER_TYPE_FULL_OBLIVIOS_DECOY, CREATED);
++
++        mUserManagerService.onUserLoggedIn(OTHER_ID);
++
++        assertThat(decoy.lastLoggedInTime).isEqualTo(CREATED);
++    }
++
++    @Test
++    public void privateSpaceRecordOmitsTheQuietModeTime() throws Exception {
++        assertThat(quietModeTimeAfterRoundTrip(SPACE_ID, UserManager.USER_TYPE_PROFILE_PRIVATE))
++                .isEqualTo(0L);
++    }
++
++    @Test
++    public void workProfileRecordKeepsTheQuietModeTime() throws Exception {
++        assertThat(quietModeTimeAfterRoundTrip(OTHER_ID, UserManager.USER_TYPE_PROFILE_MANAGED))
++                .isEqualTo(123L);
++    }
++
++    @Test
++    public void dumpOmitsTheIdOfARemovedPrivateSpace() {
++        put(SPACE_ID, UserManager.USER_TYPE_PROFILE_PRIVATE, CREATED);
++        put(OTHER_ID, UserManager.USER_TYPE_PROFILE_MANAGED, CREATED);
++
++        mUserManagerService.addRemovingUserId(SPACE_ID);
++        mUserManagerService.addRemovingUserId(OTHER_ID);
++
++        String dump = dumpRecentlyRemoved();
++        assertWithMessage(dump).that(dump).contains(String.valueOf(OTHER_ID));
++        assertWithMessage(dump).that(dump).doesNotContain(String.valueOf(SPACE_ID));
++    }
++
++    @Test
++    public void dumpPrintsNothingWhenOnlyAPrivateSpaceWasRemoved() {
++        put(SPACE_ID, UserManager.USER_TYPE_PROFILE_PRIVATE, CREATED);
++
++        mUserManagerService.addRemovingUserId(SPACE_ID);
++
++        assertThat(dumpRecentlyRemoved()).isEmpty();
++    }
++
++    @Test
++    public void removedPrivateSpaceIdIsStillNotReused() {
++        final int id = mUserManagerService.getNextAvailableId();
++        put(id, UserManager.USER_TYPE_PROFILE_PRIVATE, CREATED);
++
++        mUserManagerService.addRemovingUserId(id);
++        mUserManagerService.removeUserInfo(id);
++
++        assertThat(mUserManagerService.getNextAvailableId()).isNotEqualTo(id);
++    }
++
++    @Test
++    public void idOfAnotherTypeIsShownAgainAfterTheSpaceWasRemoved() {
++        put(SPACE_ID, UserManager.USER_TYPE_PROFILE_PRIVATE, CREATED);
++        mUserManagerService.addRemovingUserId(SPACE_ID);
++        mUserManagerService.removeUserInfo(SPACE_ID);
++        put(SPACE_ID, UserManager.USER_TYPE_PROFILE_MANAGED, CREATED);
++
++        mUserManagerService.addRemovingUserId(SPACE_ID);
++
++        assertThat(dumpRecentlyRemoved()).contains(String.valueOf(SPACE_ID));
++    }
++
++    private UserInfo put(int id, String type, long creationTime) {
++        UserInfo info = new UserInfo(id, "User " + id, null, UserInfo.FLAG_PROFILE, type);
++        info.creationTime = creationTime;
++        mUserManagerService.putUserInfo(info);
++        return info;
++    }
++
++    private long quietModeTimeAfterRoundTrip(int id, String type) throws Exception {
++        UserData data = new UserData();
++        data.info = new UserInfo(id, "User " + id, null, UserInfo.FLAG_PROFILE, type);
++        data.info.creationTime = CREATED;
++        data.setLastRequestQuietModeEnabledMillis(123L);
++
++        ByteArrayOutputStream baos = new ByteArrayOutputStream();
++        mUserManagerService.writeUserLP(data, new DataOutputStream(baos));
++        UserData read = mUserManagerService.readUserLP(
++                id, new ByteArrayInputStream(baos.toByteArray()), 0);
++
++        return read.getLastRequestQuietModeEnabledMillis();
++    }
++
++    private String dumpRecentlyRemoved() {
++        StringWriter out = new StringWriter();
++        mUserManagerService.dumpRecentlyRemovedIds(new PrintWriter(out));
++        return out.toString();
++    }
++}
+-- 
+2.47.3
+

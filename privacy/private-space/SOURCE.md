@@ -26,15 +26,17 @@ Pre-image blob hashes verified against live build-tree `HEAD` on 2026-12-15:
 No patch changes `startWithParent` or the auto-lock default (owner, 2026-12-15): the design, §4.1.3, names what
 upstream already does for both.
 
-## Patches (Slice 2 — Areas B and F: `PS-13`, in progress)
+## Patches (Slice 2 — Areas B and F: `PS-13`, `PS-03`, `PS-08`; `PS-07` follows, in progress)
 
 Base of this series: `frameworks/base` at `303192ade4678be10311109f9992099eebe0005b` (build tree, read 2026-12-16, with
 the Slice 1 patches below it). Pre-image blobs read from that tree: `DomainVerificationLegacySettings.java`
-`9fb82976da68`, `DomainVerificationService.java` `dee678e4d038` (both abbreviated).
+`9fb82976da68`, `DomainVerificationService.java` `dee678e4d038`, `UserManagerService.java` `1e3745d37bc2` (all
+abbreviated).
 
 | Patch | Target | Subject | Files | Why it diverges from upstream |
 | --- | --- | --- | --- | --- |
 | `frameworks-base/0003-prune-legacy-domain-verification-on-removal.patch` | `PS-13` (`PSP-004`, `PSP-006`) | Prune legacy domain verification state of a removed user or package | `DomainVerificationLegacySettings.java`, `DomainVerificationService.java` | Upstream `clearUser`, `clearPackage` and `clearPackageForUser` clear `mSettings` and `mAttachedPkgStates` but never `mLegacySettings`, which has no method that deletes an entry, so `packages.xml` keeps the user id and the space-only packages of a removed Private Space for good (212 lines). Adds `removeUser`, `removePackage`, `removePackageForUser` and calls them in the same locked block. An entry goes when it has no user state and no info still waiting to attach, so a pending migration survives. `writeSettings` skips an entry with an empty user state array. `clearUser` also runs for a new user id and for reset of app preferences, so the legacy state of that user is dropped there too; it only feeds a one-time, best-effort migration. |
+| `frameworks-base/0004-keep-no-activity-time-for-private-space.patch` | `PS-03`, `PS-08` (`PSP-003`, `PSP-004`) | Keep no time of use in the record of a Private Space and no removed id in the dump | `UserManagerService.java`, `UserManagerServicePrivateSpaceTest.java` | Upstream `onUserLoggedIn` stores the time of every unlock and `writeUserLP` the time of every lock (`lastLoggedIn`, `lastRequestQuietModeEnabledCall`) in `/data/system/users/<id>.xml`, readable before the first unlock after a reboot, and `dumpsys user` prints every id of `mRecentlyRemovedIds`. A Private Space takes the branch the Duress decoy already has (login time = creation time, never 0 because `UserDataPreparer` destroys the data of a user with login time 0 when preparing it fails; fingerprint kept current; boot loop replaces an older time), `writeUserLP` omits the quiet-mode request time of a Private Space (it stays in memory for the statistic at `UserManagerService.java:2517`), and a set `mRecentlyRemovedPrivateIds`, filled in `addRemovingUserIdLU` while the type is known, keeps the ids of removed spaces out of `dumpRecentlyRemovedIds`. The queue and `mRemovingUserIds` are unchanged, so id reuse is as before. The foreground time is left alone: inside `UserManagerService` `setLastEnteredForegroundTimeToNow` runs only for the system user and for a user that is switched to (`:1105`, `:1155`); callers of its public overload outside that file were not read. |
 
 Verification of Slice 2 patch `0003` (2026-12-16):
 
@@ -50,6 +52,22 @@ Verification of Slice 2 patch `0003` (2026-12-16):
   `typecheck: FAILED`.
 - Not yet run: landing on the build tree, module and emulator build, and rows `PSP-004`, `PSP-006` on a device.
   The call sites in `DomainVerificationService` are covered by the type-check only.
+
+Verification of Slice 2 patch `0004` (2026-12-16):
+
+- `git am` of `0004` on the upstream `UserManagerService.java` (`1e3745d37bc2`) in a local repository: applied; the
+  result equals the blob of the disposable repository.
+- Build-server `javac` type-check of `UserManagerService.java` (`typecheck-duress-frameworks.sh`, 1 production Java
+  file): `errors in base: 0, in head: 0` -> `typecheck: OK`; planted-error control (`TC_PROBE_ALL=1`) ->
+  `typecheck: FAILED`.
+- Build-server `javac` of the patched `UserManagerService.java` with `UserManagerServicePrivateSpaceTest.java` against
+  the jars of the last build (services, framework, Truth, Guava, JUnit, androidx test): head `errors=0`; the
+  unpatched `UserManagerService.java` with the same test gives 1 error (`dumpRecentlyRemovedIds` missing); a planted
+  type error in the test gives 1 error.
+- Not run: the ten tests of `UserManagerServicePrivateSpaceTest` (they need a `FrameworksServicesTests` build, which
+  is a module build and needs the owner's yes), so no mutation run either. The boot loop that replaces a stored time
+  is covered by row `PSP-003` on a device only. Not read: whether the mtime of `<id>.xml` still shows the last
+  lock or unlock (a write follows each quiet-mode change); to be stat-ed on a device.
 
 ## Apply
 
