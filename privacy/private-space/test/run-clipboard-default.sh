@@ -16,6 +16,10 @@ cp "$SRC/$D/IntSetting.java" "$SRC/$D/CrossProfileClipboardAccessSettings.java" 
 if [ "${PATCH:-}" != none ]; then
   (cd "$OUT/src" && git apply --include="$D/IntSetting.java" --include="$D/CrossProfileClipboardAccessSettings.java" \
     "$T"/../patches/frameworks-base/0007-*.patch)
+  if [ "${PATCH:-}" != no13 ]; then
+    (cd "$OUT/src" && git apply --include="$D/CrossProfileClipboardAccessSettings.java" \
+      "$T"/../patches/frameworks-base/0013-*.patch)
+  fi
 fi
 cp -r "$OUT/src" "$OUT/patched"
 I=$OUT/src/$D/IntSetting.java
@@ -52,6 +56,10 @@ case "${MUTANT:-}" in
     sed -i 's/return curSetting == FOLLOW_DEFAULT || curSetting == ALLOW_EXPORT_DEFAULTS_ONLY;/return curSetting != ALLOW_IMPORT_DEFAULTS_ONLY;/' "$C" ;;
   15) # BLOCK stops blocking the import
     sed -i 's/return curSetting == FOLLOW_DEFAULT || curSetting == ALLOW_IMPORT_DEFAULTS_ONLY;/return curSetting != ALLOW_EXPORT_DEFAULTS_ONLY;/' "$C" ;;
+  16) # the setting is read under the identity of the calling app
+    sed -i 's/final long token = Binder.clearCallingIdentity();/final long token = 1;/' "$C" ;;
+  17) # the identity of the app is not restored
+    sed -i 's/Binder.restoreCallingIdentity(token);/Binder.restoreCallingIdentity(0);/' "$C" ;;
   *) echo "unknown MUTANT" >&2; exit 2 ;;
 esac
 if [ -n "${MUTANT:-}" ] && diff -rq "$OUT/patched" "$OUT/src" >/dev/null; then echo "mutant changed nothing" >&2; exit 2; fi

@@ -1,0 +1,33 @@
+From 2ed76483a3823c8ec579c3569e6417c7cba8e4d1 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 16 Dec 2026 21:22:34 +0100
+Subject: [PATCH] keep the creation time of a hidden profile from apps
+
+---
+ .../core/java/com/android/server/pm/UserManagerService.java  | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index ee01dc9..1461389 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -8219,12 +8219,15 @@ public class UserManagerService extends IUserManager.Stub {
+     public long getUserCreationTime(@UserIdInt int userId) {
+         int callingUserId = UserHandle.getCallingUserId();
+         UserInfo userInfo = null;
++        // ObliviOS (PS-18): a hidden profile answers like an id that does not exist. Decided before
++        // the lock is taken: the gate asks for permissions and a role.
++        final boolean hidden = hidesProfile(HiddenProfileGate.takeRemote(), callingUserId, userId);
+         synchronized (mUsersLock) {
+             if (callingUserId == userId) {
+                 userInfo = getUserInfoLU(userId);
+             } else {
+                 UserInfo parent = getProfileParentLU(userId);
+-                if (parent != null && parent.id == callingUserId) {
++                if (parent != null && parent.id == callingUserId && !hidden) {
+                     userInfo = getUserInfoLU(userId);
+                 }
+             }
+-- 
+2.47.3
+

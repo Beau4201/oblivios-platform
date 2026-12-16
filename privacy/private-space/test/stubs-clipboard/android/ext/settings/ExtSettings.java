@@ -9,7 +9,8 @@ import java.util.Set;
 public class ExtSettings {
     static final Set<Integer> PRIVATE = new HashSet<>();
 
+    /** As the original: under an app's identity the lookup is refused and answers false (PS-REV-16). */
     static boolean isPrivateProfileUser(Context ctx, int userId) {
-        return PRIVATE.contains(userId);
+        return !android.os.Binder.appIdentity && PRIVATE.contains(userId);
     }
 }

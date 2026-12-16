@@ -1,0 +1,52 @@
+From 59319f09db732fbcd8af26cab5a047f75f5b99c6 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 16 Dec 2026 21:22:04 +0100
+Subject: [PATCH] read the cross profile clipboard setting as the system
+
+---
+ .../CrossProfileClipboardAccessSettings.java    | 17 +++++++++++++++--
+ 1 file changed, 15 insertions(+), 2 deletions(-)
+
+diff --git a/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java b/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java
+index 9d9bb02..1fe05c9 100644
+--- a/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java
++++ b/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java
+@@ -2,6 +2,7 @@ package android.ext.settings;
+ 
+ import android.annotation.NonNull;
+ import android.content.Context;
++import android.os.Binder;
+ import android.provider.Settings;
+ 
+ /** @hide */
+@@ -22,13 +23,25 @@ public class CrossProfileClipboardAccessSettings {
+             FOLLOW_DEFAULT, ALLOW_IMPORT_DEFAULTS_ONLY, ALLOW_EXPORT_DEFAULTS_ONLY, BLOCK
+     );
+ 
++    // ObliviOS (PS-14): the system server asks these two while it serves an app. Under the app's
++    // identity the user's type and another user's value are refused to it, and both reads answer
++    // as if nothing were set.
++    private static int read(Context ctx, int userId) {
++        final long token = Binder.clearCallingIdentity();
++        try {
++            return CROSS_PROFILE_CLIPBOARD_ACCESS_SETTINGS.get(ctx, userId);
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
+     public static boolean isExportAccessAllowed(@NonNull Context ctx, int userId) {
+-        int curSetting = CROSS_PROFILE_CLIPBOARD_ACCESS_SETTINGS.get(ctx, userId);
++        int curSetting = read(ctx, userId);
+         return curSetting == FOLLOW_DEFAULT || curSetting == ALLOW_EXPORT_DEFAULTS_ONLY;
+     }
+ 
+     public static boolean isImportAccessAllowed(@NonNull Context ctx, int userId) {
+-        int curSetting = CROSS_PROFILE_CLIPBOARD_ACCESS_SETTINGS.get(ctx, userId);
++        int curSetting = read(ctx, userId);
+         return curSetting == FOLLOW_DEFAULT || curSetting == ALLOW_IMPORT_DEFAULTS_ONLY;
+     }
+ }
+-- 
+2.47.3
+

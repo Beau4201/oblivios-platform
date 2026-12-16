@@ -26,7 +26,24 @@ public class CrossProfileClipboardDefaultTest {
         ownUserWhenNoUserIdIsGiven();
         putStillRejectsInvalidValues();
         upstreamConstructorsBehaveAsBefore();
-        System.out.println("CrossProfileClipboardDefaultTest: OK (9 tests)");
+        copyOfAnAppStillBlocksThePrivateSpace();
+        System.out.println("CrossProfileClipboardDefaultTest: OK (10 tests)");
+    }
+
+    /** PS-REV-16: the clipboard service asks while it serves an app, under the app's identity. */
+    private static void copyOfAnAppStillBlocksThePrivateSpace() {
+        reset();
+        android.os.Binder.appIdentity = true;
+        try {
+            check(!CrossProfileClipboardAccessSettings.isImportAccessAllowed(CTX, PRIVATE),
+                    "an app's copy does not reach the space");
+            check(!CrossProfileClipboardAccessSettings.isExportAccessAllowed(CTX, PRIVATE),
+                    "an app's copy in the space does not leave it");
+            check(CrossProfileClipboardAccessSettings.isImportAccessAllowed(CTX, WORK), "work as before");
+            check(android.os.Binder.appIdentity, "the identity of the app is restored");
+        } finally {
+            android.os.Binder.appIdentity = false;
+        }
     }
 
     private static void reset() {

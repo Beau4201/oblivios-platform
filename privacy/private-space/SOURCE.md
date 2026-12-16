@@ -339,13 +339,31 @@ Verification of Slice 3 patch `0012` (2026-12-16):
 - `NOTICE`: `BroadcastQueueImpl.java` is counted as a modified file for the first time (with a header);
   `PrivateSpaceStats.java` is a created file.
 
+## Patches (review of Slices 2 and 3: `PS-REV-16`, `PS-REV-17`)
+
+| Patch | Finding (row) | Change |
+| --- | --- | --- |
+| `frameworks-base/0013-read-clipboard-setting-as-system.patch` | `PS-REV-16` (`PSP-013`) | `isExportAccessAllowed` and `isImportAccessAllowed` read the setting under the identity of the system server. The clipboard service asks them while it serves an app, whose identity is refused both the type of the user (so the `0007` default fell back to `FOLLOW_DEFAULT`) and another user's stored value. The answer is one boolean of a policy decision; the app gets no data from it |
+| `frameworks-base/0014-hide-private-space-creation-time.patch` | `PS-REV-17` (`PSP-008`) | `getUserCreationTime` answers for a hidden profile like for an id that does not exist, through the gate of `0006`, decided before the users lock |
+
+Verification (2026-12-16):
+
+- `0013`: `run-clipboard-default.sh` `OK (10 tests)`; with `PATCH=no13` the new test fails (`an app's copy does not
+  reach the space`); seventeen deliberate defects, two of them of `0013` (no identity cleared, not restored), each end in
+  an `AssertionError`. `typecheck-duress-frameworks.sh` on the scratch repository with `0007` and `0013`:
+  `errors in base: 1, in head: 1` -> `OK`; `TC_PROBE_ALL=1` -> `FAILED`.
+- `0014`: no host test of its own (the method is inside the service); type-check with `0006` and `0014` -> `OK`,
+  `TC_PROBE_ALL=1` -> `FAILED`. The effect is measured by `PSP-008`, not run.
+- `0006` to `0014` and Settings `0002`, `0003` apply in this order to a temporary index of the build tree
+  (`frameworks/base` `ffb3bbd8c5db`, Settings `276f39733b3`). Not landed.
+
 ## Apply
 
 With no build running and clean build trees:
 
 ```sh
-git -C frameworks/base am <path>/privacy/private-space/patches/frameworks-base/000*.patch
-git -C packages/apps/Settings am <path>/privacy/private-space/patches/packages-apps-Settings/000*.patch
+git -C frameworks/base am <path>/privacy/private-space/patches/frameworks-base/00*.patch
+git -C packages/apps/Settings am <path>/privacy/private-space/patches/packages-apps-Settings/00*.patch
 ```
 
 ## Verification
