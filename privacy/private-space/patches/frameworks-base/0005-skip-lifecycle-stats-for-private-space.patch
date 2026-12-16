@@ -1,0 +1,343 @@
+From e4f980c7bfee6e332e487c155e1f1c0245efaaa7 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 16 Dec 2026 18:21:50 +0100
+Subject: [PATCH] oblivios: write no user-lifecycle statistics for a private space
+
+The two statsd atoms of UserJourneyLogger recorded create, start, unlock, stop and removal of a
+Private Space with its user id, readable in a bug report of user 0. The logger keeps a set of
+Private Space ids, filled by UserManagerService for every user it registers; both loggers skip a
+private id or type, and the create journey passes its type so the begin atom with id -1 is skipped
+too.
+---
+ .../android/server/pm/UserJourneyLogger.java  |  72 +++++++-
+ .../android/server/pm/UserManagerService.java |   6 +-
+ .../server/pm/UserJourneyLoggerTest.java      | 157 ++++++++++++++++++
+ 3 files changed, 225 insertions(+), 10 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/UserJourneyLogger.java b/services/core/java/com/android/server/pm/UserJourneyLogger.java
+index a47c401..9768bbe 100644
+--- a/services/core/java/com/android/server/pm/UserJourneyLogger.java
++++ b/services/core/java/com/android/server/pm/UserJourneyLogger.java
+@@ -36,6 +36,7 @@ import android.annotation.UserIdInt;
+ import android.app.supervision.flags.Flags;
+ import android.content.pm.UserInfo;
+ import android.util.SparseArray;
++import android.util.SparseBooleanArray;
+ 
+ import com.android.internal.annotations.GuardedBy;
+ import com.android.internal.annotations.VisibleForTesting;
+@@ -207,6 +208,39 @@ public class UserJourneyLogger {
+     @GuardedBy("mLock")
+     private final SparseArray<UserJourneySession> mUserIdToUserJourneyMap = new SparseArray<>();
+ 
++    /**
++     * Ids of Private Space users. The lifecycle of a Private Space is not written to statsd, so
++     * the atoms carry no trace of its id (ObliviOS). A leaf lock: nothing is called while held.
++     */
++    private final Object mPrivateSpaceLock = new Object();
++    @GuardedBy("mPrivateSpaceLock")
++    private final SparseBooleanArray mPrivateSpaceIds = new SparseBooleanArray();
++
++    /**
++     * Marks or unmarks a user id as a Private Space. Called by UserManagerService for every user it
++     * registers, so an id reused by another type leaves the set.
++     */
++    public void setPrivateSpace(@UserIdInt int userId, boolean isPrivateSpace) {
++        synchronized (mPrivateSpaceLock) {
++            if (isPrivateSpace) {
++                mPrivateSpaceIds.put(userId, true);
++            } else {
++                mPrivateSpaceIds.delete(userId);
++            }
++        }
++    }
++
++    private boolean isPrivateSpace(@UserIdInt int userId) {
++        synchronized (mPrivateSpaceLock) {
++            return mPrivateSpaceIds.get(userId);
++        }
++    }
++
++    private static boolean isPrivateSpaceType(@Nullable String userType) {
++        return userType != null && getUserTypeForStatsd(userType)
++                == FrameworkStatsLog.USER_LIFECYCLE_JOURNEY_REPORTED__USER_TYPE__PROFILE_PRIVATE;
++    }
++
+     /**
+      * Returns event equivalent of given journey
+      */
+@@ -297,6 +331,10 @@ public class UserJourneyLogger {
+     public void logUserLifecycleJourneyReported(@Nullable UserJourneySession session,
+             @UserJourney int journey, @UserIdInt int originalUserId, @UserIdInt int targetUserId,
+             int userType, int userFlags, @UserJourneyErrorCode int errorCode) {
++        if (userType == FrameworkStatsLog.USER_LIFECYCLE_JOURNEY_REPORTED__USER_TYPE__PROFILE_PRIVATE
++                || isPrivateSpace(targetUserId)) {
++            return; // the lifecycle of a Private Space is not recorded
++        }
+         if (session == null) {
+             writeUserLifecycleJourneyReported(-1, journey, originalUserId, targetUserId,
+                     userType, userFlags, ERROR_CODE_INVALID_SESSION_ID, -1);
+@@ -328,6 +366,9 @@ public class UserJourneyLogger {
+     public void logUserLifecycleEventOccurred(UserJourneySession session,
+             @UserIdInt int targetUserId, @UserLifecycleEvent int event,
+             @UserLifecycleEventState int state, @UserJourneyErrorCode int errorCode) {
++        if (isPrivateSpace(targetUserId)) {
++            return; // the lifecycle of a Private Space is not recorded
++        }
+         if (session == null) {
+             writeUserLifecycleEventOccurred(-1, targetUserId, event,
+                     EVENT_STATE_ERROR, ERROR_CODE_INVALID_SESSION_ID);
+@@ -513,10 +554,12 @@ public class UserJourneyLogger {
+             final int key = getUserJourneyKey(targetUserId, journey);
+             final UserJourneySession session = mUserIdToUserJourneyMap.get(key);
+ 
+-            logUserLifecycleEventOccurred(
+-                    session, targetUserId, journeyToEvent(journey),
+-                    EVENT_STATE_ERROR,
+-                    ERROR_CODE_NULL_USER_INFO);
++            if (!isPrivateSpaceType(targetUserType)) {
++                logUserLifecycleEventOccurred(
++                        session, targetUserId, journeyToEvent(journey),
++                        EVENT_STATE_ERROR,
++                        ERROR_CODE_NULL_USER_INFO);
++            }
+ 
+             logUserLifecycleJourneyReported(
+                     session, journey, currentUserId, targetUserId,
+@@ -566,6 +609,15 @@ public class UserJourneyLogger {
+      */
+     public UserJourneySession logUserJourneyBegin(@UserIdInt int targetId,
+             @UserJourney int journey) {
++        return logUserJourneyBegin(targetId, journey, /* targetUserType= */ null);
++    }
++
++    /**
++     * As above, for a journey whose target id is not known yet (create: -1) but whose type is. The
++     * session is kept as before; only the begin atom of a Private Space is not written.
++     */
++    public UserJourneySession logUserJourneyBegin(@UserIdInt int targetId,
++            @UserJourney int journey, @Nullable String targetUserType) {
+         final long newSessionId = ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE);
+         synchronized (mLock) {
+             final int key = getUserJourneyKey(targetId, journey);
+@@ -573,11 +625,13 @@ public class UserJourneyLogger {
+                     new UserJourneySession(newSessionId, journey);
+             mUserIdToUserJourneyMap.append(key, userJourneySession);
+ 
+-            logUserLifecycleEventOccurred(
+-                    userJourneySession, targetId,
+-                    journeyToEvent(userJourneySession.mJourney),
+-                    EVENT_STATE_BEGIN,
+-                    ERROR_CODE_UNSPECIFIED);
++            if (!isPrivateSpaceType(targetUserType)) {
++                logUserLifecycleEventOccurred(
++                        userJourneySession, targetId,
++                        journeyToEvent(userJourneySession.mJourney),
++                        EVENT_STATE_BEGIN,
++                        ERROR_CODE_UNSPECIFIED);
++            }
+ 
+             return userJourneySession;
+         }
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index c54b0e9..80a7e0c 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -6584,7 +6584,7 @@ public class UserManagerService extends IUserManager.Stub {
+         final int noneUserId = -1;
+         final TimingsTraceAndSlog t = new TimingsTraceAndSlog();
+         t.traceBegin("createUser-" + flags);
+-        mUserJourneyLogger.logUserJourneyBegin(noneUserId, USER_JOURNEY_USER_CREATE);
++        mUserJourneyLogger.logUserJourneyBegin(noneUserId, USER_JOURNEY_USER_CREATE, userType);
+         UserInfo newUser = null;
+         try {
+             newUser = createUserInternalUncheckedNoTracing(name, userType, flags, parentId,
+@@ -8137,6 +8137,10 @@ public class UserManagerService extends IUserManager.Stub {
+     private void addUserDataLU(UserData userData) {
+         UserManager.invalidateCacheOnUserListChange();
+         mUsers.put(userData.info.id, userData);
++        // Every path that registers a user passes here: the journey logger learns the id while the
++        // type is known, and forgets it when another type takes the id (PS-07).
++        mUserJourneyLogger.setPrivateSpace(userData.info.id,
++                USER_TYPE_PROFILE_PRIVATE.equals(userData.info.userType));
+     }
+ 
+     /**
+diff --git a/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java b/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java
+index 4a8d908..5e4a42c 100644
+--- a/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java
++++ b/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java
+@@ -40,6 +40,10 @@ import static com.android.server.pm.UserJourneyLogger.USER_LIFECYCLE_EVENT_USER_
+ 
+ import static com.google.common.truth.Truth.assertThat;
+ 
++import static org.mockito.ArgumentMatchers.anyInt;
++import static org.mockito.ArgumentMatchers.anyLong;
++import static org.mockito.ArgumentMatchers.eq;
++import static org.mockito.Mockito.never;
+ import static org.mockito.Mockito.spy;
+ import static org.mockito.Mockito.times;
+ import static org.mockito.Mockito.verify;
+@@ -650,6 +654,159 @@ public class UserJourneyLoggerTest {
+         assertThat(report.mElapsedTime.getValue() > 0L).isTrue();
+     }
+ 
++    private static final int PRIVATE_ID = 12;
++    private static final int WORK_ID = 13;
++
++    private static UserInfo privateSpace(int id) {
++        return new UserInfo(id, "private", null, UserInfo.FLAG_PROFILE,
++                UserManager.USER_TYPE_PROFILE_PRIVATE);
++    }
++
++    private void verifyNoEventAtom() {
++        verify(mUserJourneyLogger, never()).writeUserLifecycleEventOccurred(
++                anyLong(), anyInt(), anyInt(), anyInt(), anyInt());
++    }
++
++    private void verifyNoJourneyAtom() {
++        verify(mUserJourneyLogger, never()).writeUserLifecycleJourneyReported(
++                anyLong(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyLong());
++    }
++
++    @Test
++    public void privateSpaceJourneyEmitsNoAtoms() {
++        mUserJourneyLogger.setPrivateSpace(PRIVATE_ID, true);
++
++        final UserJourneyLogger.UserJourneySession session = mUserJourneyLogger
++                .logUserJourneyBegin(PRIVATE_ID, USER_JOURNEY_USER_START);
++        mUserJourneyLogger.logUserLifecycleEvent(PRIVATE_ID,
++                USER_LIFECYCLE_EVENT_USER_RUNNING_LOCKED, EVENT_STATE_NONE);
++        mUserJourneyLogger.logUserJourneyFinish(0, privateSpace(PRIVATE_ID),
++                USER_JOURNEY_USER_START);
++
++        assertThat(session).isNotNull();
++        verifyNoEventAtom();
++        verifyNoJourneyAtom();
++    }
++
++    @Test
++    public void privateSpaceEventWithoutSessionEmitsNoAtom() {
++        mUserJourneyLogger.setPrivateSpace(PRIVATE_ID, true);
++
++        mUserJourneyLogger.logUserLifecycleEvent(PRIVATE_ID,
++                USER_LIFECYCLE_EVENT_USER_RUNNING_LOCKED, EVENT_STATE_NONE);
++
++        verifyNoEventAtom();
++    }
++
++    @Test
++    public void privateTypeSuppressesJourneyReportWithoutKnownId() {
++        mUserJourneyLogger.logUserJourneyBegin(PRIVATE_ID, USER_JOURNEY_USER_STOP);
++        mUserJourneyLogger.logUserJourneyFinish(-1, privateSpace(PRIVATE_ID),
++                USER_JOURNEY_USER_STOP);
++
++        verifyNoJourneyAtom();
++    }
++
++    @Test
++    public void createOfPrivateSpaceEmitsNoAtoms() {
++        final UserJourneyLogger.UserJourneySession session = mUserJourneyLogger
++                .logUserJourneyBegin(-1, USER_JOURNEY_USER_CREATE,
++                        UserManager.USER_TYPE_PROFILE_PRIVATE);
++        mUserJourneyLogger.setPrivateSpace(PRIVATE_ID, true);
++        mUserJourneyLogger.logUserCreateJourneyFinish(0, privateSpace(PRIVATE_ID));
++
++        assertThat(session).isNotNull();
++        verifyNoEventAtom();
++        verifyNoJourneyAtom();
++    }
++
++    @Test
++    public void removalOfPrivateSpaceEmitsNoAtoms() {
++        mUserJourneyLogger.setPrivateSpace(PRIVATE_ID, true);
++        final UserInfo space = privateSpace(PRIVATE_ID);
++
++        mUserJourneyLogger.logUserJourneyBegin(PRIVATE_ID, USER_JOURNEY_USER_REMOVE);
++        mUserJourneyLogger.startSessionForDelayedJourney(PRIVATE_ID,
++                USER_JOURNEY_USER_LIFECYCLE, 1L);
++        mUserJourneyLogger.logUserJourneyFinishWithError(0, space, USER_JOURNEY_USER_REMOVE,
++                ERROR_CODE_UNSPECIFIED);
++        mUserJourneyLogger.logDelayedUserJourneyFinishWithError(0, space,
++                USER_JOURNEY_USER_LIFECYCLE, ERROR_CODE_UNSPECIFIED);
++
++        verifyNoEventAtom();
++        verifyNoJourneyAtom();
++    }
++
++    @Test
++    public void nullUserErrorOfPrivateSpaceEmitsNoAtoms() {
++        mUserJourneyLogger.logNullUserJourneyError(USER_JOURNEY_USER_CREATE, 0, -1,
++                UserManager.USER_TYPE_PROFILE_PRIVATE, -1);
++
++        verifyNoEventAtom();
++        verifyNoJourneyAtom();
++    }
++
++    @Test
++    public void incompleteJourneyOfPrivateSpaceEmitsNoAtoms() {
++        mUserJourneyLogger.setPrivateSpace(PRIVATE_ID, true);
++        mUserJourneyLogger.logUserJourneyBegin(PRIVATE_ID, USER_JOURNEY_USER_START);
++
++        mUserJourneyLogger.finishAndClearIncompleteUserJourney(PRIVATE_ID,
++                USER_JOURNEY_USER_START);
++
++        verifyNoEventAtom();
++        verifyNoJourneyAtom();
++    }
++
++    @Test
++    public void workProfileStillEmits() {
++        mUserJourneyLogger.setPrivateSpace(PRIVATE_ID, true);
++        final UserInfo work = new UserInfo(WORK_ID, "work", null, UserInfo.FLAG_PROFILE,
++                UserManager.USER_TYPE_PROFILE_MANAGED);
++
++        mUserJourneyLogger.logUserJourneyBegin(WORK_ID, USER_JOURNEY_USER_START);
++        mUserJourneyLogger.logUserJourneyFinish(0, work, USER_JOURNEY_USER_START);
++
++        verify(mUserJourneyLogger, times(2)).writeUserLifecycleEventOccurred(
++                anyLong(), anyInt(), anyInt(), anyInt(), anyInt());
++        verify(mUserJourneyLogger, times(1)).writeUserLifecycleJourneyReported(
++                anyLong(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyLong());
++    }
++
++    @Test
++    public void createOfOtherTypeStillEmitsBegin() {
++        mUserJourneyLogger.logUserJourneyBegin(-1, USER_JOURNEY_USER_CREATE,
++                UserManager.USER_TYPE_PROFILE_MANAGED);
++        mUserJourneyLogger.logUserJourneyBegin(-1, USER_JOURNEY_USER_CREATE);
++
++        verify(mUserJourneyLogger, times(2)).writeUserLifecycleEventOccurred(
++                anyLong(), eq(-1), anyInt(), anyInt(), anyInt());
++    }
++
++    @Test
++    public void removedPrivateIdLeavesTheSet() {
++        mUserJourneyLogger.setPrivateSpace(PRIVATE_ID, true);
++        mUserJourneyLogger.setPrivateSpace(PRIVATE_ID, false);
++
++        mUserJourneyLogger.logUserLifecycleEvent(PRIVATE_ID,
++                USER_LIFECYCLE_EVENT_USER_RUNNING_LOCKED, EVENT_STATE_NONE);
++
++        verify(mUserJourneyLogger, times(1)).writeUserLifecycleEventOccurred(
++                anyLong(), eq(PRIVATE_ID), anyInt(), anyInt(), anyInt());
++    }
++
++    @Test
++    public void unknownUserEmitsAsBefore() {
++        mUserJourneyLogger.setPrivateSpace(PRIVATE_ID, true);
++
++        mUserJourneyLogger.logUserJourneyBegin(14, USER_JOURNEY_USER_START);
++        mUserJourneyLogger.logUserLifecycleEvent(15, USER_LIFECYCLE_EVENT_USER_RUNNING_LOCKED,
++                EVENT_STATE_NONE);
++
++        verify(mUserJourneyLogger, times(2)).writeUserLifecycleEventOccurred(
++                anyLong(), anyInt(), anyInt(), anyInt(), anyInt());
++    }
++
+     static class UserLifecycleJourneyReportedCaptor {
+         ArgumentCaptor<Long> mSessionId = ArgumentCaptor.forClass(Long.class);
+         ArgumentCaptor<Integer> mJourney = ArgumentCaptor.forClass(Integer.class);
+-- 
+2.47.3
+

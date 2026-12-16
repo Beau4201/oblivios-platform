@@ -26,7 +26,7 @@ Pre-image blob hashes verified against live build-tree `HEAD` on 2026-12-15:
 No patch changes `startWithParent` or the auto-lock default (owner, 2026-12-15): the design, §4.1.3, names what
 upstream already does for both.
 
-## Patches (Slice 2 — Areas B and F: `PS-13`, `PS-03`, `PS-08`; `PS-07` follows, in progress)
+## Patches (Slice 2 — Areas B and F: `PS-13`, `PS-03`, `PS-08`, `PS-07`)
 
 Base of this series: `frameworks/base` at `303192ade4678be10311109f9992099eebe0005b` (build tree, read 2026-12-16, with
 the Slice 1 patches below it). Pre-image blobs read from that tree: `DomainVerificationLegacySettings.java`
@@ -50,6 +50,21 @@ Verification of Slice 2 patch `0003` (2026-12-16):
 - Build-server `javac` type-check (`typecheck-duress-frameworks.sh`, 2 production Java files):
   `errors in base: 0, in head: 0` -> `typecheck: OK`; planted-error control (`TC_PROBE_ALL=1`) ->
   `typecheck: FAILED`.
+- Host test of the gate of `UserJourneyLogger` (`bash privacy/private-space/test/run-journey-logger.sh <frameworks/base at the base commit>`, 2026-12-16,
+  `UserJourneyLogger.java` at `a47c401d0527` with `0005` applied, against the new stubs): `UserJourneyLoggerPrivateSpaceTest: OK (11 tests)`;
+  `PATCH=none` does not compile (`setPrivateSpace` missing, 11 errors). Eight deliberate defects (`MUTANT=1` to `8`: type gate only
+  or id gate only on the report, event gate removed, `setPrivateSpace(id, false)` keeps the id, create begin or null-user error
+  ignoring the type, every id private, the set never filled) each make at least one test fail.
+- `git apply --check` of `0005` on the build tree `frameworks/base` `7cbd2cda7dfc` (clean, read-only, 2026-12-16): OK.
+- Build-server `javac` type-check of `UserJourneyLogger.java` and `UserManagerService.java` (`typecheck-duress-frameworks.sh`, 2 production
+  Java files, base `7cbd2cda7dfc`): `errors in base: 0, in head: 0` -> `typecheck: OK`; planted-error control (`TC_PROBE_ALL=1`) ->
+  `typecheck: FAILED`.
+- Build-server `javac` of the patched `UserJourneyLogger.java` with the patched `UserJourneyLoggerTest.java` against the jars of the last
+  build (services, framework, Truth, Guava, JUnit, Mockito 5.14.2, flag-junit, platform-test-annotations, androidx test runner): `0`
+  errors; a planted type error in the test gives 1 error. Not run: the eleven new JUnit tests (they need a `FrameworksServicesTests`
+  build, a module build with the owner's yes); the host test above runs the same cases against stubs. Not read: whether statsd on the
+  image keeps these atoms (row `PSP-012` measures it); every call path of `UserManagerService.addUserDataLU` after a user is removed
+  and its id reused, covered by the host test `removedPrivateIdLeavesTheSet` only.
 - Landed with `0004` by `git am` on 2026-12-16 (owner): build tree `7cbd2cda7dfc` on `303192ade467`, emulator tree
   `685d3ed7fd91` on `329a71e36745`, both clean. Not yet run: module and emulator build, and rows `PSP-004`, `PSP-006` on a device.
   The call sites in `DomainVerificationService` are covered by the type-check only.
@@ -69,6 +84,8 @@ Verification of Slice 2 patch `0004` (2026-12-16):
   is a module build and needs the owner's yes), so no mutation run either. The boot loop that replaces a stored time
   is covered by row `PSP-003` on a device only. Not read: whether the mtime of `<id>.xml` still shows the last
   lock or unlock (a write follows each quiet-mode change); to be stat-ed on a device.
+
+| `frameworks-base/0005-skip-lifecycle-stats-for-private-space.patch` | `PS-07` (`PSP-012`) | Write no user-lifecycle statistics for a Private Space | `UserJourneyLogger.java`, `UserManagerService.java`, `UserJourneyLoggerTest.java` | Upstream writes the atoms `USER_LIFECYCLE_JOURNEY_REPORTED` and `USER_LIFECYCLE_EVENT_OCCURRED` for create, start, unlock, stop and removal of every user with its id; the event atom has no type. `UserJourneyLogger` keeps a leaf-locked set of Private Space ids (`setPrivateSpace`); `UserManagerService.addUserDataLU`, the one place every load, create and `putUserInfo` passes, sets or clears the id from the type while it is known, so an id taken by another type leaves the set. `logUserLifecycleJourneyReported` returns for a private type or id, `logUserLifecycleEventOccurred` for a private id, and the create journey passes its type string (`logUserJourneyBegin(-1, CREATE, type)`) so its begin atom with id -1 is not written either; `logNullUserJourneyError` skips its event for a private type. Sessions are kept as before, so no journey of another user changes. The `write*` helpers stay as the spy points of the tests. Not covered: the `USER_INFO` pull atom (`UserManagerService.onPullAtom`, `PS-19`) and the type-only `BootCompletedBroadcastCompletionLatencyReported` atom. |
 
 ## Apply
 
