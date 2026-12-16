@@ -175,9 +175,21 @@ final class MirrorPlan {
                         MirrorPlan::stricter);
             }
         }
+        Collection<AppKey> system = r.platformApps();
+        // ObliviOS (PS-11): an app of a space without an entry has the sensors of its space, not those of the "d" line
+        Set<AppKey> platform = new TreeSet<>(system);
+        for (AppKey k : r.installedApps()) {
+            if (s.isSpace(k.userId) && !platform.contains(k)) {
+                int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));
+                if (uid >= 0) {
+                    perUid.merge(uid, mode(s.policyOf(k.userId, k.pkg).profile, s.value(k.userId, k.pkg, Cls.SENSORS)),
+                            MirrorPlan::stricter);
+                }
+            }
+        }
         // part of the system: the sensors of the Protected baseline (real motion, the bias folded), unless an entry (put above) says otherwise
         SensorMode baseline = mode(Profiles.Profile.PROTECTED, Value.REAL);
-        for (AppKey k : r.platformApps()) {
+        for (AppKey k : system) {
             int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));
             if (uid >= 0) {
                 perUid.putIfAbsent(uid, baseline);
@@ -225,11 +237,13 @@ final class MirrorPlan {
                 out.add(k);
             }
         }
-        if (r != null && s.defaults.profile == Profiles.Profile.ISOLATED && s.defaults.value(Cls.LOCATION) == Value.BLOCKED) {
+        if (r != null) {
             Set<AppKey> platform = new TreeSet<>(r.platformApps());
             Set<AppKey> configured = s.configuredApps();
             for (AppKey k : r.installedApps()) {
-                if (!platform.contains(k) && !configured.contains(k)) {
+                PolicyStore.AppPolicy d = s.defaultsFor(k.userId);
+                if (d.profile == Profiles.Profile.ISOLATED && d.value(Cls.LOCATION) == Value.BLOCKED
+                        && !platform.contains(k) && !configured.contains(k)) {
                     out.add(k);
                 }
             }
@@ -255,10 +269,10 @@ final class MirrorPlan {
      */
     static Set<AppKey> locationApps(PolicyStore s, UidResolver r, Places places) {
         Set<AppKey> out = new TreeSet<>(s.configuredApps());
-        if (s.defaults.profile == Profiles.Profile.ISOLATED && places != null) {
+        if (places != null) {
             Set<AppKey> platform = new TreeSet<>(r.platformApps());
             for (AppKey k : r.installedApps()) {
-                if (!platform.contains(k)) {
+                if (s.defaultsFor(k.userId).profile == Profiles.Profile.ISOLATED && !platform.contains(k)) {
                     out.add(k);
                 }
             }
@@ -440,10 +454,11 @@ final class MirrorPlan {
     static Set<AppKey> personaLessApps(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
             double lon, PolicyStore before, PersonaFile table) {
         Set<AppKey> apps = new TreeSet<>(locationUnresolvedApps(s, r, salt, places, country, lat, lon, before, table));
-        if (s.defaults.profile == Profiles.Profile.ISOLATED && places == null) {
+        if (places == null) {
             Set<AppKey> platform = new TreeSet<>(r.platformApps());
             for (AppKey k : r.installedApps()) {
-                if (!s.hasEntry(k.userId, k.pkg) && !platform.contains(k)) {
+                if (s.defaultsFor(k.userId).profile == Profiles.Profile.ISOLATED && !s.hasEntry(k.userId, k.pkg)
+                        && !platform.contains(k)) {
                     apps.add(k);
                 }
             }

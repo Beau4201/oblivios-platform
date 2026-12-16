@@ -5,39 +5,52 @@ import pathlib, shutil, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MUTANTS = [
+    # PS-11: a Private Space has Substituted as its own default
+    ("PolicyStore.java", "a space has the default of the main user", "return isSpace(userId) ? SPACE_DEFAULTS : defaults;", "return defaults;"),
+    ("PolicyStore.java", "every user is a space", "return isSpace(userId) ? SPACE_DEFAULTS : defaults;", "return SPACE_DEFAULTS;"),
+    ("PolicyStore.java", "a space is Protected", "SPACE_DEFAULTS = new AppPolicy(Profile.ISOLATED", "SPACE_DEFAULTS = new AppPolicy(Profile.PROTECTED"),
+    ("PolicyStore.java", "policyOf ignores the space", "return p != null ? p : defaultsFor(userId);", "return p != null ? p : defaults;"),
+    ("PolicyStore.java", "value ignores the space", "AppPolicy d = defaultsFor(userId);", "AppPolicy d = defaults;"),
+    ("PolicyStore.java", "withDefaults forgets the spaces", "return new PolicyStore(d, apps, isSpace);", "return new PolicyStore(d, apps, NO_SPACE);"),
+    ("PolicyStore.java", "without forgets the spaces", "next.remove(new AppKey(userId, pkg));\n        return new PolicyStore(defaults, next, isSpace);", "next.remove(new AppKey(userId, pkg));\n        return new PolicyStore(defaults, next, NO_SPACE);"),
+    ("PolicyStore.java", "withoutUser forgets the spaces", "return next == null ? this : new PolicyStore(defaults, next, isSpace);", "return next == null ? this : new PolicyStore(defaults, next, NO_SPACE);"),
+    ("MirrorPlan.java", "a space app has no sensor line", "if (s.isSpace(k.userId) && !platform.contains(k)) {", "if (false) {"),
+    ("MirrorPlan.java", "the sensor rule of a space covers every user", "if (s.isSpace(k.userId) && !platform.contains(k)) {", "if (!platform.contains(k)) {"),
+    ("MirrorPlan.java", "a platform app of a space gets the space sensors", "if (s.isSpace(k.userId) && !platform.contains(k)) {", "if (s.isSpace(k.userId)) {"),
+    ("MirrorPlan.java", "the blocked default of user 0 reaches a space", "PolicyStore.AppPolicy d = s.defaultsFor(k.userId);", "PolicyStore.AppPolicy d = s.defaults;"),
     # ADR-209: the identity reads Custom when a class differs from the profile (getIdentity)
     ("PolicyStore.java", "a changed class is no custom identity", "                if (o != null) {\n                    return true;", "                if (o == null) {\n                    return true;"),
     ("PolicyStore.java", "no class makes the identity custom", "                    return true;\n                }\n            }\n            return false;", "                    return false;\n                }\n            }\n            return false;"),
     ("PolicyStore.java", "every identity is custom", "            return false;\n        }\n\n        /** A new profile clears", "            return true;\n        }\n\n        /** A new profile clears"),
     ("PolicyStore.java", "the last class does not count for the identity", "            for (Value o : overrides) {\n                if (o != null) {", "            for (int i = 0; i < overrides.length - 1; i++) {\n                Value o = overrides[i];\n                if (o != null) {"),
     # D5 (Isolated defaults give an app without an entry a persona)
-    ("PolicyStore.java", "Isolated defaults leave the location of an unconfigured app real", "c == Cls.LOCATION && defaults.profile != Profile.ISOLATED ? Value.REAL", "c == Cls.LOCATION ? Value.REAL"),
-    ("MirrorPlan.java", "the apps without an entry are not withheld without place data", "if (s.defaults.profile == Profiles.Profile.ISOLATED && places == null) {", "if (false) {"),
-    ("MirrorPlan.java", "Protected defaults withhold the apps without an entry", "if (s.defaults.profile == Profiles.Profile.ISOLATED && places == null) {", "if (places == null) {"),
-    ("MirrorPlan.java", "the apps without an entry are withheld with place data too", "if (s.defaults.profile == Profiles.Profile.ISOLATED && places == null) {", "if (s.defaults.profile == Profiles.Profile.ISOLATED) {"),
-    ("MirrorPlan.java", "an app with an entry is withheld by the default rule", "                if (!s.hasEntry(k.userId, k.pkg) && !platform.contains(k)) {", "                if (!platform.contains(k)) {"),
-    ("MirrorPlan.java", "the plan leaves out the installed packages", "                    out.add(k);\n                }\n            }\n        }\n        return out;", "                }\n            }\n        }\n        return out;"),
+    ("PolicyStore.java", "Isolated defaults leave the location of an unconfigured app real", "c == Cls.LOCATION && d.profile != Profile.ISOLATED ? Value.REAL", "c == Cls.LOCATION ? Value.REAL"),
+    ("MirrorPlan.java", "the apps without an entry are not withheld without place data", "        if (places == null) {\n            Set<AppKey> platform", "        if (false) {\n            Set<AppKey> platform"),
+    ("MirrorPlan.java", "Protected defaults withhold the apps without an entry", "if (s.defaultsFor(k.userId).profile == Profiles.Profile.ISOLATED && !s.hasEntry(k.userId, k.pkg)", "if (!s.hasEntry(k.userId, k.pkg)"),
+    ("MirrorPlan.java", "the apps without an entry are withheld with place data too", "        if (places == null) {\n            Set<AppKey> platform", "        if (true) {\n            Set<AppKey> platform"),
+    ("MirrorPlan.java", "an app with an entry is withheld by the default rule", " && !s.hasEntry(k.userId, k.pkg)\n", "\n"),
+    ("MirrorPlan.java", "the plan leaves out the installed packages", "ISOLATED && !platform.contains(k)) {\n                    out.add(k);", "ISOLATED && !platform.contains(k)) {"),
     # platform-signed packages are the system and follow no defaults
-    ("MirrorPlan.java", "the plan covers the platform packages", "                if (!platform.contains(k)) {\n                    out.add(k);", "                if (true) {\n                    out.add(k);"),
-    ("MirrorPlan.java", "the plan leaves out the apps that are not platform packages", "                if (!platform.contains(k)) {\n                    out.add(k);", "                if (false) {\n                    out.add(k);"),
-    ("MirrorPlan.java", "the apps without a persona include the platform packages", "                if (!s.hasEntry(k.userId, k.pkg) && !platform.contains(k)) {", "                if (!s.hasEntry(k.userId, k.pkg)) {"),
+    ("MirrorPlan.java", "the plan covers the platform packages", " && !platform.contains(k)) {\n                    out.add(k);", ") {\n                    out.add(k);"),
+    ("MirrorPlan.java", "the plan leaves out the apps that are not platform packages", " && !platform.contains(k)) {\n                    out.add(k);", " && false) {\n                    out.add(k);"),
+    ("MirrorPlan.java", "the apps without a persona include the platform packages", "\n                        && !platform.contains(k)) {", ") {"),
     ("MirrorPlan.java", "a platform package keeps the default sensors", "                perUid.putIfAbsent(uid, baseline);", ""),
     ("MirrorPlan.java", "the exemption wins over the entry of a uid", "perUid.putIfAbsent(uid, baseline);", "perUid.put(uid, baseline);"),
     ("MirrorPlan.java", "a platform package gets raw sensors", "SensorMode baseline = mode(Profiles.Profile.PROTECTED, Value.REAL);", "SensorMode baseline = SensorMode.RAW;"),
     ("MirrorPlan.java", "a platform package gets the sensors of the Isolated default", "SensorMode baseline = mode(Profiles.Profile.PROTECTED, Value.REAL);", "SensorMode baseline = dflt;"),
-    ("MirrorPlan.java", "the sensor file ignores the platform packages", "        for (AppKey k : r.platformApps()) {", "        for (AppKey k : Collections.<AppKey>emptySet()) {"),
-    ("MirrorPlan.java", "Protected defaults cover the installed packages", "s.defaults.profile == Profiles.Profile.ISOLATED && places != null", "places != null"),
-    ("MirrorPlan.java", "the installed packages are covered without place data", "s.defaults.profile == Profiles.Profile.ISOLATED && places != null", "s.defaults.profile == Profiles.Profile.ISOLATED"),
+    ("MirrorPlan.java", "the sensor file ignores the platform packages", "        for (AppKey k : system) {", "        for (AppKey k : Collections.<AppKey>emptySet()) {"),
+    ("MirrorPlan.java", "Protected defaults cover the installed packages", "if (s.defaultsFor(k.userId).profile == Profiles.Profile.ISOLATED && !platform.contains(k)) {", "if (!platform.contains(k)) {"),
+    ("MirrorPlan.java", "the installed packages are covered without place data", "        if (places != null) {\n            Set<AppKey> platform", "        if (true) {\n            Set<AppKey> platform"),
     ("MirrorPlan.java", "the persona file covers only the entries", "for (AppKey k : locationApps(s, r, places)) {\n            int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));\n            if (uid < 0 ||", "for (AppKey k : s.configuredApps()) {\n            int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));\n            if (uid < 0 ||"),
     ("MirrorPlan.java", "the unresolved set covers only the entries", "for (AppKey k : locationApps(s, r, places)) {\n            int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));\n            if (uid >= 0 && s.value", "for (AppKey k : s.configuredApps()) {\n            int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));\n            if (uid >= 0 && s.value"),
     # P4, P20, B1 (review fixes of 2026-10-30, second round)
     ("MirrorPlan.java", "the withheld set leaves out the blocked apps", "Set<AppKey> apps = new TreeSet<>(locationBlockedApps(s));", "Set<AppKey> apps = new TreeSet<>();"),
     ("MirrorPlan.java", "the withheld set leaves out the apps without a persona", "apps.addAll(personaLessApps(s, r, salt, places, country, lat, lon, before, table));", ""),
-    ("MirrorPlan.java", "the persona-less set leaves out the unresolved apps", "new TreeSet<>(locationUnresolvedApps(s, r, salt, places, country, lat, lon, before, table));\n        if (s.defaults", "new TreeSet<>();\n        if (s.defaults"),
+    ("MirrorPlan.java", "the persona-less set leaves out the unresolved apps", "new TreeSet<>(locationUnresolvedApps(s, r, salt, places, country, lat, lon, before, table));\n        if (places", "new TreeSet<>();\n        if (places"),
     ("MirrorPlan.java", "the persona file lists no app without a place", "return PersonaFile.format(salt, perUid, noPlace);", "return PersonaFile.format(salt, perUid);"),
     ("MirrorPlan.java", "the persona file lists an app with a place twice", "        noPlace.removeAll(perUid.keySet());", ""),
     ("MirrorPlan.java", "the persona file lists only the unresolved apps", "return uidsOf(personaLessApps(s, r, salt, places, country, lat, lon, before, table), r);", "return uidsOf(locationUnresolvedApps(s, r, salt, places, country, lat, lon, before, table), r);"),
-    ("MirrorPlan.java", "the persona-less set ignores the kept place", "locationUnresolvedApps(s, r, salt, places, country, lat, lon, before, table));\n        if (s.defaults", "locationUnresolvedApps(s, r, salt, places, country, lat, lon, null, null));\n        if (s.defaults"),
+    ("MirrorPlan.java", "the persona-less set ignores the kept place", "locationUnresolvedApps(s, r, salt, places, country, lat, lon, before, table));\n        if (places", "locationUnresolvedApps(s, r, salt, places, country, lat, lon, null, null));\n        if (places"),
     ("MirrorPlan.java", "the withheld set takes a platform uid", "            int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));\n            if (uid >= 0) {\n                out.add(uid);", "            int uid = r.uidOf(k.userId, k.pkg);\n            if (uid >= 0) {\n                out.add(uid);"),
     ("ActivityEstimator.java", "the estimator keeps its state across a gap", "if (lastMs != Long.MIN_VALUE && nowMs - lastMs > STALE_MS) {", "if (false) {"),
     ("ActivityEstimator.java", "the gap resets only the activity", "            candidate = Activity.STILL;\n            seen = 0;\n        }\n        lastMs = nowMs;", "        }\n        lastMs = nowMs;"),
@@ -201,9 +214,9 @@ MUTANTS = [
     ("PolicyStore.java", "a negative place is accepted", "if (place < 0) {\n                throw new IllegalArgumentException(\"a place is positive, or 0 for Automatic\");", "if (place < -1000) {\n                throw new IllegalArgumentException(\"a place is positive, or 0 for Automatic\");"),
     ("PolicyStore.java", "withPlace sets another place", "return new AppPolicy(profile, overrides, id);", "return new AppPolicy(profile, overrides, id + 1);"),
     ("PolicyStore.java", "the defaults may have a place", "\n                && d.place == 0", ""),
-    ("PolicyStore.java", "an app without an entry has a real motion sensor", "c == Cls.LOCATION && defaults.profile != Profile.ISOLATED ? Value.REAL : defaults.value(c);", "Value.REAL;"),
-    ("PolicyStore.java", "value() ignores the entry", "return p != null ? p.value(c) : valueWithoutEntry(c);", "return valueWithoutEntry(c);"),
-    ("PolicyStore.java", "value() ignores the defaults", "return p != null ? p.value(c) : valueWithoutEntry(c);", "return p != null ? p.value(c) : Value.REAL;"),
+    ("PolicyStore.java", "an app without an entry has a real motion sensor", "c == Cls.LOCATION && d.profile != Profile.ISOLATED ? Value.REAL : d.value(c);", "Value.REAL;"),
+    ("PolicyStore.java", "value() ignores the entry", "return p != null ? p.value(c) : valueWithoutEntry(userId, c);", "return valueWithoutEntry(userId, c);"),
+    ("PolicyStore.java", "value() ignores the defaults", "return p != null ? p.value(c) : valueWithoutEntry(userId, c);", "return p != null ? p.value(c) : Value.REAL;"),
     ("PolicyStore.java", "the file is written as version 2", "private static final int VERSION = 3;", "private static final int VERSION = 2;"),
     ("PolicyStore.java", "version 4 is accepted", "if (version != 1 && version != 2 && version != VERSION) {", "if (version != 1 && version != 2 && version != VERSION && version != 4) {"),
     ("PolicyStore.java", "version 1 is refused", "if (version != 1 && version != 2 && version != VERSION) {", "if (version != 2 && version != VERSION) {"),
@@ -503,7 +516,15 @@ with tempfile.TemporaryDirectory() as d:
         print("BASELINE FAILS, no mutant counts:", (base.stdout + base.stderr)[:400])
         sys.exit(2)
 survived = 0
-for name, what, old, new in MUTANTS:
+# a dead pattern is named and counts as a survivor; the others still run
+live = []
+for m in MUTANTS:
+    if (ROOT / "src/com/android/server/compartments" / m[0]).read_text().count(m[2]) == 1:
+        live.append(m)
+    else:
+        print("STALE, the pattern is not there exactly once:", m[0], m[1])
+        survived += 1
+for name, what, old, new in live:
     with tempfile.TemporaryDirectory() as d:
         d = pathlib.Path(d)
         shutil.copytree(ROOT / "src" / "com" / "android" / "server" / "compartments", d / "src")

@@ -49,7 +49,74 @@ public final class ProfilesTest {
         withheldAppIds();
         largestStore();
         codecVersion3AndPerUid();
+        privateSpaceDefaults();
         System.out.println("ok " + checks + " checks");
+    }
+
+    /** PS-11, ADR-466: an app of a Private Space without an entry is Isolated, whatever the default of the main user. */
+    private static void privateSpaceDefaults() {
+        Places places = Places.parse(PLACES);
+        long salt = 0xABCDEF0123456789L;
+        PolicyStore s = PolicyStore.EMPTY.withSpaces(u -> u == 11);
+        check(s.policyOf(11, "a.b").profile == Profile.ISOLATED, "an app of a space is Isolated");
+        check(s.value(11, "a.b", Cls.LOCATION) == Value.SUBSTITUTE, "its location is substituted");
+        check(s.policyOf(0, "a.b").profile == Profile.PROTECTED, "user 0 keeps its default");
+        check(s.value(0, "a.b", Cls.LOCATION) == Value.REAL, "user 0 keeps its real location");
+        check(s.policyOf(12, "a.b").profile == Profile.PROTECTED, "a user that is no space keeps the default");
+        PolicyStore own = s.withApp(11, "a.b", AppPolicy.PROTECTED);
+        check(own.policyOf(11, "a.b").profile == Profile.PROTECTED, "the entry of an app of a space wins");
+        check(own.without(11, "a.b").policyOf(11, "a.b").profile == Profile.ISOLATED, "without() keeps the spaces");
+        check(own.withoutUser(11).policyOf(11, "a.b").profile == Profile.ISOLATED, "withoutUser() keeps the spaces");
+        check(s.withDefaults(ISO).policyOf(11, "a.b").profile == Profile.ISOLATED
+                && s.withDefaults(ISO).withDefaults(AppPolicy.PROTECTED).policyOf(11, "a.b").profile == Profile.ISOLATED,
+                "withDefaults() keeps the spaces");
+        check(PolicyStore.decode(s.encode()).policyOf(11, "a.b").profile == Profile.PROTECTED, "the spaces are not in the file");
+        PolicyStore blocked = s.withDefaults(ISO.withValue(Cls.LOCATION, Value.BLOCKED));
+        check(blocked.value(11, "a.b", Cls.LOCATION) == Value.SUBSTITUTE, "the default of user 0 does not reach a space");
+
+        PolicyStore.AppKey main = new PolicyStore.AppKey(0, "a.b");
+        PolicyStore.AppKey space = new PolicyStore.AppKey(11, "a.b");
+        PolicyStore.AppKey plat = new PolicyStore.AppKey(11, "com.plat.sys");
+        PolicyStore.AppKey shared = new PolicyStore.AppKey(0, "c.d");  // same uid as "a.b" of user 0
+        Map<PolicyStore.AppKey, Integer> uids = Map.of(main, 10100, shared, 10100, space, 1110100, plat, 1110300);
+        MirrorPlan.UidResolver r = new MirrorPlan.UidResolver() {
+            @Override
+            public int uidOf(String pkg) {
+                return uidOf(0, pkg);
+            }
+
+            @Override
+            public int uidOf(int userId, String pkg) {
+                return uids.getOrDefault(new PolicyStore.AppKey(userId, pkg), -1);
+            }
+
+            @Override
+            public java.util.Collection<PolicyStore.AppKey> installedApps() {
+                return uids.keySet();
+            }
+
+            @Override
+            public java.util.Collection<PolicyStore.AppKey> platformApps() {
+                return java.util.List.of(plat);
+            }
+        };
+        check(MirrorPlan.locationApps(s, r, places).equals(java.util.Set.of(space)),
+                "the persona plan lists the app of the space, not that of user 0 and not the platform app");
+        String sensor = MirrorPlan.sensorModeFile(s, r, salt);
+        check(sensor.equals("s abcdef0123456789\nd FOLDED\na 1110100 SUBSTITUTE\n"), "sensors of a space app: " + sensor);
+        check(MirrorPlan.sensorModeFile(own.withApp(11, "a.b", AppPolicy.PROTECTED), r, salt)
+                .equals("s abcdef0123456789\nd FOLDED\n"), "an entry of a space app beats the space default for its sensors");
+        String trusted = MirrorPlan.sensorModeFile(
+                s.withApp(0, "a.b", AppPolicy.PROTECTED.withProfile(Profile.TRUSTED)), r, salt);
+        check(trusted.equals("s abcdef0123456789\nd FOLDED\na 10100 RAW\na 1110100 SUBSTITUTE\n"),
+                "the space rule adds nothing for user 0: " + trusted);
+        PersonaFile pf = PersonaFile.parse(MirrorPlan.personaFile(s, r, salt, places, "NL", 52.37, 4.89));
+        check(pf.placeOf(1110100) > 0, "the app of the space has a place");
+        check(!pf.hasPersona(10100) && !pf.hasPersona(1110300), "no persona for user 0 and the platform app");
+        check(MirrorPlan.personaLessApps(s, r, salt, null, "NL", 52.37, 4.89, null, null).equals(java.util.Set.of(space)),
+                "without place data only the app of the space is withheld");
+        check(MirrorPlan.locationBlockedApps(blocked, r).equals(java.util.Set.of(main, shared)),
+                "a blocked default of user 0 does not block an app of a space");
     }
 
     private static void defaultsTable() {

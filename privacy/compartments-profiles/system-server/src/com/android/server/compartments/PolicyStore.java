@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.IntPredicate;
 import java.util.regex.Pattern;
 
 /**
@@ -139,14 +140,35 @@ final class PolicyStore {
         }
     }
 
-    static final PolicyStore EMPTY = new PolicyStore(AppPolicy.PROTECTED, new TreeMap<>());
+    /** ObliviOS (PS-11): what an app of a Private Space follows without an entry of its own (ADR-466). */
+    private static final AppPolicy SPACE_DEFAULTS = new AppPolicy(Profile.ISOLATED, new Value[Cls.values().length], 0);
+    private static final IntPredicate NO_SPACE = userId -> false;
+
+    static final PolicyStore EMPTY = new PolicyStore(AppPolicy.PROTECTED, new TreeMap<>(), NO_SPACE);
 
     final AppPolicy defaults;
     private final TreeMap<AppKey, AppPolicy> apps;
+    /** ObliviOS (PS-11): the users that are a Private Space; the service says which, the file never holds it. */
+    private final IntPredicate isSpace;
 
-    private PolicyStore(AppPolicy defaults, TreeMap<AppKey, AppPolicy> apps) {
+    private PolicyStore(AppPolicy defaults, TreeMap<AppKey, AppPolicy> apps, IntPredicate isSpace) {
         this.defaults = defaults;
         this.apps = apps;
+        this.isSpace = isSpace;
+    }
+
+    /** The same store, told which users are a Private Space; every copy made from it keeps that. */
+    PolicyStore withSpaces(IntPredicate spaces) {
+        return new PolicyStore(defaults, apps, spaces);
+    }
+
+    boolean isSpace(int userId) {
+        return isSpace.test(userId);
+    }
+
+    /** What an app of {@code userId} without an entry follows: its own constant in a space, else {@link #defaults}. */
+    AppPolicy defaultsFor(int userId) {
+        return isSpace(userId) ? SPACE_DEFAULTS : defaults;
     }
 
     static boolean validUserId(int userId) {
@@ -177,7 +199,7 @@ final class PolicyStore {
 
     AppPolicy policyOf(int userId, String pkg) {
         AppPolicy p = lookup(userId, pkg);
-        return p != null ? p : defaults;
+        return p != null ? p : defaultsFor(userId);
     }
 
     AppPolicy policyOf(String pkg) {
@@ -187,7 +209,7 @@ final class PolicyStore {
     /** What is enforced for the app in {@code userId}: its own value, or what an app without an entry gets. */
     Value value(int userId, String pkg, Cls c) {
         AppPolicy p = lookup(userId, pkg);
-        return p != null ? p.value(c) : valueWithoutEntry(c);
+        return p != null ? p.value(c) : valueWithoutEntry(userId, c);
     }
 
     Value value(String pkg, Cls c) {
@@ -200,7 +222,12 @@ final class PolicyStore {
      * defaults leave the location real.
      */
     Value valueWithoutEntry(Cls c) {
-        return c == Cls.LOCATION && defaults.profile != Profile.ISOLATED ? Value.REAL : defaults.value(c);
+        return valueWithoutEntry(0, c);
+    }
+
+    private Value valueWithoutEntry(int userId, Cls c) {
+        AppPolicy d = defaultsFor(userId);
+        return c == Cls.LOCATION && d.profile != Profile.ISOLATED ? Value.REAL : d.value(c);
     }
 
     boolean hasEntry(int userId, String pkg) {
@@ -236,7 +263,7 @@ final class PolicyStore {
         if (!validDefaults(d)) {
             throw new IllegalArgumentException("defaults may be Protected or Isolated with their own loopback and settings");
         }
-        return new PolicyStore(d, apps);
+        return new PolicyStore(d, apps, isSpace);
     }
 
     PolicyStore withApp(int userId, String pkg, AppPolicy p) {
@@ -246,7 +273,7 @@ final class PolicyStore {
         }
         TreeMap<AppKey, AppPolicy> next = new TreeMap<>(apps);
         next.put(key, p);
-        return new PolicyStore(defaults, next);
+        return new PolicyStore(defaults, next, isSpace);
     }
 
     PolicyStore withApp(String pkg, AppPolicy p) {
@@ -260,7 +287,7 @@ final class PolicyStore {
         }
         TreeMap<AppKey, AppPolicy> next = new TreeMap<>(apps);
         next.remove(new AppKey(userId, pkg));
-        return new PolicyStore(defaults, next);
+        return new PolicyStore(defaults, next, isSpace);
     }
 
     PolicyStore without(String pkg) {
@@ -278,7 +305,7 @@ final class PolicyStore {
                 next.remove(key);
             }
         }
-        return next == null ? this : new PolicyStore(defaults, next);
+        return next == null ? this : new PolicyStore(defaults, next, isSpace);
     }
 
     byte[] encode() {
@@ -340,7 +367,7 @@ final class PolicyStore {
                     return null;
                 }
             }
-            return in.read() == -1 ? new PolicyStore(d, apps) : null;
+            return in.read() == -1 ? new PolicyStore(d, apps, NO_SPACE) : null;
         } catch (IOException e) {
             return null;
         }

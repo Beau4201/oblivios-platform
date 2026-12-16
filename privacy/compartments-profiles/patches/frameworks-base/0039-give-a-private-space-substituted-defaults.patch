@@ -1,0 +1,276 @@
+From f9d3a3e26cdcbe1c99ef774ea7510ce81145e46f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 16 Dec 2026 22:03:43 +0100
+Subject: [PATCH] give a Private Space Substituted defaults
+
+ObliviOS (PS-11): an app of a Private Space without an entry of its own is
+Isolated, whatever the default of the main user (ADR-466). The policy store
+asks which users are a space, and the policy service also applies the mirrors
+when a profile is added.
+---
+ .../CompartmentsPolicyService.java            | 18 +++++--
+ .../server/compartments/MirrorPlan.java       | 29 +++++++++---
+ .../server/compartments/PolicyStore.java      | 47 +++++++++++++++----
+ 3 files changed, 74 insertions(+), 20 deletions(-)
+
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+index b413121..e16a445 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+@@ -8,6 +8,7 @@ import android.content.Intent;
+ import android.content.IntentFilter;
+ import android.content.pm.PackageInfo;
+ import android.content.pm.PackageManager;
++import android.content.pm.UserInfo;
+ import android.location.Location;
+ import android.location.LocationListener;
+ import android.location.LocationManager;
+@@ -41,6 +42,7 @@ import com.android.server.compartments.PolicyStore.AppPolicy;
+ import com.android.server.compartments.Profiles.Cls;
+ import com.android.server.compartments.Profiles.Profile;
+ import com.android.server.compartments.Profiles.Value;
++import com.android.server.pm.UserManagerInternal;
+ 
+ import java.io.File;
+ import java.io.FileOutputStream;
+@@ -175,7 +177,8 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         mRevokedFile = new AtomicFile(new File(mDir, "revoked"));
+         mLedger = loadLedger();
+         mSalt = loadSalt(new File(mDir, "salt"));
+-        mStore = loadStore();
++        // ObliviOS (PS-11): a Private Space has defaults of its own (ADR-466); every copy of the store keeps them
++        mStore = loadStore().withSpaces(CompartmentsPolicyService::isPrivateSpace);
+         mPersona = loadPersona();
+         LocalServices.addService(CompartmentsInternal.class, new Internal());
+     }
+@@ -799,12 +802,15 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+                 onPackageRemoved(userId, intent.getData().getSchemeSpecificPart());
+             }
+         }, removed, null, handler);
+-        mContext.registerReceiverForAllUsers(new BroadcastReceiver() {
++        BroadcastReceiver appeared = new BroadcastReceiver() {
+             @Override
+             public void onReceive(Context context, Intent intent) {
+                 reapply();
+             }
+-        }, added, null, handler);
++        };
++        mContext.registerReceiverForAllUsers(appeared, added, null, handler);
++        // ObliviOS (PS-11): a new space gets its apps without a package broadcast
++        mContext.registerReceiverForAllUsers(appeared, new IntentFilter(Intent.ACTION_PROFILE_ADDED), null, handler);
+         IntentFilter userRemoved = new IntentFilter(Intent.ACTION_USER_REMOVED);
+         mContext.registerReceiverForAllUsers(new BroadcastReceiver() {
+             @Override
+@@ -1285,6 +1291,12 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         }
+     }
+ 
++    private static boolean isPrivateSpace(int userId) {
++        UserManagerInternal users = LocalServices.getService(UserManagerInternal.class);
++        UserInfo user = users == null ? null : users.getUserInfo(userId);
++        return user != null && user.isPrivateProfile();
++    }
++
+     /** The table that the last run wrote, so that a persona survives a restart; null when there is none or it is unreadable. */
+     private PersonaFile loadPersona() {
+         try {
+diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
+index bf7031d..4a53fab 100644
+--- a/services/core/java/com/android/server/compartments/MirrorPlan.java
++++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
+@@ -175,9 +175,21 @@ final class MirrorPlan {
+                         MirrorPlan::stricter);
+             }
+         }
++        Collection<AppKey> system = r.platformApps();
++        // ObliviOS (PS-11): an app of a space without an entry has the sensors of its space, not those of the "d" line
++        Set<AppKey> platform = new TreeSet<>(system);
++        for (AppKey k : r.installedApps()) {
++            if (s.isSpace(k.userId) && !platform.contains(k)) {
++                int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));
++                if (uid >= 0) {
++                    perUid.merge(uid, mode(s.policyOf(k.userId, k.pkg).profile, s.value(k.userId, k.pkg, Cls.SENSORS)),
++                            MirrorPlan::stricter);
++                }
++            }
++        }
+         // part of the system: the sensors of the Protected baseline (real motion, the bias folded), unless an entry (put above) says otherwise
+         SensorMode baseline = mode(Profiles.Profile.PROTECTED, Value.REAL);
+-        for (AppKey k : r.platformApps()) {
++        for (AppKey k : system) {
+             int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));
+             if (uid >= 0) {
+                 perUid.putIfAbsent(uid, baseline);
+@@ -225,11 +237,13 @@ final class MirrorPlan {
+                 out.add(k);
+             }
+         }
+-        if (r != null && s.defaults.profile == Profiles.Profile.ISOLATED && s.defaults.value(Cls.LOCATION) == Value.BLOCKED) {
++        if (r != null) {
+             Set<AppKey> platform = new TreeSet<>(r.platformApps());
+             Set<AppKey> configured = s.configuredApps();
+             for (AppKey k : r.installedApps()) {
+-                if (!platform.contains(k) && !configured.contains(k)) {
++                PolicyStore.AppPolicy d = s.defaultsFor(k.userId);
++                if (d.profile == Profiles.Profile.ISOLATED && d.value(Cls.LOCATION) == Value.BLOCKED
++                        && !platform.contains(k) && !configured.contains(k)) {
+                     out.add(k);
+                 }
+             }
+@@ -255,10 +269,10 @@ final class MirrorPlan {
+      */
+     static Set<AppKey> locationApps(PolicyStore s, UidResolver r, Places places) {
+         Set<AppKey> out = new TreeSet<>(s.configuredApps());
+-        if (s.defaults.profile == Profiles.Profile.ISOLATED && places != null) {
++        if (places != null) {
+             Set<AppKey> platform = new TreeSet<>(r.platformApps());
+             for (AppKey k : r.installedApps()) {
+-                if (!platform.contains(k)) {
++                if (s.defaultsFor(k.userId).profile == Profiles.Profile.ISOLATED && !platform.contains(k)) {
+                     out.add(k);
+                 }
+             }
+@@ -440,10 +454,11 @@ final class MirrorPlan {
+     static Set<AppKey> personaLessApps(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
+             double lon, PolicyStore before, PersonaFile table) {
+         Set<AppKey> apps = new TreeSet<>(locationUnresolvedApps(s, r, salt, places, country, lat, lon, before, table));
+-        if (s.defaults.profile == Profiles.Profile.ISOLATED && places == null) {
++        if (places == null) {
+             Set<AppKey> platform = new TreeSet<>(r.platformApps());
+             for (AppKey k : r.installedApps()) {
+-                if (!s.hasEntry(k.userId, k.pkg) && !platform.contains(k)) {
++                if (s.defaultsFor(k.userId).profile == Profiles.Profile.ISOLATED && !s.hasEntry(k.userId, k.pkg)
++                        && !platform.contains(k)) {
+                     apps.add(k);
+                 }
+             }
+diff --git a/services/core/java/com/android/server/compartments/PolicyStore.java b/services/core/java/com/android/server/compartments/PolicyStore.java
+index e9956b7..ba91790 100644
+--- a/services/core/java/com/android/server/compartments/PolicyStore.java
++++ b/services/core/java/com/android/server/compartments/PolicyStore.java
+@@ -15,6 +15,7 @@ import java.util.Map;
+ import java.util.Set;
+ import java.util.TreeMap;
+ import java.util.TreeSet;
++import java.util.function.IntPredicate;
+ import java.util.regex.Pattern;
+ 
+ /**
+@@ -139,14 +140,35 @@ final class PolicyStore {
+         }
+     }
+ 
+-    static final PolicyStore EMPTY = new PolicyStore(AppPolicy.PROTECTED, new TreeMap<>());
++    /** ObliviOS (PS-11): what an app of a Private Space follows without an entry of its own (ADR-466). */
++    private static final AppPolicy SPACE_DEFAULTS = new AppPolicy(Profile.ISOLATED, new Value[Cls.values().length], 0);
++    private static final IntPredicate NO_SPACE = userId -> false;
++
++    static final PolicyStore EMPTY = new PolicyStore(AppPolicy.PROTECTED, new TreeMap<>(), NO_SPACE);
+ 
+     final AppPolicy defaults;
+     private final TreeMap<AppKey, AppPolicy> apps;
++    /** ObliviOS (PS-11): the users that are a Private Space; the service says which, the file never holds it. */
++    private final IntPredicate isSpace;
+ 
+-    private PolicyStore(AppPolicy defaults, TreeMap<AppKey, AppPolicy> apps) {
++    private PolicyStore(AppPolicy defaults, TreeMap<AppKey, AppPolicy> apps, IntPredicate isSpace) {
+         this.defaults = defaults;
+         this.apps = apps;
++        this.isSpace = isSpace;
++    }
++
++    /** The same store, told which users are a Private Space; every copy made from it keeps that. */
++    PolicyStore withSpaces(IntPredicate spaces) {
++        return new PolicyStore(defaults, apps, spaces);
++    }
++
++    boolean isSpace(int userId) {
++        return isSpace.test(userId);
++    }
++
++    /** What an app of {@code userId} without an entry follows: its own constant in a space, else {@link #defaults}. */
++    AppPolicy defaultsFor(int userId) {
++        return isSpace(userId) ? SPACE_DEFAULTS : defaults;
+     }
+ 
+     static boolean validUserId(int userId) {
+@@ -177,7 +199,7 @@ final class PolicyStore {
+ 
+     AppPolicy policyOf(int userId, String pkg) {
+         AppPolicy p = lookup(userId, pkg);
+-        return p != null ? p : defaults;
++        return p != null ? p : defaultsFor(userId);
+     }
+ 
+     AppPolicy policyOf(String pkg) {
+@@ -187,7 +209,7 @@ final class PolicyStore {
+     /** What is enforced for the app in {@code userId}: its own value, or what an app without an entry gets. */
+     Value value(int userId, String pkg, Cls c) {
+         AppPolicy p = lookup(userId, pkg);
+-        return p != null ? p.value(c) : valueWithoutEntry(c);
++        return p != null ? p.value(c) : valueWithoutEntry(userId, c);
+     }
+ 
+     Value value(String pkg, Cls c) {
+@@ -200,7 +222,12 @@ final class PolicyStore {
+      * defaults leave the location real.
+      */
+     Value valueWithoutEntry(Cls c) {
+-        return c == Cls.LOCATION && defaults.profile != Profile.ISOLATED ? Value.REAL : defaults.value(c);
++        return valueWithoutEntry(0, c);
++    }
++
++    private Value valueWithoutEntry(int userId, Cls c) {
++        AppPolicy d = defaultsFor(userId);
++        return c == Cls.LOCATION && d.profile != Profile.ISOLATED ? Value.REAL : d.value(c);
+     }
+ 
+     boolean hasEntry(int userId, String pkg) {
+@@ -236,7 +263,7 @@ final class PolicyStore {
+         if (!validDefaults(d)) {
+             throw new IllegalArgumentException("defaults may be Protected or Isolated with their own loopback and settings");
+         }
+-        return new PolicyStore(d, apps);
++        return new PolicyStore(d, apps, isSpace);
+     }
+ 
+     PolicyStore withApp(int userId, String pkg, AppPolicy p) {
+@@ -246,7 +273,7 @@ final class PolicyStore {
+         }
+         TreeMap<AppKey, AppPolicy> next = new TreeMap<>(apps);
+         next.put(key, p);
+-        return new PolicyStore(defaults, next);
++        return new PolicyStore(defaults, next, isSpace);
+     }
+ 
+     PolicyStore withApp(String pkg, AppPolicy p) {
+@@ -260,7 +287,7 @@ final class PolicyStore {
+         }
+         TreeMap<AppKey, AppPolicy> next = new TreeMap<>(apps);
+         next.remove(new AppKey(userId, pkg));
+-        return new PolicyStore(defaults, next);
++        return new PolicyStore(defaults, next, isSpace);
+     }
+ 
+     PolicyStore without(String pkg) {
+@@ -278,7 +305,7 @@ final class PolicyStore {
+                 next.remove(key);
+             }
+         }
+-        return next == null ? this : new PolicyStore(defaults, next);
++        return next == null ? this : new PolicyStore(defaults, next, isSpace);
+     }
+ 
+     byte[] encode() {
+@@ -340,7 +367,7 @@ final class PolicyStore {
+                     return null;
+                 }
+             }
+-            return in.read() == -1 ? new PolicyStore(d, apps) : null;
++            return in.read() == -1 ? new PolicyStore(d, apps, NO_SPACE) : null;
+         } catch (IOException e) {
+             return null;
+         }
+-- 
+2.47.3
+
