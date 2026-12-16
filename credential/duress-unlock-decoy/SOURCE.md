@@ -1307,6 +1307,14 @@ run (810 plans built, 190 refused, 53 rules, none reporting), is vendored on bot
 | --- | --- | --- | --- |
 | `packages-apps-settings/0072` | none yet | the words of the three drawn pages (boarding pass, booking or order confirmation, alarm list), the date and the day names follow the persona's language: Dutch for `nl`, English for every other (`DecoyScreens.words`); the owner chose the Dutch words | `DecoyScreensTest` 11 of 11 on the workstation; `tools/build-vm/test-decoy-writers.sh`: 186 tests pass, the type-check of the tree passes and fails with its planted error; not run on an image |
 
+### The card margin of the duress finger list (DUR-069)
+
+Written on the emulator tree's `packages/apps/Settings` `276f39733b3`. Not landed.
+
+| Patch | Row | Change | Checked |
+| --- | --- | --- | --- |
+| `packages-apps-settings/0073` | `DUR-069` | the finger list sets the list padding of the stock expressive theme (16 dp) before its layout is built; the card drawable insets each row by `?android:attr/listPreferredItemPaddingStart`, which the set-up theme of the activity resolves to 24 dp | a javac of the activity on the build server: 0 errors in base and head, 1 with a planted error; the new resource compiles with `aapt2`; no unit test (a picture); not landed, not run |
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
