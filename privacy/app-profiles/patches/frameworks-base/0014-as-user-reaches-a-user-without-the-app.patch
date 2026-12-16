@@ -1,0 +1,30 @@
+From 2be9b0885735460f73206684ad08ac226dfe1a89 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 16 Dec 2026 19:57:31 +0100
+Subject: [PATCH] app-profiles: let asUser reach a user that does not hold the
+ app (PRF-012)
+
+---
+ .../spaprivileged/framework/common/Contexts.kt           | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/framework/common/Contexts.kt b/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/framework/common/Contexts.kt
+index 76f6611..128e3ae 100644
+--- a/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/framework/common/Contexts.kt
++++ b/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/framework/common/Contexts.kt
+@@ -62,4 +62,11 @@ val Context.storageStatsManager get() = getSystemService(StorageStatsManager::cl
+ val Context.userManager get() = getSystemService(UserManager::class.java)!!
+ 
+ /** Gets a new [Context] for the given [UserHandle]. */
+-fun Context.asUser(userHandle: UserHandle): Context = createContextAsUser(userHandle, 0)
++fun Context.asUser(userHandle: UserHandle): Context =
++    try {
++        createContextAsUser(userHandle, 0)
++    } catch (e: IllegalStateException) {
++        // PRF-012: an app slot does not hold this app, and "android" is in every user. Callers take
++        // system services from the result, never the resources of their own package.
++        createPackageContextAsUser("android", 0, userHandle)
++    }
+-- 
+2.47.3
+

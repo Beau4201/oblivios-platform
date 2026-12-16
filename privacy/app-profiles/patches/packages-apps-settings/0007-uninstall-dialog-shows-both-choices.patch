@@ -1,0 +1,27 @@
+From 835626f679c8bf558fdae0c110268afef3ed2aa3 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 16 Dec 2026 19:57:31 +0100
+Subject: [PATCH] app-profiles: show the two choices of the uninstall dialog of
+ an app with a profile (PRF-014)
+
+---
+ src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
+index eac8e44..4290072 100644
+--- a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
++++ b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
+@@ -120,7 +120,8 @@ class AppUninstallButton(private val packageInfoPresenter: PackageInfoPresenter)
+         var all = false
+         AlertDialog.Builder(context)
+             .setTitle(context.getString(R.string.app_profile_uninstall_title, label))
+-            .setMessage(context.getString(R.string.app_profile_uninstall_message, label, names))
++            // PRF-014: a dialog that has a message draws the message and not the list; the two
++            // choices below name the profiles themselves.
+             .setSingleChoiceItems(
+                 arrayOf<CharSequence>(
+                     context.getString(R.string.app_profile_uninstall_keep, names),
+-- 
+2.47.3
+

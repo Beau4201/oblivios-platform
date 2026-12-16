@@ -13,6 +13,8 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`), ADR-456 (`2026-12-15-setup-s
 | `0003-dutch-text-of-the-screens.patch` | owner, 2026-12-15 | `res/values-nl/strings_app_profiles.xml`: the Dutch text of the 70 strings of `strings_app_profiles.xml`, written with the informal "je". New file only. A script checked that the Dutch file has every name of the English one and the same `%n$s` and `%n$d` placeholders in each string. Not read by a Dutch speaker other than the author; not seen on a screen. |
 | `0004-divider-at-its-default.patch` | owner, 2026-12-15 | `AppProfileSetupFragment.onCreateRecyclerView` no longer calls `setDividerItemDecoration(new DividerItemDecoration())`. The first run of the page on the emulator image `2026121501` crashed Settings on the first layout: the no-argument decoration has no drawable, `RecyclerMixin.updateDivider` (`external/setupdesign/.../RecyclerMixin.java:296`) wraps that null in an inset drawable and `setDivider` (`DividerItemDecoration.java:187`) calls `getIntrinsicHeight()` on it (`NullPointerException`, logcat crash buffer 20:06:30 and 20:06:40). Stock Settings sets a decoration only outside the expressive style (`SetupChooseLockGeneric.java:130`). `ExitApp`'s `SetupPageFragment` had the same line and gets the same change. |
 | `0005-expressive-switch-style-in-the-setup-theme.patch` | owner, 2026-12-15 | `Theme.AppProfiles.Setup` sets `expressiveSwitchStyle` to `SettingslibSwitchStyle.Expressive`. With the divider fixed, step 3 of the add flow (and every page with a switch row) crashed Settings on the emulator: `InflateException ... settingslib_expressive_preference_switch line #18: You must supply a layout_width attribute`. That layout is a `MaterialSwitch` with `style="?expressiveSwitchStyle"` (`SettingsTheme/res/layout-v36/settingslib_expressive_preference_switch.xml:18`); only `Theme.SettingsBase.Expressive` sets the attribute (`values-v36/themes_expressive.xml:47`) and a theme that descends from `SudThemeGlifV4` does not. `ExitApp`'s `Theme.Compartments.Setup` gets the same item. |
+| `0006-identity-key-and-badge-grid-width.patch` | Fix (`PRF-012`) | Two defects of the emulator round of 2026-12-16. (1) The `ListPreference` of the identity row had no key, so its dialog threw `Key cannot be null` (`AddAppProfileActivity.java:292`); it gets `app_profile_identity`. (2) The badge dialog had six columns of 48 dp (864 px at density 3) in 786 px of free width, so the sixth column was 66 px wide (`ProfileNameFragment.java:144`); the glyph grid has four columns and both grids are centred. Source repository `.worktrees/groupa-settings` (made with `git init`, base the build tree's files at `f30aef6ef66`). Landed on the build tree on 2026-12-16 (head `9a576f786af`); not built, not run on an image. |
+| `0007-uninstall-dialog-shows-both-choices.patch` | Fix (`PRF-014`) | `askWhichCopiesToUninstall` set a message and a list of two choices; `AlertController.setupContent` (`AlertController.java:782-801`) adds the list only when the message is null, so the dialog drew the message and no choice. The message is dropped; the two choices name the profiles. Same source repository. Landed on the build tree on 2026-12-16 (head `276f39733b3`); not built, not run on an image. |
 
 The uninstall choice is in `AppUninstallButton` of Settings, not in `PackageInstaller` as `packages-modules-permission/SOURCE.md`
 planned: Settings starts the uninstall and knows the profiles, and `PackageInstaller` has no reason to call the service.
@@ -25,6 +27,10 @@ SettingsLib's `AppInfoProvider` and is not part of this patch.
 
 2026-12-16: `0001` to `0005` landed on the build tree with `git am` (head `f30aef6ef66`, from `dc5f0800535e`); not built there.
 
+2026-12-16: `0006` and `0007` landed on the build tree (`/srv/oblivios/platform-primary`) with `git am` after `git apply --check`
+(head `276f39733b3`, from `f30aef6ef66`, clean tree, no build running); the three files equal those of the disposable repository
+by checksum; not built.
+
 ## Checks `[measured]`
 
 Written in a disposable repository (`.worktrees/settings-app-profiles`, base `339e9278af3`, made with `git init`), never on
@@ -33,6 +39,11 @@ the build server. Type-checked against the classpath of the emulator build's `Se
 resources replaced by 0 in a copy, because the emulator build is older than the resources. A planted error in a Java file
 and one in a Kotlin file each fail the check. The resources (layouts, drawables, theme, strings) and the manifest are not
 checked by the compiler: the module build is their first compile. Not built, not seen on a screen.
+
+`0006` and `0007` were type-checked on 2026-12-16 with a scratch script against the classpaths of the last `lynx` build
+(`javac` and `kotlinc` of the changed files, base against head, only added errors count): `typecheck: OK`. The three Settings
+files carry 179 errors at the base already (unresolved `R` and module symbols), so the check shows only that no error is added
+there; with a planted error in every changed file it fails for all five files of the two series.
 
 ## Apply
 

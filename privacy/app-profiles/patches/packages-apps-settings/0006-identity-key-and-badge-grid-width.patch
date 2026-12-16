@@ -1,0 +1,64 @@
+From dac98bab5e4e74e3dfa4c533b340b8132023e7ba Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 16 Dec 2026 19:57:31 +0100
+Subject: [PATCH] app-profiles: give the identity list a key and fit the badge grid in the dialog
+ (PRF-012)
+
+---
+ .../appprofiles/AddAppProfileActivity.java        |  2 ++
+ .../settings/appprofiles/ProfileNameFragment.java | 15 ++++++++++++---
+ 2 files changed, 14 insertions(+), 3 deletions(-)
+
+diff --git a/src/com/android/settings/appprofiles/AddAppProfileActivity.java b/src/com/android/settings/appprofiles/AddAppProfileActivity.java
+index be9bdab..0ee756a 100644
+--- a/src/com/android/settings/appprofiles/AddAppProfileActivity.java
++++ b/src/com/android/settings/appprofiles/AddAppProfileActivity.java
+@@ -290,6 +290,8 @@ public class AddAppProfileActivity extends FragmentActivity implements ProfileDr
+             card.addPreference(contacts);
+ 
+             ListPreference identity = new ListPreference(ctx);
++            // PRF-012: the dialog of a ListPreference reads its key and throws when there is none.
++            identity.setKey("app_profile_identity");
+             identity.setPersistent(false);
+             identity.setIcon(AppProfiles.glyph(ctx, 4));
+             identity.setTitle(R.string.app_profile_identity_title);
+diff --git a/src/com/android/settings/appprofiles/ProfileNameFragment.java b/src/com/android/settings/appprofiles/ProfileNameFragment.java
+index a3a7c7d..26d9218 100644
+--- a/src/com/android/settings/appprofiles/ProfileNameFragment.java
++++ b/src/com/android/settings/appprofiles/ProfileNameFragment.java
+@@ -141,13 +141,14 @@ public final class ProfileNameFragment extends AppProfileSetupFragment {
+         root.setOrientation(LinearLayout.VERTICAL);
+         root.setPadding(dp(24), dp(8), dp(24), 0);
+         GridLayout glyphGrid = new GridLayout(ctx);
+-        glyphGrid.setColumnCount(6);
++        // PRF-012: six columns of 48 dp are wider than the dialog and the last one is cut off.
++        glyphGrid.setColumnCount(4);
+         GridLayout colorGrid = new GridLayout(ctx);
+         colorGrid.setColumnCount(4);
+         root.addView(sectionTitle(ctx, R.string.app_profile_badge_glyph));
+-        root.addView(glyphGrid);
++        root.addView(glyphGrid, centred());
+         root.addView(sectionTitle(ctx, R.string.app_profile_badge_color));
+-        root.addView(colorGrid);
++        root.addView(colorGrid, centred());
+         String[] glyphNames = getResources().getStringArray(R.array.app_profile_badge_glyph_names);
+         String[] colorNames = getResources().getStringArray(R.array.app_profile_badge_color_names);
+         Runnable[] redraw = new Runnable[1];
+@@ -194,6 +195,14 @@ public final class ProfileNameFragment extends AppProfileSetupFragment {
+                 .show();
+     }
+ 
++    /** The grids sit in the middle of the dialog, not at its start edge. */
++    private static LinearLayout.LayoutParams centred() {
++        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
++                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
++        lp.gravity = Gravity.CENTER_HORIZONTAL;
++        return lp;
++    }
++
+     private TextView sectionTitle(Context ctx, int text) {
+         TextView t = new TextView(ctx);
+         t.setText(text);
+-- 
+2.47.3
+
