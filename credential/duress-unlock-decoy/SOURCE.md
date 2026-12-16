@@ -1315,7 +1315,15 @@ Written on the build tree's `packages/apps/Settings` `276f39733b3`. Landed by `g
 
 | Patch | Row | Change | Checked |
 | --- | --- | --- | --- |
-| `packages-apps-settings/0073` | `DUR-069` | the finger list sets the list padding of the stock expressive theme (16 dp) before its layout is built; the card drawable insets each row by `?android:attr/listPreferredItemPaddingStart`, which the set-up theme of the activity resolves to 24 dp | a javac of the activity on the build server: 0 errors in base and head, 1 with a planted error; the new resource compiles with `aapt2`; no unit test (a picture); not landed, not run |
+| `packages-apps-settings/0073` | `DUR-069` | the finger list sets the list padding of the stock expressive theme (16 dp) before its layout is built; the card drawable insets each row by `?android:attr/listPreferredItemPaddingStart`, which the set-up theme of the activity resolves to 24 dp | a javac of the activity on the build server: 0 errors in base and head, 1 with a planted error; the new resource compiles with `aapt2`; no unit test (a picture); not run |
+
+### No Bluetooth snoop log by default (DUR-100)
+
+Written on `packages/modules/Bluetooth` `5e46e19d79` (equal on the build and emulator trees). Not landed.
+
+| Patch | Row | Change | Checked |
+| --- | --- | --- | --- |
+| `packages-modules-bluetooth/0003` | `DUR-100` | `GetBtSnoopMode` defaults to `disabled` also on userdebug and eng, where upstream writes a filtered log whose file carries the time and the user of the last run of Bluetooth; `persist.bluetooth.btsnoopdefaultmode` and the developer option still turn a log on. In `disabled` the logger deletes the existing filtered and unfiltered logs when it starts (`ADR-467`) | `clang -fsyntax-only` of `snoop_logger.cc` with the emulator build's flags: 0 errors in base and patched, 1 with a planted error; no unit test (one default); no upstream test names the default; not run |
 
 ## Verification trail
 
