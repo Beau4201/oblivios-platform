@@ -17,3 +17,12 @@ rows `PSP-001` and `PSP-010` and `AccountsDbTest` of patch `0001` cover them.
 ```sh
 bash privacy/private-space/test/run.sh <frameworks/base at the base commit of SOURCE.md>
 ```
+
+`test/DomainVerificationLegacySettingsTest.java` applies patch `0003` (`PS-13`) to the upstream
+`DomainVerificationLegacySettings.java`, runs it against the stubs in `test/stubs/` and reads what would be written to
+`packages.xml` through a `SettingsXml` stub. `PATCH=none` compiles the unpatched file: the test must then fail to
+compile. The call sites in `DomainVerificationService` are not covered on the host: row `PSP-006` covers them.
+
+```sh
+bash privacy/private-space/test/run-legacy-settings.sh <frameworks/base at the Slice 2 base commit of SOURCE.md>
+```

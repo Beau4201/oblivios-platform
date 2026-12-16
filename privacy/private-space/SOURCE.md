@@ -26,6 +26,31 @@ Pre-image blob hashes verified against live build-tree `HEAD` on 2026-12-15:
 No patch changes `startWithParent` or the auto-lock default (owner, 2026-12-15): the design, §4.1.3, names what
 upstream already does for both.
 
+## Patches (Slice 2 — Areas B and F: `PS-13`, in progress)
+
+Base of this series: `frameworks/base` at `303192ade4678be10311109f9992099eebe0005b` (build tree, read 2026-12-16, with
+the Slice 1 patches below it). Pre-image blobs read from that tree: `DomainVerificationLegacySettings.java`
+`9fb82976da68`, `DomainVerificationService.java` `dee678e4d038` (both abbreviated).
+
+| Patch | Target | Subject | Files | Why it diverges from upstream |
+| --- | --- | --- | --- | --- |
+| `frameworks-base/0003-prune-legacy-domain-verification-on-removal.patch` | `PS-13` (`PSP-004`, `PSP-006`) | Prune legacy domain verification state of a removed user or package | `DomainVerificationLegacySettings.java`, `DomainVerificationService.java` | Upstream `clearUser`, `clearPackage` and `clearPackageForUser` clear `mSettings` and `mAttachedPkgStates` but never `mLegacySettings`, which has no method that deletes an entry, so `packages.xml` keeps the user id and the space-only packages of a removed Private Space for good (212 lines). Adds `removeUser`, `removePackage`, `removePackageForUser` and calls them in the same locked block. An entry goes when it has no user state and no info still waiting to attach, so a pending migration survives. `writeSettings` skips an entry with an empty user state array. `clearUser` also runs for a new user id and for reset of app preferences, so the legacy state of that user is dropped there too; it only feeds a one-time, best-effort migration. |
+
+Verification of Slice 2 patch `0003` (2026-12-16):
+
+- Host test (`bash privacy/private-space/test/run-legacy-settings.sh <frameworks/base at the Slice 2 base>`):
+  `DomainVerificationLegacySettingsTest: OK`. With `PATCH=none` it does not compile (10 errors, `removeUser` is
+  missing). Ten deliberate defects in the patched file (`isUnused` always false, pending info dropped, attached info
+  kept, the empty-array guard of `writeSettings` removed, `removeAt` or any of the three removals or the per-user
+  delete turned into a no-op) are each caught by it. The Slice 1 `run.sh` still prints `BoolSettingDefaultTest: OK`
+  with the new stubs present.
+- `git am` of `0003` on the two upstream pre-images in a local repository rooted at `frameworks/base`: applied.
+- Build-server `javac` type-check (`typecheck-duress-frameworks.sh`, 2 production Java files):
+  `errors in base: 0, in head: 0` -> `typecheck: OK`; planted-error control (`TC_PROBE_ALL=1`) ->
+  `typecheck: FAILED`.
+- Not yet run: landing on the build tree, module and emulator build, and rows `PSP-004`, `PSP-006` on a device.
+  The call sites in `DomainVerificationService` are covered by the type-check only.
+
 ## Apply
 
 With no build running and clean build trees:
