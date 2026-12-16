@@ -91,7 +91,7 @@ Verification of Slice 2 patch `0004` (2026-12-16):
 
 | `frameworks-base/0005-skip-lifecycle-stats-for-private-space.patch` | `PS-07` (`PSP-012`) | Write no user-lifecycle statistics for a Private Space | `UserJourneyLogger.java`, `UserManagerService.java`, `UserJourneyLoggerTest.java` | Upstream writes the atoms `USER_LIFECYCLE_JOURNEY_REPORTED` and `USER_LIFECYCLE_EVENT_OCCURRED` for create, start, unlock, stop and removal of every user with its id; the event atom has no type. `UserJourneyLogger` keeps a leaf-locked set of Private Space ids (`setPrivateSpace`); `UserManagerService.addUserDataLU`, the one place every load, create and `putUserInfo` passes, sets or clears the id from the type while it is known, so an id taken by another type leaves the set. `logUserLifecycleJourneyReported` returns for a private type or id, `logUserLifecycleEventOccurred` for a private id, and the create journey passes its type string (`logUserJourneyBegin(-1, CREATE, type)`) so its begin atom with id -1 is not written either; `logNullUserJourneyError` skips its event for a private type. Sessions are kept as before, so no journey of another user changes. The `write*` helpers stay as the spy points of the tests. Not covered: the `USER_INFO` pull atom (`UserManagerService.onPullAtom`, `PS-19`) and the type-only `BootCompletedBroadcastCompletionLatencyReported` atom. |
 
-## Patches (Slice 3 — Area C: `PS-18`, `PS-14` to `PS-16`, `PS-10`)
+## Patches (Slice 3 — Area C: `PS-18`, `PS-14` to `PS-16`, `PS-10`; `PS-19` is `0012`, not yet written)
 
 Base of this series: `frameworks/base` at `bb277b9ab71e` (build tree, read 2026-12-16, with `0001` to `0005` below it).
 Pre-image blob read from that tree: `UserManagerService.java` `80a7e0c9b040`.
@@ -238,6 +238,68 @@ Verification of Slice 3 patches `0010` and `Settings 0002` (2026-12-16):
   user id is passed through), and where the stored call-log entry lands (`PSP-005` step 3).
 - `NOTICE`: `DefaultCrossProfileIntentFiltersUtils.java` and `private_space_settings.xml` are counted as modified files
   for the first time (both with a header); `PrivateProfileCallFilters.java` and the two Settings classes as created.
+
+| Patch | Target | Subject | Files | Why it diverges from upstream |
+| --- | --- | --- | --- | --- |
+| `frameworks-base/0011-hide-private-space-windows-from-main-accessibility.patch` | `PS-16` (`PSP-015`) | The accessibility services of the main user do not see a Private Space unless its owner allows it | `PrivateSpaceA11yGate.java` (new), `AccessibilitySecurityPolicy.java`, `AccessibilityWindowManager.java`, `AbstractAccessibilityServiceConnection.java`, `WindowManagerInternal.java`, `WindowManagerService.java`, `NotificationAttentionHelper.java` | Upstream shares the accessibility state of a profile with its parent: the app of the space is resolved to user 0 at `AccessibilityManagerService.java:1647`, so every service of user 0 gets its events, its windows (`AccessibilityWindowManager.updateWindowsLocked`), its node trees (`canGetAccessibilityNodeInfoLocked` allows any window of the list), and can capture it with `takeScreenshot(display)`. `PrivateSpaceA11yGate.blocks(serviceUser, ownerUser, ownerIsSpace, ownerAllows)` decides (the owner's own user and every non-space owner pass; the two answers are asked lazily because it runs for each event). The wiring: `AccessibilityWindowManager` records the real owner user of the windows of a space at registration (`addAccessibilityInteractionConnection`, the connection itself is stored under the parent) and forgets it when the connection goes; `AccessibilitySecurityPolicy` refuses an event of a blocked window for every sender (the system included) and of a blocked sender user for an app, before the always-dispatched event types, and refuses node retrieval and actions for a blocked window; the window list drops, at update time, every `WindowInfo` whose owner according to `WindowManagerInternal.getWindowOwnerUserId` is a blocked space (also a window without an accessibility connection) and again at read time per service (`getWindows`, `getWindow`) so a changed switch applies at once to registered windows; `takeScreenshotOfWindow` and `attachAccessibilityOverlayToWindow` treat a blocked window as invalid; `takeScreenshot(display)` excludes the layers of the blocked users' windows (new `WindowManagerInternal.copyWindowSurfacesOfUsers`: windows chosen by the user they are shown for, by the user of their app and by the user of their task, so a starting window or a system dialog inside a space task counts; the copies are released after the call; an exception fails the capture, no image is returned without the exclusion). `NotificationAttentionHelper.sendAccessibilityEvent` sends the `TYPE_NOTIFICATION_STATE_CHANGED` event, with the whole `Notification` as parcelable data, as user 0 from `system_server`, so no window test could catch it: it now returns before the event is made when the notification belongs to a space whose switch is off. \"Blocked\" = the owner is a Private Space and `ExtSettings.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY` (`0009`) of that space is off. The system's own screenshot path (the user's power and volume keys, SystemUI) is not an accessibility call and is not touched, as the owner asked. The owner stated that no service runs inside the space. |
+| `packages-apps-Settings/0003-add-private-space-accessibility-switch.patch` | `PS-16` (`PSP-015`) | Switch on the Private Space page, off by default | `PsAllowMainAccessibilityPrefController.java` (new), `private_space_settings.xml`, `strings_ext.xml` | One `SwitchPreferenceCompat` after the calls-and-SMS switch, bound to `ExtSettings.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY` of the space through `PsBoolSettingPrefController` (`0002`). The summary says what is hidden when it is off, that the user's own screenshots are not affected, and what turning it on lets the services read. |
+
+Verification of Slice 3 patches `0011` and `Settings 0003` (2026-12-16):
+
+- Host test of the gate (`bash privacy/private-space/test/run-a11y-gate.sh`, the new file extracted from the patch):
+  `PrivateSpaceA11yGateTest: OK (10 checks)`. With `PATCH=none` it does not compile (10 errors, the gate missing).
+  Seven deliberate defects (`MUTANT=1` to `7`: nobody blocked, everybody blocked, the switch ignored or inverted, the
+  owner's own services blocked, the owner type ignored, the type asked before the user comparison, the switch read
+  before the type is known) each end in an `AssertionError`, none in a compile error.
+- Wiring check (`bash privacy/private-space/test/run-a11y-wiring.sh <frameworks/base at the base commit>`, seven
+  files patched, the call read inside the right method): `a11y wiring check: OK (26 points)`: events (before the
+  always-dispatch switch, the window for every sender, the sender's user for an app only), notification events,
+  node retrieval, window list (update time, owner from the window manager, read time in two places), registration
+  and removal of the owner, `takeScreenshotOfWindow`, the overlay, the display screenshot (ask, copy, exclude,
+  release), `copyWindowSurfacesOfUsers` (three ways to belong to a user). With `PATCH=none` it fails (`events are not
+  gated`). Twenty-three deliberate defects (`MUTANT=1` to `23`, each removes or weakens one call) each end in a `FAIL`
+  that names the delivery point. The check reads text; the behaviour is `PSP-015` on an image.
+- `git am` of `0007`, `0009` and `0011` in order on the base commit `15335e7` of the disposable repository in a second
+  local repository: applied; its tree `75c15faf1623` equals that of the disposable repository. Each of `0006` to
+  `0011` also passes `git apply --check` alone on the build tree (`bb277b9ab71e`, clean, read 2026-12-16). Base blobs
+  equal those of the build tree (`AccessibilitySecurityPolicy.java` `0a3d37b2fd14`, `AccessibilityWindowManager.java`
+  `c9d965ff2d67`, `AbstractAccessibilityServiceConnection.java` `a6387c2f93ef`, `WindowManagerInternal.java`
+  `e12ad800ab47`, `WindowManagerService.java` `825d3132e4e8`, `NotificationAttentionHelper.java` `f0768f2ae393`); the
+  patched blobs are `8e98e756fc45`, `06324d8c54a0`, `bad626698a4b`, `fbbade33a6c9`, `37bce0d1c057`, `8a83c2f82406`
+  and `PrivateSpaceA11yGate.java` `9a81fa0ae845`.
+- Build-server `javac` type-check of the series `0007`, `0009`, `0011` (11 production Java files, base `15335e7`):
+  `errors in base: 34, in head: 34` (the accessibility files are compiled without their sibling classes, so the base
+  already has 34 `cannot find symbol` and `does not exist` errors; none is new) -> `typecheck: OK`; planted-error
+  control (`TC_PROBE_ALL=1`) -> `typecheck: FAILED`. This check is weak for the accessibility files because their
+  siblings are not on the class path: a wrong call between them is not seen. The first run, against base `eff3df3`
+  (without `ExtSettings.java` among the compiled files), showed two new `cannot find symbol` errors in
+  `AccessibilitySecurityPolicy.java`; with the two reads of the key replaced by an upstream key the run ended
+  `typecheck: OK`, which shows that they were the key (the jar predates `0009`).
+- Settings resources: build-server `aapt2 compile`: base OK, head OK, planted-error control (an unescaped
+  apostrophe) `rc=1: unescaped apostrophe`. `git am` of `0003` on `0002`: applied, blobs `strings_ext.xml`
+  `e2c2e22fafd4`, `private_space_settings.xml` `b082a6924f48`, `PsAllowMainAccessibilityPrefController.java`
+  `e86c52034fd1`. The Settings Java class was not compiled (no Settings jar on the build server, as for `0002`).
+- Review: an automated security review of the first commit named three gaps, all real and fixed before export: an
+  event sent by the system skipped the window test (the test now runs for every sender); the notification event of
+  `NotificationAttentionHelper` is sent as user 0 and was not covered (new gate, see above); the window list used the
+  accessibility registration for ownership (now the window manager's owner, plus a read-time filter), and the
+  display screenshot chose windows by app uid only (now also by the user shown for and by the task's user).
+- Open findings, not fixed by this patch: `PS-21` gesture injection (`dispatchGesture`) and key events of a service
+  are attributed to no window, so a service of user 0 can still tap into an open space blind and read key events typed
+  while a space app has focus; toasts of a space app are shown by SystemUI as user 0 and their text reaches the
+  services of user 0 as `TYPE_NOTIFICATION_STATE_CHANGED` events (`[assumption]`: `ToastUI` of SystemUI sends them; its source was not read). The cached
+  window list of unregistered windows is refreshed at the next window-manager callback after the switch changes.
+- Not covered by a test: every wiring point beyond the text check; `getWindowOwnerUserId` answers `mShowUserId`
+  (`WindowManagerService.java:8826`), which `ActivityTaskManagerService.java:4149` also treats as the profile of a
+  window, but the value for an app of a space was not read on a device; that `SurfaceFlinger` leaves the children of
+  an excluded layer out of a capture (read: `CaptureArgs.mExcludeLayers`, not the native code); a window created
+  between the copy of the layers and the capture; the lock order (`mLock` of the accessibility service, then the
+  window manager lock and a `UserManager` call) in `getBlockedPrivateSpaceUserIdsLocked`, which the existing
+  `isShellAllowedToRetrieveWindowLocked` also takes. `PSP-015` measures all of it on an image.
+- `NOTICE`: `AccessibilitySecurityPolicy.java`, `AccessibilityWindowManager.java`, `WindowManagerInternal.java` and
+  `NotificationAttentionHelper.java` are counted as modified files for the first time (all with a header);
+  `AbstractAccessibilityServiceConnection.java` and `WindowManagerService.java` were counted by other patches.
+  `PrivateSpaceA11yGate.java` and `PsAllowMainAccessibilityPrefController.java` are created files.
 
 ## Apply
 

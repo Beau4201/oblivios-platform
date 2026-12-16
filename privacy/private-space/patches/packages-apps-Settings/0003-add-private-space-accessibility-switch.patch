@@ -1,0 +1,73 @@
+From 4ca23f810c40b1a8bfdafc97141a00cf9174baf0 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Wed, 16 Dec 2026 19:58:30 +0100
+Subject: [PATCH] add private space accessibility switch
+
+---
+ res/values/strings_ext.xml                       |  7 +++++++
+ res/xml/private_space_settings.xml               |  7 +++++++
+ .../PsAllowMainAccessibilityPrefController.java  | 16 ++++++++++++++++
+ 3 files changed, 30 insertions(+)
+ create mode 100644 src/com/android/settings/privatespace/users/PsAllowMainAccessibilityPrefController.java
+
+diff --git a/res/values/strings_ext.xml b/res/values/strings_ext.xml
+index fbd397c..e2c2e22 100644
+--- a/res/values/strings_ext.xml
++++ b/res/values/strings_ext.xml
+@@ -286,6 +286,13 @@ This method can be particularly useful when GNSS is unavailable or unreliable, s
+         On: they open the personal Phone and Messaging apps, so the call history and the messages
+         are stored in the personal profile.
+     </string>
++    <string name="ps_allow_main_accessibility_title">Let accessibility services of the personal profile read the private space</string>
++    <string name="ps_allow_main_accessibility_description">
++        Off: accessibility services, screen readers and automation tools running in the personal
++        profile cannot see the windows or the content of the private space, and cannot include it in
++        a screenshot they take. Your own screenshots are not affected.
++        On: they can read everything shown in the private space, as in the personal profile.
++    </string>
+ 
+     <string name="geocoder_title">Geocoder</string>
+     <string name="geocoder_footer">
+diff --git a/res/xml/private_space_settings.xml b/res/xml/private_space_settings.xml
+index 1d10f38..b082a69 100644
+--- a/res/xml/private_space_settings.xml
++++ b/res/xml/private_space_settings.xml
+@@ -93,6 +93,13 @@
+             settings:controller="com.android.settings.privatespace.users.PsAllowCallsSmsPrefController"
+             settings:searchable="false" />
+ 
++        <SwitchPreferenceCompat
++            android:key="private_space_allow_main_accessibility"
++            android:title="@string/ps_allow_main_accessibility_title"
++            android:summary="@string/ps_allow_main_accessibility_description"
++            settings:controller="com.android.settings.privatespace.users.PsAllowMainAccessibilityPrefController"
++            settings:searchable="false" />
++
+         <Preference
+             android:key="private_space_delete"
+             android:title="@string/private_space_delete_title"
+diff --git a/src/com/android/settings/privatespace/users/PsAllowMainAccessibilityPrefController.java b/src/com/android/settings/privatespace/users/PsAllowMainAccessibilityPrefController.java
+new file mode 100644
+index 0000000..e86c520
+--- /dev/null
++++ b/src/com/android/settings/privatespace/users/PsAllowMainAccessibilityPrefController.java
+@@ -0,0 +1,16 @@
++package com.android.settings.privatespace.users;
++
++import android.content.Context;
++import android.ext.settings.ExtSettings;
++
++/**
++ * Whether the accessibility services of the personal profile may read the Private Space (ObliviOS PS-16): its
++ * windows, notifications' windows, events, screen content and display screenshots taken by a service. Off by
++ * default. The system reads the key of the space on every request, so a change applies at once.
++ */
++public class PsAllowMainAccessibilityPrefController extends PsBoolSettingPrefController {
++
++    public PsAllowMainAccessibilityPrefController(Context ctx, String key) {
++        super(ctx, key, ExtSettings.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY);
++    }
++}
+-- 
+2.47.3
+
