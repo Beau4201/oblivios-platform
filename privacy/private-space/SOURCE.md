@@ -389,6 +389,11 @@ doubling to the same last wait of 51200 ms (ADR-464). Landed by `git am` on 2026
 | `packages-apps-Settings/0005-say-that-vpn-does-not-cover-private-space.patch` | on `0004` | A footer of its own, so that no translation of the upstream footer hides it: a VPN of the main profile does not cover Private space |
 | `packages-modules-DnsResolver/0001-split-the-dns-cache-per-user.patch` | `packages/modules/DnsResolver` `bd3f795`, on the exit patches | An entry of the answer cache belongs to the user of the app that asked (`statp->uid / AID_USER_OFFSET`): userId in the entry, its hash and its comparison, so a pending request waits for the same user only |
 
+- `frameworks-base/0015-ask-the-import-side-for-a-cross-user-drag.patch` (`frameworks/base` `48fb1cc5e772`): a drag of
+  another user drops into a window only when the source may export and the target's user may import
+  (`CrossUserDragGate`, asked in `DragState.isValidDropTarget`, once per user and drag); a window that intercepts global
+  drags is unchanged. `test/run-drag-gate.sh` passes, fails without the patch and on five deliberate defects;
+  type-check adds no error and the planted error fails. No device or emulator run.
 - DnsResolver: `res_cache.cpp`, `res_send.cpp` and `ExitMaskList.cpp` pass a syntax-only compile with the module build's
   command and the planted error fails; without the patched header `res_send.cpp` does not compile. The new test
   `CachePartitionedByUser` is not compiled (no test target in the build tree's last build) and not run: the module build

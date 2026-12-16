@@ -1,0 +1,75 @@
+From 8999b5cf12891d578d3cd85d94ce6948222e15b2 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 16 Dec 2026 22:21:46 +0100
+Subject: [PATCH] oblivios: ask the import side for a cross-user drag
+
+---
+ .../android/server/wm/CrossUserDragGate.java  | 20 +++++++++++++++++++
+ .../java/com/android/server/wm/DragState.java | 17 ++++++++++++++--
+ 2 files changed, 35 insertions(+), 2 deletions(-)
+ create mode 100644 services/core/java/com/android/server/wm/CrossUserDragGate.java
+
+diff --git a/services/core/java/com/android/server/wm/CrossUserDragGate.java b/services/core/java/com/android/server/wm/CrossUserDragGate.java
+new file mode 100644
+index 0000000..c6a0252
+--- /dev/null
++++ b/services/core/java/com/android/server/wm/CrossUserDragGate.java
+@@ -0,0 +1,20 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.server.wm;
++
++import java.util.function.IntPredicate;
++
++/**
++ * ObliviOS (PS-14): whose window a drag may drop into. Upstream asks only whether the source may give its data away; a user
++ * whose clipboard does not import (a Private Space by default) takes no drag of another user either.
++ */
++final class CrossUserDragGate {
++    private CrossUserDragGate() {}
++
++    static boolean allows(int sourceUserId, int targetUserId, boolean crossProfileCopyAllowed, IntPredicate importAllowed) {
++        return sourceUserId == targetUserId
++                || crossProfileCopyAllowed && importAllowed.test(targetUserId);
++    }
++}
+diff --git a/services/core/java/com/android/server/wm/DragState.java b/services/core/java/com/android/server/wm/DragState.java
+index 140c349..a4329b8 100644
+--- a/services/core/java/com/android/server/wm/DragState.java
++++ b/services/core/java/com/android/server/wm/DragState.java
+@@ -110,6 +110,7 @@ class DragState {
+     int mUid;
+     int mSourceUserId;
+     boolean mCrossProfileCopyAllowed;
++    private final android.util.SparseBooleanArray mImportAllowed = new android.util.SparseBooleanArray();
+     ClipData mData;
+     ClipDescription mDataDescription;
+     boolean mDragResult;
+@@ -638,8 +639,20 @@ class DragState {
+         }
+ 
+         return interceptsGlobalDrag
+-                || mCrossProfileCopyAllowed
+-                || mSourceUserId == UserHandle.getUserId(targetWin.getOwningUid());
++                || CrossUserDragGate.allows(mSourceUserId, UserHandle.getUserId(targetWin.getOwningUid()),
++                        mCrossProfileCopyAllowed, this::isImportAllowed);
++    }
++
++    // ObliviOS (PS-14): the setting of the target's side, read once per user and drag: every window asks at DRAG_STARTED
++    private boolean isImportAllowed(int userId) {
++        final int index = mImportAllowed.indexOfKey(userId);
++        if (index >= 0) {
++            return mImportAllowed.valueAt(index);
++        }
++        final boolean allowed = android.ext.settings.CrossProfileClipboardAccessSettings
++                .isImportAccessAllowed(mCurrentDisplayContent.mAtmService.mContext, userId);
++        mImportAllowed.put(userId, allowed);
++        return allowed;
+     }
+ 
+     private boolean targetWindowSupportsGlobalDrag(WindowState targetWin) {
+-- 
+2.47.3
+
