@@ -154,6 +154,31 @@ Verification of Slice 3 patch `0007` (2026-12-16):
 - `NOTICE`: `IntSetting.java` (header) and `CrossProfileClipboardAccessSettings.java` (no header) are counted as
   modified files for the first time; `ExtSettings.java` was counted before.
 
+| Patch | Target | Subject | Files | Why it diverges from upstream |
+| --- | --- | --- | --- | --- |
+| `frameworks-base/0008-hide-private-space-notifications-from-main-listeners.patch` | `PS-15` (`PSP-014`) | No listener of another user receives the notifications of a Private Space | `PrivateSpaceListenerGate.java` (new), `ManagedServices.java` | Upstream's `ManagedServiceInfo.isPermittedForProfile` asks only `DevicePolicyManager.isNotificationListenerServicePermitted`, which allows every listener of a profile that has no profile owner, and a Private Space has none; `enabledAndUserMatches` (`ManagedServices.java:2294-2312`), which every delivery path of `NotificationManagerService` goes through (`isVisibleToListener`, `:13762`), then lets a third-party `NotificationListenerService` or assistant of user 0 read the notifications of an unlocked space. `isPermittedForProfile` now returns `false` first when the target is a Private Space of another user than the listener's and the listener is neither `isSystem` nor `isSystemUi`; the type is read from the cached `UserInfo` of `UserProfiles` (new `isPrivateProfileUser`, no `UserManager` call). SystemUI and the system services (registered by `registerListener` with `isSystem`, `:2101-2105`) return at `:2298` before this method and stay allowed. A listener inside the space is not affected (`nid == userid`, `:2299`). Side effect: a notification assistant app of user 0 no longer sees the space. |
+
+Verification of Slice 3 patch `0008` (2026-12-16):
+
+- Host test (`bash privacy/private-space/test/run-listener-visibility.sh`, the new file extracted from the patch):
+  `ListenerSpaceVisibilityTest: OK (8 tests)`. With `PATCH=none` it does not compile (12 errors, the gate missing).
+  Eight deliberate defects (`MUTANT=1` to `8`: nobody denied, every target a space, the listener's own user denied,
+  system services denied, SystemUI denied, the system exemption needing SystemUI as well, the user compared with
+  itself, SystemUI exempt only in user 0) each end in an `AssertionError`; the first run left `MUTANT=8` alive, the
+  test of SystemUI of another user was added and it is killed.
+- `git am` of `0008` on the base commit in a second local repository: applied; the blobs equal those of the
+  disposable repository (`ManagedServices.java` `2ceab1d25396`, `PrivateSpaceListenerGate.java` `4549e1d7451b`). The
+  base blob equals the one of the build tree (`5029e777ccb6`, tree clean at `bb277b9ab71e`).
+- Build-server `javac` type-check (2 production Java files, base `e714cb8`): `errors in base: 0, in head: 0` ->
+  `typecheck: OK`; planted-error control (`TC_PROBE_ALL=1`) -> `typecheck: FAILED`.
+- Not covered by a test: the wiring in `ManagedServices` (one call and the `UserProfiles` reader) is covered by the
+  type-check only; `PSP-014` measures it on an image. Not read: the bodies of the twelve `isVisibleToListener`
+  callers (the gate is below all of them by `enabledAndUserMatches`), the `ConditionProviders` subclass that shares
+  `isPermittedForProfile`, and whether the cached `UserInfo` of `UserProfiles` is refreshed when a space is created
+  while the listener is bound (`updateCache` is called on user events; not read).
+- `NOTICE`: `ManagedServices.java` is counted as a modified file for the first time and `PrivateSpaceListenerGate.java`
+  as a created one.
+
 ## Apply
 
 With no build running and clean build trees:
