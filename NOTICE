@@ -19,7 +19,7 @@ UPSTREAM PROJECTS MODIFIED BY THE PATCHES
 
 Licences were read from the upstream sources at the revisions pinned in
 oblivios-manifest (manifest/upstream-2026100600.xml, tag 2026100600, the baseline
-the patches apply to), for every file that a patch modifies (345 files in 30
+the patches apply to), for every file that a patch modifies (346 files in 30
 projects). The licence files at the root of each project and the top of each
 modified file were read on 2026-12-15; the answers are in oblivios-docs,
 sbom/evidence/upstream-licences.json. "Header" means the licence header at the top
@@ -31,7 +31,7 @@ of the modified upstream files.
 | build/make                       | Apache-2.0               | no licence file in the project root; header on 2 of 3 modified files |
 | build/release                    | Not established          | no licence file in the project root; the patches modify no upstream file, they only create files (ObliviOS work, Apache-2.0) |
 | device/generic/goldfish          | Apache-2.0               | no licence file in the project root; header on 1 of 2 modified files |
-| frameworks/base                  | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 162 of 173 modified files |
+| frameworks/base                  | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 163 of 174 modified files |
 | frameworks/libs/systemui         | Apache-2.0               | no licence file in the project root; header on 2 of 2 modified files |
 | frameworks/native                | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 2 of 2 modified files |
 | frameworks/opt/telephony         | Apache-2.0               | no licence file in the project root; header on 3 of 3 modified files |
@@ -68,7 +68,7 @@ binary images, and the licence of the project applies to them. One more
 ReferenceGlobalRootComponent.java, which exists at the pinned revision with an
 Apache-2.0 header; the evidence reads that header from the .java file.
 
-The patches create 425 files in these projects; the rule under "LICENCE" applies to
+The patches create 426 files in these projects; the rule under "LICENCE" applies to
 them.
 
 THIRD-PARTY MATERIAL

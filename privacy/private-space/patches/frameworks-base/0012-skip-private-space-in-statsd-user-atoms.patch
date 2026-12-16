@@ -1,0 +1,83 @@
+From a89b07cef1795b8764c56706eafb1c0a6e6b3cf2 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Wed, 16 Dec 2026 20:02:58 +0100
+Subject: [PATCH] skip private space in statsd user atoms
+
+---
+ .../android/server/am/BroadcastQueueImpl.java |  4 +++
+ .../android/server/pm/PrivateSpaceStats.java  | 34 +++++++++++++++++++
+ .../android/server/pm/UserManagerService.java |  2 ++
+ 3 files changed, 40 insertions(+)
+ create mode 100644 services/core/java/com/android/server/pm/PrivateSpaceStats.java
+
+diff --git a/services/core/java/com/android/server/am/BroadcastQueueImpl.java b/services/core/java/com/android/server/am/BroadcastQueueImpl.java
+index 9a270af..0079350 100644
+--- a/services/core/java/com/android/server/am/BroadcastQueueImpl.java
++++ b/services/core/java/com/android/server/am/BroadcastQueueImpl.java
+@@ -2619,6 +2619,10 @@ class BroadcastQueueImpl extends BroadcastQueue {
+             if (userInfo != null) {
+                 userType = UserJourneyLogger.getUserTypeForStatsd(userInfo.userType);
+             }
++            // ObliviOS (PS-19): neither the atom nor the log line may name a Private Space
++            if (userInfo != null && userInfo.isPrivateProfile()) {
++                return;
++            }
+             Slog.i(TAG, "BOOT_COMPLETED_BROADCAST_COMPLETION_LATENCY_REPORTED action:"
+                     + action
+                     + " dispatchLatency:" + dispatchLatency
+diff --git a/services/core/java/com/android/server/pm/PrivateSpaceStats.java b/services/core/java/com/android/server/pm/PrivateSpaceStats.java
+new file mode 100644
+index 0000000..f13b227
+--- /dev/null
++++ b/services/core/java/com/android/server/pm/PrivateSpaceStats.java
+@@ -0,0 +1,34 @@
++/*
++ * Copyright (C) 2026 ObliviOS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.server.pm;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.function.Predicate;
++
++/**
++ * ObliviOS (PS-19): what the statsd pull atoms may say about a Private Space. The lifecycle atoms were
++ * silenced by 0005; the user list that statsd pulls would still name the space with its id, type, flags,
++ * creation time, last login and unlock state.
++ */
++final class PrivateSpaceStats {
++    private PrivateSpaceStats() {}
++
++    /**
++     * The users of the pull atom, in their order, without the Private Spaces. The caller counts the
++     * result, not the input: a device whose only other user is a space is a one-user device to statsd.
++     */
++    static <T> List<T> withoutPrivate(List<T> users, Predicate<T> isPrivate) {
++        final List<T> kept = new ArrayList<>(users.size());
++        for (int i = 0; i < users.size(); i++) {
++            final T user = users.get(i);
++            if (!isPrivate.test(user)) {
++                kept.add(user);
++            }
++        }
++        return kept;
++    }
++}
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index 641c63e..100a9ca 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -7338,6 +7338,8 @@ public class UserManagerService extends IUserManager.Stub {
+             } else {
+                 users = getUsers(USER_FILTER_WITH_ALL_COMPLETE_USERS);
+             }
++            // ObliviOS (PS-19): a Private Space is not a row of this atom, and not one of its count
++            users = PrivateSpaceStats.withoutPrivate(users, UserInfo::isPrivateProfile);
+ 
+             final int size = users.size();
+             if (size > 1) {
+-- 
+2.47.3
+

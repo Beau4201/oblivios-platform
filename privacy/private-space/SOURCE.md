@@ -91,7 +91,7 @@ Verification of Slice 2 patch `0004` (2026-12-16):
 
 | `frameworks-base/0005-skip-lifecycle-stats-for-private-space.patch` | `PS-07` (`PSP-012`) | Write no user-lifecycle statistics for a Private Space | `UserJourneyLogger.java`, `UserManagerService.java`, `UserJourneyLoggerTest.java` | Upstream writes the atoms `USER_LIFECYCLE_JOURNEY_REPORTED` and `USER_LIFECYCLE_EVENT_OCCURRED` for create, start, unlock, stop and removal of every user with its id; the event atom has no type. `UserJourneyLogger` keeps a leaf-locked set of Private Space ids (`setPrivateSpace`); `UserManagerService.addUserDataLU`, the one place every load, create and `putUserInfo` passes, sets or clears the id from the type while it is known, so an id taken by another type leaves the set. `logUserLifecycleJourneyReported` returns for a private type or id, `logUserLifecycleEventOccurred` for a private id, and the create journey passes its type string (`logUserJourneyBegin(-1, CREATE, type)`) so its begin atom with id -1 is not written either; `logNullUserJourneyError` skips its event for a private type. Sessions are kept as before, so no journey of another user changes. The `write*` helpers stay as the spy points of the tests. Not covered: the `USER_INFO` pull atom (`UserManagerService.onPullAtom`, `PS-19`) and the type-only `BootCompletedBroadcastCompletionLatencyReported` atom. |
 
-## Patches (Slice 3 — Area C: `PS-18`, `PS-14` to `PS-16`, `PS-10`; `PS-19` is `0012`, not yet written)
+## Patches (Slice 3 — Area C: `PS-18`, `PS-14` to `PS-16`, `PS-10`; carry-over `PS-19`)
 
 Base of this series: `frameworks/base` at `bb277b9ab71e` (build tree, read 2026-12-16, with `0001` to `0005` below it).
 Pre-image blob read from that tree: `UserManagerService.java` `80a7e0c9b040`.
@@ -252,20 +252,20 @@ Verification of Slice 3 patches `0011` and `Settings 0003` (2026-12-16):
   owner's own services blocked, the owner type ignored, the type asked before the user comparison, the switch read
   before the type is known) each end in an `AssertionError`, none in a compile error.
 - Wiring check (`bash privacy/private-space/test/run-a11y-wiring.sh <frameworks/base at the base commit>`, seven
-  files patched, the call read inside the right method): `a11y wiring check: OK (26 points)`: events (before the
+  files patched, the call read inside the right method): `a11y wiring check: OK (27 points)`: events (before the
   always-dispatch switch, the window for every sender, the sender's user for an app only), notification events,
   node retrieval, window list (update time, owner from the window manager, read time in two places), registration
   and removal of the owner, `takeScreenshotOfWindow`, the overlay, the display screenshot (ask, copy, exclude,
   release), `copyWindowSurfacesOfUsers` (three ways to belong to a user). With `PATCH=none` it fails (`events are not
-  gated`). Twenty-three deliberate defects (`MUTANT=1` to `23`, each removes or weakens one call) each end in a `FAIL`
+  gated`). Twenty-four deliberate defects (`MUTANT=1` to `24`, each removes or weakens one call) each end in a `FAIL`
   that names the delivery point. The check reads text; the behaviour is `PSP-015` on an image.
 - `git am` of `0007`, `0009` and `0011` in order on the base commit `15335e7` of the disposable repository in a second
-  local repository: applied; its tree `75c15faf1623` equals that of the disposable repository. Each of `0006` to
+  local repository: applied; its tree `5433289a1707` equals that of the disposable repository. Each of `0006` to
   `0011` also passes `git apply --check` alone on the build tree (`bb277b9ab71e`, clean, read 2026-12-16). Base blobs
   equal those of the build tree (`AccessibilitySecurityPolicy.java` `0a3d37b2fd14`, `AccessibilityWindowManager.java`
   `c9d965ff2d67`, `AbstractAccessibilityServiceConnection.java` `a6387c2f93ef`, `WindowManagerInternal.java`
   `e12ad800ab47`, `WindowManagerService.java` `825d3132e4e8`, `NotificationAttentionHelper.java` `f0768f2ae393`); the
-  patched blobs are `8e98e756fc45`, `06324d8c54a0`, `bad626698a4b`, `fbbade33a6c9`, `37bce0d1c057`, `8a83c2f82406`
+  patched blobs are `8e98e756fc45`, `fdecb38fc997`, `bad626698a4b`, `fbbade33a6c9`, `37bce0d1c057`, `8a83c2f82406`
   and `PrivateSpaceA11yGate.java` `9a81fa0ae845`.
 - Build-server `javac` type-check of the series `0007`, `0009`, `0011` (11 production Java files, base `15335e7`):
   `errors in base: 34, in head: 34` (the accessibility files are compiled without their sibling classes, so the base
@@ -284,9 +284,18 @@ Verification of Slice 3 patches `0011` and `Settings 0003` (2026-12-16):
   `NotificationAttentionHelper` is sent as user 0 and was not covered (new gate, see above); the window list used the
   accessibility registration for ownership (now the window manager's owner, plus a read-time filter), and the
   display screenshot chose windows by app uid only (now also by the user shown for and by the task's user).
+- A second automated review of the committed patch named three more points: the owner recorded at registration
+  now is the user the window manager shows the window for, or the caller's user if that is not a space (both sources
+  are read, the window manager's outside `mLock`); the copy of the layers and the capture are two calls (a window
+  created between them is not excluded: acknowledged, the same thread calls them back to back and the window is a
+  few milliseconds wide; the alternative, choosing the layers inside `captureDisplay` under the window manager lock,
+  needs a new capture entry and was not written); and the content of a space that SystemUI itself shows (the
+  notification shade, heads-up, toasts) is a window of SystemUI, so the services of user 0 read it there (below).
 - Open findings, not fixed by this patch: `PS-21` gesture injection (`dispatchGesture`) and key events of a service
   are attributed to no window, so a service of user 0 can still tap into an open space blind and read key events typed
-  while a space app has focus; toasts of a space app are shown by SystemUI as user 0 and their text reaches the
+  while a space app has focus; `PS-22` the notification shade, heads-up and toasts of SystemUI show the text of a
+  space's notifications inside SystemUI windows, which the gate does not touch (the rows would need
+  `accessibilityDataSensitive` or a redaction in SystemUI); toasts of a space app are shown by SystemUI as user 0 and their text reaches the
   services of user 0 as `TYPE_NOTIFICATION_STATE_CHANGED` events (`[assumption]`: `ToastUI` of SystemUI sends them; its source was not read). The cached
   window list of unregistered windows is refreshed at the next window-manager callback after the switch changes.
 - Not covered by a test: every wiring point beyond the text check; `getWindowOwnerUserId` answers `mShowUserId`
@@ -300,6 +309,35 @@ Verification of Slice 3 patches `0011` and `Settings 0003` (2026-12-16):
   `NotificationAttentionHelper.java` are counted as modified files for the first time (all with a header);
   `AbstractAccessibilityServiceConnection.java` and `WindowManagerService.java` were counted by other patches.
   `PrivateSpaceA11yGate.java` and `PsAllowMainAccessibilityPrefController.java` are created files.
+
+| Patch | Target | Subject | Files | Why it diverges from upstream |
+| --- | --- | --- | --- | --- |
+| `frameworks-base/0012-skip-private-space-in-statsd-user-atoms.patch` | `PS-19` (`PSP-012`) | The user statistics that statsd pulls or receives at boot do not name a Private Space | `PrivateSpaceStats.java` (new), `UserManagerService.java`, `BroadcastQueueImpl.java` | `0005` silenced the two journey atoms of `UserJourneyLogger`. `UserManagerService.onPullAtom` (the `USER_INFO` pull callback registered at `:7123`) still wrote one row per user of the device with its id, type (`PROFILE_PRIVATE`), flags, creation time, last login time and whether it runs unlocked, and its `size > 1` test counted the space, so a device with only a space beside user 0 produced rows at all. The list is now filtered by `PrivateSpaceStats.withoutPrivate(users, UserInfo::isPrivateProfile)` before the count, so a space is neither a row nor part of the count. `BroadcastQueueImpl.logBootCompletedBroadcastCompletionLatencyIfPossible` wrote the user id and the statsd user type of the user whose `BOOT_COMPLETED` finished, and a `Slog.i` line with the user id and type string; it now returns before both for a Private Space. `MULTI_USER_INFO` carries no user and is unchanged. |
+
+Verification of Slice 3 patch `0012` (2026-12-16):
+
+- Host test and wiring check (`bash privacy/private-space/test/run-private-stats.sh <frameworks/base at the base commit>`):
+  `PrivateSpaceStatsTest: OK (9 checks)` (a space dropped and the order kept, nothing to drop, only spaces, the empty
+  list, the count after filtering for main plus a space and for main, a space and a work profile, the input
+  untouched and the result a separate list, one question per user) and `wiring: OK (2 call sites)` (the filter comes
+  before the `size` test; the boot atom and its log line are skipped for a space before the log line). With `PATCH=none`
+  it fails at the wiring check. Ten deliberate defects (`MUTANT=1` to `10`: the filter inverted, nothing or everything
+  dropped, the order reversed, the input handed back, each user asked twice, the call removed, the predicate
+  never true, the boot guard disabled or turned into a no-op) each fail, six in an `AssertionError` of the test and
+  four in the wiring check.
+- `git am` of `0006`, `0010` and `0012` in order on the base commit in a second local repository: applied; its tree
+  `78102e7ae987` equals that of the disposable repository. `0012` alone also passes `git apply --check` on the build
+  tree (`bb277b9ab71e`, clean). Base blobs equal those of the build tree (`UserManagerService.java` `80a7e0c9b040`,
+  `BroadcastQueueImpl.java` `9a270af73739`); the patched blobs after `0006` and `0010` are `UserManagerService.java`
+  `100a9ca27c0a`, `BroadcastQueueImpl.java` `0079350e077d`, `PrivateSpaceStats.java` `f13b2274d8d7`.
+- Build-server `javac` type-check (3 production Java files, base `2fb650e` = the base with `0006` and `0010`):
+  `errors in base: 25, in head: 25` (gaps of the jars, none new) -> `typecheck: OK`; planted-error control
+  (`TC_PROBE_ALL=1`) -> `typecheck: FAILED`.
+- `[assumption]`: whether a statsd configuration on the image pulls `USER_INFO` or subscribes to the boot atom is not
+  measured (`PSP-012` reads the pull on an image). Not read: other statsd atoms that carry a user id of a Private
+  Space (a search of `FrameworkStatsLog` calls in `services/core` for user ids was not made).
+- `NOTICE`: `BroadcastQueueImpl.java` is counted as a modified file for the first time (with a header);
+  `PrivateSpaceStats.java` is a created file.
 
 ## Apply
 
