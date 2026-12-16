@@ -1,0 +1,29 @@
+From 9b2a85e1d8db9ace9c8505278615d4451095219e Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 16 Dec 2026 22:17:17 +0100
+Subject: [PATCH] oblivios: no Compartments row on the info page of another
+ user's app
+
+---
+ .../settings/spa/app/appinfo/AppCompartmentsPreference.kt      | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt b/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
+index af4f69c..3afe0a0 100644
+--- a/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
++++ b/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
+@@ -58,8 +58,11 @@ fun AppCompartmentsPreference(app: ApplicationInfo) {
+     }
+     // Only the owner has the row: in any other user (the Duress decoy among them) it would show a ObliviOS-only entry and the owner's
+     // choice for the app, which a decoy that must look like a fresh phone cannot afford (review A4).
++    // ObliviOS (PS-11): an app of another user (a Private Space) has no row here, the page would be that of the owner's app of the
++    // same name; its page is opened from the Private Space settings.
+     if (!available ||
+         UserHandle.myUserId() != UserHandle.USER_SYSTEM ||
++        UserHandle.getUserId(app.uid) != UserHandle.USER_SYSTEM ||
+         app.packageName == COMPARTMENTS_PACKAGE ||
+         UserHandle.getAppId(app.uid) < Process.FIRST_APPLICATION_UID
+     ) {
+-- 
+2.47.3
+

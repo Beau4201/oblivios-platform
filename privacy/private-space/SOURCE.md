@@ -381,6 +381,20 @@ doubling to the same last wait of 51200 ms (ADR-464). Landed by `git am` on 2026
   error 1. No host test (one constant); the effect is measured by `PSP-010` on an image.
 - `NOTICE`: `KeyUtil.cpp` of `system/vold` is counted as a modified file for the first time (with a header).
 
+## Patches (Slice 4: `PS-11`, ADR-466)
+
+| Patch | Project and base | Change |
+| --- | --- | --- |
+| `packages-apps-Settings/0004-add-compartments-row-to-private-space.patch` | Settings `a2ffdb02d5f` | A "Compartments" row on the Private Space settings page (`PsCompartmentsPrefController`): it starts `ExitAppsActivity` with `org.oblivios.exit.USER_ID` of the space, and is absent without a space or without the page of the system image |
+| `packages-apps-Settings/0005-say-that-vpn-does-not-cover-private-space.patch` | on `0004` | A footer of its own, so that no translation of the upstream footer hides it: a VPN of the main profile does not cover Private space |
+
+- `test/run-compartments-row.sh`: the controller of `0004` against stubs passes; without the patch it fails; six
+  deliberate defects each fail it. The controller compiles against the Settings class path of the build tree and a
+  planted unknown method fails. XML and strings: the module build is the check.
+- The info page of an app of another user gets no Compartments row: `privacy/exit`
+  `packages-apps-Settings/0009`.
+- Not landed, not built.
+
 ## Apply
 
 With no build running and clean build trees:

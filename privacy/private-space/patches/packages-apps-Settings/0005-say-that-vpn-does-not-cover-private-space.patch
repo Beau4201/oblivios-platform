@@ -1,0 +1,44 @@
+From fe6b56233df6b467f769d34d9976f2ac00a63eff Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 16 Dec 2026 22:17:17 +0100
+Subject: [PATCH 5/5] oblivios: say that a VPN of the main profile does not
+ cover Private space
+
+---
+ res/values/strings.xml             | 2 ++
+ res/xml/private_space_settings.xml | 6 ++++++
+ 2 files changed, 8 insertions(+)
+
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index 0f0e4d0..bdac280 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -1603,6 +1603,8 @@
+     <string name="private_space_apps_permission_text">Private spaces are not suitable for apps that need to run in the background or send critical notifications, such as medical apps. This is because notifications and background activity are stopped when your space is locked.\n\nApps in your private space won\'t appear in permission manager, privacy dashboard, and other settings when your private space is locked.\n\nYour private space can\'t be moved to a new device. You\'ll need to set up another private space if you want to use it on another device.\n\nAnyone that connects your device to a computer or installs harmful apps on your device may be able to access your private space.</string>
+     <!-- This is footer text in private space settings page to help explain that when private space is locked the apps are stopped, the permissions granted to private space apps will not be shown in settings. [CHAR LIMIT=NONE] -->
+     <string name="private_space_settings_footer_text">Private spaces are not suitable for apps that need to run in the background or send critical notifications, such as medical apps. This is because notifications and background activity are stopped when your space is locked.\n\nApps in your private space won\'t appear in permission manager, privacy dashboard, and other settings when private space is locked.\n\nYour private space can\'t be restored to a new device. You\u2019ll need to set up another space if you want to use it on another device.\n\nAnyone that connects your device to a computer or installs malicious apps on your device may be able to access your private space.</string>
++    <!-- ObliviOS: shown on the private space settings page [CHAR LIMIT=none] -->
++    <string name="private_space_vpn_footer_text">A VPN of your main profile does not cover Private space. For that, use Compartments or a VPN inside Private space.</string>
+     <!-- Private space footer link content description [CHAR LIMIT=40] -->
+     <string name="private_space_learn_more_text">Learn more about private space</string>
+     <string name="private_space_learn_more_url" translatable="false">https://support.google.com/android?p=private_space</string>
+diff --git a/res/xml/private_space_settings.xml b/res/xml/private_space_settings.xml
+index 5bd792c..7f75166 100644
+--- a/res/xml/private_space_settings.xml
++++ b/res/xml/private_space_settings.xml
+@@ -114,6 +114,12 @@
+ 
+     </PreferenceCategory>
+ 
++    <!-- ObliviOS (PS-11): said on its own, so that no translation of the footer below hides it -->
++    <com.android.settingslib.widget.FooterPreference
++        android:key="private_space_vpn_footer"
++        android:title="@string/private_space_vpn_footer_text"
++        settings:searchable="false"/>
++
+     <com.android.settingslib.widget.FooterPreference
+         android:key="private_space_footer"
+         android:title="@string/private_space_settings_footer_text"
+-- 
+2.47.3
+
