@@ -163,6 +163,34 @@ public final class Choices {
         return Collections.unmodifiableSet(tor);
     }
 
+    public Set<String> torApps(int userId) {
+        return ofUser(tor, userId);
+    }
+
+    public Set<String> openApps(int userId) {
+        return ofUser(open, userId);
+    }
+
+    private static Set<String> ofUser(Set<String> keys, int userId) {
+        Set<String> out = new TreeSet<>();
+        for (String k : keys) {
+            if (userIdOfKey(k) == userId) {
+                out.add(k);
+            }
+        }
+        return Collections.unmodifiableSet(out);
+    }
+
+    /** ObliviOS (PS-24): the choices of a removed user go with it; true when there was one. Never for user 0. */
+    public boolean forgetUser(int userId) {
+        if (userId <= 0) {
+            throw new IllegalArgumentException("only a removed user is forgotten");
+        }
+        return tor.removeIf(k -> userIdOfKey(k) == userId)
+                | open.removeIf(k -> userIdOfKey(k) == userId)
+                | shown.keySet().removeIf(k -> userIdOfKey(k) == userId);
+    }
+
     /** The apps that are never masked. */
     public Set<String> openApps() {
         return Collections.unmodifiableSet(open);

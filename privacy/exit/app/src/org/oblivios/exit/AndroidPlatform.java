@@ -281,7 +281,7 @@ final class AndroidPlatform implements PlatformApi {
     public void notifyFailure(long uid, int company) {
         try {
             for (Policy.App a : installedApps()) {
-                if (a.uid == uid) {
+                if (a.uid == uid && !inPrivateSpace(UidRanges.userIdOf(a.uid))) {
                     notifier.post(UidRanges.userIdOf(a.uid), a.pkg, company);
                     return;
                 }
@@ -295,7 +295,7 @@ final class AndroidPlatform implements PlatformApi {
     public void notifyPromotion(long uid, int company) {
         try {
             for (Policy.App a : installedApps()) {
-                if (a.uid == uid) {
+                if (a.uid == uid && !inPrivateSpace(UidRanges.userIdOf(a.uid))) {
                     notifier.postPromotion(a.pkg, uid, company);
                     return;
                 }
@@ -303,6 +303,12 @@ final class AndroidPlatform implements PlatformApi {
         } catch (RuntimeException e) {
             android.util.Log.w("ExitApp", "notification failed: " + e.getClass().getSimpleName());
         }
+    }
+
+    /** ObliviOS (PS-24): user 0 is told nothing about an app of a Private Space (ADR-466). */
+    private boolean inPrivateSpace(int userId) {
+        return userId > 0 && ctx.createContextAsUser(UserHandle.of(userId), 0)
+                .getSystemService(UserManager.class).isPrivateProfile();
     }
 
     @Override

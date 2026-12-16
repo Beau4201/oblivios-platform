@@ -1006,6 +1006,25 @@ public final class HostChecks {
         check(UidRanges.userIdOf(-1) == -1 && UidRanges.userIdOf(-100000) == -1 && UidRanges.userIdOf(slot11Uid) == 11,
                 "userIdOf rejects negative uids");
 
+        // PS-24: what user 0 is shown counts no app of another user, and the choices of a removed user go
+        Choices two = new Choices();
+        two.set(0, "a.b", Choices.Choice.TOR);
+        two.set(11, "c.d", Choices.Choice.TOR);
+        two.set(11, "e.f", Choices.Choice.OPEN);
+        two.setShowsAddress(11, "c.d", 1, true);
+        check(two.torApps(0).size() == 1 && two.openApps(0).isEmpty() && two.openApps(11).size() == 1
+                && two.torApps(11).size() == 1, "the Tor and Open apps are counted per user");
+        check(two.torApps().size() == 2, "consent still sees the Tor apps of every user");
+        check(two.forgetUser(11) && two.serialize().equals(Choices.HEADER + "\ntor\ta.b\n"),
+                "the choices of a removed user go: " + two.serialize());
+        check(!two.forgetUser(11), "nothing left to forget");
+        try {
+            two.forgetUser(0);
+            check(false, "user 0 is never forgotten");
+        } catch (IllegalArgumentException expected) {
+            check(two.torApps(0).size() == 1, "and nothing changed");
+        }
+
         // Slot 11 Open choice stays isolated from user 0 Direct for the same package
         Choices openSlot = new Choices();
         check(openSlot.set(11, "com.whatsapp", Choices.Choice.OPEN), "slot 11 whatsapp Open");

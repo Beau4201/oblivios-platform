@@ -1,5 +1,12 @@
 # Source record: network exit (ADR-178)
 
+## Written 2026-12-16: nothing of a Private Space for user 0 (`PS-24`, ADR-466)
+
+The overview counts the Tor and Open apps of user 0 only, no notification names an app of a Private Space, and the
+choices of a removed user are forgotten. Host checks pass; the four changed Java files type-check against the built
+module with no added error and a probe caught in each (`ExitSettingsActivity` already has 66 errors against that class
+path, so the check is weak for it). Not copied to the build tree, not built.
+
 ## Landing 2026-12-16: the setup-style pages and the x86_64 `exitd` on the build tree
 
 `vendor/oblivios/exit` of the build tree moved by fast-forward from `31bb9d80b33c` to `dce1f107820b`, the head of the emulator

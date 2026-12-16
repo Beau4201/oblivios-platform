@@ -333,8 +333,8 @@ public final class ExitSettingsActivity extends FragmentActivity {
                 defaultPref.setSummary(d == null ? null : getString(ProfileText.profileName(d.profile)));
             }
             if (defaultPref == null && appsPref != null) {
-                int tor = s.choices.torApps().size();
-                int open = s.choices.openApps().size();
+                int tor = s.choices.torApps(0).size();  // PS-24: user 0 is told nothing of another user
+                int open = s.choices.openApps(0).size();
                 appsPref.setSummary(tor == 0 && open == 0 ? getString(R.string.apps_summary_none) : getString(R.string.apps_summary, tor, open));
             }
             if (overridesPref != null) {

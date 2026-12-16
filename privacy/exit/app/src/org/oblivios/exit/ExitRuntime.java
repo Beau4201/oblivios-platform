@@ -147,6 +147,9 @@ final class ExitRuntime {
         BroadcastReceiver changed = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
+                if (Intent.ACTION_USER_REMOVED.equals(intent.getAction())) {
+                    forgetUser(intent.getIntExtra(Intent.EXTRA_USER_HANDLE, 0));
+                }
                 deviceChanged();
             }
         };
@@ -215,6 +218,18 @@ final class ExitRuntime {
     void setChoice(int userId, String pkg, Choices.Choice choice) {
         post(() -> {
             if (store.choices().set(userId, pkg, choice)) {
+                save();
+            }
+        });
+    }
+
+    /** ObliviOS (PS-24): a removed user (a deleted Private Space) leaves no choice behind. */
+    private void forgetUser(int userId) {
+        if (userId <= 0) {
+            return;
+        }
+        post(() -> {
+            if (store.choices().forgetUser(userId)) {
                 save();
             }
         });
