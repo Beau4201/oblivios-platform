@@ -19,7 +19,7 @@ UPSTREAM PROJECTS MODIFIED BY THE PATCHES
 
 Licences were read from the upstream sources at the revisions pinned in
 oblivios-manifest (manifest/upstream-2026100600.xml, tag 2026100600, the baseline
-the patches apply to), for every file that a patch modifies (346 files in 30
+the patches apply to), for every file that a patch modifies (347 files in 30
 projects). The licence files at the root of each project and the top of each
 modified file were read on 2026-12-15; the answers are in oblivios-docs,
 sbom/evidence/upstream-licences.json. "Header" means the licence header at the top
@@ -55,7 +55,7 @@ of the modified upstream files.
 | packages/services/Telephony      | Apache-2.0               | no licence file in the project root; header on 1 of 1 modified files |
 | system/core                      | Apache-2.0               | MODULE_LICENSE_APACHE2 in the project root; header on 0 of 1 modified files |
 | system/sepolicy                  | Public domain            | MODULE_LICENSE_PUBLIC_DOMAIN and NOTICE in the project root; 1 of 14 modified files carry an Apache-2.0 header, the others none |
-| system/vold                      | Apache-2.0               | no licence file in the project root; header on 2 of 2 modified files |
+| system/vold                      | Apache-2.0               | no licence file in the project root; header on 3 of 3 modified files |
 | vendor/adevtool                  | MIT                      | LICENSE in the project root; header on 0 of 5 modified files |
 
 The licence of branding, packages/apps/Updater and vendor/adevtool is that of GrapheneOS,

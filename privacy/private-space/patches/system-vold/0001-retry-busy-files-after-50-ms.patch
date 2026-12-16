@@ -1,0 +1,32 @@
+From 8a688689c0a3a33f1a548932b0371fa067b583b4 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 16 Dec 2026 21:46:16 +0100
+Subject: [PATCH] vold: retry busy files after 50 ms
+
+Processes of a stopped user are killed asynchronously and exit some
+milliseconds after the CE key is removed. Their inodes stay unlocked
+until the next removal try, which came after 3200 ms. Try after 50 ms
+and keep doubling up to the same last wait of 51200 ms (PSP-010).
+---
+ KeyUtil.cpp | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/KeyUtil.cpp b/KeyUtil.cpp
+index b13e4cd..79fc798 100644
+--- a/KeyUtil.cpp
++++ b/KeyUtil.cpp
+@@ -335,7 +335,10 @@ static void waitForBusyFiles(const struct fscrypt_key_specifier key_spec, const
+         return;
+     }
+ 
+-    std::chrono::milliseconds wait_time(3200);
++    // ObliviOS (PSP-010): processes of a stopped user exit some milliseconds after the key is removed. The
++    // inodes they hold stay unlocked until the next try, so the first one comes at 50 ms instead
++    // of 3200 ms; the last wait of the doubling stays 51200 ms.
++    std::chrono::milliseconds wait_time(50);
+     std::chrono::milliseconds total_wait_time(0);
+     while (wait_time <= std::chrono::milliseconds(51200)) {
+         total_wait_time += wait_time;
+-- 
+2.47.3
+

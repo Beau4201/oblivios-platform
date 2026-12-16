@@ -366,6 +366,19 @@ Verification (2026-12-16):
   name. `image-contents.py` says `COMPLETE` for the emulator tree and the build tree. Not built. The review of `0013`
   and `0014` is not finished.
 
+## Patch (`PSP-010`: files still busy after the key is removed)
+
+`system-vold/0001-retry-busy-files-after-50-ms.patch`, base `system/vold` `5d36b77` (equal on the build and emulator
+trees). `waitForBusyFiles` makes its first new removal try 50 ms after the eviction instead of 3200 ms and keeps
+doubling to the same last wait of 51200 ms (ADR-464). Not landed.
+
+- Cause `[measured]` (`PSP-010`, 2026-12-16): processes of the stopped user exit up to 19 ms after `vold` removes the
+  CE key; the inodes they hold stay unlocked until the next try.
+- It holds for every CE and DE key eviction, not only for Private Space. The first `Files still open` line stays.
+- `clang -fsyntax-only` of `KeyUtil.cpp` with the flags of the emulator build: base 0 errors, patched 0, a planted
+  error 1. No host test (one constant); the effect is measured by `PSP-010` on an image.
+- `NOTICE`: `KeyUtil.cpp` of `system/vold` is counted as a modified file for the first time (with a header).
+
 ## Apply
 
 With no build running and clean build trees:
@@ -373,6 +386,7 @@ With no build running and clean build trees:
 ```sh
 git -C frameworks/base am <path>/privacy/private-space/patches/frameworks-base/00*.patch
 git -C packages/apps/Settings am <path>/privacy/private-space/patches/packages-apps-Settings/00*.patch
+git -C system/vold am <path>/privacy/private-space/patches/system-vold/00*.patch
 ```
 
 ## Verification
