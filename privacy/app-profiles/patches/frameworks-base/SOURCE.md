@@ -30,6 +30,14 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 git -C frameworks/base am privacy/app-profiles/patches/frameworks-base/00*.patch
 ```
 
+## Landing 2026-12-16 of `0014` and `0015` `[measured]`
+
+Both landed with `git am` after `git apply --check`, on a clean tree with no build running: on the build tree
+(`/srv/oblivios/platform-primary`, head `2294808ee6a2`, from `bb277b9ab71e`) and on the emulator tree
+(`$HOME/aosp/platform-primary`, branch `oblivios-phase-c-emulator`, head `c28bf5658f33`, from `90ab4d64019e`). The two files equal
+those of the disposable repository by checksum on the build tree; not built. Type-checked with a scratch script against the
+classpaths of the last `lynx` build (`typecheck: OK`; a planted error in each file gives `FAILED`).
+
 ## Landing 2026-12-09 `[measured]`
 
 The twelve patches of the six App Profiles packages (`frameworks-base` 0001 to 0006, `packages-modules-permission`,

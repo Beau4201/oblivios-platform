@@ -31,6 +31,9 @@ SettingsLib's `AppInfoProvider` and is not part of this patch.
 (head `276f39733b3`, from `f30aef6ef66`, clean tree, no build running); the three files equal those of the disposable repository
 by checksum; not built.
 
+2026-12-16: `0006` and `0007` landed on the emulator tree (`$HOME/aosp/platform-primary`, branch `oblivios-phase-c-emulator`) with `git am`
+after `git apply --check` (head `3a0f0b55f7f`, from `5c3b14b7b1f1`, clean tree, no build running); not built.
+
 ## Checks `[measured]`
 
 Written in a disposable repository (`.worktrees/settings-app-profiles`, base `339e9278af3`, made with `git init`), never on
