@@ -1,5 +1,11 @@
 # Source record: network exit (ADR-178)
 
+## Landing 2026-12-16: the setup-style pages and the x86_64 `exitd` on the build tree
+
+`vendor/oblivios/exit` of the build tree moved by fast-forward from `31bb9d80b33c` to `dce1f107820b`, the head of the emulator
+tree (seven commits, as a `git bundle`), so both trees hold one commit. `app/` and `daemon/` equal this package. Not built there;
+the x86_64 `exitd` is used by the emulator only.
+
 ## Landing 2026-12-09: the per-user and per-package choice of App Profiles (Task 9, ADR-371)
 
 `app/` of this directory differed from `vendor/oblivios/exit/app` of the build tree in 14 files (`AndroidManifest.xml`,

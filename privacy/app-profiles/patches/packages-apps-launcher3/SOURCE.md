@@ -25,6 +25,8 @@ without `ItemInfoWithIcon.newIcon`. A profile's icon there shows no badge until 
 `0001` landed on the emulator tree with `git am` (head `6a0f36f486`, from `d9f8ac2406`) after `frameworks-libs-systemui/0001`; not
 built, not run on an image.
 
+2026-12-16: `0001` and `0002` landed on the build tree with `git am` (head `549b94d544`, from `d9f8ac2406ae`); not built there.
+
 ## Checks `[measured]`
 
 Written in a disposable repository (`.worktrees/launcher3-app-profiles`, base `d9f8ac2406ae`, made with `git init`) next to

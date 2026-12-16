@@ -50,7 +50,8 @@ Verification of Slice 2 patch `0003` (2026-12-16):
 - Build-server `javac` type-check (`typecheck-duress-frameworks.sh`, 2 production Java files):
   `errors in base: 0, in head: 0` -> `typecheck: OK`; planted-error control (`TC_PROBE_ALL=1`) ->
   `typecheck: FAILED`.
-- Not yet run: landing on the build tree, module and emulator build, and rows `PSP-004`, `PSP-006` on a device.
+- Landed with `0004` by `git am` on 2026-12-16 (owner): build tree `7cbd2cda7dfc` on `303192ade467`, emulator tree
+  `685d3ed7fd91` on `329a71e36745`, both clean. Not yet run: module and emulator build, and rows `PSP-004`, `PSP-006` on a device.
   The call sites in `DomainVerificationService` are covered by the type-check only.
 
 Verification of Slice 2 patch `0004` (2026-12-16):

@@ -20,6 +20,9 @@ not run on an image. The first `git am` failed because the patch was made with p
 repository is `frameworks/libs/systemui`, so the patch names `iconloaderlib/src/...`. `am --abort` left the tree as it was, and the
 patch in this package is the corrected one.
 
+2026-12-16: landed on the build tree with `git am` (head `94dae51`, from `2b48d4c9eeaf`) on the new branch `oblivios-2026110200`;
+the project stood on a detached head. Not built there.
+
 ## Checks `[measured]`
 
 Written in a disposable repository (`.worktrees/iconloaderlib-app-profiles`, base `2b48d4c9eeaf`, made with `git init`).
