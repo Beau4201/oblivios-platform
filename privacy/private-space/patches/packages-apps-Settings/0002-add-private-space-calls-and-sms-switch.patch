@@ -1,0 +1,113 @@
+From 60ed68d9be0c4897e5a05ac749339824b0975622 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Wed, 16 Dec 2026 19:34:50 +0100
+Subject: [PATCH] add private space calls and sms switch
+
+A switch on the Private Space page for PRIVATE_SPACE_ALLOW_CROSS_PROFILE_CALLS_SMS, off by default; its summary says that turning it on stores the call history and the messages of the space in the personal profile. PsBoolSettingPrefController is the shared base of the switches that are stored in the space's own secure settings.
+---
+ res/values/strings_ext.xml                    |  8 +++++
+ res/xml/private_space_settings.xml            |  7 +++++
+ .../users/PsAllowCallsSmsPrefController.java  | 15 +++++++++
+ .../users/PsBoolSettingPrefController.java    | 31 +++++++++++++++++++
+ 4 files changed, 61 insertions(+)
+ create mode 100644 src/com/android/settings/privatespace/users/PsAllowCallsSmsPrefController.java
+ create mode 100644 src/com/android/settings/privatespace/users/PsBoolSettingPrefController.java
+
+diff --git a/res/values/strings_ext.xml b/res/values/strings_ext.xml
+index 7a74b5a..fbd397c 100644
+--- a/res/values/strings_ext.xml
++++ b/res/values/strings_ext.xml
+@@ -279,6 +279,14 @@ This method can be particularly useful when GNSS is unavailable or unreliable, s
+         where strong authentication is required to unlock the storage.
+     </string>
+     
++    <string name="ps_allow_calls_sms_title">Open calls and messages in the personal profile</string>
++    <string name="ps_allow_calls_sms_description">
++        Off: calls and messages started in the private space are handled only by apps inside it,
++        and only emergency calls open the personal Phone app.
++        On: they open the personal Phone and Messaging apps, so the call history and the messages
++        are stored in the personal profile.
++    </string>
++
+     <string name="geocoder_title">Geocoder</string>
+     <string name="geocoder_footer">
+ "Forward and reverse geocoding are processes used to convert between geographic coordinates and human-readable addresses, respectively. Forward geocoding returns the coordinates for a given address, while reverse geocoding returns the address or addresses near a given set of coordinates. Apps can choose to use the geocoder selected here, which performs these lookups using a network-based service."
+diff --git a/res/xml/private_space_settings.xml b/res/xml/private_space_settings.xml
+index fbfe996..1d10f38 100644
+--- a/res/xml/private_space_settings.xml
++++ b/res/xml/private_space_settings.xml
+@@ -86,6 +86,13 @@
+             settings:controller="com.android.settings.privatespace.users.PsDisallowDelayedLockingPrefController"
+             settings:searchable="false" />
+ 
++        <SwitchPreferenceCompat
++            android:key="private_space_allow_calls_sms"
++            android:title="@string/ps_allow_calls_sms_title"
++            android:summary="@string/ps_allow_calls_sms_description"
++            settings:controller="com.android.settings.privatespace.users.PsAllowCallsSmsPrefController"
++            settings:searchable="false" />
++
+         <Preference
+             android:key="private_space_delete"
+             android:title="@string/private_space_delete_title"
+diff --git a/src/com/android/settings/privatespace/users/PsAllowCallsSmsPrefController.java b/src/com/android/settings/privatespace/users/PsAllowCallsSmsPrefController.java
+new file mode 100644
+index 0000000..8858d9a
+--- /dev/null
++++ b/src/com/android/settings/privatespace/users/PsAllowCallsSmsPrefController.java
+@@ -0,0 +1,15 @@
++package com.android.settings.privatespace.users;
++
++import android.content.Context;
++import android.ext.settings.ExtSettings;
++
++/**
++ * Whether calls and SMS started in the Private Space open the apps of the parent profile (ObliviOS PS-10). The
++ * system applies the change at once when this key of the space changes; this controller only writes it.
++ */
++public class PsAllowCallsSmsPrefController extends PsBoolSettingPrefController {
++
++    public PsAllowCallsSmsPrefController(Context ctx, String key) {
++        super(ctx, key, ExtSettings.PRIVATE_SPACE_ALLOW_CROSS_PROFILE_CALLS_SMS);
++    }
++}
+diff --git a/src/com/android/settings/privatespace/users/PsBoolSettingPrefController.java b/src/com/android/settings/privatespace/users/PsBoolSettingPrefController.java
+new file mode 100644
+index 0000000..5a1d274
+--- /dev/null
++++ b/src/com/android/settings/privatespace/users/PsBoolSettingPrefController.java
+@@ -0,0 +1,31 @@
++package com.android.settings.privatespace.users;
++
++import android.content.Context;
++import android.ext.settings.BoolSetting;
++import android.os.UserHandle;
++import android.util.Log;
++
++import com.android.settings.ext.BoolSettingPrefController;
++import com.android.settings.privatespace.PrivateSpaceMaintainer;
++
++/** A switch of the Private Space page that is stored in the secure settings of the space (ObliviOS PS-10, PS-16). */
++abstract class PsBoolSettingPrefController extends BoolSettingPrefController {
++
++    private static final String TAG = "PsBoolSettingPrefCtrl";
++
++    PsBoolSettingPrefController(Context ctx, String key, BoolSetting setting) {
++        super(ctx, key, setting, PrivateSpaceMaintainer.getInstance(ctx).getPrivateProfileHandle());
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        UserHandle privateSpaceUserHandle =
++                PrivateSpaceMaintainer.getInstance(mContext).getPrivateProfileHandle();
++        if (privateSpaceUserHandle == null) {
++            Log.w(TAG, "No private space user fetched, treating as unavailable");
++            return CONDITIONALLY_UNAVAILABLE;
++        }
++
++        return AVAILABLE;
++    }
++}
+-- 
+2.47.3
+

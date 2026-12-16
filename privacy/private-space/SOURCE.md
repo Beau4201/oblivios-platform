@@ -201,6 +201,44 @@ Verification of Slice 3 patch `0009` (2026-12-16):
 - `NOTICE` is unchanged: both files are counted (three other patches modify `Settings.java`, `0002` and `0007`
   `ExtSettings.java`).
 
+| Patch | Target | Subject | Files | Why it diverges from upstream |
+| --- | --- | --- | --- | --- |
+| `frameworks-base/0010-keep-private-space-calls-in-the-space.patch` | `PS-10` (`PSP-005`) | Calls and SMS of a Private Space reach the parent only when the owner allows it | `PrivateProfileCallFilters.java` (new), `DefaultCrossProfileIntentFiltersUtils.java`, `UserManagerService.java` | Upstream installs eight default cross-profile intent filters for a Private Space (`DIAL` three times, `CALL`, `CALL_BUTTON`, two emergency, `SMS/MMS`), all to the parent; `PSP-005` measured the forwarding to the dialer and messaging app of user 0 (`FAIL`), which stores the call history and the messages in the parent. The default list is split into the emergency pair and six calls-and-SMS filters; `PrivateProfileCallFilters.select` drops the six unless `ExtSettings.PRIVATE_SPACE_ALLOW_CROSS_PROFILE_CALLS_SMS` (`0009`) of the space is on, and `UserManagerService.setDefaultCrossProfileIntentFilters` uses it for a private profile. The emergency pair is never dropped. The switch is read only after `UserManagerService.systemReady` (`mCallFilterSettingsReady`): on an OTA `PackageManagerService.main` (`SystemServer.java:1392`) reinstalls the defaults before `installSystemProviders` (`:1678`), so only the pair is installed then and `systemReady` restores the full set for each space whose switch is on. A `ContentObserver` of the key for all users clears both directions and reinstalls the default set at once when the switch changes (`reapplyPrivateProfileCallFilters`, one at a time). This differs from the plan, which named a `MANAGE_USERS`-gated method `applyPrivateProfileCallFilters` on `UserManagerService`: that needs a new method of `IUserManager`, which the type-check jars cannot resolve, and adds an IPC endpoint; the observer adds none, and Settings only writes the key. |
+| `packages-apps-Settings/0002-add-private-space-calls-and-sms-switch.patch` | `PS-10` (`PSP-005`) | Switch on the Private Space page, off by default | `PsBoolSettingPrefController.java` (new), `PsAllowCallsSmsPrefController.java` (new), `private_space_settings.xml`, `strings_ext.xml` | One `SwitchPreferenceCompat` after "End session immediately on lock", bound to `ExtSettings.PRIVATE_SPACE_ALLOW_CROSS_PROFILE_CALLS_SMS` of the space; the summary says that turning it on stores the call history and the messages of the space in the personal profile. `PsBoolSettingPrefController` is the availability rule of `PsDisallowDelayedLockingPrefController` (no space present: unavailable) as a base for the switches of `0003`. |
+
+Verification of Slice 3 patches `0010` and `Settings 0002` (2026-12-16):
+
+- Host test (`bash privacy/private-space/test/run-private-filters.sh <frameworks/base at the base commit>`, the new
+  file extracted from the patch, the patched `DefaultCrossProfileIntentFiltersUtils.java` read as text):
+  `PrivateFilterSplitTest: OK (6 tests)` (emergency always installed, the six only when allowed, eight on and two off,
+  order and inputs kept, empty and unrelated lists, and the three lists of the Utils file: the emergency pair, six
+  calls and SMS filters, no overlap, union equal to the upstream set of eight). With `PATCH=none` it does not compile
+  (11 errors). Ten deliberate defects (`MUTANT=1` to `10`: the switch ignored in both directions, the emergency
+  filters dropped, the groups swapped, the allowed case handing back the caller's list, another order, and in the
+  Utils file an emergency filter missing, an emergency filter in the six, SMS missing from the six, a filter missing
+  from the upstream list) each end in an `AssertionError`, none in a compile error.
+- `git am` on a clone at the base of the series (`0006`, `0007`, `0009` applied before it): applied; the blobs equal
+  those of the disposable repository (`UserManagerService.java` `641c63e3437d`,
+  `DefaultCrossProfileIntentFiltersUtils.java` `3db78d46d0df`, `PrivateProfileCallFilters.java` `37521e02faa8`). The
+  base blobs equal those of the build tree (`bb277b9ab71e`, clean). Settings: `git am` of `0002` on the base
+  `f30aef6ef66d`: applied, the four blobs equal the disposable repository.
+- Build-server `javac` type-check of the series `0006`, `0007`, `0009`, `0010` together (8 production Java files, base
+  `d297368`): `errors in base: 3, in head: 3` (`logUserJourneyBegin` of `0005`, one `cannot find symbol` in
+  `UserManagerService.java` and the one of `ExtSettings.java`: gaps of the jars, not new) -> `typecheck: OK`;
+  planted-error control (`TC_PROBE_ALL=1`) -> `typecheck: FAILED`. The series compiles as a whole, so `0006` and `0010`
+  do not conflict in `UserManagerService.java` either.
+- Settings resources: build-server `aapt2 compile` of `res/values/strings_ext.xml` and `res/xml/private_space_settings.xml`:
+  base `aapt2 OK`, head `aapt2 OK`, planted-error control (an unescaped apostrophe) `aapt2 rc=1: unescaped apostrophe`.
+- Not covered by a test: the wiring in `UserManagerService` (the install branch, the observer, the boot restore) and
+  both Settings Java classes. The Settings Java files could not be compiled: the type-check script covers only
+  `frameworks/base`, and the build server holds no Settings jar; the two classes repeat the imports and calls of
+  `PsDisallowDelayedLockingPrefController`. Not read: whether the settings provider answers for a user created a
+  moment before (the read falls back to off on an exception), whether the observer's four-argument `onChange` receives
+  the user id when registered for `UserHandle.ALL` (read in `ContentObserver.java:175-240`: for the system uid the
+  user id is passed through), and where the stored call-log entry lands (`PSP-005` step 3).
+- `NOTICE`: `DefaultCrossProfileIntentFiltersUtils.java` and `private_space_settings.xml` are counted as modified files
+  for the first time (both with a header); `PrivateProfileCallFilters.java` and the two Settings classes as created.
+
 ## Apply
 
 With no build running and clean build trees:

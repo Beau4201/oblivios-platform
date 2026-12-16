@@ -1,0 +1,253 @@
+From 4b1a981249e6292adc77f733010d82da8f1d255a Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Wed, 16 Dec 2026 19:33:23 +0100
+Subject: [PATCH] keep private space calls in the space
+
+The default cross-profile intent filters of a Private Space send DIAL, CALL, CALL_BUTTON and SMS/MMS to the parent, so the call history and the messages of the space land in the personal profile. The six filters are now installed only when PRIVATE_SPACE_ALLOW_CROSS_PROFILE_CALLS_SMS is on; the emergency pair always stays. A change of the setting re-installs the set at once, and the set is restored at boot after an OTA, which installs the emergency pair because the settings provider does not exist yet.
+---
+ ...DefaultCrossProfileIntentFiltersUtils.java |  27 +++++
+ .../server/pm/PrivateProfileCallFilters.java  |  35 ++++++
+ .../android/server/pm/UserManagerService.java | 110 +++++++++++++++++-
+ 3 files changed, 168 insertions(+), 4 deletions(-)
+ create mode 100644 services/core/java/com/android/server/pm/PrivateProfileCallFilters.java
+
+diff --git a/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java b/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
+index fb28231..3db78d4 100644
+--- a/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
++++ b/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
+@@ -795,6 +795,33 @@ public class DefaultCrossProfileIntentFiltersUtils {
+                     .addDataScheme("mmsto")
+                     .build();
+ 
++    /**
++     * ObliviOS (PS-10): the filters of the Private Space that are always installed; an emergency call
++     * must reach the dialer of the parent whatever the owner chose for the other calls.
++     */
++    public static List<DefaultCrossProfileIntentFilter> getDefaultPrivateProfileEmergencyFilters() {
++        return Arrays.asList(
++                EMERGENCY_CALL_DATA,
++                EMERGENCY_CALL_MIME
++        );
++    }
++
++    /**
++     * ObliviOS (PS-10): the filters of the Private Space that send calls and SMS to the parent, and
++     * with them the call history and the messages; installed only when the owner allows it. Together
++     * with {@link #getDefaultPrivateProfileEmergencyFilters()} they are the upstream default set.
++     */
++    public static List<DefaultCrossProfileIntentFilter> getDefaultPrivateProfileCallsSmsFilters() {
++        return Arrays.asList(
++                DIAL_MIME_PRIVATE_PROFILE,
++                DIAL_DATA_PRIVATE_PROFILE,
++                DIAL_RAW_PRIVATE_PROFILE,
++                CALL_PRIVATE_PROFILE,
++                CALL_BUTTON_PRIVATE_PROFILE,
++                SMS_MMS_PRIVATE_PROFILE
++        );
++    }
++
+     public static List<DefaultCrossProfileIntentFilter> getDefaultPrivateProfileFilters() {
+         return Arrays.asList(
+                 DIAL_MIME_PRIVATE_PROFILE,
+diff --git a/services/core/java/com/android/server/pm/PrivateProfileCallFilters.java b/services/core/java/com/android/server/pm/PrivateProfileCallFilters.java
+new file mode 100644
+index 0000000..37521e0
+--- /dev/null
++++ b/services/core/java/com/android/server/pm/PrivateProfileCallFilters.java
+@@ -0,0 +1,35 @@
++/*
++ * Copyright (C) 2026 ObliviOS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.server.pm;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * ObliviOS (PS-10): which default cross-profile intent filters a Private Space gets. The filters that send
++ * calls and SMS to the parent put the call history and the messages of the space into the parent, so they
++ * are installed only when the owner allows it; the emergency filters are never dropped.
++ */
++final class PrivateProfileCallFilters {
++    private PrivateProfileCallFilters() {}
++
++    /**
++     * @return {@code all} when {@code allowCallsSms}, else {@code all} without the members of
++     *         {@code callsSms}, in the order of {@code all}. A new list is returned; none is changed.
++     */
++    static <T> List<T> select(List<T> all, List<T> callsSms, boolean allowCallsSms) {
++        if (allowCallsSms) {
++            return new ArrayList<>(all);
++        }
++        final List<T> kept = new ArrayList<>(all.size());
++        for (T filter : all) {
++            if (!callsSms.contains(filter)) {
++                kept.add(filter);
++            }
++        }
++        return kept;
++    }
++}
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index ee01dc9..641c63e 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -111,6 +111,7 @@ import android.content.pm.parsing.FrameworkParsingPackageUtils;
+ import android.content.res.Configuration;
+ import android.content.res.Resources;
+ import android.database.ContentObserver;
++import android.ext.settings.ExtSettings;
+ import android.graphics.Bitmap;
+ import android.multiuser.Flags;
+ import android.net.Uri;
+@@ -229,6 +230,7 @@ import java.nio.file.Path;
+ import java.nio.file.PathMatcher;
+ import java.util.ArrayList;
+ import java.util.Arrays;
++import java.util.Collection;
+ import java.util.Collections;
+ import java.util.HashMap;
+ import java.util.LinkedList;
+@@ -708,6 +710,92 @@ public class UserManagerService extends IUserManager.Stub {
+                 setOrUpdateAutoLockPreferenceForPrivateProfile(autoLockPreference);
+             }
+         }
++
++        // ObliviOS (PS-10): the key is registered for all users; a change of a Private Space installs
++        // or removes the filters that route its calls and SMS to the parent
++        @Override
++        public void onChange(boolean selfChange, Collection<Uri> uris, int flags, UserHandle user) {
++            for (Uri uri : uris) {
++                if (TextUtils.equals(uri.getLastPathSegment(),
++                        Settings.Secure.PRIVATE_SPACE_ALLOW_CROSS_PROFILE_CALLS_SMS)) {
++                    reapplyPrivateProfileCallFilters(user.getIdentifier());
++                } else {
++                    onChange(selfChange, uri);
++                }
++            }
++        }
++    }
++
++    /**
++     * ObliviOS (PS-10): false until {@link #systemReady}; the package manager installs the default
++     * filters of a Private Space on an OTA before the settings provider exists, so the switch cannot
++     * be read until then and only the emergency filters are installed.
++     */
++    private volatile boolean mCallFilterSettingsReady;
++
++    private boolean mayRouteCallsSmsToParent(@UserIdInt int profileUserId) {
++        if (!mCallFilterSettingsReady) {
++            return false;
++        }
++        // the key is protected for Settings: read it as the system, not as the caller of a user creation
++        final long identity = Binder.clearCallingIdentity();
++        try {
++            return ExtSettings.PRIVATE_SPACE_ALLOW_CROSS_PROFILE_CALLS_SMS.get(mContext, profileUserId);
++        } catch (RuntimeException e) {
++            Slog.w(LOG_TAG, "Cannot read the calls and SMS switch of user " + profileUserId
++                    + "; routing them is off", e);
++            return false;
++        } finally {
++            Binder.restoreCallingIdentity(identity);
++        }
++    }
++
++    /**
++     * ObliviOS (PS-10): replaces the default cross-profile filters of a Private Space by the set its
++     * switch allows, the way the OTA update does (clear both directions, install the default).
++     */
++    private void reapplyPrivateProfileCallFilters(@UserIdInt int profileUserId) {
++        final UserTypeDetails details = getUserTypeDetailsNoChecks(profileUserId);
++        if (details == null || !UserManager.isUserTypePrivateProfile(details.getName())) {
++            return;
++        }
++        final int parentUserId = getProfileParentIdUnchecked(profileUserId);
++        if (parentUserId == profileUserId || parentUserId == UserHandle.USER_NULL) {
++            return;
++        }
++        final CrossProfileIntentFilterHelper helper =
++                mPm.mInjector.getCrossProfileIntentFilterHelper();
++        // one at a time: a clear between the installs of another call would leave a filter missing
++        synchronized (mCallFilterReapplyLock) {
++            helper.clearCrossProfileIntentFilters(profileUserId, mContext.getOpPackageName(),
++                    parentUserId);
++            helper.clearCrossProfileIntentFilters(parentUserId, mContext.getOpPackageName(),
++                    profileUserId);
++            setDefaultCrossProfileIntentFilters(profileUserId, details,
++                    getEffectiveUserRestrictions(profileUserId), parentUserId);
++        }
++        mPm.scheduleWritePackageRestrictions(profileUserId);
++        mPm.scheduleWritePackageRestrictions(parentUserId);
++    }
++
++    private final Object mCallFilterReapplyLock = new Object();
++
++    /** ObliviOS (PS-10): after an OTA only the emergency filters are installed; restore the allowed set. */
++    private void reapplyAllowedPrivateProfileCallFilters() {
++        final ArrayList<Integer> profileIds = new ArrayList<>();
++        synchronized (mUsersLock) {
++            for (int i = 0; i < mUsers.size(); i++) {
++                final UserInfo info = mUsers.valueAt(i).info;
++                if (info.isPrivateProfile() && !info.partial) {
++                    profileIds.add(info.id);
++                }
++            }
++        }
++        for (int profileUserId : profileIds) {
++            if (mayRouteCallsSmsToParent(profileUserId)) {
++                reapplyPrivateProfileCallFilters(profileUserId);
++            }
++        }
+     }
+ 
+     private final String ACTION_DISABLE_QUIET_MODE_AFTER_UNLOCK =
+@@ -1337,6 +1425,15 @@ public class UserManagerService extends IUserManager.Stub {
+                             mainUserId));
+         }
+ 
++        // ObliviOS (PS-10): from here the switch of a Private Space can be read; a change of it is
++        // applied at once, and the set it allows is restored once for the spaces that exist
++        mCallFilterSettingsReady = true;
++        mContext.getContentResolver().registerContentObserverAsUser(
++                Settings.Secure.getUriFor(
++                        Settings.Secure.PRIVATE_SPACE_ALLOW_CROSS_PROFILE_CALLS_SMS), false,
++                mPrivateSpaceAutoLockSettingsObserver, UserHandle.ALL);
++        mHandler.post(this::reapplyAllowedPrivateProfileCallFilters);
++
+         if (android.multiuser.Flags.enablePrivateSpaceAutolockOnRestarts()) {
+             autoLockPrivateSpace();
+         }
+@@ -7011,8 +7108,14 @@ public class UserManagerService extends IUserManager.Stub {
+         if (profileDetails == null || !profileDetails.isProfile()) {
+             return;
+         }
+-        final List<DefaultCrossProfileIntentFilter> filters =
++        List<DefaultCrossProfileIntentFilter> filters =
+                 profileDetails.getDefaultCrossProfileIntentFilters();
++        if (UserManager.isUserTypePrivateProfile(profileDetails.getName())) {
++            // ObliviOS (PS-10): calls and SMS go to the parent only when the owner allows it
++            filters = PrivateProfileCallFilters.select(filters,
++                    DefaultCrossProfileIntentFiltersUtils.getDefaultPrivateProfileCallsSmsFilters(),
++                    mayRouteCallsSmsToParent(profileUserId));
++        }
+         if (filters.isEmpty()) {
+             return;
+         }
+@@ -7022,10 +7125,9 @@ public class UserManagerService extends IUserManager.Stub {
+                 profileRestrictions.getBoolean(
+                         UserManager.DISALLOW_SHARE_INTO_MANAGED_PROFILE,
+                         /* defaultValue = */ false);
+-        final int size = profileDetails.getDefaultCrossProfileIntentFilters().size();
++        final int size = filters.size();
+         for (int i = 0; i < size; i++) {
+-            final DefaultCrossProfileIntentFilter filter =
+-                    profileDetails.getDefaultCrossProfileIntentFilters().get(i);
++            final DefaultCrossProfileIntentFilter filter = filters.get(i);
+             if (disallowSharingIntoProfile && filter.letsPersonalDataIntoProfile) {
+                 continue;
+             }
+-- 
+2.47.3
+
