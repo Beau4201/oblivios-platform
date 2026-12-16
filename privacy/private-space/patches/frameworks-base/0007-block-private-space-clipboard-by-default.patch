@@ -1,0 +1,129 @@
+From 7f36e64cebedafb7d98c1f76fa19796ca085f3bf Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Wed, 16 Dec 2026 19:21:30 +0100
+Subject: [PATCH] block private space clipboard by default
+
+An unset cross_profile_clipboard_access follows FOLLOW_DEFAULT for every user, so a copy in the Private Space reaches user 0 and the reverse. IntSetting gets a package-private per-user default (twin of BoolSetting.withPerUserDefault) and the setting resolves BLOCK for a Private Space. A stored value, also FOLLOW_DEFAULT, stays the owner's choice.
+---
+ .../CrossProfileClipboardAccessSettings.java  |  8 +++--
+ .../android/ext/settings/ExtSettings.java     |  3 +-
+ .../java/android/ext/settings/IntSetting.java | 34 +++++++++++++++++--
+ 3 files changed, 38 insertions(+), 7 deletions(-)
+
+diff --git a/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java b/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java
+index 5e70abf..9d9bb02 100644
+--- a/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java
++++ b/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java
+@@ -12,10 +12,12 @@ public class CrossProfileClipboardAccessSettings {
+     public static final int ALLOW_EXPORT_DEFAULTS_ONLY = 2;
+     public static final int BLOCK = 3;
+ 
+-    public static final IntSetting CROSS_PROFILE_CLIPBOARD_ACCESS_SETTINGS = new IntSetting(
++    public static final IntSetting CROSS_PROFILE_CLIPBOARD_ACCESS_SETTINGS =
++            IntSetting.withPerUserDefault(
+             Setting.Scope.PER_USER, Settings.Secure.CROSS_PROFILE_CLIPBOARD_ACCESS,
+-            // default
+-            FOLLOW_DEFAULT,
++            // ObliviOS (PS-14): an unset value of a Private Space blocks the clipboard both ways;
++            // a stored value, also FOLLOW_DEFAULT, is the owner's choice and is kept
++            (ctx, userId) -> ExtSettings.isPrivateProfileUser(ctx, userId) ? BLOCK : FOLLOW_DEFAULT,
+             // valid values
+             FOLLOW_DEFAULT, ALLOW_IMPORT_DEFAULTS_ONLY, ALLOW_EXPORT_DEFAULTS_ONLY, BLOCK
+     );
+diff --git a/core/java/android/ext/settings/ExtSettings.java b/core/java/android/ext/settings/ExtSettings.java
+index ca6e1fe..a4e7ae9 100644
+--- a/core/java/android/ext/settings/ExtSettings.java
++++ b/core/java/android/ext/settings/ExtSettings.java
+@@ -168,7 +168,8 @@ public class ExtSettings {
+         return ctx -> ctx.getString(res);
+     }
+ 
+-    private static boolean isPrivateProfileUser(Context ctx, int userId) {
++    // ObliviOS (PS-14): package-private, CrossProfileClipboardAccessSettings uses it as well
++    static boolean isPrivateProfileUser(Context ctx, int userId) {
+         UserManager um = ctx.getSystemService(UserManager.class);
+         if (um == null) {
+             Log.w("ExtSettings", "UserManager unavailable; defaulting delayed-locking disallow "
+diff --git a/core/java/android/ext/settings/IntSetting.java b/core/java/android/ext/settings/IntSetting.java
+index bffc35a..a448276 100644
+--- a/core/java/android/ext/settings/IntSetting.java
++++ b/core/java/android/ext/settings/IntSetting.java
+@@ -10,6 +10,8 @@ import android.annotation.Nullable;
+ import android.annotation.SystemApi;
+ import android.content.Context;
+ 
++import java.util.Objects;
++import java.util.function.ToIntBiFunction;
+ import java.util.function.ToIntFunction;
+ 
+ /** @hide */
+@@ -19,10 +21,29 @@ public class IntSetting extends Setting<IntSetting> {
+     private volatile ToIntFunction<Context> defaultValueSupplier;
+ 
+     @Nullable private final int[] validValues;
++    @Nullable private final ToIntBiFunction<Context, Integer> perUserDefault;
+ 
+     private IntSetting(@NonNull Scope scope, @NonNull String key, @Nullable int[] validValues) {
++        this(scope, key, validValues, null);
++    }
++
++    private IntSetting(@NonNull Scope scope, @NonNull String key, @Nullable int[] validValues,
++            @Nullable ToIntBiFunction<Context, Integer> perUserDefault) {
+         super(scope, key);
+         this.validValues = validValues;
++        this.perUserDefault = perUserDefault;
++    }
++
++    /**
++     * ObliviOS (PS-14): package-private twin of {@code BoolSetting.withPerUserDefault}; the default
++     * is resolved on every read for the user asked for and is never cached, so one instance can
++     * give a Private Space another default than the other users.
++     *
++     * @hide
++     */
++    static IntSetting withPerUserDefault(@NonNull Scope scope, @NonNull String key,
++            @NonNull ToIntBiFunction<Context, Integer> perUserDefault, @NonNull int... validValues) {
++        return new IntSetting(scope, key, validValues, Objects.requireNonNull(perUserDefault));
+     }
+ 
+     public IntSetting(@NonNull Scope scope, @NonNull String key, int defaultValue) {
+@@ -68,7 +89,7 @@ public class IntSetting extends Setting<IntSetting> {
+         String valueStr = getRaw(ctx, userId);
+ 
+         if (valueStr == null) {
+-            return getDefaultValue(ctx);
++            return getDefaultValue(ctx, userId);
+         }
+ 
+         int value;
+@@ -76,11 +97,11 @@ public class IntSetting extends Setting<IntSetting> {
+             value = Integer.parseInt(valueStr);
+         } catch (NumberFormatException e) {
+             e.printStackTrace();
+-            return getDefaultValue(ctx);
++            return getDefaultValue(ctx, userId);
+         }
+ 
+         if (!validateValue(value)) {
+-            return getDefaultValue(ctx);
++            return getDefaultValue(ctx, userId);
+         }
+ 
+         return value;
+@@ -100,6 +121,13 @@ public class IntSetting extends Setting<IntSetting> {
+         defaultValue = val;
+     }
+ 
++    private int getDefaultValue(Context ctx, int userId) {
++        if (perUserDefault != null) {
++            return perUserDefault.applyAsInt(ctx, userId);
++        }
++        return getDefaultValue(ctx);
++    }
++
+     private int getDefaultValue(Context ctx) {
+         ToIntFunction<Context> supplier = defaultValueSupplier;
+         if (supplier != null) {
+-- 
+2.47.3
+

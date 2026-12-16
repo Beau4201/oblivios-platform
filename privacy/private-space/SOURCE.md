@@ -122,7 +122,37 @@ Verification of Slice 3 patch `0006` (2026-12-16):
   `onTransact` (general Binder behaviour, to be shown by the emulator run), whether `UserManagerCache` is active in
   `system_server` (generated code), `getUserCreationTime` and `isUserNameSet` (their guards were read only to the first lines
   and they are not gated by `0006`).
-- `NOTICE` is unchanged: `UserManagerService.java` is counted since `0004` and `HiddenProfileGate.java` is a new file.
+- `NOTICE`: `UserManagerService.java` is counted since `0004`; `HiddenProfileGate.java` is a new file and was added to
+  the count of created files (418 to 419) together with `0007`.
+
+| Patch | Target | Subject | Files | Why it diverges from upstream |
+| --- | --- | --- | --- | --- |
+| `frameworks-base/0007-block-private-space-clipboard-by-default.patch` | `PS-14` (`PSP-013`) | An unset cross-profile clipboard setting of a Private Space blocks both directions | `IntSetting.java`, `CrossProfileClipboardAccessSettings.java`, `ExtSettings.java` | Upstream (GrapheneOS) resolves an unset `cross_profile_clipboard_access` to `FOLLOW_DEFAULT` for every user: `ClipboardService.java:1091` and `:1126` then copy a clip made in the Private Space into user 0 and the reverse. `IntSetting` could not carry a default per user (its supplier has no user id and caches its result), so it gets the package-private `withPerUserDefault`, the twin of the one `0002` added to `BoolSetting`. The setting now resolves `BLOCK` for a Private Space and `FOLLOW_DEFAULT` for the others. A stored value, also `0`, is the owner's choice and wins. `ExtSettings.isPrivateProfileUser` (from `0002`) becomes package-private for the second reader. The page of the Private Space in Settings reads the same setting through a context of the space and needs no change. The drag path (`DragState.java:515-519`) reads only the export side of the source user, so a drag from user 0 into a window of the space is not stopped by this patch (finding `PS-20`). |
+
+Verification of Slice 3 patch `0007` (2026-12-16):
+
+- Host test (`bash privacy/private-space/test/run-clipboard-default.sh <frameworks/base at the base commit>`, the two
+  upstream files patched, `ExtSettings` a stub): `CrossProfileClipboardDefaultTest: OK (9 tests)`. With
+  `PATCH=none` the first test fails (`private space unset is BLOCK`). Fifteen deliberate defects (`MUTANT=1` to `15`:
+  the Private Space default not `BLOCK`, every user `BLOCK`, the type check inverted, the owner default changed, the
+  user of the context in place of the user asked for, each of the three fallbacks (unset, unparsable, invalid) not
+  asking the per-user default, the default cached, ignored, the valid values dropped, the supplier cache lost, a
+  stored `0` read as unset, and the export or import gate of `BLOCK` opened) each end in an `AssertionError` of the
+  test, none in a compile error.
+- `git am` of `0007` on the base commit in a second local repository: applied; the blobs equal those of the
+  disposable repository (`IntSetting.java` `a448276bd0d5`, `CrossProfileClipboardAccessSettings.java`
+  `9d9bb02d6144`, `ExtSettings.java` `a4e7ae9b87bf`); the base blobs equal those of the build tree
+  (`bffc35ae75cc`, `5e70abf069cb`, `ca6e1fe47c92`, tree clean at `bb277b9ab71e`).
+- Build-server `javac` type-check (`typecheck-duress-frameworks.sh`, 3 production Java files, base `2637139`):
+  `errors in base: 1, in head: 1` (the same `cannot find symbol` of `ExtSettings.java`, an upstream gap of the jars)
+  -> `typecheck: OK`; planted-error control (`TC_PROBE_ALL=1`) -> `typecheck: FAILED`.
+- Not covered by a test: that `ExtSettings.isPrivateProfileUser` answers `true` for the space inside
+  `system_server`, where `ClipboardService` and `DragState` call it with the system context (`getUserInfo` of
+  another user); it returns `false` on a `SecurityException`, which would leave the old default of `FOLLOW_DEFAULT`
+  (fail open). `PSP-013` measures it on an image. Not read: any other reader of the setting outside the three found
+  by a search of `frameworks/base`, `packages/apps/Settings` and `packages/providers`.
+- `NOTICE`: `IntSetting.java` (header) and `CrossProfileClipboardAccessSettings.java` (no header) are counted as
+  modified files for the first time; `ExtSettings.java` was counted before.
 
 ## Apply
 
