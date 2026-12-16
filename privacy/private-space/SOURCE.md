@@ -179,6 +179,28 @@ Verification of Slice 3 patch `0008` (2026-12-16):
 - `NOTICE`: `ManagedServices.java` is counted as a modified file for the first time and `PrivateSpaceListenerGate.java`
   as a created one.
 
+| Patch | Target | Subject | Files | Why it diverges from upstream |
+| --- | --- | --- | --- | --- |
+| `frameworks-base/0009-add-private-space-calls-and-accessibility-settings.patch` | `PS-10`, `PS-16` (consumers `0010`, `0011`) | Two per-user switches of the Private Space, off by default | `Settings.java`, `ExtSettings.java` | Adds `Settings.Secure.PRIVATE_SPACE_ALLOW_CROSS_PROFILE_CALLS_SMS` and `PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY` (`@Protected(readWrite = SETTINGS)`, the form of `CROSS_PROFILE_CLIPBOARD_ACCESS`) and the two `BoolSetting` entries of `ExtSettings` (`PER_USER`, default `false`). A search of `frameworks/base`, `packages/providers/SettingsProvider` and `packages/apps/Settings` finds no validator, backup or protected list that names `CROSS_PROFILE_CLIPBOARD_ACCESS` or `DISALLOW_DELAYED_LOCKING_ON_USER_STOP` besides the annotation and `ExtSettings` (the same holds for `SCREENSHOT_TIMESTAMP_EXIF`), so nothing else needs the keys. The patch has no behaviour of its own: `0010` and `0011` read the switches. |
+
+Verification of Slice 3 patch `0009` (2026-12-16):
+
+- Check (`bash privacy/private-space/test/run-private-space-settings.sh <frameworks/base at the base commit>`): it
+  reads the two patched files and asserts that each key is declared once, protected for Settings only, with a unique
+  key string, and that its `ExtSettings` entry is a per-user `BoolSetting` of that constant with default `false`:
+  `private-space settings check: OK (2 keys)`. With `PATCH=none` it fails (`declared 0 times`). Six deliberate defects
+  (`MUTANT=1` to `6`: a different key string, one constant unprotected, protected for another package, one entry on
+  by default, one entry not per user, one entry missing) each end in `FAIL`. The patch holds no logic to run; the
+  switches are exercised by the tests of `0010` and `0011`.
+- `git am`: the `ExtSettings.java` hunk checks against the tree after `0007` (`git apply --check` rc 0); the base
+  blobs equal those of the build tree (`Settings.java` `cc6d878a7f67`, `ExtSettings.java` `ca6e1fe47c92`, tree clean
+  at `bb277b9ab71e`).
+- Build-server `javac` type-check (2 production Java files, base `684b97e`): `errors in base: 1, in head: 1` (the
+  same `cannot find symbol` of `ExtSettings.java` that `0007` met) -> `typecheck: OK`; planted-error control
+  (`TC_PROBE_ALL=1`) -> `typecheck: FAILED`.
+- `NOTICE` is unchanged: both files are counted (three other patches modify `Settings.java`, `0002` and `0007`
+  `ExtSettings.java`).
+
 ## Apply
 
 With no build running and clean build trees:
