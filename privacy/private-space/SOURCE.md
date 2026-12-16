@@ -387,6 +387,13 @@ doubling to the same last wait of 51200 ms (ADR-464). Landed by `git am` on 2026
 | --- | --- | --- |
 | `packages-apps-Settings/0004-add-compartments-row-to-private-space.patch` | Settings `a2ffdb02d5f` | A "Compartments" row on the Private Space settings page (`PsCompartmentsPrefController`): it starts `ExitAppsActivity` with `org.oblivios.exit.USER_ID` of the space, and is absent without a space or without the page of the system image |
 | `packages-apps-Settings/0005-say-that-vpn-does-not-cover-private-space.patch` | on `0004` | A footer of its own, so that no translation of the upstream footer hides it: a VPN of the main profile does not cover Private space |
+| `packages-modules-DnsResolver/0001-split-the-dns-cache-per-user.patch` | `packages/modules/DnsResolver` `bd3f795`, on the exit patches | An entry of the answer cache belongs to the user of the app that asked (`statp->uid / AID_USER_OFFSET`): userId in the entry, its hash and its comparison, so a pending request waits for the same user only |
+
+- DnsResolver: `res_cache.cpp`, `res_send.cpp` and `ExitMaskList.cpp` pass a syntax-only compile with the module build's
+  command and the planted error fails; without the patched header `res_send.cpp` does not compile. The new test
+  `CachePartitionedByUser` is not compiled (no test target in the build tree's last build) and not run: the module build
+  and `resolv_cache_unit_test` are its check. Not split: the reverse lookup `resolv_gethostbyaddr_from_cache` and
+  `resolv_cache_get_expiration` have no caller outside tests.
 
 - `test/run-compartments-row.sh`: the controller of `0004` against stubs passes; without the patch it fails; six
   deliberate defects each fail it. The controller compiles against the Settings class path of the build tree and a

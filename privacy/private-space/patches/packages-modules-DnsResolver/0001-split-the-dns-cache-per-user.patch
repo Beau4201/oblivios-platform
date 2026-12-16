@@ -1,0 +1,255 @@
+From 95084b872c32b9885cfd244338e662907d0c1eee Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 16 Dec 2026 22:19:43 +0100
+Subject: [PATCH] resolver: split the DNS cache per user
+
+---
+ res_cache.cpp                    | 29 ++++++++++++++++++-----------
+ res_send.cpp                     | 17 ++++++++++-------
+ resolv_cache.h                   |  9 ++++++---
+ tests/resolv_cache_unit_test.cpp | 20 ++++++++++++++++++++
+ 4 files changed, 54 insertions(+), 21 deletions(-)
+
+diff --git a/res_cache.cpp b/res_cache.cpp
+index f1c002d..67eab2d 100644
+--- a/res_cache.cpp
++++ b/res_cache.cpp
+@@ -711,6 +711,7 @@ struct Entry {
+     int answerlen;
+     time_t expires; /* time_t when the entry isn't valid any more */
+     int id;         /* for debugging purpose */
++    uint32_t userId; /* ObliviOS (PS-11): the user whose app asked */
+ };
+ 
+ /*
+@@ -830,14 +831,16 @@ static void entry_mru_add(Entry* e, Entry* list) {
+ 
+ /* initialize an Entry as a search key, this also checks the input query packet
+  * returns 1 on success, or 0 in case of unsupported/malformed data */
+-static int entry_init_key(Entry* e, span<const uint8_t> query) {
++static int entry_init_key(Entry* e, span<const uint8_t> query, uint32_t userId) {
+     DnsPacket pack[1];
+     _dnsPacket_init(pack, query.data(), query.size());
+ 
+     memset(e, 0, sizeof(*e));
+     e->query = query.data();
+     e->querylen = query.size();
+-    e->hash = _dnsPacket_hashQuery(pack);
++    e->userId = userId;
++    // An odd factor, so that no two users share the hash of one query: a pending request is found by its hash.
++    e->hash = _dnsPacket_hashQuery(pack) ^ (userId * 0x9e3779b1u);
+ 
+     return _dnsPacket_checkQuery(pack);
+ }
+@@ -852,6 +855,7 @@ static Entry* entry_alloc(const Entry* init, span<const uint8_t> answer) {
+     if (e == NULL) return e;
+ 
+     e->hash = init->hash;
++    e->userId = init->userId;
+     e->query = (const uint8_t*) (e + 1);
+     e->querylen = init->querylen;
+ 
+@@ -868,7 +872,7 @@ static Entry* entry_alloc(const Entry* init, span<const uint8_t> answer) {
+ static int entry_equals(const Entry* e1, const Entry* e2) {
+     DnsPacket pack1[1], pack2[1];
+ 
+-    if (e1->querylen != e2->querylen) {
++    if (e1->userId != e2->userId || e1->querylen != e2->querylen) {
+         return 0;
+     }
+     _dnsPacket_init(pack1, e1->query, e1->querylen);
+@@ -1112,14 +1116,15 @@ static void cache_notify_waiting_tid_locked(struct Cache* cache, const Entry* ke
+     }
+ }
+ 
+-void _resolv_cache_query_failed(unsigned netid, span<const uint8_t> query, uint32_t flags) {
++void _resolv_cache_query_failed(unsigned netid, span<const uint8_t> query, uint32_t flags,
++                                uint32_t userId) {
+     // We should not notify with these flags.
+     if (flags & (ANDROID_RESOLV_NO_CACHE_STORE | ANDROID_RESOLV_NO_CACHE_LOOKUP)) {
+         return;
+     }
+     Entry key[1];
+ 
+-    if (!entry_init_key(key, query)) return;
++    if (!entry_init_key(key, query, userId)) return;
+ 
+     std::lock_guard guard(cache_mutex);
+ 
+@@ -1301,7 +1306,8 @@ bool resolv_exit_masks_query(span<const uint8_t> query) {
+ }
+ 
+ ResolvCacheStatus resolv_cache_lookup(unsigned netid, span<const uint8_t> query,
+-                                      span<uint8_t> answer, int* answerlen, uint32_t flags) {
++                                      span<uint8_t> answer, int* answerlen, uint32_t flags,
++                                      uint32_t userId) {
+     // Skip cache lookup, return RESOLV_CACHE_NOTFOUND directly so that it is
+     // possible to cache the answer of this query.
+     // If ANDROID_RESOLV_NO_CACHE_STORE is set, return RESOLV_CACHE_SKIP to skip possible cache
+@@ -1321,7 +1327,7 @@ ResolvCacheStatus resolv_cache_lookup(unsigned netid, span<const uint8_t> query,
+     LOG(DEBUG) << __func__ << ": lookup";
+ 
+     /* we don't cache malformed queries */
+-    if (!entry_init_key(&key, query)) {
++    if (!entry_init_key(&key, query, userId)) {
+         LOG(INFO) << __func__ << ": unsupported query";
+         return RESOLV_CACHE_UNSUPPORTED;
+     }
+@@ -1405,7 +1411,8 @@ ResolvCacheStatus resolv_cache_lookup(unsigned netid, span<const uint8_t> query,
+     return RESOLV_CACHE_FOUND;
+ }
+ 
+-int resolv_cache_add(unsigned netid, span<const uint8_t> query, span<const uint8_t> answer) {
++int resolv_cache_add(unsigned netid, span<const uint8_t> query, span<const uint8_t> answer,
++                     uint32_t userId) {
+     Entry key[1];
+     Entry* e;
+     Entry** lookup;
+@@ -1414,7 +1421,7 @@ int resolv_cache_add(unsigned netid, span<const uint8_t> query, span<const uint8
+ 
+     /* don't assume that the query has already been cached
+      */
+-    if (!entry_init_key(key, query)) {
++    if (!entry_init_key(key, query, userId)) {
+         LOG(INFO) << __func__ << ": passed invalid query?";
+         return -EINVAL;
+     }
+@@ -2008,8 +2015,8 @@ int resolv_cache_get_expiration(unsigned netid, span<const uint8_t> query, time_
+     Entry key;
+     *expiration = -1;
+ 
+-    // A malformed query is not allowed.
+-    if (!entry_init_key(&key, query)) {
++    // A malformed query is not allowed. Only tests ask this; it reads the entries of user 0.
++    if (!entry_init_key(&key, query, 0)) {
+         LOG(WARNING) << __func__ << ": unsupported query";
+         return -EINVAL;
+     }
+diff --git a/res_send.cpp b/res_send.cpp
+index c50b930..d2ab997 100644
+--- a/res_send.cpp
++++ b/res_send.cpp
+@@ -508,7 +508,10 @@ int res_nsend(ResState* statp, span<const uint8_t> msg, span<uint8_t> ans, int*
+ 
+     int anslen = 0;
+     Stopwatch cacheStopwatch;
+-    ResolvCacheStatus cache_status = resolv_cache_lookup(statp->netid, msg, ans, &anslen, flags);
++    // ObliviOS (PS-11): the cache is split per user, so that a Private Space never learns from the owner's queries or back.
++    const uint32_t userId = statp->uid / AID_USER_OFFSET;
++    ResolvCacheStatus cache_status =
++            resolv_cache_lookup(statp->netid, msg, ans, &anslen, flags, userId);
+     const int32_t cacheLatencyUs = saturate_cast<int32_t>(cacheStopwatch.timeTakenUs());
+     if (cache_status == RESOLV_CACHE_FOUND) {
+         HEADER* hp = (HEADER*)(void*)ans.data();
+@@ -529,7 +532,7 @@ int res_nsend(ResState* statp, span<const uint8_t> msg, span<uint8_t> ans, int*
+         // point trying. Tell the cache the query failed, or any retries and anyone else
+         // asking the same question will block for PENDING_REQUEST_TIMEOUT seconds instead
+         // of failing fast.
+-        _resolv_cache_query_failed(statp->netid, msg, flags);
++        _resolv_cache_query_failed(statp->netid, msg, flags, userId);
+         LOG(DEBUG) << __func__ << ": no nameserver";
+         // TODO: Remove errno once callers stop using it
+         errno = ESRCH;
+@@ -552,12 +555,12 @@ int res_nsend(ResState* statp, span<const uint8_t> msg, span<uint8_t> ans, int*
+             LOG(DEBUG) << __func__ << ": got answer from Private DNS";
+             res_pquery(ans.first(resplen));
+             if (cache_status == RESOLV_CACHE_NOTFOUND) {
+-                resolv_cache_add(statp->netid, msg, ans.first(resplen));
++                resolv_cache_add(statp->netid, msg, ans.first(resplen), userId);
+             }
+             return resplen;
+         }
+         if (!fallback) {
+-            _resolv_cache_query_failed(statp->netid, msg, flags);
++            _resolv_cache_query_failed(statp->netid, msg, flags, userId);
+             LOG(DEBUG) << __func__ << ": private DNS failed";
+             return -ETIMEDOUT;
+         }
+@@ -703,7 +706,7 @@ int res_nsend(ResState* statp, span<const uint8_t> msg, span<uint8_t> ans, int*
+                 continue;
+             }
+             if (resplen < 0) {
+-                _resolv_cache_query_failed(statp->netid, msg, flags);
++                _resolv_cache_query_failed(statp->netid, msg, flags, userId);
+                 statp->closeSockets();
+                 return -terrno;
+             }
+@@ -721,7 +724,7 @@ int res_nsend(ResState* statp, span<const uint8_t> msg, span<uint8_t> ans, int*
+             res_pquery(ans.first(resplen));
+ 
+             if (cache_status == RESOLV_CACHE_NOTFOUND) {
+-                resolv_cache_add(statp->netid, msg, std::span(ans.data(), resplen));
++                resolv_cache_add(statp->netid, msg, std::span(ans.data(), resplen), userId);
+             }
+             statp->closeSockets();
+             return (resplen);
+@@ -748,7 +751,7 @@ int res_nsend(ResState* statp, span<const uint8_t> msg, span<uint8_t> ans, int*
+                    : gotsomewhere ? ETIMEDOUT /* no answer obtained */
+                                   : ECONNREFUSED /* no nameservers found */;
+ 
+-    _resolv_cache_query_failed(statp->netid, msg, flags);
++    _resolv_cache_query_failed(statp->netid, msg, flags, userId);
+     return -terrno;
+ }
+ 
+diff --git a/resolv_cache.h b/resolv_cache.h
+index e6574a0..c945b0f 100644
+--- a/resolv_cache.h
++++ b/resolv_cache.h
+@@ -62,16 +62,19 @@ typedef enum {
+     RESOLV_CACHE_SKIP         /* Don't do anything on cache */
+ } ResolvCacheStatus;
+ 
++// ObliviOS (PS-11): userId is the user of the app that asks; the entries of a user are not served to another one.
+ ResolvCacheStatus resolv_cache_lookup(unsigned netid, std::span<const uint8_t> query,
+-                                      std::span<uint8_t> answer, int* answerlen, uint32_t flags);
++                                      std::span<uint8_t> answer, int* answerlen, uint32_t flags,
++                                      uint32_t userId = 0);
+ 
+ // add a (query,answer) to the cache. If the pair has been in the cache, no new entry will be added
+ // in the cache.
+ int resolv_cache_add(unsigned netid, std::span<const uint8_t> query,
+-                     std::span<const uint8_t> answer);
++                     std::span<const uint8_t> answer, uint32_t userId = 0);
+ 
+ /* Notify the cache a request failed */
+-void _resolv_cache_query_failed(unsigned netid, std::span<const uint8_t> query, uint32_t flags);
++void _resolv_cache_query_failed(unsigned netid, std::span<const uint8_t> query, uint32_t flags,
++                                uint32_t userId = 0);
+ 
+ // Get a customized table for a given network.
+ std::vector<std::string> getCustomizedTableByName(const size_t netid, const char* hostname);
+diff --git a/tests/resolv_cache_unit_test.cpp b/tests/resolv_cache_unit_test.cpp
+index e879277..0d8d36f 100644
+--- a/tests/resolv_cache_unit_test.cpp
++++ b/tests/resolv_cache_unit_test.cpp
+@@ -386,6 +386,26 @@ TEST_F(ResolvCacheTest, CacheLookup_CacheFlags) {
+                             ANDROID_RESOLV_NO_CACHE_LOOKUP | ANDROID_RESOLV_NO_CACHE_STORE));
+ }
+ 
++// ObliviOS (PS-11): the cache of a network is shared by its users, an entry belongs to the user who asked.
++TEST_F(ResolvCacheTest, CachePartitionedByUser) {
++    EXPECT_EQ(0, cacheCreate(TEST_NETID));
++    const CacheEntry owner = makeCacheEntry(QUERY, "shared.name", ns_c_in, ns_t_a, "1.2.3.4");
++    const CacheEntry space = makeCacheEntry(QUERY, "shared.name", ns_c_in, ns_t_a, "5.6.7.8");
++    std::vector<uint8_t> answer(MAXPACKET);
++    int anslen = 0;
++
++    EXPECT_EQ(0, cacheAdd(TEST_NETID, owner));
++    EXPECT_EQ(RESOLV_CACHE_NOTFOUND,
++              resolv_cache_lookup(TEST_NETID, space.query, answer, &anslen, 0, 11));
++    _resolv_cache_query_failed(TEST_NETID, space.query, 0, 11);
++    EXPECT_EQ(0, resolv_cache_add(TEST_NETID, space.query, space.answer, 11));
++    EXPECT_EQ(RESOLV_CACHE_FOUND,
++              resolv_cache_lookup(TEST_NETID, space.query, answer, &anslen, 0, 11));
++    answer.resize(anslen);
++    EXPECT_EQ(space.answer, answer);
++    EXPECT_TRUE(cacheLookup(RESOLV_CACHE_FOUND, TEST_NETID, owner));
++}
++
+ TEST_F(ResolvCacheTest, CacheLookup_Types) {
+     EXPECT_EQ(0, cacheCreate(TEST_NETID));
+     static const struct QueryTypes {
+-- 
+2.47.3
+
