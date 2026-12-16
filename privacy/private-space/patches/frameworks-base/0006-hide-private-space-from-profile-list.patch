@@ -1,0 +1,383 @@
+From 7a7ac5b08214f74aa9a7510add96a5356cb9d578 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Wed, 16 Dec 2026 19:13:04 +0100
+Subject: [PATCH] hide private space from profile list
+
+---
+ .../android/server/pm/HiddenProfileGate.java  | 145 ++++++++++++++++++
+ .../android/server/pm/UserManagerService.java | 118 +++++++++++++-
+ 2 files changed, 257 insertions(+), 6 deletions(-)
+ create mode 100644 services/core/java/com/android/server/pm/HiddenProfileGate.java
+
+diff --git a/services/core/java/com/android/server/pm/HiddenProfileGate.java b/services/core/java/com/android/server/pm/HiddenProfileGate.java
+new file mode 100644
+index 0000000..0ff7e3c
+--- /dev/null
++++ b/services/core/java/com/android/server/pm/HiddenProfileGate.java
+@@ -0,0 +1,145 @@
++/*
++ * Copyright (C) 2026 The ObliviOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.pm;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.function.BooleanSupplier;
++import java.util.function.IntPredicate;
++import java.util.function.ToIntFunction;
++
++/**
++ * ObliviOS (PS-18): who may learn that a hidden profile (a Private Space) exists.
++ *
++ * <p>Upstream answers every app of the profile group: the profile list, the quiet and unlock state
++ * and the serial number of a hidden profile are free for any caller. This class holds the decision,
++ * so that it can be tested without the service: a hidden profile is told only to the callers of
++ * {@link #mayKnow}, and only when the call is a real Binder transaction. An in-process call of
++ * another system service (about 35 of them list profiles) must keep the full answer, and its answer
++ * is cached per process under the user id alone, so a filtered answer must never be produced for it.
++ * The marker that tells the two apart is set by {@code UserManagerService.onTransact}, which a
++ * local interface call does not pass.
++ */
++final class HiddenProfileGate {
++    static final String MANAGE_USERS = "android.permission.MANAGE_USERS";
++    static final String INTERACT_ACROSS_USERS = "android.permission.INTERACT_ACROSS_USERS";
++    static final String ACCESS_HIDDEN_PROFILES = "android.permission.ACCESS_HIDDEN_PROFILES";
++    static final String ACCESS_HIDDEN_PROFILES_FULL =
++            "android.permission.ACCESS_HIDDEN_PROFILES_FULL";
++
++    /** The calling app, as the service reads it from the Binder transaction. */
++    interface Caller {
++        boolean isSystemOrRoot();
++
++        boolean has(String permission);
++
++        /** Costly (a role lookup): asked last and only when a hidden profile is at stake. */
++        boolean isHomeRoleHolder();
++    }
++
++    /** TRUE: a Binder transaction is being served and no gate has taken the marker yet. */
++    private static final ThreadLocal<Boolean> sRemote = new ThreadLocal<>();
++
++    private HiddenProfileGate() {}
++
++    /** Called by {@code onTransact}; returns the state to give back to {@link #exitRemote}. */
++    static boolean enterRemote() {
++        final boolean previous = Boolean.TRUE.equals(sRemote.get());
++        sRemote.set(Boolean.TRUE);
++        return previous;
++    }
++
++    static void exitRemote(boolean previous) {
++        if (previous) {
++            sRemote.set(Boolean.TRUE);
++        } else {
++            sRemote.remove();
++        }
++    }
++
++    /**
++     * The first gate of a transaction takes the marker, so that an in-process call made later by
++     * the same thread is not mistaken for the remote caller.
++     */
++    static boolean takeRemote() {
++        if (!Boolean.TRUE.equals(sRemote.get())) {
++            return false;
++        }
++        sRemote.set(Boolean.FALSE);
++        return true;
++    }
++
++    /** The caller classes of owner decision O4 (ADR-462) and of LauncherApps. */
++    static boolean mayKnow(Caller c) {
++        return c.isSystemOrRoot()
++                || c.has(MANAGE_USERS)
++                || c.has(INTERACT_ACROSS_USERS)
++                || c.has(ACCESS_HIDDEN_PROFILES_FULL)
++                || (c.has(ACCESS_HIDDEN_PROFILES) && c.isHomeRoleHolder());
++    }
++
++    /** Whether the answer about {@code targetUserId} must be the one for an id that does not exist. */
++    static boolean hides(boolean remote, boolean targetHidden, int callerUserId, int targetUserId,
++            BooleanSupplier callerMayKnow) {
++        return remote && targetHidden && callerUserId != targetUserId
++                && !callerMayKnow.getAsBoolean();
++    }
++
++    static int[] filterIds(boolean remote, int[] ids, IntPredicate hidden, int callerUserId,
++            BooleanSupplier callerMayKnow) {
++        if (!remote) {
++            return ids;
++        }
++        final Boolean[] known = new Boolean[1];
++        final BooleanSupplier once = () -> {
++            if (known[0] == null) {
++                known[0] = callerMayKnow.getAsBoolean();
++            }
++            return known[0];
++        };
++        int kept = 0;
++        final int[] out = new int[ids.length];
++        for (int id : ids) {
++            if (!hides(true, hidden.test(id), callerUserId, id, once)) {
++                out[kept++] = id;
++            }
++        }
++        return kept == ids.length ? ids : java.util.Arrays.copyOf(out, kept);
++    }
++
++    static <T> List<T> filterList(boolean remote, List<T> items, ToIntFunction<T> idOf,
++            IntPredicate hidden, int callerUserId, BooleanSupplier callerMayKnow) {
++        if (!remote) {
++            return items;
++        }
++        final Boolean[] known = new Boolean[1];
++        final BooleanSupplier once = () -> {
++            if (known[0] == null) {
++                known[0] = callerMayKnow.getAsBoolean();
++            }
++            return known[0];
++        };
++        final List<T> out = new ArrayList<>(items.size());
++        for (T item : items) {
++            final int id = idOf.applyAsInt(item);
++            if (!hides(true, hidden.test(id), callerUserId, id, once)) {
++                out.add(item);
++            }
++        }
++        return out;
++    }
++}
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index 80a7e0c..ee01dc9 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -89,6 +89,7 @@ import android.app.StatsManager;
+ import android.app.admin.DevicePolicyEventLogger;
+ import android.app.admin.DevicePolicyManager;
+ import android.app.admin.DevicePolicyManagerInternal;
++import android.app.role.RoleManager;
+ import android.content.BroadcastReceiver;
+ import android.content.ComponentName;
+ import android.content.Context;
+@@ -126,6 +127,7 @@ import android.os.IProgressListener;
+ import android.os.IUserManager;
+ import android.os.IUserRestrictionsListener;
+ import android.os.Message;
++import android.os.Parcel;
+ import android.os.ParcelFileDescriptor;
+ import android.os.Parcelable;
+ import android.os.PersistableBundle;
+@@ -764,7 +766,7 @@ public class UserManagerService extends IUserManager.Stub {
+         }
+         int privateProfileUserId = getPrivateProfileUserId(getMainUserIdUnchecked());
+         if (privateProfileUserId != UserHandle.USER_NULL) {
+-            if (isQuietModeEnabled(privateProfileUserId)) {
++            if (isQuietModeEnabledUnchecked(privateProfileUserId)) {
+                 Slogf.d(LOG_TAG, "Not scheduling auto-lock alarm for %d, "
+                         + "quiet mode already enabled", privateProfileUserId);
+                 return;
+@@ -1975,6 +1977,9 @@ public class UserManagerService extends IUserManager.Stub {
+ 
+     @Override
+     public List<UserInfo> getProfiles(@UserIdInt int userId, boolean enabledOnly) {
++        // ObliviOS (PS-18): a caller without a hidden-profile class is not told of a hidden profile.
++        final boolean remote = HiddenProfileGate.takeRemote();
++        final int callingUid = Binder.getCallingUid();
+         boolean returnFullInfo;
+         if (userId != UserHandle.getCallingUserId()) {
+             checkQueryOrCreateUsersPermission("getting profiles related to user " + userId);
+@@ -1984,9 +1989,13 @@ public class UserManagerService extends IUserManager.Stub {
+         }
+         final long ident = Binder.clearCallingIdentity();
+         try {
++            final List<UserInfo> profiles;
+             synchronized (mUsersLock) {
+-                return getProfilesLU(userId, /* userType */ null, enabledOnly, returnFullInfo);
++                profiles = getProfilesLU(userId, /* userType */ null, enabledOnly, returnFullInfo);
+             }
++            return HiddenProfileGate.filterList(remote, profiles, u -> u.id,
++                    this::isHiddenProfileId, UserHandle.getUserId(callingUid),
++                    () -> callerMayKnowHiddenProfiles(callingUid));
+         } finally {
+             Binder.restoreCallingIdentity(ident);
+         }
+@@ -1994,7 +2003,13 @@ public class UserManagerService extends IUserManager.Stub {
+ 
+     @Override
+     public int[] getProfileIds(@UserIdInt int userId, boolean enabledOnly) {
+-        return getProfileIds(userId, null, enabledOnly, /* excludeHidden */ false);
++        // ObliviOS (PS-18): see getProfiles.
++        final boolean remote = HiddenProfileGate.takeRemote();
++        final int callingUid = Binder.getCallingUid();
++        return HiddenProfileGate.filterIds(remote,
++                getProfileIds(userId, null, enabledOnly, /* excludeHidden */ false),
++                this::isHiddenProfileId, UserHandle.getUserId(callingUid),
++                () -> callerMayKnowHiddenProfiles(callingUid));
+     }
+ 
+     /**
+@@ -2109,6 +2124,69 @@ public class UserManagerService extends IUserManager.Stub {
+                 == UserProperties.PROFILE_API_VISIBILITY_HIDDEN;
+     }
+ 
++    // ObliviOS (PS-18): only a real Binder transaction passes here. A call of another system service
++    // in this process (about 35 list profiles, with a per-process cache keyed by the user id) does not,
++    // so it keeps the full answer; see HiddenProfileGate.
++    @Override
++    public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
++            throws RemoteException {
++        final boolean previous = HiddenProfileGate.enterRemote();
++        try {
++            return super.onTransact(code, data, reply, flags);
++        } finally {
++            HiddenProfileGate.exitRemote(previous);
++        }
++    }
++
++    /** Whether the id belongs to a profile with a hidden API visibility; false for an unknown id. */
++    private boolean isHiddenProfileId(@UserIdInt int userId) {
++        final UserProperties properties = getUserPropertiesInternal(userId);
++        return properties != null && properties.getProfileApiVisibility()
++                == UserProperties.PROFILE_API_VISIBILITY_HIDDEN;
++    }
++
++    /** Whether the answer for this id must be the one for an id that does not exist. */
++    private boolean hidesProfile(boolean remote, @UserIdInt int callerUserId,
++            @UserIdInt int targetUserId) {
++        if (!remote) {
++            return false;
++        }
++        final int callingUid = Binder.getCallingUid();
++        return HiddenProfileGate.hides(true, isHiddenProfileId(targetUserId), callerUserId,
++                targetUserId, () -> callerMayKnowHiddenProfiles(callingUid));
++    }
++
++    private boolean callerMayKnowHiddenProfiles(int callingUid) {
++        return HiddenProfileGate.mayKnow(new HiddenProfileGate.Caller() {
++            @Override
++            public boolean isSystemOrRoot() {
++                return UserHandle.isSameApp(callingUid, Process.SYSTEM_UID)
++                        || callingUid == Process.ROOT_UID;
++            }
++
++            @Override
++            public boolean has(String permission) {
++                return hasPermissionGranted(permission, callingUid);
++            }
++
++            @Override
++            public boolean isHomeRoleHolder() {
++                // The role lookup is the one LauncherAppsService.canAccessHiddenProfile makes.
++                final long identity = Binder.clearCallingIdentity();
++                try {
++                    final var pkg = getPackageManagerInternal().getPackage(callingUid);
++                    final RoleManager roles = mContext.getSystemService(RoleManager.class);
++                    return pkg != null && roles != null
++                            && roles.getRoleHoldersAsUser(RoleManager.ROLE_HOME,
++                                    UserHandle.getUserHandleForUid(callingUid))
++                                    .contains(pkg.getPackageName());
++                } finally {
++                    Binder.restoreCallingIdentity(identity);
++                }
++            }
++        });
++    }
++
+     @Override
+     public int getCredentialOwnerProfile(@UserIdInt int userId) {
+         checkManageUsersPermission("get the credential owner");
+@@ -2538,6 +2616,14 @@ public class UserManagerService extends IUserManager.Stub {
+ 
+     @Override
+     public boolean isQuietModeEnabled(@UserIdInt int userId) {
++        // ObliviOS (PS-18): a hidden profile answers like an id that does not exist.
++        if (hidesProfile(HiddenProfileGate.takeRemote(), UserHandle.getCallingUserId(), userId)) {
++            return false;
++        }
++        return isQuietModeEnabledUnchecked(userId);
++    }
++
++    private boolean isQuietModeEnabledUnchecked(@UserIdInt int userId) {
+         synchronized (mPackagesLock) {
+             UserInfo info;
+             synchronized (mUsersLock) {
+@@ -3317,8 +3403,11 @@ public class UserManagerService extends IUserManager.Stub {
+      */
+     private void checkManageOrInteractPermissionIfCallerInOtherProfileGroup(@UserIdInt int userId,
+             String name) {
++        final boolean remote = HiddenProfileGate.takeRemote();
+         final int callingUserId = UserHandle.getCallingUserId();
+-        if (callingUserId == userId || isSameProfileGroupNoChecks(callingUserId, userId)) {
++        // ObliviOS (PS-18): a hidden profile is not the caller's own profile group.
++        if (callingUserId == userId || (isSameProfileGroupNoChecks(callingUserId, userId)
++                && !hidesProfile(remote, callingUserId, userId))) {
+             return;
+         }
+         if (hasManageUsersPermission()) {
+@@ -3345,8 +3434,11 @@ public class UserManagerService extends IUserManager.Stub {
+      */
+     private void checkQueryOrInteractPermissionIfCallerInOtherProfileGroup(
+             @UserIdInt int userId, String name) {
++        final boolean remote = HiddenProfileGate.takeRemote();
+         final int callingUserId = UserHandle.getCallingUserId();
+-        if (callingUserId == userId || isSameProfileGroupNoChecks(callingUserId, userId)) {
++        // ObliviOS (PS-18): a hidden profile is not the caller's own profile group.
++        if (callingUserId == userId || (isSameProfileGroupNoChecks(callingUserId, userId)
++                && !hidesProfile(remote, callingUserId, userId))) {
+             return;
+         }
+         if (hasQueryUsersPermission()) {
+@@ -3374,8 +3466,11 @@ public class UserManagerService extends IUserManager.Stub {
+      */
+     private void checkQueryOrCreateUsersPermissionIfCallerInOtherProfileGroup(
+             @UserIdInt int userId, String name) {
++        final boolean remote = HiddenProfileGate.takeRemote();
+         final int callingUserId = UserHandle.getCallingUserId();
+-        if (callingUserId == userId || isSameProfileGroupNoChecks(callingUserId, userId)) {
++        // ObliviOS (PS-18): a hidden profile is not the caller's own profile group.
++        if (callingUserId == userId || (isSameProfileGroupNoChecks(callingUserId, userId)
++                && !hidesProfile(remote, callingUserId, userId))) {
+             return;
+         }
+         checkQueryOrCreateUsersPermission(name);
+@@ -8075,6 +8170,10 @@ public class UserManagerService extends IUserManager.Stub {
+ 
+     @Override
+     public int getUserSerialNumber(@UserIdInt int userId) {
++        // ObliviOS (PS-18): a hidden profile answers like an id that does not exist.
++        if (hidesProfile(HiddenProfileGate.takeRemote(), UserHandle.getCallingUserId(), userId)) {
++            return -1;
++        }
+         synchronized (mUsersLock) {
+             final UserInfo userInfo = getUserInfoLU(userId);
+             return userInfo != null ? userInfo.serialNumber : -1;
+@@ -8099,6 +8198,13 @@ public class UserManagerService extends IUserManager.Stub {
+ 
+     @Override
+     public int getUserHandle(int userSerialNumber) {
++        // ObliviOS (PS-18): the serial number of a hidden profile answers like one that is not used.
++        final boolean remote = HiddenProfileGate.takeRemote();
++        final int userId = getUserHandleUnchecked(userSerialNumber);
++        return hidesProfile(remote, UserHandle.getCallingUserId(), userId) ? -1 : userId;
++    }
++
++    private int getUserHandleUnchecked(int userSerialNumber) {
+         synchronized (mUsersLock) {
+             for (int userId : mUserIds) {
+                 UserInfo info = getUserInfoLU(userId);
+-- 
+2.47.3
+

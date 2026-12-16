@@ -91,6 +91,39 @@ Verification of Slice 2 patch `0004` (2026-12-16):
 
 | `frameworks-base/0005-skip-lifecycle-stats-for-private-space.patch` | `PS-07` (`PSP-012`) | Write no user-lifecycle statistics for a Private Space | `UserJourneyLogger.java`, `UserManagerService.java`, `UserJourneyLoggerTest.java` | Upstream writes the atoms `USER_LIFECYCLE_JOURNEY_REPORTED` and `USER_LIFECYCLE_EVENT_OCCURRED` for create, start, unlock, stop and removal of every user with its id; the event atom has no type. `UserJourneyLogger` keeps a leaf-locked set of Private Space ids (`setPrivateSpace`); `UserManagerService.addUserDataLU`, the one place every load, create and `putUserInfo` passes, sets or clears the id from the type while it is known, so an id taken by another type leaves the set. `logUserLifecycleJourneyReported` returns for a private type or id, `logUserLifecycleEventOccurred` for a private id, and the create journey passes its type string (`logUserJourneyBegin(-1, CREATE, type)`) so its begin atom with id -1 is not written either; `logNullUserJourneyError` skips its event for a private type. Sessions are kept as before, so no journey of another user changes. The `write*` helpers stay as the spy points of the tests. Not covered: the `USER_INFO` pull atom (`UserManagerService.onPullAtom`, `PS-19`) and the type-only `BootCompletedBroadcastCompletionLatencyReported` atom. |
 
+## Patches (Slice 3 — Area C: `PS-18`, `PS-14` to `PS-16`, `PS-10`)
+
+Base of this series: `frameworks/base` at `bb277b9ab71e` (build tree, read 2026-12-16, with `0001` to `0005` below it).
+Pre-image blob read from that tree: `UserManagerService.java` `80a7e0c9b040`.
+
+| Patch | Target | Subject | Files | Why it diverges from upstream |
+| --- | --- | --- | --- | --- |
+| `frameworks-base/0006-hide-private-space-from-profile-list.patch` | `PS-18` (`PSP-008`) | Tell a hidden profile (Private Space) only to the callers that may know it | `HiddenProfileGate.java` (new), `UserManagerService.java` | Upstream answers every app of the profile group about a profile with `PROFILE_API_VISIBILITY_HIDDEN`: `getProfileIds` and `getProfiles` list it, `isQuietModeEnabled` and `getUserSerialNumber` answer for its id with no check, `getUserHandle(serial)` returns its id, and the three `check*IfCallerInOtherProfileGroup` helpers let a caller of the same group pass without a permission (`isUserUnlocked`, `isUserRunning`, `isProfile`, `getProfileType`, `getUserPropertiesCopy`, badge and label ids). For a Binder transaction whose caller is none of system or root, `MANAGE_USERS`, `INTERACT_ACROSS_USERS`, `ACCESS_HIDDEN_PROFILES_FULL` (Launcher3, the Private Space app) or a `ROLE_HOME` holder with `ACCESS_HIDDEN_PROFILES` (the rule of `LauncherAppsService.canAccessHiddenProfile`), a hidden profile now answers like an id that does not exist: absent from the lists, `-1`, `false`, or the `SecurityException` of an unrelated user. The caller's own id is kept. The decision lives in `HiddenProfileGate` and applies only to real Binder transactions: `UserManagerService.onTransact` (new) sets a per-thread marker that the first gate of the transaction takes, so the in-process calls of about 35 system services (and the per-process cache keyed by the user id) keep the full answer. `isQuietModeEnabled` keeps its body as `isQuietModeEnabledUnchecked`, used by the auto-lock alarm. No permission is added to Launcher3. |
+
+Verification of Slice 3 patch `0006` (2026-12-16):
+
+- Host test (`bash privacy/private-space/test/run-profile-visibility.sh`, the new file extracted from the patch):
+  `HiddenProfileGateTest: OK (16 tests)`. With `PATCH=none` it does not compile (55 errors, `HiddenProfileGate`
+  missing). Twenty-two deliberate defects (`MUTANT=1` to `22`: an in-process call filtered, the caller's own id
+  hidden, every profile hidden, no caller class exempt, each of the five caller classes dropped one by one, the
+  permission or the role alone enough, the role lookup first, the marker not taken, not restored after a nested
+  transaction, not cleared, not reported, shared with other threads, and the list variants filtering in-process
+  calls, asking the caller once per hidden id, handing back a copy, dropping nothing) each end in an `AssertionError`
+  of the test, none in a compile error.
+- `git am` of `0006` on the base commit in a second local repository: applied; the blobs equal those of the
+  disposable repository (`UserManagerService.java` `ee01dc92cf48`, `HiddenProfileGate.java` `0ff7e3cd72ac`). The base
+  blob equals the one of the build tree (`80a7e0c9b040`, tree clean, read 2026-12-16).
+- Build-server `javac` type-check (`typecheck-duress-frameworks.sh`, 2 production Java files, base `3e0e6b3` of the
+  disposable repository = tree `bb277b9ab71e`): `errors in base: 2, in head: 2` (both are upstream gaps of the jars:
+  `logUserJourneyBegin` of `0005` and one `cannot find symbol`) -> `typecheck: OK`; planted-error control
+  (`TC_PROBE_ALL=1`) -> `typecheck: FAILED`.
+- Not covered by a test: the wiring in `UserManagerService` (eight gates and the `onTransact` override) is covered by
+  the type-check only; `PSP-008` measures it on an image. Not read: that a local-interface call never passes
+  `onTransact` (general Binder behaviour, to be shown by the emulator run), whether `UserManagerCache` is active in
+  `system_server` (generated code), `getUserCreationTime` and `isUserNameSet` (their guards were read only to the first lines
+  and they are not gated by `0006`).
+- `NOTICE` is unchanged: `UserManagerService.java` is counted since `0004` and `HiddenProfileGate.java` is a new file.
+
 ## Apply
 
 With no build running and clean build trees:
