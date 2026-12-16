@@ -7,10 +7,10 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.UserHandle;
 import android.view.View;
 import android.widget.Toast;
 
-import androidx.fragment.app.FragmentActivity;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
@@ -18,7 +18,7 @@ import androidx.preference.PreferenceScreen;
 import com.android.internal.compartments.CompartmentsAppPolicy;
 import com.android.settingslib.widget.SelectorWithWidgetPreference;
 
-import java.util.Arrays;
+import java.util.Set;
 
 /**
  * The radio page of the device identity (ADR-209), as GrapheneOS builds its own pickers: a title, one sentence under each value,
@@ -26,10 +26,11 @@ import java.util.Arrays;
  * sets the default for new apps. A tap goes to the service and the rows are built again from what the service reports, so the
  * page never shows an identity that was not stored. Not exported: the pages of Compartments open it.
  */
-public final class ExitIdentityActivity extends FragmentActivity {
-    /** The page of one app: its identity, or Follow default. */
-    static Intent intentForApp(Context ctx, String pkg) {
-        return new Intent(ctx, ExitIdentityActivity.class).setData(Uri.fromParts("package", pkg, null));
+public final class ExitIdentityActivity extends SpaceActivity {
+    /** The page of one app of {@code userId} (PS-11): its identity, or Follow default. */
+    static Intent intentForApp(Context ctx, int userId, String pkg) {
+        return new Intent(ctx, ExitIdentityActivity.class).setData(Uri.fromParts("package", pkg, null))
+                .putExtra(EXTRA_USER_ID, userId);
     }
 
     /** The page of the default for new apps. */
@@ -40,13 +41,18 @@ public final class ExitIdentityActivity extends FragmentActivity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        setContentView(R.layout.identity_activity);
+        if (created()) {
+            setContentView(R.layout.identity_activity);
+        }
     }
 
     public static final class IdentityFragment extends SetupPageFragment {
         private ProfileClient profiles;
         /** Null for the default for new apps. */
         private String pkg;
+        /** The user of the app and the package manager of that user (PS-11). */
+        private int userId;
+        private PackageManager packages;
         private ApplicationInfo info;
         private final ProfileClient.Reader<Loaded> reader = new ProfileClient.Reader<>(this::read, this::render);
 
@@ -63,9 +69,14 @@ public final class ExitIdentityActivity extends FragmentActivity {
             Context ctx = requireContext();
             profiles = ProfileClient.find();
             pkg = ExitAppActivity.packageOf(requireActivity().getIntent());
+            userId = ((SpaceActivity) requireActivity()).userId();
+            packages = SpaceActivity.packagesOf(ctx, userId);
+            if (pkg == null && userId != UserHandle.myUserId()) {
+                requireActivity().finish();  // a Private Space has no default of its own (PS-11)
+            }
             if (pkg != null) {
                 try {
-                    info = ctx.getPackageManager().getApplicationInfo(pkg, 0);
+                    info = packages.getApplicationInfo(pkg, 0);
                 } catch (PackageManager.NameNotFoundException e) {
                     info = null;
                 }
@@ -97,9 +108,9 @@ public final class ExitIdentityActivity extends FragmentActivity {
                 return l;
             }
             l.defaults = profiles.getDefaults();
-            l.app = pkg == null ? null : profiles.getApp(pkg);
-            String[] configured = pkg == null ? null : profiles.getConfigured();
-            l.configured = configured != null && Arrays.asList(configured).contains(pkg);
+            l.app = pkg == null ? null : profiles.getAppForUser(userId, pkg);
+            Set<String> configured = pkg == null ? null : profiles.getConfiguredOf(userId);
+            l.configured = configured != null && configured.contains(pkg);
             return l;
         }
 
@@ -129,11 +140,11 @@ public final class ExitIdentityActivity extends FragmentActivity {
                 selected = defaults.profile;
                 choices = ProfileRows.profileChoices(true);
             } else {
-                description(getString(R.string.identity_app_description, ctx.getPackageManager().getApplicationLabel(info)));
+                description(getString(R.string.identity_app_description, packages.getApplicationLabel(info)));
                 selected = ProfileRows.selectedChoice(l.configured, app.profile);
                 choices = ProfileRows.profileChoices(false);
                 radios.addPreference(radio(ctx, ProfileRows.CHOICE_FOLLOW_DEFAULT, selected, R.string.identity_follow_default,
-                        getString(R.string.identity_follow_default_summary, getString(ProfileText.profileName(defaults.profile)))));
+                        getString(R.string.identity_follow_default_summary, getString(ProfileText.profileName(ProfileRows.defaultOf(userId, defaults.profile))))));
             }
             for (int profile : choices) {
                 radios.addPreference(radio(ctx, profile, selected, ProfileText.profileName(profile),
@@ -184,7 +195,8 @@ public final class ExitIdentityActivity extends FragmentActivity {
                 if (pkg == null) {
                     return profiles.setDefaultProfile(value);
                 }
-                return value == ProfileRows.CHOICE_FOLLOW_DEFAULT ? profiles.clearApp(pkg) : profiles.setProfile(pkg, value);
+                return value == ProfileRows.CHOICE_FOLLOW_DEFAULT ? profiles.clearAppForUser(userId, pkg)
+                        : profiles.setProfileForUser(userId, pkg, value);
             }, ok -> {
                 if (getContext() == null) {
                     return;

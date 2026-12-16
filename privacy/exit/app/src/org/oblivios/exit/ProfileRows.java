@@ -3,7 +3,9 @@ package org.oblivios.exit;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * The rows of the Compartments identity pages (ADR-208): which profiles an app or the defaults may have, and per profile
@@ -26,6 +28,26 @@ public final class ProfileRows {
     public static final int VALUE_REAL = 0;
     public static final int VALUE_SUBSTITUTE = 1;
     public static final int VALUE_BLOCKED = 2;
+
+    /** The packages of {@code userId} in "userId/packageName" entries (PS-11), or null when they were not read. */
+    public static Set<String> ofUser(String[] entries, int userId) {
+        if (entries == null) {
+            return null;
+        }
+        String prefix = userId + "/";
+        Set<String> packages = new HashSet<>();
+        for (String e : entries) {
+            if (e.startsWith(prefix)) {
+                packages.add(e.substring(prefix.length()));
+            }
+        }
+        return packages;
+    }
+
+    /** PS-11: an app of a Private Space without an entry follows Substituted, not the default of the owner. */
+    public static int defaultOf(int userId, int deviceDefault) {
+        return userId == 0 ? deviceDefault : PROFILE_ISOLATED;
+    }
 
     /** One class of an app: the values it can take, in the order the dialog lists them, and the one it has. */
     public static final class Row {

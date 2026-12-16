@@ -1,5 +1,22 @@
 # Source record: network exit (ADR-178)
 
+## Written 2026-12-16: the Compartments pages of a Private Space (`PS-11`, ADR-466)
+
+`ExitAppsActivity`, `ExitAppActivity`, `ExitIdentityActivity` and `ExitPlaceActivity` take the user of the apps from the extra
+`org.oblivios.exit.USER_ID` (`SpaceActivity`; `SpaceTarget` accepts the own user, and from the main user its own unlocked Private
+Space only) and end themselves when the space locks. `ExitAppsActivity` is exported with `NETWORK_SETTINGS` for the row of
+Settings. A space has no default of its own (an app without an entry reads Substituted) and no Tripwire row. No new
+permission.
+
+Checked: host, static and resource checks pass. Type-check: all app sources and the classes of the eight `.aidl` files, before
+and after, give the same 170 errors against the class path of the build tree (resources and setupdesign newer than its last
+build), and a type error planted in a method of six changed files was reported in each. The module build is the proof. Not
+copied to the build tree, not built.
+
+`packages-apps-Settings/0009-no-info-row-for-another-users-app.patch` (Settings `a2ffdb02d5f`, after the Private Space
+`0004` and `0005`): the info page of an app of another user has no Compartments row, because the page it opened was that of
+the owner's app of the same name. Not compiled (Kotlin), not landed.
+
 ## Written 2026-12-16: nothing of a Private Space for user 0 (`PS-24`, ADR-466)
 
 The overview counts the Tor and Open apps of user 0 only, no notification names an app of a Private Space, and the

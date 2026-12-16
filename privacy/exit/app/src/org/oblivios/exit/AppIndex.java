@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
+import android.os.UserHandle;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -61,7 +62,12 @@ final class AppIndex {
 
     /** Reads the apps on a thread of its own and calls {@code cb} on the thread of {@code main} when it is done. */
     static void load(Context ctx, Handler main, Callback cb) {
-        final PackageManager pm = ctx.getPackageManager();
+        load(ctx, UserHandle.myUserId(), main, cb);
+    }
+
+    /** The same for the apps of {@code userId} (PS-11: a Private Space). */
+    static void load(Context ctx, int userId, Handler main, Callback cb) {
+        final PackageManager pm = SpaceActivity.packagesOf(ctx, userId);
         new Thread(() -> {
             List<Presenter.Listed> out = new ArrayList<>();
             Map<String, Drawable> ic = new HashMap<>();

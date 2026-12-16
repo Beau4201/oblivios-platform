@@ -86,13 +86,7 @@ public final class Choices {
     }
 
     private static int countForUser(Set<String> keys, int userId) {
-        int n = 0;
-        for (String k : keys) {
-            if (userIdOfKey(k) == userId) {
-                n++;
-            }
-        }
-        return n;
+        return ofUser(keys, userId).size();
     }
 
     public Choice choiceOf(int userId, String pkg) {

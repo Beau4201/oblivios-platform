@@ -12,6 +12,7 @@ import com.android.internal.compartments.CompartmentsPlace;
 import com.android.internal.compartments.ICompartmentsPolicy;
 
 import java.lang.reflect.Method;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -325,6 +326,11 @@ final class ProfileClient {
         } catch (RemoteException | RuntimeException e) {
             return null;
         }
+    }
+
+    /** The packages of {@code userId} with an entry, or null on failure. */
+    Set<String> getConfiguredOf(int userId) {
+        return ProfileRows.ofUser(getConfiguredApps(), userId);
     }
 
     CompartmentsAppPolicy getAppForUser(int userId, String packageName) {

@@ -60,6 +60,10 @@ public final class Presenter {
      * and the updater are left out: they are never routed through Tor or masked, so there is nothing to choose.
      */
     public static List<AppRow> appRows(Choices choices, List<Listed> apps, String query) {
+        return appRows(choices, 0, apps, query);
+    }
+
+    public static List<AppRow> appRows(Choices choices, int userId, List<Listed> apps, String query) {
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         List<AppRow> rows = new ArrayList<>();
         for (Listed a : apps) {
@@ -74,7 +78,7 @@ public final class Presenter {
             if (!q.isEmpty() && !a.label.toLowerCase(Locale.ROOT).contains(q) && !a.pkg.toLowerCase(Locale.ROOT).contains(q)) {
                 continue;
             }
-            rows.add(new AppRow(a.pkg, a.label, choices.choiceOf(a.pkg)));
+            rows.add(new AppRow(a.pkg, a.label, choices.choiceOf(userId, a.pkg)));
         }
         Collections.sort(rows, (x, y) -> {
             int c = x.label.compareToIgnoreCase(y.label);

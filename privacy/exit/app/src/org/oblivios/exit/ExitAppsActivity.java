@@ -8,7 +8,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 
-import androidx.fragment.app.FragmentActivity;
 import androidx.preference.EditTextPreference;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
@@ -17,9 +16,7 @@ import androidx.preference.PreferenceScreen;
 import com.android.internal.compartments.CompartmentsAppPolicy;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -29,11 +26,13 @@ import java.util.Set;
  * toolbar. A tap on an app opens the page of that app ({@link ExitAppActivity}), the same page that the app's info page in
  * Settings opens, so an app is set in one place.
  */
-public final class ExitAppsActivity extends FragmentActivity {
+public final class ExitAppsActivity extends SpaceActivity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        setContentView(R.layout.apps_activity);
+        if (created()) {
+            setContentView(R.layout.apps_activity);
+        }
     }
 
     public static final class AppsFragment extends SetupPageFragment implements ExitRuntime.Listener {
@@ -45,6 +44,8 @@ public final class ExitAppsActivity extends FragmentActivity {
         private String built = "";
         private final Map<String, Preference> rows = new HashMap<>();
         private ProfileClient profiles;
+        /** The user whose apps are listed (PS-11: this one, or a Private Space). */
+        private int userId;
         /** The identities as the service reported them, read off the main thread (X1, G8); null until the first read ends. */
         private Identities identities;
         /** The rows that are shown, for the summaries. */
@@ -67,8 +68,9 @@ public final class ExitAppsActivity extends FragmentActivity {
             Context ctx = requireContext();
             rt = ExitRuntime.get(ctx);
             profiles = ProfileClient.find();
+            userId = ((SpaceActivity) requireActivity()).userId();
             setPreferenceScreen(getPreferenceManager().createPreferenceScreen(ctx));
-            AppIndex.load(ctx, main, i -> {
+            AppIndex.load(ctx, userId, main, i -> {
                 index = i;
                 built = "";
                 render();
@@ -141,7 +143,7 @@ public final class ExitAppsActivity extends FragmentActivity {
                 }
                 return;
             }
-            List<Presenter.AppRow> list = Presenter.appRows(s.choices, index.listed, query);
+            List<Presenter.AppRow> list = Presenter.appRows(s.choices, userId, index.listed, query);
             StringBuilder shape = new StringBuilder(query).append('#');
             for (Presenter.AppRow r : list) {
                 shape.append(r.pkg).append(',');
@@ -164,7 +166,7 @@ public final class ExitAppsActivity extends FragmentActivity {
                     if (icon != null) {
                         p.setIcon(icon);
                     }
-                    p.setIntent(ExitAppActivity.intentFor(ctx, r.pkg));
+                    p.setIntent(ExitAppActivity.intentFor(ctx, userId, r.pkg));
                     rows.put(r.pkg, p);
                     apps.addPreference(p);
                 }
@@ -184,12 +186,12 @@ public final class ExitAppsActivity extends FragmentActivity {
             if (!profiles.available()) {
                 return v;
             }
-            String[] set = profiles.getConfigured();
+            Set<String> set = profiles.getConfiguredOf(userId);
             v.defaults = profiles.getDefaults();
             if (set == null || v.defaults == null) {
                 return v;
             }
-            v.configured = new HashSet<>(Arrays.asList(set));
+            v.configured = set;
             for (String pkg : set) {
                 v.own.put(pkg, ownIdentity(pkg));
             }
@@ -198,7 +200,7 @@ public final class ExitAppsActivity extends FragmentActivity {
 
         /** The identity the user set for an app (Custom included), or IDENTITY_UNKNOWN when the service cannot say. */
         private int ownIdentity(String pkg) {
-            CompartmentsAppPolicy a = profiles.getApp(pkg);
+            CompartmentsAppPolicy a = profiles.getAppForUser(userId, pkg);
             if (a == null) {
                 return ProfileRows.IDENTITY_UNKNOWN;
             }
@@ -224,7 +226,7 @@ public final class ExitAppsActivity extends FragmentActivity {
                         identity = getString(R.string.identity_system);
                     } else if (v != null && v.configured != null) {
                         if (!v.configured.contains(r.pkg)) {
-                            identity = getString(ProfileText.profileName(v.defaults.profile));
+                            identity = getString(ProfileText.profileName(ProfileRows.defaultOf(userId, v.defaults.profile)));
                         } else {
                             Integer read = v.own.get(r.pkg);
                             int own = read == null ? ProfileRows.IDENTITY_UNKNOWN : read;

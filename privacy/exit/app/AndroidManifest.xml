@@ -65,7 +65,8 @@
             android:theme="@style/Theme.Compartments.Setup"
             android:label="@string/apps_title"
             android:excludeFromRecents="true"
-            android:exported="false" />
+            android:permission="android.permission.NETWORK_SETTINGS"
+            android:exported="true" />
         <activity
             android:name=".ExitOverridesActivity"
             android:theme="@style/Theme.Compartments.Setup"

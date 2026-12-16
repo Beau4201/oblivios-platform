@@ -6,7 +6,6 @@ import android.os.Bundle;
 import android.view.View;
 import android.widget.Toast;
 
-import androidx.fragment.app.FragmentActivity;
 import androidx.preference.EditTextPreference;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
@@ -20,19 +19,23 @@ import com.android.settingslib.widget.SelectorWithWidgetPreference;
  * name in the offline data of the image. A tap goes to the service, and the rows are built again from what the service
  * reports, so the page never shows a place that was not stored. Not exported: the page of the app opens it.
  */
-public final class ExitPlaceActivity extends FragmentActivity {
+public final class ExitPlaceActivity extends SpaceActivity {
     /** The most results the page lists; the service caps it at 50. */
     static final int MAX_RESULTS = 30;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        setContentView(R.layout.place_activity);
+        if (created()) {
+            setContentView(R.layout.place_activity);
+        }
     }
 
     public static final class PlaceFragment extends SetupPageFragment {
         private ProfileClient profiles;
         private String pkg;
+        /** The user of the app (PS-11). */
+        private int userId;
         /** Read on the worker thread, so it is volatile; the reader takes the latest value when it runs again. */
         private volatile String query = "";
         private final ProfileClient.Reader<Loaded> reader = new ProfileClient.Reader<>(this::read, this::render);
@@ -50,6 +53,7 @@ public final class ExitPlaceActivity extends FragmentActivity {
         public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
             profiles = ProfileClient.find();
             pkg = ExitAppActivity.packageOf(requireActivity().getIntent());
+            userId = ((SpaceActivity) requireActivity()).userId();
             setPreferenceScreen(getPreferenceManager().createPreferenceScreen(requireContext()));
         }
 
@@ -97,7 +101,7 @@ public final class ExitPlaceActivity extends FragmentActivity {
         private Loaded read() {
             Loaded l = new Loaded();
             l.query = query;
-            l.current = pkg == null || !profiles.available() ? -1 : profiles.getPlaceId(pkg);
+            l.current = pkg == null || !profiles.available() ? -1 : profiles.getPlaceIdForUser(userId, pkg);
             if (l.current < 0) {
                 return l;
             }
@@ -155,7 +159,7 @@ public final class ExitPlaceActivity extends FragmentActivity {
             radio.setChecked(checked);
             radio.setOnClickListener(p -> {
                 checkOnly(p);
-                ProfileClient.write(() -> profiles.setPlace(pkg, id), ok -> {
+                ProfileClient.write(() -> profiles.setPlaceForUser(userId, pkg, id), ok -> {
                     if (getContext() == null) {
                         return;
                     }

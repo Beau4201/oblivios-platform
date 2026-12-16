@@ -12,7 +12,6 @@ import android.os.Looper;
 import android.view.View;
 import android.widget.Toast;
 
-import androidx.fragment.app.FragmentActivity;
 import androidx.preference.ListPreference;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
@@ -34,10 +33,15 @@ import java.util.Locale;
  * ({@code package:<name>}); the page is exported for the platform's Settings app only (the permission {@code NETWORK_SETTINGS}) and
  * ignores a package that is not installed.
  */
-public final class ExitAppActivity extends FragmentActivity {
+public final class ExitAppActivity extends SpaceActivity {
     /** The intent that opens the page of {@code pkg}. */
     static Intent intentFor(Context ctx, String pkg) {
         return new Intent(ctx, ExitAppActivity.class).setData(Uri.fromParts("package", pkg, null));
+    }
+
+    /** The same for an app of {@code userId} (PS-11). */
+    static Intent intentFor(Context ctx, int userId, String pkg) {
+        return intentFor(ctx, pkg).putExtra(EXTRA_USER_ID, userId);
     }
 
     /** The package that an intent names, or null when it names none. */
@@ -49,7 +53,9 @@ public final class ExitAppActivity extends FragmentActivity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        setContentView(R.layout.app_activity);
+        if (created()) {
+            setContentView(R.layout.app_activity);
+        }
     }
 
     public static final class AppFragment extends SetupPageFragment implements ExitRuntime.Listener {
@@ -57,6 +63,9 @@ public final class ExitAppActivity extends FragmentActivity {
         private ExitRuntime rt;
         private CompanyNames names;
         private String pkg;
+        /** The user of the app and the package manager of that user (PS-11). */
+        private int userId;
+        private PackageManager packages;
         private ApplicationInfo info;
         private String built = "";
         /** The row of the network address; null while the page shows no such row. */
@@ -91,8 +100,10 @@ public final class ExitAppActivity extends FragmentActivity {
             profiles = ProfileClient.find();
             tripwire = TripwireClient.find();
             pkg = packageOf(requireActivity().getIntent());
+            userId = ((SpaceActivity) requireActivity()).userId();
+            packages = SpaceActivity.packagesOf(ctx, userId);
             try {
-                info = pkg == null ? null : ctx.getPackageManager().getApplicationInfo(pkg, 0);
+                info = pkg == null ? null : packages.getApplicationInfo(pkg, 0);
             } catch (PackageManager.NameNotFoundException e) {
                 info = null;
             }
@@ -106,8 +117,7 @@ public final class ExitAppActivity extends FragmentActivity {
         public void onViewCreated(View view, Bundle savedInstanceState) {
             super.onViewCreated(view, savedInstanceState);
             if (info != null) {
-                PackageManager pm = requireContext().getPackageManager();
-                header(pm.getApplicationIcon(info), getString(R.string.app_headline, pm.getApplicationLabel(info)));
+                header(packages.getApplicationIcon(info), getString(R.string.app_headline, packages.getApplicationLabel(info)));
             }
             built = "";  // a new view draws its rows and its sentence again
         }
@@ -163,14 +173,15 @@ public final class ExitAppActivity extends FragmentActivity {
             if (!profiles.available()) {
                 return l;
             }
-            l.policy = profiles.getApp(pkg);
+            l.policy = profiles.getAppForUser(userId, pkg);
             if (l.policy != null && l.policy.location == ProfileRows.VALUE_SUBSTITUTE) {
-                l.placeId = profiles.getPlaceId(pkg);
-                l.personaPlaceId = profiles.getPersonaPlaceId(pkg);
+                l.placeId = profiles.getPlaceIdForUser(userId, pkg);
+                l.personaPlaceId = profiles.getPersonaPlaceIdForUser(userId, pkg);
                 l.place = l.placeId > 0 ? profiles.getPlace(l.placeId) : null;
                 l.personaPlace = l.personaPlaceId > 0 ? profiles.getPlace(l.personaPlaceId) : null;
             }
-            if (tripwire.available()) {
+            // PS-24: Tripwire keeps nothing of a Private Space, so the page of a space has no Tripwire row
+            if (userId == 0 && tripwire.available()) {
                 l.tripwireDetail = tripwire.getAppDetail(0, pkg);
             }
             return l;
@@ -188,10 +199,8 @@ public final class ExitAppActivity extends FragmentActivity {
             }
             boolean fixed = isFixed();
             List<Presenter.OverrideRow> shown = new ArrayList<>();
-            for (Presenter.OverrideRow r : Presenter.overrideRows(s.choices, names)) {
-                if (r.pkg.equals(pkg)) {
-                    shown.add(r);
-                }
+            for (int company : s.choices.shownCompanies(userId, pkg)) {
+                shown.add(new Presenter.OverrideRow(pkg, company, names.nameOf(company)));
             }
             List<Status.Promoted> promoted = new ArrayList<>();
             for (Status.Promoted q : s.status.promotions) {
@@ -220,13 +229,13 @@ public final class ExitAppActivity extends FragmentActivity {
                 personaPlace = l.personaPlace;
                 shape.append("|i").append(policy.profile).append(policy.sensors).append(policy.loopback).append(policy.settings)
                         .append(policy.location).append('p').append(placeId).append('q').append(personaPlaceId)
-                        .append(s.choices.choiceOf(pkg));
+                        .append(s.choices.choiceOf(userId, pkg));
             }
             if (!shape.toString().equals(built)) {
                 build(ctx, screen, fixed, shown, promoted, policy);
                 built = shape.toString();
             }
-            Choices.Choice now = s.choices.choiceOf(pkg);
+            Choices.Choice now = s.choices.choiceOf(userId, pkg);
             if (addressPref != null) {
                 addressPref.setValue(Integer.toString(Arrays.asList(Presenter.options()).indexOf(now)));
             }
@@ -236,7 +245,7 @@ public final class ExitAppActivity extends FragmentActivity {
                 List<Status.Promoted> promoted, CompartmentsAppPolicy policy) {
             screen.removeAll();
             addressPref = null;
-            CharSequence label = ctx.getPackageManager().getApplicationLabel(info);
+            CharSequence label = packages.getApplicationLabel(info);
             if (fixed) {
                 description(R.string.app_exempt);
                 return;
@@ -293,7 +302,7 @@ public final class ExitAppActivity extends FragmentActivity {
                 p.setTitle(r.companyName != null ? r.companyName : getString(R.string.notif_unknown_company));
                 p.setSummary(R.string.override_remove);
                 p.setOnPreferenceClickListener(x -> {
-                    rt.setShowsAddress(r.pkg, r.company, false);
+                    rt.setShowsAddress(userId, r.pkg, r.company, false);
                     return true;
                 });
                 hosts.addPreference(p);
@@ -308,7 +317,7 @@ public final class ExitAppActivity extends FragmentActivity {
          */
         private CharSequence addIdentity(Context ctx, PreferenceScreen screen, CompartmentsAppPolicy policy, CharSequence label) {
             // Signed with the platform key, the app is the system: the service applies no profile to it, so no row is offered.
-            if (ctx.getPackageManager().checkSignatures(pkg, "android") == PackageManager.SIGNATURE_MATCH) {
+            if (packages.checkSignatures(pkg, "android") == PackageManager.SIGNATURE_MATCH) {
                 screen.addPreference(ExitSettingsActivity.note(ctx, null, getString(R.string.system_app_summary)));
                 return null;
             }
@@ -325,7 +334,7 @@ public final class ExitAppActivity extends FragmentActivity {
             Preference row = row(ctx, R.drawable.ic_shield_24, R.string.identity_title);
             row.setSummary(identity == ProfileRows.IDENTITY_CUSTOM ? R.string.identity_custom : ProfileText.profileName(identity));
             row.setOnPreferenceClickListener(x -> {
-                startActivity(ExitIdentityActivity.intentForApp(ctx, pkg));
+                startActivity(ExitIdentityActivity.intentForApp(ctx, userId, pkg));
                 return true;
             });
             group.addPreference(row);
@@ -361,7 +370,7 @@ public final class ExitAppActivity extends FragmentActivity {
                 pref.setOnPreferenceChangeListener((p, v) -> {
                     int value = Integer.parseInt((String) v);
                     ((ListPreference) p).setValue((String) v);  // shown at once; changed() builds the page again from the service, which puts a refused value back
-                    ProfileClient.write(() -> profiles.setClassValue(pkg, cls, value), this::changed);
+                    ProfileClient.write(() -> profiles.setClassValueForUser(userId, pkg, cls, value), this::changed);
                     return false;
                 });
                 details.addPreference(pref);
@@ -403,7 +412,8 @@ public final class ExitAppActivity extends FragmentActivity {
                 row.setSummary(R.string.place_none);
             }
             row.setOnPreferenceClickListener(x -> {
-                startActivity(new Intent(ctx, ExitPlaceActivity.class).setData(Uri.fromParts("package", pkg, null)));
+                startActivity(new Intent(ctx, ExitPlaceActivity.class).setData(Uri.fromParts("package", pkg, null))
+                        .putExtra(SpaceActivity.EXTRA_USER_ID, userId));
                 return true;
             });
             return row;
@@ -417,7 +427,8 @@ public final class ExitAppActivity extends FragmentActivity {
             if (persona == null || persona.country == null || s == null) {
                 return Presenter.Exit.NONE;
             }
-            return Presenter.exitFor(persona.country.toUpperCase(Locale.ROOT), AndroidPlatform.ownCountry(ctx), s.choices.choiceOf(pkg));
+            return Presenter.exitFor(persona.country.toUpperCase(Locale.ROOT), AndroidPlatform.ownCountry(ctx),
+                    s.choices.choiceOf(userId, pkg));
         }
 
         /** A refused or failed change says so and changes nothing; the page is built again from the service either way. */
@@ -443,14 +454,14 @@ public final class ExitAppActivity extends FragmentActivity {
         /** A stand that the tables cannot hold says so and changes nothing; the radios are read back from the runtime. */
         private void choose(Choices.Choice c) {
             ExitRuntime.Snapshot now = rt.snapshot();
-            if (now != null && !now.choices.accepts(pkg, c)) {
+            if (now != null && !now.choices.accepts(userId, pkg, c)) {
                 int limit = c == Choices.Choice.TOR ? Choices.MAX_TOR_APPS : Choices.MAX_OPEN_APPS;
                 int text = c == Choices.Choice.TOR ? R.string.apps_limit : R.string.apps_open_limit;
                 Toast.makeText(requireContext(), getString(text, limit), Toast.LENGTH_LONG).show();
                 render();
                 return;
             }
-            rt.setChoice(pkg, c);
+            rt.setChoice(userId, pkg, c);
         }
 
         private static int modeText(Choices.Choice c) {

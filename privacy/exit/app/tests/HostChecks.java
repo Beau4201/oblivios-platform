@@ -4,6 +4,7 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +16,7 @@ import org.oblivios.exit.Ladder;
 import org.oblivios.exit.Policy;
 import org.oblivios.exit.Presenter;
 import org.oblivios.exit.ProfileRows;
+import org.oblivios.exit.SpaceTarget;
 import org.oblivios.exit.TunNet;
 import org.oblivios.exit.UidRanges;
 
@@ -1005,6 +1007,28 @@ public final class HostChecks {
                 "invalid userIds refused by set()");
         check(UidRanges.userIdOf(-1) == -1 && UidRanges.userIdOf(-100000) == -1 && UidRanges.userIdOf(slot11Uid) == 11,
                 "userIdOf rejects negative uids");
+
+        // PS-11: the page of a space opens only for an unlocked Private Space of the owner
+        check(SpaceTarget.accepts(0, 0, false, 0, false), "the owner's own page");
+        check(SpaceTarget.accepts(11, 0, true, 0, false), "the page of the owner's unlocked space");
+        check(!SpaceTarget.accepts(11, 0, true, 0, true), "not while the space is locked");
+        check(!SpaceTarget.accepts(11, 0, false, 0, false), "not for a user that is no space");
+        check(!SpaceTarget.accepts(11, 0, true, 10, false), "not for the space of another owner");
+        check(!SpaceTarget.accepts(11, 10, true, 10, false), "only the main user opens a space");
+        Choices ofSpace = new Choices();
+        ofSpace.set(11, "a.b", Choices.Choice.TOR);
+        List<Presenter.Listed> spaceApps = Arrays.asList(new Presenter.Listed("a.b", "A", 1110100));
+        check(Presenter.appRows(ofSpace, 11, spaceApps, "").get(0).choice == Choices.Choice.TOR
+                && Presenter.appRows(ofSpace, 0, spaceApps, "").get(0).choice == Choices.Choice.DIRECT,
+                "a row shows the choice of its own user");
+        String[] entries = {"0/a.b", "11/c.d", "11/e.f", "1/g.h"};
+        check(ProfileRows.ofUser(entries, 11).equals(new java.util.HashSet<>(Arrays.asList("c.d", "e.f")))
+                && ProfileRows.ofUser(entries, 0).equals(Collections.singleton("a.b"))
+                && ProfileRows.ofUser(entries, 1).equals(Collections.singleton("g.h"))
+                && ProfileRows.ofUser(entries, 10).isEmpty(), "the entries of one user only");
+        check(ProfileRows.ofUser(null, 0) == null, "unread entries stay unknown");
+        check(ProfileRows.defaultOf(0, 0) == 0 && ProfileRows.defaultOf(0, 1) == 1
+                && ProfileRows.defaultOf(11, 0) == ProfileRows.PROFILE_ISOLATED, "a space follows Substituted");
 
         // PS-24: what user 0 is shown counts no app of another user, and the choices of a removed user go
         Choices two = new Choices();

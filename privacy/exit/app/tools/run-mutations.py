@@ -26,6 +26,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 J = "src/org/oblivios/exit/"
+SPT = J + "SpaceTarget.java"
 U, C, K, P, L, D, X, DC, RC, LK, PRE, CN, TN, ST, PR = (J + n + ".java" for n in ("UidRanges", "Choices", "Consent", "Policy", "Ladder", "ControlCodec", "ExitController", "DaemonClient", "RouteClient", "Link", "Presenter", "CompanyNames", "TunNet", "Status", "ProfileRows"))
 
 # (name, file, old, new)
@@ -284,7 +285,6 @@ MUTATIONS = [
     ('choices: negative userId accepted', C, 'return userId >= 0 && userId <= UidRanges.MAX_USER;', 'return userId <= UidRanges.MAX_USER;'),
     ('choices: userId above MAX_USER accepted', C, 'return userId >= 0 && userId <= UidRanges.MAX_USER;', 'return userId >= 0;'),
     ('choices: leading zero in userId prefix accepted', C, '"0|[1-9][0-9]{0,5}"', '"[0-9]{1,6}"'),
-    ('choices: countForUser counts all users', C, 'if (userIdOfKey(k) == userId) {', 'if (true) {'),
     ('policy: Tor choice ignores userId', P, 'choices.choiceOf(userId, a.pkg) == Choices.Choice.TOR', 'choices.choiceOf(0, a.pkg) == Choices.Choice.TOR'),
     ('policy: Open choice ignores userId', P, 'choices.choiceOf(userId, a.pkg) == Choices.Choice.OPEN', 'choices.choiceOf(0, a.pkg) == Choices.Choice.OPEN'),
     ('policy: oem pref drops userId prefix', P, 'prefs.put(userId + "/" + a.pkg, OEM_PRIVATE_ONLY);', 'prefs.put(a.pkg, OEM_PRIVATE_ONLY);'),
@@ -301,7 +301,7 @@ MUTATIONS = [
     ('policy: no warning for too many open apps', P, 'warnings.add(Warning.TOO_MANY_OPEN_APPS);', 'warnings.add(Warning.TOO_MANY_TOR_APPS);'),
     ('presenter: the options lose Open', PRE, 'Choices.Choice.TOR, Choices.Choice.OPEN};', 'Choices.Choice.TOR};'),
     ('presenter: the options change order', PRE, '{Choices.Choice.DIRECT, Choices.Choice.TOR, Choices.Choice.OPEN}', '{Choices.Choice.TOR, Choices.Choice.DIRECT, Choices.Choice.OPEN}'),
-    ('presenter: the row does not show the choice', PRE, 'rows.add(new AppRow(a.pkg, a.label, choices.choiceOf(a.pkg)));', 'rows.add(new AppRow(a.pkg, a.label, Choices.Choice.DIRECT));'),
+    ('presenter: the row does not show the choice', PRE, 'rows.add(new AppRow(a.pkg, a.label, choices.choiceOf(userId, a.pkg)));', 'rows.add(new AppRow(a.pkg, a.label, Choices.Choice.DIRECT));'),
     ('presenter: the row does not show Tor', PRE, 'this.tor = choice == Choices.Choice.TOR;', 'this.tor = false;'),
     ('codec: the protocol version', D, 'public static final int DAEMON_PROTOCOL = 5;', 'public static final int DAEMON_PROTOCOL = 4;'),
     ('codec: the release tag moves', D, 'private static final int TAG_RELEASE = 0x09;', 'private static final int TAG_RELEASE = 0x0a;'),
@@ -393,6 +393,23 @@ MUTATIONS = [
     ("rows: a place id below 0 counts as a place", PR, "personaPlaceId <= 0 ?", "personaPlaceId == 0 ?"),
     ("rows: the place row is never available", PR, "personaPlaceId <= 0 ?", "false ?"),
     ("rows: the place row is never usable", PR, "personaPlaceId <= 0 ?", "true ?"),
+    # PS-11 and PS-24: a Private Space
+    ('space: any user is accepted', SPT, 'return requested == ownUserId', 'return true || requested == ownUserId'),
+    ('space: another user than the main one opens it', SPT, 'ownUserId == 0 && isPrivateProfile', 'isPrivateProfile'),
+    ('space: a user that is no private profile', SPT, 'isPrivateProfile && profileGroupId', 'profileGroupId'),
+    ('space: the space of another owner', SPT, 'profileGroupId == ownUserId && ', ''),
+    ('space: a locked space', SPT, ' && !quietMode', ''),
+    ('rows: the choice of user 0 for every user', PRE, 'choices.choiceOf(userId, a.pkg)));', 'choices.choiceOf(0, a.pkg)));'),
+    ('identity: the entries of every user', PR, 'if (e.startsWith(prefix)) {', 'if (true) {'),
+    ('identity: a prefix without its separator', PR, 'String prefix = userId + "/";', 'String prefix = "" + userId;'),
+    ('identity: unread entries read as none', PR, 'if (entries == null) {\n            return null;', 'if (entries == null) {\n            return new HashSet<>();'),
+    ('identity: a space follows the device default', PR, 'return userId == 0 ? deviceDefault : PROFILE_ISOLATED;', 'return deviceDefault;'),
+    ('identity: the owner follows Substituted', PR, 'return userId == 0 ? deviceDefault : PROFILE_ISOLATED;', 'return PROFILE_ISOLATED;'),
+    ('choices: a removed user keeps its Open apps', C, '| open.removeIf(k -> userIdOfKey(k) == userId)', '| false'),
+    ('choices: a removed user keeps its shown addresses', C, '| shown.keySet().removeIf(k -> userIdOfKey(k) == userId);', '| false;'),
+    ('choices: the owner can be forgotten', C, 'if (userId <= 0) {', 'if (userId < 0) {'),
+    ('choices: the apps of every user are counted', C, 'if (userIdOfKey(k) == userId) {\n                out.add(k);', 'if (true) {\n                out.add(k);'),
+    ('choices: the Open apps are the Tor apps', C, 'return ofUser(open, userId);', 'return ofUser(tor, userId);'),
 ]
 
 _CONST = re.compile(r"^(?P<head>\s*(?:public |private )?static final (?:int|long) (?P<name>[A-Z0-9_]+) = )(?P<val>0x[0-9a-fA-F]+|[0-9]+)(?P<tail>L?;.*)$", re.M)
@@ -430,12 +447,13 @@ def main() -> int:
     bad = [n for n, f, old, new in muts if open(os.path.join(copy, f)).read().count(old) != 1]
     for n in bad:
         print(f"DOES NOT APPLY exactly once: {n}")
-    if bad:
-        return 3
     if only_check:
-        print(f"all {len(muts)} mutations apply")
+        if not bad:
+            print(f"all {len(muts)} mutations apply")
         shutil.rmtree(work)
-        return 0
+        return 3 if bad else 0
+    # A stale pattern does not stop the live ones; the run still fails at the end.
+    muts = [m for m in muts if m[0] not in bad]
     script = os.path.join(copy, "tools", "run-host-checks.sh")
     base = subprocess.run(["bash", script, copy], capture_output=True, text=True)
     if base.returncode != 0:
@@ -468,12 +486,12 @@ def main() -> int:
         else:
             uncompiled.append(name)
     shutil.rmtree(work)
-    print(f"{killed} of {len(muts)} mutations killed")
+    print(f"{killed} of {len(muts)} mutations killed, {len(bad)} stale patterns not run")
     for n in survivors:
         print(f"SURVIVED: {n}")
     for n in uncompiled:
         print(f"DID NOT COMPILE (proves nothing): {n}")
-    return 0 if killed == len(muts) else 1
+    return 0 if killed == len(muts) and not bad else 1
 
 
 if __name__ == "__main__":
