@@ -54,6 +54,7 @@ case "${MUTANT:-}" in
   21) sed -i 's/w\.mShowUserId/-12345/' "$S" ;; # the user the window is shown for is not used
   22) sed -i 's/info.isPrivateProfile()/true/' "$H" ;; # every notification is treated as a space's
   23) sed -i 's/\&\& !ExtSettings.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY.get(mContext, userId)//' "$H" ;; # the owner's switch is ignored
+  24) sed -i 's/final int wmOwnerUserId = mWindowManagerInternal.getWindowOwnerUserId(token);/final int wmOwnerUserId = UserHandle.USER_NULL;/' "$W" ;; # the window manager's owner not read at registration
   *) echo "unknown MUTANT" >&2; exit 2 ;;
 esac
 if [ -n "${MUTANT:-}" ] && diff -rq "$OUT/patched" "$OUT/src" >/dev/null; then echo "mutant changed nothing" >&2; exit 2; fi
@@ -86,6 +87,7 @@ has "$C" 'AccessibilityWindowInfo getWindow\(int windowId\)' '!mSecurityPolicy\.
 # registration of the owner
 has "$W" 'int addAccessibilityInteractionConnection\(' 'mPrivateSpaceWindowOwners\.put\(windowId, ownerUserId\)' || fail "the owner of a space window is not recorded at registration"
 has "$W" 'int addAccessibilityInteractionConnection\(' 'ownerUserId != resolvedUserId && mSecurityPolicy\.isPrivateSpaceUser\(ownerUserId\)' || fail "only windows of a space are recorded"
+has "$W" 'int addAccessibilityInteractionConnection\(' 'wmOwnerUserId = mWindowManagerInternal\.getWindowOwnerUserId\(token\);(?s:.*?)isPrivateSpaceUser\(wmOwnerUserId\)\s+\? wmOwnerUserId : UserHandle\.getCallingUserId\(\)' || fail "the owner is not the user the window manager shows the window for, or the caller's"
 has "$W" 'void onAccessibilityInteractionConnectionRemovedLocked\(' 'mPrivateSpaceWindowOwners\.delete\(windowId\)' || fail "the owner is not forgotten when the connection goes"
 # other ways to a window
 has "$C" 'void takeScreenshotOfWindow\(' 'isPrivateSpaceWindowBlockedLocked\(resolvedWindowId\)' || fail "takeScreenshotOfWindow is not gated"
@@ -98,4 +100,4 @@ has "$C" 'void takeScreenshot\(' 'layer\.release\(\)' || fail "takeScreenshot do
 has_any "$I" 'public abstract SurfaceControl\[\] copyWindowSurfacesOfUsers\(int displayId, int\[\] userIds\);' || fail "WindowManagerInternal lacks copyWindowSurfacesOfUsers"
 has "$S" 'SurfaceControl\[\] copyWindowSurfacesOfUsers\(' 'ArrayUtils\.contains\(userIds, w\.mShowUserId\)\s+\|\| ArrayUtils\.contains\(userIds, UserHandle\.getUserId\(w\.getOwningUid\(\)\)\)\s+\|\| \(task != null && ArrayUtils\.contains\(userIds, task\.mUserId\)\)' 8 || fail "the surfaces are not chosen by the user the window is shown for, by its app and by its task"
 has "$S" 'SurfaceControl\[\] copyWindowSurfacesOfUsers\(' 'new SurfaceControl\(surface, ' 8 || fail "the surfaces are not copied"
-echo "a11y wiring check: OK (26 points)"
+echo "a11y wiring check: OK (27 points)"

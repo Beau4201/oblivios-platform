@@ -1,4 +1,4 @@
-From 2756d8a567d853624c1c83b29d19de21db04e64f Mon Sep 17 00:00:00 2001
+From 4c91324c6d66cfb91c7b373ad625b6d5b4391cc6 Mon Sep 17 00:00:00 2001
 From: oblivios <dev@invalid>
 Date: Wed, 16 Dec 2026 19:58:07 +0100
 Subject: [PATCH] hide private space windows from main accessibility
@@ -6,12 +6,12 @@ Subject: [PATCH] hide private space windows from main accessibility
 ---
  ...bstractAccessibilityServiceConnection.java | 59 +++++++++++----
  .../AccessibilitySecurityPolicy.java          | 73 +++++++++++++++++++
- .../AccessibilityWindowManager.java           | 51 +++++++++++++
+ .../AccessibilityWindowManager.java           | 55 ++++++++++++++
  .../accessibility/PrivateSpaceA11yGate.java   | 37 ++++++++++
  .../NotificationAttentionHelper.java          | 23 ++++++
  .../server/wm/WindowManagerInternal.java      |  7 ++
  .../server/wm/WindowManagerService.java       | 25 +++++++
- 7 files changed, 262 insertions(+), 13 deletions(-)
+ 7 files changed, 266 insertions(+), 13 deletions(-)
  create mode 100644 services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
@@ -220,7 +220,7 @@ index 0a3d37b..8e98e75 100644
          final long token = Binder.clearCallingIdentity();
          try {
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
-index c9d965f..06324d8 100644
+index c9d965f..fdecb38 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
 @@ -139,6 +139,13 @@ public class AccessibilityWindowManager {
@@ -273,19 +273,30 @@ index c9d965f..06324d8 100644
          private AccessibilityWindowInfo populateReportedWindowLocked(int userId,
                  WindowInfo window, SparseArray<AccessibilityWindowInfo> oldWindowsById) {
              final int windowId = findWindowIdLocked(userId, window.token);
-@@ -1345,6 +1374,11 @@ public class AccessibilityWindowManager {
+@@ -1331,6 +1360,8 @@ public class AccessibilityWindowManager {
+             logTraceWM("getDisplayIdForWindow", "token=" + token);
+         }
+         final int displayId = mWindowManagerInternal.getDisplayIdForWindow(token);
++        // ObliviOS (PS-16): the user the window manager shows the window for, read outside mLock
++        final int wmOwnerUserId = mWindowManagerInternal.getWindowOwnerUserId(token);
+         synchronized (mLock) {
+             // We treat calls from a profile as if made by its parent as profiles
+             // share the accessibility state of the parent. The call below
+@@ -1345,6 +1376,13 @@ public class AccessibilityWindowManager {
                      Binder.getCallingPid());
  
              windowId = sNextWindowId++;
-+            // ObliviOS (PS-16): the caller's own user, not the resolved parent, owns the window
-+            final int ownerUserId = UserHandle.getCallingUserId();
++            // ObliviOS (PS-16): the owner is the user the window manager shows the window for, or the
++            // caller's own user, never the resolved parent; a window is a space's if either is
++            final int ownerUserId = mSecurityPolicy.isPrivateSpaceUser(wmOwnerUserId)
++                    ? wmOwnerUserId : UserHandle.getCallingUserId();
 +            if (ownerUserId != resolvedUserId && mSecurityPolicy.isPrivateSpaceUser(ownerUserId)) {
 +                mPrivateSpaceWindowOwners.put(windowId, ownerUserId);
 +            }
              // If the window is from a process that runs across users such as
              // the system UI or the system we add it to the global state that
              // is shared across users.
-@@ -1510,8 +1544,25 @@ public class AccessibilityWindowManager {
+@@ -1510,8 +1548,25 @@ public class AccessibilityWindowManager {
       * @param windowId Removed windowId
       * @param binder Removed window token
       */
