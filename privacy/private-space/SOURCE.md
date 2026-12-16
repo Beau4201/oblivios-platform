@@ -65,6 +65,10 @@ Verification of Slice 2 patch `0003` (2026-12-16):
   build, a module build with the owner's yes); the host test above runs the same cases against stubs. Not read: whether statsd on the
   image keeps these atoms (row `PSP-012` measures it); every call path of `UserManagerService.addUserDataLU` after a user is removed
   and its id reused, covered by the host test `removedPrivateIdLeavesTheSet` only.
+- Landed `0005` by `git am` on 2026-12-16 (owner, no build): build tree `bb277b9ab71e` on `7cbd2cda7dfc` (series in
+  `/srv/oblivios/landing-20261216-ps07/`), emulator tree `90ab4d64019e` on `685d3ed7fd91`, both clean; the blobs of the three
+  files equal those of the disposable repository (`UserJourneyLogger.java` `9768bbedd435`, `UserManagerService.java`
+  `80a7e0c9b040`, `UserJourneyLoggerTest.java` `5e4a42cdc4e8`). Not built.
 - Landed with `0004` by `git am` on 2026-12-16 (owner): build tree `7cbd2cda7dfc` on `303192ade467`, emulator tree
   `685d3ed7fd91` on `329a71e36745`, both clean. Not yet run: module and emulator build, and rows `PSP-004`, `PSP-006` on a device.
   The call sites in `DomainVerificationService` are covered by the type-check only.
