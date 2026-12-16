@@ -1,0 +1,132 @@
+From aae10d5840613fbbfef70446fb000151331f06c4 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 16 Dec 2026 05:00:04 +0100
+Subject: [PATCH 3/3] oblivios: prune legacy domain verification state of a
+ removed user or package
+
+DomainVerificationService.clearUser, clearPackage and clearPackageForUser
+removed state from mSettings and mAttachedPkgStates but never from
+mLegacySettings, and DomainVerificationLegacySettings had no method that
+deletes an entry. After pm remove-user, packages.xml and packages-backup.xml
+still named the removed user id and the packages installed only in that user
+(212 lines for a removed Private Space).
+
+Add removeUser, removePackage and removePackageForUser, called from the three
+clear methods in the same locked block as the state they sit beside. An entry
+is dropped when it has no user state and no info still waiting to attach, so a
+pending migration survives. writeSettings skips an entry with an empty user
+state array.
+
+clearUser also runs for a new user id and for reset of app preferences; the
+legacy state of that user is dropped there too. It only feeds a one-time
+migration that the class documents as best effort.
+---
+ .../domain/DomainVerificationLegacySettings.java   | 49 +++++++++++++++++++++-
+ .../verify/domain/DomainVerificationService.java   |  3 ++
+ 2 files changed, 51 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/pm/verify/domain/DomainVerificationLegacySettings.java b/services/core/java/com/android/server/pm/verify/domain/DomainVerificationLegacySettings.java
+index 9fb8297..0753582 100644
+--- a/services/core/java/com/android/server/pm/verify/domain/DomainVerificationLegacySettings.java
++++ b/services/core/java/com/android/server/pm/verify/domain/DomainVerificationLegacySettings.java
+@@ -106,6 +106,42 @@ public class DomainVerificationLegacySettings {
+         return null;
+     }
+ 
++    // ObliviOS: the clear methods of DomainVerificationService never reached this class, so a
++    // removed user or package stayed in packages.xml for good (212 lines of a removed Private
++    // Space, PS-13). An entry is dropped when nothing is left to migrate or to write: no user
++    // state and no info still waiting to attach.
++
++    public void removeUser(@UserIdInt int userId) {
++        synchronized (mLock) {
++            for (int index = mStates.size() - 1; index >= 0; index--) {
++                final LegacyState state = mStates.valueAt(index);
++                state.removeUserState(userId);
++                if (state.isUnused()) {
++                    mStates.removeAt(index);
++                }
++            }
++        }
++    }
++
++    public void removePackage(@NonNull String packageName) {
++        synchronized (mLock) {
++            mStates.remove(packageName);
++        }
++    }
++
++    public void removePackageForUser(@NonNull String packageName, @UserIdInt int userId) {
++        synchronized (mLock) {
++            final LegacyState state = mStates.get(packageName);
++            if (state == null) {
++                return;
++            }
++            state.removeUserState(userId);
++            if (state.isUnused()) {
++                mStates.remove(packageName);
++            }
++        }
++    }
++
+     @GuardedBy("mLock")
+     @NonNull
+     private LegacyState getOrCreateStateLocked(@NonNull String packageName) {
+@@ -127,7 +163,7 @@ public class DomainVerificationLegacySettings {
+                     for (int stateIndex = 0; stateIndex < statesSize; stateIndex++) {
+                         final LegacyState state = mStates.valueAt(stateIndex);
+                         final SparseIntArray userStates = state.getUserStates();
+-                        if (userStates == null) {
++                        if (userStates == null || userStates.size() == 0) {
+                             continue;
+                         }
+ 
+@@ -216,6 +252,17 @@ public class DomainVerificationLegacySettings {
+             mUserStates.put(userId, state);
+         }
+ 
++        public void removeUserState(@UserIdInt int userId) {
++            if (mUserStates != null) {
++                mUserStates.delete(userId);
++            }
++        }
++
++        /** Whether nothing is left to write or to migrate (see removeUser). */
++        public boolean isUnused() {
++            return (mUserStates == null || mUserStates.size() == 0) && (mInfo == null || attached);
++        }
++
+         public boolean isAttached() {
+             return attached;
+         }
+diff --git a/services/core/java/com/android/server/pm/verify/domain/DomainVerificationService.java b/services/core/java/com/android/server/pm/verify/domain/DomainVerificationService.java
+index dee678e..be2f79f 100644
+--- a/services/core/java/com/android/server/pm/verify/domain/DomainVerificationService.java
++++ b/services/core/java/com/android/server/pm/verify/domain/DomainVerificationService.java
+@@ -1292,6 +1292,7 @@ public class DomainVerificationService extends SystemService
+         synchronized (mLock) {
+             mAttachedPkgStates.remove(packageName);
+             mSettings.removePackage(packageName);
++            mLegacySettings.removePackage(packageName);
+         }
+ 
+         mConnection.scheduleWriteSettings();
+@@ -1306,6 +1307,7 @@ public class DomainVerificationService extends SystemService
+             }
+ 
+             mSettings.removePackageForUser(packageName, userId);
++            mLegacySettings.removePackageForUser(packageName, userId);
+         }
+ 
+         mConnection.scheduleWriteSettings();
+@@ -1320,6 +1322,7 @@ public class DomainVerificationService extends SystemService
+             }
+ 
+             mSettings.removeUser(userId);
++            mLegacySettings.removeUser(userId);
+         }
+ 
+         mConnection.scheduleWriteSettings();
+-- 
+2.47.3
+

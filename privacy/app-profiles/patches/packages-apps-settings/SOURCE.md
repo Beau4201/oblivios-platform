@@ -23,6 +23,8 @@ SettingsLib's `AppInfoProvider` and is not part of this patch.
 
 `0001` and `0002` landed on the emulator tree with `git am` (head `daf5f10a9e9`, from `339e9278af3`); not built, not run on an image.
 
+2026-12-16: `0001` to `0005` landed on the build tree with `git am` (head `f30aef6ef66`, from `dc5f0800535e`); not built there.
+
 ## Checks `[measured]`
 
 Written in a disposable repository (`.worktrees/settings-app-profiles`, base `339e9278af3`, made with `git init`), never on

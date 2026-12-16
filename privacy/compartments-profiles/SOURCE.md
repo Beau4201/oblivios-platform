@@ -1,5 +1,9 @@
 # Source record: Compartments profiles (ADR-208)
 
+**The data of `data/`:** the corrected `cells.tsv` of 2026-11-30 (`00b319c`, M4; SHA-256 in `data/PINS.sha256`) is landed in
+`vendor/oblivios/compartments-data` of both trees as `2679522` since 2026-12-16. Until then the trees and every image held the file of
+2026-11-01, although `frameworks-base/0038` and `packages-services-Telephony/0010` were landed on 2026-12-12.
+
 Design: `docs/superpowers/specs/2026-10-30-compartments-profiles-design.md` in `freeholdos-foundation`; plan `docs/superpowers/plans/2026-10-30-compartments-profiles.md`; source facts `docs/research/compartments-profiles-source-facts.md`.
 
 Every patch was authored in the disposable repository `.worktrees/compartments-profiles/<project>/` from a read-only copy of the touched files, exported with `git format-patch`, checked with `git apply --check` and landed on the build server with `git am`.
