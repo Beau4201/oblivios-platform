@@ -355,7 +355,16 @@ Verification (2026-12-16):
 - `0014`: no host test of its own (the method is inside the service); type-check with `0006` and `0014` -> `OK`,
   `TC_PROBE_ALL=1` -> `FAILED`. The effect is measured by `PSP-008`, not run.
 - `0006` to `0014` and Settings `0002`, `0003` apply in this order to a temporary index of the build tree
-  (`frameworks/base` `ffb3bbd8c5db`, Settings `276f39733b3`). Not landed.
+  (`frameworks/base` `ffb3bbd8c5db`, Settings `276f39733b3`).
+- Landed by `git am` on 2026-12-16 (owner, no build), with `packages-apps-settings/0073` of `duress-unlock-decoy` after
+  Settings `0002` and `0003`: build tree `frameworks/base` `48fb1cc5e772` on `ffb3bbd8c5db`, Settings `a2ffdb02d5f` on
+  `276f39733b3` (series in `/srv/oblivios/landing-20261216-private-space-c/`); emulator tree `frameworks/base`
+  `f9cf3ca16279` on `f033a2850b81`, Settings `c28b1616ca5` on `3a0f0b55f7f`. All clean after the landing, with equal tree
+  hashes on both sides (`frameworks/base` `3d5135d83b2b`, Settings `83ca169d3237`). The added and removed lines of
+  `ExtSettings.java` and `UserManagerService.java` equal those of the patches (their authoring bases lack the other
+  changes of the same file); the other 17 files of `frameworks/base` and the 7 of Settings have the blobs the patches
+  name. `image-contents.py` says `COMPLETE` for the emulator tree and the build tree. Not built. The review of `0013`
+  and `0014` is not finished.
 
 ## Apply
 

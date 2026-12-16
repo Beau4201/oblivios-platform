@@ -1309,7 +1309,9 @@ run (810 plans built, 190 refused, 53 rules, none reporting), is vendored on bot
 
 ### The card margin of the duress finger list (DUR-069)
 
-Written on the emulator tree's `packages/apps/Settings` `276f39733b3`. Not landed.
+Written on the build tree's `packages/apps/Settings` `276f39733b3`. Landed by `git am` on both trees on 2026-12-16
+(owner, no build), after the Private Space Settings patches `0002` and `0003`: build tree `a2ffdb02d5f`, emulator tree
+`c28b1616ca5` (`privacy/private-space/SOURCE.md` has the whole landing). Not built.
 
 | Patch | Row | Change | Checked |
 | --- | --- | --- | --- |
