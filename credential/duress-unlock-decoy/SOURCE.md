@@ -1327,8 +1327,10 @@ Written on `packages/modules/Bluetooth` `5e46e19d79` (equal on the build and emu
 
 ### No etag at a user switch, and the storage service stays awake (DUR-101, DUR-186)
 
-Written on the build tree's `frameworks/base` `48fb1cc5e772` in `.worktrees/return-fixes` (made with `git init`). Not
-landed, not built.
+Written on the build tree's `frameworks/base` `48fb1cc5e772` in `.worktrees/return-fixes` (made with `git init`).
+Landed on 2026-12-17 with `git am` on both trees, in one series with `app-profiles` `0016` and `0017` (build tree head
+`63cefd4226a7`, emulator tree head `52d1101788db`); the touched files equal the disposable repository by `sha256sum` on
+both. Not built.
 
 | Patch | Row | Change | Checked |
 | --- | --- | --- | --- |
