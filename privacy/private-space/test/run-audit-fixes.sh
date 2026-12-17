@@ -55,7 +55,7 @@ for f in "$CACHE" "$DNSSVC" "$DNSTEST" res_send.cpp resolv_cache.h; do
 done
 
 if [ "${PATCH:-}" != none ]; then
-  (cd "$OUT/fwb" && git apply "$T"/../patches/frameworks-base/001[5-9]-*.patch "$T"/../patches/frameworks-base/002[0-9]-*.patch "$T"/../patches/frameworks-base/003[0-3]-*.patch)
+  (cd "$OUT/fwb" && git apply "$T"/../patches/frameworks-base/001[5-9]-*.patch "$T"/../patches/frameworks-base/002[0-9]-*.patch "$T"/../patches/frameworks-base/003[0-4]-*.patch)
   (cd "$OUT/dns" && git apply "$T"/../patches/packages-modules-DnsResolver/0001-*.patch "$T"/../patches/packages-modules-DnsResolver/0002-*.patch)
 fi
 cp -r "$OUT/fwb" "$OUT/fwb_patched"
@@ -81,6 +81,8 @@ case "${MUTANT:-}" in
   16) sed -i 's/mIsForceHiddenA11yOverlayForPrivateSpace/false/' "$OUT/fwb/$WS" ;; # PS-25 TYPE_ACCESSIBILITY_OVERLAY hiding disabled
   17) sed -i 's/if (mSystemSupport.isClosedPrivateSpaceVisible()) {/if (false) {/' "$OUT/fwb/$AASC" ;; # PS-25 attachAccessibilityOverlayToDisplay not gated
   18) sed -i 's/t.setVisibility(layer, visible);/t.setVisibility(layer, true);/' "$OUT/fwb/$AMS" ;; # PS-25 service overlay SurfaceControl container never hidden
+  19) perl -0777 -i -pe 's/(private int resolveDecoyMode\(.*?)if \(isDecoyUser\(userId\)/$1if (isExcludedUser(userId)/s' "$OUT/fwb/$TW" ;; # PS-REV-38 no decoy mode in a space
+  20) perl -0777 -i -pe 's/(private long resolveDecoySeed\(.*?)if \(isDecoyUser\(userId\)/$1if (isExcludedUser(userId)/s' "$OUT/fwb/$TW" ;; # PS-REV-38 no decoy seed in a space
   *) echo "unknown MUTANT" >&2; exit 2 ;;
 esac
 if [ -n "${MUTANT:-}" ] && diff -rq "$OUT/fwb_patched" "$OUT/fwb" >/dev/null && diff -rq "$OUT/dns_patched" "$OUT/dns" >/dev/null; then
@@ -110,6 +112,10 @@ has "$OUT/fwb/$UMS" 'public void lockPrivateSpaceOnDuressAsync\(' 'alwaysLockImm
   || fail "PS-REV-29: lockPrivateSpaceOnDuressAsync does not pass alwaysLockImmediately=true"
 grep -q 'return isDecoyUser(userId) || isPrivateProfileUser(userId);' "$OUT/fwb/$TW" \
   || fail "PS-REV-30: TripwireService does not exclude Private Space"
+has "$OUT/fwb/$TW" 'private int resolveDecoyMode\(int uid, int surface\)' 'if \(isDecoyUser\(userId\) \|\|' \
+  || fail "PS-REV-38: no Tripwire decoy mode for a Private Space app"
+has "$OUT/fwb/$TW" 'private long resolveDecoySeed\(int uid\)' 'if \(isDecoyUser\(userId\) \|\|' \
+  || fail "PS-REV-38: no Tripwire decoy seed for a Private Space app"
 has "$OUT/fwb/$WMS" 'private boolean isWindowOfUsers\(WindowState w, int\[\] userIds\)' '"org\.oblivios\.exit"\.equals\(w\.getOwningPackage\(\)\)' 8 \
   || fail "PS-REV-25: WindowManagerService.isWindowOfUsers misses SpaceActivity"
 grep -q 'mWindowManagerInternal.isWindowOfUsers(window.token, blocked)' "$OUT/fwb/$AWM" \
@@ -133,4 +139,4 @@ has "$OUT/fwb/$AASC" 'public void attachAccessibilityOverlayToDisplay\(' 'if \(m
 has "$OUT/fwb/$AMS" 'private void updatePrivateSpaceOverlayVisibility\(' 't\.setVisibility\(layer, visible\);' \
   || fail "PS-25: AccessibilityManagerService does not hide service overlay container"
 
-echo "audit fixes wiring check: OK (20 points)"
+echo "audit fixes wiring check: OK (22 points)"

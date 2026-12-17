@@ -1,0 +1,37 @@
+From 2c9288893a4b8a1dcbfb36cbddec7aefa5fcd4f2 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 20:20:33 +0100
+Subject: [PATCH] serve Tripwire decoys to apps of a private space again
+ (PS-REV-38)
+
+---
+ .../java/com/android/server/tripwire/TripwireService.java   | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index b660a8b..b6ed59c 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -689,7 +689,8 @@ public final class TripwireService extends ITripwireService.Stub {
+             return DecoyPolicy.DECOY_OFF;
+         }
+         int userId = UserHandle.getUserId(uid);
+-        if (isExcludedUser(userId) || isPlatformSignedUid(uid)) {
++        // Decoys also serve a Private Space: it is only left out of records and history.
++        if (isDecoyUser(userId) || isPlatformSignedUid(uid)) {
+             return DecoyPolicy.DECOY_OFF;
+         }
+         String pkg = resolvePackage(uid, null);
+@@ -705,7 +706,8 @@ public final class TripwireService extends ITripwireService.Stub {
+             return 0L;
+         }
+         int userId = UserHandle.getUserId(uid);
+-        if (isExcludedUser(userId) || isPlatformSignedUid(uid)) {
++        // Decoys also serve a Private Space: it is only left out of records and history.
++        if (isDecoyUser(userId) || isPlatformSignedUid(uid)) {
+             return 0L;
+         }
+         String pkg = resolvePackage(uid, null);
+-- 
+2.47.3
+
