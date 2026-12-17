@@ -1,0 +1,187 @@
+From ab9183aac57c64924001fe0cd729da7709664e51 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 15:33:38 +0100
+Subject: [PATCH 23/25] suppress private space quiet-mode and package metrics
+ statsd atoms
+
+---
+ .../com/android/server/pm/PackageMetrics.java | 76 +++++++++++++++++--
+ .../android/server/pm/UserManagerService.java | 12 ++-
+ 2 files changed, 78 insertions(+), 10 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/PackageMetrics.java b/services/core/java/com/android/server/pm/PackageMetrics.java
+index ab9fddc..6e0aa83 100644
+--- a/services/core/java/com/android/server/pm/PackageMetrics.java
++++ b/services/core/java/com/android/server/pm/PackageMetrics.java
+@@ -37,6 +37,7 @@ import android.content.pm.PackageInstaller;
+ import android.content.pm.PackageManager;
+ import android.content.pm.ResolveInfo;
+ import android.content.pm.SigningDetails;
++import android.content.pm.UserInfo;
+ import android.content.pm.parsing.ApkLiteParseUtils;
+ import android.os.UserHandle;
+ import android.text.TextUtils;
+@@ -63,6 +64,7 @@ import java.nio.file.SimpleFileVisitor;
+ import java.nio.file.attribute.BasicFileAttributes;
+ import java.time.Duration;
+ import java.util.ArrayList;
++import java.util.Arrays;
+ import java.util.List;
+ import java.util.concurrent.atomic.AtomicLong;
+ 
+@@ -253,8 +255,20 @@ public final class PackageMetrics {
+                 System.currentTimeMillis() - mInstallStartTimestampMillis;
+         // write to stats
+         final Pair<int[], long[]> stepDurations = getInstallStepDurations();
+-        final int[] newUsers = mInstallRequest.getNewUsers();
+-        final int[] originalUsers = mInstallRequest.getOriginUsers();
++        final int[] rawNewUsers = mInstallRequest.getNewUsers();
++        final int[] rawOriginalUsers = mInstallRequest.getOriginUsers();
++        final int installerPackageUid = mInstallRequest.getInstallerPackageUid();
++        // ObliviOS (PS-07, PS-19): suppress Private Space package installation statsd atoms.
++        if (isPrivateProfileUser(userManagerInternal, mInstallRequest.getUserId())
++                || isPrivateProfileUser(userManagerInternal,
++                        UserHandle.getUserId(installerPackageUid))) {
++            return;
++        }
++        final int[] newUsers = withoutPrivateProfileUsers(userManagerInternal, rawNewUsers);
++        final int[] originalUsers = withoutPrivateProfileUsers(userManagerInternal, rawOriginalUsers);
++        if (rawNewUsers != null && rawNewUsers.length > 0 && newUsers.length == 0) {
++            return;
++        }
+         final String packageName;
+         // only reporting package name for failed non-adb installations
+         if (success || mInstallRequest.isInstallFromAdb()) {
+@@ -263,8 +277,6 @@ public final class PackageMetrics {
+             packageName = mInstallRequest.getName();
+         }
+ 
+-        final int installerPackageUid = mInstallRequest.getInstallerPackageUid();
+-
+         long versionCode = 0, apksSize = 0;
+         if (success) {
+             if (mInstallRequest.isInstallForUsers()) {
+@@ -334,6 +346,32 @@ public final class PackageMetrics {
+         return UserHandle.getUid(userId, appId);
+     }
+ 
++    /** ObliviOS (PS-07, PS-19): whether {@code userId} belongs to a Private Space. */
++    private static boolean isPrivateProfileUser(@Nullable UserManagerInternal umi, int userId) {
++        if (umi == null || userId < 0) {
++            return false;
++        }
++        final UserInfo info = umi.getUserInfo(userId);
++        return info != null && info.isPrivateProfile();
++    }
++
++    /** ObliviOS (PS-07, PS-19): removes Private Space user ids from a statsd user array. */
++    @Nullable
++    private static int[] withoutPrivateProfileUsers(@Nullable UserManagerInternal umi,
++            @Nullable int[] users) {
++        if (umi == null || users == null || users.length == 0) {
++            return users;
++        }
++        final int[] out = new int[users.length];
++        int kept = 0;
++        for (int u : users) {
++            if (!isPrivateProfileUser(umi, u)) {
++                out[kept++] = u;
++            }
++        }
++        return kept == users.length ? users : Arrays.copyOf(out, kept);
++    }
++
+     private long getApksSize(File apkDir) {
+         // TODO(b/249294752): also count apk sizes for failed installs
+         final AtomicLong apksSize = new AtomicLong();
+@@ -433,9 +471,19 @@ public final class PackageMetrics {
+             // UserManagerService is not available. Skip metrics reporting.
+             return;
+         }
+-        final int[] removedUsers = info.mRemovedUsers;
++        // ObliviOS (PS-07, PS-19): suppress Private Space package uninstallation statsd atoms.
++        if (isPrivateProfileUser(userManagerInternal, userId)) {
++            return;
++        }
++        final int[] removedUsers =
++                withoutPrivateProfileUsers(userManagerInternal, info.mRemovedUsers);
++        if (info.mRemovedUsers != null && info.mRemovedUsers.length > 0
++                && removedUsers.length == 0) {
++            return;
++        }
+         final int[] removedUserTypes = userManagerInternal.getUserTypesForStatsd(removedUsers);
+-        final int[] originalUsers = info.mOrigUsers;
++        final int[] originalUsers =
++                withoutPrivateProfileUsers(userManagerInternal, info.mOrigUsers);
+         final int[] originalUserTypes = userManagerInternal.getUserTypesForStatsd(originalUsers);
+         FrameworkStatsLog.write(FrameworkStatsLog.PACKAGE_UNINSTALLATION_REPORTED,
+                 getUid(info.mUid, userId), removedUsers, removedUserTypes, originalUsers,
+@@ -447,6 +495,12 @@ public final class PackageMetrics {
+     }
+ 
+     public static void onVerificationFailed(VerifyingSession verifyingSession) {
++        final UserManagerInternal userManagerInternal =
++                LocalServices.getService(UserManagerInternal.class);
++        if (isPrivateProfileUser(userManagerInternal,
++                UserHandle.getUserId(verifyingSession.getInstallerPackageUid()))) {
++            return;
++        }
+         boolean isPqcSigned = false;
+         if (android.security.Flags.apkPqcHybridSigning()) {
+             SigningDetails signingDetails = verifyingSession.getSigningDetails();
+@@ -495,6 +549,11 @@ public final class PackageMetrics {
+         if (params == null) {
+             return;
+         }
++        final UserManagerInternal userManagerInternal =
++                LocalServices.getService(UserManagerInternal.class);
++        if (isPrivateProfileUser(userManagerInternal, UserHandle.getUserId(installerPackageUid))) {
++            return;
++        }
+         int dataLoaderType = DataLoaderType.NONE;
+         if (params.dataLoaderParams != null) {
+             dataLoaderType = params.dataLoaderParams.getType();
+@@ -629,6 +688,11 @@ public final class PackageMetrics {
+             Slog.d(TAG, "Fail to report component state due to metrics is empty");
+             return;
+         }
++        final UserManagerInternal userManagerInternal =
++                LocalServices.getService(UserManagerInternal.class);
++        if (isPrivateProfileUser(userManagerInternal, userId)) {
++            return;
++        }
+         final int metricsSize = componentStateMetricsList.size();
+         for (int i = 0; i < metricsSize; i++) {
+             final ComponentStateMetrics componentStateMetrics = componentStateMetricsList.get(i);
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index c7b5ec4..825fac4 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -2690,10 +2690,6 @@ public class UserManagerService extends IUserManager.Stub {
+ 
+     private void logQuietModeEnabled(@UserIdInt int userId, boolean enableQuietMode,
+             @Nullable String callingPackage) {
+-        Slogf.i(LOG_TAG,
+-                "requestQuietModeEnabled called by package %s, with enableQuietMode %b.",
+-                callingPackage,
+-                enableQuietMode);
+         UserData userData;
+         synchronized (mUsersLock) {
+             userData = getUserDataLU(userId);
+@@ -2701,6 +2697,14 @@ public class UserManagerService extends IUserManager.Stub {
+         if (userData == null) {
+             return;
+         }
++        // ObliviOS (PS-07, PS-19): emit neither statsd atom nor logcat line for Private Space.
++        if (userData.info.isPrivateProfile()) {
++            return;
++        }
++        Slogf.i(LOG_TAG,
++                "requestQuietModeEnabled called by package %s, with enableQuietMode %b.",
++                callingPackage,
++                enableQuietMode);
+         final long now = System.currentTimeMillis();
+         final long period = (userData.getLastRequestQuietModeEnabledMillis() != 0L
+                 ? now - userData.getLastRequestQuietModeEnabledMillis()
+-- 
+2.47.3

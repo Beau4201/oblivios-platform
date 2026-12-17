@@ -192,7 +192,7 @@ public final class ExitSettingsActivity extends FragmentActivity {
                     k.append('|').append(w.name());
                 }
             }
-            for (Status.Promoted q : s.status.promotions) {
+            for (Status.Promoted q : Presenter.ownerPromotions(s.status.promotions)) {
                 k.append('|').append(q.uid).append(':').append(q.company);
             }
             k.append('|').append(index.listed.size()).append('|').append(loaded.policy != null)
@@ -299,12 +299,13 @@ public final class ExitSettingsActivity extends FragmentActivity {
                 network.addPreference(visible);
             }
 
-            if (!s.status.promotions.isEmpty()) {
+            List<Status.Promoted> ownPromotions = Presenter.ownerPromotions(s.status.promotions);
+            if (!ownPromotions.isEmpty()) {
                 PreferenceCategory promoted = group(ctx);
                 promoted.setTitle(R.string.promoted_title);
                 screen.addPreference(promoted);
                 promoted.addPreference(note(ctx, null, getString(R.string.promoted_summary)));
-                for (Status.Promoted q : s.status.promotions) {
+                for (Status.Promoted q : ownPromotions) {
                     promoted.addPreference(promotedRow(ctx, q));
                 }
             }
