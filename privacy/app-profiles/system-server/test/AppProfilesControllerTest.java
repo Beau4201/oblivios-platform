@@ -42,14 +42,23 @@ public final class AppProfilesControllerTest {
     private static final class FakePorts implements Ports {
         final Set<String> user0Installed = new HashSet<>();
         final Set<String> platformSigned = new HashSet<>();
+        final Set<String> systemOrGms = new HashSet<>();
         final Map<Integer, Boolean> liveSlots = new LinkedHashMap<>();
         final Map<Integer, Set<String>> slotApps = new LinkedHashMap<>();
         final List<String> events = new ArrayList<>();
+        final List<String> createdSlotNames = new ArrayList<>();
         boolean gmsInUser0 = false;
         boolean failSlotCreate = false;
         boolean failSlotStart = false;
+        boolean failSlotRemove = false;
         boolean failInstall = false;
+        boolean failUninstall = false;
         boolean failGmsInstall = false;
+        boolean failGmsUninstall = false;
+        boolean failStoragePolicy = false;
+        boolean failContactsPolicy = false;
+        boolean failCompartmentsPolicy = false;
+        boolean failPersist = false;
         int nextSlotId = 11;
         long nextId = 100L;
         long clock = 10_000L;
@@ -58,6 +67,7 @@ public final class AppProfilesControllerTest {
 
         @Override public boolean isInstalledInUser0(String pkg) { return user0Installed.contains(pkg); }
         @Override public boolean isPlatformSigned(String pkg) { return platformSigned.contains(pkg); }
+        @Override public boolean isSystemOrGmsPackage(String pkg) { return systemOrGms.contains(pkg); }
         @Override public boolean isGmsInstalledInUser0() { return gmsInUser0; }
 
         @Override public int createAppSlotUser(String name) {
@@ -65,6 +75,7 @@ public final class AppProfilesControllerTest {
             int id = nextSlotId++;
             liveSlots.put(id, false);
             slotApps.put(id, new HashSet<>());
+            createdSlotNames.add(name);
             events.add("createSlot:" + id);
             return id;
         }
@@ -75,9 +86,10 @@ public final class AppProfilesControllerTest {
         }
 
         @Override public boolean stopAndRemoveSlotUser(int slotUserId) {
+            events.add("removeSlot:" + slotUserId);
+            if (failSlotRemove) return false;
             liveSlots.remove(slotUserId);
             slotApps.remove(slotUserId);
-            events.add("removeSlot:" + slotUserId);
             return true;
         }
 
@@ -90,6 +102,7 @@ public final class AppProfilesControllerTest {
 
         @Override public boolean uninstallPackageFromSlot(String pkg, int slotUserId) {
             events.add("uninstall:" + pkg + "@" + slotUserId);
+            if (failUninstall) return false;
             Set<String> s = slotApps.get(slotUserId);
             if (s != null) s.remove(pkg);
             return true;
@@ -104,27 +117,34 @@ public final class AppProfilesControllerTest {
 
         @Override public boolean uninstallGmsFromSlot(int slotUserId) {
             events.add("uninstallGms:" + slotUserId);
+            if (failGmsUninstall) return false;
             liveSlots.put(slotUserId, false);
             return true;
         }
 
         @Override public void applyInitialStoragePolicy(String pkg, int slotUserId, boolean sharedFiles) {
             events.add("storage:" + pkg + "@" + slotUserId + ":" + sharedFiles);
+            if (failStoragePolicy) throw new IllegalStateException("storage policy failed");
         }
 
         @Override public void applyInitialContactsPolicy(String pkg, int slotUserId, boolean allowContacts) {
             events.add("contacts:" + pkg + "@" + slotUserId + ":" + allowContacts);
+            if (failContactsPolicy) throw new IllegalStateException("contacts policy failed");
         }
 
         @Override public void applyInitialCompartmentsPolicy(String pkg, int slotUserId, int compartmentsProfile) {
             events.add("compartments:" + pkg + "@" + slotUserId + ":" + compartmentsProfile);
+            if (failCompartmentsPolicy) throw new IllegalStateException("compartments policy failed");
         }
 
         @Override public void removeCompartmentsPolicy(String pkg, int slotUserId) {
             events.add("removeCompartments:" + pkg + "@" + slotUserId);
         }
 
-        @Override public void persistStore(byte[] encoded) { persisted = encoded.clone(); }
+        @Override public void persistStore(byte[] encoded) {
+            if (failPersist) throw new IllegalStateException("persist failed");
+            persisted = encoded.clone();
+        }
         @Override public byte[] loadStore() { return persisted; }
         @Override public Map<Integer, Boolean> listLiveSlotsGms() { return new LinkedHashMap<>(liveSlots); }
         @Override public Map<Integer, Set<String>> listInstalledThirdPartyBySlot() {
@@ -343,10 +363,11 @@ public final class AppProfilesControllerTest {
         p2.user0Installed.add("com.whatsapp");
         AppProfilesController c2 = new AppProfilesController(p2);
         c2.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        p2.events.clear();
         checkThrows(IllegalArgumentException.class,
                 () -> c2.createProfile(0, "com.whatsapp", "work", (byte) 0, (byte) 0, false, false, false, 1),
                 "duplicate label rejected early");
-        check(p2.liveSlots.size() == 1, "no second slot created on duplicate label");
+        check(p2.liveSlots.size() == 1 && p2.events.isEmpty(), "no second slot created on duplicate label");
     }
 
     private static void startSlotsStartsEverySlotAfterBoot() {
@@ -379,6 +400,174 @@ public final class AppProfilesControllerTest {
         removesEmptySlotOnLastProfileDelete();
         setSlotGmsEnabledFailsWhenUser0LacksGms();
         metadataUpdateAndBootReconcile();
+        auditFixesCoreBehavior();
         System.out.println("AppProfilesControllerTest: " + passed + " checks passed");
+    }
+
+    private static void auditFixesCoreBehavior() {
+        // AP-08: rejects non-platform-signed system and Sandboxed Google Play packages.
+        {
+            FakePorts ports = new FakePorts();
+            ports.user0Installed.add("com.android.vending");
+            ports.systemOrGms.add("com.android.vending");
+            AppProfilesController ctrl = new AppProfilesController(ports);
+            checkThrows(IllegalArgumentException.class,
+                    () -> ctrl.createProfile(0, "com.android.vending", "Work", (byte) 0, (byte) 0, false, false, false, 1),
+                    "rejects system/GMS package");
+            check(ports.liveSlots.isEmpty(), "no slot created for system/GMS package");
+        }
+
+        // AP-10: rollback on policy failure (new slot and reused slot) and on persist failure.
+        {
+            FakePorts ports = new FakePorts();
+            ports.user0Installed.add("com.whatsapp");
+            ports.failStoragePolicy = true;
+            AppProfilesController ctrl = new AppProfilesController(ports);
+            checkThrows(IllegalStateException.class,
+                    () -> ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1),
+                    "storage policy failure propagates");
+            check(ports.events.contains("removeCompartments:com.whatsapp@11"), "rollback clears compartments");
+            check(ports.events.contains("uninstall:com.whatsapp@11"), "rollback uninstalls package");
+            check(ports.events.contains("removeSlot:11"), "rollback removes newly created slot");
+            check(ctrl.listProfiles(0).isEmpty() && ctrl.listSlots(0).isEmpty(), "store unchanged on policy rollback");
+        }
+        {
+            FakePorts ports = new FakePorts();
+            ports.user0Installed.add("com.whatsapp");
+            ports.user0Installed.add("org.signal");
+            AppProfilesController ctrl = new AppProfilesController(ports);
+            ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+            ports.failPersist = true;
+            checkThrows(IllegalStateException.class,
+                    () -> ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1),
+                    "persist failure propagates on reused slot");
+            check(ports.events.contains("uninstall:org.signal@11"), "reused slot rollback uninstalls failed pkg");
+            check(!ports.events.contains("removeSlot:11"), "reused slot NOT removed on rollback");
+            check(ctrl.listProfiles(0).size() == 1, "mStore unchanged when persist fails");
+
+            // updateProfileMetadata and setSlotGmsEnabled also leave mStore intact if persist fails.
+            long waId = ctrl.listProfiles(0).get(0).profileId;
+            checkThrows(IllegalStateException.class,
+                    () -> ctrl.updateProfileMetadata(0, waId, "Office", (byte) 1, (byte) 1),
+                    "updateProfileMetadata persist failure propagates");
+            check(ctrl.getProfile(0, "com.whatsapp", 11).label.equals("Work"), "label unchanged on persist failure");
+
+            ports.gmsInUser0 = true;
+            checkThrows(IllegalStateException.class,
+                    () -> ctrl.setSlotGmsEnabled(0, 11, true),
+                    "setSlotGmsEnabled persist failure propagates");
+            check(!ctrl.listSlots(0).get(0).gmsEnabled, "gmsEnabled unchanged on persist failure");
+        }
+
+        // AP-10: MAX_PROFILES checked upfront before creating/reusing any slot.
+        {
+            FakePorts ports = new FakePorts();
+            AppProfilesController ctrl = new AppProfilesController(ports);
+            for (int i = 0; i < AppProfilesStore.MAX_PROFILES; i++) {
+                String pkg = "com.app" + i + ".pkg";
+                ports.user0Installed.add(pkg);
+                ctrl.createProfile(0, pkg, "Work", (byte) 0, (byte) 0, false, false, false, 1);
+            }
+            ports.user0Installed.add("com.overflow.pkg");
+            ports.events.clear();
+            ServiceException ex = null;
+            try {
+                ctrl.createProfile(0, "com.overflow.pkg", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+            } catch (ServiceException e) {
+                ex = e;
+            }
+            check(ex != null && ex.errorCode == AppProfilesController.ERROR_PROFILES_FULL, "MAX_PROFILES error code");
+            check(ports.events.isEmpty(), "no install/slot side effects when MAX_PROFILES reached");
+        }
+
+        // AP-10: setSlotGmsEnabled(false) returns error and keeps gmsEnabled=true when uninstallGmsFromSlot fails.
+        {
+            FakePorts ports = new FakePorts();
+            ports.user0Installed.add("com.whatsapp");
+            ports.gmsInUser0 = true;
+            AppProfilesController ctrl = new AppProfilesController(ports);
+            ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, true, false, false, 1);
+            ports.failGmsUninstall = true;
+            int rc = ctrl.setSlotGmsEnabled(0, 11, false);
+            check(rc == AppProfilesController.ERROR_GMS_UNINSTALL_FAILED, "gms uninstall fail returns error");
+            check(ctrl.listSlots(0).get(0).gmsEnabled, "gmsEnabled stays true when uninstall fails");
+        }
+
+        // AP-07: deleteProfile checks uninstallPackageFromSlot and stopAndRemoveSlotUser; onPackageRemovedFromSlot syncs.
+        {
+            FakePorts ports = new FakePorts();
+            ports.user0Installed.add("com.whatsapp");
+            AppProfilesController ctrl = new AppProfilesController(ports);
+            AppProfileRecord wa = ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+            ports.failUninstall = true;
+            ServiceException ex = null;
+            try {
+                ctrl.deleteProfile(0, wa.profileId);
+            } catch (ServiceException e) {
+                ex = e;
+            }
+            check(ex != null && ex.errorCode == AppProfilesController.ERROR_UNINSTALL_FAILED, "delete fail error code");
+            check(ctrl.listProfiles(0).size() == 1 && ctrl.isAppSlotUser(11), "profile kept when uninstall fails");
+
+            ports.failUninstall = false;
+            ports.failSlotRemove = true;
+            ctrl.deleteProfile(0, wa.profileId);
+            check(ctrl.listProfiles(0).isEmpty(), "profile removed after uninstall succeeds");
+            check(ctrl.isAppSlotUser(11), "slot kept in store when stopAndRemoveSlotUser fails");
+        }
+        {
+            FakePorts ports = new FakePorts();
+            ports.user0Installed.add("com.whatsapp");
+            ports.user0Installed.add("org.signal");
+            AppProfilesController ctrl = new AppProfilesController(ports);
+            ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+            ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+            check(!ctrl.onPackageRemovedFromSlot(11, "com.unknown.pkg"), "unknown pkg returns false");
+            check(!ctrl.onPackageRemovedFromSlot(0, "com.whatsapp"), "slot 0 returns false");
+            check(ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "external uninstall synced");
+            check(ports.events.contains("removeCompartments:com.whatsapp@11"), "external uninstall clears compartments");
+            check(ctrl.isAppSlotUser(11) && ctrl.listProfiles(0).size() == 1, "slot stays alive with remaining app");
+            check(ctrl.onPackageRemovedFromSlot(11, "org.signal"), "last external uninstall removes slot");
+            check(!ctrl.isAppSlotUser(11) && ctrl.listProfiles(0).isEmpty(), "empty slot removed on external uninstall");
+        }
+
+        // AP-18: REUSE slot calls startAndUnlockSlotUser before install; failure does not remove reused slot.
+        {
+            FakePorts ports = new FakePorts();
+            ports.user0Installed.add("com.whatsapp");
+            ports.user0Installed.add("org.signal");
+            AppProfilesController ctrl = new AppProfilesController(ports);
+            ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+            ports.events.clear();
+            ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+            check(ports.events.indexOf("startSlot:11") >= 0
+                    && ports.events.indexOf("startSlot:11") < ports.events.indexOf("install:org.signal@11"),
+                    "REUSE starts slot before install");
+
+            ports.user0Installed.add("org.telegram.messenger");
+            ports.failSlotStart = true;
+            ports.events.clear();
+            ServiceException ex = null;
+            try {
+                ctrl.createProfile(0, "org.telegram.messenger", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+            } catch (ServiceException e) {
+                ex = e;
+            }
+            check(ex != null && ex.errorCode == AppProfilesController.ERROR_SLOT_CREATE_FAILED, "REUSE start fail code");
+            check(!ports.events.contains("removeSlot:11"), "REUSE start fail does not remove slot");
+        }
+
+        // AP-23: unique monotonic slot names after deleting an earlier slot.
+        {
+            FakePorts ports = new FakePorts();
+            ports.user0Installed.add("com.whatsapp");
+            AppProfilesController ctrl = new AppProfilesController(ports);
+            AppProfileRecord p1 = ctrl.createProfile(0, "com.whatsapp", "One", (byte) 0, (byte) 0, false, false, false, 1);
+            ctrl.createProfile(0, "com.whatsapp", "Two", (byte) 0, (byte) 0, false, false, false, 1);
+            ctrl.deleteProfile(0, p1.profileId);
+            ctrl.createProfile(0, "com.whatsapp", "Three", (byte) 0, (byte) 0, false, false, false, 1);
+            check(ports.createdSlotNames.equals(java.util.List.of("App Slot 1", "App Slot 2", "App Slot 3")),
+                    "slot names are unique after deletion: " + ports.createdSlotNames);
+        }
     }
 }

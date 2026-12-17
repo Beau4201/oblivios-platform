@@ -32,7 +32,8 @@ public final class AppProfilesStore {
     public static final int MAX_SLOTS = 8;
     public static final int MAX_PROFILES = 512;
     public static final int MAX_LABEL_CHARS = 24;
-    public static final int MAX_ENCODED_BYTES = 131072;
+    /** Upper bound on encoded store size: 256 KiB comfortably holds MAX_SLOTS + MAX_PROFILES worst-case records (193,145 B). */
+    public static final int MAX_ENCODED_BYTES = 262144;
     public static final byte MAX_BADGE_COLOR = 7;
     public static final byte MAX_BADGE_ICON = 11;
 
@@ -148,12 +149,15 @@ public final class AppProfilesStore {
         this.profiles = profiles;
     }
 
-    /** Trims a profile label and rejects empty, over-length, or control/newline text. */
+    /**
+     * Trims ASCII and Unicode whitespace from a profile label and rejects empty, over-length,
+     * control, line/paragraph separator, surrogate, or format/Bidi characters.
+     */
     public static String sanitizeLabel(String raw) {
         if (raw == null) {
             throw new IllegalArgumentException("label must not be null");
         }
-        String trimmed = raw.trim();
+        String trimmed = stripAllWhitespace(raw);
         if (trimmed.isEmpty()) {
             throw new IllegalArgumentException("label must not be blank");
         }
@@ -163,12 +167,37 @@ public final class AppProfilesStore {
         }
         for (int i = 0; i < trimmed.length(); ) {
             int cp = trimmed.codePointAt(i);
-            if (Character.isISOControl(cp) || cp == 0x2028 || cp == 0x2029) {
+            int type = Character.getType(cp);
+            if (Character.isISOControl(cp)
+                    || type == Character.LINE_SEPARATOR
+                    || type == Character.PARAGRAPH_SEPARATOR
+                    || type == Character.FORMAT
+                    || type == Character.SURROGATE) {
                 throw new IllegalArgumentException("label contains forbidden control character");
             }
             i += Character.charCount(cp);
         }
         return trimmed;
+    }
+
+    private static String stripAllWhitespace(String s) {
+        int start = 0;
+        int end = s.length();
+        while (start < end) {
+            int cp = s.codePointAt(start);
+            if (!Character.isWhitespace(cp) && !Character.isSpaceChar(cp)) {
+                break;
+            }
+            start += Character.charCount(cp);
+        }
+        while (end > start) {
+            int cp = s.codePointBefore(end);
+            if (!Character.isWhitespace(cp) && !Character.isSpaceChar(cp)) {
+                break;
+            }
+            end -= Character.charCount(cp);
+        }
+        return s.substring(start, end);
     }
 
     /** Returns true iff {@code pkg} is a valid Android application package name. */
