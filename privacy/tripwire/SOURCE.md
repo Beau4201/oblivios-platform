@@ -39,6 +39,16 @@ Base `8147819b9ee4`, on top of `0001`. Not landed.
 - Every query of an app now asks `system_server` for its decoy mode; the cost is not measured (plan Task 11).
 - `getType` is not hooked: it tells a served app the MIME type of a URI, no row.
 
+### Call log (`0003-serve-the-people-decoy-in-the-call-log.patch`)
+
+On top of `0002`. Not landed.
+
+- `query` of a served app answers for `calls`, `calls/<id>` and `calls/filter/<number>` with the decoy calls (limit and offset kept) and with an empty cursor for every other URI, `calls/voip` included: a served app does not see its own VoIP log entries.
+- `insert`, `update`, `delete` and `bulkInsert` change nothing and report success; a call picture cannot be read and a write of one goes to `/dev/null`.
+- `CallComposerLocationProvider` (the location of a call, its own database; reachable by the default dialer) answers a served app with no rows.
+- `call` of the provider is reserved for its own uid. `VoicemailContentProvider` is not hooked: without the system permission an app reads only the voicemail it added itself.
+- The persona has incoming, outgoing and missed calls only, no voicemail and no VoIP row.
+
 The Slice 2 patches (bases: `frameworks/base` `63cefd4226a7`, `system/sepolicy` `abbe7f926259`, `ContactsProvider` `8147819b9ee4`, `TelephonyProvider` `511aa6a0c863`, `CalendarProvider` `5c74ede4c457`) are **not landed** on any tree. `android.uid.shared` and `android.uid.phone` are shared uids, so the other system packages of those uids hold the two permissions too.
 
 ## Conflict surface on upstream rebase
@@ -72,3 +82,4 @@ The Slice 2 patches (bases: `frameworks/base` `63cefd4226a7`, `system/sepolicy` 
 - Task 4, `decoy-provider/test/run-remote.sh mutate`: `DecoyRowsTest: 6 tests PASSED`; type-check of 2 sources against `framework.jar` and the AIDL OK with a planted error caught; 12 of 12 mutants of `DecoyRows` killed. `tools/check-decoy-provider.py`: OK, and it fails on a planted source. The in-memory SQLite calls of `TripwireDecoy` are not run anywhere yet, and Soong has not built the module.
 - Task 5, `tools/check-contacts-decoy.py <patched checkout> --mutate`: OK and 13 of 13 mutants killed (22 failures on the unpatched provider); `tools/typecheck-provider-remote.sh` of `ContactsProvider2.java` OK with a planted error caught; `0001` and `0002` apply on `8147819b9ee4` in a throw-away index; the library test is then 9 tests, 19 of 19 mutants.
 - Not run for Task 5: module build, R8 (`ContactsProvider` is shrunk, and the country pack data is read from resources of the jar), emulator, hardware.
+- Task 6: `tools/check-calllog-decoy.py --mutate` OK and 12 of 12 mutants killed (20 failures on the unpatched files); `tools/check-contacts-decoy.py --mutate` now 15 of 15; the type-check of the 4 provider files OK with a planted error caught; `0001` to `0003` apply on `8147819b9ee4` in a throw-away index; the library test 12 tests, 22 of 22 mutants. Not run: module build, emulator, hardware.

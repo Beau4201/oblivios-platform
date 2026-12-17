@@ -3,8 +3,7 @@
 
 Usage: check-contacts-decoy.py <ContactsProvider checkout with the patches applied> [--mutate]
 """
-import pathlib
-import sys
+from provider_check import before, method, run
 
 CP2 = "src/com/android/providers/contacts/ContactsProvider2.java"
 SCOPED = "src/com/android/providers/contacts/ScopedContactsProvider.java"
@@ -14,20 +13,6 @@ QUERY = "public Cursor query(Uri uri, String[] projection, String selection, Str
 SERVED = "private Optional<SQLiteDatabase> tripwireDecoy(String... permissions) {"
 DECOY_QUERY = "private Cursor queryTripwireDecoy("
 DECOY_FILE = "private AssetFileDescriptor openTripwireDecoyFile("
-
-
-def method(text, head):
-    """The body of the method whose declaration starts with head: up to the next line that closes at its indent."""
-    start = text.find(head)
-    if start < 0:
-        return ""
-    end = text.find("\n    }\n", start)
-    return text[start:end] if end >= 0 else ""
-
-
-def before(body, first, then):
-    a, b = body.find(first), body.find(then)
-    return a >= 0 and b >= 0 and a < b
 
 
 def check(files):
@@ -75,6 +60,9 @@ def check(files):
         need(before(body, "tripwireDecoy(WRITE_PERMISSION)", f"super.{name}(")
              and before(body, "tripwireDecoy(WRITE_PERMISSION)", f"mProfileProvider.{name}("),
              f"{name} of a served app writes nothing")
+        count = name + "s"
+        need(f".isPresent()) {{\n                {count} = 1;\n                return {count};\n            }}" in body,
+             f"the served branch of {name} returns before the write")
     bulk = method(cp2, "public int bulkInsert(Uri uri, ContentValues[] values) {")
     need(before(bulk, "tripwireDecoy(WRITE_PERMISSION)", "super.bulkInsert(") and "return values.length;" in bulk,
          "bulkInsert of a served app writes nothing")
@@ -106,6 +94,8 @@ MUTANTS = (
     (CP2, '"data", Arrays.asList(sDataProjectionMap', '"data", Arrays.asList(sContactsProjectionMap'),
     (CP2, "resultUri = ContentUris.withAppendedId(uri, mTripwireWritten.incrementAndGet());", "resultUri = super.insert(uri, values);"),
     (CP2, "return values.length;", "return super.bulkInsert(uri, values);"),
+    (CP2, "return updates;", "updates = 0;"),
+    (CP2, "return deletes;", "deletes = 0;"),
     (CP2, "tripwireDecoy(READ_PERMISSION, WRITE_PERMISSION)", "tripwireDecoy(WRITE_PERMISSION)"),
     (CP2, 'throw new FileNotFoundException(', 'Log.w(TAG, '),
     (SCOPED, "class ScopedContactsProvider", "class ScopedContactsProvider /* Tripwire */"),
@@ -113,29 +103,5 @@ MUTANTS = (
 )
 
 
-def main():
-    if len(sys.argv) < 2:
-        sys.exit(__doc__)
-    root = pathlib.Path(sys.argv[1])
-    files = {name: (root / name).read_text(encoding="utf-8") for name in (CP2, SCOPED, BP)}
-    problems = check(files)
-    for problem in problems:
-        print("FAIL: " + problem)
-    if problems:
-        sys.exit(f"check-contacts-decoy: {len(problems)} failed")
-    print("check-contacts-decoy: OK")
-    if "--mutate" not in sys.argv:
-        return
-    survived = 0
-    for n, (name, old, new) in enumerate(MUTANTS):
-        if files[name].count(old) < 1:
-            sys.exit(f"mutant {n}: no match for {old!r}")
-        if not check(dict(files, **{name: files[name].replace(old, new, 1)})):
-            survived += 1
-            print(f"mutant {n} survived: {old!r}")
-    print(f"mutants: {len(MUTANTS) - survived}/{len(MUTANTS)} killed")
-    sys.exit(1 if survived else 0)
-
-
 if __name__ == "__main__":
-    main()
+    run("check-contacts-decoy", __doc__, check, (CP2, SCOPED, BP), MUTANTS)

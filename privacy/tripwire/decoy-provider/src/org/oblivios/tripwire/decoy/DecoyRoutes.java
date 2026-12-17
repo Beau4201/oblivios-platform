@@ -31,9 +31,21 @@ public final class DecoyRoutes {
             case "contacts" -> contact(path.subList(1, path.size()));
             case "raw_contacts" -> byId("raw_contacts", path.subList(1, path.size()));
             case "data" -> data(path.subList(1, path.size()));
-            case "phone_lookup" -> path.size() == 2 ? phoneLookup(path.get(1)) : null;
+            case "phone_lookup" -> path.size() == 2
+                    ? byNumber("phone_lookup", "normalized_number", "number", path.get(1)) : null;
             default -> null;
         };
+    }
+
+    /** The route of the path segments of a {@code call_log} URI, or null: {@code calls/voip} is not served. */
+    public static Route calls(List<String> path) {
+        if (path.isEmpty() || !path.get(0).equals("calls")) {
+            return null;
+        }
+        if (path.size() == 3 && path.get(1).equals("filter")) {
+            return byNumber("calls", "number", "number", path.get(2));
+        }
+        return byId("calls", path.subList(1, path.size()));
     }
 
     private static Route contact(List<String> rest) {
@@ -71,12 +83,13 @@ public final class DecoyRoutes {
         return rest.size() == 1 && ID.matcher(rest.get(0)).matches() ? one(table, "_id = ?", rest.get(0)) : null;
     }
 
-    private static Route phoneLookup(String asked) {
+    /** The rows of an asked number: by its last digits, and a short one such as an emergency number exactly. */
+    private static Route byNumber(String table, String e164Column, String storedColumn, String asked) {
         String digits = asked.replaceAll("[^0-9]", "");
         if (digits.length() < MATCHED_DIGITS) {
-            return one("phone_lookup", "number = ?", asked);
+            return one(table, storedColumn + " = ?", asked);
         }
-        return one("phone_lookup", "substr(normalized_number, -" + MATCHED_DIGITS + ") = ?",
+        return one(table, "substr(" + e164Column + ", -" + MATCHED_DIGITS + ") = ?",
                 digits.substring(digits.length() - MATCHED_DIGITS));
     }
 

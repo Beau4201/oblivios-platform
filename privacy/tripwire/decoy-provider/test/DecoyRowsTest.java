@@ -44,6 +44,9 @@ public final class DecoyRowsTest {
         contactsUrisReachTheirTable(p);
         unsupportedContactsUrisAreNotServed();
         selectionIsAddedToTheRoute();
+        callUrisReachTheirRows(p);
+        unsupportedCallUrisAreNotServed();
+        noCallIsAVoicemail(p);
         System.out.println("DecoyRowsTest: " + passed + " tests PASSED");
     }
 
@@ -212,6 +215,41 @@ public final class DecoyRowsTest {
         check(DecoyRoutes.and(null, null) == null, "neither");
         check(List.of(DecoyRoutes.args(List.of("r"), new String[] {"s"})).equals(List.of("r", "s")), "route arguments first");
         check(List.of(DecoyRoutes.args(List.of("r"), null)).equals(List.of("r")), "no selection arguments");
+        passed++;
+    }
+
+    private static void callRoute(TripwirePersona p, String path, String where, String... args) {
+        DecoyRoutes.Route route = DecoyRoutes.calls(List.of(path.split("/")));
+        check(route != null && route.table().equals("calls") && java.util.Objects.equals(route.where(), where)
+                && route.args().equals(List.of(args)), path + " -> " + route);
+        if (where != null) {
+            String column = where.startsWith("substr(") ? where.substring(7, where.indexOf(',')) : where.split(" ")[0];
+            check(DecoyRows.calls(p).get("calls").get(0).containsKey(column), path + " selects on " + column);
+        }
+    }
+
+    private static void callUrisReachTheirRows(TripwirePersona p) {
+        callRoute(p, "calls", null);
+        callRoute(p, "calls/7", "_id = ?", "7");
+        callRoute(p, "calls/filter/+31 20 123 4567", "substr(number, -9) = ?", "201234567");
+        callRoute(p, "calls/filter/112", "number = ?", "112");
+        passed++;
+    }
+
+    private static void unsupportedCallUrisAreNotServed() {
+        for (String path : List.of("calls/voip", "calls/x", "calls/filter", "calls/1/2", "call_composer", "other", "")) {
+            check(DecoyRoutes.calls(List.of(path.split("/"))) == null, path + " is not served");
+        }
+        check(DecoyRoutes.calls(List.of()) == null, "no path is not served");
+        passed++;
+    }
+
+    private static void noCallIsAVoicemail(TripwirePersona p) {
+        List<Map<String, Object>> calls = DecoyRows.calls(p).get("calls");
+        check(!calls.isEmpty(), "there are calls");
+        for (Map<String, Object> call : calls) {
+            check((Long) call.get("type") != 4L, "no voicemail row");
+        }
         passed++;
     }
 

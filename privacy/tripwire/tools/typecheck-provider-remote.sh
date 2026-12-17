@@ -33,7 +33,8 @@ JAVAC=$TREE/prebuilts/jdk/jdk21/linux-x86/bin/javac
 I=$TREE/$OUT_REL/soong/.intermediates
 CP=$W/decoy.jar
 for jar in frameworks/base/framework-minus-apex/android_common/combined/framework.jar \
-        frameworks/base/ext/android_common/combined/ext.jar "$MODULE/android_common/combined/${MODULE##*/}.jar"; do
+        frameworks/base/ext/android_common/combined/ext.jar "$MODULE/android_common/combined/${MODULE##*/}.jar" \
+        packages/modules/Telephony/telecom/framework/framework-telecom.impl/android_common/combined/framework-telecom.jar; do
     [ -f "$I/$jar" ] || { echo "typecheck: FAILED (no $jar)"; exit 1; }
     CP=$CP:$I/$jar
 done
