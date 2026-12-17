@@ -49,6 +49,8 @@ public final class DecoyRowsTest {
         noCallIsAVoicemail(p);
         messageUrisReachTheirTable();
         unsupportedMessageUrisAreNotServed();
+        calendarUrisReachTheirRows(p);
+        unsupportedCalendarUrisAreNotServed();
         System.out.println("DecoyRowsTest: " + passed + " tests PASSED");
     }
 
@@ -286,6 +288,47 @@ public final class DecoyRowsTest {
                     authority + " is not served");
         }
         check(DecoyRoutes.messages("mms-sms", List.of()) == null, "mms-sms without a path is not served");
+        passed++;
+    }
+
+    private static void calendarRoute(TripwirePersona p, String path, String table, String where, String... args) {
+        DecoyRoutes.Route route = DecoyRoutes.calendar(List.of(path.split("/")));
+        check(route != null && route.table().equals(table) && java.util.Objects.equals(route.where(), where)
+                && route.args().equals(List.of(args)), path + " -> " + route);
+        // every column a route selects on is one the rows of its table have, so the query cannot fail on it
+        if (where != null) {
+            java.util.regex.Matcher column = java.util.regex.Pattern.compile("([A-Za-z_]+) *(?:<=|>=|=) *\\?").matcher(where);
+            while (column.find()) {
+                check(DecoyRows.calendar(p).get(table).get(0).containsKey(column.group(1)),
+                        path + " selects on " + column.group(1));
+            }
+        }
+    }
+
+    private static void calendarUrisReachTheirRows(TripwirePersona p) {
+        check(!p.events().isEmpty(), "there are events");
+        calendarRoute(p, "events", "events", null);
+        calendarRoute(p, "events/7", "events", "_id = ?", "7");
+        calendarRoute(p, "calendars", "calendars", null);
+        calendarRoute(p, "calendars/1", "calendars", "_id = ?", "1");
+        // the window of the real provider: an instance that overlaps it, by time and by Julian day
+        calendarRoute(p, "instances/when/1000/2000", "instances", "begin <= ? AND end >= ?", "2000", "1000");
+        calendarRoute(p, "instances/whenbyday/2461000/2461010", "instances", "startDay <= ? AND endDay >= ?",
+                "2461010", "2461000");
+        calendarRoute(p, "instances/when/-5/2000", "instances", "begin <= ? AND end >= ?", "2000", "-5");
+        passed++;
+    }
+
+    private static void unsupportedCalendarUrisAreNotServed() {
+        for (String path : List.of("events/x", "events/1/2", "calendars/x", "instances", "instances/when",
+                "instances/when/1", "instances/when/1/x", "instances/when/x/2", "instances/when/1/2/3",
+                "instances/whenbyday/1", "instances/whenbyday/1/x", "instances/search/1/2/q",
+                "instances/searchbyday/1/2/q", "instances/groupbyday/1/2", "event_entities", "calendar_entities",
+                "attendees", "reminders", "extendedproperties", "calendar_alerts", "colors", "syncstate", "time",
+                "properties", "exception/1", "emma", "enterprise/events", "enterprise/instances/when/1/2", "")) {
+            check(DecoyRoutes.calendar(List.of(path.split("/"))) == null, path + " is not served");
+        }
+        check(DecoyRoutes.calendar(List.of()) == null, "no path is not served");
         passed++;
     }
 

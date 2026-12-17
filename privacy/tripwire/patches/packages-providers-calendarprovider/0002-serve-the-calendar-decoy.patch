@@ -1,0 +1,222 @@
+From dae618b0b896cf3aab0a2e8a969f526c9a7465bb Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 21:35:02 +0100
+Subject: [PATCH] serve the calendar decoy
+
+Tripwire (ADR-470): a chosen app reads the decoy events, calendars and
+instances of a time or day window, and an empty cursor for every other URI.
+Its writes, batches included, change nothing (ADR-474). The decoy is asked
+before the provider clears the calling identity.
+---
+ Android.bp                                    |  2 +
+ .../providers/calendar/CalendarProvider2.java | 33 +++++++-
+ .../providers/calendar/TripwireCalendar.java  | 78 +++++++++++++++++++
+ 3 files changed, 111 insertions(+), 2 deletions(-)
+ create mode 100644 src/com/android/providers/calendar/TripwireCalendar.java
+
+diff --git a/Android.bp b/Android.bp
+index 26493e0..2d5ed0b 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -26,6 +26,8 @@ android_app {
+         "guava",
+         "android-common",
+         "calendar-common",
++        // ObliviOS Tripwire (ADR-470): the People decoy
++        "oblivios-tripwire-decoy",
+     ],
+     srcs: [
+         "src/**/*.java",
+diff --git a/src/com/android/providers/calendar/CalendarProvider2.java b/src/com/android/providers/calendar/CalendarProvider2.java
+index 36c7b1f..7428cc6 100644
+--- a/src/com/android/providers/calendar/CalendarProvider2.java
++++ b/src/com/android/providers/calendar/CalendarProvider2.java
+@@ -17,6 +17,7 @@
+ 
+ package com.android.providers.calendar;
+ 
++import android.Manifest;
+ import android.accounts.Account;
+ import android.accounts.AccountManager;
+ import android.accounts.OnAccountsUpdateListener;
+@@ -92,6 +93,7 @@ import java.util.HashSet;
+ import java.util.Iterator;
+ import java.util.List;
+ import java.util.Objects;
++import java.util.Optional;
+ import java.util.Set;
+ import java.util.TimeZone;
+ import java.util.regex.Matcher;
+@@ -883,13 +885,21 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+             String sortOrder) {
+         mConfidenceChecker.checkLastCheckTime();
+ 
++        // ObliviOS Tripwire (ADR-470): asked while the Binder caller is still known, and before the
++        // statistics, so that a failure leaves no operation open
++        final Optional<SQLiteDatabase> decoy =
++                TripwireCalendar.served(this, Manifest.permission.READ_CALENDAR);
++
+         // Note don't use mCallingUid here. That's only used by mutation functions.
+         final int callingUid = Binder.getCallingUid();
+ 
+         mStats.incrementQueryStats(callingUid);
+         final long identity = clearCallingIdentityInternal();
+         try {
+-            return queryInternal(uri, projection, selection, selectionArgs, sortOrder, callingUid);
++            return decoy.isPresent()
++                    ? TripwireCalendar.query(decoy.get(), uri, projection, selection, selectionArgs,
++                            sortOrder)
++                    : queryInternal(uri, projection, selection, selectionArgs, sortOrder, callingUid);
+         } finally {
+             restoreCallingIdentityInternal(identity);
+             mStats.finishOperation(callingUid);
+@@ -2292,6 +2302,10 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+ 
+     @Override
+     public int bulkInsert(Uri uri, ContentValues[] values) {
++        // ObliviOS Tripwire (ADR-474): what a served app writes goes nowhere
++        if (TripwireCalendar.served(this, Manifest.permission.WRITE_CALENDAR).isPresent()) {
++            return values.length;
++        }
+         final int callingUid = Binder.getCallingUid();
+         mCallingUid.set(callingUid);
+ 
+@@ -2306,6 +2320,11 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+     @Override
+     public ContentProviderResult[] applyBatch(ArrayList<ContentProviderOperation> operations)
+             throws OperationApplicationException {
++        // ObliviOS Tripwire (ADR-474): the operations of a served app are not applied, so none of
++        // them reaches insert, update or delete below
++        if (TripwireCalendar.served(this, Manifest.permission.WRITE_CALENDAR).isPresent()) {
++            return TripwireCalendar.applied(operations);
++        }
+         final int callingUid = Binder.getCallingUid();
+         mCallingUid.set(callingUid);
+ 
+@@ -2319,6 +2338,9 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+ 
+     @Override
+     public Uri insert(Uri uri, ContentValues values) {
++        if (TripwireCalendar.served(this, Manifest.permission.WRITE_CALENDAR).isPresent()) {
++            return TripwireCalendar.written(uri);
++        }
+         if (!applyingBatch()) {
+             mCallingUid.set(Binder.getCallingUid());
+         }
+@@ -2328,6 +2350,9 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+ 
+     @Override
+     public int update(Uri uri, ContentValues values, String selection, String[] selectionArgs) {
++        if (TripwireCalendar.served(this, Manifest.permission.WRITE_CALENDAR).isPresent()) {
++            return 1;
++        }
+         if (uri.equals(CalendarAlarmManager.SCHEDULE_ALARM_REMOVE_URI)) {
+             if (mPostInitializeWorkRunning) {
+                 mPendingScheduledAlarmsRemoval = true;
+@@ -2343,6 +2368,9 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+ 
+     @Override
+     public int delete(Uri uri, String selection, String[] selectionArgs) {
++        if (TripwireCalendar.served(this, Manifest.permission.WRITE_CALENDAR).isPresent()) {
++            return 1;
++        }
+         if (!applyingBatch()) {
+             mCallingUid.set(Binder.getCallingUid());
+         }
+@@ -4918,7 +4946,8 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+     private static final int ENTERPRISE_INSTANCES_SEARCH_BY_DAY = 40;
+ 
+     private static final UriMatcher sUriMatcher = new UriMatcher(UriMatcher.NO_MATCH);
+-    private static final HashMap<String, String> sInstancesProjectionMap;
++    // ObliviOS Tripwire (ADR-470): read by TripwireCalendar, as the two maps below it are
++    static final HashMap<String, String> sInstancesProjectionMap;
+     private static final HashMap<String, String> sColorsProjectionMap;
+     protected static final HashMap<String, String> sCalendarsProjectionMap;
+     protected static final HashMap<String, String> sEventsProjectionMap;
+diff --git a/src/com/android/providers/calendar/TripwireCalendar.java b/src/com/android/providers/calendar/TripwireCalendar.java
+new file mode 100644
+index 0000000..99310ac
+--- /dev/null
++++ b/src/com/android/providers/calendar/TripwireCalendar.java
+@@ -0,0 +1,78 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.providers.calendar;
++
++import android.content.ContentProvider;
++import android.content.ContentProviderOperation;
++import android.content.ContentProviderResult;
++import android.content.ContentUris;
++import android.database.Cursor;
++import android.database.MatrixCursor;
++import android.database.sqlite.SQLiteDatabase;
++import android.net.Uri;
++import android.os.Binder;
++
++import org.oblivios.tripwire.decoy.DecoyRoutes;
++import org.oblivios.tripwire.decoy.TripwireDecoy;
++
++import java.util.List;
++import java.util.Map;
++import java.util.Optional;
++import java.util.concurrent.atomic.AtomicLong;
++
++/** ObliviOS Tripwire (ADR-470): what the calendar provider asks before it answers a caller. */
++final class TripwireCalendar {
++    // the row ids a served app is told it has written
++    private static final AtomicLong sWritten = new AtomicLong(1000);
++
++    private TripwireCalendar() {}
++
++    /**
++     * The decoy tables that answer this caller in place of the calendar, or empty when the call goes on as
++     * today. Counts one served call. Asks the Binder caller, so a provider calls it before it clears its calling
++     * identity.
++     */
++    static Optional<SQLiteDatabase> served(ContentProvider provider, String permission) {
++        String caller = provider.getCallingPackage();
++        if (caller == null) {
++            return Optional.empty();
++        }
++        Optional<SQLiteDatabase> decoy = TripwireDecoy.forCaller(provider.getContext(),
++                TripwireDecoy.Kind.CALENDAR,
++                Map.of("calendars", CalendarProvider2.sCalendarsProjectionMap.keySet(),
++                        "events", CalendarProvider2.sEventsProjectionMap.keySet(),
++                        "instances", CalendarProvider2.sInstancesProjectionMap.keySet()), permission);
++        if (decoy.isPresent()) {
++            TripwireDecoy.report(Binder.getCallingUid(), caller, TripwireDecoy.CHANNEL_CALENDAR);
++        }
++        return decoy;
++    }
++
++    /** A served query: the routed decoy rows, or an empty cursor for a URI without a route. */
++    static Cursor query(SQLiteDatabase decoy, Uri uri, String[] projection, String selection,
++            String[] selectionArgs, String sortOrder) {
++        DecoyRoutes.Route route = DecoyRoutes.calendar(uri.getPathSegments());
++        if (route == null) {
++            return new MatrixCursor(projection != null ? projection : new String[0]);
++        }
++        return TripwireDecoy.query(decoy, route, projection, selection, selectionArgs, sortOrder, null);
++    }
++
++    /** The success a served app is told after a write that changed nothing (ADR-474). */
++    static Uri written(Uri uri) {
++        return ContentUris.withAppendedId(uri, sWritten.incrementAndGet());
++    }
++
++    /** What a served app is told of a batch that changed nothing: a new row for an insert, one row otherwise. */
++    static ContentProviderResult[] applied(List<ContentProviderOperation> operations) {
++        ContentProviderResult[] results = new ContentProviderResult[operations.size()];
++        for (int i = 0; i < results.length; i++) {
++            ContentProviderOperation operation = operations.get(i);
++            results[i] = operation.isInsert()
++                    ? new ContentProviderResult(written(operation.getUri())) : new ContentProviderResult(1);
++        }
++        return results;
++    }
++}
+-- 
+2.47.3
+

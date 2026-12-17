@@ -83,7 +83,7 @@ MUTANTS = (
     ("text typed as integer", "value instanceof Long ? \"INTEGER\" : \"TEXT\"", "\"INTEGER\""),
     ("names not quoted", "replace(\"\\\"\", \"\\\"\\\"\")", "replace(\"\\\"\", \"\\\"\")"),
     ("filter URI served as the table", "rest.size() == 1 && ID.matcher(rest.get(0)).matches()", "rest.size() >= 1"),
-    ("unknown first segment served", "default -> null;", "default -> byId(\"contacts\", List.of());"),
+    ("unknown first segment served", "path.get(1)) : null;\n            default -> null;", "path.get(1)) : null;\n            default -> byId(\"contacts\", List.of());"),
     ("data of a contact from the contacts table", "one(data ? \"data\" : \"contacts\"", "one(\"contacts\""),
     ("phones without the type filter", "id.where() == null ? \"mimetype = ?\"", "id.where() == null ? null"),
     ("voip calls served", "path.size() == 3 && path.get(1).equals(\"filter\")", "path.size() >= 2"),
@@ -106,6 +106,14 @@ MUTANTS = (
      "return box.equals(\"conversations\") ? new Route(\"sms\""),
     ("inbox is the whole table", "return one(\"sms\", \"type = ?\", String.valueOf(Sms.MESSAGE_TYPE_INBOX));",
      "return new Route(\"sms\", null, List.of());"),
+    ("events served as calendars", "case \"events\" -> byId(\"events\", rest);", "case \"events\" -> byId(\"calendars\", rest);"),
+    ("any calendar path served", "default -> null;\n        };\n    }\n\n    private static Route window(", "default -> byId(\"events\", List.of());\n        };\n    }\n\n    private static Route window("),
+    ("window of a wrong shape served", "if (rest.size() != 3 || !NUMBER", "if (rest.size() < 3 || !NUMBER"),
+    ("begin not checked", "|| !NUMBER.matcher(rest.get(1)).matches()", ""),
+    ("end not checked", "|| !NUMBER.matcher(rest.get(2)).matches()", ""),
+    ("window arguments swapped", "List.of(rest.get(2), rest.get(1))", "List.of(rest.get(1), rest.get(2))"),
+    ("window by time on the days", "new Route(\"instances\", \"begin <= ? AND end >= ?\", args)", "new Route(\"instances\", \"startDay <= ? AND endDay >= ?\", args)"),
+    ("any window kind served", "return rest.get(0).equals(\"whenbyday\") ? new Route(\"instances\", \"startDay <= ? AND endDay >= ?\", args) : null;", "return new Route(\"instances\", \"startDay <= ? AND endDay >= ?\", args);"),
 )
 pure = pathlib.Path(sys.argv[1])
 sources = {name: (pure / name).read_text(encoding="utf-8") for name in ("DecoyRows.java", "DecoyRoutes.java")}

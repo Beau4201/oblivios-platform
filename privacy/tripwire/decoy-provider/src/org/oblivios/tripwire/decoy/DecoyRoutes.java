@@ -18,6 +18,7 @@ public final class DecoyRoutes {
     public record Route(String table, String where, List<String> args) {}
 
     private static final Pattern ID = Pattern.compile("[0-9]+");
+    private static final Pattern NUMBER = Pattern.compile("-?[0-9]+");
     // a Dutch fixed number has nine digits after the trunk or country prefix
     private static final int MATCHED_DIGITS = 9;
 
@@ -79,6 +80,36 @@ public final class DecoyRoutes {
             return one("sms", "type = ?", String.valueOf(Sms.MESSAGE_TYPE_SENT));
         }
         return box.equals("conversations") ? new Route("threads", null, List.of()) : null;
+    }
+
+    /**
+     * The route of the path segments of a {@code com.android.calendar} URI, or null: events, calendars and the
+     * instances of a window (by time or by Julian day). The windows are the real provider's ({@code begin <= end of the
+     * window AND end >= begin of it}); a search, the grouped days, the entities, attendees, reminders, alerts, colours,
+     * the sync state and the enterprise URIs are not served.
+     */
+    public static Route calendar(List<String> path) {
+        if (path.isEmpty()) {
+            return null;
+        }
+        List<String> rest = path.subList(1, path.size());
+        return switch (path.get(0)) {
+            case "events" -> byId("events", rest);
+            case "calendars" -> byId("calendars", rest);
+            case "instances" -> window(rest);
+            default -> null;
+        };
+    }
+
+    private static Route window(List<String> rest) {
+        if (rest.size() != 3 || !NUMBER.matcher(rest.get(1)).matches() || !NUMBER.matcher(rest.get(2)).matches()) {
+            return null;
+        }
+        List<String> args = List.of(rest.get(2), rest.get(1));
+        if (rest.get(0).equals("when")) {
+            return new Route("instances", "begin <= ? AND end >= ?", args);
+        }
+        return rest.get(0).equals("whenbyday") ? new Route("instances", "startDay <= ? AND endDay >= ?", args) : null;
     }
 
     private static Route contact(List<String> rest) {
