@@ -34,6 +34,9 @@ public final class ControllerChecks {
         final Choices choices = new Choices();
         Consent consent = Consent.ON;
         List<Policy.App> apps = new ArrayList<>();
+        /** The listing of the packages throws, as it did while a user did not hold the exit app (NET-009). */
+        boolean appsThrow;
+        int listReads;
         int[] users = {0};
         boolean vpn;
         boolean strictDns;
@@ -150,6 +153,10 @@ public final class ControllerChecks {
 
             @Override
             public List<Policy.App> installedApps() {
+                listReads++;
+                if (appsThrow) {
+                    throw new IllegalStateException("injected installedApps");
+                }
                 return apps;
             }
 
@@ -758,6 +765,78 @@ public final class ControllerChecks {
         check(w.count("prefs:{}") == 2, "and not again once it worked: " + w.log);
     }
 
+    /**
+     * NET-016: when the packages cannot be listed (a user without the exit app made the listing throw, NET-009) the apps set to
+     * Tor are closed all the same, from the stored choices; before this an unreadable list meant no preference and the direct
+     * network.
+     */
+    private static void listFailureFailsClosed() {
+        World w = world();
+        w.choices.set("org.a.one", Choices.Choice.TOR);
+        w.choices.set(11, "org.b.two", Choices.Choice.TOR);
+        w.choices.set("org.oblivios.exit", Choices.Choice.TOR); // never closed: the exit app and the updater stay exempt
+        w.appsThrow = true;
+        w.controller.start(0);
+        check(w.indexOf("prefs:{0/org.a.one=4, 11/org.b.two=4}", 0) >= 0, "the apps on Tor are closed without the list: " + w.log);
+        check(w.indexOf("daemon.", 0) < 0 && w.indexOf("route.", 0) < 0 && w.indexOf("net.", 0) < 0,
+                "start() touches no daemon, helper or network: " + w.log);
+        check(w.last.phase == Status.Phase.CONNECTING && "IllegalStateException".equals(w.last.lastError),
+                "connecting, with the reason of the list: " + w.last);
+        // The list is read again at the retry delay. A new connection attempt forgets what it applied (as for any new daemon),
+        // so the same preference is set again, never faster than the retry delay and never another one.
+        for (long t = 0; t <= 60000; t += 1000) {
+            w.controller.tick(t);
+        }
+        check(w.count("prefs:") <= 1 + 60000 / ExitController.PREFS_RETRY_MS && w.count("prefs:{0/org.a.one=4, 11/org.b.two=4}") == w.count("prefs:"),
+                "the same preference, at most once per retry delay: " + w.log);
+        check(w.count("net.register") == 0, "no Tor network without the list: " + w.log);
+        // The list comes back (the app 11/org.b.two is not installed): the preference follows the list.
+        w.appsThrow = false;
+        int mark = w.log.size();
+        for (long t = 61000; t <= 180000 && w.last.phase != Status.Phase.RUNNING; t += 1000) {
+            w.controller.tick(t);
+        }
+        check(w.indexOf("prefs:{0/org.a.one=4}", mark) >= 0, "the preference follows the list again: " + w.log.subList(mark, w.log.size()));
+        check(w.last.phase == Status.Phase.RUNNING, "running again: " + w.last);
+
+        // With no daemon to reach, only the retry of the list can bring the preference back in line: at the retry delay, not
+        // at every tick.
+        w = world();
+        w.choices.set("org.a.one", Choices.Choice.TOR);
+        w.choices.set(11, "org.b.two", Choices.Choice.TOR);
+        w.failures.put("daemon.connect", -1);
+        w.appsThrow = true;
+        w.controller.start(0);
+        for (long t = 0; t <= 60000; t += 1000) {
+            w.controller.tick(t);
+        }
+        check(w.listReads <= 3 + 60000 / ExitController.PREFS_RETRY_MS * 2, "the list is read at the retry delay, not at every tick: " + w.listReads);
+        // The list comes back just after a failed connection attempt; the next attempt is 30 s away, so only the retry of the
+        // list can act within 6 s.
+        int attempts = w.count("daemon.connect");
+        long at = 61000;
+        while (w.count("daemon.connect") == attempts) {
+            w.controller.tick(at);
+            at += 1000;
+        }
+        w.appsThrow = false;
+        mark = w.log.size();
+        for (long t = at; t <= at + 6000; t += 1000) {
+            w.controller.tick(t);
+        }
+        check(w.indexOf("prefs:{0/org.a.one=4}", mark) >= 0 && w.count("daemon.connect") == attempts + 1,
+                "the retry alone brings the preference in line with the list: " + w.log.subList(mark, w.log.size()));
+
+        // A choice made while the list is unreadable is closed at once too.
+        w = world();
+        w.appsThrow = true;
+        w.controller.start(0);
+        w.choices.set("org.a.two", Choices.Choice.TOR);
+        mark = w.log.size();
+        w.controller.changed(1000);
+        check(w.indexOf("prefs:{0/org.a.two=4}", mark) >= 0, "a new choice reaches the platform without the list: " + w.log.subList(mark, w.log.size()));
+    }
+
     private static void failuresAndLadder() {
         World w = world();
         w.choices.set("org.a.one", Choices.Choice.TOR);
@@ -1349,6 +1428,7 @@ public final class ControllerChecks {
         perUserAppProfiles();
         choiceWhileDaemonIsNotRunning();
         preferenceFailuresAreRetried();
+        listFailureFailsClosed();
         failuresAndLadder();
         promotions();
         refusedRequests();

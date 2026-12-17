@@ -187,6 +187,23 @@ public final class Policy {
         return new Out(classes, masked, tor, prefs, warnings);
     }
 
+    /**
+     * The preferences of the apps set to Tor, read from the stored choices alone, for when the packages cannot be listed
+     * (NET-016). {@link #compute} drops a choice whose package is not installed; here it stays, which is safe: the platform
+     * skips a key of a package or user that does not exist. The exit app and the updater stay exempt, as in {@link #compute}.
+     */
+    public static Map<String, Integer> torPrefsOf(Choices choices) {
+        Map<String, Integer> prefs = new LinkedHashMap<>();
+        for (String key : choices.torApps()) {
+            int userId = Choices.userIdOfKey(key);
+            String pkg = key.substring(key.indexOf('/') + 1); // a bare key is user 0 and has no slash: indexOf is -1
+            if (!EXEMPT_PACKAGES.contains(pkg)) {
+                prefs.put(userId + "/" + pkg, OEM_PRIVATE_ONLY);
+            }
+        }
+        return prefs;
+    }
+
     private static int[] toArray(List<Integer> l) {
         int[] a = new int[l.size()];
         for (int i = 0; i < a.length; i++) {

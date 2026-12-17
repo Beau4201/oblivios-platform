@@ -226,14 +226,27 @@ public final class ExitController {
      * refusal is remembered and tried again by tick() (the preference decides whether an app is on the Wi-Fi or on Tor).
      */
     private void applyPreferences(long nowMs) {
+        Map<String, Integer> prefs;
+        boolean listed = true;
         try {
-            Policy.Out out = Policy.compute(store.choices(), platform.installedApps(), platform.users(), store.consent(),
-                    platform.vpnActive(), platform.privateDnsStrict());
-            if (appliedPrefs == null || !appliedPrefs.equals(out.oemPrefs)) {
-                platform.setOemPreferences(out.oemPrefs);
-                appliedPrefs = out.oemPrefs;
+            prefs = Policy.compute(store.choices(), platform.installedApps(), platform.users(), store.consent(),
+                    platform.vpnActive(), platform.privateDnsStrict()).oemPrefs;
+        } catch (RuntimeException e) {
+            // The packages cannot be listed (NET-016): fail closed. Every app set to Tor is closed from the stored choices, and
+            // the listing is tried again at the retry delay; an unreadable list must never leave an app on the direct network.
+            lastError = e.getClass().getSimpleName();
+            prefs = Policy.torPrefsOf(store.choices());
+            listed = false;
+        }
+        try {
+            if (appliedPrefs == null || !appliedPrefs.equals(prefs)) {
+                platform.setOemPreferences(prefs);
+                appliedPrefs = prefs;
             }
-            prefsPending = false;
+            prefsPending = !listed;
+            if (!listed) {
+                prefsRetryMs = nowMs + PREFS_RETRY_MS;
+            }
         } catch (IOException | RuntimeException e) {
             lastError = e.getClass().getSimpleName();
             prefsPending = true;
