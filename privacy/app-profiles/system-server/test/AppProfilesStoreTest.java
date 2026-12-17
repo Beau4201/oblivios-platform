@@ -411,6 +411,26 @@ public final class AppProfilesStoreTest {
         check(merged.profile(51L) == null && merged.profile(52L) == null, "stale records pruned");
         AppProfileRecord tg = merged.profileFor("org.telegram.messenger", 11);
         check(tg != null && tg.profileId == 99L && tg.label.equals("Profile 2"), "new orphan added");
+
+        // AP-REV-18: a slot that is missing from the installed map could not be listed: unknown, not empty, so its
+        // profiles stay. A slot that is listed without the package still loses that profile.
+        AppProfilesStore loaded3 = AppProfilesStore.EMPTY
+                .withSlot(new SlotRecord(11, false, 1000L))
+                .withSlot(new SlotRecord(12, false, 1000L))
+                .withProfile(new AppProfileRecord(60L, "com.whatsapp", 11, "Work", (byte) 0, (byte) 0, 1000L))
+                .withProfile(new AppProfileRecord(61L, "com.whatsapp", 12, "Club", (byte) 0, (byte) 0, 1000L));
+        Map<Integer, Boolean> live3 = new LinkedHashMap<>();
+        live3.put(11, false);
+        live3.put(12, false);
+        Map<Integer, Set<String>> inst3 = new LinkedHashMap<>();
+        inst3.put(12, new LinkedHashSet<>(Collections.singletonList("com.whatsapp")));
+        AppProfilesStore kept = AppProfilesStore.reconcile(loaded3, live3, inst3, () -> 99L, 8000L);
+        check(kept.profile(60L) != null && kept.profile(61L) != null,
+                "a slot missing from the installed map keeps its profiles");
+        inst3.put(11, new LinkedHashSet<>());
+        AppProfilesStore pruned = AppProfilesStore.reconcile(loaded3, live3, inst3, () -> 99L, 8000L);
+        check(pruned.profile(60L) == null && pruned.profile(61L) != null,
+                "a slot listed without the package loses the profile");
     }
 
     private static void queryHelpersAndLimits() {

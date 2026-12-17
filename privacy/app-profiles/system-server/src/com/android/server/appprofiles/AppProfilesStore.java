@@ -525,7 +525,9 @@ public final class AppProfilesStore {
             Set<String> pkgs = installedThirdPartyBySlot != null
                     ? installedThirdPartyBySlot.get(rec.slotUserId)
                     : null;
-            if (pkgs == null || !pkgs.contains(rec.packageName)) {
+            // ObliviOS (AP-REV-18): a slot that is missing from the map could not be listed: unknown, not empty. Its
+            // profiles stay, or an empty slot would be removed with its data.
+            if (pkgs != null && !pkgs.contains(rec.packageName)) {
                 continue;
             }
             result = result.withProfile(rec);

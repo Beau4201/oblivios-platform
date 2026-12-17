@@ -108,7 +108,10 @@ MUTANTS = [
     ("AppProfilesStore.java", "reconcile ignores live gmsEnabled update",
      "new SlotRecord(slotId, e.getValue(), createdAt)", "new SlotRecord(slotId, prev != null && prev.gmsEnabled, createdAt)"),
     ("AppProfilesStore.java", "reconcile fails to prune uninstalled packages",
-     "if (pkgs == null || !pkgs.contains(rec.packageName)) {", "if (pkgs == null) {"),
+     "if (pkgs != null && !pkgs.contains(rec.packageName)) {", "if (pkgs == null) {"),
+    # AP-REV-18
+    ("AppProfilesStore.java", "reconcile drops the profiles of a slot that could not be listed",
+     "if (pkgs != null && !pkgs.contains(rec.packageName)) {", "if (pkgs == null || !pkgs.contains(rec.packageName)) {"),
     ("AppProfilesStore.java", "reconcile starts fallback numbering at 1",
      "for (int n = 2; ; n++) {", "for (int n = 1; ; n++) {"),
     ("AppProfilesStore.java", "nextUniqueId accepts zero id",

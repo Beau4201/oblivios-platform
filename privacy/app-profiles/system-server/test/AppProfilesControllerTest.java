@@ -53,6 +53,7 @@ public final class AppProfilesControllerTest {
         final Map<Integer, Set<String>> slotApps = new LinkedHashMap<>();
         final List<String> events = new ArrayList<>();
         final List<String> createdSlotNames = new ArrayList<>();
+        final Set<Integer> unlistedSlots = new HashSet<>();
         boolean gmsInUser0 = false;
         boolean failSlotCreate = false;
         boolean failSlotStart = false;
@@ -166,6 +167,7 @@ public final class AppProfilesControllerTest {
         @Override public Map<Integer, Set<String>> listInstalledThirdPartyBySlot() {
             Map<Integer, Set<String>> copy = new LinkedHashMap<>();
             for (Map.Entry<Integer, Set<String>> e : slotApps.entrySet()) {
+                if (unlistedSlots.contains(e.getKey())) continue;
                 copy.put(e.getKey(), new HashSet<>(e.getValue()));
             }
             return copy;
@@ -450,7 +452,22 @@ public final class AppProfilesControllerTest {
         }
     }
 
+    /** AP-REV-18: a slot whose packages could not be listed at boot is kept with its profiles, and not removed as empty. */
+    private static void bootKeepsASlotThatCouldNotBeListed() {
+        FakePorts ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        new AppProfilesController(ports).createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        ports.unlistedSlots.add(11);
+        ports.events.clear();
+        AppProfilesController afterBoot = new AppProfilesController(ports);
+        afterBoot.reconcileOnBoot();
+        check(!ports.events.contains("removeSlot:11") && ports.liveSlots.containsKey(11),
+                "a slot that could not be listed is not removed at boot");
+        check(afterBoot.getProfile(0, "com.whatsapp", 11) != null, "its profile is kept");
+    }
+
     public static void main(String[] args) throws Exception {
+        bootKeepsASlotThatCouldNotBeListed();
         readsDoNotWaitForAWrite();
         startSlotsStartsEverySlotAfterBoot();
         rejectsNonSystemCaller();

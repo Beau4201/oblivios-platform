@@ -1,0 +1,42 @@
+From 859a3d6734e06ad8c088d7f1c472e1b2c3f61b6e Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 18:04:11 +0100
+Subject: [PATCH] app-profiles: keep a slot whose packages could not be listed
+ (AP-REV-18)
+
+listInstalledThirdPartyBySlot put an empty set for a slot whose listing threw, reconcile then dropped every profile of that slot, and reconcileOnBoot removed the empty non-GMS slot with its data. The service now leaves such a slot out of the map, and AppProfilesStore.reconcile reads a slot that is missing from the map as unknown and keeps its profiles.
+---
+ .../com/android/server/appprofiles/AppProfilesService.java    | 1 +
+ .../java/com/android/server/appprofiles/AppProfilesStore.java | 4 +++-
+ 2 files changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index 798aa31..16a6888 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -836,6 +836,7 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+                     }
+                 } catch (RemoteException e) {
+                     Slog.w(TAG, "Failed to list packages for slot " + info.id, e);
++                    continue; // AP-REV-18: left out of the map, so the store keeps the profiles of this slot
+                 }
+                 out.put(info.id, pkgs);
+             }
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesStore.java b/services/core/java/com/android/server/appprofiles/AppProfilesStore.java
+index 84618a3..d0a027d 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesStore.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesStore.java
+@@ -525,7 +525,9 @@ public final class AppProfilesStore {
+             Set<String> pkgs = installedThirdPartyBySlot != null
+                     ? installedThirdPartyBySlot.get(rec.slotUserId)
+                     : null;
+-            if (pkgs == null || !pkgs.contains(rec.packageName)) {
++            // ObliviOS (AP-REV-18): a slot that is missing from the map could not be listed: unknown, not empty. Its
++            // profiles stay, or an empty slot would be removed with its data.
++            if (pkgs != null && !pkgs.contains(rec.packageName)) {
+                 continue;
+             }
+             result = result.withProfile(rec);
+-- 
+2.47.3
+
