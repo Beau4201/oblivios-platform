@@ -61,6 +61,8 @@ public final class HostChecks {
         check(Arrays.equals(UidRanges.forUser(0), new int[] {10000, 19999}), "user 0 range");
         check(Arrays.equals(UidRanges.forUser(10), new int[] {1010000, 1019999}), "user 10 range");
         check(Arrays.equals(UidRanges.forUser(21474), new int[] {2147410000, 2147419999}), "largest user");
+        check(Arrays.equals(UidRanges.forUserWithSandbox(0), new int[] {10000, 29999}) && UidRanges.sandboxOf(10123) == 20123,
+                "the SDK sandbox range and uid (audit H4)");
         throwsIae(() -> UidRanges.forUser(-1), "negative user");
         throwsIae(() -> UidRanges.forUser(21475), "user past int range");
 
