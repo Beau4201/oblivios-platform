@@ -1,0 +1,47 @@
+From 1c21e10f8ea7ce7513b23b12ee3f5bb09fec4fd8 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 13:37:19 +0100
+Subject: [PATCH] app-profiles: async slot start on unlock/switch and always-on
+ empty Contact Scopes (AP-14, AP-18)
+
+---
+ .../android/server/appprofiles/AppProfilesService.java   | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index 85c0dcc..feae77f 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -125,7 +125,7 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+         @Override
+         public void onUserUnlocked(TargetUser user) {
+             if (user.getUserIdentifier() == UserHandle.USER_SYSTEM) {
+-                mService.onOwnerUnlocked();
++                IoThread.getHandler().post(mService::onOwnerUnlocked);
+             }
+         }
+ 
+@@ -133,7 +133,7 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+         public void onUserSwitching(@Nullable TargetUser from, @NonNull TargetUser to) {
+             if (to.getUserIdentifier() == UserHandle.USER_SYSTEM
+                     && from != null && from.getUserIdentifier() != UserHandle.USER_SYSTEM) {
+-                mService.onOwnerUnlocked();
++                IoThread.getHandler().post(mService::onOwnerUnlocked);
+             }
+         }
+     }
+@@ -712,8 +712,11 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+             } catch (IllegalArgumentException | SecurityException ignored) {
+                 // Package may not declare WRITE_CONTACTS.
+             }
++            // ObliviOS (AP-14, spec §5.3): always start with empty Contact Scopes so both Off and On
++            // expose zero contacts without throwing SecurityException; when allowContacts is true,
++            // Settings Step 4 offers the Contact Scopes picker for the owner to choose contacts.
+             final boolean ok = GosPackageState.edit(packageName, slotUserId)
+-                    .setFlagState(GosPackageStateFlag.CONTACT_SCOPES_ENABLED, allowContacts)
++                    .setFlagState(GosPackageStateFlag.CONTACT_SCOPES_ENABLED, true)
+                     .setContactScopes(null)
+                     .apply();
+             if (!ok) {
+-- 
+2.47.3

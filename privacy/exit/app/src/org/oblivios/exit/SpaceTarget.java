@@ -9,7 +9,17 @@ public final class SpaceTarget {
     private SpaceTarget() {}
 
     public static boolean accepts(int requested, int ownUserId, boolean isPrivateProfile, int profileGroupId, boolean quietMode) {
+        return accepts(requested, ownUserId, isPrivateProfile, false, profileGroupId, quietMode);
+    }
+
+    /**
+     * ObliviOS (PS-11, AP-02): accepts this user, an unlocked Private Space of user 0, or an
+     * active App Profiles slot ({@code APP_SLOT}) of user 0.
+     */
+    public static boolean accepts(int requested, int ownUserId, boolean isPrivateProfile,
+            boolean isAppSlotProfile, int profileGroupId, boolean quietMode) {
         return requested == ownUserId
-                || ownUserId == 0 && isPrivateProfile && profileGroupId == ownUserId && !quietMode;
+                || (ownUserId == 0 && profileGroupId == ownUserId && !quietMode
+                        && (isPrivateProfile || isAppSlotProfile));
     }
 }

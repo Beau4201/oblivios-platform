@@ -18,7 +18,8 @@ MUTANTS = [
     ("a slot gets the owner's condition", "if (callerSeparated) {", "if (false) {"),
     ("no condition for the owner", "if (separatedUsers.isEmpty()) {", "if (true) {"),
     ("an empty list builds a condition", "if (separatedUsers.isEmpty()) {", "if (false) {"),
-    ("the owner sees slot rows only", "_user_id NOT IN (", "_user_id IN ("),
+    ("the owner sees slot rows only", "ifnull(_user_id, 0) NOT IN (", "ifnull(_user_id, 0) IN ("),
+    ("drops NULL _user_id rows", "ifnull(_user_id, 0) NOT IN (", "_user_id NOT IN ("),
     ("users are not separated by a comma", 'new StringJoiner(",", ', 'new StringJoiner("", '),
 ]
 

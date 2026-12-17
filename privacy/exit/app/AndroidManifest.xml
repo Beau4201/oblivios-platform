@@ -20,6 +20,8 @@
     <uses-permission android:name="org.oblivios.permission.MANAGE_COMPARTMENTS" />
     <!-- Dedicated Tripwire service (ADR-449): only this app reads activity and changes Tripwire settings in User 0. -->
     <uses-permission android:name="org.oblivios.permission.MANAGE_TRIPWIRE" />
+    <!-- App Profiles metadata (ADR-371, AP-02, AP-20): read profile labels for Compartments UI and notifications. -->
+    <uses-permission android:name="org.oblivios.permission.READ_APP_PROFILES" />
 
     <!-- Persistent and direct-boot aware: the process starts at boot, before the first unlock, and the apps on Tor lose the
          default network from that moment (F11). -->

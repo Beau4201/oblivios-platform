@@ -27,9 +27,9 @@ public final class UserSeparationTest {
 
         check("_user_id=10".equals(UserSeparation.rowClause(10, true, List.of(10, 11))),
                 "a slot sees its own rows only");
-        check("_user_id NOT IN (10,11)".equals(UserSeparation.rowClause(0, false, List.of(10, 11))),
-                "another user sees no slot row");
-        check("_user_id NOT IN (10)".equals(UserSeparation.rowClause(0, false, List.of(10))),
+        check("ifnull(_user_id, 0) NOT IN (10,11)".equals(UserSeparation.rowClause(0, false, List.of(10, 11))),
+                "another user sees no slot row and preserves NULL _user_id rows");
+        check("ifnull(_user_id, 0) NOT IN (10)".equals(UserSeparation.rowClause(0, false, List.of(10))),
                 "one slot");
         check(UserSeparation.rowClause(0, false, List.of()) == null, "no slot, no condition");
 

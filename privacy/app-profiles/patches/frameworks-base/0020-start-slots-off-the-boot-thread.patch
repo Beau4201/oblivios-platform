@@ -1,0 +1,27 @@
+From 884d917d20207e3f452f4a498eb993af93aa75eb Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 15:43:06 +0100
+Subject: [PATCH] app-profiles: start slots off the boot thread (AP-REV-06)
+
+onBootReady ran startSlots() on the system_server main thread in PHASE_THIRD_PARTY_APPS_CAN_START when the owner was already unlocked; onUserUnlocked and onUserSwitching already post it to IoThread.
+---
+ .../com/android/server/appprofiles/AppProfilesService.java     | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index feae77f..95e64cc 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -147,7 +147,8 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+             refreshActiveNotificationsForAllProfiles();
+             final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
+             if (umi != null && umi.isUserUnlocked(UserHandle.USER_SYSTEM)) {
+-                mController.startSlots();
++                // AP-REV-06: starting every slot blocks; the boot phase runs on the system_server main thread.
++                IoThread.getHandler().post(this::onOwnerUnlocked);
+             }
+         } catch (Throwable t) {
+             Slog.e(TAG, "Failed to reconcile app profiles at boot", t);
+-- 
+2.47.3
+

@@ -20,8 +20,10 @@ public final class ActionReceiver extends BroadcastReceiver {
         }
         ExitRuntime rt = ExitRuntime.get(context);
         if (action.equals(Notifier.ACTION_REHIDE)) {
-            Notifier.cancelPromotion(context, pkg, company);
             long uid = intent.getLongExtra(Notifier.EXTRA_UID, -1);
+            int promoUserId = intent.getIntExtra(Notifier.EXTRA_USER_ID,
+                    uid >= 0 ? android.os.UserHandle.getUserHandleForUid((int) uid).getIdentifier() : 0);
+            Notifier.cancelPromotion(context, promoUserId, pkg, company);
             if (uid >= 0 && company > 0) {
                 rt.release(uid, company);
             }

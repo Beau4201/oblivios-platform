@@ -3,6 +3,7 @@ package org.oblivios.exit;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
@@ -14,13 +15,19 @@ import java.util.Locale;
 public final class Presenter {
     private Presenter() {}
 
-    /** An installed app that can be listed: its package, the label it shows and its uid in the owner user. */
+    /** An installed app that can be listed: its optional userId (-1 = caller's userId), package, label, and uid. */
     public static final class Listed {
+        public final int userId;
         public final String pkg;
         public final String label;
         public final int uid;
 
         public Listed(String pkg, String label, int uid) {
+            this(-1, pkg, label, uid);
+        }
+
+        public Listed(int userId, String pkg, String label, int uid) {
+            this.userId = userId;
             this.pkg = pkg;
             this.label = label;
             this.uid = uid;
@@ -28,6 +35,7 @@ public final class Presenter {
     }
 
     public static final class AppRow {
+        public final int userId;
         public final String pkg;
         public final String label;
         public final boolean tor;
@@ -35,6 +43,11 @@ public final class Presenter {
         public final Choices.Choice choice;
 
         AppRow(String pkg, String label, Choices.Choice choice) {
+            this(0, pkg, label, choice);
+        }
+
+        AppRow(int userId, String pkg, String label, Choices.Choice choice) {
+            this.userId = userId;
             this.pkg = pkg;
             this.label = label;
             this.tor = choice == Choices.Choice.TOR;
@@ -43,12 +56,18 @@ public final class Presenter {
     }
 
     public static final class OverrideRow {
+        public final int userId;
         public final String pkg;
         public final int company;
         /** The company's name, or null when the list does not know it. */
         public final String companyName;
 
         OverrideRow(String pkg, int company, String companyName) {
+            this(0, pkg, company, companyName);
+        }
+
+        OverrideRow(int userId, String pkg, int company, String companyName) {
+            this.userId = userId;
             this.pkg = pkg;
             this.company = company;
             this.companyName = companyName;
@@ -78,11 +97,16 @@ public final class Presenter {
             if (!q.isEmpty() && !a.label.toLowerCase(Locale.ROOT).contains(q) && !a.pkg.toLowerCase(Locale.ROOT).contains(q)) {
                 continue;
             }
-            rows.add(new AppRow(a.pkg, a.label, choices.choiceOf(userId, a.pkg)));
+            int rowUser = a.userId >= 0 ? a.userId : userId;
+            rows.add(new AppRow(rowUser, a.pkg, a.label, choices.choiceOf(rowUser, a.pkg)));
         }
         Collections.sort(rows, (x, y) -> {
             int c = x.label.compareToIgnoreCase(y.label);
-            return c != 0 ? c : x.pkg.compareTo(y.pkg);
+            if (c != 0) {
+                return c;
+            }
+            c = x.pkg.compareTo(y.pkg);
+            return c != 0 ? c : Integer.compare(x.userId, y.userId);
         });
         return rows;
     }
@@ -116,11 +140,15 @@ public final class Presenter {
     /** Every (app, company) pair with "show my address", sorted by package and company. */
     public static List<OverrideRow> overrideRows(Choices choices, CompanyNames names) {
         List<OverrideRow> rows = new ArrayList<>();
-        for (String pkg : choices.packagesWithOverrides()) {
-            for (int company : choices.shownCompanies(pkg)) {
-                rows.add(new OverrideRow(pkg, company, names.nameOf(company)));
+        for (String key : choices.packagesWithOverrides()) {
+            int userId = Choices.userIdOfKey(key);
+            String pkg = Choices.packageOfKey(key);
+            for (int company : choices.shownCompanies(userId, pkg)) {
+                rows.add(new OverrideRow(userId, pkg, company, names.nameOf(company)));
             }
         }
+        // The keys sort a slot ("11/pkg") before user 0 ("pkg"): list by package, then user, then company.
+        rows.sort(Comparator.comparing((OverrideRow r) -> r.pkg).thenComparingInt(r -> r.userId).thenComparingInt(r -> r.company));
         return rows;
     }
 }

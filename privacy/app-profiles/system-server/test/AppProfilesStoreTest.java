@@ -124,43 +124,15 @@ public final class AppProfilesStoreTest {
         recomputeCrc(trailing);
         check(AppProfilesStore.decode(trailing) == AppProfilesStore.EMPTY, "trailing byte rejected");
 
-        // Oversize buffer with valid framing and valid CRC (exceeds MAX_ENCODED_BYTES via 510 long-package profiles).
-        try {
-            java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
-            java.io.DataOutputStream dos = new java.io.DataOutputStream(baos);
-            dos.writeInt(AppProfilesStore.MAGIC);
-            dos.writeByte(AppProfilesStore.VERSION);
-            dos.writeInt(1); // 1 slot
-            dos.writeInt(11);
-            dos.writeByte(0);
-            dos.writeLong(1L);
-            int count = 510;
-            dos.writeInt(count);
-            StringBuilder pad = new StringBuilder();
-            for (int i = 0; i < 230; i++) pad.append('a');
-            String suffix = pad.toString();
-            for (int i = 0; i < count; i++) {
-                String pkg = "com.p" + i + "." + suffix;
-                byte[] pkgBytes = pkg.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                byte[] lblBytes = ("L" + i).getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                dos.writeLong(1000L + i);
-                dos.writeShort(pkgBytes.length);
-                dos.write(pkgBytes);
-                dos.writeInt(11);
-                dos.writeShort(lblBytes.length);
-                dos.write(lblBytes);
-                dos.writeByte(0);
-                dos.writeByte(0);
-                dos.writeLong(1L);
-            }
-            dos.writeInt(0); // CRC placeholder
-            dos.flush();
-            byte[] oversize = baos.toByteArray();
-            check(oversize.length > AppProfilesStore.MAX_ENCODED_BYTES, "constructed valid oversize payload");
+        // Oversize buffer with a valid CRC (exceeds MAX_ENCODED_BYTES = 262144). AP-REV-09: no valid store reaches that
+        // size (193145 B is the most the per-field bounds allow), so the payload is the valid store padded with zeros and
+        // the trailing-byte check rejects it as well as the length guard: this proves the rejection, not the guard alone.
+        {
+            byte[] oversize = new byte[AppProfilesStore.MAX_ENCODED_BYTES + 1];
+            System.arraycopy(valid, 0, oversize, 0, valid.length - 4);
             recomputeCrc(oversize);
+            check(oversize.length > AppProfilesStore.MAX_ENCODED_BYTES, "zero-padded oversize payload");
             check(AppProfilesStore.decode(oversize) == AppProfilesStore.EMPTY, "valid oversize buffer rejected");
-        } catch (java.io.IOException e) {
-            throw new AssertionError(e);
         }
 
         // Valid CRC but invalid slot count > MAX_SLOTS.
@@ -235,6 +207,21 @@ public final class AppProfilesStoreTest {
                 () -> AppProfilesStore.sanitizeLabel("Work\u007fTwo"), "DEL in label");
         checkThrows(IllegalArgumentException.class,
                 () -> AppProfilesStore.sanitizeLabel("Work\u2028Two"), "line sep in label");
+        checkThrows(IllegalArgumentException.class,
+                () -> AppProfilesStore.sanitizeLabel("Work\u2029Two"), "paragraph sep in label");
+        checkThrows(IllegalArgumentException.class,
+                () -> AppProfilesStore.sanitizeLabel("\u00A0"), "nbsp-only label rejected");
+        checkThrows(IllegalArgumentException.class,
+                () -> AppProfilesStore.sanitizeLabel("\u3000\u2002"), "ideographic/en space blank rejected");
+        check(AppProfilesStore.sanitizeLabel("\u00A0Work\u00A0").equals("Work"), "unicode non-breaking spaces trimmed");
+        checkThrows(IllegalArgumentException.class,
+                () -> AppProfilesStore.sanitizeLabel("Work\u202E"), "bidi override rejected");
+        checkThrows(IllegalArgumentException.class,
+                () -> AppProfilesStore.sanitizeLabel("Work\u2066Two"), "bidi isolate rejected");
+        checkThrows(IllegalArgumentException.class,
+                () -> AppProfilesStore.sanitizeLabel("Work\u200BTwo"), "zero-width space rejected");
+        checkThrows(IllegalArgumentException.class,
+                () -> AppProfilesStore.sanitizeLabel("Work\uD800Two"), "unpaired surrogate rejected");
 
         // Package validation.
         check(AppProfilesStore.validPackage("com.whatsapp"), "valid 2-segment pkg");
@@ -424,6 +411,26 @@ public final class AppProfilesStoreTest {
         check(merged.profile(51L) == null && merged.profile(52L) == null, "stale records pruned");
         AppProfileRecord tg = merged.profileFor("org.telegram.messenger", 11);
         check(tg != null && tg.profileId == 99L && tg.label.equals("Profile 2"), "new orphan added");
+
+        // AP-REV-18: a slot that is missing from the installed map could not be listed: unknown, not empty, so its
+        // profiles stay. A slot that is listed without the package still loses that profile.
+        AppProfilesStore loaded3 = AppProfilesStore.EMPTY
+                .withSlot(new SlotRecord(11, false, 1000L))
+                .withSlot(new SlotRecord(12, false, 1000L))
+                .withProfile(new AppProfileRecord(60L, "com.whatsapp", 11, "Work", (byte) 0, (byte) 0, 1000L))
+                .withProfile(new AppProfileRecord(61L, "com.whatsapp", 12, "Club", (byte) 0, (byte) 0, 1000L));
+        Map<Integer, Boolean> live3 = new LinkedHashMap<>();
+        live3.put(11, false);
+        live3.put(12, false);
+        Map<Integer, Set<String>> inst3 = new LinkedHashMap<>();
+        inst3.put(12, new LinkedHashSet<>(Collections.singletonList("com.whatsapp")));
+        AppProfilesStore kept = AppProfilesStore.reconcile(loaded3, live3, inst3, () -> 99L, 8000L);
+        check(kept.profile(60L) != null && kept.profile(61L) != null,
+                "a slot missing from the installed map keeps its profiles");
+        inst3.put(11, new LinkedHashSet<>());
+        AppProfilesStore pruned = AppProfilesStore.reconcile(loaded3, live3, inst3, () -> 99L, 8000L);
+        check(pruned.profile(60L) == null && pruned.profile(61L) != null,
+                "a slot listed without the package loses the profile");
     }
 
     private static void queryHelpersAndLimits() {
@@ -453,16 +460,33 @@ public final class AppProfilesStoreTest {
                         9999L, "com.overflow.pkg", 11, "Work", (byte) 0, (byte) 0, 1L)),
                 "513th profile throws");
 
-        AppProfilesStore big = AppProfilesStore.EMPTY.withSlot(new SlotRecord(11, false, 1L));
-        StringBuilder pad = new StringBuilder();
-        for (int i = 0; i < 230; i++) pad.append('a');
-        String suffix = pad.toString();
-        for (int i = 0; i < 510; i++) {
-            big = big.withProfile(new AppProfileRecord(
-                    2000L + i, "com.p" + i + "." + suffix, 11, "L" + i, (byte) 0, (byte) 0, 1L));
+        // Worst-case 512 profiles (max 255-byte package + 24 4-byte UTF-8 code points) + 8 slots
+        // MUST fit within MAX_ENCODED_BYTES and round-trip cleanly (AP-10).
+        AppProfilesStore big = AppProfilesStore.EMPTY;
+        for (int slotIdx = 0; slotIdx < AppProfilesStore.MAX_SLOTS; slotIdx++) {
+            big = big.withSlot(new SlotRecord(11 + slotIdx, (slotIdx & 1) == 1, 1L + slotIdx));
         }
-        final AppProfilesStore bigRef = big;
-        checkThrows(IllegalStateException.class, bigRef::encode, "encode > MAX_ENCODED_BYTES throws");
+        StringBuilder maxLabelSb = new StringBuilder();
+        for (int c = 0; c < AppProfilesStore.MAX_LABEL_CHARS; c++) {
+            maxLabelSb.append("\uD83D\uDE80"); // 4-byte UTF-8 code point
+        }
+        String maxUtf8Label = maxLabelSb.toString();
+        for (int i = 0; i < AppProfilesStore.MAX_PROFILES; i++) {
+            String prefix = "com.p" + i + ".";
+            StringBuilder pkg = new StringBuilder(prefix);
+            while (pkg.length() < 255) {
+                pkg.append('a');
+            }
+            big = big.withProfile(new AppProfileRecord(
+                    2000L + i, pkg.toString(), 11 + (i % AppProfilesStore.MAX_SLOTS),
+                    maxUtf8Label, (byte) 7, (byte) 11, 1L));
+        }
+        byte[] bigEncoded = big.encode();
+        check(bigEncoded.length <= AppProfilesStore.MAX_ENCODED_BYTES, "512 max-size profiles fit in MAX_ENCODED_BYTES");
+        AppProfilesStore bigDecoded = AppProfilesStore.decode(bigEncoded);
+        check(bigDecoded.slotCount() == AppProfilesStore.MAX_SLOTS
+                && bigDecoded.profileCount() == AppProfilesStore.MAX_PROFILES,
+                "512 max-size profiles round-trip cleanly");
     }
 
     public static void main(String[] args) {

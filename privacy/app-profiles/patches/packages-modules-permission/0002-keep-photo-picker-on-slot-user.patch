@@ -1,0 +1,29 @@
+From d28342210cd137e92cc066d98ac58345b8b5f65c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 06:08:16 +0100
+Subject: [PATCH] app-profiles: keep Photo Picker on slot user per ADR-442
+ (AP-09)
+
+---
+ .../permissioncontroller/permission/utils/KotlinUtils.kt      | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt b/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
+index 7cb9985..5dfdfdf 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
+@@ -635,8 +635,10 @@ object KotlinUtils {
+         val appUser = UserHandle.getUserHandleForUid(uid)
+         val userManager =
+             activity.createContextAsUser(appUser, 0).getSystemService(UserManager::class.java)!!
++        // ObliviOS (ADR-442, AP-09): keep Photo Picker on the slot's own user so User-0 photos are
++        // never exposed to an APP_SLOT profile; only stock clone profiles redirect to parent.
+         val user =
+-            if (userManager.isCloneProfile || userManager.isAppSlotProfile) {
++            if (userManager.isCloneProfile) {
+                 userManager.getProfileParent(appUser) ?: appUser
+             } else {
+                 appUser
+-- 
+2.47.3
+

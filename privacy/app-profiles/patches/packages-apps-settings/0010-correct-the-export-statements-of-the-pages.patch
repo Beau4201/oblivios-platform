@@ -1,0 +1,44 @@
+From 16c389c5135aa8d1bed8d14fde94c0fd63ca09ee Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 18:11:54 +0100
+Subject: [PATCH 1/2] app-profiles: correct the export statements of the edit
+ and delete pages (AP-REV-19)
+
+DeleteAppProfileActivity and EditAppProfileActivity said they are not exported. Both are exported behind READ_APP_PROFILES since 0008, so that Launcher3 can start them. Comment only.
+---
+ .../settings/appprofiles/DeleteAppProfileActivity.java        | 3 ++-
+ .../android/settings/appprofiles/EditAppProfileActivity.java  | 4 ++--
+ 2 files changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java b/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
+index 143140d..f9ad5a1 100644
+--- a/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
++++ b/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
+@@ -24,7 +24,8 @@ import com.android.settings.R;
+ /**
+  * Asks before a profile is deleted (ADR-371, ADR-456): its account, chats and files are erased and the first copy is not
+  * touched. The profile is named by {@link EditAppProfileActivity#EXTRA_PROFILE_ID}. The service removes the slot user when the
+- * profile was the last in it. Not exported: the App Info page of the profile starts it.
++ * profile was the last in it. Exported, behind READ_APP_PROFILES, so that the long-press menu of Launcher3 starts it;
++ * the App Info page of the profile starts it as well (AP-REV-19).
+  */
+ public class DeleteAppProfileActivity extends FragmentActivity {
+     private static final String TAG = "DeleteAppProfile";
+diff --git a/src/com/android/settings/appprofiles/EditAppProfileActivity.java b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
+index 1e48850..baf5ba0 100644
+--- a/src/com/android/settings/appprofiles/EditAppProfileActivity.java
++++ b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
+@@ -20,8 +20,8 @@ import com.android.settings.R;
+ 
+ /**
+  * Edits the name and the badge of a profile (ADR-371, ADR-456): the page of the add flow's second step, with "Save" for
+- * "Continue". The profile is named by the {@link #EXTRA_PROFILE_ID} extra; it is the App Info page of the profile's app that
+- * starts the activity, so the activity is not exported.
++ * "Continue". The profile is named by the {@link #EXTRA_PROFILE_ID} extra; the App Info page of the profile's app and the
++ * long-press menu of Launcher3 start the activity, which is exported behind READ_APP_PROFILES (AP-REV-19).
+  */
+ public class EditAppProfileActivity extends FragmentActivity implements ProfileDraftHost {
+     private static final String TAG = "EditAppProfile";
+-- 
+2.47.3
+

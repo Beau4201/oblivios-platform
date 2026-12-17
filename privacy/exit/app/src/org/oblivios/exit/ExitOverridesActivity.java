@@ -85,7 +85,7 @@ public final class ExitOverridesActivity extends FragmentActivity {
             // The status is polled every few seconds and each poll reaches here: the rows are built only when they change.
             StringBuilder shape = new StringBuilder().append(index.listed.size()).append('#');
             for (Presenter.OverrideRow r : rows) {
-                shape.append(r.pkg).append(':').append(r.company).append(',');
+                shape.append(r.userId).append('/').append(r.pkg).append(':').append(r.company).append(',');
             }
             if (shape.toString().equals(built)) {
                 return;
@@ -99,14 +99,14 @@ public final class ExitOverridesActivity extends FragmentActivity {
                 String company = r.companyName != null ? r.companyName : getString(R.string.notif_unknown_company);
                 Preference p = new Preference(ctx);
                 p.setPersistent(false);
-                p.setTitle(getString(R.string.override_row, index.label(r.pkg), company));
+                p.setTitle(getString(R.string.override_row, index.label(r.userId, r.pkg), company));
                 p.setSummary(R.string.override_remove);
-                android.graphics.drawable.Drawable icon = index.icons.get(r.pkg);
+                android.graphics.drawable.Drawable icon = index.icon(r.userId, r.pkg);
                 if (icon != null) {
                     p.setIcon(icon);
                 }
                 p.setOnPreferenceClickListener(x -> {
-                    rt.setShowsAddress(r.pkg, r.company, false);
+                    rt.setShowsAddress(r.userId, r.pkg, r.company, false);
                     return true;
                 });
                 group.addPreference(p);

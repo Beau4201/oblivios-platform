@@ -1,0 +1,122 @@
+From 161505feacb72c150a99ee8c32ba25d8f9756ad7 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 15:43:06 +0100
+Subject: [PATCH] app-profiles: change error text, one uninstall run
+ (AP-REV-10)
+
+A failed uninstall, delete or save showed the create error. The uninstall waits 15 s per run, so a second tap started a second one.
+---
+ res/values-nl/strings_app_profiles.xml          |  1 +
+ res/values/strings_app_profiles.xml             |  1 +
+ .../appprofiles/DeleteAppProfileActivity.java   |  2 +-
+ .../appprofiles/EditAppProfileActivity.java     |  2 +-
+ .../spa/app/appinfo/AppUninstallButton.kt       | 17 ++++++++++++++++-
+ 5 files changed, 20 insertions(+), 3 deletions(-)
+
+diff --git a/res/values-nl/strings_app_profiles.xml b/res/values-nl/strings_app_profiles.xml
+index 508f79f..77b468c 100644
+--- a/res/values-nl/strings_app_profiles.xml
++++ b/res/values-nl/strings_app_profiles.xml
+@@ -82,6 +82,7 @@
+     <string name="app_profile_choose_contacts_summary">Kies welke contacten dit profiel mag zien</string>
+     <string name="app_profile_open">Openen</string>
+     <string name="app_profile_error_generic">Het profiel kon niet worden gemaakt.</string>
++    <string name="app_profile_error_change">Het profiel kon niet worden gewijzigd.</string>
+     <string name="app_profile_error_slots_full">Alle profielplekken zijn in gebruik. Verwijder eerst een profiel.</string>
+     <string name="app_profile_error_profiles_full">Maximumaantal profielen bereikt. Verwijder eerst een profiel.</string>
+     <string name="app_profile_error_play">Google Play is niet geïnstalleerd.</string>
+diff --git a/res/values/strings_app_profiles.xml b/res/values/strings_app_profiles.xml
+index 226b834..6c97d20 100644
+--- a/res/values/strings_app_profiles.xml
++++ b/res/values/strings_app_profiles.xml
+@@ -96,6 +96,7 @@
+ 
+     <!-- Failures of Create -->
+     <string name="app_profile_error_generic">The profile could not be created.</string>
++    <string name="app_profile_error_change">The profile could not be changed.</string>
+     <string name="app_profile_error_slots_full">All profile slots are in use. Delete a profile first.</string>
+     <string name="app_profile_error_profiles_full">Maximum number of profiles reached. Delete a profile first.</string>
+     <string name="app_profile_error_play">Google Play is not installed.</string>
+diff --git a/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java b/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
+index 27214bb..143140d 100644
+--- a/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
++++ b/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
+@@ -106,7 +106,7 @@ public class DeleteAppProfileActivity extends FragmentActivity {
+                     finish();
+                 } else {
+                     setBusy(false);
+-                    Toast.makeText(this, R.string.app_profile_error_generic, Toast.LENGTH_LONG).show();
++                    Toast.makeText(this, R.string.app_profile_error_change, Toast.LENGTH_LONG).show();
+                 }
+             });
+         }, "app-profile-delete").start();
+diff --git a/src/com/android/settings/appprofiles/EditAppProfileActivity.java b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
+index f4accfb..1e48850 100644
+--- a/src/com/android/settings/appprofiles/EditAppProfileActivity.java
++++ b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
+@@ -137,7 +137,7 @@ public class EditAppProfileActivity extends FragmentActivity implements ProfileD
+                     finish();
+                 } else {
+                     setBusy(false);
+-                    Toast.makeText(this, R.string.app_profile_error_generic, Toast.LENGTH_LONG).show();
++                    Toast.makeText(this, R.string.app_profile_error_change, Toast.LENGTH_LONG).show();
+                 }
+             });
+         }, "app-profile-save").start();
+diff --git a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
+index 0170009..75717b0 100644
+--- a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
++++ b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
+@@ -19,6 +19,7 @@ package com.android.settings.spa.app.appinfo
+ import android.app.AlertDialog
+ import android.app.appprofiles.AppProfileInfo
+ import android.app.settings.SettingsEnums
++import android.content.Context
+ import android.content.Intent
+ import android.content.pm.ApplicationInfo
+ import android.content.pm.IPackageDeleteObserver
+@@ -48,9 +49,12 @@ import kotlinx.coroutines.flow.flow
+ import kotlinx.coroutines.flow.flowOn
+ import java.util.concurrent.CountDownLatch
+ import java.util.concurrent.TimeUnit
++import java.util.concurrent.atomic.AtomicBoolean
+ import java.util.concurrent.atomic.AtomicInteger
+ import kotlin.concurrent.thread
+ 
++private val uninstalling = AtomicBoolean(false)
++
+ class AppUninstallButton(private val packageInfoPresenter: PackageInfoPresenter) {
+     private val context = packageInfoPresenter.context
+     private val appButtonRepository = AppButtonRepository(context)
+@@ -157,8 +161,19 @@ class AppUninstallButton(private val packageInfoPresenter: PackageInfoPresenter)
+ 
+     private fun uninstallOwnerAndAppProfiles(packageName: String, profiles: List<AppProfileInfo>) {
+         packageInfoPresenter.logAction(SettingsEnums.ACTION_SETTINGS_UNINSTALL_APP)
++        if (!uninstalling.compareAndSet(false, true)) return  // AP-REV-10: the wait below is 15 s; a second tap must not start a second run
+         val appContext = context.applicationContext
+         thread(name = "app-profile-uninstall") {
++            try {
++                uninstallNow(appContext, packageName, profiles)
++            } finally {
++                uninstalling.set(false)
++            }
++        }
++    }
++
++    private fun uninstallNow(appContext: Context, packageName: String, profiles: List<AppProfileInfo>) {
++        run {
+             val latch = CountDownLatch(1)
+             val resultCode = AtomicInteger(PackageManager.DELETE_FAILED_INTERNAL_ERROR)
+             val observer = object : IPackageDeleteObserver.Stub() {
+@@ -194,7 +209,7 @@ class AppUninstallButton(private val packageInfoPresenter: PackageInfoPresenter)
+             }
+             if (!ok) {
+                 Handler(Looper.getMainLooper()).post {
+-                    Toast.makeText(appContext, R.string.app_profile_error_generic, Toast.LENGTH_LONG).show()
++                    Toast.makeText(appContext, R.string.app_profile_error_change, Toast.LENGTH_LONG).show()
+                 }
+             }
+         }
+-- 
+2.47.3
+

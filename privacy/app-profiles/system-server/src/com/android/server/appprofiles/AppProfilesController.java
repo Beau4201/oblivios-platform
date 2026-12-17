@@ -24,6 +24,9 @@ public final class AppProfilesController {
     public static final int ERROR_INSTALL_FAILED = -4;
     public static final int ERROR_GMS_INSTALL_FAILED = -5;
     public static final int ERROR_NOT_FOUND = -6;
+    public static final int ERROR_PROFILES_FULL = -7;
+    public static final int ERROR_UNINSTALL_FAILED = -8;
+    public static final int ERROR_GMS_UNINSTALL_FAILED = -9;
 
     /** Typed service error returned across the controller boundary without mutating state. */
     public static final class ServiceException extends RuntimeException {
@@ -40,6 +43,7 @@ public final class AppProfilesController {
     public interface Ports {
         boolean isInstalledInUser0(String packageName);
         boolean isPlatformSigned(String packageName);
+        boolean isSystemOrGmsPackage(String packageName);
         boolean isGmsInstalledInUser0();
         int createAppSlotUser(String name);
         boolean startAndUnlockSlotUser(int slotUserId);
@@ -49,7 +53,7 @@ public final class AppProfilesController {
         boolean installGmsInSlot(int slotUserId);
         boolean uninstallGmsFromSlot(int slotUserId);
         void applyInitialStoragePolicy(String packageName, int slotUserId, boolean sharedFiles);
-        void applyInitialContactsPolicy(String packageName, int slotUserId, boolean allowContacts);
+        void applyInitialContactsPolicy(String packageName, int slotUserId);
         void applyInitialCompartmentsPolicy(String packageName, int slotUserId, int compartmentsProfile);
         void removeCompartmentsPolicy(String packageName, int slotUserId);
         void persistStore(byte[] encoded);
@@ -62,7 +66,14 @@ public final class AppProfilesController {
     }
 
     private final Ports mPorts;
-    private AppProfilesStore mStore = AppProfilesStore.EMPTY;
+    /**
+     * ObliviOS (AP-REV-13): written only under the monitor of this object, read without it. The store is immutable,
+     * so a reader takes one snapshot. A read must not wait for a create or delete, which holds the monitor for
+     * as long as the package manager takes (up to 15 s per package): readers are the binder thread of an app that
+     * posts a notification, the Duress quiescing and the Settings and Launcher3 calls.
+     */
+    private volatile AppProfilesStore mStore = AppProfilesStore.EMPTY;
+    private int mNextSlotNumber = 1;
 
     public AppProfilesController(Ports ports) {
         if (ports == null) {
@@ -99,8 +110,12 @@ public final class AppProfilesController {
             }
         }
 
+        byte[] encoded = reconciled.encode();
+        mPorts.persistStore(encoded);
         mStore = reconciled;
-        mPorts.persistStore(mStore.encode());
+        if (mStore.slotCount() >= mNextSlotNumber) {
+            mNextSlotNumber = mStore.slotCount() + 1;
+        }
         mPorts.notifyProfilesChanged();
     }
 
@@ -114,6 +129,10 @@ public final class AppProfilesController {
         }
     }
 
+    /**
+     * {@code allowContacts} is not used here (AP-REV-20): every profile starts with empty Contact Scopes, whatever it is, and the
+     * owner picks the contacts in Step 4 of the Settings flow, which reads the flag itself. It stays a parameter of the AIDL method.
+     */
     public synchronized AppProfileRecord createProfile(
             int callingUserId,
             String packageName,
@@ -141,6 +160,13 @@ public final class AppProfilesController {
         if (mPorts.isPlatformSigned(packageName)) {
             throw new IllegalArgumentException("Platform-signed packages cannot be profiled: " + packageName);
         }
+        if (mPorts.isSystemOrGmsPackage(packageName)) {
+            throw new IllegalArgumentException("System or Google Play packages cannot be profiled: " + packageName);
+        }
+        if (mStore.profileCount() >= AppProfilesStore.MAX_PROFILES) {
+            throw new ServiceException(ERROR_PROFILES_FULL,
+                    "Maximum number of app profiles reached: " + AppProfilesStore.MAX_PROFILES);
+        }
         String labelLower = cleanLabel.toLowerCase(Locale.ROOT);
         for (AppProfileRecord existing : mStore.profilesForPackage(packageName)) {
             if (existing.label.toLowerCase(Locale.ROOT).equals(labelLower)) {
@@ -161,7 +187,7 @@ public final class AppProfilesController {
         boolean createdSlot = false;
         long now = mPorts.nowMs();
         if (alloc.kind == Allocation.Kind.CREATE_NEW) {
-            int slotNumber = mStore.slotCount() + 1;
+            int slotNumber = mNextSlotNumber++;
             slotUserId = mPorts.createAppSlotUser("App Slot " + slotNumber);
             if (slotUserId <= 0) {
                 throw new ServiceException(ERROR_SLOT_CREATE_FAILED, "Failed to create APP_SLOT user");
@@ -177,6 +203,10 @@ public final class AppProfilesController {
             }
         } else {
             slotUserId = alloc.slotUserId;
+            if (!mPorts.startAndUnlockSlotUser(slotUserId)) {
+                throw new ServiceException(ERROR_SLOT_CREATE_FAILED,
+                        "Failed to start reused APP_SLOT user " + slotUserId);
+            }
         }
 
         if (!mPorts.installExistingPackageInSlot(packageName, slotUserId)) {
@@ -187,29 +217,57 @@ public final class AppProfilesController {
                     "Failed to install " + packageName + " into slot " + slotUserId);
         }
 
-        // Apply initial isolation defaults BEFORE exposing the profile to Launcher/SystemUI.
-        mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);
-        mPorts.applyInitialContactsPolicy(packageName, slotUserId, allowContacts);
-        mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);
+        // Apply initial isolation defaults, build store, encode, and persist BEFORE mutating mStore.
+        // Any failure rolls back the installed package, Compartments policy, and freshly created slot.
+        AppProfileRecord record;
+        AppProfilesStore next;
+        try {
+            mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);
+            mPorts.applyInitialContactsPolicy(packageName, slotUserId);
+            mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);
 
-        long profileId = nextUniqueId();
-        AppProfileRecord record = new AppProfileRecord(
-                profileId, packageName, slotUserId, cleanLabel, badgeColor, badgeIcon, now);
-        AppProfilesStore next = createdSlot
-                ? mStore.withSlot(new SlotRecord(slotUserId, wantsGms, now))
-                : mStore;
-        next = next.withProfile(record);
+            long profileId = nextUniqueId();
+            record = new AppProfileRecord(
+                    profileId, packageName, slotUserId, cleanLabel, badgeColor, badgeIcon, now);
+            next = createdSlot
+                    ? mStore.withSlot(new SlotRecord(slotUserId, wantsGms, now))
+                    : mStore;
+            next = next.withProfile(record);
+            byte[] encoded = next.encode();
+            mPorts.persistStore(encoded);
+        } catch (RuntimeException e) {
+            rollbackInstalledProfile(packageName, slotUserId, createdSlot);
+            throw e;
+        }
         mStore = next;
-        mPorts.persistStore(mStore.encode());
         mPorts.notifyProfilesChanged();
         return record;
+    }
+
+    private void rollbackInstalledProfile(String packageName, int slotUserId, boolean createdSlot) {
+        try {
+            mPorts.removeCompartmentsPolicy(packageName, slotUserId);
+        } catch (RuntimeException ignored) {
+        }
+        try {
+            mPorts.uninstallPackageFromSlot(packageName, slotUserId);
+        } catch (RuntimeException ignored) {
+        }
+        if (createdSlot) {
+            try {
+                mPorts.stopAndRemoveSlotUser(slotUserId);
+            } catch (RuntimeException ignored) {
+            }
+        }
     }
 
     public synchronized AppProfileRecord updateProfileMetadata(
             int callingUserId, long profileId, String label, byte badgeColor, byte badgeIcon) {
         enforceSystemUser(callingUserId);
-        mStore = mStore.withUpdatedMetadata(profileId, label, badgeColor, badgeIcon);
-        mPorts.persistStore(mStore.encode());
+        AppProfilesStore next = mStore.withUpdatedMetadata(profileId, label, badgeColor, badgeIcon);
+        byte[] encoded = next.encode();
+        mPorts.persistStore(encoded);
+        mStore = next;
         mPorts.notifyProfilesChanged();
         return mStore.profile(profileId);
     }
@@ -220,17 +278,46 @@ public final class AppProfilesController {
         if (rec == null) {
             throw new ServiceException(ERROR_NOT_FOUND, "Unknown profileId: " + profileId);
         }
-        mPorts.uninstallPackageFromSlot(rec.packageName, rec.slotUserId);
+        if (!mPorts.uninstallPackageFromSlot(rec.packageName, rec.slotUserId)) {
+            throw new ServiceException(ERROR_UNINSTALL_FAILED,
+                    "Failed to uninstall " + rec.packageName + " from slot " + rec.slotUserId);
+        }
         mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
 
         AppProfilesStore next = mStore.withoutProfile(profileId);
-        if (next.profilesInSlot(rec.slotUserId).isEmpty()) {
-            mPorts.stopAndRemoveSlotUser(rec.slotUserId);
+        if (next.profilesInSlot(rec.slotUserId).isEmpty()
+                && mPorts.stopAndRemoveSlotUser(rec.slotUserId)) {
             next = next.withoutSlot(rec.slotUserId);
         }
+        byte[] encoded = next.encode();
+        mPorts.persistStore(encoded);
         mStore = next;
-        mPorts.persistStore(mStore.encode());
         mPorts.notifyProfilesChanged();
+    }
+
+    /**
+     * Synchronizes store and empty-slot teardown when a package is uninstalled from an APP_SLOT
+     * user outside {@link #deleteProfile} (for example Launcher uninstall or {@code pm uninstall}).
+     */
+    public synchronized boolean onPackageRemovedFromSlot(int slotUserId, String packageName) {
+        if (slotUserId <= 0 || packageName == null) {
+            return false;
+        }
+        AppProfileRecord rec = mStore.profileFor(packageName, slotUserId);
+        if (rec == null) {
+            return false;
+        }
+        mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
+        AppProfilesStore next = mStore.withoutProfile(rec.profileId);
+        if (next.profilesInSlot(slotUserId).isEmpty()
+                && mPorts.stopAndRemoveSlotUser(slotUserId)) {
+            next = next.withoutSlot(slotUserId);
+        }
+        byte[] encoded = next.encode();
+        mPorts.persistStore(encoded);
+        mStore = next;
+        mPorts.notifyProfilesChanged();
+        return true;
     }
 
     public synchronized int setSlotGmsEnabled(int callingUserId, int slotUserId, boolean enabled) {
@@ -250,49 +337,54 @@ public final class AppProfilesController {
                 return ERROR_GMS_INSTALL_FAILED;
             }
         } else {
-            mPorts.uninstallGmsFromSlot(slotUserId);
+            if (!mPorts.uninstallGmsFromSlot(slotUserId)) {
+                return ERROR_GMS_UNINSTALL_FAILED;
+            }
         }
-        mStore = mStore.withSlot(new SlotRecord(slotUserId, enabled, slot.createdAtEpochMs));
-        mPorts.persistStore(mStore.encode());
+        AppProfilesStore next = mStore.withSlot(new SlotRecord(slotUserId, enabled, slot.createdAtEpochMs));
+        byte[] encoded = next.encode();
+        mPorts.persistStore(encoded);
+        mStore = next;
         mPorts.notifyProfilesChanged();
         return RESULT_OK;
     }
 
-    public synchronized List<AppProfileRecord> listProfiles(int callingUserId) {
+    public List<AppProfileRecord> listProfiles(int callingUserId) {
         enforceSystemUser(callingUserId);
         return new ArrayList<>(mStore.profiles());
     }
 
-    public synchronized List<AppProfileRecord> listProfilesForPackage(int callingUserId, String packageName) {
+    public List<AppProfileRecord> listProfilesForPackage(int callingUserId, String packageName) {
         enforceSystemUser(callingUserId);
         return mStore.profilesForPackage(packageName);
     }
 
-    public synchronized AppProfileRecord getProfile(int callingUserId, String packageName, int slotUserId) {
+    public AppProfileRecord getProfile(int callingUserId, String packageName, int slotUserId) {
         enforceSystemUser(callingUserId);
         return mStore.profileFor(packageName, slotUserId);
     }
 
-    public synchronized List<SlotRecord> listSlots(int callingUserId) {
+    public List<SlotRecord> listSlots(int callingUserId) {
         enforceSystemUser(callingUserId);
         return new ArrayList<>(mStore.slots());
     }
 
     /** In-process lookup for {@code AppProfilesInternal} (system_server callers only). */
-    public synchronized int[] getActiveSlotUserIds() {
-        int[] ids = new int[mStore.slotCount()];
+    public int[] getActiveSlotUserIds() {
+        final AppProfilesStore store = mStore;
+        int[] ids = new int[store.slotCount()];
         int i = 0;
-        for (SlotRecord slot : mStore.slots()) {
+        for (SlotRecord slot : store.slots()) {
             ids[i++] = slot.slotUserId;
         }
         return ids;
     }
 
-    public synchronized boolean isAppSlotUser(int userId) {
+    public boolean isAppSlotUser(int userId) {
         return userId > 0 && mStore.slot(userId) != null;
     }
 
-    public synchronized AppProfileRecord getProfileInternal(String packageName, int slotUserId) {
+    public AppProfileRecord getProfileInternal(String packageName, int slotUserId) {
         return mStore.profileFor(packageName, slotUserId);
     }
 

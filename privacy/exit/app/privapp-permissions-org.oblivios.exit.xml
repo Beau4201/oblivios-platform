@@ -10,5 +10,6 @@
         <permission name="android.permission.INTERACT_ACROSS_USERS_FULL"/>
         <permission name="org.oblivios.permission.MANAGE_COMPARTMENTS"/>
         <permission name="org.oblivios.permission.MANAGE_TRIPWIRE"/>
+        <permission name="org.oblivios.permission.READ_APP_PROFILES"/>
     </privapp-permissions>
 </permissions>

@@ -31,6 +31,8 @@ U, C, K, P, L, D, X, DC, RC, LK, PRE, CN, TN, ST, PR = (J + n + ".java" for n in
 
 # (name, file, old, new)
 MUTATIONS = [
+    # AP-REV-16
+    ("choices: forgetApp forgets the choices of user 0", C, "if (userId <= 0) {\n            return false;\n        }\n        String key = keyOf(userId, pkg);", "String key = keyOf(userId, pkg);"),
     # UidRanges
     ("uid: a negative user id", U, "if (userId < 0 || userId > MAX_USER) {", "if (userId > MAX_USER) {"),
     ("uid: the largest user id off by one", U, "userId > MAX_USER", "userId >= MAX_USER"),
@@ -296,6 +298,8 @@ MUTATIONS = [
     ('policy: Open choice ignores userId', P, 'choices.choiceOf(userId, a.pkg) == Choices.Choice.OPEN', 'choices.choiceOf(0, a.pkg) == Choices.Choice.OPEN'),
     ('policy: oem pref drops userId prefix', P, 'prefs.put(userId + "/" + a.pkg, OEM_PRIVATE_ONLY);', 'prefs.put(a.pkg, OEM_PRIVATE_ONLY);'),
     ('controller: sendOverrides ignores userId', X, 'choices.shownCompanies(userId, a.pkg)', 'choices.shownCompanies(0, a.pkg)'),
+    ('presenter: override rows drop the user of a slot', PRE, 'choices.shownCompanies(userId, pkg)', 'choices.shownCompanies(pkg)'),
+    ('presenter: override rows lose the user id', PRE, 'new OverrideRow(userId, pkg, company, names.nameOf(company))', 'new OverrideRow(0, pkg, company, names.nameOf(company))'),
     ('controller: sendCountries ignores userId in places lookup', X, 'places.get(userId + "/" + a.pkg)', 'places.get(a.pkg)'),
     ('controller: sendCountries falls back to bare pkg for non-zero user', X, 'if (country == null && userId == 0) {', 'if (country == null) {'),
     ('controller: sendCountries ignores userId in choiceOf', X, 'choices.choiceOf(userId, a.pkg)) == Presenter.Exit.COUNTRY', 'choices.choiceOf(0, a.pkg)) == Presenter.Exit.COUNTRY'),
@@ -414,7 +418,7 @@ MUTATIONS = [
     ('identity: the owner follows Substituted', PR, 'return userId == 0 ? deviceDefault : PROFILE_ISOLATED;', 'return PROFILE_ISOLATED;'),
     ('choices: a removed user keeps its Open apps', C, '| open.removeIf(k -> userIdOfKey(k) == userId)', '| false'),
     ('choices: a removed user keeps its shown addresses', C, '| shown.keySet().removeIf(k -> userIdOfKey(k) == userId);', '| false;'),
-    ('choices: the owner can be forgotten', C, 'if (userId <= 0) {', 'if (userId < 0) {'),
+    ('choices: the owner can be forgotten', C, 'if (userId <= 0) {\n            throw new IllegalArgumentException', 'if (userId < 0) {\n            throw new IllegalArgumentException'),
     ('choices: the apps of every user are counted', C, 'if (userIdOfKey(k) == userId) {\n                out.add(k);', 'if (true) {\n                out.add(k);'),
     ('choices: the Open apps are the Tor apps', C, 'return ofUser(open, userId);', 'return ofUser(tor, userId);'),
 ]

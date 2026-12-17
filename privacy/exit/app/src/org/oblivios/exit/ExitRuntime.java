@@ -13,6 +13,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Process;
 import android.os.SystemClock;
+import android.os.UserHandle;
 import android.os.UserManager;
 import android.util.Log;
 
@@ -147,8 +148,17 @@ final class ExitRuntime {
         BroadcastReceiver changed = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
-                if (Intent.ACTION_USER_REMOVED.equals(intent.getAction())) {
+                String action = intent.getAction();
+                if (Intent.ACTION_USER_REMOVED.equals(action)) {
                     forgetUser(intent.getIntExtra(Intent.EXTRA_USER_HANDLE, 0));
+                } else if (Intent.ACTION_PACKAGE_REMOVED.equals(action)
+                        && !intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
+                    int uid = intent.getIntExtra(Intent.EXTRA_UID, -1);
+                    String pkg = intent.getData() != null
+                            ? intent.getData().getSchemeSpecificPart() : null;
+                    if (uid >= 0 && pkg != null) {
+                        forgetApp(UserHandle.getUserHandleForUid(uid).getIdentifier(), pkg);
+                    }
                 }
                 deviceChanged();
             }
@@ -230,6 +240,18 @@ final class ExitRuntime {
         }
         post(() -> {
             if (store.choices().forgetUser(userId)) {
+                save();
+            }
+        });
+    }
+
+    /** ObliviOS (AP-07): an uninstalled app copy of a slot user leaves no choice behind; the choices of user 0 stay (AP-REV-16). */
+    private void forgetApp(int userId, String pkg) {
+        if (userId < 0 || pkg == null) {
+            return;
+        }
+        post(() -> {
+            if (store.choices().forgetApp(userId, pkg)) {
                 save();
             }
         });

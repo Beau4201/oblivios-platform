@@ -85,6 +85,11 @@ public final class Choices {
         return slash < 0 ? 0 : Integer.parseInt(canonicalKey.substring(0, slash));
     }
 
+    /** Extracts the package from a canonical key. */
+    public static String packageOfKey(String canonicalKey) {
+        return canonicalKey.substring(canonicalKey.indexOf('/') + 1);
+    }
+
     private static int countForUser(Set<String> keys, int userId) {
         return ofUser(keys, userId).size();
     }
@@ -183,6 +188,25 @@ public final class Choices {
         return tor.removeIf(k -> userIdOfKey(k) == userId)
                 | open.removeIf(k -> userIdOfKey(k) == userId)
                 | shown.keySet().removeIf(k -> userIdOfKey(k) == userId);
+    }
+
+    /**
+     * ObliviOS (AP-07): forgets Tor/Open/override choices for one uninstalled {@code (userId, pkg)} copy. Never for user 0
+     * (AP-REV-16): a recycled user id exists only above 0, and the choice of an owner app must survive an uninstall and a
+     * reinstall, or an app set to Tor would take the default exit without a notice.
+     */
+    public boolean forgetApp(int userId, String pkg) {
+        if (userId <= 0) {
+            return false;
+        }
+        String key = keyOf(userId, pkg);
+        if (key == null) {
+            return false;
+        }
+        boolean removed = tor.remove(key);
+        removed |= open.remove(key);
+        removed |= shown.remove(key) != null;
+        return removed;
     }
 
     /** The apps that are never masked. */

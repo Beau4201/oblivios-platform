@@ -1,0 +1,116 @@
+From 022946593da951629a590e9c3739b39c4b1b7981 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 13:39:08 +0100
+Subject: [PATCH] app-profiles: guard profileBadge bounds and cache badge
+ resources (AP-26)
+
+---
+ .../com/android/launcher3/BadgeProvider.kt    | 66 ++++++++++++++-----
+ .../com/android/launcher3/icons/BitmapInfo.kt |  2 +-
+ 2 files changed, 49 insertions(+), 19 deletions(-)
+
+diff --git a/iconloaderlib/src/com/android/launcher3/BadgeProvider.kt b/iconloaderlib/src/com/android/launcher3/BadgeProvider.kt
+index ed20e87..9738f13 100644
+--- a/iconloaderlib/src/com/android/launcher3/BadgeProvider.kt
++++ b/iconloaderlib/src/com/android/launcher3/BadgeProvider.kt
+@@ -18,6 +18,7 @@ package com.android.launcher3
+ 
+ import android.content.Context
+ import android.graphics.Color
++import android.graphics.drawable.ColorDrawable
+ import android.graphics.drawable.Drawable
+ import androidx.annotation.ColorRes
+ import androidx.annotation.DrawableRes
+@@ -39,26 +40,28 @@ interface BadgeProvider {
+     /**
+      * oblivios: the badge of an App Profiles profile. [profileBadge] is [BitmapInfo.profileBadgeOf] of the glyph and
+      * the colour the owner chose; the lists are in `app_profile_badges.xml`. A themed icon keeps the themed colours,
+-     * as it has no colour of its own to show.
++     * as it has no colour of its own to show. Resource IDs and colours are cached once (AP-26).
+      */
+     fun getProfileDrawable(context: Context, profileBadge: Int, creationFlag: Int): Drawable {
+-        val glyphs = context.resources.obtainTypedArray(R.array.app_profile_badge_glyphs)
+-        val colors = context.resources.obtainTypedArray(R.array.app_profile_badge_colors)
+-        try {
+-            val glyph = glyphs.getDrawable(profileBadge / BitmapInfo.PROFILE_BADGE_COLORS)
+-            val color = colors.getColor(profileBadge % BitmapInfo.PROFILE_BADGE_COLORS, Color.GRAY)
+-            return if (creationFlag.hasMask(FLAG_THEMED)) {
+-                UserBadgeDrawable(
+-                    glyph,
+-                    context.getColor(R.color.themed_badge_icon_background_color),
+-                    context.getColor(R.color.themed_badge_icon_color),
+-                )
+-            } else {
+-                UserBadgeDrawable(glyph, color, Color.WHITE)
+-            }
+-        } finally {
+-            glyphs.recycle()
+-            colors.recycle()
++        val cache = AppProfileBadgeCache.get(context)
++        val maxBadges = BitmapInfo.PROFILE_BADGE_GLYPHS * BitmapInfo.PROFILE_BADGE_COLORS
++        val clamped = if (profileBadge in 0 until maxBadges) profileBadge else 0
++        val glyphIdx = (clamped / BitmapInfo.PROFILE_BADGE_COLORS)
++            .coerceIn(0, (cache.glyphResIds.size - 1).coerceAtLeast(0))
++        val colorIdx = (clamped % BitmapInfo.PROFILE_BADGE_COLORS)
++            .coerceIn(0, (cache.colors.size - 1).coerceAtLeast(0))
++        val glyphResId = if (cache.glyphResIds.isNotEmpty()) cache.glyphResIds[glyphIdx] else 0
++        val glyph = (if (glyphResId != 0) context.getDrawable(glyphResId) else null)
++            ?: ColorDrawable(Color.TRANSPARENT)
++        val color = if (cache.colors.isNotEmpty()) cache.colors[colorIdx] else Color.GRAY
++        return if (creationFlag.hasMask(FLAG_THEMED)) {
++            UserBadgeDrawable(
++                glyph,
++                context.getColor(R.color.themed_badge_icon_background_color),
++                context.getColor(R.color.themed_badge_icon_color),
++            )
++        } else {
++            UserBadgeDrawable(glyph, color, Color.WHITE)
+         }
+     }
+ 
+@@ -129,3 +132,30 @@ interface BadgeProvider {
+         INSTANT("instant", R.drawable.ic_instant_app_badge, R.color.badge_tint_instant),
+     }
+ }
++
++/** Caches App Profiles badge glyph resource IDs and colours so icon draws avoid TypedArray churn (AP-26). */
++private object AppProfileBadgeCache {
++    class Entry(val glyphResIds: IntArray, val colors: IntArray)
++
++    @Volatile private var cached: Entry? = null
++
++    fun get(context: Context): Entry {
++        cached?.let { return it }
++        synchronized(this) {
++            cached?.let { return it }
++            val res = context.resources
++            val glyphs = res.obtainTypedArray(R.array.app_profile_badge_glyphs)
++            val colors = res.obtainTypedArray(R.array.app_profile_badge_colors)
++            val entry = try {
++                val g = IntArray(glyphs.length()) { i -> glyphs.getResourceId(i, 0) }
++                val c = IntArray(colors.length()) { i -> colors.getColor(i, Color.GRAY) }
++                Entry(g, c)
++            } finally {
++                glyphs.recycle()
++                colors.recycle()
++            }
++            cached = entry
++            return entry
++        }
++    }
++}
+diff --git a/iconloaderlib/src/com/android/launcher3/icons/BitmapInfo.kt b/iconloaderlib/src/com/android/launcher3/icons/BitmapInfo.kt
+index e99220d..855eaf5 100644
+--- a/iconloaderlib/src/com/android/launcher3/icons/BitmapInfo.kt
++++ b/iconloaderlib/src/com/android/launcher3/icons/BitmapInfo.kt
+@@ -157,7 +157,7 @@ data class BitmapInfo(
+         }
+         if (creationFlag.hasMask(FLAG_SKIP_USER_BADGE)) {
+             return null
+-        } else if (profileBadge != PROFILE_BADGE_NONE) {
++        } else if (profileBadge in 0 until (PROFILE_BADGE_GLYPHS * PROFILE_BADGE_COLORS)) {
+             return badgeProvider.getProfileDrawable(context, profileBadge, creationFlag)
+         } else {
+             return getBadgeType()?.let {
+-- 
+2.47.3

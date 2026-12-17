@@ -1,0 +1,29 @@
+From a3739b7ff40865e1ff8f810ef1293fe1571c677b Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 15:43:06 +0100
+Subject: [PATCH] compartments: no entry for a default profile (AP-REV-05)
+
+setAppProfile stores nothing for an app that has no entry and already follows the defaults. An App Profile at the default profile has nothing to store, and requireSettableApp refuses an app that shares its uid, so profile creation of such an app rolled back although nothing needed to be set.
+---
+ .../server/compartments/CompartmentsPolicyService.java       | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+index 2b20b6d..d251dc0 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+@@ -1215,6 +1215,11 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+                 throw new IllegalArgumentException("invalid userId or packageName");
+             }
+             Profile p = profileOf(profile);
++            // AP-REV-05: an app without an entry already follows the defaults; storing an entry for it would refuse an app
++            // that shares its uid (requireSettableApp) although nothing needs to be stored.
++            if (!mStore.hasEntry(userId, packageName) && mStore.defaultsFor(userId).profile == p) {
++                return;
++            }
+             requireSettableApp(userId, packageName);
+             change(-1, profile,
+                     s -> s.withApp(userId, packageName, s.policyOf(userId, packageName).withProfile(p)));
+-- 
+2.47.3
+

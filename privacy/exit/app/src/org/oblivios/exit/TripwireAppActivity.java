@@ -105,6 +105,7 @@ public final class TripwireAppActivity extends FragmentActivity {
         private static final class Loaded {
             TripwireAppDetail detail;
             CompartmentsAppPolicy policy;
+            boolean appSlot;
         }
 
         @Override
@@ -177,6 +178,17 @@ public final class TripwireAppActivity extends FragmentActivity {
             Loaded l = new Loaded();
             l.detail = tripwire.getAppDetail(userId, pkg);
             l.policy = profiles.available() ? profiles.getAppForUser(userId, pkg) : null;
+            if (userId > 0) {
+                Context ctx = getContext();
+                if (ctx != null) {
+                    try {
+                        android.os.UserManager um = AndroidPlatform.contextAsUser(ctx, UserHandle.of(userId))
+                                .getSystemService(android.os.UserManager.class);
+                        l.appSlot = AppProfilesClient.isAppSlotProfile(um);
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+            }
             return l;
         }
 
@@ -257,9 +269,9 @@ public final class TripwireAppActivity extends FragmentActivity {
                     Preference already = new Preference(ctx);
                     already.setPersistent(false);
                     already.setTitle(R.string.tripwire_already_substituted_title);
-                    if (userId == 0) {
+                    if (userId == 0 || l.appSlot) {
                         already.setSummary(R.string.tripwire_already_substituted_summary);
-                        already.setIntent(ExitAppActivity.intentFor(ctx, pkg));
+                        already.setIntent(ExitAppActivity.intentFor(ctx, userId, pkg));
                     } else {
                         already.setSelectable(false);
                     }
