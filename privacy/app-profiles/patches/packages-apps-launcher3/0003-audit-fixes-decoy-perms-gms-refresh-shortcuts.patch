@@ -1,0 +1,223 @@
+From b92138ae569dafc34ede6d8f4800a9c70cc1edcf Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 13:39:08 +0100
+Subject: [PATCH] app-profiles: guard decoy user, drop MANAGE perm, block
+ GMS/system, serialize refresh, restrict shortcuts (AP-05, AP-08, AP-12,
+ AP-17, AP-26)
+
+---
+ AndroidManifest-common.xml                    |  5 +-
+ .../launcher3/appprofiles/AppProfiles.kt      | 79 +++++++++++++++----
+ .../launcher3/popup/SystemShortcut.java       | 10 ++-
+ 3 files changed, 74 insertions(+), 20 deletions(-)
+
+diff --git a/AndroidManifest-common.xml b/AndroidManifest-common.xml
+index 14f764a..ff10764 100644
+--- a/AndroidManifest-common.xml
++++ b/AndroidManifest-common.xml
+@@ -40,10 +40,9 @@
+     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+     <uses-permission android:name="android.permission.READ_DEVICE_CONFIG" />
+     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+-    <!-- App Profiles (ADR-371): READ lists the profiles for the badges, MANAGE lets the long-press actions start
+-         the Settings pages that add, edit and delete one. Both are in the privapp allowlist of this app. -->
++    <!-- App Profiles (ADR-371, AP-12): READ lists profiles for badges and lets long-press actions start
++         the Settings pages (Settings enforces READ_APP_PROFILES on those activities and MANAGE inside). -->
+     <uses-permission android:name="org.oblivios.permission.READ_APP_PROFILES" />
+-    <uses-permission android:name="org.oblivios.permission.MANAGE_APP_PROFILES" />
+     <uses-permission android:name="android.permission.VIBRATE"/>
+     <!-- for rotating surface by arbitrary degree -->
+     <uses-permission android:name="android.permission.ROTATE_SURFACE_FLINGER" />
+diff --git a/src/com/android/launcher3/appprofiles/AppProfiles.kt b/src/com/android/launcher3/appprofiles/AppProfiles.kt
+index a0890ef..76b5fcc 100644
+--- a/src/com/android/launcher3/appprofiles/AppProfiles.kt
++++ b/src/com/android/launcher3/appprofiles/AppProfiles.kt
+@@ -21,6 +21,8 @@ import android.content.BroadcastReceiver
+ import android.content.Context
+ import android.content.Intent
+ import android.content.IntentFilter
++import android.content.pm.ApplicationInfo
++import android.content.pm.PackageManager
+ import android.os.Handler
+ import android.os.IBinder
+ import android.os.Looper
+@@ -29,7 +31,7 @@ import android.os.UserHandle
+ import android.util.Log
+ import com.android.launcher3.LauncherAppState
+ import com.android.launcher3.icons.BitmapInfo
+-import com.android.launcher3.util.Executors
++import java.util.concurrent.Executors
+ 
+ /**
+  * The App Profiles of the owner as the home screen needs them: which app in which slot user is a profile, what it is called
+@@ -42,26 +44,42 @@ object AppProfiles {
+     private const val SERVICE = "oblivios_app_profiles"
+     private const val ACTION_CHANGED = "org.oblivios.appprofiles.ACTION_PROFILES_CHANGED"
+     private const val PERMISSION_READ = "org.oblivios.permission.READ_APP_PROFILES"
++    private const val MAX_INACTIVE_RETRIES = 5
++    private const val INACTIVE_RETRY_DELAY_MS = 500L
+ 
+-    /** Settings pages for a profile; their holders of MANAGE_APP_PROFILES (this app) may start them. */
++    /** Settings pages for a profile; holders of READ_APP_PROFILES (this app) may launch them (AP-12). */
+     private const val SETTINGS = "com.android.settings"
+     private const val ADD_ACTIVITY = "com.android.settings.appprofiles.AddAppProfileActivity"
+     private const val EDIT_ACTIVITY = "com.android.settings.appprofiles.EditAppProfileActivity"
+     private const val DELETE_ACTIVITY = "com.android.settings.appprofiles.DeleteAppProfileActivity"
+     private const val EXTRA_PROFILE_ID = "org.oblivios.extra.PROFILE_ID"
+ 
++    /** Sandboxed Google Play packages cannot be profiled (AP-08). */
++    private val GMS_PACKAGES = setOf(
++        "com.google.android.gsf",
++        "com.google.android.gms",
++        "com.android.vending",
++    )
++
++    private val refreshExecutor =
++        Executors.newSingleThreadExecutor { r -> Thread(r, "AppProfilesRefresh") }
++    private val mainHandler = Handler(Looper.getMainLooper())
++
+     @Volatile private var profiles: Map<String, AppProfileInfo> = emptyMap()
+     @Volatile private var signature: String = ""
+     private var started = false
+ 
+-    private fun key(packageName: String, user: UserHandle) = "$packageName/${user.hashCode()}"
++    private fun isOwner(): Boolean = UserHandle.myUserId() == UserHandle.USER_SYSTEM
++
++    private fun key(packageName: String, user: UserHandle) = "$packageName/${user.identifier}"
+ 
+     /** The profile of [packageName] in [user], or null when that is no profile (the owner's own copy included). */
+     @JvmStatic
+     fun profileOf(context: Context, packageName: String?, user: UserHandle): AppProfileInfo? {
++        if (!isOwner() || packageName == null) return null
+         start(context)
+         val all = profiles
+-        return if (packageName == null || all.isEmpty()) null else all[key(packageName, user)]
++        return if (all.isEmpty()) null else all[key(packageName, user)]
+     }
+ 
+     /** The [BitmapInfo.profileBadge] of an app in [user], [BitmapInfo.PROFILE_BADGE_NONE] when it is no profile. */
+@@ -76,10 +94,33 @@ object AppProfiles {
+     fun labelOf(context: Context, packageName: String?, user: UserHandle): String? =
+         profileOf(context, packageName, user)?.label
+ 
+-    /** True when the owner may add a profile of [packageName]: a copy in the owner's user, not a system app. */
++    /**
++     * True when the owner may add a profile of [packageName]: owner user 0 only (never Duress decoy or
++     * secondary users, AP-05), not a system/updated-system/platform-signed/GMS package (AP-08).
++     */
+     @JvmStatic
+-    fun canAddFor(context: Context, packageName: String?, user: UserHandle, isSystemApp: Boolean): Boolean =
+-        packageName != null && !isSystemApp && user == android.os.Process.myUserHandle() && service() != null
++    fun canAddFor(context: Context, packageName: String?, user: UserHandle, isSystemApp: Boolean): Boolean {
++        if (!isOwner() || packageName == null || isSystemApp || user != UserHandle.SYSTEM) {
++            return false
++        }
++        if (packageName in GMS_PACKAGES) {
++            return false
++        }
++        val pm = context.packageManager
++        val ai =
++            try {
++                pm.getApplicationInfo(packageName, 0)
++            } catch (e: PackageManager.NameNotFoundException) {
++                return false
++            }
++        if ((ai.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0) {
++            return false
++        }
++        if (pm.checkSignatures(packageName, "android") == PackageManager.SIGNATURE_MATCH) {
++            return false
++        }
++        return service() != null
++    }
+ 
+     @JvmStatic
+     fun addIntent(packageName: String): Intent =
+@@ -100,7 +141,7 @@ object AppProfiles {
+ 
+     @Synchronized
+     private fun start(context: Context) {
+-        if (started) return
++        if (!isOwner() || started) return
+         started = true
+         val app = context.applicationContext
+         app.registerReceiver(
+@@ -109,15 +150,18 @@ object AppProfiles {
+             },
+             IntentFilter(ACTION_CHANGED),
+             PERMISSION_READ,
+-            Handler(Looper.getMainLooper()),
++            mainHandler,
+             Context.RECEIVER_NOT_EXPORTED,
+         )
+         refresh(app)
+     }
+ 
+-    /** Reads the list off the main thread and reloads the model when it is not the list the icons were drawn with. */
+-    private fun refresh(app: Context) {
+-        Executors.THREAD_POOL_EXECUTOR.execute {
++    /**
++     * Reads the list serially off the main thread and reloads the model when it differs (AP-17).
++     * Retries briefly if the model is not active yet during cold start so initial badges are never missed.
++     */
++    private fun refresh(app: Context, inactiveRetries: Int = 0) {
++        refreshExecutor.execute {
+             val list =
+                 try {
+                     service()?.listProfiles()
+@@ -130,10 +174,15 @@ object AppProfiles {
+             val nextSignature =
+                 list.sortedBy { it.profileId }
+                     .joinToString("|") { "${it.profileId}/${it.label}/${it.badgeColor}/${it.badgeIcon}" }
+-            if (nextSignature == signature) return@execute
+             profiles = next
+-            signature = nextSignature
+-            LauncherAppState.getInstance(app).model.reloadIfActive("AppProfiles")
++            if (nextSignature == signature) return@execute
++            val model = LauncherAppState.getInstance(app).model
++            if (model.isActive()) {
++                signature = nextSignature
++                model.reloadIfActive("AppProfiles")
++            } else if (inactiveRetries < MAX_INACTIVE_RETRIES) {
++                mainHandler.postDelayed({ refresh(app, inactiveRetries + 1) }, INACTIVE_RETRY_DELAY_MS)
++            }
+         }
+     }
+ }
+diff --git a/src/com/android/launcher3/popup/SystemShortcut.java b/src/com/android/launcher3/popup/SystemShortcut.java
+index 193be7c..fc9576b 100644
+--- a/src/com/android/launcher3/popup/SystemShortcut.java
++++ b/src/com/android/launcher3/popup/SystemShortcut.java
+@@ -353,8 +353,8 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
+ 
+     /**
+      * oblivios: the App Profiles actions of the long-press menu (ADR-371, ADR-456). An app of the owner can get a
+-     * profile; the icon of a profile can be edited or deleted. The pages are in Settings, which only a holder of
+-     * MANAGE_APP_PROFILES (this app) may start.
++     * profile; the icon of a profile can be edited or deleted. The pages are in Settings, which holders of
++     * READ_APP_PROFILES (this app) may start (AP-12). Only application icons (never pinned deep shortcuts, AP-17).
+      */
+     public static final Factory<ActivityContext> APP_PROFILE_ADD = (context, itemInfo, view) -> {
+         final String pkg = itemInfo.getTargetPackage();
+@@ -372,6 +372,9 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
+     };
+ 
+     public static final Factory<ActivityContext> APP_PROFILE_EDIT = (context, itemInfo, view) -> {
++        if (itemInfo.itemType != com.android.launcher3.LauncherSettings.Favorites.ITEM_TYPE_APPLICATION) {
++            return null;
++        }
+         final AppProfileInfo profile = AppProfiles.profileOf(
+                 context.asContext(), itemInfo.getTargetPackage(), itemInfo.user);
+         return profile == null ? null : new AppProfileShortcut<>(R.drawable.ic_app_profile_edit,
+@@ -380,6 +383,9 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
+     };
+ 
+     public static final Factory<ActivityContext> APP_PROFILE_DELETE = (context, itemInfo, view) -> {
++        if (itemInfo.itemType != com.android.launcher3.LauncherSettings.Favorites.ITEM_TYPE_APPLICATION) {
++            return null;
++        }
+         final AppProfileInfo profile = AppProfiles.profileOf(
+                 context.asContext(), itemInfo.getTargetPackage(), itemInfo.user);
+         return profile == null ? null : new AppProfileShortcut<>(R.drawable.ic_app_profile_delete,
+-- 
+2.47.3
