@@ -30,14 +30,15 @@ JAVA=$TREE/prebuilts/jdk/jdk21/linux-x86/bin/java
 ANDROID=$TREE/prebuilts/sdk/current/public/android.jar
 I=$TREE/$OUT_REL/soong/.intermediates
 FW=$I/frameworks/base/framework-minus-apex/android_common/combined/framework.jar
-ROWS=$W/src/org/oblivios/tripwire/decoy/DecoyRows.java
+PURE=$W/src/org/oblivios/tripwire/decoy
 
-run_test() {  # $1 = DecoyRows.java, $2 = output directory
-    "$JAVAC" -nowarn -encoding UTF-8 -d "$2" -cp "$ANDROID:$W/decoy.jar" "$1" "$W/test/DecoyRowsTest.java" || return 2
+run_test() {  # $1 = directory with DecoyRows.java and DecoyRoutes.java, $2 = output directory
+    "$JAVAC" -nowarn -encoding UTF-8 -d "$2" -cp "$ANDROID:$W/decoy.jar" \
+        "$1/DecoyRows.java" "$1/DecoyRoutes.java" "$W/test/DecoyRowsTest.java" || return 2
     "$JAVA" -ea -cp "$2:$W/decoy.jar" DecoyRowsTest
 }
 
-run_test "$ROWS" "$W/out" || { echo "decoy-provider: FAILED (test)"; exit 1; }
+run_test "$PURE" "$W/out" || { echo "decoy-provider: FAILED (test)"; exit 1; }
 
 mkdir -p "$W/gen"
 for f in "$W"/src/com/android/internal/tripwire/*.aidl; do
@@ -63,7 +64,7 @@ fi
 echo "type-check: OK ($(find "$W/src/org" -name '*.java' | wc -l) sources, planted error caught)"
 
 [ "$MODE" = mutate ] || exit 0
-python3 - "$ROWS" "$W" <<'PY'
+python3 - "$PURE" "$W" <<'PY'
 import pathlib
 import sys
 
@@ -81,15 +82,27 @@ MUTANTS = (
     ("asked column repeated", "columns.putIfAbsent(name, \"\");", "columns.put(name + \" \", \"\");"),
     ("text typed as integer", "value instanceof Long ? \"INTEGER\" : \"TEXT\"", "\"INTEGER\""),
     ("names not quoted", "replace(\"\\\"\", \"\\\"\\\"\")", "replace(\"\\\"\", \"\\\"\")"),
+    ("filter URI served as the table", "rest.size() == 1 && ID.matcher(rest.get(0)).matches()", "rest.size() >= 1"),
+    ("unknown first segment served", "default -> null;", "default -> byId(\"contacts\", List.of());"),
+    ("data of a contact from the contacts table", "one(data ? \"data\" : \"contacts\"", "one(\"contacts\""),
+    ("phones without the type filter", "id.where() == null ? \"mimetype = ?\"", "id.where() == null ? null"),
+    ("short number matched by suffix", "if (digits.length() < MATCHED_DIGITS) {", "if (digits.isEmpty()) {"),
+    ("selection replaces the route", "return routeWhere == null ? selection : \"(\" + routeWhere + \") AND (\" + selection + \")\";",
+     "return selection;"),
+    ("selection arguments first", "List<String> all = new ArrayList<>(routeArgs);",
+     "List<String> all = new ArrayList<>(); if (selectionArgs != null) Collections.addAll(all, selectionArgs); all.addAll(routeArgs); selectionArgs = null;"),
 )
-source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+pure = pathlib.Path(sys.argv[1])
+sources = {name: (pure / name).read_text(encoding="utf-8") for name in ("DecoyRows.java", "DecoyRoutes.java")}
 work = pathlib.Path(sys.argv[2])
 for n, (what, old, new) in enumerate(MUTANTS):
-    if source.count(old) != 1:
-        sys.exit(f"mutant {what}: expected 1 match, found {source.count(old)}")
+    found = sum(text.count(old) for text in sources.values())
+    if found != 1:
+        sys.exit(f"mutant {what}: expected 1 match, found {found}")
     d = work / f"m{n}"
     d.mkdir()
-    (d / "DecoyRows.java").write_text(source.replace(old, new), encoding="utf-8")
+    for name, text in sources.items():
+        (d / name).write_text(text.replace(old, new), encoding="utf-8")
 (work / "mutants").write_text("".join(f"{n} {m[0]}\n" for n, m in enumerate(MUTANTS)), encoding="utf-8")
 PY
 [ $? -eq 0 ] || exit 1
@@ -97,7 +110,7 @@ survived=0
 total=0
 while read -r n what; do
     total=$((total + 1))
-    if run_test "$W/m$n/DecoyRows.java" "$W/m$n/out" >"$W/m$n/log" 2>&1; then
+    if run_test "$W/m$n" "$W/m$n/out" >"$W/m$n/log" 2>&1; then
         echo "SURVIVED: $what"
         survived=$((survived + 1))
     fi

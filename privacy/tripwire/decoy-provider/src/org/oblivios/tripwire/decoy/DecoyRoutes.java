@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: Apache-2.0
+package org.oblivios.tripwire.decoy;
+
+import android.provider.ContactsContract.CommonDataKinds.Email;
+import android.provider.ContactsContract.CommonDataKinds.Phone;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.regex.Pattern;
+
+/**
+ * Which decoy table and rows answer a URI of a served app (ADR-470). A URI without a route is not served: the provider
+ * answers it with no rows and never with the real database.
+ */
+public final class DecoyRoutes {
+    /** {@code where} is null for the whole table; {@code args} fill its place holders. */
+    public record Route(String table, String where, List<String> args) {}
+
+    private static final Pattern ID = Pattern.compile("[0-9]+");
+    // a Dutch fixed number has nine digits after the trunk or country prefix
+    private static final int MATCHED_DIGITS = 9;
+
+    private DecoyRoutes() {}
+
+    /** The route of the path segments of a {@code com.android.contacts} URI, or null. */
+    public static Route contacts(List<String> path) {
+        if (path.isEmpty()) {
+            return null;
+        }
+        return switch (path.get(0)) {
+            case "contacts" -> contact(path.subList(1, path.size()));
+            case "raw_contacts" -> byId("raw_contacts", path.subList(1, path.size()));
+            case "data" -> data(path.subList(1, path.size()));
+            case "phone_lookup" -> path.size() == 2 ? phoneLookup(path.get(1)) : null;
+            default -> null;
+        };
+    }
+
+    private static Route contact(List<String> rest) {
+        boolean data = !rest.isEmpty() && rest.get(rest.size() - 1).equals("data");
+        List<String> who = data ? rest.subList(0, rest.size() - 1) : rest;
+        if (!who.isEmpty() && who.get(0).equals("lookup")) {
+            boolean known = who.size() == 2 || (who.size() == 3 && ID.matcher(who.get(2)).matches());
+            return known ? one(data ? "data" : "contacts", "lookup = ?", who.get(1)) : null;
+        }
+        if (data) {
+            return who.size() == 1 && ID.matcher(who.get(0)).matches() ? one("data", "contact_id = ?", who.get(0)) : null;
+        }
+        return byId("contacts", who);
+    }
+
+    private static Route data(List<String> rest) {
+        if (!rest.isEmpty() && (rest.get(0).equals("phones") || rest.get(0).equals("emails"))) {
+            String type = rest.get(0).equals("phones") ? Phone.CONTENT_ITEM_TYPE : Email.CONTENT_ITEM_TYPE;
+            Route id = byId("data", rest.subList(1, rest.size()));
+            if (id == null) {
+                return null;
+            }
+            List<String> args = new ArrayList<>(List.of(type));
+            args.addAll(id.args());
+            return new Route("data", id.where() == null ? "mimetype = ?" : "mimetype = ? AND " + id.where(), args);
+        }
+        return byId("data", rest);
+    }
+
+    /** The whole table for no segment, one row for one number, otherwise none. */
+    private static Route byId(String table, List<String> rest) {
+        if (rest.isEmpty()) {
+            return new Route(table, null, List.of());
+        }
+        return rest.size() == 1 && ID.matcher(rest.get(0)).matches() ? one(table, "_id = ?", rest.get(0)) : null;
+    }
+
+    private static Route phoneLookup(String asked) {
+        String digits = asked.replaceAll("[^0-9]", "");
+        if (digits.length() < MATCHED_DIGITS) {
+            return one("phone_lookup", "number = ?", asked);
+        }
+        return one("phone_lookup", "substr(normalized_number, -" + MATCHED_DIGITS + ") = ?",
+                digits.substring(digits.length() - MATCHED_DIGITS));
+    }
+
+    private static Route one(String table, String where, String arg) {
+        return new Route(table, where, List.of(arg));
+    }
+
+    /** The selection of the caller on top of the route's, each in brackets so that neither can widen the other. */
+    public static String and(String routeWhere, String selection) {
+        if (selection == null || selection.isEmpty()) {
+            return routeWhere;
+        }
+        return routeWhere == null ? selection : "(" + routeWhere + ") AND (" + selection + ")";
+    }
+
+    public static String[] args(List<String> routeArgs, String[] selectionArgs) {
+        List<String> all = new ArrayList<>(routeArgs);
+        if (selectionArgs != null) {
+            Collections.addAll(all, selectionArgs);
+        }
+        return all.toArray(new String[0]);
+    }
+}

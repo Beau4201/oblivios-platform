@@ -25,6 +25,7 @@ import org.oblivios.decoy.content.surface.CalEvent;
 import org.oblivios.decoy.content.surface.Call;
 import org.oblivios.decoy.content.surface.CallType;
 import org.oblivios.decoy.content.surface.Contact;
+import org.oblivios.tripwire.decoy.DecoyRoutes;
 import org.oblivios.tripwire.decoy.DecoyRows;
 
 public final class DecoyRowsTest {
@@ -40,6 +41,9 @@ public final class DecoyRowsTest {
         messagesAreEmptyButQueryable(p);
         nothingNamesTheDecoy(p);
         tableHoldsTheRowsAndTheAskedColumns();
+        contactsUrisReachTheirTable(p);
+        unsupportedContactsUrisAreNotServed();
+        selectionIsAddedToTheRoute();
         System.out.println("DecoyRowsTest: " + passed + " tests PASSED");
     }
 
@@ -150,6 +154,64 @@ public final class DecoyRowsTest {
                 "row values type their columns, asked columns are added once, names are quoted");
         check(DecoyRows.createTable("empty", List.of(), List.of()).equals("CREATE TABLE \"empty\" (\"_id\" INTEGER PRIMARY KEY)"),
                 "a table without rows still has an id");
+        passed++;
+    }
+
+    private static void route(TripwirePersona p, String path, String table, String where, String... args) {
+        DecoyRoutes.Route route = DecoyRoutes.contacts(List.of(path.split("/")));
+        check(route != null && route.table().equals(table) && java.util.Objects.equals(route.where(), where)
+                && route.args().equals(List.of(args)), path + " -> " + route);
+        // every column a route selects on is one the rows of its table have, so the query cannot fail on it
+        if (where != null) {
+            java.util.regex.Matcher column = java.util.regex.Pattern.compile("([a-z_0-9]+)(?:, -9\\))? = \\?").matcher(where);
+            while (column.find()) {
+                String name = column.group(1);
+                check(DecoyRows.contacts(p).get(table).get(0).containsKey(name), path + " selects on " + name);
+            }
+        }
+    }
+
+    private static void contactsUrisReachTheirTable(TripwirePersona p) {
+        String phone = "mimetype = ?";
+        String phoneType = "vnd.android.cursor.item/phone_v2";
+        route(p, "contacts", "contacts", null);
+        route(p, "contacts/7", "contacts", "_id = ?", "7");
+        route(p, "contacts/lookup/0r1-AB", "contacts", "lookup = ?", "0r1-AB");
+        route(p, "contacts/lookup/0r1-AB/3", "contacts", "lookup = ?", "0r1-AB");
+        route(p, "contacts/7/data", "data", "contact_id = ?", "7");
+        route(p, "contacts/lookup/0r1-AB/data", "data", "lookup = ?", "0r1-AB");
+        route(p, "contacts/lookup/0r1-AB/3/data", "data", "lookup = ?", "0r1-AB");
+        route(p, "raw_contacts", "raw_contacts", null);
+        route(p, "raw_contacts/2", "raw_contacts", "_id = ?", "2");
+        route(p, "data", "data", null);
+        route(p, "data/3", "data", "_id = ?", "3");
+        route(p, "data/phones", "data", phone, phoneType);
+        route(p, "data/phones/4", "data", phone + " AND _id = ?", phoneType, "4");
+        route(p, "data/emails", "data", phone, "vnd.android.cursor.item/email_v2");
+        route(p, "phone_lookup/+31 20 123 4567", "phone_lookup", "substr(normalized_number, -9) = ?", "201234567");
+        route(p, "phone_lookup/020-1234567", "phone_lookup", "substr(normalized_number, -9) = ?", "201234567");
+        route(p, "phone_lookup/112", "phone_lookup", "number = ?", "112");
+        passed++;
+    }
+
+    private static void unsupportedContactsUrisAreNotServed() {
+        for (String path : List.of("contacts/filter/a", "contacts/strequent", "contacts/frequent", "contacts/7/photo",
+                "contacts/lookup/x/photo", "contacts/x", "contacts/lookup", "raw_contacts/x", "raw_contacts/2/data",
+                "data/phones/filter/a", "data/callables", "profile", "groups", "settings", "directories",
+                "deleted_contacts", "phone_lookup", "")) {
+            check(DecoyRoutes.contacts(List.of(path.split("/"))) == null, path + " is not served");
+        }
+        check(DecoyRoutes.contacts(List.of()) == null, "no path is not served");
+        passed++;
+    }
+
+    private static void selectionIsAddedToTheRoute() {
+        check(DecoyRoutes.and("a = ?", "b = ?").equals("(a = ?) AND (b = ?)"), "both in brackets");
+        check(DecoyRoutes.and(null, "b = ?").equals("b = ?"), "selection alone");
+        check(DecoyRoutes.and("a = ?", null).equals("a = ?") && DecoyRoutes.and("a = ?", "").equals("a = ?"), "route alone");
+        check(DecoyRoutes.and(null, null) == null, "neither");
+        check(List.of(DecoyRoutes.args(List.of("r"), new String[] {"s"})).equals(List.of("r", "s")), "route arguments first");
+        check(List.of(DecoyRoutes.args(List.of("r"), null)).equals(List.of("r")), "no selection arguments");
         passed++;
     }
 

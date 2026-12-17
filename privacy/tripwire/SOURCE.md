@@ -26,7 +26,18 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `packages-providers-contactsprovider/0001-request-tripwire-permissions.patch`, the same for `telephonyprovider` and `calendarprovider` | tripwire: request the decoy config and report permissions | A permission in the allowlist is granted only to a package that asks for it. Lands in the same build as 0004: with an enforced privapp allowlist, a request without its entry stops the boot. |
 | `frameworks-base/0005-keep-own-apps-out-of-substituted.patch` | tripwire: keep the owner's own apps out of the Substituted rule | A preinstalled app, the default dialer and the default SMS app are served People only by a per-app override, never because they are Substituted (ADR-470; a device default of Substituted would otherwise show the owner invented contacts). |
 
-`decoy-provider/` is not a patch: the library `oblivios-tripwire-decoy` that the three data providers take as a static library (`TripwireDecoy` asks the service, builds the decoy tables in memory and counts the read; `DecoyRows` maps the persona to the contract columns). It is copied to `vendor/oblivios/tripwire-decoy` at landing and needs a `decoy-content-core.jar` with `TripwirePersona` in `vendor/oblivios/decoy-content`. Not copied, and no provider uses it yet.
+`decoy-provider/` is not a patch: the library `oblivios-tripwire-decoy` that the three data providers take as a static library (`TripwireDecoy` asks the service, builds the decoy tables in memory and counts the read; `DecoyRows` maps the persona to the contract columns; `DecoyRoutes` says which table and rows answer a URI). It is copied to `vendor/oblivios/tripwire-decoy` at landing and needs a `decoy-content-core.jar` with `TripwirePersona` in `vendor/oblivios/decoy-content`. Not copied; the contacts provider is the first to use it (`0002`).
+
+## Contacts provider (`packages-providers-contactsprovider/0002-serve-the-people-decoy.patch`)
+
+Base `8147819b9ee4`, on top of `0001`. Not landed.
+
+- `query` of a served app answers from the decoy tables for the routed URIs (contacts, raw_contacts, data, data/phones, data/emails, phone_lookup) and with an empty cursor for every other one, also the `filter`, `strequent`, profile, group and photo URIs: a search or a favourites list of a served app is empty.
+- `insert`, `update`, `delete` and `bulkInsert` change nothing and report success; `call` returns an empty bundle; `openAssetFile` has no file to read (vCard export and photos) and sends a write to `/dev/null`.
+- Served means: the People override or `Substituted`, the app holds the contacts permission the call needs, and it has no Contact Scopes. An app that is here through a grant for one picked contact reads that contact (owner, 2026-12-17).
+- A device without a country pack serves the real data and takes the real writes (ADR-470).
+- Every query of an app now asks `system_server` for its decoy mode; the cost is not measured (plan Task 11).
+- `getType` is not hooked: it tells a served app the MIME type of a URI, no row.
 
 The Slice 2 patches (bases: `frameworks/base` `63cefd4226a7`, `system/sepolicy` `abbe7f926259`, `ContactsProvider` `8147819b9ee4`, `TelephonyProvider` `511aa6a0c863`, `CalendarProvider` `5c74ede4c457`) are **not landed** on any tree. `android.uid.shared` and `android.uid.phone` are shared uids, so the other system packages of those uids hold the two permissions too.
 
@@ -59,3 +70,5 @@ The Slice 2 patches (bases: `frameworks/base` `63cefd4226a7`, `system/sepolicy` 
 - Not run: any landing, module build, `checkpolicy` build, image build, emulator, hardware.
 - With `0005`: the same type-check is OK (`services.core` 13 = 13, probe 13/13).
 - Task 4, `decoy-provider/test/run-remote.sh mutate`: `DecoyRowsTest: 6 tests PASSED`; type-check of 2 sources against `framework.jar` and the AIDL OK with a planted error caught; 12 of 12 mutants of `DecoyRows` killed. `tools/check-decoy-provider.py`: OK, and it fails on a planted source. The in-memory SQLite calls of `TripwireDecoy` are not run anywhere yet, and Soong has not built the module.
+- Task 5, `tools/check-contacts-decoy.py <patched checkout> --mutate`: OK and 13 of 13 mutants killed (22 failures on the unpatched provider); `tools/typecheck-provider-remote.sh` of `ContactsProvider2.java` OK with a planted error caught; `0001` and `0002` apply on `8147819b9ee4` in a throw-away index; the library test is then 9 tests, 19 of 19 mutants.
+- Not run for Task 5: module build, R8 (`ContactsProvider` is shrunk, and the country pack data is read from resources of the jar), emulator, hardware.

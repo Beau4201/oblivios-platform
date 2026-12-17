@@ -1,0 +1,204 @@
+From 5d921358229e07fa000ff89939d2145a53b90f1e Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 15:26:11 +0100
+Subject: [PATCH] serve the people decoy
+
+Tripwire (ADR-470): a chosen app reads the decoy tables for the URIs that
+have a route and an empty cursor for every other one. Its writes change
+nothing (ADR-474). An app with Contact Scopes, and an app that holds only
+a grant for one contact the owner picked, read as before.
+---
+ Android.bp                                    |  2 +
+ .../providers/contacts/ContactsProvider2.java | 90 ++++++++++++++++++-
+ 2 files changed, 90 insertions(+), 2 deletions(-)
+
+diff --git a/Android.bp b/Android.bp
+index e50306e..e4c1a65 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -24,6 +24,8 @@ android_app {
+         "android.content.pm.flags-aconfig-java",
+         "android.provider.flags-aconfig-java",
+         "android.app.privatecompute.flags-aconfig-java",
++        // ObliviOS Tripwire (ADR-470): the People decoy
++        "oblivios-tripwire-decoy",
+     ],
+ 
+     // The Jacoco tool analyzes code coverage when running unit tests on the
+diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
+index 5363ce6..255d4dd 100644
+--- a/src/com/android/providers/contacts/ContactsProvider2.java
++++ b/src/com/android/providers/contacts/ContactsProvider2.java
+@@ -58,6 +58,8 @@ import android.content.SharedPreferences;
+ import android.content.SyncAdapterType;
+ import android.content.UriMatcher;
+ import android.content.pm.Flags;
++import android.content.pm.GosPackageState;
++import android.content.pm.GosPackageStateFlag;
+ import android.content.pm.PackageManager;
+ import android.content.pm.PackageManager.NameNotFoundException;
+ import android.content.pm.ProviderInfo;
+@@ -240,9 +242,13 @@ import java.util.HashSet;
+ import java.util.List;
+ import java.util.Locale;
+ import java.util.Map;
++import java.util.Optional;
+ import java.util.Set;
+ import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.atomic.AtomicLong;
+ import java.util.function.Supplier;
++import org.oblivios.tripwire.decoy.DecoyRoutes;
++import org.oblivios.tripwire.decoy.TripwireDecoy;
+ 
+ /**
+  * Contacts content provider. The contract between this provider and applications
+@@ -826,6 +832,9 @@ public class ContactsProvider2 extends AbstractContactsProvider
+             .build();
+ 
+     /** Contains just the contacts columns */
++    // the row ids a served app is told it has written
++    private final AtomicLong mTripwireWritten = new AtomicLong(1000);
++
+     private static final ProjectionMap sContactsProjectionMap = ProjectionMap.builder()
+             .add(Contacts._ID)
+             .add(Contacts.HAS_PHONE_NUMBER)
+@@ -2542,6 +2551,11 @@ public class ContactsProvider2 extends AbstractContactsProvider
+ 
+             mContactsHelper.validateContentValues(getCallingPackage(), values);
+ 
++            if (tripwireDecoy(WRITE_PERMISSION).isPresent()) {
++                // ADR-474: a plausible success that writes nothing
++                resultUri = ContentUris.withAppendedId(uri, mTripwireWritten.incrementAndGet());
++                return resultUri;
++            }
+             if (!areContactWritesEnabled()) {
+                 // Returning fake uri since the insert was rejected
+                 Log.w(TAG, "Blocked insert with uri [" + uri + "]. Contact writes not enabled "
+@@ -2589,6 +2603,10 @@ public class ContactsProvider2 extends AbstractContactsProvider
+             mContactsHelper.validateContentValues(getCallingPackage(), values);
+             mContactsHelper.validateSql(getCallingPackage(), selection);
+ 
++            if (tripwireDecoy(WRITE_PERMISSION).isPresent()) {
++                updates = 1;
++                return updates;
++            }
+             if (!areContactWritesEnabled()) {
+                 // Returning 0, no rows were updated as writes are disabled
+                 Log.w(TAG, "Blocked update with uri [" + uri + "]. Contact writes not enabled "
+@@ -2628,6 +2646,10 @@ public class ContactsProvider2 extends AbstractContactsProvider
+ 
+             mContactsHelper.validateSql(getCallingPackage(), selection);
+ 
++            if (tripwireDecoy(WRITE_PERMISSION).isPresent()) {
++                deletes = 1;
++                return deletes;
++            }
+             if (!areContactWritesEnabled()) {
+                 // Returning 0, no rows were deleted as writes are disabled
+                 Log.w(TAG, "Blocked delete with uri [" + uri + "]. Contact writes not enabled "
+@@ -2665,6 +2687,9 @@ public class ContactsProvider2 extends AbstractContactsProvider
+     @Override
+     public Bundle call(String method, String arg, Bundle extras) {
+         waitForAccess(mReadAccessLatch);
++        if (tripwireDecoy(READ_PERMISSION, WRITE_PERMISSION).isPresent()) {
++            return Bundle.EMPTY;
++        }
+         if (!areContactWritesEnabled()) {
+             // Returning EMPTY Bundle since the call was rejected and no rows were affected
+             Log.w(TAG, "Blocked call to method [" + method + "], not enabled for the user");
+@@ -3253,6 +3278,9 @@ public class ContactsProvider2 extends AbstractContactsProvider
+     @Override
+     public int bulkInsert(Uri uri, ContentValues[] values) {
+         waitForAccess(mWriteAccessLatch);
++        if (tripwireDecoy(WRITE_PERMISSION).isPresent()) {
++            return values.length;
++        }
+         if (!areContactWritesEnabled()) {
+             // Returning 0, no rows were affected since writes are disabled
+             Log.w(TAG, "Blocked bulkInsert with uri [" + uri + "]. Contact writes not enabled "
+@@ -6260,8 +6288,12 @@ public class ContactsProvider2 extends AbstractContactsProvider
+ 
+         Cursor cursor = null;
+         try {
+-            cursor = queryInternal(uri, projection, selection, selectionArgs, sortOrder,
+-                    cancellationSignal);
++            Optional<SQLiteDatabase> decoy = tripwireDecoy(READ_PERMISSION);
++            cursor = decoy.isPresent()
++                    ? queryTripwireDecoy(decoy.get(), uri, projection, selection, selectionArgs,
++                            sortOrder)
++                    : queryInternal(uri, projection, selection, selectionArgs, sortOrder,
++                            cancellationSignal);
+             if (cursor != null) {
+                 // Consuming the cursor allows the actual exception (if any) thrown to be
+                 // caught in the exception block below.
+@@ -6277,6 +6309,57 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         }
+     }
+ 
++    /**
++     * ObliviOS Tripwire (ADR-470): the decoy tables that answer this caller in place of the
++     * contacts, or empty when the call goes on as today. Counts one served call.
++     */
++    private Optional<SQLiteDatabase> tripwireDecoy(String... permissions) {
++        String caller = getCallingPackage();
++        if (caller == null) {
++            return Optional.empty();
++        }
++        Optional<SQLiteDatabase> decoy =
++                TripwireDecoy.forCaller(getContext(), TripwireDecoy.Kind.CONTACTS,
++                Map.of("contacts", Arrays.asList(sContactsProjectionMap.getColumnNames()),
++                        "raw_contacts", Arrays.asList(sRawContactsProjectionMap.getColumnNames()),
++                        "data", Arrays.asList(sDataProjectionMap.getColumnNames()),
++                        "phone_lookup", Arrays.asList(sPhoneLookupProjectionMap.getColumnNames())),
++                permissions);
++        // Contact Scopes of an app wins (ADR-470 point 4). ScopedContactsProvider reads through
++        // query() with the uid of the app but with no calling package, which the check above
++        // leaves alone; the flag covers a call that reaches this provider directly
++        if (decoy.isEmpty() || GosPackageState.get(caller, Binder.getCallingUserHandle())
++                .hasFlag(GosPackageStateFlag.CONTACT_SCOPES_ENABLED)) {
++            return Optional.empty();
++        }
++        TripwireDecoy.report(Binder.getCallingUid(), caller, TripwireDecoy.CHANNEL_CONTACTS);
++        return decoy;
++    }
++
++    /** A served query: only the routed decoy tables answer, anything else is an empty cursor. */
++    private Cursor queryTripwireDecoy(SQLiteDatabase decoy, Uri uri, String[] projection,
++            String selection, String[] selectionArgs, String sortOrder) {
++        mContactsHelper.validateProjection(getCallingPackage(), projection);
++        mContactsHelper.validateSql(getCallingPackage(), selection);
++        mContactsHelper.validateSql(getCallingPackage(), sortOrder);
++        DecoyRoutes.Route route = DecoyRoutes.contacts(uri.getPathSegments());
++        if (route == null) {
++            return createEmptyCursor(uri, projection, false);
++        }
++        return TripwireDecoy.query(decoy, route, projection, selection, selectionArgs, sortOrder,
++                getLimit(uri));
++    }
++
++    /** A served app reads no file; what it writes goes nowhere (ADR-474). */
++    private AssetFileDescriptor openTripwireDecoyFile(Uri uri, String mode)
++            throws FileNotFoundException {
++        if (mode.equals("r")) {
++            throw new FileNotFoundException(uri.toString());
++        }
++        return new AssetFileDescriptor(ParcelFileDescriptor.open(new File("/dev/null"),
++                ParcelFileDescriptor.MODE_READ_WRITE), 0, AssetFileDescriptor.UNKNOWN_LENGTH);
++    }
++
+     private Cursor queryInternal(Uri uri, String[] projection, String selection,
+             String[] selectionArgs, String sortOrder, CancellationSignal cancellationSignal) {
+         if (VERBOSE_LOGGING) {
+@@ -9774,6 +9857,9 @@ public class ContactsProvider2 extends AbstractContactsProvider
+     public AssetFileDescriptor openAssetFile(Uri uri, String mode) throws FileNotFoundException {
+         boolean success = false;
+         try {
++            if (tripwireDecoy(mode.equals("r") ? READ_PERMISSION : WRITE_PERMISSION).isPresent()) {
++                return openTripwireDecoyFile(uri, mode);
++            }
+             if (!mode.equals("r") && !areContactWritesEnabled()) {
+                 Log.w(TAG, "Blocked openAssetFile with uri [" + uri + "]. Contact writes not "
+                         + "enabled for the user");
+-- 
+2.47.3
+

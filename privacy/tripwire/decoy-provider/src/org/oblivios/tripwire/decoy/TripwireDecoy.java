@@ -3,9 +3,15 @@ package org.oblivios.tripwire.decoy;
 
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import android.os.Binder;
+import android.os.Process;
 import android.os.RemoteException;
 import android.os.ServiceManager;
+import android.os.UserHandle;
+import android.provider.BaseColumns;
 import android.telephony.TelephonyManager;
 import android.util.Log;
 import com.android.internal.tripwire.ITripwireService;
@@ -83,6 +89,29 @@ public final class TripwireDecoy {
         return config.mode == DECOY_SUBSTITUTE;
     }
 
+    /**
+     * The decoy tables that answer the Binder caller, or empty: the call then goes on as today. The provider itself and
+     * the system are never served. {@code permissions} are those the call needs, any of them: an app without one is here
+     * only through a grant for the one item the owner picked, and that choice wins (owner, 2026-12-17).
+     */
+    public static Optional<SQLiteDatabase> forCaller(Context context, Kind kind,
+            Map<String, ? extends Collection<String>> columns, String... permissions) {
+        int uid = Binder.getCallingUid();
+        if (uid == Process.myUid() || UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {
+            return Optional.empty();
+        }
+        TripwireDecoyConfig config = configFor(uid, SURFACE_PEOPLE);
+        if (!serves(config)) {
+            return Optional.empty();
+        }
+        for (String permission : permissions) {
+            if (context.checkCallingPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+                return database(context, kind, config.seed, columns);
+            }
+        }
+        return Optional.empty();
+    }
+
     /** Counts one served decoy read of {@code packageName}. Never throws: a lost count does not change what is served. */
     public static void report(int callingUid, String packageName, int channel) {
         try {
@@ -117,6 +146,16 @@ public final class TripwireDecoy {
             sDatabases.put(key, db);
         }
         return Optional.of(db);
+    }
+
+    /** The query of a served app on the decoy tables: its projection, selection and order on the rows of the route. */
+    public static Cursor query(SQLiteDatabase db, DecoyRoutes.Route route, String[] projection, String selection,
+            String[] selectionArgs, String sortOrder, String limit) {
+        if (projection != null && projection.length == 1 && BaseColumns._COUNT.equals(projection[0])) {
+            projection = new String[] {"COUNT(*) AS " + BaseColumns._COUNT};
+        }
+        return db.query(route.table(), projection, DecoyRoutes.and(route.where(), selection),
+                DecoyRoutes.args(route.args(), selectionArgs), null, null, sortOrder, limit);
     }
 
     private static ITripwireService service() {
