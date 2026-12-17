@@ -13,6 +13,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /** Host unit tests for {@link AppProfilesController}. */
 public final class AppProfilesControllerTest {
@@ -59,6 +65,8 @@ public final class AppProfilesControllerTest {
         boolean failContactsPolicy = false;
         boolean failCompartmentsPolicy = false;
         boolean failPersist = false;
+        volatile CountDownLatch uninstallEntered;
+        volatile CountDownLatch uninstallRelease;
         int nextSlotId = 11;
         long nextId = 100L;
         long clock = 10_000L;
@@ -102,6 +110,14 @@ public final class AppProfilesControllerTest {
 
         @Override public boolean uninstallPackageFromSlot(String pkg, int slotUserId) {
             events.add("uninstall:" + pkg + "@" + slotUserId);
+            if (uninstallRelease != null) {
+                uninstallEntered.countDown();
+                try {
+                    uninstallRelease.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             if (failUninstall) return false;
             Set<String> s = slotApps.get(slotUserId);
             if (s != null) s.remove(pkg);
@@ -392,7 +408,50 @@ public final class AppProfilesControllerTest {
         check(ports.liveSlots.size() == 2, "a slot that does not start is kept");
     }
 
-    public static void main(String[] args) {
+    /**
+     * AP-REV-13: the package manager is waited on inside deleteProfile, which holds the write monitor. Every read
+     * (the notification path, the Duress quiescing, Settings) must still answer while that wait lasts.
+     */
+    private static void readsDoNotWaitForAWrite() throws Exception {
+        FakePorts ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        AppProfilesController ctrl = new AppProfilesController(ports);
+        AppProfileRecord wa = ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+
+        ports.uninstallEntered = new CountDownLatch(1);
+        ports.uninstallRelease = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> delete = pool.submit(() -> ctrl.deleteProfile(0, wa.profileId));
+            check(ports.uninstallEntered.await(5, TimeUnit.SECONDS), "delete is inside the package manager wait");
+            Future<Boolean> reads = pool.submit(() -> {
+                return ctrl.getProfileInternal("com.whatsapp", 11) != null
+                        && ctrl.isAppSlotUser(11)
+                        && ctrl.getActiveSlotUserIds().length == 1
+                        && ctrl.listProfiles(0).size() == 1
+                        && ctrl.listProfilesForPackage(0, "com.whatsapp").size() == 1
+                        && ctrl.getProfile(0, "com.whatsapp", 11) != null
+                        && ctrl.listSlots(0).size() == 1;
+            });
+            Boolean answered = null;
+            try {
+                answered = reads.get(2, TimeUnit.SECONDS);
+            } catch (TimeoutException e) {
+                // fall through: the reads waited for the write
+            }
+            check(answered != null, "reads answer while a delete waits for the package manager");
+            check(Boolean.TRUE.equals(answered), "reads show the profile until the delete has finished");
+            ports.uninstallRelease.countDown();
+            delete.get(5, TimeUnit.SECONDS);
+            check(ctrl.listProfiles(0).isEmpty() && !ctrl.isAppSlotUser(11), "delete finished after the release");
+        } finally {
+            ports.uninstallRelease.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        readsDoNotWaitForAWrite();
         startSlotsStartsEverySlotAfterBoot();
         rejectsNonSystemCaller();
         rejectsPlatformSignedAndUninstalledPackage();

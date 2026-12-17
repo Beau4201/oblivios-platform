@@ -66,7 +66,13 @@ public final class AppProfilesController {
     }
 
     private final Ports mPorts;
-    private AppProfilesStore mStore = AppProfilesStore.EMPTY;
+    /**
+     * ObliviOS (AP-REV-13): written only under the monitor of this object, read without it. The store is immutable,
+     * so a reader takes one snapshot. A read must not wait for a create or delete, which holds the monitor for
+     * as long as the package manager takes (up to 15 s per package): readers are the binder thread of an app that
+     * posts a notification, the Duress quiescing and the Settings and Launcher3 calls.
+     */
+    private volatile AppProfilesStore mStore = AppProfilesStore.EMPTY;
     private int mNextSlotNumber = 1;
 
     public AppProfilesController(Ports ports) {
@@ -339,41 +345,42 @@ public final class AppProfilesController {
         return RESULT_OK;
     }
 
-    public synchronized List<AppProfileRecord> listProfiles(int callingUserId) {
+    public List<AppProfileRecord> listProfiles(int callingUserId) {
         enforceSystemUser(callingUserId);
         return new ArrayList<>(mStore.profiles());
     }
 
-    public synchronized List<AppProfileRecord> listProfilesForPackage(int callingUserId, String packageName) {
+    public List<AppProfileRecord> listProfilesForPackage(int callingUserId, String packageName) {
         enforceSystemUser(callingUserId);
         return mStore.profilesForPackage(packageName);
     }
 
-    public synchronized AppProfileRecord getProfile(int callingUserId, String packageName, int slotUserId) {
+    public AppProfileRecord getProfile(int callingUserId, String packageName, int slotUserId) {
         enforceSystemUser(callingUserId);
         return mStore.profileFor(packageName, slotUserId);
     }
 
-    public synchronized List<SlotRecord> listSlots(int callingUserId) {
+    public List<SlotRecord> listSlots(int callingUserId) {
         enforceSystemUser(callingUserId);
         return new ArrayList<>(mStore.slots());
     }
 
     /** In-process lookup for {@code AppProfilesInternal} (system_server callers only). */
-    public synchronized int[] getActiveSlotUserIds() {
-        int[] ids = new int[mStore.slotCount()];
+    public int[] getActiveSlotUserIds() {
+        final AppProfilesStore store = mStore;
+        int[] ids = new int[store.slotCount()];
         int i = 0;
-        for (SlotRecord slot : mStore.slots()) {
+        for (SlotRecord slot : store.slots()) {
             ids[i++] = slot.slotUserId;
         }
         return ids;
     }
 
-    public synchronized boolean isAppSlotUser(int userId) {
+    public boolean isAppSlotUser(int userId) {
         return userId > 0 && mStore.slot(userId) != null;
     }
 
-    public synchronized AppProfileRecord getProfileInternal(String packageName, int slotUserId) {
+    public AppProfileRecord getProfileInternal(String packageName, int slotUserId) {
         return mStore.profileFor(packageName, slotUserId);
     }
 

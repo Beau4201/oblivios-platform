@@ -200,6 +200,21 @@ MUTANTS = [
      "if (!mPorts.startAndUnlockSlotUser(slot.slotUserId)) mPorts.stopAndRemoveSlotUser(slot.slotUserId);\n        }"),
     ("AppProfilesController.java", "reconcileOnBoot fails to prune empty non-GMS slot",
      "if (!slot.gmsEnabled && reconciled.profilesInSlot(slot.slotUserId).isEmpty())", "if (false)"),
+    # AP-REV-13: a read must not take the write monitor
+    ("AppProfilesController.java", "listProfiles waits for the write monitor",
+     'public List<AppProfileRecord> listProfiles(int callingUserId)', 'public synchronized List<AppProfileRecord> listProfiles(int callingUserId)'),
+    ("AppProfilesController.java", "listProfilesForPackage waits for the write monitor",
+     'public List<AppProfileRecord> listProfilesForPackage(', 'public synchronized List<AppProfileRecord> listProfilesForPackage('),
+    ("AppProfilesController.java", "getProfile waits for the write monitor",
+     'public AppProfileRecord getProfile(int callingUserId', 'public synchronized AppProfileRecord getProfile(int callingUserId'),
+    ("AppProfilesController.java", "listSlots waits for the write monitor",
+     'public List<SlotRecord> listSlots(', 'public synchronized List<SlotRecord> listSlots('),
+    ("AppProfilesController.java", "getActiveSlotUserIds waits for the write monitor",
+     'public int[] getActiveSlotUserIds()', 'public synchronized int[] getActiveSlotUserIds()'),
+    ("AppProfilesController.java", "isAppSlotUser waits for the write monitor",
+     'public boolean isAppSlotUser(', 'public synchronized boolean isAppSlotUser('),
+    ("AppProfilesController.java", "getProfileInternal waits for the write monitor",
+     'public AppProfileRecord getProfileInternal(', 'public synchronized AppProfileRecord getProfileInternal('),
 ]
 
 if len(sys.argv) > 1:

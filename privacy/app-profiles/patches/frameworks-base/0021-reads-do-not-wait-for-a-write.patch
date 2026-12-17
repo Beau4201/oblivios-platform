@@ -1,0 +1,185 @@
+From 02353a359721050b9ff384416d957fb769130a26 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 17:33:37 +0100
+Subject: [PATCH] app-profiles: reads do not wait for a write, own worker
+ thread (AP-REV-13)
+
+createProfile, deleteProfile and setSlotGmsEnabled hold the controller
+monitor while the package manager works, up to 15 s per package, and every
+read took the same monitor: a notification post, the Duress quiescing and the
+Settings and Launcher3 calls waited for it, and the package-removed sync and
+the slot start parked the shared IoThread behind it.
+
+The store is immutable, so mStore is volatile and the seven reads take one
+snapshot without the monitor. The slot start and the removal sync run on a
+worker thread of the service instead of IoThread.
+---
+ .../appprofiles/AppProfilesController.java    | 27 ++++++++++++-------
+ .../appprofiles/AppProfilesService.java       | 25 ++++++++++++-----
+ 2 files changed, 35 insertions(+), 17 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index 13aa8d7..3bd345d 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -66,7 +66,13 @@ public final class AppProfilesController {
+     }
+ 
+     private final Ports mPorts;
+-    private AppProfilesStore mStore = AppProfilesStore.EMPTY;
++    /**
++     * ObliviOS (AP-REV-13): written only under the monitor of this object, read without it. The store is immutable,
++     * so a reader takes one snapshot. A read must not wait for a create or delete, which holds the monitor for
++     * as long as the package manager takes (up to 15 s per package): readers are the binder thread of an app that
++     * posts a notification, the Duress quiescing and the Settings and Launcher3 calls.
++     */
++    private volatile AppProfilesStore mStore = AppProfilesStore.EMPTY;
+     private int mNextSlotNumber = 1;
+ 
+     public AppProfilesController(Ports ports) {
+@@ -339,41 +345,42 @@ public final class AppProfilesController {
+         return RESULT_OK;
+     }
+ 
+-    public synchronized List<AppProfileRecord> listProfiles(int callingUserId) {
++    public List<AppProfileRecord> listProfiles(int callingUserId) {
+         enforceSystemUser(callingUserId);
+         return new ArrayList<>(mStore.profiles());
+     }
+ 
+-    public synchronized List<AppProfileRecord> listProfilesForPackage(int callingUserId, String packageName) {
++    public List<AppProfileRecord> listProfilesForPackage(int callingUserId, String packageName) {
+         enforceSystemUser(callingUserId);
+         return mStore.profilesForPackage(packageName);
+     }
+ 
+-    public synchronized AppProfileRecord getProfile(int callingUserId, String packageName, int slotUserId) {
++    public AppProfileRecord getProfile(int callingUserId, String packageName, int slotUserId) {
+         enforceSystemUser(callingUserId);
+         return mStore.profileFor(packageName, slotUserId);
+     }
+ 
+-    public synchronized List<SlotRecord> listSlots(int callingUserId) {
++    public List<SlotRecord> listSlots(int callingUserId) {
+         enforceSystemUser(callingUserId);
+         return new ArrayList<>(mStore.slots());
+     }
+ 
+     /** In-process lookup for {@code AppProfilesInternal} (system_server callers only). */
+-    public synchronized int[] getActiveSlotUserIds() {
+-        int[] ids = new int[mStore.slotCount()];
++    public int[] getActiveSlotUserIds() {
++        final AppProfilesStore store = mStore;
++        int[] ids = new int[store.slotCount()];
+         int i = 0;
+-        for (SlotRecord slot : mStore.slots()) {
++        for (SlotRecord slot : store.slots()) {
+             ids[i++] = slot.slotUserId;
+         }
+         return ids;
+     }
+ 
+-    public synchronized boolean isAppSlotUser(int userId) {
++    public boolean isAppSlotUser(int userId) {
+         return userId > 0 && mStore.slot(userId) != null;
+     }
+ 
+-    public synchronized AppProfileRecord getProfileInternal(String packageName, int slotUserId) {
++    public AppProfileRecord getProfileInternal(String packageName, int slotUserId) {
+         return mStore.profileFor(packageName, slotUserId);
+     }
+ 
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index 95e64cc..798aa31 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -25,6 +25,7 @@ import android.ext.PackageId;
+ import android.os.Binder;
+ import android.os.Debug;
+ import android.os.Environment;
++import android.os.Handler;
+ import android.os.ParcelFileDescriptor;
+ import android.os.Process;
+ import android.os.RemoteException;
+@@ -36,10 +37,10 @@ import android.os.UserManager;
+ import android.util.AtomicFile;
+ import android.util.Slog;
+ 
+-import com.android.server.IoThread;
+ import com.android.server.LocalServices;
+ import com.android.server.compartments.CompartmentsInternal;
+ import com.android.server.notification.NotificationManagerInternal;
++import com.android.server.ServiceThread;
+ import com.android.server.SystemService;
+ import com.android.server.appprofiles.AppProfilesController.ServiceException;
+ import com.android.server.appprofiles.AppProfilesStore.AppProfileRecord;
+@@ -93,9 +94,19 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+     private final AtomicFile mStoreFile;
+     private final SecureRandom mRandom = new SecureRandom();
+     private final AppProfilesController mController;
++    /**
++     * ObliviOS (AP-REV-13): a thread of its own for the slot start and the removal sync. Both wait on the
++     * controller monitor while a create or delete waits up to 15 s per package for the package manager, and the
++     * shared IoThread, which the Watchdog checks, must not be parked behind that. Not added to the Watchdog on
++     * purpose: its work is bounded by those waits, and a slow package manager must not restart system_server.
++     */
++    private final Handler mWorker;
+ 
+     public AppProfilesService(Context context) {
+         mContext = context;
++        final ServiceThread worker = new ServiceThread(TAG, Process.THREAD_PRIORITY_DEFAULT, true /*allowIo*/);
++        worker.start();
++        mWorker = new Handler(worker.getLooper());
+         mStoreFile = new AtomicFile(new File(Environment.getDataSystemDirectory(), "app_profiles.bin"));
+         mController = new AppProfilesController(new PlatformPorts());
+     }
+@@ -125,7 +136,7 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+         @Override
+         public void onUserUnlocked(TargetUser user) {
+             if (user.getUserIdentifier() == UserHandle.USER_SYSTEM) {
+-                IoThread.getHandler().post(mService::onOwnerUnlocked);
++                mService.mWorker.post(mService::onOwnerUnlocked);
+             }
+         }
+ 
+@@ -133,7 +144,7 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+         public void onUserSwitching(@Nullable TargetUser from, @NonNull TargetUser to) {
+             if (to.getUserIdentifier() == UserHandle.USER_SYSTEM
+                     && from != null && from.getUserIdentifier() != UserHandle.USER_SYSTEM) {
+-                IoThread.getHandler().post(mService::onOwnerUnlocked);
++                mService.mWorker.post(mService::onOwnerUnlocked);
+             }
+         }
+     }
+@@ -147,8 +158,8 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+             refreshActiveNotificationsForAllProfiles();
+             final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
+             if (umi != null && umi.isUserUnlocked(UserHandle.USER_SYSTEM)) {
+-                // AP-REV-06: starting every slot blocks; the boot phase runs on the system_server main thread.
+-                IoThread.getHandler().post(this::onOwnerUnlocked);
++                // AP-REV-06: starting every slot blocks; the boot phase runs on the system_server main thread (AP-REV-13: own worker).
++                mWorker.post(this::onOwnerUnlocked);
+             }
+         } catch (Throwable t) {
+             Slog.e(TAG, "Failed to reconcile app profiles at boot", t);
+@@ -204,7 +215,7 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+                 if (pkg == null || userId == UserHandle.USER_SYSTEM) {
+                     return;
+                 }
+-                IoThread.getHandler().post(() -> {
++                mWorker.post(() -> {
+                     final long token = Binder.clearCallingIdentity();
+                     try {
+                         final UserManagerInternal umi =
+@@ -221,7 +232,7 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+                     }
+                 });
+             }
+-        }, UserHandle.ALL, filter, null, IoThread.getHandler());
++        }, UserHandle.ALL, filter, null, mWorker);
+     }
+ 
+     private void refreshActiveNotificationsForAllProfiles() {
+-- 
+2.47.3
+
