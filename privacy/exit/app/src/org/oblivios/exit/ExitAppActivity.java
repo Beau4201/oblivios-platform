@@ -117,7 +117,10 @@ public final class ExitAppActivity extends SpaceActivity {
         public void onViewCreated(View view, Bundle savedInstanceState) {
             super.onViewCreated(view, savedInstanceState);
             if (info != null) {
-                header(packages.getApplicationIcon(info), getString(R.string.app_headline, packages.getApplicationLabel(info)));
+                String appLabel = String.valueOf(packages.getApplicationLabel(info));
+                String profileLabel = userId != 0 ? AppProfilesClient.profileLabel(userId, pkg) : null;
+                String display = AppProfilesClient.formatDisplayName(appLabel, profileLabel);
+                header(packages.getApplicationIcon(info), getString(R.string.app_headline, display));
             }
             built = "";  // a new view draws its rows and its sentence again
         }
@@ -180,9 +183,11 @@ public final class ExitAppActivity extends SpaceActivity {
                 l.place = l.placeId > 0 ? profiles.getPlace(l.placeId) : null;
                 l.personaPlace = l.personaPlaceId > 0 ? profiles.getPlace(l.personaPlaceId) : null;
             }
-            // PS-24: Tripwire keeps nothing of a Private Space, so the page of a space has no Tripwire row
-            if (userId == 0 && tripwire.available()) {
-                l.tripwireDetail = tripwire.getAppDetail(0, pkg);
+            // PS-24 / AP-02: Tripwire keeps nothing of a Private Space, while User 0 and APP_SLOT copies show Tripwire.
+            boolean privateSpace = getActivity() instanceof SpaceActivity
+                    && ((SpaceActivity) getActivity()).isPrivateSpace();
+            if (!privateSpace && tripwire.available()) {
+                l.tripwireDetail = tripwire.getAppDetail(userId, pkg);
             }
             return l;
         }

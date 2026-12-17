@@ -185,6 +185,18 @@ public final class Choices {
                 | shown.keySet().removeIf(k -> userIdOfKey(k) == userId);
     }
 
+    /** ObliviOS (AP-07): forgets Tor/Open/override choices for one uninstalled {@code (userId, pkg)} copy. */
+    public boolean forgetApp(int userId, String pkg) {
+        String key = keyOf(userId, pkg);
+        if (key == null) {
+            return false;
+        }
+        boolean removed = tor.remove(key);
+        removed |= open.remove(key);
+        removed |= shown.remove(key) != null;
+        return removed;
+    }
+
     /** The apps that are never masked. */
     public Set<String> openApps() {
         return Collections.unmodifiableSet(open);

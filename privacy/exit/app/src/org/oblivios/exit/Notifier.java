@@ -8,6 +8,7 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.os.UserHandle;
 
 /**
  * The one notification per app and company and window (the dedupe is {@link Ladder}'s): "App X cannot reach host Y while it
@@ -50,7 +51,7 @@ final class Notifier {
     void post(int userId, String pkg, int company) {
         NotificationManager nm = ctx.getSystemService(NotificationManager.class);
         nm.createNotificationChannel(quietChannel());
-        String app = label(pkg);
+        String app = label(userId, pkg);
         Notification.Builder b = new Notification.Builder(ctx, CHANNEL_QUIET)
                 .setSmallIcon(R.drawable.ic_compartments)
                 .setVisibility(Notification.VISIBILITY_SECRET) // names an app and a company: nothing of it on the lock screen
@@ -87,21 +88,24 @@ final class Notifier {
     void postPromotion(String pkg, long uid, int company) {
         NotificationManager nm = ctx.getSystemService(NotificationManager.class);
         nm.createNotificationChannel(quietChannel());
+        int userId = UserHandle.getUserHandleForUid((int) uid).getIdentifier();
+        String app = label(userId, pkg);
         String host = names.nameOf(company);
         if (host == null) {
             host = ctx.getString(R.string.notif_unknown_company);
         }
         Intent i = new Intent(ctx, ActionReceiver.class).setAction(ACTION_REHIDE)
+                .putExtra(EXTRA_USER_ID, userId)
                 .putExtra(EXTRA_PACKAGE, pkg).putExtra(EXTRA_COMPANY, company).putExtra(EXTRA_UID, uid);
-        PendingIntent pi = PendingIntent.getBroadcast(ctx, (pkg + ACTION_REHIDE + company + uid).hashCode(), i,
+        PendingIntent pi = PendingIntent.getBroadcast(ctx, (userId + "/" + pkg + ACTION_REHIDE + company + uid).hashCode(), i,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        nm.notify(promotionId(pkg, company), new Notification.Builder(ctx, CHANNEL_QUIET)
+        nm.notify(promotionId(userId, pkg, company), new Notification.Builder(ctx, CHANNEL_QUIET)
                 .setSmallIcon(R.drawable.ic_compartments)
                 .setVisibility(Notification.VISIBILITY_SECRET)
                 .setTimeoutAfter(TIMEOUT_MS)
-                .setContentTitle(ctx.getString(R.string.notif_promo_title, label(pkg), host))
-                .setContentText(ctx.getString(R.string.notif_promo_text, label(pkg), host))
-                .setStyle(new Notification.BigTextStyle().bigText(ctx.getString(R.string.notif_promo_text, label(pkg), host)))
+                .setContentTitle(ctx.getString(R.string.notif_promo_title, app, host))
+                .setContentText(ctx.getString(R.string.notif_promo_text, app, host))
+                .setStyle(new Notification.BigTextStyle().bigText(ctx.getString(R.string.notif_promo_text, app, host)))
                 .addAction(new Notification.Action.Builder(null, ctx.getString(R.string.notif_action_rehide), pi).build())
                 .setAutoCancel(true)
                 .build());
@@ -154,13 +158,13 @@ final class Notifier {
         return (userId * 31 + pkg.hashCode()) * 31 + company;
     }
 
-    private static int promotionId(String pkg, int company) {
-        return idOf(0, pkg, company) ^ 0x50524f4d;
+    private static int promotionId(int userId, String pkg, int company) {
+        return idOf(userId, pkg, company) ^ 0x50524f4d;
     }
 
     /** Takes the notification of a promotion down once the user has hidden the company again. */
-    static void cancelPromotion(Context ctx, String pkg, int company) {
-        ctx.getSystemService(NotificationManager.class).cancel(promotionId(pkg, company));
+    static void cancelPromotion(Context ctx, int userId, String pkg, int company) {
+        ctx.getSystemService(NotificationManager.class).cancel(promotionId(userId, pkg, company));
     }
 
     /** Takes the notification down once the user has chosen. */
@@ -176,12 +180,14 @@ final class Notifier {
         return new Notification.Action.Builder(null, ctx.getString(label), pi).build();
     }
 
-    private String label(String pkg) {
+    private String label(int userId, String pkg) {
+        String appLabel = pkg;
         try {
-            PackageManager pm = ctx.getPackageManager();
-            return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
-        } catch (PackageManager.NameNotFoundException e) {
-            return pkg;
+            PackageManager pm = SpaceActivity.packagesOf(ctx, userId);
+            appLabel = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+        } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
         }
+        String profileLabel = userId != 0 ? AppProfilesClient.profileLabel(userId, pkg) : null;
+        return AppProfilesClient.formatDisplayName(appLabel, profileLabel);
     }
 }

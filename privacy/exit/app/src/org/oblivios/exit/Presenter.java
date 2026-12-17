@@ -14,13 +14,19 @@ import java.util.Locale;
 public final class Presenter {
     private Presenter() {}
 
-    /** An installed app that can be listed: its package, the label it shows and its uid in the owner user. */
+    /** An installed app that can be listed: its optional userId (-1 = caller's userId), package, label, and uid. */
     public static final class Listed {
+        public final int userId;
         public final String pkg;
         public final String label;
         public final int uid;
 
         public Listed(String pkg, String label, int uid) {
+            this(-1, pkg, label, uid);
+        }
+
+        public Listed(int userId, String pkg, String label, int uid) {
+            this.userId = userId;
             this.pkg = pkg;
             this.label = label;
             this.uid = uid;
@@ -28,6 +34,7 @@ public final class Presenter {
     }
 
     public static final class AppRow {
+        public final int userId;
         public final String pkg;
         public final String label;
         public final boolean tor;
@@ -35,6 +42,11 @@ public final class Presenter {
         public final Choices.Choice choice;
 
         AppRow(String pkg, String label, Choices.Choice choice) {
+            this(0, pkg, label, choice);
+        }
+
+        AppRow(int userId, String pkg, String label, Choices.Choice choice) {
+            this.userId = userId;
             this.pkg = pkg;
             this.label = label;
             this.tor = choice == Choices.Choice.TOR;
@@ -78,11 +90,16 @@ public final class Presenter {
             if (!q.isEmpty() && !a.label.toLowerCase(Locale.ROOT).contains(q) && !a.pkg.toLowerCase(Locale.ROOT).contains(q)) {
                 continue;
             }
-            rows.add(new AppRow(a.pkg, a.label, choices.choiceOf(userId, a.pkg)));
+            int rowUser = a.userId >= 0 ? a.userId : userId;
+            rows.add(new AppRow(rowUser, a.pkg, a.label, choices.choiceOf(rowUser, a.pkg)));
         }
         Collections.sort(rows, (x, y) -> {
             int c = x.label.compareToIgnoreCase(y.label);
-            return c != 0 ? c : x.pkg.compareTo(y.pkg);
+            if (c != 0) {
+                return c;
+            }
+            c = x.pkg.compareTo(y.pkg);
+            return c != 0 ? c : Integer.compare(x.userId, y.userId);
         });
         return rows;
     }
