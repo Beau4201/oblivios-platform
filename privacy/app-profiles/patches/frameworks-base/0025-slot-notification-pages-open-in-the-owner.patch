@@ -1,0 +1,126 @@
+From 50c0dc9f6bb86e1470ef402f13247ddf49bdcba7 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 19:31:56 +0100
+Subject: [PATCH] app-profiles: open the Settings pages of a slot app's
+ notification in the owner (AP-REV-23)
+
+The settings button of a notification starts Settings as the user of the
+notification. In an app slot no component of Settings is enabled, so the
+start throws ActivityNotFoundException on an AsyncTask thread that
+nothing catches. The notification, conversation and bundle pages take the
+app's uid from an extra and now open in the owner's Settings; app info and
+the overlay page would show the owner's copy and start nothing. Other
+intents keep the notification's user.
+---
+ .../statusbar/phone/AppSlotGutsRouting.java   | 31 +++++++++++++++++++
+ .../StatusBarNotificationActivityStarter.java | 22 +++++++++++--
+ 2 files changed, 51 insertions(+), 2 deletions(-)
+ create mode 100644 packages/SystemUI/src/com/android/systemui/statusbar/phone/AppSlotGutsRouting.java
+
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/AppSlotGutsRouting.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/AppSlotGutsRouting.java
+new file mode 100644
+index 0000000..788d639
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/AppSlotGutsRouting.java
+@@ -0,0 +1,31 @@
++package com.android.systemui.statusbar.phone;
++
++/**
++ * ObliviOS (AP-REV-23): as which user the notification menu starts a page for a notification of an app slot.
++ * No component of Settings is enabled in a slot (ADR-479), so a Settings page started there ends in an
++ * {@code ActivityNotFoundException} that nothing catches. The notification pages take the app's uid from an extra
++ * and open in the owner's Settings. App info and the overlay page name only the package and would show the
++ * owner's copy, so they start nothing. Every other intent is the app's own page or one that resolves in the slot.
++ * Plain Java for the host test; the literals are the values of the {@code Settings.ACTION_*} constants.
++ */
++final class AppSlotGutsRouting {
++    /** Start nothing. The value of {@code UserHandle.USER_NULL}. */
++    static final int NONE = -10000;
++
++    static int userFor(String action, int appUserId, boolean appSlot, int parentUserId) {
++        if (!appSlot || action == null) {
++            return appUserId;
++        }
++        switch (action) {
++            case "android.settings.APP_NOTIFICATION_SETTINGS":
++            case "android.settings.CONVERSATION_SETTINGS":
++            case "android.settings.NOTIFICATION_BUNDLES":
++                return parentUserId;
++            case "android.settings.APPLICATION_DETAILS_SETTINGS":
++            case "android.settings.action.MANAGE_OVERLAY_PERMISSION":
++                return NONE;
++            default:
++                return appUserId;
++        }
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBarNotificationActivityStarter.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBarNotificationActivityStarter.java
+index 7e72f6b..10c71d7 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBarNotificationActivityStarter.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBarNotificationActivityStarter.java
+@@ -32,12 +32,14 @@ import android.app.TaskStackBuilder;
+ import android.content.Context;
+ import android.content.Intent;
+ import android.content.pm.ResolveInfo;
++import android.content.pm.UserInfo;
+ import android.os.AsyncTask;
+ import android.os.Bundle;
+ import android.os.Handler;
+ import android.os.Looper;
+ import android.os.RemoteException;
+ import android.os.UserHandle;
++import android.os.UserManager;
+ import android.service.dreams.IDreamManager;
+ import android.service.notification.StatusBarNotification;
+ import android.text.TextUtils;
+@@ -666,6 +668,11 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
+             @Override
+             public boolean onDismiss() {
+                 AsyncTask.execute(() -> {
++                    // ObliviOS (AP-REV-23): a Settings page of a slot app opens in the owner, or not at all.
++                    final int userId = gutsTargetUserId(intent, appUid);
++                    if (userId == AppSlotGutsRouting.NONE) {
++                        return;
++                    }
+                     ActivityTransitionAnimator.Controller animationController =
+                             new StatusBarTransitionAnimatorController(
+                                     mNotificationAnimationProvider.getAnimatorController(row),
+@@ -694,7 +701,7 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
+                                                         displayId,
+                                                         transition,
+                                                         cookie),
+-                                                new UserHandle(UserHandle.getUserId(appUid))));
++                                                new UserHandle(userId)));
+                     } else {
+                         mActivityTransitionAnimator.startIntentWithAnimation(
+                                 animationController,
+@@ -704,7 +711,7 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
+                                         .addNextIntentWithParentStack(intent)
+                                         .startActivities(
+                                                 createActivityOptions(displayId, adapter),
+-                                                new UserHandle(UserHandle.getUserId(appUid))));
++                                                new UserHandle(userId)));
+                     }
+                 });
+                 return true;
+@@ -719,6 +726,17 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
+                 false /* afterKeyguardGone */);
+     }
+ 
++    /** ObliviOS (AP-REV-23): see {@link AppSlotGutsRouting}. Binder calls: not on the main thread. */
++    private int gutsTargetUserId(Intent intent, int appUid) {
++        final int appUserId = UserHandle.getUserId(appUid);
++        final UserManager um = mContext.getSystemService(UserManager.class);
++        final UserInfo info = um.getUserInfo(appUserId);
++        final boolean appSlot = info != null && info.isAppSlotProfile();
++        final UserInfo parent = appSlot ? um.getProfileParent(appUserId) : null;
++        return AppSlotGutsRouting.userFor(intent.getAction(), appUserId, appSlot,
++                parent != null ? parent.id : AppSlotGutsRouting.NONE);
++    }
++
+     @Override
+     public void startSettingsIntent(@NonNull View view, @NonNull SettingsIntent intentInfo) {
+         final int displayId = mContextInteractor.getContext().getDisplayId();
+-- 
+2.47.3
+
