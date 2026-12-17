@@ -192,6 +192,8 @@ public final class ExitAppsActivity extends SpaceActivity {
             if (rawEntries == null || v.defaults == null) {
                 return v;
             }
+            Context ctx = getContext();
+            Map<Integer, Boolean> skipUser = new HashMap<>();
             Set<String> set = new java.util.HashSet<>();
             for (String entry : rawEntries) {
                 int slash = entry.indexOf('/');
@@ -208,8 +210,27 @@ public final class ExitAppsActivity extends SpaceActivity {
                     entryUser = 0;
                     entryPkg = entry;
                 }
-                if (userId != 0 && entryUser != userId) {
-                    continue;
+                if (userId != 0) {
+                    if (entryUser != userId) {
+                        continue;
+                    }
+                } else if (entryUser != 0) {
+                    // User 0's Compartments ▸ Apps lists User 0 and APP_SLOT copies only; never read Private Space.
+                    boolean skip = skipUser.computeIfAbsent(entryUser, u -> {
+                        if (ctx == null) {
+                            return true;
+                        }
+                        try {
+                            android.os.UserManager um = AndroidPlatform.contextAsUser(ctx, android.os.UserHandle.of(u))
+                                    .getSystemService(android.os.UserManager.class);
+                            return !AppProfilesClient.isAppSlotProfile(um);
+                        } catch (RuntimeException e) {
+                            return true;
+                        }
+                    });
+                    if (skip) {
+                        continue;
+                    }
                 }
                 String k = AppIndex.keyOf(entryUser, entryPkg);
                 set.add(k);

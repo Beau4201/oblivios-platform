@@ -90,6 +90,7 @@ public final class ExitAppActivity extends SpaceActivity {
             CompartmentsPlace place;
             CompartmentsPlace personaPlace;
             TripwireAppDetail tripwireDetail;
+            String profileLabel;
         }
 
         @Override
@@ -117,10 +118,7 @@ public final class ExitAppActivity extends SpaceActivity {
         public void onViewCreated(View view, Bundle savedInstanceState) {
             super.onViewCreated(view, savedInstanceState);
             if (info != null) {
-                String appLabel = String.valueOf(packages.getApplicationLabel(info));
-                String profileLabel = userId != 0 ? AppProfilesClient.profileLabel(userId, pkg) : null;
-                String display = AppProfilesClient.formatDisplayName(appLabel, profileLabel);
-                header(packages.getApplicationIcon(info), getString(R.string.app_headline, display));
+                header(packages.getApplicationIcon(info), getString(R.string.app_headline, packages.getApplicationLabel(info)));
             }
             built = "";  // a new view draws its rows and its sentence again
         }
@@ -186,6 +184,9 @@ public final class ExitAppActivity extends SpaceActivity {
             // PS-24 / AP-02: Tripwire keeps nothing of a Private Space, while User 0 and APP_SLOT copies show Tripwire.
             boolean privateSpace = getActivity() instanceof SpaceActivity
                     && ((SpaceActivity) getActivity()).isPrivateSpace();
+            if (!privateSpace && userId != 0) {
+                l.profileLabel = AppProfilesClient.profileLabel(userId, pkg);
+            }
             if (!privateSpace && tripwire.available()) {
                 l.tripwireDetail = tripwire.getAppDetail(userId, pkg);
             }
@@ -236,8 +237,14 @@ public final class ExitAppActivity extends SpaceActivity {
                         .append(policy.location).append('p').append(placeId).append('q').append(personaPlaceId)
                         .append(s.choices.choiceOf(userId, pkg));
             }
+            if (l.profileLabel != null) {
+                shape.append("|lbl:").append(l.profileLabel);
+            }
             if (!shape.toString().equals(built)) {
-                build(ctx, screen, fixed, shown, promoted, policy);
+                String display = AppProfilesClient.formatDisplayName(
+                        String.valueOf(packages.getApplicationLabel(info)), l.profileLabel);
+                header(packages.getApplicationIcon(info), getString(R.string.app_headline, display));
+                build(ctx, screen, fixed, shown, promoted, policy, display);
                 built = shape.toString();
             }
             Choices.Choice now = s.choices.choiceOf(userId, pkg);
@@ -247,16 +254,15 @@ public final class ExitAppActivity extends SpaceActivity {
         }
 
         private void build(Context ctx, PreferenceScreen screen, boolean fixed, List<Presenter.OverrideRow> shown,
-                List<Status.Promoted> promoted, CompartmentsAppPolicy policy) {
+                List<Status.Promoted> promoted, CompartmentsAppPolicy policy, CharSequence displayLabel) {
             screen.removeAll();
             addressPref = null;
-            CharSequence label = packages.getApplicationLabel(info);
             if (fixed) {
                 description(R.string.app_exempt);
                 return;
             }
 
-            description(policy == null ? null : addIdentity(ctx, screen, policy, label));
+            description(policy == null ? null : addIdentity(ctx, screen, policy, displayLabel));
 
             PreferenceCategory network = group(ctx);
             screen.addPreference(network);
