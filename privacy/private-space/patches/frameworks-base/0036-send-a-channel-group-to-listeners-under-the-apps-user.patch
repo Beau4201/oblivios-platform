@@ -1,0 +1,28 @@
+From 2d48bd678882cf79af3eaf2532a135a4afd2112d Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 20:32:50 +0100
+Subject: [PATCH] send a changed channel group to listeners under the app's
+ user (PS-REV-33)
+
+---
+ .../server/notification/NotificationManagerService.java        | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
+index fe35150..586be0f 100644
+--- a/services/core/java/com/android/server/notification/NotificationManagerService.java
++++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
+@@ -4060,8 +4060,9 @@ public class NotificationManagerService extends SystemService {
+             maybeNotifyChannelGroupOwner(pkg, uid, preUpdate, group);
+         }
+         if (!fromListener) {
++            // ObliviOS (PS-REV-33): the app's user; Settings edits a space app's group from user 0.
+             mListeners.notifyNotificationChannelGroupChanged(pkg,
+-                    UserHandle.of(UserHandle.getCallingUserId()), group,
++                    UserHandle.getUserHandleForUid(uid), group,
+                     NOTIFICATION_CHANNEL_OR_GROUP_ADDED);
+         }
+     }
+-- 
+2.47.3
+
