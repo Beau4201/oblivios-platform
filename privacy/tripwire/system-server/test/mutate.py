@@ -196,6 +196,26 @@ MUTANTS = [
     ("HistoryCodec.java", "decodeConfig ignores trailing bytes",
      "if (bais.available() != 0) {\n                return DecoyPolicy.DEFAULT;",
      "if (false) {\n                return DecoyPolicy.DEFAULT;"),
+
+    # ClipDecoy, ClipDecoyPlaces
+    ("ClipDecoy.java", "SIM country ignored",
+     "if (simCountries != null) {", "if (false) {"),
+    ("ClipDecoy.java", "blank SIM entry taken as the country",
+     "if (!sim.isBlank()) {", "if (true) {"),
+    ("ClipDecoy.java", "SIM country not upper-cased",
+     "return sim.trim().toUpperCase(Locale.ROOT);", "return sim.trim();"),
+    ("ClipDecoy.java", "locale country not upper-cased",
+     "localeCountry.trim().toUpperCase(Locale.ROOT)", "localeCountry.trim()"),
+    ("ClipDecoy.java", "unknown locale not empty",
+     "return localeCountry == null ? \"\" :", "return localeCountry == null ? \"NL\" :"),
+    ("ClipDecoy.java", "negative seed gives a negative index",
+     "(int) Math.floorMod(seed, (long) places.length)", "(int) (seed % places.length)"),
+    ("ClipDecoy.java", "always the first place",
+     "places[(int) Math.floorMod(seed, (long) places.length)]", "places[0]"),
+    ("ClipDecoy.java", "a country without places is not refused",
+     "return places == null || places.length == 0 ? null :", "return places.length == 0 ? null :"),
+    ("ClipDecoyPlaces.java", "every country gets the Netherlands",
+     "return \"NL\".equals(country) ? NL : null;", "return NL;"),
 ]
 
 

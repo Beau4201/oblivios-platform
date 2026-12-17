@@ -43,6 +43,9 @@ public final class TripwireCoreTest {
         identifiedAppsNeverReceiveDecoyBait();
         liveOptInBeforeProfileLoadKeepsBaseline();
         pendingWipesPersistAndStayPerUser();
+        clipDecoyCountryPrefersTheSimThenTheLocale();
+        clipDecoyTextIsOneSourcedPlaceOrNothing();
+        clipDecoyPlacesCannotLookLikeASecret();
         System.out.println("TripwireCoreTest: " + passed + " tests PASSED");
     }
 
@@ -576,6 +579,42 @@ public final class TripwireCoreTest {
         bad[bad.length - 5] = 2;
         writeCrc(bad);
         check(HistoryCodec.decodeConfig(bad).equals(DecoyPolicy.DEFAULT), "unknown flag value resets");
+        passed++;
+    }
+
+    private static void clipDecoyCountryPrefersTheSimThenTheLocale() {
+        check(ClipDecoy.country("nl", "US").equals("NL"), "the SIM country wins over the locale");
+        check(ClipDecoy.country("", "nl").equals("NL"), "no SIM: the locale");
+        check(ClipDecoy.country(null, "NL").equals("NL"), "no property: the locale");
+        check(ClipDecoy.country(",de", "NL").equals("DE"), "an empty first SIM entry is skipped");
+        check(ClipDecoy.country("nl,de", "US").equals("NL"), "the first SIM entry counts");
+        check(ClipDecoy.country(" ", "").isEmpty() && ClipDecoy.country(null, null).isEmpty(), "nothing known is empty");
+        passed++;
+    }
+
+    private static void clipDecoyTextIsOneSourcedPlaceOrNothing() {
+        List<String> places = List.of(ClipDecoyPlaces.of("NL"));
+        check(places.size() > 100, "the Netherlands has more than 100 places, has " + places.size());
+        Set<String> seen = new java.util.HashSet<>();
+        for (long seed = -300; seed < 300; seed++) {
+            String text = ClipDecoy.text("NL", seed);
+            check(text != null && places.contains(text), "seed " + seed + " gives a sourced place");
+            check(text.equals(ClipDecoy.text("NL", seed)), "the same seed gives the same place");
+            seen.add(text);
+        }
+        check(seen.size() > 100, "different seeds give different places, " + seen.size());
+        check(ClipDecoy.text("NL", Long.MIN_VALUE) != null && ClipDecoy.text("NL", Long.MAX_VALUE) != null,
+                "the extreme seeds give a place");
+        check(ClipDecoy.text("GB", 1) == null && ClipDecoy.text("XX", 1) == null && ClipDecoy.text("", 1) == null
+                && ClipDecoy.text(null, 1) == null && ClipDecoy.text("nl", 1) == null,
+                "a country without places gives nothing");
+        passed++;
+    }
+
+    private static void clipDecoyPlacesCannotLookLikeASecret() {
+        for (String name : ClipDecoyPlaces.of("NL")) {
+            check(name.matches("[\\p{L} ',.()-]{2,60}") && !name.isBlank(), "a plain place name: " + name);
+        }
         passed++;
     }
 
