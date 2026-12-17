@@ -80,13 +80,19 @@ PY
 fi
 
 # 1. Generate Java stubs from the new Tripwire AIDL files and compile them against framework.
-mkdir -p "$W/aidl-gen" "$W/aidl-out"
+mkdir -p "$W/aidl-gen" "$W/aidl-out" "$W/overlay"
+# A changed or new AIDL file must replace its tree copy, because aidl refuses two definitions of one type: the AIDL files of the
+# tree are copied to an overlay that the changed ones overwrite, and the overlay is the only include root then.
+if [ -d "$W/head/core/java" ]; then
+  (cd frameworks/base/core/java && find . -name '*.aidl' -exec cp --parents {} "$W/overlay" \;)
+  cp -r "$W/head/core/java/." "$W/overlay/"
+fi
 for af in $(find "$W/head/core" -name '*.aidl' 2>/dev/null | sort); do
   # a tree that already holds an identical copy must see one definition only, or aidl refuses the duplicate
-  own=(-I"$W/head/core/java")
+  own=(-I"$W/overlay")
   intree="frameworks/base/${af#"$W/head/"}"
-  if cmp -s "$af" "$intree"; then own=(); af=$intree; fi
-  "$AIDL" --lang=java "${own[@]}" -I"frameworks/base/core/java" -o "$W/aidl-gen" "$af" || {
+  if cmp -s "$af" "$intree"; then own=(-I"frameworks/base/core/java"); af=$intree; else af="$W/overlay/${af#"$W/head/core/java/"}"; fi
+  "$AIDL" --lang=java "${own[@]}" -o "$W/aidl-gen" "$af" || {
     echo "typecheck: FAILED (aidl on $af)"
     exit 1
   }

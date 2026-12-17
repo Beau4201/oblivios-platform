@@ -1,0 +1,78 @@
+From 0a3fcff528dc1cedf577e4413f232323834bf24d Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 23:15:47 +0100
+Subject: [PATCH] tripwire: let the owner turn the clipboard decoy on for all
+ apps (ADR-471)
+
+ITripwireService gains setClipboardDecoyGlobal, appended after the last
+method so the transaction order of the existing ones is unchanged, and
+TripwireSettings reports the switch. The service replaces the policy with
+DecoyPolicy.withClipboardDecoyGlobal under the storage lock, writes the
+config and logs a decoy change for the Secrets surface. Only the holder of
+MANAGE_TRIPWIRE (org.oblivios.exit) can call it.
+---
+ .../internal/tripwire/ITripwireService.aidl     |  3 +++
+ .../internal/tripwire/TripwireSettings.aidl     |  1 +
+ .../server/tripwire/TripwireService.java        | 17 +++++++++++++++++
+ 3 files changed, 21 insertions(+)
+
+diff --git a/core/java/com/android/internal/tripwire/ITripwireService.aidl b/core/java/com/android/internal/tripwire/ITripwireService.aidl
+index eecef54..72d82e2 100644
+--- a/core/java/com/android/internal/tripwire/ITripwireService.aidl
++++ b/core/java/com/android/internal/tripwire/ITripwireService.aidl
+@@ -49,4 +49,7 @@ interface ITripwireService {
+ 
+     /** Read-only decoy mode and seed for one target UID (READ_TRIPWIRE_DECOY_CONFIG). */
+     TripwireDecoyConfig getDecoyConfigForUid(int targetUid, int surface);
++
++    /** Turns the clipboard decoy on or off for every app that has no override of its own (ADR-471). */
++    void setClipboardDecoyGlobal(boolean enabled);
+ }
+diff --git a/core/java/com/android/internal/tripwire/TripwireSettings.aidl b/core/java/com/android/internal/tripwire/TripwireSettings.aidl
+index 6dbe077..108d0cc 100644
+--- a/core/java/com/android/internal/tripwire/TripwireSettings.aidl
++++ b/core/java/com/android/internal/tripwire/TripwireSettings.aidl
+@@ -9,4 +9,5 @@ parcelable TripwireSettings {
+     boolean historyEnabled;
+     int retentionDays;
+     boolean defaultBaitEnabled;
++    boolean clipboardDecoyGlobal;
+ }
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index 818f9d0..4fde3cf 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -532,6 +532,7 @@ public final class TripwireService extends ITripwireService.Stub {
+         s.historyEnabled = p.historyEnabled();
+         s.retentionDays = p.retentionDays();
+         s.defaultBaitEnabled = p.defaultBaitEnabled();
++        s.clipboardDecoyGlobal = p.clipboardDecoyGlobal();
+         return s;
+     }
+ 
+@@ -583,6 +584,22 @@ public final class TripwireService extends ITripwireService.Stub {
+         }
+     }
+ 
++    @Override
++    public void setClipboardDecoyGlobal(boolean enabled) {
++        enforceManage();
++        long token = Binder.clearCallingIdentity();
++        try {
++            synchronized (mStorageLock) {
++                mPolicy = mPolicy.withClipboardDecoyGlobal(enabled);
++                writeConfigLocked(mPolicy);
++            }
++            EventLog.writeEvent(EVENT_TRIPWIRE_DECOY_CHANGED, SurfaceCatalog.SURFACE_SECRETS,
++                    enabled ? DecoyPolicy.DECOY_SUBSTITUTE : DecoyPolicy.DECOY_OFF);
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
+     @Override
+     public void setAppDecoyMode(int userId, String packageName, int surface, int mode) {
+         enforceManage();
+-- 
+2.47.3
+

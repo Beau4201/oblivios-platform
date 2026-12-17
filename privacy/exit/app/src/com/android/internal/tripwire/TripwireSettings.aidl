@@ -9,4 +9,5 @@ parcelable TripwireSettings {
     boolean historyEnabled;
     int retentionDays;
     boolean defaultBaitEnabled;
+    boolean clipboardDecoyGlobal;
 }

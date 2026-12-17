@@ -17,6 +17,10 @@ public final class TripwirePresenterChecks {
         overviewSortsBaitHitsFirstThenRecent();
         channelSurfacesAndSubstituteActionGating();
         everyChannelHasAnIcon();
+        decoyCountryPrefersTheSimThenTheLocale();
+        peopleRowShowsUnavailableWithoutPack();
+        clipboardRowOffByDefault();
+        decoyRowWritesOnlyOffOrSubstitute();
         System.out.println("TripwirePresenterChecks: " + passed + " tests PASSED");
     }
 
@@ -92,6 +96,56 @@ public final class TripwirePresenterChecks {
             TripwirePresenter.channelIcon(7), TripwirePresenter.channelIcon(9),
             TripwirePresenter.channelIcon(1), TripwirePresenter.channelIcon(0)}),
                 "the icons of an app list each kind once, in the order of the channels");
+        passed++;
+    }
+
+    /** The region of the decoys is the SIM country, else the locale's, as the providers and the clipboard service read it (ADR-469, ADR-471). */
+    private static void decoyCountryPrefersTheSimThenTheLocale() {
+        check("NL".equals(TripwirePresenter.decoyCountry("nl", "DE")), "the SIM country wins, in capitals");
+        check("DE".equals(TripwirePresenter.decoyCountry("", "de")), "an empty SIM country falls back to the locale");
+        check("DE".equals(TripwirePresenter.decoyCountry(null, "DE")), "no SIM country falls back to the locale");
+        check("NL".equals(TripwirePresenter.decoyCountry("  nl ", "")), "blanks around the SIM country are dropped");
+        check("".equals(TripwirePresenter.decoyCountry(null, null)), "nothing known gives no country");
+        check(TripwirePresenter.decoyRegionAvailable("NL"), "the Netherlands has the packs");
+        check(!TripwirePresenter.decoyRegionAvailable("DE"), "Germany has none");
+        check(!TripwirePresenter.decoyRegionAvailable(""), "no country has none");
+        check(!TripwirePresenter.decoyRegionAvailable(null), "null has none");
+        passed++;
+    }
+
+    /** A region without the packs shows the row as unavailable whatever the stored mode is: the app then sees the real data (ADR-470 point 3). */
+    private static void peopleRowShowsUnavailableWithoutPack() {
+        check(TripwirePresenter.decoyRowState(false, TripwirePresenter.DECOY_OFF) == TripwirePresenter.ROW_UNAVAILABLE,
+                "off without a pack is unavailable");
+        check(TripwirePresenter.decoyRowState(false, TripwirePresenter.DECOY_SUBSTITUTE) == TripwirePresenter.ROW_UNAVAILABLE,
+                "a stored substitute without a pack is still unavailable");
+        check(TripwirePresenter.decoyRowState(true, TripwirePresenter.DECOY_SUBSTITUTE) == TripwirePresenter.ROW_ON,
+                "substitute with a pack is on");
+        check(TripwirePresenter.decoyRowState(true, TripwirePresenter.DECOY_OFF) == TripwirePresenter.ROW_OFF,
+                "off with a pack is off");
+        check(TripwirePresenter.decoyRowState(true, TripwirePresenter.DECOY_BAIT) == TripwirePresenter.ROW_OFF,
+                "there is no bait for people or the clipboard");
+        passed++;
+    }
+
+    /** The clipboard decoy is off until the owner turns it on, per app and for all apps (ADR-471 point 2). */
+    private static void clipboardRowOffByDefault() {
+        check(TripwirePresenter.decoyRowState(true, TripwirePresenter.DECOY_OFF) == TripwirePresenter.ROW_OFF,
+                "an app without an override has the clipboard decoy off");
+        check(TripwirePresenter.globalClipboardRowState(true, false) == TripwirePresenter.ROW_OFF,
+                "the switch for all apps is off by default");
+        check(TripwirePresenter.globalClipboardRowState(true, true) == TripwirePresenter.ROW_ON, "the switch on shows on");
+        check(TripwirePresenter.globalClipboardRowState(false, true) == TripwirePresenter.ROW_UNAVAILABLE,
+                "the switch is unavailable in a region without places, also when it was left on");
+        check(TripwirePresenter.globalClipboardRowState(false, false) == TripwirePresenter.ROW_UNAVAILABLE,
+                "the switch is unavailable in a region without places");
+        passed++;
+    }
+
+    /** A row writes an explicit off or substitute, never bait: an explicit off is what keeps a Substituted app or the switch away. */
+    private static void decoyRowWritesOnlyOffOrSubstitute() {
+        check(TripwirePresenter.decoyModeToSet(true) == TripwirePresenter.DECOY_SUBSTITUTE, "on writes substitute");
+        check(TripwirePresenter.decoyModeToSet(false) == TripwirePresenter.DECOY_OFF, "off writes off");
         passed++;
     }
 

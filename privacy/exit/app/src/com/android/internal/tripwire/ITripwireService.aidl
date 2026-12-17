@@ -49,4 +49,7 @@ interface ITripwireService {
 
     /** Read-only decoy mode and seed for one target UID (READ_TRIPWIRE_DECOY_CONFIG). */
     TripwireDecoyConfig getDecoyConfigForUid(int targetUid, int surface);
+
+    /** Turns the clipboard decoy on or off for every app that has no override of its own (ADR-471). */
+    void setClipboardDecoyGlobal(boolean enabled);
 }

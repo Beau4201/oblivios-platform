@@ -18,12 +18,23 @@ for f in "$ML/framework-connectivity.jar" "$ML/android.jar" "$AAPT2" "$JAVAC"; d
 A="$W/app"
 OUT="$W/.typecheck-$(date +%Y%m%d-%H%M%S)"   # a new directory every run: nothing is deleted
 mkdir -p "$OUT/classes" "$OUT/gen"
-"$AAPT2" compile --dir "$A/res" -o "$OUT/res.zip"
-# The four screens and the theme come from SettingsLib, which the SDK stubs do not hold: the theme of the manifest gets a stand-in
+# The themes (res/values/themes.xml) name SettingsLib styles and attributes, which the SDK stubs do not hold: the file is left out of
+# the compile and every style it declares gets a stand-in below (the manifest names them).
+mkdir -p "$OUT/res-src"
+cp -r "$A/res/." "$OUT/res-src/"
+rm "$OUT/res-src/values/themes.xml"
+"$AAPT2" compile --dir "$OUT/res-src" -o "$OUT/res.zip"
+# The four screens and the theme come from SettingsLib, which the SDK stubs do not hold: the themes get stand-ins
 # here and the screens (ExitSettingsActivity, ExitAppsActivity, ExitAppActivity, ExitOverridesActivity) are left to the module build, which links
 # the libraries (build-exit-app-module.sh). Everything else, the controller included, is compiled as before.
 mkdir -p "$OUT/stub/values"
-printf '<resources><style name="Theme.SubSettingsBase" parent="android:Theme.DeviceDefault"/></resources>\n' > "$OUT/stub/values/stub.xml"
+{
+  echo '<resources>'
+  echo '<style name="Theme.SubSettingsBase" parent="android:Theme.DeviceDefault"/>'
+  grep -o '<style name="[^"]*"' "$A/res/values/themes.xml" | sed 's/^<style name="//; s/"$//' | sort -u | grep -v '^Theme.SubSettingsBase$' \
+    | while read -r s; do echo "<style name=\"$s\" parent=\"android:Theme.DeviceDefault\"/>"; done
+  echo '</resources>'
+} > "$OUT/stub/values/stub.xml"
 "$AAPT2" compile --dir "$OUT/stub" -o "$OUT/stub.zip"
 "$AAPT2" link -o "$OUT/app.apk" -I "$ML/android.jar" --manifest "$A/AndroidManifest.xml" --java "$OUT/gen" \
   --min-sdk-version 36 --target-sdk-version 37 "$OUT/res.zip" "$OUT/stub.zip"

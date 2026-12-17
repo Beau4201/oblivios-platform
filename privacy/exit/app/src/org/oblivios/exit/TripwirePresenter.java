@@ -304,6 +304,60 @@ public final class TripwirePresenter {
                 total, bg, denied, bait);
     }
 
+    /** The state of a decoy row: the region has no packs, or the decoy is off or on for the app. */
+    public static final int ROW_UNAVAILABLE = 0;
+    public static final int ROW_OFF = 1;
+    public static final int ROW_ON = 2;
+
+    // shortcut: one list for the country packs and the places of the clipboard decoy, mirrored from the services; a second
+    // country needs its pack, its places and an entry here, and tools/check-static.py compares the list with the places file
+    // of the clipboard decoy.
+    private static final String[] DECOY_COUNTRIES = {"NL"};
+
+    /**
+     * The region the decoys read: the SIM country, else the country of the locale, in capitals; empty when neither is known
+     * (the order of {@code Packs.forDevice} for the People decoy and of {@code ClipDecoy.country} for the clipboard decoy).
+     */
+    public static String decoyCountry(String simCountry, String localeCountry) {
+        String sim = simCountry == null ? "" : simCountry.trim();
+        if (!sim.isEmpty()) {
+            return sim.toUpperCase(java.util.Locale.ROOT);
+        }
+        String locale = localeCountry == null ? "" : localeCountry.trim();
+        return locale.toUpperCase(java.util.Locale.ROOT);
+    }
+
+    /** Whether the region has the country pack and the places of the decoys; without them an app sees the real data (ADR-470, ADR-471). */
+    public static boolean decoyRegionAvailable(String country) {
+        if (country == null) {
+            return false;
+        }
+        for (String c : DECOY_COUNTRIES) {
+            if (c.equals(country)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The state of the People or Clipboard row of one app from its effective decoy mode; People and Secrets have no bait. */
+    public static int decoyRowState(boolean regionAvailable, int effectiveMode) {
+        if (!regionAvailable) {
+            return ROW_UNAVAILABLE;
+        }
+        return effectiveMode == DECOY_SUBSTITUTE ? ROW_ON : ROW_OFF;
+    }
+
+    /** The state of the switch of the clipboard decoy for all apps. */
+    public static int globalClipboardRowState(boolean regionAvailable, boolean switchedOn) {
+        return decoyRowState(regionAvailable, switchedOn ? DECOY_SUBSTITUTE : DECOY_OFF);
+    }
+
+    /** The mode a row writes: always an explicit one, so that turning a row off also stops a Substituted app or the global switch. */
+    public static int decoyModeToSet(boolean on) {
+        return on ? DECOY_SUBSTITUTE : DECOY_OFF;
+    }
+
     /**
      * Offers one-tap switch to Substituted only for non-platform-signed apps whose effective
      * Compartments identity ({@link ProfileRows#identityOf}) is not already Substituted
