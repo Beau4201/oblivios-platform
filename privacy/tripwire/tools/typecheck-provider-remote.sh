@@ -5,6 +5,7 @@
 # there and reads the tree.
 # Usage:
 #   TRIPWIRE_BUILD_SSH=<ssh-host> AOSP_TREE=<remote-tree> DECOY_JAR=<decoy-content-core jar> \
+#     [TC_EXTRA_JARS='<jar under soong/.intermediates> ...'] \
 #     typecheck-provider-remote.sh <patched checkout> <module dir under soong/.intermediates> <java file>...
 # Example module dir: packages/providers/ContactsProvider/ContactsProvider
 set -euo pipefail
@@ -22,12 +23,13 @@ tar -cf - -C "$CHECKOUT" "$@" | ssh "$H" "tar -C $W/provider -xf -"
 tar -cf - -C "$ROOT/decoy-provider" src -C "$ROOT/../exit/app" src/com/android/internal/tripwire | ssh "$H" "tar -C $W -xf -"
 ssh "$H" "cat > $W/decoy.jar" < "$JAR"
 set +e
-ssh "$H" "bash -s $W $TREE $OUT_REL $MODULE" <<'REMOTE'
+ssh "$H" "bash -s $W $TREE $OUT_REL $MODULE '${TC_EXTRA_JARS:-}'" <<'REMOTE'
 set -u
 W=$1
 TREE=$2
 OUT_REL=$3
 MODULE=$4
+EXTRA=${5:-}
 cd "$TREE" || exit 1
 JAVAC=$TREE/prebuilts/jdk/jdk21/linux-x86/bin/javac
 I=$TREE/$OUT_REL/soong/.intermediates
@@ -35,6 +37,11 @@ CP=$W/decoy.jar
 for jar in frameworks/base/framework-minus-apex/android_common/combined/framework.jar \
         frameworks/base/ext/android_common/combined/ext.jar "$MODULE/android_common/combined/${MODULE##*/}.jar" \
         packages/modules/Telephony/telecom/framework/framework-telecom.impl/android_common/combined/framework-telecom.jar; do
+    [ -f "$I/$jar" ] || { echo "typecheck: FAILED (no $jar)"; exit 1; }
+    CP=$CP:$I/$jar
+done
+# libraries of the provider that its combined jar leaves out (TC_EXTRA_JARS: jars under soong/.intermediates, space separated)
+for jar in $EXTRA; do
     [ -f "$I/$jar" ] || { echo "typecheck: FAILED (no $jar)"; exit 1; }
     CP=$CP:$I/$jar
 done

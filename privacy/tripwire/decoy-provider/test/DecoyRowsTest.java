@@ -47,6 +47,8 @@ public final class DecoyRowsTest {
         callUrisReachTheirRows(p);
         unsupportedCallUrisAreNotServed();
         noCallIsAVoicemail(p);
+        messageUrisReachTheirTable();
+        unsupportedMessageUrisAreNotServed();
         System.out.println("DecoyRowsTest: " + passed + " tests PASSED");
     }
 
@@ -250,6 +252,40 @@ public final class DecoyRowsTest {
         for (Map<String, Object> call : calls) {
             check((Long) call.get("type") != 4L, "no voicemail row");
         }
+        passed++;
+    }
+
+    private static void messageRoute(String authority, String path, String table, String where, String... args) {
+        DecoyRoutes.Route route = DecoyRoutes.messages(authority, List.of(path.split("/")));
+        check(route != null && route.table().equals(table) && java.util.Objects.equals(route.where(), where)
+                && route.args().equals(List.of(args)), authority + "/" + path + " -> " + route);
+    }
+
+    private static void messageUrisReachTheirTable() {
+        check(DecoyRoutes.messages("sms", List.of()).table().equals("sms")
+                && DecoyRoutes.messages("sms", List.of()).where() == null, "the whole sms table for no segment");
+        messageRoute("sms", "inbox", "sms", "type = ?", "1");
+        messageRoute("sms", "sent", "sms", "type = ?", "2");
+        messageRoute("sms", "conversations", "threads", null);
+        messageRoute("mms-sms", "conversations", "threads", null);
+        passed++;
+    }
+
+    private static void unsupportedMessageUrisAreNotServed() {
+        for (String path : List.of("1", "inbox/1", "sent/1", "draft", "outbox", "failed", "queued", "undelivered",
+                "conversations/1", "raw", "attachments", "threadID", "icc", "sim", "status/1", "sr_pending")) {
+            check(DecoyRoutes.messages("sms", List.of(path.split("/"))) == null, "sms/" + path + " is not served");
+        }
+        for (String path : List.of("", "conversations/1", "complete-conversations", "messages", "search",
+                "threadID", "draft", "undelivered", "locked", "canonical-address", "pending", "inbox")) {
+            check(DecoyRoutes.messages("mms-sms", List.of(path.split("/"))) == null, "mms-sms/" + path + " is not served");
+        }
+        for (String authority : List.of("mms", "sms-changes", "telephony", "", "SMS", "contacts")) {
+            check(DecoyRoutes.messages(authority, List.of()) == null
+                    && DecoyRoutes.messages(authority, List.of("conversations")) == null,
+                    authority + " is not served");
+        }
+        check(DecoyRoutes.messages("mms-sms", List.of()) == null, "mms-sms without a path is not served");
         passed++;
     }
 

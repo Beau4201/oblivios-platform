@@ -95,6 +95,17 @@ MUTANTS = (
      "return selection;"),
     ("selection arguments first", "List<String> all = new ArrayList<>(routeArgs);",
      "List<String> all = new ArrayList<>(); if (selectionArgs != null) Collections.addAll(all, selectionArgs); all.addAll(routeArgs); selectionArgs = null;"),
+    ("mms served as sms", "if (authority.equals(\"sms\")) {", "if (authority.equals(\"sms\") || authority.equals(\"mms\")) {"),
+    ("any mms-sms path served", "path.equals(List.of(\"conversations\"))", "!path.isEmpty()"),
+    ("inbox is the sent box", "String.valueOf(Sms.MESSAGE_TYPE_INBOX)", "String.valueOf(Sms.MESSAGE_TYPE_SENT)"),
+    ("sent is the inbox", "String.valueOf(Sms.MESSAGE_TYPE_SENT)", "String.valueOf(Sms.MESSAGE_TYPE_INBOX)"),
+    ("a message of a box served", "if (path.size() != 1) {", "if (path.isEmpty()) {"),
+    ("every other box served as the threads", "return box.equals(\"conversations\") ? new Route(\"threads\", null, List.of()) : null;",
+     "return new Route(\"threads\", null, List.of());"),
+    ("conversations from the sms table", "return box.equals(\"conversations\") ? new Route(\"threads\"",
+     "return box.equals(\"conversations\") ? new Route(\"sms\""),
+    ("inbox is the whole table", "return one(\"sms\", \"type = ?\", String.valueOf(Sms.MESSAGE_TYPE_INBOX));",
+     "return new Route(\"sms\", null, List.of());"),
 )
 pure = pathlib.Path(sys.argv[1])
 sources = {name: (pure / name).read_text(encoding="utf-8") for name in ("DecoyRows.java", "DecoyRoutes.java")}

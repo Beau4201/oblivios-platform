@@ -3,6 +3,7 @@ package org.oblivios.tripwire.decoy;
 
 import android.provider.ContactsContract.CommonDataKinds.Email;
 import android.provider.ContactsContract.CommonDataKinds.Phone;
+import android.provider.Telephony.Sms;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -46,6 +47,38 @@ public final class DecoyRoutes {
             return byNumber("calls", "number", "number", path.get(2));
         }
         return byId("calls", path.subList(1, path.size()));
+    }
+
+    /**
+     * The route of the path segments of a URI of the message providers, or null. Only the boxes and the thread list are
+     * served: anything else (one message, a draft, the raw table, a thread's messages, a search, the {@code mms}
+     * authority) is not, so a served app never reaches the real database through a URI that has no decoy.
+     */
+    public static Route messages(String authority, List<String> path) {
+        if (authority.equals("sms")) {
+            return sms(path);
+        }
+        if (authority.equals("mms-sms") && path.equals(List.of("conversations"))) {
+            return new Route("threads", null, List.of());
+        }
+        return null;
+    }
+
+    private static Route sms(List<String> path) {
+        if (path.isEmpty()) {
+            return new Route("sms", null, List.of());
+        }
+        if (path.size() != 1) {
+            return null;
+        }
+        String box = path.get(0);
+        if (box.equals("inbox")) {
+            return one("sms", "type = ?", String.valueOf(Sms.MESSAGE_TYPE_INBOX));
+        }
+        if (box.equals("sent")) {
+            return one("sms", "type = ?", String.valueOf(Sms.MESSAGE_TYPE_SENT));
+        }
+        return box.equals("conversations") ? new Route("threads", null, List.of()) : null;
     }
 
     private static Route contact(List<String> rest) {
