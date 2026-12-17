@@ -1,0 +1,112 @@
+From cd964572c61cf84d1c41ebc3f55666b5e5adc7d9 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 15:37:06 +0100
+Subject: [PATCH 28/28] harden PrivateSpaceA11y null safety and View tree-wide
+ withheld checks
+
+---
+ core/java/android/view/View.java              |  6 ++---
+ .../view/accessibility/WithheldViewTest.java  | 14 ++++++++++++
+ .../notification/PrivateSpaceA11y.java        | 22 +++++++++++++++----
+ 3 files changed, 35 insertions(+), 7 deletions(-)
+
+diff --git a/core/java/android/view/View.java b/core/java/android/view/View.java
+index 52f6ed4..6b135c2 100644
+--- a/core/java/android/view/View.java
++++ b/core/java/android/view/View.java
+@@ -9400,8 +9400,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+      * @return True if the event population was completed.
+      */
+     public boolean dispatchPopulateAccessibilityEvent(AccessibilityEvent event) {
+-        // ObliviOS (PS-22): a withheld view puts none of its text into an event.
+-        if (mWithheldFromAccessibility) {
++        // ObliviOS (PS-22): a withheld view or descendant puts none of its text into an event.
++        if (isWithheldFromAccessibilityTree()) {
+             return false;
+         }
+         if (mAccessibilityDelegate != null) {
+@@ -16180,7 +16180,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+      * @hide
+      */
+     public boolean includeForAccessibility(boolean considerDataSensitivity) {
+-        if (mAttachInfo == null || mWithheldFromAccessibility) {
++        if (mAttachInfo == null || isWithheldFromAccessibilityTree()) {
+             return false;
+         }
+ 
+diff --git a/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java b/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java
+index fffc0a5..29293f6 100644
+--- a/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java
++++ b/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java
+@@ -158,4 +158,18 @@ public class WithheldViewTest {
+             assertTrue("a toast view populates nothing", event.getText().isEmpty());
+         });
+     }
++
++    @Test
++    public void descendantOfWithheldParentIsNotIncludedAndPopulatesNothing() throws Exception {
++        onScreen((parent, group, leaf, sibling) -> {
++            group.setWithheldFromAccessibility(true);
++            assertFalse("descendant of withheld parent is excluded from accessibility",
++                    leaf.includeForAccessibility());
++            final AccessibilityEvent event =
++                    AccessibilityEvent.obtain(AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED);
++            assertFalse("descendant of withheld parent populates nothing directly",
++                    leaf.dispatchPopulateAccessibilityEvent(event));
++            assertTrue(event.getText().isEmpty());
++        });
++    }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
+index 6cc08c4..a03a1b0 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
+@@ -36,20 +36,30 @@ public final class PrivateSpaceA11y {
+ 
+     /** Whether {@code userId} is a Private Space that has not opened itself to the services. */
+     public static boolean isClosed(Context context, int userId) {
+-        if (userId < 0) {
++        if (context == null || userId < 0) {
+             return false;
+         }
+-        final UserInfo info = context.getSystemService(UserManager.class).getUserInfo(userId);
++        final UserManager userManager = context.getSystemService(UserManager.class);
++        if (userManager == null) {
++            return false;
++        }
++        final UserInfo info = userManager.getUserInfo(userId);
+         return info != null && info.isPrivateProfile()
+                 && !ExtSettings.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY.get(context, userId);
+     }
+ 
+     /** Withholds {@code view} while it shows something of {@code userId}, a closed space. */
+     public static void apply(View view, Context context, int userId) {
++        if (view == null || context == null) {
++            return;
++        }
+         view.setWithheldFromAccessibility(isClosed(context, userId));
+         sViews.put(view, userId);
+         if (sObserver == null) {
+-            observe(context.getApplicationContext());
++            final Context appContext = context.getApplicationContext();
++            if (appContext != null) {
++                observe(appContext);
++            }
+         }
+     }
+ 
+@@ -58,7 +68,11 @@ public final class PrivateSpaceA11y {
+             @Override
+             public void onChange(boolean selfChange) {
+                 for (Map.Entry<View, Integer> e : new ArrayList<>(sViews.entrySet())) {
+-                    e.getKey().setWithheldFromAccessibility(isClosed(context, e.getValue()));
++                    final View view = e.getKey();
++                    final Integer userId = e.getValue();
++                    if (view != null && userId != null) {
++                        view.setWithheldFromAccessibility(isClosed(context, userId));
++                    }
+                 }
+             }
+         };
+-- 
+2.47.3

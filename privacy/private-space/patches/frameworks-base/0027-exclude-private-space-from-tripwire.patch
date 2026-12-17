@@ -1,0 +1,136 @@
+From c2e1411943ee84c790b4f2349590329f33980be8 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 15:36:57 +0100
+Subject: [PATCH 27/28] exclude private space from Tripwire tracking and CE
+ history writes
+
+---
+ .../server/tripwire/TripwireService.java      | 44 +++++++++++++++----
+ 1 file changed, 36 insertions(+), 8 deletions(-)
+
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index 8ef1a2b..b660a8b 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -118,6 +118,7 @@ public final class TripwireService extends ITripwireService.Stub {
+     private final TripwireStore mStore = new TripwireStore();
+     private final AtomicInteger mQueued = new AtomicInteger(0);
+     private final ConcurrentHashMap<Integer, Boolean> mDecoyUserCache = new ConcurrentHashMap<>();
++    private final ConcurrentHashMap<Integer, Boolean> mPrivateProfileCache = new ConcurrentHashMap<>();
+     private final ConcurrentHashMap<Integer, String> mPackageOfUid = new ConcurrentHashMap<>();
+     private final ConcurrentHashMap<String, Boolean> mPlatformSignedCache = new ConcurrentHashMap<>();
+     private final ConcurrentHashMap<Integer, Boolean> mPlatformSignedUidCache = new ConcurrentHashMap<>();
+@@ -301,14 +302,14 @@ public final class TripwireService extends ITripwireService.Stub {
+     }
+ 
+     void onUserUnlocking(int userId) {
+-        if (userId < 0 || isDecoyUser(userId)) {
++        if (userId < 0 || isExcludedUser(userId)) {
+             return;
+         }
+         mHandler.post(() -> loadUserOnUnlock(userId));
+     }
+ 
+     void onUserStopped(int userId) {
+-        if (userId < 0 || isDecoyUser(userId)) {
++        if (userId < 0 || isExcludedUser(userId)) {
+             return;
+         }
+         mHandler.post(() -> {
+@@ -320,7 +321,7 @@ public final class TripwireService extends ITripwireService.Stub {
+     }
+ 
+     private void loadUserOnUnlock(int userId) {
+-        if (isDecoyUser(userId)) {
++        if (isExcludedUser(userId)) {
+             return;
+         }
+         long nowMs = System.currentTimeMillis();
+@@ -390,7 +391,7 @@ public final class TripwireService extends ITripwireService.Stub {
+             return;
+         }
+         int userId = UserHandle.getUserId(uid);
+-        if (isDecoyUser(userId)) {
++        if (isExcludedUser(userId)) {
+             return;
+         }
+         if (mQueued.incrementAndGet() > MAX_QUEUE_DEPTH) {
+@@ -400,7 +401,7 @@ public final class TripwireService extends ITripwireService.Stub {
+         final long nowMs = System.currentTimeMillis();
+         mHandler.post(() -> {
+             try {
+-                if (isDecoyUser(userId) || isPlatformSignedUid(uid)) {
++                if (isExcludedUser(userId) || isPlatformSignedUid(uid)) {
+                     return;
+                 }
+                 String pkg = resolvePackage(uid, packageName);
+@@ -688,7 +689,7 @@ public final class TripwireService extends ITripwireService.Stub {
+             return DecoyPolicy.DECOY_OFF;
+         }
+         int userId = UserHandle.getUserId(uid);
+-        if (isDecoyUser(userId) || isPlatformSignedUid(uid)) {
++        if (isExcludedUser(userId) || isPlatformSignedUid(uid)) {
+             return DecoyPolicy.DECOY_OFF;
+         }
+         String pkg = resolvePackage(uid, null);
+@@ -704,7 +705,7 @@ public final class TripwireService extends ITripwireService.Stub {
+             return 0L;
+         }
+         int userId = UserHandle.getUserId(uid);
+-        if (isDecoyUser(userId) || isPlatformSignedUid(uid)) {
++        if (isExcludedUser(userId) || isPlatformSignedUid(uid)) {
+             return 0L;
+         }
+         String pkg = resolvePackage(uid, null);
+@@ -771,6 +772,31 @@ public final class TripwireService extends ITripwireService.Stub {
+         return decoy;
+     }
+ 
++    /** ObliviOS (PS-REV-30): Tripwire neither tracks Private Space in RAM nor writes CE history for it. */
++    private boolean isPrivateProfileUser(int userId) {
++        if (userId == UserHandle.USER_SYSTEM) {
++            return false;
++        }
++        Boolean cached = mPrivateProfileCache.get(userId);
++        if (cached != null) {
++            return cached;
++        }
++        if (mUmi == null) {
++            return false;
++        }
++        UserInfo info = mUmi.getUserInfo(userId);
++        if (info == null) {
++            return false;
++        }
++        boolean isPrivate = info.isPrivateProfile();
++        mPrivateProfileCache.put(userId, isPrivate);
++        return isPrivate;
++    }
++
++    private boolean isExcludedUser(int userId) {
++        return isDecoyUser(userId) || isPrivateProfileUser(userId);
++    }
++
+     private boolean isBackgroundUid(int uid) {
+         if (mAm == null) {
+             return false;
+@@ -908,6 +934,8 @@ public final class TripwireService extends ITripwireService.Stub {
+     }
+ 
+     private void removeUserOnWorker(int userId) {
++        mDecoyUserCache.remove(userId);
++        mPrivateProfileCache.remove(userId);
+         synchronized (mStorageLock) {
+             mStore.clearUser(userId);
+             mUnlockedUsers.remove(userId);
+@@ -995,7 +1023,7 @@ public final class TripwireService extends ITripwireService.Stub {
+ 
+     private void flushHistoryForUserLocked(int userId, long nowMs) {
+         if (!mOwnerUnlocked || !mUnlockedUsers.contains(userId) || !mLoadedUsers.contains(userId)
+-                || isDecoyUser(userId) || !mPolicy.historyEnabled()) {
++                || isExcludedUser(userId) || !mPolicy.historyEnabled()) {
+             return;
+         }
+         Map<String, List<TripwireStore.ChannelCounters>> deltas = mStore.persistableDeltas(userId, nowMs);
+-- 
+2.47.3
