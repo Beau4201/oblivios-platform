@@ -1,6 +1,6 @@
-From cd3c9fee98e40543776bb86c9d1e0f3f72e03307 Mon Sep 17 00:00:00 2001
+From c0612ac002c68955e71545eb2687fbe4c556b868 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
-Date: Thu, 17 Dec 2026 06:08:16 +0100
+Date: Thu, 17 Dec 2026 13:56:22 +0100
 Subject: [PATCH] app-profiles: clear peer mount map on User 0 unmount and note
  FUSE-BPF (AP-25)
 
@@ -9,7 +9,7 @@ Subject: [PATCH] app-profiles: clear peer mount map on User 0 unmount and note
  1 file changed, 21 insertions(+), 6 deletions(-)
 
 diff --git a/model/EmulatedVolume.cpp b/model/EmulatedVolume.cpp
-index eff8f30..449c9a2 100644
+index eff8f30..73b0ec5 100644
 --- a/model/EmulatedVolume.cpp
 +++ b/model/EmulatedVolume.cpp
 @@ -36,6 +36,7 @@
@@ -50,7 +50,7 @@ index eff8f30..449c9a2 100644
 +        for (int peerUserId : peerUserIds) {
 +            auto filter_fn = [&](const VolumeBase& vol) {
 +                return vol.getType() == VolumeBase::Type::kEmulated
-+                        && vol.getMountUserId() == peerUserId
++                        && peerUserId >= 0 && vol.getMountUserId() == static_cast<userid_t>(peerUserId)
 +                        && (vol.getMountFlags() & EmulatedVolume::MountFlags::kPrimary) != 0;
 +            };
 +            auto peerVol = VolumeManager::Instance()->findVolumeWithFilter(filter_fn);
@@ -63,4 +63,3 @@ index eff8f30..449c9a2 100644
  
 -- 
 2.47.3
-
