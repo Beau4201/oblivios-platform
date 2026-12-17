@@ -1,0 +1,85 @@
+From 6e9ecf46c07a1d9edec81592f7782eaef6c8915b Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 15:51:23 +0100
+Subject: [PATCH] app-profiles: no select photos prompt in a bare slot
+ (AP-REV-04)
+
+A slot installs no photo picker, so the Select photos choice of the grant dialog and of the app permission page is not offered for an app of an App Profile user; allow all and don't allow remain. KotlinUtils.isPhotoPickerPromptEnabledForUser asks the user's UserManager.
+---
+ .../permission/ui/model/AppPermissionViewModel.kt |  3 ++-
+ .../grantPermissions/StorageGrantBehavior.kt      |  4 ++--
+ .../permission/utils/KotlinUtils.kt               | 15 +++++++++++++++
+ 3 files changed, 19 insertions(+), 3 deletions(-)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/AppPermissionViewModel.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/AppPermissionViewModel.kt
+index c2c5e4a..c3a197a 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/AppPermissionViewModel.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/AppPermissionViewModel.kt
+@@ -84,6 +84,7 @@ import com.android.permissioncontroller.permission.ui.v34.PermissionRationaleAct
+ import com.android.permissioncontroller.permission.utils.KotlinUtils
+ import com.android.permissioncontroller.permission.utils.KotlinUtils.isLocationAccuracyEnabled
+ import com.android.permissioncontroller.permission.utils.KotlinUtils.isPhotoPickerPromptEnabled
++import com.android.permissioncontroller.permission.utils.KotlinUtils.isPhotoPickerPromptEnabledForUser
+ import com.android.permissioncontroller.permission.utils.KotlinUtils.openPhotoPickerForApp
+ import com.android.permissioncontroller.permission.utils.LocationUtils
+ import com.android.permissioncontroller.permission.utils.PermissionMapping
+@@ -716,7 +717,7 @@ class AppPermissionViewModel(
+     @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.UPSIDE_DOWN_CAKE, codename = "UpsideDownCake")
+     private fun shouldShowPhotoPickerPromptForApp(group: LightAppPermGroup): Boolean {
+         if (
+-            !isPhotoPickerPromptEnabled() ||
++            !isPhotoPickerPromptEnabledForUser(group.userHandle) ||
+                 group.packageInfo.targetSdkVersion < Build.VERSION_CODES.TIRAMISU
+         ) {
+             return false
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/grantPermissions/StorageGrantBehavior.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/grantPermissions/StorageGrantBehavior.kt
+index d86744c..8ac1814 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/grantPermissions/StorageGrantBehavior.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/grantPermissions/StorageGrantBehavior.kt
+@@ -25,7 +25,7 @@ import com.android.modules.utils.build.SdkLevel
+ import com.android.permissioncontroller.permission.model.livedatatypes.LightAppPermGroup
+ import com.android.permissioncontroller.permission.ui.model.DenyButton
+ import com.android.permissioncontroller.permission.ui.model.Prompt
+-import com.android.permissioncontroller.permission.utils.KotlinUtils.isPhotoPickerPromptEnabled
++import com.android.permissioncontroller.permission.utils.KotlinUtils.isPhotoPickerPromptEnabledForUser
+ import com.android.permissioncontroller.permission.utils.KotlinUtils.isPhotoPickerPromptSupported
+ 
+ /**
+@@ -117,7 +117,7 @@ object StorageGrantBehavior : GrantBehavior() {
+         SdkLevel.isAtLeastT() && group.packageInfo.targetSdkVersion >= Build.VERSION_CODES.TIRAMISU
+ 
+     private fun shouldShowPhotoPickerPromptForApp(group: LightAppPermGroup) =
+-        isPhotoPickerPromptEnabled() &&
++        isPhotoPickerPromptEnabledForUser(group.userHandle) &&
+             group.permGroupName == READ_MEDIA_VISUAL &&
+             (group.packageInfo.targetSdkVersion >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+                 appSupportsPhotoPicker(group))
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt b/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
+index 2a05a5a..8439705 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
+@@ -227,6 +227,21 @@ object KotlinUtils {
+             )
+     }
+ 
++    /**
++     * ObliviOS (AP-REV-04): the Photo Picker Prompt of an app of {@code user}. An App Profile slot installs no MediaProvider
++     * module, so it has no picker and the "Select photos" choice is not offered there (allow all / don't allow remain).
++     */
++    fun isPhotoPickerPromptEnabledForUser(user: UserHandle): Boolean {
++        if (!isPhotoPickerPromptEnabled()) {
++            return false
++        }
++        val userManager =
++            PermissionControllerApplication.get()
++                .createContextAsUser(user, 0)
++                .getSystemService(UserManager::class.java)!!
++        return !userManager.isAppSlotProfile
++    }
++
+     /** Whether the Photo Picker Prompt is supported by the device */
+     @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.UPSIDE_DOWN_CAKE, codename = "UpsideDownCake")
+     fun isPhotoPickerPromptSupported(): Boolean {
+-- 
+2.47.3
+
