@@ -89,7 +89,7 @@ final class AndroidPlatform implements PlatformApi {
     public List<Policy.App> installedApps() {
         List<Policy.App> out = new ArrayList<>();
         for (UserHandle h : handles()) {
-            PackageManager pm = ctx.createContextAsUser(h, 0).getPackageManager();
+            PackageManager pm = contextAsUser(ctx, h).getPackageManager();
             for (ApplicationInfo ai : pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0))) {
                 out.add(new Policy.App(ai.packageName, ai.uid));
             }
@@ -307,8 +307,20 @@ final class AndroidPlatform implements PlatformApi {
 
     /** ObliviOS (PS-24): user 0 is told nothing about an app of a Private Space (ADR-466). */
     private boolean inPrivateSpace(int userId) {
-        return userId > 0 && ctx.createContextAsUser(UserHandle.of(userId), 0)
+        return userId > 0 && contextAsUser(ctx, UserHandle.of(userId))
                 .getSystemService(UserManager.class).isPrivateProfile();
+    }
+
+    /**
+     * The context of another user. This app is not installed in every user (an App Slot holds only the packages of its
+     * profile) and createContextAsUser throws there; the "android" context needs no install (NET-009).
+     */
+    static Context contextAsUser(Context ctx, UserHandle user) {
+        try {
+            return ctx.createPackageContextAsUser("android", 0, user);
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Override

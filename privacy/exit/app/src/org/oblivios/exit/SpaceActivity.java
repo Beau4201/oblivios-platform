@@ -36,7 +36,7 @@ abstract class SpaceActivity extends FragmentActivity {
     /** The package manager of {@code userId}. */
     static PackageManager packagesOf(Context ctx, int userId) {
         return userId == UserHandle.myUserId() ? ctx.getPackageManager()
-                : ctx.createContextAsUser(UserHandle.of(userId), 0).getPackageManager();
+                : AndroidPlatform.contextAsUser(ctx, UserHandle.of(userId)).getPackageManager();
     }
 
     private boolean allowed() {
@@ -49,7 +49,7 @@ abstract class SpaceActivity extends FragmentActivity {
             return false;
         }
         UserManager users = getSystemService(UserManager.class);
-        boolean isPrivate = createContextAsUser(UserHandle.of(userId), 0).getSystemService(UserManager.class)
+        boolean isPrivate = AndroidPlatform.contextAsUser(this, UserHandle.of(userId)).getSystemService(UserManager.class)
                 .isPrivateProfile();
         return SpaceTarget.accepts(userId, own, isPrivate, users.isSameProfileGroup(Process.myUserHandle(), UserHandle.of(userId)) ? own : -1,
                 users.isQuietModeEnabled(UserHandle.of(userId)));

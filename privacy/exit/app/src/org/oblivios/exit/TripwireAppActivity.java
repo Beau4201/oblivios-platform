@@ -48,7 +48,7 @@ public final class TripwireAppActivity extends FragmentActivity {
             return ctx.getPackageManager();
         }
         try {
-            return ctx.createContextAsUser(UserHandle.of(userId), 0).getPackageManager();
+            return AndroidPlatform.contextAsUser(ctx, UserHandle.of(userId)).getPackageManager();
         } catch (RuntimeException e) {
             return ctx.getPackageManager();
         }
