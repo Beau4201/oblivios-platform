@@ -508,7 +508,8 @@ Verification on host (2026-12-17, branch `agy/private-space-fixes`):
 - `privacy/exit/app/tools/run-host-checks.sh`: `exit app host checks passed`, `TripwirePresenterChecks: 5 tests PASSED`.
 - Build-server `javac` type-check (`typecheck-duress-frameworks.sh`, `0015..0036`, main sources): `typecheck: OK`; a planted error fails it.
 - `PS-REV-37`: the stale mutation patterns are repaired. `privacy/exit/app/tools/run-mutations.py` (14), the resolver and persona process runners and `compartments-profiles/system-server/test/mutate.py` (28) apply every pattern; the mutants of the changed files are all killed or listed as equivalent.
-- Not yet run: `clang` compile and GTests for `DnsResolver/0002`, the module tests, landing, build, emulator and physical-device validation.
+- Landed on the primary tree on 2026-12-17, `0015..0037` with Settings `0004`, `0005`, DnsResolver `0001`, `0002` and the Exit app: heads `frameworks/base` `9c72c2a48f93`, Settings `56162b926a73`, DnsResolver `8a4d3dca2f6d`, `vendor/oblivios/exit` `fde3e7ca1619`. The module build (`tools/build-vm/build-private-space-modules.sh` of foundation) passes, the `clang` compile of the resolver included.
+- Not yet run: GTests and module tests, image build, emulator and physical-device validation.
 
 ## Apply
 
