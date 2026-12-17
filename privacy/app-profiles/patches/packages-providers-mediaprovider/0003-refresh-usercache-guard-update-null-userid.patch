@@ -1,0 +1,156 @@
+From 0757fa0c96babfcfbc24ca33b7b4b70121647f4f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 06:08:16 +0100
+Subject: [PATCH] app-profiles: refresh UserCache on profile changes, guard
+ updateInternal, fix NULL _user_id (AP-09, AP-24)
+
+---
+ .../providers/media/MediaProvider.java        |  5 +++
+ .../providers/media/util/UserCache.java       | 45 +++++++++++++++++--
+ .../providers/media/util/UserSeparation.java  |  3 +-
+ 3 files changed, 49 insertions(+), 4 deletions(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 5a2985d..4e025a8 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -10382,6 +10382,8 @@ public class MediaProvider extends ContentProvider {
+                 throw new IllegalArgumentException("Changing ownership from " + beforePath + " to "
+                         + probePath + " not allowed");
+             } else {
++                // ObliviOS (AP-09): reject caller-supplied separated path before rewrite.
++                assertPathUserNotSeparated(initialValues.getAsString(MediaColumns.DATA));
+                 // Now that we've confirmed an actual movement is taking place,
+                 // ensure we have a unique destination
+                 initialValues.remove(MediaColumns.DATA);
+@@ -10405,6 +10407,8 @@ public class MediaProvider extends ContentProvider {
+                 }
+ 
+ 
++                assertPathUserNotSeparated(beforePath);
++                assertPathUserNotSeparated(afterPath);
+                 checkIfPathAlreadyExists(helper, beforeVolume, afterPath);
+ 
+                 Logging.logIfLoggable(TAG, "Moving " + beforePath + " to " + afterPath,
+@@ -10432,6 +10436,7 @@ public class MediaProvider extends ContentProvider {
+         }
+ 
+         assertPrivatePathNotInValues(initialValues);
++        assertPathUserNotSeparated(initialValues.getAsString(MediaColumns.DATA));
+ 
+         // Make sure any updated paths look consistent
+         assertFileColumnsConsistent(match, uri, initialValues);
+diff --git a/src/com/android/providers/media/util/UserCache.java b/src/com/android/providers/media/util/UserCache.java
+index 360ec20..ea9af0f 100644
+--- a/src/com/android/providers/media/util/UserCache.java
++++ b/src/com/android/providers/media/util/UserCache.java
+@@ -40,7 +40,9 @@ import com.android.modules.utils.build.SdkLevel;
+ 
+ import java.io.PrintWriter;
+ import java.util.ArrayList;
++import java.util.HashSet;
+ import java.util.List;
++import java.util.Set;
+ 
+ /**
+  * UserCache is a class that keeps track of all users that the current MediaProvider
+@@ -73,10 +75,15 @@ public class UserCache {
+     @GuardedBy("mLock")
+     final ArrayList<UserHandle> mUsers = new ArrayList<>();
+ 
+-    // ObliviOS (PRF-004): the app profile slots, also the stopped and locked ones: their rows stay
+-    // in the database while they do not run.
++    // ObliviOS (PRF-004, AP-09, AP-24): the app profile slots, also the stopped and locked ones:
++    // their rows stay in the database while they do not run. mKnownProfileIds caches every
++    // non-self enabled profile seen in update() so known non-slot profiles (Clone, Work, Private
++    // Space) do not trigger Binder update storms while newly created slots trigger an immediate
++    // refresh on User-0 queries.
+     @GuardedBy("mLock")
+     private final ArrayList<Integer> mSeparatedUsers = new ArrayList<>();
++    @GuardedBy("mLock")
++    private final Set<Integer> mKnownProfileIds = new HashSet<>();
+ 
+     public UserCache(Context context) {
+         mContext = context;
+@@ -104,8 +111,10 @@ public class UserCache {
+ 
+             // And find all profiles that share media with us
+             mSeparatedUsers.clear();
++            mKnownProfileIds.clear();
+             for (UserHandle profile : profiles) {
+                 if (!profile.equals(mContext.getUser())) {
++                    mKnownProfileIds.add(profile.getIdentifier());
+                     if (sharesMediaProviderOnly(profile)) {
+                         mSeparatedUsers.add(profile.getIdentifier());
+                     }
+@@ -144,7 +153,7 @@ public class UserCache {
+         }
+     }
+ 
+-    /** ObliviOS (PRF-004): the users whose files this user neither reaches nor is reached by. */
++    /** ObliviOS (PRF-004, AP-24): the users whose files this user neither reaches nor is reached by. */
+     public boolean isSeparatedUser(int userId) {
+         if (Process.myUserHandle().getIdentifier() == userId) {
+             return false;
+@@ -153,6 +162,9 @@ public class UserCache {
+             if (mSeparatedUsers.contains(userId)) {
+                 return true;
+             }
++            if (mKnownProfileIds.contains(userId)) {
++                return false;
++            }
+         }
+         update();
+         synchronized (mLock) {
+@@ -160,7 +172,34 @@ public class UserCache {
+         }
+     }
+ 
++    /** ObliviOS (PRF-004, AP-09): refreshes when the enabled-profile set changed so new slots never leak. */
++    @SuppressLint("NewApi")
+     public @NonNull List<Integer> getSeparatedUserIds() {
++        if (SdkLevel.isAtLeastS() && !mUserManager.isProfile()) {
++            final List<UserHandle> profiles = mUserManager.getEnabledProfiles();
++            final int selfId = mContext.getUser().getIdentifier();
++            boolean stale = false;
++            synchronized (mLock) {
++                int nonSelfCount = 0;
++                for (UserHandle profile : profiles) {
++                    int id = profile.getIdentifier();
++                    if (id == selfId) {
++                        continue;
++                    }
++                    nonSelfCount++;
++                    if (!mKnownProfileIds.contains(id)) {
++                        stale = true;
++                        break;
++                    }
++                }
++                if (nonSelfCount != mKnownProfileIds.size()) {
++                    stale = true;
++                }
++            }
++            if (stale) {
++                update();
++            }
++        }
+         synchronized (mLock) {
+             return new ArrayList<>(mSeparatedUsers);
+         }
+diff --git a/src/com/android/providers/media/util/UserSeparation.java b/src/com/android/providers/media/util/UserSeparation.java
+index 1ab7891..4183a69 100644
+--- a/src/com/android/providers/media/util/UserSeparation.java
++++ b/src/com/android/providers/media/util/UserSeparation.java
+@@ -26,7 +26,8 @@ public final class UserSeparation {
+         if (separatedUsers.isEmpty()) {
+             return null;
+         }
+-        final StringJoiner ids = new StringJoiner(",", "_user_id NOT IN (", ")");
++        // Use ifnull(_user_id, 0) so rows with SQL NULL _user_id are not dropped by NOT IN (AP-09).
++        final StringJoiner ids = new StringJoiner(",", "ifnull(_user_id, 0) NOT IN (", ")");
+         for (int user : separatedUsers) {
+             ids.add(Integer.toString(user));
+         }
+-- 
+2.47.3
+
