@@ -24,6 +24,14 @@ choices of a removed user are forgotten. Host checks pass; the four changed Java
 module with no added error and a probe caught in each (`ExitSettingsActivity` already has 66 errors against that class
 path, so the check is weak for it). Not copied to the build tree, not built.
 
+## Landing 2026-12-17: the app list of a user without the exit app (`NET-009`)
+
+`app/` of this package asks the `android` context of another user for its packages, not `createContextAsUser`, which throws
+for a user that does not hold `org.oblivios.exit`, as an App Slot. Landed with `git am` on `vendor/oblivios/exit` of both
+trees (build tree `032dbad5039d`, emulator tree `96a355df3f06`; both files have the same `sha256sum` on both). Not built.
+The patch was made on the tree files (`dce1f107820b`), so the unlanded Private Space changes (`PS-11`, `PS-24`) are not in
+it; `SpaceActivity`, which only those add, takes the same call in this package.
+
 ## Landing 2026-12-16: the setup-style pages and the x86_64 `exitd` on the build tree
 
 `vendor/oblivios/exit` of the build tree moved by fast-forward from `31bb9d80b33c` to `dce1f107820b`, the head of the emulator

@@ -1319,7 +1319,9 @@ Written on the build tree's `packages/apps/Settings` `276f39733b3`. Landed by `g
 
 ### The page colour of the finger list (DUR-069)
 
-Written on 2026-12-17 on the theme file of `packages/apps/Settings` `a2ffdb02d5f` (build tree, after `0073`). Not landed.
+Written on 2026-12-17 on the theme file of `packages/apps/Settings` `a2ffdb02d5f` (build tree, after `0073`). Landed on
+2026-12-17 with `git am` on both trees (build tree head `683edeff417c`, emulator tree head `368e6793c160`); the theme
+file has the same `sha256sum` on both. Not built.
 
 | Patch | Row | Change | Checked |
 | --- | --- | --- | --- |
