@@ -1,6 +1,6 @@
 #!/bin/bash
-# Wiring and mutation check for patches 0023..0036 and packages-modules-DnsResolver/0002
-# (PS-REV-25..36, PS-REV-38, PS-REV-39 and PS-25).
+# Wiring and mutation check for patches 0023..0037 and packages-modules-DnsResolver/0002
+# (PS-REV-25..36, PS-REV-38, PS-REV-39, PS-REV-40 and PS-25).
 # usage: run-audit-fixes.sh <frameworks/base dir before 0015> <DnsResolver dir at bd3f795>
 set -euo pipefail
 T=$(cd "$(dirname "$0")" && pwd)
@@ -56,7 +56,7 @@ for f in "$CACHE" "$DNSSVC" "$DNSTEST" res_send.cpp resolv_cache.h; do
 done
 
 if [ "${PATCH:-}" != none ]; then
-  (cd "$OUT/fwb" && git apply "$T"/../patches/frameworks-base/001[5-9]-*.patch "$T"/../patches/frameworks-base/002[0-9]-*.patch "$T"/../patches/frameworks-base/003[0-6]-*.patch)
+  (cd "$OUT/fwb" && git apply "$T"/../patches/frameworks-base/001[5-9]-*.patch "$T"/../patches/frameworks-base/002[0-9]-*.patch "$T"/../patches/frameworks-base/003[0-7]-*.patch)
   (cd "$OUT/dns" && git apply "$T"/../patches/packages-modules-DnsResolver/0001-*.patch "$T"/../patches/packages-modules-DnsResolver/0002-*.patch)
 fi
 cp -r "$OUT/fwb" "$OUT/fwb_patched"
@@ -89,6 +89,7 @@ case "${MUTANT:-}" in
   23) sed -i 's/if (visibleGroup \&\& allowMode == ALLOW_PROFILES_OR_NON_FULL)/if (isSameProfileGroup \&\& allowMode == ALLOW_PROFILES_OR_NON_FULL)/' "$OUT/fwb/$UC" ;; # PS-REV-39 second permission names a space
   24) sed -i 's/isSameProfileGroup \&\& !isHiddenProfile(targetUserId);/isSameProfileGroup;/' "$OUT/fwb/$UC" ;; # PS-REV-39 hidden profile not tested
   25) sed -i 's/UserHandle.getUserHandleForUid(uid), group,/UserHandle.of(UserHandle.getCallingUserId()), group,/' "$OUT/fwb/$NMS" ;; # PS-REV-33 group sent under the caller's user
+  26) perl -0777 -i -pe 's/(from accessibility\.\n     \*\n     \* )\@hide/$1/' "$OUT/fwb/core/java/android/view/View.java" ;; # PS-REV-40 the check is public API
   *) echo "unknown MUTANT" >&2; exit 2 ;;
 esac
 if [ -n "${MUTANT:-}" ] && diff -rq "$OUT/fwb_patched" "$OUT/fwb" >/dev/null && diff -rq "$OUT/dns_patched" "$OUT/dns" >/dev/null; then
@@ -156,4 +157,7 @@ grep -q 'ALLOW_NON_FULL_IN_PROFILE && visibleGroup' "$OUT/fwb/$UC" \
 grep -q 'UserHandle.getUserHandleForUid(uid), group,' "$OUT/fwb/$NMS" \
   || fail "PS-REV-33: a changed channel group is sent under the caller's user"
 
-echo "audit fixes wiring check: OK (27 points)"
+grep -B2 'public boolean isWithheldFromAccessibilityTree()' "$OUT/fwb/core/java/android/view/View.java" | grep -qE '^ +\* @hide$' \
+  || fail "PS-REV-40: isWithheldFromAccessibilityTree is public API"
+
+echo "audit fixes wiring check: OK (28 points)"
