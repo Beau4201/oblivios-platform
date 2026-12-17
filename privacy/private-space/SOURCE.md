@@ -467,6 +467,43 @@ content description of the icon is not emptied (the withheld icon is no node, so
   cached the text before the flag was set (the parent announces the change; the cache drop is not measured).
 - Not landed, not built; the behaviour is `PSP-021` on an image.
 
+## Patches (Audit fixes: `PS-REV-19`..`PS-REV-36` and `PS-25`)
+
+Base: `frameworks/base` `52d1101788db` (after `0015`..`0019`) and `packages/modules/DnsResolver` `bd3f795` (after `0001`),
+branch `oblivios-phase-c-emulator` (2026-12-17). All patches apply cleanly via `git apply --check` on top of the
+unlanded Slice 4 series.
+
+| Patch | Findings | Change | Why it diverges from upstream |
+| --- | --- | --- | --- |
+| `frameworks-base/0020-allow-systemui-read-private-space-a11y-setting.patch` | `PS-REV-19` | Grants `read = KnownSystemPackage.SYSTEM_UI` on `Settings.Secure.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY`. | `0009` left the setting readable only by `Settings`; SystemUI's `PrivateSpaceA11y` (added in `0019`) needs read access to avoid failing closed even when the owner opts in. |
+| `frameworks-base/0021-close-private-space-ams-ums-visibility-oracles.patch` | `PS-REV-20`, `PS-REV-21` | Adds `UserManagerInternal.hidesProfileFromCaller(callingUid, targetUserId)`, fail-closed gates `ActivityManagerService.isUserRunning`, and gates `UserManagerService.ensureCanModifyQuietMode` with `HiddenProfileGate.takeRemote()` + `hidesProfile`. | Closes the two remaining cross-user Private Space existence/unlock oracles in AMS and UMS. |
+| `frameworks-base/0022-close-a11y-screenshot-and-queued-gestures.patch` | `PS-REV-22`, `PS-REV-23` | Adds `GLOBAL_ACTION_TAKE_SCREENSHOT` and `GLOBAL_ACTION_MEDIA_PLAY_PAUSE` to `PrivateSpaceA11yGate.closesGlobalAction`; adds `BooleanSupplier mIsClosedPrivateSpaceVisible` to `MotionEventInjector` (checked at injection and per-queued `MESSAGE_SEND_MOTION_EVENT` with `cancelBlockedInjectedEvents()` + `motionEvent.recycle()`), wired from `AccessibilityInputFilter`. | Prevents accessibility services from triggering global screenshots, media-key injection, or pre-queued gestures that fire after Private Space enters foreground. |
+| `frameworks-base/0023-suppress-private-space-quiet-and-package-stats.patch` | `PS-REV-26` | Returns early in `UserManagerService.logQuietModeEnabled` for Private Space; filters/suppresses Private Space in `PackageMetrics` (`reportInstallationStats`, `onUninstallSucceeded`, `onVerificationFailed`, `onDependencyInstallationFailure`, `reportComponentStateChanged`). | Suppresses logcat and statsd quiet-mode / package-install telemetry for Private Space (`PS-07`, `PS-19`). |
+| `frameworks-base/0024-keep-private-space-quiet-mode-in-memory.patch` | `PS-REV-27` | Keeps Private Space `FLAG_QUIET_MODE` in memory only (skips `writeUserLP` on lock/unlock, calls `UserManager.invalidateCacheOnUserDataChanged`), normalizes `FLAG_QUIET_MODE` set on disk in `writeUserLP(UserData, OutputStream)`, and initializes non-partial Private Space with `FLAG_QUIET_MODE` on boot in `readUserLP` (ADR-477). | Eliminates the `users/<id>.xml` `mtime`/`ctime` forensic timestamp leak on every Private Space lock/unlock. |
+| `frameworks-base/0025-update-private-profile-journey-logger-tests.patch` | `PS-REV-28` | Updates `UserJourneyLoggerTest` (`testCreatePrivateProfileUserJourney`, `testRemovePrivateProfileUserJourneyWithError`) to assert no event/journey atom. | Matches the intentional suppression of Private Space journey atoms (`0005`, `PS-19`). |
+| `frameworks-base/0026-quiesce-and-lock-private-space-on-duress.patch` | `PS-REV-29` | Includes `info.isPrivateProfile()` in `RealUserQuiescer.resolveSystemAppSlotUserIds`; adds `UserManagerInternal.lockPrivateSpaceOnDuressAsync(parentUserId)` (`alwaysLockImmediately=true`) called in `DecoyProfileHelper.performDecoySwitch` after `quiesceUserApps` (ADR-477). | Ensures an unlocked Private Space is immediately frozen and asynchronously locked with CE key eviction on Duress Unlock without exceeding the ADR-274 0.85 s unlock budget. |
+| `frameworks-base/0027-exclude-private-space-from-tripwire.patch` | `PS-REV-30` | Adds cached `isPrivateProfileUser` + `isExcludedUser` to `TripwireService` across lifecycle, touch-enqueue, decoy-mode/seed, and history-flush paths. | Prevents Tripwire from recording Private Space package names, UIDs, or access history (`PS-18`). |
+| `frameworks-base/0028-harden-private-space-a11y-and-withheld-view.patch` | `PS-REV-31` | Guards null `context`/`view`/`userManager`/`appContext`/`WeakHashMap` entries in `PrivateSpaceA11y`; switches `View.dispatchPopulateAccessibilityEvent` and `View.includeForAccessibility` to `isWithheldFromAccessibilityTree()`; adds descendant regression test in `WithheldViewTest`. | Prevents SystemUI NPEs and closes the descendant-of-withheld-parent accessibility traversal gap (`PS-22`). |
+| `frameworks-base/0029-align-a11y-window-ownership-and-javadoc.patch` | `PS-REV-25`, `PS-REV-32`, `PS-REV-36` | Adds `WindowManagerInternal.isWindowOfUsers(IBinder, int[])`; extends `WindowManagerService.isWindowOfUsers` to cover `FLAG_SECURE` `org.oblivios.exit` windows (`SpaceActivity`) when a closed space exists; updates `AccessibilityWindowManager` to use it and restores Javadoc attachment on `onAccessibilityInteractionConnectionRemovedLocked`. | Closes `SpaceActivity` screen-capture/window leaks and aligns `AccessibilityWindowManager` ownership with WM. |
+| `frameworks-base/0030-gate-notification-channel-callbacks-by-target-user.patch` | `PS-REV-33` | Gates `NotificationManagerService.notifyNotificationChannelChanged` and `notifyNotificationChannelGroupChanged` on the target `user` parameter (falling back to calling user only when null). | Prevents system-UID channel mutations on Private Space from bypassing the listener visibility gate. |
+| `frameworks-base/0031-fix-extsettings-private-profile-log-message.patch` | `PS-REV-34` | Fixes `ExtSettings.isPrivateProfileUser` fallback warning text. | Avoids misleading diagnostics. |
+| `frameworks-base/0032-flush-private-space-dns-cache-on-lock.patch` | `PS-REV-35` | Adds `UserManagerService.flushPrivateSpaceDnsCache(userId)` invoking `dnsresolver` `flushNetworkCache` with sentinel `-(1000 + userId)` on Private Space lock and removal (ADR-477). | Purges Private Space DNS entries from `netd` immediately on lock/removal. |
+| `frameworks-base/0033-hide-overlays-over-private-space-windows.patch` | `PS-25` | Tracks visible Private Space and `SpaceActivity` windows in `WindowManagerService` to hide cross-user non-system overlays (`TYPE_APPLICATION_OVERLAY`, `TYPE_SYSTEM_ALERT`, `TYPE_TOAST`) and third-party `TYPE_ACCESSIBILITY_OVERLAY` windows (`WindowState.setForceHideAccessibilityOverlayForPrivateSpace`), gates `AbstractAccessibilityServiceConnection.attachAccessibilityOverlayToDisplay`, and hides a per-display third-party `mServiceA11yOverlayLayers` `SurfaceControl` container in `AccessibilityManagerService` while keeping system overlays (magnification) unaffected (ADR-477). | Prevents tapjacking and visual/input overlays from main-user apps or third-party accessibility services over Private Space windows. |
+| `packages-modules-DnsResolver/0002-isolate-dns-lru-and-flush-user-cache.patch` | `PS-REV-35` | Isolates `res_cache.cpp` LRU eviction per user (`user_entries`, `_cache_remove_oldest_for_user`, global cap `max_cache_entries * 4`), scrubs freed heap payloads in `entry_free`, adds `resolv_flush_cache_for_user(userId)`, dispatches negative sentinel `-(1000 + userId)` in `DnsResolverService::flushNetworkCache` (preserving `-1 -> ENONET`), and adds two GTests (`CacheLruIsolatedPerUser`, `CacheFlushForUserLeavesOtherUsersIntact`) (ADR-477). | Eliminates cross-user DNS cache eviction side-channels and enables per-user cache purge on Private Space lock/removal. |
+
+Exit app changes on the same branch (`privacy/exit/app/`):
+- `PS-REV-24`: `Choices.packagesWithOverrides(int userId)`, `Presenter.overrideRows(Choices, int, CompanyNames)`, and `Presenter.ownerPromotions(List<Status.Promoted>)` filter `ExitSettingsActivity` to user 0 so Private Space package names and UIDs never appear on the main Compartments / Tripwire pages.
+- `PS-REV-25`: `SpaceActivity` sets `FLAG_SECURE`, `setFilterTouchesWhenObscured(true)`, and calls `View.setWithheldFromAccessibility(true)` via `AndroidPlatform` reflection when `userId() != UserHandle.myUserId()`.
+
+Verification on host (2026-12-17, branch `agy/private-space-fixes`):
+- `test/run-a11y-gate.sh`: `OK (43 checks)`, 16/16 mutants killed (`PrivateSpaceA11yGateTest` updated for `GLOBAL_ACTION_TAKE_SCREENSHOT` and `GLOBAL_ACTION_MEDIA_PLAY_PAUSE`).
+- `test/run-a11y-input-wiring.sh`: `OK (22 points)`, 22/22 mutants killed.
+- `test/run-audit-blockers.sh`: `OK (5 points)`, 6/6 mutants killed.
+- `test/run-withheld-wiring.sh`: `OK (18 points)`, 18/18 mutants killed.
+- `test/run-audit-fixes.sh`: `OK (20 points)`, 18/18 mutants killed (applies `0015..0033` + `DnsResolver/0001..0002` cleanly against `52d1101788db` and `bd3f795`).
+- `privacy/exit/app/tools/run-host-checks.sh`: `exit app host checks passed`, `TripwirePresenterChecks: 5 tests PASSED`.
+- Not yet run (authored, unverified on build server / device): `javac` type-check (`typecheck-duress-frameworks.sh`), `clang` compile / GTests for `DnsResolver/0002`, `PS-REV-37` stale mutation-runner repair in `privacy/exit/app/tools/run-mutations.py` and `privacy/compartments-profiles/`, landing, build, emulator and physical-device validation.
+
 ## Apply
 
 With no build running and clean build trees:
@@ -475,6 +512,7 @@ With no build running and clean build trees:
 git -C frameworks/base am <path>/privacy/private-space/patches/frameworks-base/00*.patch
 git -C packages/apps/Settings am <path>/privacy/private-space/patches/packages-apps-Settings/00*.patch
 git -C system/vold am <path>/privacy/private-space/patches/system-vold/00*.patch
+git -C packages/modules/DnsResolver am <path>/privacy/private-space/patches/packages-modules-DnsResolver/00*.patch
 ```
 
 ## Verification
