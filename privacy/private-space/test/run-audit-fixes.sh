@@ -1,7 +1,7 @@
 #!/bin/bash
-# Wiring and mutation check for patches 0023..0033 and packages-modules-DnsResolver/0002
-# (PS-REV-25..36 and PS-25).
-# usage: run-audit-fixes.sh <frameworks/base dir at 52d1101788db> <DnsResolver dir at bd3f795>
+# Wiring and mutation check for patches 0023..0034 and packages-modules-DnsResolver/0002
+# (PS-REV-25..36, PS-REV-38 and PS-25).
+# usage: run-audit-fixes.sh <frameworks/base dir before 0015> <DnsResolver dir at bd3f795>
 set -euo pipefail
 T=$(cd "$(dirname "$0")" && pwd)
 FWB=${1:?usage: run-audit-fixes.sh <frameworks/base dir> <DnsResolver dir>}
