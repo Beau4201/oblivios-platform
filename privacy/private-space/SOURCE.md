@@ -505,7 +505,9 @@ Verification on host (2026-12-17, branch `agy/private-space-fixes`):
 - `test/run-withheld-wiring.sh`: `OK (18 points)`, 18/18 mutants killed.
 - `test/run-audit-fixes.sh`: `OK (27 points)`, 25/25 mutants killed (applies `0015..0036` + `DnsResolver/0001..0002` cleanly against `63cefd4226a7` and `bd3f795`).
 - `privacy/exit/app/tools/run-host-checks.sh`: `exit app host checks passed`, `TripwirePresenterChecks: 5 tests PASSED`.
-- Not yet run (authored, unverified on build server / device): `javac` type-check (`typecheck-duress-frameworks.sh`), `clang` compile / GTests for `DnsResolver/0002`, `PS-REV-37` stale mutation-runner repair in `privacy/exit/app/tools/run-mutations.py` and `privacy/compartments-profiles/`, landing, build, emulator and physical-device validation.
+- Build-server `javac` type-check (`typecheck-duress-frameworks.sh`, `0015..0036`, main sources): `typecheck: OK`; a planted error fails it.
+- `PS-REV-37`: the stale mutation patterns are repaired. `privacy/exit/app/tools/run-mutations.py` (14), the resolver and persona process runners and `compartments-profiles/system-server/test/mutate.py` (28) apply every pattern; the mutants of the changed files are all killed or listed as equivalent.
+- Not yet run: `clang` compile and GTests for `DnsResolver/0002`, the module tests, landing, build, emulator and physical-device validation.
 
 ## Apply
 
