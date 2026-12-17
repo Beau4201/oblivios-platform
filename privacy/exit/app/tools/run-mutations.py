@@ -289,6 +289,8 @@ MUTATIONS = [
     ('policy: Open choice ignores userId', P, 'choices.choiceOf(userId, a.pkg) == Choices.Choice.OPEN', 'choices.choiceOf(0, a.pkg) == Choices.Choice.OPEN'),
     ('policy: oem pref drops userId prefix', P, 'prefs.put(userId + "/" + a.pkg, OEM_PRIVATE_ONLY);', 'prefs.put(a.pkg, OEM_PRIVATE_ONLY);'),
     ('controller: sendOverrides ignores userId', X, 'choices.shownCompanies(userId, a.pkg)', 'choices.shownCompanies(0, a.pkg)'),
+    ('presenter: override rows drop the user of a slot', PRE, 'choices.shownCompanies(userId, pkg)', 'choices.shownCompanies(pkg)'),
+    ('presenter: override rows lose the user id', PRE, 'new OverrideRow(userId, pkg, company, names.nameOf(company))', 'new OverrideRow(0, pkg, company, names.nameOf(company))'),
     ('controller: sendCountries ignores userId in places lookup', X, 'places.get(userId + "/" + a.pkg)', 'places.get(a.pkg)'),
     ('controller: sendCountries falls back to bare pkg for non-zero user', X, 'if (country == null && userId == 0) {', 'if (country == null) {'),
     ('controller: sendCountries ignores userId in choiceOf', X, 'choices.choiceOf(userId, a.pkg)) == Presenter.Exit.COUNTRY', 'choices.choiceOf(0, a.pkg)) == Presenter.Exit.COUNTRY'),

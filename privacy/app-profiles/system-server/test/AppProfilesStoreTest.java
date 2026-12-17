@@ -124,12 +124,14 @@ public final class AppProfilesStoreTest {
         recomputeCrc(trailing);
         check(AppProfilesStore.decode(trailing) == AppProfilesStore.EMPTY, "trailing byte rejected");
 
-        // Oversize buffer with valid framing and valid CRC (exceeds MAX_ENCODED_BYTES = 262144).
+        // Oversize buffer with a valid CRC (exceeds MAX_ENCODED_BYTES = 262144). AP-REV-09: no valid store reaches that
+        // size (193145 B is the most the per-field bounds allow), so the payload is the valid store padded with zeros and
+        // the trailing-byte check rejects it as well as the length guard: this proves the rejection, not the guard alone.
         {
             byte[] oversize = new byte[AppProfilesStore.MAX_ENCODED_BYTES + 1];
             System.arraycopy(valid, 0, oversize, 0, valid.length - 4);
             recomputeCrc(oversize);
-            check(oversize.length > AppProfilesStore.MAX_ENCODED_BYTES, "constructed valid oversize payload");
+            check(oversize.length > AppProfilesStore.MAX_ENCODED_BYTES, "zero-padded oversize payload");
             check(AppProfilesStore.decode(oversize) == AppProfilesStore.EMPTY, "valid oversize buffer rejected");
         }
 

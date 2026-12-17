@@ -85,6 +85,11 @@ public final class Choices {
         return slash < 0 ? 0 : Integer.parseInt(canonicalKey.substring(0, slash));
     }
 
+    /** Extracts the package from a canonical key. */
+    public static String packageOfKey(String canonicalKey) {
+        return canonicalKey.substring(canonicalKey.indexOf('/') + 1);
+    }
+
     private static int countForUser(Set<String> keys, int userId) {
         return ofUser(keys, userId).size();
     }

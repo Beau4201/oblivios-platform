@@ -584,6 +584,14 @@ public final class HostChecks {
         check(o.size() == 3 && o.get(0).pkg.equals("org.a.alpha") && o.get(0).company == 7 && "Example Ads".equals(o.get(0).companyName)
                 && o.get(2).company == 8 && o.get(2).companyName == null, "override rows sorted by package and company");
         check(Presenter.overrideRows(new Choices(), names).isEmpty(), "no overrides");
+        // AP-REV-03: an override of an App Profile is listed with its user, not dropped.
+        Choices slotted = new Choices();
+        slotted.setShowsAddress(0, "com.whatsapp", 7, true);
+        slotted.setShowsAddress(11, "com.whatsapp", 8, true);
+        List<Presenter.OverrideRow> so = Presenter.overrideRows(slotted, names);
+        check(so.size() == 2 && so.get(0).userId == 0 && so.get(0).pkg.equals("com.whatsapp") && so.get(0).company == 7
+                && so.get(1).userId == 11 && so.get(1).pkg.equals("com.whatsapp") && so.get(1).company == 8,
+                "override rows keep the user of an App Profile (AP-REV-03)");
     }
 
     // ---- ControlCodec ---------------------------------------------------------------------------------------------

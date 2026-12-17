@@ -50,6 +50,16 @@ final class AppIndex {
         return pkg;
     }
 
+    /** The label of an app of {@code userId}, or the package name when it is not listed. */
+    String label(int userId, String pkg) {
+        for (Presenter.Listed l : listed) {
+            if (l.userId == userId && l.pkg.equals(pkg)) {
+                return l.label;
+            }
+        }
+        return pkg;
+    }
+
     static String keyOf(int userId, String pkg) {
         return userId + "/" + pkg;
     }

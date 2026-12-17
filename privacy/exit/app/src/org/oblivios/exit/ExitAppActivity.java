@@ -367,7 +367,7 @@ public final class ExitAppActivity extends SpaceActivity {
                 } else {
                     twRow.setSummary(R.string.tripwire_app_row_empty);
                 }
-                twRow.setIntent(TripwireAppActivity.intentFor(ctx, 0, pkg));
+                twRow.setIntent(TripwireAppActivity.intentFor(ctx, userId, pkg));
                 group.addPreference(twRow);
             }
 

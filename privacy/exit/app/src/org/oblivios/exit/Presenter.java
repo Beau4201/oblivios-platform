@@ -3,6 +3,7 @@ package org.oblivios.exit;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
@@ -55,12 +56,18 @@ public final class Presenter {
     }
 
     public static final class OverrideRow {
+        public final int userId;
         public final String pkg;
         public final int company;
         /** The company's name, or null when the list does not know it. */
         public final String companyName;
 
         OverrideRow(String pkg, int company, String companyName) {
+            this(0, pkg, company, companyName);
+        }
+
+        OverrideRow(int userId, String pkg, int company, String companyName) {
+            this.userId = userId;
             this.pkg = pkg;
             this.company = company;
             this.companyName = companyName;
@@ -133,11 +140,15 @@ public final class Presenter {
     /** Every (app, company) pair with "show my address", sorted by package and company. */
     public static List<OverrideRow> overrideRows(Choices choices, CompanyNames names) {
         List<OverrideRow> rows = new ArrayList<>();
-        for (String pkg : choices.packagesWithOverrides()) {
-            for (int company : choices.shownCompanies(pkg)) {
-                rows.add(new OverrideRow(pkg, company, names.nameOf(company)));
+        for (String key : choices.packagesWithOverrides()) {
+            int userId = Choices.userIdOfKey(key);
+            String pkg = Choices.packageOfKey(key);
+            for (int company : choices.shownCompanies(userId, pkg)) {
+                rows.add(new OverrideRow(userId, pkg, company, names.nameOf(company)));
             }
         }
+        // The keys sort a slot ("11/pkg") before user 0 ("pkg"): list by package, then user, then company.
+        rows.sort(Comparator.comparing((OverrideRow r) -> r.pkg).thenComparingInt(r -> r.userId).thenComparingInt(r -> r.company));
         return rows;
     }
 }

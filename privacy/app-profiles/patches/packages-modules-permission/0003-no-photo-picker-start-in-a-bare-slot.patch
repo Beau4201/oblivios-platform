@@ -1,0 +1,73 @@
+From 574f9ccc2ffea5ef6cd94696f84cdcde15f3c126 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 15:42:33 +0100
+Subject: [PATCH] app-profiles: no photo picker start in a bare slot
+ (AP-REV-04)
+
+The slot installs no MediaProvider module, so ACTION_USER_SELECT_IMAGES_FOR_APP resolves nothing there and the start threw. openPhotoPickerForApp reports whether it started; the model drops its pending result callback when it did not.
+---
+ .../ui/model/GrantPermissionsViewModel.kt       | 17 +++++++++++------
+ .../permission/utils/KotlinUtils.kt             | 11 ++++++++++-
+ 2 files changed, 21 insertions(+), 7 deletions(-)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/GrantPermissionsViewModel.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/GrantPermissionsViewModel.kt
+index 31586a7..4872f48 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/GrantPermissionsViewModel.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/GrantPermissionsViewModel.kt
+@@ -1176,12 +1176,17 @@ class GrantPermissionsViewModel(
+             return
+         }
+         setPhotoPickerCallback()
+-        openPhotoPickerForApp(
+-            activity,
+-            packageInfo.uid,
+-            unfilteredAffectedPermissions,
+-            PHOTO_PICKER_REQUEST_CODE,
+-        )
++        if (
++            !openPhotoPickerForApp(
++                activity,
++                packageInfo.uid,
++                unfilteredAffectedPermissions,
++                PHOTO_PICKER_REQUEST_CODE,
++            )
++        ) {
++            // AP-REV-04: nothing was started, so no result will come; the next tap may try again.
++            activityResultCallback = null
++        }
+     }
+ 
+     private fun setPhotoPickerCallback() {
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt b/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
+index 5dfdfdf..2a05a5a 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
+@@ -629,7 +629,7 @@ object KotlinUtils {
+         uid: Int,
+         requestedPermissions: List<String>,
+         requestCode: Int,
+-    ) {
++    ): Boolean {
+         // A clone profile doesn't have a MediaProvider. If the app's user is a clone profile, open
+         // the photo picker in the parent profile
+         val appUser = UserHandle.getUserHandleForUid(uid)
+@@ -647,7 +647,16 @@ object KotlinUtils {
+             Intent(MediaStore.ACTION_USER_SELECT_IMAGES_FOR_APP)
+                 .putExtra(Intent.EXTRA_UID, uid)
+                 .setType(getMimeTypeForPermissions(requestedPermissions))
++        // ObliviOS (AP-REV-04): an App Profile slot installs no MediaProvider module (it shares user 0's), so no
++        // picker activity resolves there and the start would throw ActivityNotFoundException.
++        if (userManager.isAppSlotProfile &&
++            activity.createContextAsUser(appUser, 0).packageManager.resolveActivity(pickerIntent, 0) == null
++        ) {
++            Log.w(LOG_TAG, "No photo picker in the App Profile user of uid $uid")
++            return false
++        }
+         activity.startActivityForResultAsUser(pickerIntent, requestCode, user)
++        return true
+     }
+ 
+     /** Return a specific MIME type, if a set of permissions is associated with one */
+-- 
+2.47.3
+
