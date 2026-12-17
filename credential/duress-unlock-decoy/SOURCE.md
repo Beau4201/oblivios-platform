@@ -1325,6 +1325,16 @@ Written on `packages/modules/Bluetooth` `5e46e19d79` (equal on the build and emu
 | --- | --- | --- | --- |
 | `packages-modules-bluetooth/0003` | `DUR-100` | `GetBtSnoopMode` defaults to `disabled` also on userdebug and eng, where upstream writes a filtered log whose file carries the time and the user of the last run of Bluetooth; `persist.bluetooth.btsnoopdefaultmode` and the developer option still turn a log on. In `disabled` the logger deletes the existing filtered and unfiltered logs when it starts (`ADR-467`) | `clang -fsyntax-only` of `snoop_logger.cc` with the emulator build's flags: 0 errors in base and patched, 1 with a planted error; no unit test (one default); no upstream test names the default; not run |
 
+### No etag at a user switch, and the storage service stays awake (DUR-101, DUR-186)
+
+Written on the build tree's `frameworks/base` `48fb1cc5e772` in `.worktrees/return-fixes` (made with `git init`). Not
+landed, not built.
+
+| Patch | Row | Change | Checked |
+| --- | --- | --- | --- |
+| `frameworks-base/0087` | `DUR-101` | `ZenModeHelper` writes no `zen_mode_config_etag` when the configuration's user changes; it notifies the observers of the setting instead. The etag hashes the condition state and the activation times of each rule, which differ between the owner and a decoy with the same rules | type-checked, `typecheck: OK` with 0 errors, `FAILED` with `TC_PROBE_ALL=1`; no test; not run |
+| `frameworks-base/0088` | `DUR-186` | Changes what runs in a decoy session. The quiesce no longer freezes the media provider of a quiesced user (`StorageManagerInternal.isExternalStorageService`): it serves that user's storage over FUSE, and every process that touched it blocked. `AnrHelper` reports no ANR for a process whose freeze the quiesce holds | type-checked as above; `quiesceLeavesTheStorageServiceRunning` added to `RealUserQuiescerTest`, not compiled, not run |
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why

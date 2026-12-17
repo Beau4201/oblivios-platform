@@ -1,0 +1,55 @@
+From aeb206c2e8700220467a4a3b03de3bc2ec5623e4 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 04:34:43 +0100
+Subject: [PATCH] app-profiles: skip the carrier app pass for a user without
+ the telephony package (PRF-026)
+
+---
+ .../internal/telephony/CarrierAppUtils.java     | 17 +++++++++++++++--
+ 1 file changed, 15 insertions(+), 2 deletions(-)
+
+diff --git a/telephony/common/com/android/internal/telephony/CarrierAppUtils.java b/telephony/common/com/android/internal/telephony/CarrierAppUtils.java
+index b69a25d..388c276 100644
+--- a/telephony/common/com/android/internal/telephony/CarrierAppUtils.java
++++ b/telephony/common/com/android/internal/telephony/CarrierAppUtils.java
+@@ -88,6 +88,9 @@ public final class CarrierAppUtils {
+         Map<String, List<CarrierAssociatedAppEntry>> systemCarrierAssociatedAppsDisabledUntilUsed =
+                 config.getDisabledUntilUsedPreinstalledCarrierAssociatedAppEntries();
+         ContentResolver contentResolver = getContentResolverForUser(context, userId);
++        if (contentResolver == null) {
++            return;
++        }
+         disableCarrierAppsUntilPrivileged(callingPackage, telephonyManager, contentResolver,
+                 userId, systemCarrierAppsDisabledUntilUsed,
+                 systemCarrierAssociatedAppsDisabledUntilUsed, context);
+@@ -116,15 +119,25 @@ public final class CarrierAppUtils {
+         Map<String, List<CarrierAssociatedAppEntry>> systemCarrierAssociatedAppsDisabledUntilUsed =
+                 config.getDisabledUntilUsedPreinstalledCarrierAssociatedAppEntries();
+         ContentResolver contentResolver = getContentResolverForUser(context, userId);
++        if (contentResolver == null) {
++            return;
++        }
+         disableCarrierAppsUntilPrivileged(callingPackage, null /* telephonyManager */,
+                 contentResolver, userId, systemCarrierAppsDisabledUntilUsed,
+                 systemCarrierAssociatedAppsDisabledUntilUsed, context);
+     }
+ 
++    /** Returns null for a user in which the caller's own package is not installed. */
+     private static ContentResolver getContentResolverForUser(Context context,
+             @UserIdInt int userId) {
+-        Context userContext = context.createContextAsUser(UserHandle.of(userId), 0);
+-        return userContext.getContentResolver();
++        // ObliviOS (PRF-026): an app slot is a profile without the telephony package, and it is
++        // announced as a foreground user like any other profile.
++        try {
++            return context.createContextAsUser(UserHandle.of(userId), 0).getContentResolver();
++        } catch (IllegalStateException e) {
++            Log.i(TAG, "No package of the caller for user " + userId);
++            return null;
++        }
+     }
+ 
+     private static boolean isUpdatedSystemApp(ApplicationInfo ai) {
+-- 
+2.47.3
+

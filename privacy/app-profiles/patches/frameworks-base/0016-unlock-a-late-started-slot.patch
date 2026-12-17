@@ -1,0 +1,57 @@
+From 09f1766b9b99977a44c965a53fb530ed37bf802f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 04:31:31 +0100
+Subject: [PATCH] app-profiles: unlock an app slot that starts after the owner
+ was verified (PRF-016)
+
+---
+ .../locksettings/LockSettingsService.java       | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/services/core/java/com/android/server/locksettings/LockSettingsService.java b/services/core/java/com/android/server/locksettings/LockSettingsService.java
+index b35a6b1..06c9e34 100644
+--- a/services/core/java/com/android/server/locksettings/LockSettingsService.java
++++ b/services/core/java/com/android/server/locksettings/LockSettingsService.java
+@@ -193,6 +193,7 @@ import java.util.NoSuchElementException;
+ import java.util.Objects;
+ import java.util.Set;
+ import java.util.StringJoiner;
++import java.util.concurrent.ConcurrentHashMap;
+ import java.util.concurrent.CopyOnWriteArrayList;
+ import java.util.concurrent.CountDownLatch;
+ import java.util.concurrent.TimeUnit;
+@@ -944,8 +945,21 @@ public class LockSettingsService extends ILockSettings.Stub {
+ 
+     private void onUserStarting(final int userId) {
+         maybeShowEncryptionNotificationForUser(userId, "user started");
++        // ObliviOS (PRF-016): a duress return verifies the owner while the app slots are stopped, so
++        // unlockUser could only cache their unified challenge. Spend it when the slot starts, and
++        // only while the owner is the current user: never in a decoy session.
++        if (mSlotsAwaitingUnlock.remove(userId)) {
++            mHandler.post(() -> {
++                if (ActivityManager.getCurrentUser() == UserHandle.USER_SYSTEM) {
++                    tryUnlockWithCachedUnifiedChallenge(userId);
++                }
++            });
++        }
+     }
+ 
++    /** ObliviOS (PRF-016): app slots that were not running when the owner's credential matched. */
++    private final Set<Integer> mSlotsAwaitingUnlock = ConcurrentHashMap.newKeySet();
++
+     /**
+      * Removes the LSS state for the given userId if the userId was reused without its LSS state
+      * being fully removed.
+@@ -1915,6 +1929,9 @@ public class LockSettingsService extends ILockSettings.Stub {
+                     } catch (GeneralSecurityException | IOException e) {
+                         Slog.d(TAG, "Cache unified profile password failed", e);
+                     }
++                    if (UserManager.USER_TYPE_PROFILE_APP_SLOT.equals(profile.userType)) {
++                        mSlotsAwaitingUnlock.add(profile.id);
++                    }
+                 }
+             }
+             // Now we have unlocked the parent user and attempted to unlock the profile we should
+-- 
+2.47.3
+
