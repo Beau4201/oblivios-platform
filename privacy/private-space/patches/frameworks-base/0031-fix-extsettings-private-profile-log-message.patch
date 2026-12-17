@@ -1,0 +1,33 @@
+From cb306ca8f382dbed064c88d00c37718c37f09273 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 15:41:37 +0100
+Subject: [PATCH 31/32] fix ExtSettings.isPrivateProfileUser warning text
+
+---
+ core/java/android/ext/settings/ExtSettings.java | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/core/java/android/ext/settings/ExtSettings.java b/core/java/android/ext/settings/ExtSettings.java
+index 00feca2..3b2d200 100644
+--- a/core/java/android/ext/settings/ExtSettings.java
++++ b/core/java/android/ext/settings/ExtSettings.java
+@@ -180,7 +180,7 @@ public class ExtSettings {
+     static boolean isPrivateProfileUser(Context ctx, int userId) {
+         UserManager um = ctx.getSystemService(UserManager.class);
+         if (um == null) {
+-            Log.w("ExtSettings", "UserManager unavailable; defaulting delayed-locking disallow "
++            Log.w("ExtSettings", "UserManager unavailable; defaulting private-profile check "
+                     + "to false for user " + userId);
+             return false;
+         }
+@@ -192,7 +192,7 @@ public class ExtSettings {
+             return ui != null && ui.isPrivateProfile();
+         } catch (SecurityException e) {
+             Log.w("ExtSettings", "SecurityException checking private profile for user " + userId
+-                    + "; defaulting delayed-locking disallow to false", e);
++                    + "; defaulting private-profile check to false", e);
+             return false;
+         }
+     }
+-- 
+2.47.3
