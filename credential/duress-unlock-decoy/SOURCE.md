@@ -1317,6 +1317,14 @@ Written on the build tree's `packages/apps/Settings` `276f39733b3`. Landed by `g
 | --- | --- | --- | --- |
 | `packages-apps-settings/0073` | `DUR-069` | the finger list sets the list padding of the stock expressive theme (16 dp) before its layout is built; the card drawable insets each row by `?android:attr/listPreferredItemPaddingStart`, which the set-up theme of the activity resolves to 24 dp | a javac of the activity on the build server: 0 errors in base and head, 1 with a planted error; the new resource compiles with `aapt2`; no unit test (a picture); not run |
 
+### The page colour of the finger list (DUR-069)
+
+Written on 2026-12-17 on the theme file of `packages/apps/Settings` `a2ffdb02d5f` (build tree, after `0073`). Not landed.
+
+| Patch | Row | Change | Checked |
+| --- | --- | --- | --- |
+| `packages-apps-settings/0074` | `DUR-069` | the finger list sets `android:colorBackground` and `android:windowBackground` to `settingslib_materialColorSurfaceContainer`, the page colour of the stock fingerprint page; the set-up theme of the activity resolves the layout background to `system_neutral1_50` | `git apply --check` on the emulator tree; `aapt2 compile` of the file; no unit test (a picture); not run |
+
 ### No Bluetooth snoop log by default (DUR-100)
 
 Written on `packages/modules/Bluetooth` `5e46e19d79` (equal on the build and emulator trees). Landed on 2026-12-17 with
