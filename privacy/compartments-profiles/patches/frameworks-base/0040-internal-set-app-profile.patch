@@ -1,0 +1,54 @@
+From 89ef46949e7224938ea43d0db4c8362e8c51ca16 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 05:56:22 +0100
+Subject: [PATCH] compartments: add CompartmentsInternal.setAppProfile for App
+ Profiles (AP-01)
+
+---
+ .../server/compartments/CompartmentsInternal.java     |  7 +++++++
+ .../compartments/CompartmentsPolicyService.java       | 11 +++++++++++
+ 2 files changed, 18 insertions(+)
+
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsInternal.java b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
+index 4c44b74..f1e9447 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsInternal.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
+@@ -24,6 +24,13 @@ public interface CompartmentsInternal {
+      */
+     boolean locationWithheld(int uid);
+ 
++    /**
++     * Sets the Compartments profile for {@code (userId, packageName)} (for example, when an App Profile is created with an
++     * explicit initial identity level, ADR-371). Throws {@link IllegalArgumentException} if the arguments are invalid or the
++     * package cannot be configured.
++     */
++    void setAppProfile(int userId, String packageName, int profile);
++
+     /**
+      * Removes any stored Compartments policy entry for {@code (userId, packageName)} (for example, when an App Profile is
+      * deleted, ADR-371). No-op when no entry exists or arguments are invalid.
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+index b413121..b7d62e6 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+@@ -1203,6 +1203,17 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+             return UserHandle.isApp(uid) && mWithheld.contains(uid);
+         }
+ 
++        @Override
++        public void setAppProfile(int userId, String packageName, int profile) {
++            if (!PolicyStore.validUserId(userId) || !PolicyStore.validPackage(packageName)) {
++                throw new IllegalArgumentException("invalid userId or packageName");
++            }
++            Profile p = profileOf(profile);
++            requireSettableApp(userId, packageName);
++            change(-1, profile,
++                    s -> s.withApp(userId, packageName, s.policyOf(userId, packageName).withProfile(p)));
++        }
++
+         @Override
+         public void removeAppPolicy(int userId, String packageName) {
+             if (!PolicyStore.validUserId(userId) || !PolicyStore.validPackage(packageName)
+-- 
+2.47.3
+
