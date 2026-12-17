@@ -1052,6 +1052,16 @@ public final class HostChecks {
                 && mixed.choiceOf(0, "com.whatsapp") == Choices.Choice.OPEN,
                 "forgetApp clears slot 12 copy only");
         check(!mixed.forgetApp(12, "com.whatsapp"), "forgetApp returns false when already clean");
+        // AP-REV-16: the choices of the owner (user 0) survive an uninstall; only a slot copy is forgotten.
+        Choices owner = new Choices();
+        owner.set(0, "com.whatsapp", Choices.Choice.TOR);
+        owner.set(0, "org.signal", Choices.Choice.OPEN);
+        owner.setShowsAddress(0, "com.whatsapp", 7, true);
+        check(!owner.forgetApp(0, "com.whatsapp") && !owner.forgetApp(0, "org.signal")
+                && owner.choiceOf(0, "com.whatsapp") == Choices.Choice.TOR
+                && owner.choiceOf(0, "org.signal") == Choices.Choice.OPEN
+                && owner.shownCompanies(0, "com.whatsapp").length == 1,
+                "forgetApp leaves the choices of user 0");
         Choices ofSpace = new Choices();
         ofSpace.set(11, "a.b", Choices.Choice.TOR);
         List<Presenter.Listed> spaceApps = Arrays.asList(new Presenter.Listed("a.b", "A", 1110100));

@@ -31,6 +31,8 @@ U, C, K, P, L, D, X, DC, RC, LK, PRE, CN, TN, ST, PR = (J + n + ".java" for n in
 
 # (name, file, old, new)
 MUTATIONS = [
+    # AP-REV-16
+    ("choices: forgetApp forgets the choices of user 0", C, "if (userId <= 0) {\n            return false;\n        }\n        String key = keyOf(userId, pkg);", "String key = keyOf(userId, pkg);"),
     # UidRanges
     ("uid: a negative user id", U, "if (userId < 0 || userId > MAX_USER) {", "if (userId > MAX_USER) {"),
     ("uid: the largest user id off by one", U, "userId > MAX_USER", "userId >= MAX_USER"),
@@ -409,7 +411,7 @@ MUTATIONS = [
     ('identity: the owner follows Substituted', PR, 'return userId == 0 ? deviceDefault : PROFILE_ISOLATED;', 'return PROFILE_ISOLATED;'),
     ('choices: a removed user keeps its Open apps', C, '| open.removeIf(k -> userIdOfKey(k) == userId)', '| false'),
     ('choices: a removed user keeps its shown addresses', C, '| shown.keySet().removeIf(k -> userIdOfKey(k) == userId);', '| false;'),
-    ('choices: the owner can be forgotten', C, 'if (userId <= 0) {', 'if (userId < 0) {'),
+    ('choices: the owner can be forgotten', C, 'if (userId <= 0) {\n            throw new IllegalArgumentException', 'if (userId < 0) {\n            throw new IllegalArgumentException'),
     ('choices: the apps of every user are counted', C, 'if (userIdOfKey(k) == userId) {\n                out.add(k);', 'if (true) {\n                out.add(k);'),
     ('choices: the Open apps are the Tor apps', C, 'return ofUser(open, userId);', 'return ofUser(tor, userId);'),
 ]

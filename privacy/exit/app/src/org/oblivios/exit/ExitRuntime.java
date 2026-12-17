@@ -245,7 +245,7 @@ final class ExitRuntime {
         });
     }
 
-    /** ObliviOS (AP-07): an uninstalled app copy (including in a shared APP_SLOT) leaves no choice behind. */
+    /** ObliviOS (AP-07): an uninstalled app copy of a slot user leaves no choice behind; the choices of user 0 stay (AP-REV-16). */
     private void forgetApp(int userId, String pkg) {
         if (userId < 0 || pkg == null) {
             return;

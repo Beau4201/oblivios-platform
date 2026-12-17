@@ -190,8 +190,15 @@ public final class Choices {
                 | shown.keySet().removeIf(k -> userIdOfKey(k) == userId);
     }
 
-    /** ObliviOS (AP-07): forgets Tor/Open/override choices for one uninstalled {@code (userId, pkg)} copy. */
+    /**
+     * ObliviOS (AP-07): forgets Tor/Open/override choices for one uninstalled {@code (userId, pkg)} copy. Never for user 0
+     * (AP-REV-16): a recycled user id exists only above 0, and the choice of an owner app must survive an uninstall and a
+     * reinstall, or an app set to Tor would take the default exit without a notice.
+     */
     public boolean forgetApp(int userId, String pkg) {
+        if (userId <= 0) {
+            return false;
+        }
         String key = keyOf(userId, pkg);
         if (key == null) {
             return false;
