@@ -1,0 +1,101 @@
+From 1df119c0ca4c6d8aac2ae07962bf90bb81155053 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 15:24:52 +0100
+Subject: [PATCH 21/22] close remaining private space visibility oracles in AMS
+ and UMS
+
+---
+ .../server/am/ActivityManagerService.java        | 14 ++++++++++++--
+ .../android/server/pm/UserManagerInternal.java   |  6 ++++++
+ .../android/server/pm/UserManagerService.java    | 16 +++++++++++++++-
+ 3 files changed, 33 insertions(+), 3 deletions(-)
+
+diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
+index a514276..0645fe9 100644
+--- a/services/core/java/com/android/server/am/ActivityManagerService.java
++++ b/services/core/java/com/android/server/am/ActivityManagerService.java
+@@ -17488,12 +17488,22 @@ public class ActivityManagerService extends IActivityManager.Stub
+ 
+     @Override
+     public boolean isUserRunning(int userId, int flags) {
+-        if (!mUserController.isSameProfileGroup(userId, UserHandle.getCallingUserId())
++        final int callingUid = Binder.getCallingUid();
++        final int callingUserId = UserHandle.getUserId(callingUid);
++        final UserManagerInternal umInternal =
++                LocalServices.getService(UserManagerInternal.class);
++        // ObliviOS (PS-18): a hidden profile (Private Space) is not treated as the caller's
++        // profile group for unauthorized callers, matching HiddenProfileGate in UserManagerService.
++        final boolean sameGroup = callingUserId == userId
++                || (mUserController.isSameProfileGroup(userId, callingUserId)
++                        && umInternal != null
++                        && !umInternal.hidesProfileFromCaller(callingUid, userId));
++        if (!sameGroup
+                 && checkCallingPermission(INTERACT_ACROSS_USERS)
+                     != PackageManager.PERMISSION_GRANTED) {
+             String msg = "Permission Denial: isUserRunning() from pid="
+                     + Binder.getCallingPid()
+-                    + ", uid=" + Binder.getCallingUid()
++                    + ", uid=" + callingUid
+                     + " requires " + INTERACT_ACROSS_USERS;
+             Slog.w(TAG, msg);
+             throw new SecurityException(msg);
+diff --git a/services/core/java/com/android/server/pm/UserManagerInternal.java b/services/core/java/com/android/server/pm/UserManagerInternal.java
+index 4bf3e16..f5647a1 100644
+--- a/services/core/java/com/android/server/pm/UserManagerInternal.java
++++ b/services/core/java/com/android/server/pm/UserManagerInternal.java
+@@ -694,6 +694,12 @@ public abstract class UserManagerInternal {
+      */
+     public abstract void setDeviceOwnerUserId(@CanBeNULL @UserIdInt int userId);
+ 
++    /**
++     * ObliviOS (PS-18): whether a hidden profile ({@code targetUserId}) must be hidden from
++     * {@code callingUid} as if the user did not exist.
++     */
++    public abstract boolean hidesProfileFromCaller(int callingUid, @UserIdInt int targetUserId);
++
+     /**
+      * Checks whether to show a notification for sounds (e.g., alarms, timers, etc.) from background
+      * users.
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index ab8aa66..c7b5ec4 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -2575,6 +2575,7 @@ public class UserManagerService extends IUserManager.Stub {
+      */
+     private void ensureCanModifyQuietMode(String callingPackage, int callingUid,
+             @UserIdInt int targetUserId, boolean startIntent, boolean dontAskCredential) {
++        final boolean remote = HiddenProfileGate.takeRemote();
+         verifyCallingPackage(callingPackage, callingUid);
+ 
+         if (hasManageUsersPermission()) {
+@@ -2588,7 +2589,10 @@ public class UserManagerService extends IUserManager.Stub {
+             throw new SecurityException("MANAGE_USERS permission is required to disable quiet "
+                     + "mode without credentials.");
+         }
+-        if (!isSameProfileGroupNoChecks(UserHandle.getUserId(callingUid), targetUserId)) {
++        final int callingUserId = UserHandle.getUserId(callingUid);
++        // ObliviOS (PS-18): a hidden profile must throw the same exception as an unknown user id.
++        if (!isSameProfileGroupNoChecks(callingUserId, targetUserId)
++                || hidesProfile(remote, callingUserId, targetUserId)) {
+             throw new SecurityException("MANAGE_USERS permission is required to modify quiet mode "
+                     + "for a different profile group.");
+         }
+@@ -9716,6 +9720,16 @@ public class UserManagerService extends IUserManager.Stub {
+             }
+         }
+ 
++        @Override
++        public boolean hidesProfileFromCaller(int callingUid, @UserIdInt int targetUserId) {
++            return HiddenProfileGate.hides(
++                    true,
++                    isHiddenProfileId(targetUserId),
++                    UserHandle.getUserId(callingUid),
++                    targetUserId,
++                    () -> callerMayKnowHiddenProfiles(callingUid));
++        }
++
+     } // class LocalService
+ 
+     /**
+-- 
+2.47.3
