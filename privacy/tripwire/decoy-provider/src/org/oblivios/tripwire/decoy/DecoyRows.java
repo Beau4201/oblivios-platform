@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: Apache-2.0
+package org.oblivios.tripwire.decoy;
+
+import android.provider.CalendarContract;
+import android.provider.CalendarContract.Calendars;
+import android.provider.CalendarContract.Events;
+import android.provider.CalendarContract.Instances;
+import android.provider.CallLog.Calls;
+import android.provider.ContactsContract.CommonDataKinds.Phone;
+import android.provider.ContactsContract.CommonDataKinds.StructuredName;
+import android.provider.ContactsContract.Contacts;
+import android.provider.ContactsContract.Data;
+import android.provider.ContactsContract.PhoneLookup;
+import android.provider.ContactsContract.RawContacts;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.StringJoiner;
+import java.util.TreeMap;
+import org.oblivios.decoy.content.TripwirePersona;
+import org.oblivios.decoy.content.surface.CalEvent;
+import org.oblivios.decoy.content.surface.Call;
+import org.oblivios.decoy.content.surface.Contact;
+import org.oblivios.decoy.content.surface.ContactNumber;
+
+/**
+ * The persona as the rows of the public provider contracts (ADR-470), and the SQL of the tables that hold them. Only
+ * contract constants of the platform are used, which the compiler inlines, so a host test runs this without a device.
+ * A value is a Long or a String; a column without a value is left out. No value may name what is served.
+ */
+public final class DecoyRows {
+    private static final long JULIAN_EPOCH_DAY = 2440588L;
+    private static final long CALENDAR_ID = 1L;
+    private static final String UTC = "UTC";
+
+    private DecoyRows() {}
+
+    public static Map<String, List<Map<String, Object>>> contacts(TripwirePersona persona) {
+        List<Map<String, Object>> contacts = new ArrayList<>();
+        List<Map<String, Object>> raw = new ArrayList<>();
+        List<Map<String, Object>> data = new ArrayList<>();
+        List<Map<String, Object>> lookup = new ArrayList<>();
+        for (int i = 0; i < persona.contacts().size(); i++) {
+            Contact contact = persona.contacts().get(i);
+            ContactNumber number = contact.numbers().get(0);
+            long id = i + 1L;
+            String key = "0r" + id + "-" + Integer.toHexString(contact.label().hashCode()).toUpperCase(Locale.ROOT);
+
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put(Contacts._ID, id);
+            row.put(Contacts.LOOKUP_KEY, key);
+            row.put(Contacts.DISPLAY_NAME, contact.label());
+            row.put(Contacts.DISPLAY_NAME_ALTERNATIVE, contact.label());
+            row.put(Contacts.SORT_KEY_PRIMARY, contact.label());
+            row.put(Contacts.HAS_PHONE_NUMBER, 1L);
+            row.put(Contacts.STARRED, 0L);
+            row.put(Contacts.IN_VISIBLE_GROUP, 1L);
+            row.put(Contacts.CONTACT_LAST_UPDATED_TIMESTAMP, contact.changed().toEpochMilli());
+            contacts.add(row);
+
+            Map<String, Object> rawRow = new LinkedHashMap<>();
+            rawRow.put(RawContacts._ID, id);
+            rawRow.put(RawContacts.CONTACT_ID, id);
+            rawRow.put(RawContacts.DISPLAY_NAME_PRIMARY, contact.label());
+            rawRow.put(RawContacts.DELETED, 0L);
+            raw.add(rawRow);
+
+            Map<String, Object> name = dataRow(id, key, contact.label(), StructuredName.CONTENT_ITEM_TYPE);
+            name.put(Data._ID, 2 * id - 1);
+            name.put(Data.DATA1, contact.label());
+            data.add(name);
+
+            Map<String, Object> phone = dataRow(id, key, contact.label(), Phone.CONTENT_ITEM_TYPE);
+            phone.put(Data._ID, 2 * id);
+            phone.put(Data.DATA1, number.stored());
+            phone.put(Data.DATA2, (long) Phone.TYPE_HOME);
+            phone.put(Data.DATA4, number.e164());
+            data.add(phone);
+
+            Map<String, Object> found = new LinkedHashMap<>();
+            found.put(PhoneLookup._ID, id);
+            found.put(Data.CONTACT_ID, id);
+            found.put(PhoneLookup.LOOKUP_KEY, key);
+            found.put(PhoneLookup.DISPLAY_NAME, contact.label());
+            found.put(PhoneLookup.NUMBER, number.stored());
+            found.put(PhoneLookup.NORMALIZED_NUMBER, number.e164());
+            found.put(PhoneLookup.TYPE, (long) Phone.TYPE_HOME);
+            lookup.add(found);
+        }
+        return Map.of("contacts", contacts, "raw_contacts", raw, "data", data, "phone_lookup", lookup);
+    }
+
+    private static Map<String, Object> dataRow(long contactId, String key, String label, String mimeType) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put(Data.RAW_CONTACT_ID, contactId);
+        row.put(Data.CONTACT_ID, contactId);
+        row.put(Data.LOOKUP_KEY, key);
+        row.put(Data.DISPLAY_NAME, label);
+        row.put(Data.MIMETYPE, mimeType);
+        row.put(Data.HAS_PHONE_NUMBER, 1L);
+        row.put(Data.STARRED, 0L);
+        row.put(Data.IS_PRIMARY, 0L);
+        row.put(Data.IS_SUPER_PRIMARY, 0L);
+        row.put(Data.IN_VISIBLE_GROUP, 1L);
+        return row;
+    }
+
+    public static Map<String, List<Map<String, Object>>> calls(TripwirePersona persona) {
+        Map<String, String> names = new HashMap<>();
+        for (Contact contact : persona.contacts()) {
+            names.putIfAbsent(contact.numbers().get(0).e164(), contact.label());
+        }
+        List<Map<String, Object>> calls = new ArrayList<>();
+        for (int i = 0; i < persona.calls().size(); i++) {
+            Call call = persona.calls().get(i);
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put(Calls._ID, i + 1L);
+            row.put(Calls.NUMBER, call.number());
+            row.put(Calls.TYPE, (long) switch (call.type()) {
+                case INCOMING -> Calls.INCOMING_TYPE;
+                case OUTGOING -> Calls.OUTGOING_TYPE;
+                case MISSED -> Calls.MISSED_TYPE;
+                case REJECTED -> Calls.REJECTED_TYPE;
+                case BLOCKED -> Calls.BLOCKED_TYPE;
+                case VOICEMAIL -> Calls.VOICEMAIL_TYPE;
+            });
+            row.put(Calls.DATE, call.at().toEpochMilli());
+            row.put(Calls.DURATION, (long) call.durationSeconds());
+            row.put(Calls.NUMBER_PRESENTATION, (long) Calls.PRESENTATION_ALLOWED);
+            if (names.containsKey(call.number())) {
+                row.put(Calls.CACHED_NAME, names.get(call.number()));
+                row.put(Calls.CACHED_NUMBER_TYPE, (long) Phone.TYPE_HOME);
+            }
+            row.put(Calls.NEW, 0L);
+            row.put(Calls.IS_READ, 1L);
+            row.put(Calls.FEATURES, 0L);
+            calls.add(row);
+        }
+        return Map.of("calls", calls);
+    }
+
+    /** The factory makes no thread (no message text has a source without a world), so both tables stay empty. */
+    public static Map<String, List<Map<String, Object>>> messages(TripwirePersona persona) {
+        return Map.of("sms", List.of(), "threads", List.of());
+    }
+
+    public static Map<String, List<Map<String, Object>>> calendar(TripwirePersona persona) {
+        Map<String, Object> calendar = new LinkedHashMap<>();
+        calendar.put(Calendars._ID, CALENDAR_ID);
+        calendar.put(Calendars.ACCOUNT_NAME, "local");
+        calendar.put(Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL);
+        calendar.put(Calendars.OWNER_ACCOUNT, "local");
+        calendar.put(Calendars.CALENDAR_DISPLAY_NAME, "");
+        calendar.put(Calendars.CALENDAR_ACCESS_LEVEL, (long) Calendars.CAL_ACCESS_OWNER);
+        calendar.put(Calendars.CALENDAR_TIME_ZONE, UTC);
+        calendar.put(Calendars.VISIBLE, 1L);
+        calendar.put(Calendars.SYNC_EVENTS, 1L);
+
+        List<Map<String, Object>> events = new ArrayList<>();
+        List<Map<String, Object>> instances = new ArrayList<>();
+        for (int i = 0; i < persona.events().size(); i++) {
+            CalEvent event = persona.events().get(i);
+            long id = i + 1L;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put(Events._ID, id);
+            row.put(Events.CALENDAR_ID, CALENDAR_ID);
+            row.put(Events.TITLE, event.title());
+            row.put(Events.DTSTART, event.start().toEpochMilli());
+            row.put(Events.DTEND, event.end().toEpochMilli());
+            row.put(Events.ALL_DAY, event.allDay() ? 1L : 0L);
+            row.put(Events.EVENT_TIMEZONE, UTC);
+            row.put(Events.EVENT_LOCATION, event.place());
+            row.put(Events.DESCRIPTION, event.description());
+            row.put(Events.DELETED, 0L);
+            row.put(Events.HAS_ALARM, 0L);
+            row.put(Calendars.VISIBLE, 1L);
+            events.add(row);
+
+            Map<String, Object> instance = new LinkedHashMap<>(row);
+            instance.put(Instances.EVENT_ID, id);
+            instance.put(Instances.BEGIN, event.start().toEpochMilli());
+            instance.put(Instances.END, event.end().toEpochMilli());
+            instance.put(Instances.START_DAY, julianDay(event.start()));
+            // the end is exclusive: the last day is the one that holds the instant before it
+            instance.put(Instances.END_DAY, julianDay(event.end().minusMillis(1)));
+            instance.put(Instances.START_MINUTE, 0L);
+            instance.put(Instances.END_MINUTE, 1440L);
+            instances.add(instance);
+        }
+        return Map.of("calendars", List.of(calendar), "events", events, "instances", instances);
+    }
+
+    private static long julianDay(Instant at) {
+        return at.atZone(ZoneOffset.UTC).toLocalDate().toEpochDay() + JULIAN_EPOCH_DAY;
+    }
+
+    /**
+     * The CREATE TABLE of the rows plus every column a provider may be asked for, so that a valid projection reads NULL
+     * and not an error. A column with values gets their type, so that a selection argument compares as in the real table.
+     */
+    public static String createTable(String table, List<Map<String, Object>> rows, Collection<String> asked) {
+        Map<String, String> columns = new LinkedHashMap<>();
+        columns.put("_id", "INTEGER PRIMARY KEY");
+        for (Map<String, Object> row : rows) {
+            row.forEach((name, value) -> columns.putIfAbsent(name, value instanceof Long ? "INTEGER" : "TEXT"));
+        }
+        // SQLite column names ignore case
+        Map<String, String> seen = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        seen.putAll(columns);
+        for (String name : asked) {
+            if (seen.put(name, "") == null) {
+                columns.putIfAbsent(name, "");
+            }
+        }
+        StringJoiner sql = new StringJoiner(", ", "CREATE TABLE " + quote(table) + " (", ")");
+        columns.forEach((name, type) -> sql.add(type.isEmpty() ? quote(name) : quote(name) + " " + type));
+        return sql.toString();
+    }
+
+    private static String quote(String name) {
+        return "\"" + name.replace("\"", "\"\"") + "\"";
+    }
+}

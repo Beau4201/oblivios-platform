@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: Apache-2.0
+// Host test of the persona to row mapping: compiled against android.jar for the contract names (constants are inlined),
+// run without it, so any call into the platform would fail here.
+
+import android.provider.CalendarContract.Calendars;
+import android.provider.CalendarContract.Events;
+import android.provider.CalendarContract.Instances;
+import android.provider.CallLog.Calls;
+import android.provider.ContactsContract.Contacts;
+import android.provider.ContactsContract.Data;
+import android.provider.ContactsContract.PhoneLookup;
+import android.provider.ContactsContract.RawContacts;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Collectors;
+import org.oblivios.decoy.content.TripwirePersona;
+import org.oblivios.decoy.content.TripwirePersonaFactory;
+import org.oblivios.decoy.content.country.Packs;
+import org.oblivios.decoy.content.surface.CalEvent;
+import org.oblivios.decoy.content.surface.Call;
+import org.oblivios.decoy.content.surface.CallType;
+import org.oblivios.decoy.content.surface.Contact;
+import org.oblivios.tripwire.decoy.DecoyRows;
+
+public final class DecoyRowsTest {
+    private static int passed;
+
+    public static void main(String[] args) {
+        Instant now = Instant.parse("2026-12-17T12:00:00Z");
+        TripwirePersona p = TripwirePersonaFactory.make(42L,
+                Packs.forDevice("nl", ZoneId.of("Europe/Amsterdam"), Locale.forLanguageTag("nl-NL")), now).orElseThrow();
+        contactsAgreeAcrossTables(p);
+        callsCarryTheContactAndTheNewestLast(p);
+        calendarCoversEveryEvent(p);
+        messagesAreEmptyButQueryable(p);
+        nothingNamesTheDecoy(p);
+        tableHoldsTheRowsAndTheAskedColumns();
+        System.out.println("DecoyRowsTest: " + passed + " tests PASSED");
+    }
+
+    private static void contactsAgreeAcrossTables(TripwirePersona p) {
+        Map<String, List<Map<String, Object>>> t = DecoyRows.contacts(p);
+        List<Map<String, Object>> contacts = t.get("contacts");
+        check(contacts.size() == p.contacts().size(), "one contacts row per contact");
+        check(t.get("raw_contacts").size() == contacts.size(), "one raw contact per contact");
+        check(t.get("data").size() == 2 * contacts.size(), "a name row and a number row per contact");
+        check(t.get("phone_lookup").size() == contacts.size(), "one lookup row per contact");
+        for (int i = 0; i < contacts.size(); i++) {
+            Contact c = p.contacts().get(i);
+            long id = i + 1;
+            Map<String, Object> row = contacts.get(i);
+            check(row.get(Contacts._ID).equals(id), "contact ids count from 1");
+            check(row.get(Contacts.DISPLAY_NAME).equals(c.label()), "display name is the label");
+            check(row.get(Contacts.HAS_PHONE_NUMBER).equals(1L), "has a number");
+            check(t.get("raw_contacts").get(i).get(RawContacts.CONTACT_ID).equals(id), "raw contact points back");
+            Map<String, Object> name = t.get("data").get(2 * i);
+            Map<String, Object> phone = t.get("data").get(2 * i + 1);
+            check(name.get(Data.MIMETYPE).equals("vnd.android.cursor.item/name") && name.get(Data.DATA1).equals(c.label()),
+                    "name data row");
+            check(phone.get(Data.MIMETYPE).equals("vnd.android.cursor.item/phone_v2"), "phone data row");
+            check(phone.get(Data.DATA1).equals(c.numbers().get(0).stored()), "stored number");
+            check(phone.get(Data.DATA4).equals(c.numbers().get(0).e164()), "normalized number");
+            check(phone.get(Data.CONTACT_ID).equals(id) && phone.get(Data.RAW_CONTACT_ID).equals(id), "data points back");
+            check(phone.get(Data.LOOKUP_KEY).equals(row.get(Contacts.LOOKUP_KEY)), "one lookup key per contact");
+            check(t.get("phone_lookup").get(i).get(PhoneLookup.NUMBER).equals(c.numbers().get(0).stored())
+                    && t.get("phone_lookup").get(i).get(PhoneLookup.NORMALIZED_NUMBER).equals(c.numbers().get(0).e164())
+                    && t.get("phone_lookup").get(i).get(PhoneLookup.DISPLAY_NAME).equals(c.label()), "lookup row");
+        }
+        check(t.get("data").stream().map(r -> r.get(Data._ID)).distinct().count() == t.get("data").size(), "data ids differ");
+        passed++;
+    }
+
+    private static void callsCarryTheContactAndTheNewestLast(TripwirePersona p) {
+        List<Map<String, Object>> calls = DecoyRows.calls(p).get("calls");
+        check(!p.calls().isEmpty() && calls.size() == p.calls().size(), "one row per call");
+        for (int i = 0; i < calls.size(); i++) {
+            Call c = p.calls().get(i);
+            Map<String, Object> row = calls.get(i);
+            Contact who = p.contacts().stream().filter(x -> x.numbers().get(0).e164().equals(c.number())).findFirst()
+                    .orElseThrow();
+            int type = c.type() == CallType.INCOMING ? Calls.INCOMING_TYPE
+                    : c.type() == CallType.OUTGOING ? Calls.OUTGOING_TYPE : Calls.MISSED_TYPE;
+            check(row.get(Calls._ID).equals(i + 1L), "call ids");
+            check(row.get(Calls.TYPE).equals((long) type), "call type");
+            check(row.get(Calls.DATE).equals(c.at().toEpochMilli()), "date in ms");
+            check(row.get(Calls.DURATION).equals((long) c.durationSeconds()), "duration in s");
+            check(row.get(Calls.NUMBER).equals(c.number()), "number");
+            check(row.get(Calls.CACHED_NAME).equals(who.label()), "cached name is the contact");
+            check(row.get(Calls.NUMBER_PRESENTATION).equals((long) Calls.PRESENTATION_ALLOWED), "presentation");
+        }
+        passed++;
+    }
+
+    private static void calendarCoversEveryEvent(TripwirePersona p) {
+        Map<String, List<Map<String, Object>>> t = DecoyRows.calendar(p);
+        check(t.get("calendars").size() == 1, "one calendar");
+        check(t.get("events").size() == p.events().size() && t.get("instances").size() == p.events().size(),
+                "one event and one instance per persona event");
+        Object calendar = t.get("calendars").get(0).get(Calendars._ID);
+        for (int i = 0; i < p.events().size(); i++) {
+            CalEvent e = p.events().get(i);
+            Map<String, Object> event = t.get("events").get(i);
+            Map<String, Object> instance = t.get("instances").get(i);
+            check(event.get(Events.CALENDAR_ID).equals(calendar), "event belongs to the calendar");
+            check(event.get(Events.TITLE).equals(e.title()), "title");
+            check(event.get(Events.DTSTART).equals(e.start().toEpochMilli())
+                    && event.get(Events.DTEND).equals(e.end().toEpochMilli()), "start and end");
+            check(event.get(Events.ALL_DAY).equals(1L) && event.get(Events.EVENT_TIMEZONE).equals("UTC"), "all day in UTC");
+            check(instance.get(Instances.EVENT_ID).equals(event.get(Events._ID))
+                    && instance.get(Instances.BEGIN).equals(e.start().toEpochMilli())
+                    && instance.get(Instances.END).equals(e.end().toEpochMilli()), "instance of the event");
+            LocalDate first = LocalDate.ofInstant(e.start(), ZoneOffset.UTC);
+            LocalDate last = LocalDate.ofInstant(e.end(), ZoneOffset.UTC).minusDays(1);
+            check(instance.get(Instances.START_DAY).equals(first.toEpochDay() + 2440588L)
+                    && instance.get(Instances.END_DAY).equals(last.toEpochDay() + 2440588L), "julian days, end inclusive");
+        }
+        passed++;
+    }
+
+    private static void messagesAreEmptyButQueryable(TripwirePersona p) {
+        Map<String, List<Map<String, Object>>> t = DecoyRows.messages(p);
+        check(p.threads().isEmpty(), "the persona has no threads yet: serve them here when it does");
+        check(t.get("sms").isEmpty() && t.get("threads").isEmpty(), "no message is served");
+        passed++;
+    }
+
+    private static void nothingNamesTheDecoy(TripwirePersona p) {
+        for (Map<String, List<Map<String, Object>>> t
+                : List.of(DecoyRows.contacts(p), DecoyRows.calls(p), DecoyRows.calendar(p))) {
+            String all = t.values().stream().flatMap(List::stream).flatMap(r -> r.values().stream())
+                    .map(String::valueOf).collect(Collectors.joining("|")).toLowerCase(Locale.ROOT);
+            check(!all.contains("tripwire") && !all.contains("decoy") && !all.contains("oblivios"),
+                    "an app must not read what it is served in a value");
+        }
+        passed++;
+    }
+
+    private static void tableHoldsTheRowsAndTheAskedColumns() {
+        Map<String, Object> first = new java.util.LinkedHashMap<>();
+        first.put("_id", 1L);
+        first.put("a", 2L);
+        first.put("b", "x");
+        check(DecoyRows.createTable("t", List.of(first), List.of("B", "extra", "_ID", "we\"ird")).equals(
+                "CREATE TABLE \"t\" (\"_id\" INTEGER PRIMARY KEY, \"a\" INTEGER, \"b\" TEXT, \"extra\", \"we\"\"ird\")"),
+                "row values type their columns, asked columns are added once, names are quoted");
+        check(DecoyRows.createTable("empty", List.of(), List.of()).equals("CREATE TABLE \"empty\" (\"_id\" INTEGER PRIMARY KEY)"),
+                "a table without rows still has an id");
+        passed++;
+    }
+
+    private static void check(boolean ok, String what) {
+        if (!ok) {
+            throw new AssertionError("FAIL: " + what);
+        }
+    }
+}
