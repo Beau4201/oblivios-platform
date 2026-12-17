@@ -155,7 +155,7 @@ MUTANTS = [
     ("AppProfilesController.java", "createProfile skips storage policy default",
      "mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);", ""),
     ("AppProfilesController.java", "createProfile skips contacts policy default",
-     "mPorts.applyInitialContactsPolicy(packageName, slotUserId, allowContacts);", ""),
+     "mPorts.applyInitialContactsPolicy(packageName, slotUserId);", ""),
     ("AppProfilesController.java", "createProfile skips compartments policy default",
      "mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);", ""),
     ("AppProfilesController.java", "deleteProfile skips compartments cleanup",
