@@ -1,0 +1,366 @@
+From 19021e737eee6412f72a168c80876ca1c678990a Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 04:45:21 +0100
+Subject: [PATCH 16/17] close accessibility input to a private space
+
+---
+ ...bstractAccessibilityServiceConnection.java | 11 +++++
+ .../AccessibilityInputFilter.java             | 10 ++++
+ .../AccessibilityManagerService.java          | 21 ++++++++
+ .../AccessibilityServiceConnection.java       | 11 ++++-
+ .../accessibility/KeyEventDispatcher.java     | 29 ++++++++---
+ .../accessibility/PrivateSpaceA11yGate.java   | 39 +++++++++++++++
+ .../accessibility/PrivateSpaceMotionGate.java | 49 +++++++++++++++++++
+ .../server/wm/WindowManagerInternal.java      |  7 +++
+ .../server/wm/WindowManagerService.java       | 24 ++++++---
+ 9 files changed, 186 insertions(+), 15 deletions(-)
+ create mode 100644 services/accessibility/java/com/android/server/accessibility/PrivateSpaceMotionGate.java
+
+diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
+index bad6266..66589a9 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
++++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
+@@ -277,6 +277,12 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+          */
+         @Nullable MotionEventInjector getMotionEventInjectorForDisplayLocked(int displayId);
+ 
++        /**
++         * ObliviOS (PS-21, PS-23): a window of a Private Space that is closed to the services is on
++         * screen. Not to be called with the service lock held.
++         */
++        boolean isClosedPrivateSpaceVisible();
++
+         /**
+          * @return The current dispatcher for fingerprint gestures, if one exists
+          */
+@@ -1139,6 +1145,11 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+         enforceCurrentUserIfVisibleBackgroundEnabled();
+         final long identity = Binder.clearCallingIdentity();
+         try {
++            // ObliviOS (PS-21): these send a key into the focused window
++            if (PrivateSpaceA11yGate.closesGlobalAction(action,
++                    mSystemSupport::isClosedPrivateSpaceVisible)) {
++                return false;
++            }
+             return mSystemActionPerformer.performSystemAction(action);
+         } finally {
+             Binder.restoreCallingIdentity(identity);
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
+index f529b23..d67c10b 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
+@@ -761,6 +761,9 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
+             addFirstEventHandler(displayId, mAutoclickController);
+         }
+ 
++        // ObliviOS (PS-23): what comes before the consumers of the services, to go past them
++        final EventStreamTransformation pastServices = mEventHandler.get(displayId);
++
+         if ((mEnabledFeatures & FLAG_FEATURE_TOUCH_EXPLORATION) != 0) {
+             TouchExplorer explorer = new TouchExplorer(displayContext, mAms);
+             if ((mEnabledFeatures & FLAG_SERVICE_HANDLES_DOUBLE_TAP) != 0) {
+@@ -810,6 +813,13 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
+                     });
+         }
+ 
++        // ObliviOS (PS-23): added after the explorer and the observers, so it sits before them
++        if (mEventHandler.get(displayId) != pastServices) {
++            addFirstEventHandler(displayId, new PrivateSpaceMotionGate(
++                    pastServices != null ? pastServices : this,
++                    mAms::isClosedPrivateSpaceVisible));
++        }
++
+         if (isAnyMagnificationEnabled(mEnabledFeatures)) {
+             final MagnificationGestureHandler magnificationGestureHandler =
+                     createMagnificationGestureHandler(displayId, displayContext);
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
+index f23ae4b..3b04f37 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
+@@ -2343,16 +2343,37 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+ 
+     @VisibleForTesting
+     public boolean notifyKeyEvent(KeyEvent event, int policyFlags) {
++        // ObliviOS (PS-21): read outside mLock, it asks the window manager
++        final boolean spaceVisible = isClosedPrivateSpaceVisible();
+         synchronized (mLock) {
+             List<AccessibilityServiceConnection> boundServices =
+                     getCurrentUserStateLocked().mBoundServices;
+             if (boundServices.isEmpty()) {
+                 return false;
+             }
++            if (spaceVisible) {
++                // no service sees the key, and it goes on to the app: returning false alone would
++                // drop it, the keyboard interceptor has consumed it already
++                getKeyEventDispatcher().passKeyEventOnLocked(event, policyFlags);
++                return false;
++            }
+             return getKeyEventDispatcher().notifyKeyEventLocked(event, policyFlags, boundServices);
+         }
+     }
+ 
++    /**
++     * ObliviOS (PS-21, PS-23): whether a window of a Private Space that is closed to the services
++     * of the current user is on screen. Not to be called with mLock held.
++     */
++    @Override
++    public boolean isClosedPrivateSpaceVisible() {
++        final int[] blocked;
++        synchronized (mLock) {
++            blocked = mSecurityPolicy.getBlockedPrivateSpaceUserIdsLocked();
++        }
++        return blocked.length > 0 && mWindowManagerService.hasVisibleWindowOfUsers(blocked);
++    }
++
+     /**
+      * Called by the MagnificationController when the state of display
+      * magnification changes.
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java
+index 69b2795..fdaf2cf 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java
+@@ -598,6 +598,15 @@ class AccessibilityServiceConnection extends AbstractAccessibilityServiceConnect
+     @RequiresNoPermission
+     @Override
+     public void dispatchGesture(int sequence, ParceledListSlice gestureSteps, int displayId) {
++        // ObliviOS (PS-21): a gesture goes by screen coordinates, so no window test can stop it.
++        // Asked outside mLock: it asks the window manager.
++        final boolean spaceVisible;
++        final long token = Binder.clearCallingIdentity();
++        try {
++            spaceVisible = mSystemSupport.isClosedPrivateSpaceVisible();
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
+         synchronized (mLock) {
+             if (mClient != null && mSecurityPolicy.canPerformGestures(this)) {
+                 final long identity = Binder.clearCallingIdentity();
+@@ -607,7 +616,7 @@ class AccessibilityServiceConnection extends AbstractAccessibilityServiceConnect
+                     if (wmTracingEnabled()) {
+                         logTraceWM("isTouchOrFaketouchDevice", "");
+                     }
+-                    if (motionEventInjector != null
++                    if (motionEventInjector != null && !spaceVisible
+                             && mWindowManagerService.isTouchOrFaketouchDevice()) {
+                         motionEventInjector.injectEvents(
+                                 gestureSteps.getList(), mClient, sequence, displayId,
+diff --git a/services/accessibility/java/com/android/server/accessibility/KeyEventDispatcher.java b/services/accessibility/java/com/android/server/accessibility/KeyEventDispatcher.java
+index 8f2bae9..4e4792b 100644
+--- a/services/accessibility/java/com/android/server/accessibility/KeyEventDispatcher.java
++++ b/services/accessibility/java/com/android/server/accessibility/KeyEventDispatcher.java
+@@ -155,6 +155,27 @@ public class KeyEventDispatcher implements Handler.Callback {
+         return true;
+     }
+ 
++    /**
++     * ObliviOS (PS-21): hands a key back to the input filter as if no service had taken it, without
++     * showing it to any. Must be called with the lock of this object held.
++     *
++     * @param event The key event, not kept: a copy goes on
++     * @param policyFlags Flags for the event
++     */
++    public void passKeyEventOnLocked(KeyEvent event, int policyFlags) {
++        sendKeyEventToInputFilterLocked(KeyEvent.obtain(event), policyFlags);
++    }
++
++    private void sendKeyEventToInputFilterLocked(KeyEvent event, int policyFlags) {
++        if (mSentEventsVerifier != null) {
++            mSentEventsVerifier.onKeyEvent(event, 0);
++        }
++        mHandlerToSendKeyEventsToInputFilter
++                .obtainMessage(mMessageTypeForSendKeyEvent,
++                        policyFlags | WindowManagerPolicy.FLAG_PASS_TO_USER, 0, event)
++                .sendToTarget();
++    }
++
+     /**
+      * Set the result from onKeyEvent from one service.
+      *
+@@ -280,13 +301,7 @@ public class KeyEventDispatcher implements Handler.Callback {
+             if (DEBUG) {
+                 Slog.i(LOG_TAG, "Injecting event: " + pendingEvent.event);
+             }
+-            if (mSentEventsVerifier != null) {
+-                mSentEventsVerifier.onKeyEvent(pendingEvent.event, 0);
+-            }
+-            int policyFlags = pendingEvent.policyFlags | WindowManagerPolicy.FLAG_PASS_TO_USER;
+-            mHandlerToSendKeyEventsToInputFilter
+-                    .obtainMessage(mMessageTypeForSendKeyEvent, policyFlags, 0, pendingEvent.event)
+-                    .sendToTarget();
++            sendKeyEventToInputFilterLocked(pendingEvent.event, pendingEvent.policyFlags);
+         } else {
+             pendingEvent.event.recycle();
+         }
+diff --git a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
+index 9a81fa0..f142e3f 100644
+--- a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
++++ b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
+@@ -5,6 +5,8 @@
+ 
+ package com.android.server.accessibility;
+ 
++import android.accessibilityservice.AccessibilityService;
++
+ import java.util.function.BooleanSupplier;
+ 
+ /**
+@@ -34,4 +36,41 @@ final class PrivateSpaceA11yGate {
+         }
+         return !ownerAllows.getAsBoolean();
+     }
++
++    /**
++     * ObliviOS (PS-21): a global action that sends a key into the focused window, while a closed
++     * space is on screen. Such a key is not attributed to a window, so the window test never sees
++     * it. Back, home, recents and the system panels stay.
++     *
++     * @param spaceVisible asked only for those actions: it takes the window manager lock
++     */
++    static boolean closesGlobalAction(int action, BooleanSupplier spaceVisible) {
++        switch (action) {
++            case AccessibilityService.GLOBAL_ACTION_KEYCODE_HEADSETHOOK:
++            case AccessibilityService.GLOBAL_ACTION_DPAD_UP:
++            case AccessibilityService.GLOBAL_ACTION_DPAD_DOWN:
++            case AccessibilityService.GLOBAL_ACTION_DPAD_LEFT:
++            case AccessibilityService.GLOBAL_ACTION_DPAD_RIGHT:
++            case AccessibilityService.GLOBAL_ACTION_DPAD_CENTER:
++            case AccessibilityService.GLOBAL_ACTION_MENU:
++                return spaceVisible.getAsBoolean();
++            default:
++                return false;
++        }
++    }
++
++    /**
++     * ObliviOS (PS-23): one answer per gesture, taken where it starts, so that a consumer never
++     * gets half a gesture.
++     */
++    static final class GestureLatch {
++        private boolean mClosed;
++
++        boolean closed(boolean startsGesture, BooleanSupplier spaceVisible) {
++            if (startsGesture) {
++                mClosed = spaceVisible.getAsBoolean();
++            }
++            return mClosed;
++        }
++    }
+ }
+diff --git a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceMotionGate.java b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceMotionGate.java
+new file mode 100644
+index 0000000..89b1b4f
+--- /dev/null
++++ b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceMotionGate.java
+@@ -0,0 +1,49 @@
++/*
++ * Copyright (C) 2026 ObliviOS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.server.accessibility;
++
++import android.view.InputDevice;
++import android.view.MotionEvent;
++
++import java.util.function.BooleanSupplier;
++
++/**
++ * ObliviOS (PS-23): sends a gesture past the consumers of the accessibility services (touch explorer,
++ * motion event observers) while a closed Private Space is on screen. Magnification sits before this
++ * node and is not affected.
++ */
++final class PrivateSpaceMotionGate extends BaseEventStreamTransformation {
++    private final EventStreamTransformation mPastServices;
++    private final BooleanSupplier mSpaceVisible;
++    private final PrivateSpaceA11yGate.GestureLatch mLatch = new PrivateSpaceA11yGate.GestureLatch();
++    private boolean mWasClosed;
++
++    PrivateSpaceMotionGate(EventStreamTransformation pastServices, BooleanSupplier spaceVisible) {
++        mPastServices = pastServices;
++        mSpaceVisible = spaceVisible;
++    }
++
++    @Override
++    public void onMotionEvent(MotionEvent event, MotionEvent rawEvent, int policyFlags) {
++        final int action = event.getActionMasked();
++        // only a pointer has gestures: every other event is judged by itself
++        final boolean closed = event.isFromSource(InputDevice.SOURCE_CLASS_POINTER)
++                ? mLatch.closed(action == MotionEvent.ACTION_DOWN
++                        || action == MotionEvent.ACTION_HOVER_ENTER
++                        || action == MotionEvent.ACTION_SCROLL, mSpaceVisible)
++                : mSpaceVisible.getAsBoolean();
++        if (closed && !mWasClosed) {
++            // pending hover events and timers of the explorer must not end up in the space
++            super.clearEvents(event.getSource());
++        }
++        mWasClosed = closed;
++        if (closed) {
++            mPastServices.onMotionEvent(event, rawEvent, policyFlags);
++        } else {
++            super.onMotionEvent(event, rawEvent, policyFlags);
++        }
++    }
++}
+diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
+index fbbade3..3c6cdd8 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
++++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
+@@ -1169,6 +1169,13 @@ public abstract class WindowManagerInternal {
+      */
+     public abstract SurfaceControl[] copyWindowSurfacesOfUsers(int displayId, int[] userIds);
+ 
++    /**
++     * ObliviOS (PS-21, PS-23): whether a window of one of {@code userIds} is visible on any display,
++     * owned the same way as for {@link #copyWindowSurfacesOfUsers}. It does not depend on
++     * accessibility window tracking.
++     */
++    public abstract boolean hasVisibleWindowOfUsers(int[] userIds);
++
+     /**
+      * Device has a software navigation bar (separate from the status bar) on specific display.
+      *
+diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
+index 37bce0d..e045eed 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerService.java
++++ b/services/core/java/com/android/server/wm/WindowManagerService.java
+@@ -9532,13 +9532,7 @@ public class WindowManagerService extends IWindowManager.Stub
+                 }
+                 displayContent.forAllWindows(w -> {
+                     final SurfaceControl surface = w.getSurfaceControl();
+-                    // A window belongs to a user by whom it is shown, by its app and by its task:
+-                    // a starting window or a dialog of the system inside a space task counts too.
+-                    final Task task = w.getTask();
+-                    if (surface != null && surface.isValid()
+-                            && (ArrayUtils.contains(userIds, w.mShowUserId)
+-                            || ArrayUtils.contains(userIds, UserHandle.getUserId(w.getOwningUid()))
+-                            || (task != null && ArrayUtils.contains(userIds, task.mUserId)))) {
++                    if (surface != null && surface.isValid() && isWindowOfUsers(w, userIds)) {
+                         copies.add(new SurfaceControl(surface, "PrivateSpaceA11yExclude"));
+                     }
+                 }, false /* traverseTopToBottom */);
+@@ -9546,6 +9540,22 @@ public class WindowManagerService extends IWindowManager.Stub
+             return copies.toArray(new SurfaceControl[0]);
+         }
+ 
++        @Override
++        public boolean hasVisibleWindowOfUsers(int[] userIds) {
++            synchronized (mGlobalLock) {
++                return mRoot.getWindow(w -> w.isVisible() && isWindowOfUsers(w, userIds)) != null;
++            }
++        }
++
++        // A window belongs to a user by whom it is shown, by its app and by its task:
++        // a starting window or a dialog of the system inside a space task counts too.
++        private boolean isWindowOfUsers(WindowState w, int[] userIds) {
++            final Task task = w.getTask();
++            return ArrayUtils.contains(userIds, w.mShowUserId)
++                    || ArrayUtils.contains(userIds, UserHandle.getUserId(w.getOwningUid()))
++                    || (task != null && ArrayUtils.contains(userIds, task.mUserId));
++        }
++
+         @Override
+         public boolean hasNavigationBar(int displayId) {
+             return WindowManagerService.this.hasNavigationBar(displayId);
+-- 
+2.47.3
+

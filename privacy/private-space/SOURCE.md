@@ -407,6 +407,34 @@ doubling to the same last wait of 51200 ms (ADR-464). Landed by `git am` on 2026
   `packages-apps-Settings/0009`.
 - Not landed, not built.
 
+## Patches (Slice 4: `PS-21`, `PS-23`)
+
+Base: `frameworks/base` `63cefd4226a7` (build tree, 2026-12-17); `git apply --check` of both passes there.
+
+| Patch | Change | Why it diverges from upstream |
+| --- | --- | --- |
+| `frameworks-base/0016-close-accessibility-input-to-a-private-space.patch` | While a window of a closed space is visible: no gesture injection (`onPerformGestureResult` false), no key to a service (the key goes on to the app), no DPAD, menu or headset-hook global action, and a new gesture goes past the touch explorer and the motion event observers (`PrivateSpaceMotionGate`, between them and magnification). `WindowManagerInternal.hasVisibleWindowOfUsers` answers, with the ownership test of `0011`. | Upstream attributes none of these to a window, so the window test of `0011` cannot stop them. |
+| `frameworks-base/0017-no-accessibility-input-method-in-a-private-space.patch` | A client of a closed space gets no accessibility input method session and the services no input connection or `EditorInfo` of it: none is requested, a late one is finished, the services get `unbindInput`. | Upstream gives every IME client, also one of a profile, the input method sessions of the main user's services. |
+
+Closed: a Private Space whose switch of `PS-16` (`0009`) is off. Two statements of the Slice 4 plan did not hold in
+source and the patches differ from it: a `false` of `notifyKeyEvent` alone drops the key (`KeyboardInterceptor` ignores
+it), and a `startInput` with nulls crashes a service in `EditorInfo#makeCompatible`, while the client app also hands its
+input to the sessions itself (`InputMethodManager.invalidateInput`).
+
+- `test/run-a11y-gate.sh`: `OK (41 checks)`; fourteen deliberate defects each end in an `AssertionError`.
+- `test/run-a11y-input-wiring.sh <frameworks/base at the base>`: `OK (19 points)`; fails with `PATCH=none` and on
+  nineteen deliberate defects. It reads text.
+- Type-check (`typecheck-duress-frameworks.sh` with the `services.accessibility` jar on the class path and the unchanged
+  `AccessibilitySecurityPolicy.java`, `AccessibilityWindowManager.java`, `ExtSettings.java` and `Settings.java` of the
+  build tree compiled in both runs, since the jars of the last build predate `0009` and `0011`): base 4 errors, head 4,
+  `OK`; with a planted error in every changed file it fails in each.
+- `NOTICE`: `KeyEventDispatcher.java`, `AccessibilityInputFilter.java`, `AccessibilityServiceConnection.java`,
+  `AccessibilityManagerService.java` and `InputMethodManagerService.java` are counted as modified files for the first
+  time (all with a header); `PrivateSpaceMotionGate.java` is a created file.
+- Not read: the order of passed-on keys on a device; behaviour with a touch exploration service on; an accessibility
+  overlay of a service that lies over the space takes the touches itself, outside this gate.
+- Not landed, not built; the behaviour is `PSP-020` on an image.
+
 ## Apply
 
 With no build running and clean build trees:

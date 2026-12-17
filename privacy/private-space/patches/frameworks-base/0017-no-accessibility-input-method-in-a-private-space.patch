@@ -1,0 +1,107 @@
+From 4f8ba8ac127e90bdad11a46188f55147e1abacbe Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 04:45:21 +0100
+Subject: [PATCH 17/17] no accessibility input method in a private space
+
+---
+ .../InputMethodManagerService.java            | 49 ++++++++++++++++++-
+ 1 file changed, 48 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+index 76bbdd3..764084f 100644
+--- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
++++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+@@ -83,6 +83,7 @@ import android.content.pm.ResolveInfo;
+ import android.content.pm.ServiceInfo;
+ import android.content.pm.UserInfo;
+ import android.content.res.Resources;
++import android.ext.settings.ExtSettings;
+ import android.graphics.Region;
+ import android.hardware.display.DisplayManagerInternal;
+ import android.hardware.input.InputManager;
+@@ -2130,6 +2131,11 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+         final InputMethodInfo curImi = InputMethodSettingsRepository.get(userId).getMethodMap()
+                 .get(curImeId);
+         final boolean suppressesSpellChecker = curImi != null && curImi.suppressesSpellChecker();
++        // ObliviOS (PS-23): the client hands input to these sessions itself, so it gets none. The
++        // switch may have been turned off since they were made.
++        if (isClientOfClosedPrivateSpaceLocked(userData.mCurClient)) {
++            clearClientSessionForAccessibilityLocked(userData.mCurClient);
++        }
+         final SparseArray<IAccessibilityInputMethodSession> accessibilityInputMethodSessions =
+                 createAccessibilityInputMethodSessions(
+                         userData.mCurClient.mAccessibilitySessions);
+@@ -2147,6 +2153,19 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+             boolean initial, @UserIdInt int userId) {
+         final var userData = getUserData(userId);
+ 
++        // ObliviOS (PS-23): no accessibility input method in a closed Private Space. The services
++        // lose the previous client's input and get neither a connection nor an EditorInfo of this one
++        // (a startInput with nulls would crash them in EditorInfo#makeCompatible).
++        if (isClientOfClosedPrivateSpaceLocked(userData.mCurClient)) {
++            setEnabledSessionForAccessibilityLocked(new SparseArray<>(), userData);
++            clearClientSessionForAccessibilityLocked(userData.mCurClient);
++            if (userData.mBoundToAccessibility) {
++                AccessibilityManagerInternal.get().unbindInput();
++                userData.mBoundToAccessibility = false;
++            }
++            return;
++        }
++
+         if (!userData.mBoundToAccessibility) {
+             AccessibilityManagerInternal.get().bindInput();
+             userData.mBoundToAccessibility = true;
+@@ -2630,7 +2649,8 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+      */
+     @GuardedBy("ImfLock.class")
+     void requestClientSessionForAccessibilityLocked(@NonNull ClientState cs) {
+-        if (!cs.mSessionRequestedForAccessibility) {
++        // ObliviOS (PS-23): no session is asked for a client of a closed Private Space
++        if (!cs.mSessionRequestedForAccessibility && !isClientOfClosedPrivateSpaceLocked(cs)) {
+             ProtoLog.v(IMMS_DEBUG, "Creating new accessibility sessions for client %s", cs);
+             cs.mSessionRequestedForAccessibility = true;
+             ArraySet<Integer> ignoreSet = new ArraySet<>();
+@@ -2641,6 +2661,23 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+         }
+     }
+ 
++    /**
++     * ObliviOS (PS-23): whether the client runs in a Private Space that is closed to the
++     * accessibility services of the main user (the switch of PS-16).
++     */
++    @GuardedBy("ImfLock.class")
++    private boolean isClientOfClosedPrivateSpaceLocked(@NonNull ClientState cs) {
++        final int userId = UserHandle.getUserId(cs.mUid);
++        final long identity = Binder.clearCallingIdentity();
++        try {
++            final UserInfo info = mUserManagerInternal.getUserInfo(userId);
++            return info != null && info.isPrivateProfile()
++                    && !ExtSettings.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY.get(mContext, userId);
++        } finally {
++            Binder.restoreCallingIdentity(identity);
++        }
++    }
++
+     /**
+      * Finishes and clears the current IME session of the given IME client.
+      *
+@@ -6262,6 +6299,16 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+             synchronized (ImfLock.class) {
+                 final var userData = getUserData(userId);
+                 // TODO(b/305829876): Implement user ID verification
++                // ObliviOS (PS-23): a session asked for another client must not reach a closed space
++                if (userData.mCurClient != null
++                        && isClientOfClosedPrivateSpaceLocked(userData.mCurClient)) {
++                    try {
++                        session.finishSession();
++                    } catch (RemoteException e) {
++                        Slog.w(TAG, "Session failed to close due to remote exception", e);
++                    }
++                    return;
++                }
+                 if (userData.mCurClient != null) {
+                     clearClientSessionForAccessibilityLocked(userData.mCurClient,
+                             accessibilityConnectionId);
+-- 
+2.47.3
+
