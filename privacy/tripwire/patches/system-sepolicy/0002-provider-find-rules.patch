@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 13:53:30 +0100
+Subject: [PATCH] sepolicy: let the data providers find the tripwire service
+ (ADR-470)
+
+priv_app (contacts, calendar) and radio (telephony). Every method of the service
+checks a signature|privileged permission.
+---
+ private/tripwire_service.te | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/private/tripwire_service.te b/private/tripwire_service.te
+index 3232945..e97724b 100644
+--- a/private/tripwire_service.te
++++ b/private/tripwire_service.te
+@@ -1,6 +1,10 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # Dedicated Tripwire service in system_server (ADR-311, ADR-449).
+-# Only the Compartments exit app (exit_app) may find the tripwire Binder service in Slice 1.
+-# Every other app domain (untrusted_app, shell, traceur_app, system_app, datamap_app) is kept out.
++# Who may find the tripwire Binder service: the Compartments exit app, and the data providers that ask for the decoy
++# mode of a caller (ADR-470): contacts and calendar run in priv_app, telephony in radio. Finding it grants nothing,
++# every method checks a signature|privileged permission. Every other app domain (untrusted_app, shell, traceur_app,
++# system_app, datamap_app) is kept out.
+ allow exit_app tripwire_service:service_manager find;
+-neverallow { appdomain -exit_app } tripwire_service:service_manager find;
++allow priv_app tripwire_service:service_manager find;
++allow radio tripwire_service:service_manager find;
++neverallow { appdomain -exit_app -priv_app -radio } tripwire_service:service_manager find;

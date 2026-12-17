@@ -36,6 +36,9 @@ public final class TripwireCoreTest {
         liveHistoryEnableIsolatesPreEnableTimestampAndLabel();
         decodeHistoryRejectsDuplicateChannelAndInvertedTimestamps();
         maxOverridesConfigEncodesAndRoundTrips();
+        peopleDecoyFollowsOverrideAndSubstituted();
+        clipboardDecoyFollowsOverrideAndGlobalSwitchOnly();
+        configKeepsClipboardDecoySwitch();
         retentionShorteningAndPersistableDeltasPruneExpired();
         identifiedAppsNeverReceiveDecoyBait();
         liveOptInBeforeProfileLoadKeepsBaseline();
@@ -515,6 +518,65 @@ public final class TripwireCoreTest {
         } catch (java.io.IOException e) {
             throw new AssertionError(e);
         }
+    }
+
+    private static int served(DecoyPolicy p, int surface, boolean substituted) {
+        return p.modeFor(0, "com.a.b", surface, false, substituted);
+    }
+
+    private static void peopleDecoyFollowsOverrideAndSubstituted() {
+        int people = SurfaceCatalog.SURFACE_PEOPLE;
+        DecoyPolicy p = DecoyPolicy.DEFAULT;
+        check(served(p, people, false) == DecoyPolicy.DECOY_OFF, "people off by default");
+        check(served(p, people, true) == DecoyPolicy.DECOY_SUBSTITUTE, "people served to a Substituted app");
+        check(served(p.withAppOverride(0, "com.a.b", people, DecoyPolicy.DECOY_SUBSTITUTE), people, false)
+                == DecoyPolicy.DECOY_SUBSTITUTE, "people served by override");
+        check(served(p.withAppOverride(0, "com.a.b", people, DecoyPolicy.DECOY_OFF), people, true)
+                == DecoyPolicy.DECOY_OFF, "an override off wins over Substituted");
+        check(served(p.withAppOverride(0, "com.a.b", people, DecoyPolicy.DECOY_BAIT), people, false)
+                == DecoyPolicy.DECOY_OFF, "there is no bait for people");
+        check(served(p, SurfaceCatalog.SURFACE_SURROUNDINGS, true) == DecoyPolicy.DECOY_OFF,
+                "Substituted turns on no other surface");
+        passed++;
+    }
+
+    private static void clipboardDecoyFollowsOverrideAndGlobalSwitchOnly() {
+        int secrets = SurfaceCatalog.SURFACE_SECRETS;
+        DecoyPolicy p = DecoyPolicy.DEFAULT;
+        check(!p.clipboardDecoyGlobal(), "clipboard decoy off by default");
+        check(served(p, secrets, true) == DecoyPolicy.DECOY_OFF, "clipboard does not follow Substituted");
+        DecoyPolicy on = p.withClipboardDecoyGlobal(true);
+        check(served(on, secrets, false) == DecoyPolicy.DECOY_SUBSTITUTE, "global switch serves");
+        check(served(on.withAppOverride(0, "com.a.b", secrets, DecoyPolicy.DECOY_OFF), secrets, false)
+                == DecoyPolicy.DECOY_OFF, "an override off wins over the global switch");
+        check(served(p.withAppOverride(0, "com.a.b", secrets, DecoyPolicy.DECOY_SUBSTITUTE), secrets, false)
+                == DecoyPolicy.DECOY_SUBSTITUTE, "clipboard served by override");
+        check(served(on, SurfaceCatalog.SURFACE_PEOPLE, false) == DecoyPolicy.DECOY_OFF,
+                "the clipboard switch serves no people");
+        check(on.withHistory(true, 7).withDefaultBait(false).withoutApp(0, "com.a.b").withoutUser(10)
+                .withAppOverride(0, "com.a.b", secrets, DecoyPolicy.DECOY_OFF).clipboardDecoyGlobal(),
+                "every copy keeps the switch");
+        check(!on.equals(p) && !on.withClipboardDecoyGlobal(false).clipboardDecoyGlobal(), "switch is part of equality");
+        passed++;
+    }
+
+    private static void configKeepsClipboardDecoySwitch() {
+        DecoyPolicy on = DecoyPolicy.DEFAULT.withClipboardDecoyGlobal(true);
+        byte[] flagged = HistoryCodec.encodeConfig(on);
+        check(HistoryCodec.decodeConfig(flagged).equals(on), "switch survives a round trip");
+        // a config written before the switch existed: the same frame without the last payload byte
+        DecoyPolicy before = DecoyPolicy.DEFAULT.withHistory(true, 7);
+        byte[] now = HistoryCodec.encodeConfig(before);
+        byte[] old = new byte[now.length - 1];
+        System.arraycopy(now, 0, old, 0, now.length - 5);
+        writeCrc(old);
+        check(HistoryCodec.decodeConfig(old).equals(before), "a config without the switch keeps its settings, switch off");
+        // on top of settings that differ from DEFAULT, so that accepting the value would show
+        byte[] bad = HistoryCodec.encodeConfig(before.withClipboardDecoyGlobal(true));
+        bad[bad.length - 5] = 2;
+        writeCrc(bad);
+        check(HistoryCodec.decodeConfig(bad).equals(DecoyPolicy.DEFAULT), "unknown flag value resets");
+        passed++;
     }
 
     private static void maxOverridesConfigEncodesAndRoundTrips() {

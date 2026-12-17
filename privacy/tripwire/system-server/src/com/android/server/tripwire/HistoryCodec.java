@@ -142,6 +142,7 @@ public final class HistoryCodec {
                 dos.writeByte(k.surface);
                 dos.writeByte(e.getValue());
             }
+            dos.writeByte(safe.clipboardDecoyGlobal() ? 1 : 0);
             dos.flush();
             return appendCrc(baos.toByteArray());
         } catch (IOException e) {
@@ -183,10 +184,15 @@ public final class HistoryCodec {
                 }
                 ovs.put(key, mode);
             }
+            // the clipboard switch is absent in a config written before it existed
+            int clipByte = bais.available() == 0 ? 0 : dis.readUnsignedByte();
+            if (clipByte != 0 && clipByte != 1) {
+                return DecoyPolicy.DEFAULT;
+            }
             if (bais.available() != 0) {
                 return DecoyPolicy.DEFAULT;
             }
-            return new DecoyPolicy(histByte == 1, days, baitByte == 1, ovs);
+            return new DecoyPolicy(histByte == 1, days, baitByte == 1, ovs, clipByte == 1);
         } catch (IOException | IllegalArgumentException e) {
             return DecoyPolicy.DEFAULT;
         }

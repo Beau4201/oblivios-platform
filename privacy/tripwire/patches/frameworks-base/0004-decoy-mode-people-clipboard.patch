@@ -1,0 +1,311 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 13:53:30 +0100
+Subject: [PATCH] tripwire: serve People to Substituted apps and add the
+ clipboard decoy switch (ADR-470, ADR-471)
+
+CompartmentsInternal gains isSubstituted: the base profile ISOLATED, Custom or not.
+ContactsProvider and CalendarProvider (priv_app) and TelephonyProvider (radio) get
+READ_TRIPWIRE_DECOY_CONFIG and REPORT_TRIPWIRE in the privapp allowlist. The decoy
+config gains a trailing switch byte; a config written before it decodes to off.
+---
+ data/etc/privapp-permissions-platform.xml     |  9 ++++
+ .../compartments/CompartmentsInternal.java    |  9 ++++
+ .../CompartmentsPolicyService.java            | 21 ++++++++-
+ .../android/server/tripwire/DecoyPolicy.java  | 43 +++++++++++++++----
+ .../android/server/tripwire/HistoryCodec.java |  8 +++-
+ .../server/tripwire/TripwireService.java      | 16 +++++--
+ 6 files changed, 92 insertions(+), 14 deletions(-)
+
+diff --git a/data/etc/privapp-permissions-platform.xml b/data/etc/privapp-permissions-platform.xml
+index b7098eb..92cdadb 100644
+--- a/data/etc/privapp-permissions-platform.xml
++++ b/data/etc/privapp-permissions-platform.xml
+@@ -212,6 +212,9 @@ applications that come with the platform
+         <permission name="android.permission.USE_RESERVED_DISK"/>
+         <permission name="android.permission.LOG_COMPAT_CHANGE" />
+         <permission name="android.permission.READ_COMPAT_CHANGE_CONFIG" />
++        <!-- Tripwire decoy classes (ADR-470) -->
++        <permission name="org.oblivios.permission.READ_TRIPWIRE_DECOY_CONFIG"/>
++        <permission name="org.oblivios.permission.REPORT_TRIPWIRE"/>
+     </privapp-permissions>
+ 
+     <privapp-permissions package="com.android.providers.contacts">
+@@ -225,6 +228,9 @@ applications that come with the platform
+         <permission name="android.permission.USE_RESERVED_DISK"/>
+         <permission name="android.permission.READ_COMPAT_CHANGE_CONFIG" />
+         <permission name="android.permission.LOG_COMPAT_CHANGE" />
++        <!-- Tripwire decoy classes (ADR-470) -->
++        <permission name="org.oblivios.permission.READ_TRIPWIRE_DECOY_CONFIG"/>
++        <permission name="org.oblivios.permission.REPORT_TRIPWIRE"/>
+     </privapp-permissions>
+ 
+     <privapp-permissions package="com.android.providers.downloads">
+@@ -249,6 +255,9 @@ applications that come with the platform
+         <permission name="android.permission.READ_COMPAT_CHANGE_CONFIG" />
+         <permission name="android.permission.UPDATE_APP_OPS_STATS"/>
+         <permission name="android.permission.MANAGE_USERS"/>
++        <!-- Tripwire decoy classes (ADR-470) -->
++        <permission name="org.oblivios.permission.READ_TRIPWIRE_DECOY_CONFIG"/>
++        <permission name="org.oblivios.permission.REPORT_TRIPWIRE"/>
+     </privapp-permissions>
+ 
+     <privapp-permissions package="com.android.server.security.authenticationpolicy">
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsInternal.java b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
+index 4c44b74..8ccaccc 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsInternal.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
+@@ -42,6 +42,15 @@ public interface CompartmentsInternal {
+      */
+     boolean isIdentified(int userId, String packageName);
+ 
++    /**
++     * Whether an app of this uid is under the Substituted ({@code ISOLATED}) Compartments profile, with or without values
++     * of its own on top (ADR-470). Returns false for non-app uids or unknown packages.
++     */
++    boolean isSubstituted(int uid);
++
++    /** Whether {@code (userId, packageName)} is under the Substituted profile, Custom or not (ADR-470). */
++    boolean isSubstituted(int userId, String packageName);
++
+     /** The place of one app and the track that moves its real fixes there. The values never change after the view is made. */
+     final class PersonaView {
+         public final int placeId;
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+index b413121..5565a91 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+@@ -60,6 +60,7 @@ import java.util.Map;
+ import java.util.Set;
+ import java.util.TreeSet;
+ import java.util.concurrent.ConcurrentHashMap;
++import java.util.function.BiPredicate;
+ 
+ /**
+  * The policy store of Compartments (ADR-208): one profile per app, written only by the exit app and
+@@ -1214,6 +1215,24 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+ 
+         @Override
+         public boolean isIdentified(int uid) {
++            return anyPackageOfUid(uid, this::isIdentified);
++        }
++
++        @Override
++        public boolean isSubstituted(int uid) {
++            return anyPackageOfUid(uid, this::isSubstituted);
++        }
++
++        @Override
++        public boolean isSubstituted(int userId, String packageName) {
++            if (!PolicyStore.validUserId(userId) || !PolicyStore.validPackage(packageName)) {
++                return false;
++            }
++            // the base profile, not the untouched preset: one value of its own must not hand the app the real contacts
++            return mStore.policyOf(userId, packageName).profile == Profile.ISOLATED;
++        }
++
++        private boolean anyPackageOfUid(int uid, BiPredicate<Integer, String> test) {
+             uid = appUidOf(uid);
+             if (!UserHandle.isApp(uid)) {
+                 return false;
+@@ -1226,7 +1245,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+                     return false;
+                 }
+                 for (String pkg : pkgs) {
+-                    if (isIdentified(userId, pkg)) {
++                    if (test.test(userId, pkg)) {
+                         return true;
+                     }
+                 }
+diff --git a/services/core/java/com/android/server/tripwire/DecoyPolicy.java b/services/core/java/com/android/server/tripwire/DecoyPolicy.java
+index 06a8141..aac555f 100644
+--- a/services/core/java/com/android/server/tripwire/DecoyPolicy.java
++++ b/services/core/java/com/android/server/tripwire/DecoyPolicy.java
+@@ -27,7 +27,7 @@ public final class DecoyPolicy {
+     public static final int MAX_OVERRIDES = 4096;
+ 
+     public static final DecoyPolicy DEFAULT =
+-            new DecoyPolicy(false, DEFAULT_RETENTION_DAYS, true, Collections.emptyMap());
++            new DecoyPolicy(false, DEFAULT_RETENTION_DAYS, true, Collections.emptyMap(), false);
+ 
+     public static final class OverrideKey implements Comparable<OverrideKey> {
+         public final int userId;
+@@ -87,8 +87,10 @@ public final class DecoyPolicy {
+     private final boolean mDefaultBaitEnabled;
+     private final Map<OverrideKey, Integer> mOverrides;
+ 
++    private final boolean mClipboardDecoyGlobal;
++
+     DecoyPolicy(boolean historyEnabled, int retentionDays, boolean defaultBaitEnabled,
+-            Map<OverrideKey, Integer> overrides) {
++            Map<OverrideKey, Integer> overrides, boolean clipboardDecoyGlobal) {
+         if (retentionDays < MIN_RETENTION_DAYS || retentionDays > MAX_RETENTION_DAYS) {
+             throw new IllegalArgumentException("retentionDays out of range: " + retentionDays);
+         }
+@@ -107,6 +109,11 @@ public final class DecoyPolicy {
+         mRetentionDays = retentionDays;
+         mDefaultBaitEnabled = defaultBaitEnabled;
+         mOverrides = Collections.unmodifiableMap(copy);
++        mClipboardDecoyGlobal = clipboardDecoyGlobal;
++    }
++
++    public boolean clipboardDecoyGlobal() {
++        return mClipboardDecoyGlobal;
+     }
+ 
+     public static boolean isValidMode(int mode) {
+@@ -139,8 +146,21 @@ public final class DecoyPolicy {
+      * (neither by default nor from a stale override, ADR-449).
+      */
+     public int modeFor(int userId, String packageName, int surface, boolean isIdentified) {
++        return modeFor(userId, packageName, surface, isIdentified, false);
++    }
++
++    /**
++     * People and Secrets have no bait: they are substituted or off. An override decides; without one, People follows the
++     * app being Substituted in Compartments (ADR-470) and Secrets, the clipboard decoy, only the global switch (ADR-471).
++     */
++    public int modeFor(int userId, String packageName, int surface, boolean isIdentified, boolean isSubstituted) {
+         OverrideKey key = new OverrideKey(userId, packageName, surface);
+         Integer explicit = mOverrides.get(key);
++        if (surface == SurfaceCatalog.SURFACE_PEOPLE || surface == SurfaceCatalog.SURFACE_SECRETS) {
++            boolean unset = surface == SurfaceCatalog.SURFACE_PEOPLE ? isSubstituted : mClipboardDecoyGlobal;
++            boolean on = explicit != null ? explicit == DECOY_SUBSTITUTE : unset;
++            return on ? DECOY_SUBSTITUTE : DECOY_OFF;
++        }
+         if (explicit != null) {
+             return (isIdentified && explicit == DECOY_BAIT) ? DECOY_OFF : explicit;
+         }
+@@ -151,11 +171,15 @@ public final class DecoyPolicy {
+     }
+ 
+     public DecoyPolicy withHistory(boolean enabled, int retentionDays) {
+-        return new DecoyPolicy(enabled, retentionDays, mDefaultBaitEnabled, mOverrides);
++        return new DecoyPolicy(enabled, retentionDays, mDefaultBaitEnabled, mOverrides, mClipboardDecoyGlobal);
+     }
+ 
+     public DecoyPolicy withDefaultBait(boolean enabled) {
+-        return new DecoyPolicy(mHistoryEnabled, mRetentionDays, enabled, mOverrides);
++        return new DecoyPolicy(mHistoryEnabled, mRetentionDays, enabled, mOverrides, mClipboardDecoyGlobal);
++    }
++
++    public DecoyPolicy withClipboardDecoyGlobal(boolean enabled) {
++        return new DecoyPolicy(mHistoryEnabled, mRetentionDays, mDefaultBaitEnabled, mOverrides, enabled);
+     }
+ 
+     public DecoyPolicy withAppOverride(int userId, String packageName, int surface, int mode) {
+@@ -168,7 +192,7 @@ public final class DecoyPolicy {
+             throw new IllegalStateException("override limit reached: " + MAX_OVERRIDES);
+         }
+         next.put(key, mode);
+-        return new DecoyPolicy(mHistoryEnabled, mRetentionDays, mDefaultBaitEnabled, next);
++        return new DecoyPolicy(mHistoryEnabled, mRetentionDays, mDefaultBaitEnabled, next, mClipboardDecoyGlobal);
+     }
+ 
+     public DecoyPolicy withoutApp(int userId, String packageName) {
+@@ -179,7 +203,7 @@ public final class DecoyPolicy {
+                 next.put(k, e.getValue());
+             }
+         }
+-        return new DecoyPolicy(mHistoryEnabled, mRetentionDays, mDefaultBaitEnabled, next);
++        return new DecoyPolicy(mHistoryEnabled, mRetentionDays, mDefaultBaitEnabled, next, mClipboardDecoyGlobal);
+     }
+ 
+     public DecoyPolicy withoutUser(int userId) {
+@@ -189,7 +213,7 @@ public final class DecoyPolicy {
+                 next.put(e.getKey(), e.getValue());
+             }
+         }
+-        return new DecoyPolicy(mHistoryEnabled, mRetentionDays, mDefaultBaitEnabled, next);
++        return new DecoyPolicy(mHistoryEnabled, mRetentionDays, mDefaultBaitEnabled, next, mClipboardDecoyGlobal);
+     }
+ 
+     /**
+@@ -230,11 +254,12 @@ public final class DecoyPolicy {
+         return mHistoryEnabled == other.mHistoryEnabled
+                 && mRetentionDays == other.mRetentionDays
+                 && mDefaultBaitEnabled == other.mDefaultBaitEnabled
+-                && mOverrides.equals(other.mOverrides);
++                && mOverrides.equals(other.mOverrides)
++                && mClipboardDecoyGlobal == other.mClipboardDecoyGlobal;
+     }
+ 
+     @Override
+     public int hashCode() {
+-        return Objects.hash(mHistoryEnabled, mRetentionDays, mDefaultBaitEnabled, mOverrides);
++        return Objects.hash(mHistoryEnabled, mRetentionDays, mDefaultBaitEnabled, mOverrides, mClipboardDecoyGlobal);
+     }
+ }
+diff --git a/services/core/java/com/android/server/tripwire/HistoryCodec.java b/services/core/java/com/android/server/tripwire/HistoryCodec.java
+index 5743850..52cd248 100644
+--- a/services/core/java/com/android/server/tripwire/HistoryCodec.java
++++ b/services/core/java/com/android/server/tripwire/HistoryCodec.java
+@@ -142,6 +142,7 @@ public final class HistoryCodec {
+                 dos.writeByte(k.surface);
+                 dos.writeByte(e.getValue());
+             }
++            dos.writeByte(safe.clipboardDecoyGlobal() ? 1 : 0);
+             dos.flush();
+             return appendCrc(baos.toByteArray());
+         } catch (IOException e) {
+@@ -183,10 +184,15 @@ public final class HistoryCodec {
+                 }
+                 ovs.put(key, mode);
+             }
++            // the clipboard switch is absent in a config written before it existed
++            int clipByte = bais.available() == 0 ? 0 : dis.readUnsignedByte();
++            if (clipByte != 0 && clipByte != 1) {
++                return DecoyPolicy.DEFAULT;
++            }
+             if (bais.available() != 0) {
+                 return DecoyPolicy.DEFAULT;
+             }
+-            return new DecoyPolicy(histByte == 1, days, baitByte == 1, ovs);
++            return new DecoyPolicy(histByte == 1, days, baitByte == 1, ovs, clipByte == 1);
+         } catch (IOException | IllegalArgumentException e) {
+             return DecoyPolicy.DEFAULT;
+         }
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index 8ef1a2b..756b537 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -499,10 +499,11 @@ public final class TripwireService extends ITripwireService.Stub {
+             int[] modes = new int[SurfaceCatalog.SURFACE_COUNT];
+             boolean platformSigned = isPlatformSigned(packageName);
+             boolean identified = !platformSigned && isIdentifiedApp(userId, packageName);
++            boolean substituted = !platformSigned && isSubstitutedApp(userId, packageName);
+             for (int s = 0; s < SurfaceCatalog.SURFACE_COUNT; s++) {
+                 modes[s] = platformSigned
+                         ? DecoyPolicy.DECOY_OFF
+-                        : policy.modeFor(userId, packageName, s, identified);
++                        : policy.modeFor(userId, packageName, s, identified, substituted);
+             }
+             detail.decoyModes = modes;
+             return detail;
+@@ -695,8 +696,7 @@ public final class TripwireService extends ITripwireService.Stub {
+         if (!SurfaceCatalog.validPackage(pkg) || isPlatformSigned(pkg)) {
+             return DecoyPolicy.DECOY_OFF;
+         }
+-        boolean identified = isIdentifiedUid(uid);
+-        return mPolicy.modeFor(userId, pkg, surface, identified);
++        return mPolicy.modeFor(userId, pkg, surface, isIdentifiedUid(uid), isSubstitutedUid(uid));
+     }
+ 
+     private long resolveDecoySeed(int uid) {
+@@ -794,6 +794,16 @@ public final class TripwireService extends ITripwireService.Stub {
+         return c != null && c.isIdentified(userId, packageName);
+     }
+ 
++    private boolean isSubstitutedUid(int uid) {
++        CompartmentsInternal c = LocalServices.getService(CompartmentsInternal.class);
++        return c != null && c.isSubstituted(uid);
++    }
++
++    private boolean isSubstitutedApp(int userId, String packageName) {
++        CompartmentsInternal c = LocalServices.getService(CompartmentsInternal.class);
++        return c != null && c.isSubstituted(userId, packageName);
++    }
++
+     @Nullable
+     private String resolveProfileLabel(int userId, String packageName) {
+         if (userId <= UserHandle.USER_SYSTEM || packageName == null) {

@@ -6,6 +6,13 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PATCH = ROOT / "patches" / "system-sepolicy" / "0001-service-type-find-rule-neverallows.patch"
+PROVIDERS = ROOT / "patches" / "system-sepolicy" / "0002-provider-find-rules.patch"
+
+PROVIDER_RULES = [
+    "allow priv_app tripwire_service:service_manager find;",
+    "allow radio tripwire_service:service_manager find;",
+    "neverallow { appdomain -exit_app -priv_app -radio } tripwire_service:service_manager find;",
+]
 
 REQUIRED_SNIPPETS = (
     ("service type declaration", "+type tripwire_service,               system_server_service, service_manager_type;"),
@@ -36,6 +43,11 @@ def main():
         chunk = text[idx:nxt if nxt >= 0 else len(text)]
         if "+  -tripwire_service" not in chunk:
             errors.append(f"{rel} does not exclude -tripwire_service")
+    # 0002 opens `find` to the data providers and to nothing else: untrusted_app, shell and every other app domain stay out
+    added = [l[1:] for l in PROVIDERS.read_text(encoding="utf-8").splitlines()
+             if l.startswith("+") and not l.startswith(("+#", "+++"))]
+    if added != PROVIDER_RULES:
+        errors.append(f"{PROVIDERS.name} must add exactly {PROVIDER_RULES}, adds {added}")
     if errors:
         for e in errors:
             print("FAIL:", e)

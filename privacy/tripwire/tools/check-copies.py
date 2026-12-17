@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """Verify byte-for-byte parity for Tripwire duplicated sources:
-1. The 5 pure core Java files in system-server/src/ vs Patch 0002.
+1. The 6 pure core Java files in system-server/src/ vs patches 0002 and 0004 applied.
 2. The 6 AIDL files in privacy/exit/app/src/com/android/internal/tripwire/ vs Patch 0001.
 """
 import pathlib
+import subprocess
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "system-server" / "src" / "com" / "android" / "server" / "tripwire"
 EXIT_AIDL = ROOT.parent / "exit" / "app" / "src" / "com" / "android" / "internal" / "tripwire"
 PATCH_0001 = ROOT / "patches" / "frameworks-base" / "0001-binder-interface-permissions-event-log.patch"
 PATCH_0002 = ROOT / "patches" / "frameworks-base" / "0002-service-internal-and-registration.patch"
+PATCH_0004 = ROOT / "patches" / "frameworks-base" / "0004-decoy-mode-people-clipboard.patch"
+CORE_REL = "services/core/java/com/android/server/tripwire"
 
 CORE_FILES = (
     "SurfaceCatalog.java",
@@ -57,15 +61,16 @@ def extract_added_file(patch_text, rel_path):
 def main():
     mismatches = []
 
-    p2_text = PATCH_0002.read_text(encoding="utf-8")
-    for name in CORE_FILES:
-        patched = extract_added_file(p2_text, f"services/core/java/com/android/server/tripwire/{name}")
-        if patched is None:
-            mismatches.append(f"{name}: missing from {PATCH_0002.name}")
-            continue
-        src_content = (SRC / name).read_text(encoding="utf-8")
-        if patched != src_content:
-            mismatches.append(f"{name}: differs between {PATCH_0002.name} and system-server/src")
+    # 0002 adds the core files and 0004 changes them, so the copy to compare is the result of applying both
+    with tempfile.TemporaryDirectory(prefix="tripwire-copies-") as td:
+        for patch in (PATCH_0002, PATCH_0004):
+            subprocess.run(["git", "apply", f"--include={CORE_REL}/*", str(patch)], cwd=td, check=True)
+        for name in CORE_FILES:
+            patched = pathlib.Path(td) / CORE_REL / name
+            if not patched.is_file():
+                mismatches.append(f"{name}: missing from {PATCH_0002.name}")
+            elif patched.read_bytes() != (SRC / name).read_bytes():
+                mismatches.append(f"{name}: differs between the frameworks-base patches and system-server/src")
 
     p1_text = PATCH_0001.read_text(encoding="utf-8")
     for name in AIDL_FILES:

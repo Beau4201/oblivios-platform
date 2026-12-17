@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 13:53:30 +0100
+Subject: [PATCH] tripwire: request the decoy config and report permissions
+ (ADR-470)
+
+---
+ AndroidManifest.xml | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index cb14ef5..ed1fc1a 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -42,6 +42,9 @@
+     <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS" />
+     <uses-permission android:name="android.permission.LOG_COMPAT_CHANGE" />
+     <uses-permission android:name="android.permission.READ_COMPAT_CHANGE_CONFIG" />
++    <!-- Tripwire decoy classes (ADR-470): read the decoy mode of a caller and report a served decoy -->
++    <uses-permission android:name="org.oblivios.permission.READ_TRIPWIRE_DECOY_CONFIG" />
++    <uses-permission android:name="org.oblivios.permission.REPORT_TRIPWIRE" />
+ 
+     <application android:label="@string/calendar_storage"
+                  android:allowBackup="false"
