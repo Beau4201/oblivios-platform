@@ -53,7 +53,7 @@ public final class AppProfilesController {
         boolean installGmsInSlot(int slotUserId);
         boolean uninstallGmsFromSlot(int slotUserId);
         void applyInitialStoragePolicy(String packageName, int slotUserId, boolean sharedFiles);
-        void applyInitialContactsPolicy(String packageName, int slotUserId, boolean allowContacts);
+        void applyInitialContactsPolicy(String packageName, int slotUserId);
         void applyInitialCompartmentsPolicy(String packageName, int slotUserId, int compartmentsProfile);
         void removeCompartmentsPolicy(String packageName, int slotUserId);
         void persistStore(byte[] encoded);
@@ -129,6 +129,10 @@ public final class AppProfilesController {
         }
     }
 
+    /**
+     * {@code allowContacts} is not used here (AP-REV-20): every profile starts with empty Contact Scopes, whatever it is, and the
+     * owner picks the contacts in Step 4 of the Settings flow, which reads the flag itself. It stays a parameter of the AIDL method.
+     */
     public synchronized AppProfileRecord createProfile(
             int callingUserId,
             String packageName,
@@ -219,7 +223,7 @@ public final class AppProfilesController {
         AppProfilesStore next;
         try {
             mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);
-            mPorts.applyInitialContactsPolicy(packageName, slotUserId, allowContacts);
+            mPorts.applyInitialContactsPolicy(packageName, slotUserId);
             mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);
 
             long profileId = nextUniqueId();

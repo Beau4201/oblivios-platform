@@ -144,8 +144,8 @@ public final class AppProfilesControllerTest {
             if (failStoragePolicy) throw new IllegalStateException("storage policy failed");
         }
 
-        @Override public void applyInitialContactsPolicy(String pkg, int slotUserId, boolean allowContacts) {
-            events.add("contacts:" + pkg + "@" + slotUserId + ":" + allowContacts);
+        @Override public void applyInitialContactsPolicy(String pkg, int slotUserId) {
+            events.add("contacts:" + pkg + "@" + slotUserId);
             if (failContactsPolicy) throw new IllegalStateException("contacts policy failed");
         }
 
@@ -294,10 +294,10 @@ public final class AppProfilesControllerTest {
         AppProfileRecord sig = ctrl.createProfile(0, "org.signal", "Work", (byte) 3, (byte) 5, false, true, true, 2);
         check(wa.slotUserId == 11 && sig.slotUserId == 11, "both share slot 11");
         check(ports.events.contains("storage:com.whatsapp@11:false"), "storage default applied");
-        check(ports.events.contains("contacts:com.whatsapp@11:false"), "contacts default applied");
+        check(ports.events.contains("contacts:com.whatsapp@11"), "contacts default applied");
         check(ports.events.contains("compartments:com.whatsapp@11:1"), "compartments default applied");
         check(ports.events.contains("storage:org.signal@11:true"), "sharedFiles true applied");
-        check(ports.events.contains("contacts:org.signal@11:true"), "allowContacts true applied");
+        check(ports.events.contains("contacts:org.signal@11"), "the same empty scopes when allowContacts is true");
         check(ports.events.contains("compartments:org.signal@11:2"), "compartments isolated applied");
 
         // Delete 1 of 2 profiles -> slot 11 stays intact.
