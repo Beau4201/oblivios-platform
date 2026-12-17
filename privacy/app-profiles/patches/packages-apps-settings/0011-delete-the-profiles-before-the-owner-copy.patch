@@ -1,0 +1,71 @@
+From 4298ee89e4be486ae8f88b2876723db43e23a606 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 18:12:00 +0100
+Subject: [PATCH 2/2] app-profiles: delete the profiles before the owner's copy
+ on "uninstall with all data" (AP-REV-21)
+
+uninstallNow removed the owner's copy first and deleted the profiles after it, so a profile that could not be deleted stayed behind for an app that no longer exists in the owner, with no row to retry from. The profiles go first now; when one fails, the owner's copy stays and the toast is the same. Same 15 s wait, same one-run guard.
+---
+ .../spa/app/appinfo/AppUninstallButton.kt     | 43 ++++++++++---------
+ 1 file changed, 23 insertions(+), 20 deletions(-)
+
+diff --git a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
+index 75717b0..090597b 100644
+--- a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
++++ b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
+@@ -182,29 +182,32 @@ class AppUninstallButton(private val packageInfoPresenter: PackageInfoPresenter)
+                     latch.countDown()
+                 }
+             }
+-            var ok = false
+-            try {
+-                appContext.packageManager.deletePackageAsUser(
+-                    packageName, observer, 0, UserHandle.USER_SYSTEM
+-                )
+-                ok = latch.await(15_000L, TimeUnit.MILLISECONDS)
+-                    && resultCode.get() == PackageManager.DELETE_SUCCEEDED
+-            } catch (e: Exception) {
+-                Log.w("AppUninstallButton", "deletePackageAsUser failed for $packageName", e)
++            // AP-REV-21: the profiles go first. When one of them cannot be deleted, the owner's copy stays and the
++            // run can be repeated; the other order left profiles of an app that no longer exists in the owner.
++            var ok = true
++            val service = AppProfiles.service()
++            if (service == null) {
++                ok = false
++            } else {
++                for (p in profiles) {
++                    try {
++                        service.deleteProfile(p.profileId)
++                    } catch (e: Exception) {
++                        Log.w("AppUninstallButton", "deleteProfile failed for ${p.profileId}", e)
++                        ok = false
++                    }
++                }
+             }
+             if (ok) {
+-                val service = AppProfiles.service()
+-                if (service == null) {
++                try {
++                    appContext.packageManager.deletePackageAsUser(
++                        packageName, observer, 0, UserHandle.USER_SYSTEM
++                    )
++                    ok = latch.await(15_000L, TimeUnit.MILLISECONDS)
++                        && resultCode.get() == PackageManager.DELETE_SUCCEEDED
++                } catch (e: Exception) {
++                    Log.w("AppUninstallButton", "deletePackageAsUser failed for $packageName", e)
+                     ok = false
+-                } else {
+-                    for (p in profiles) {
+-                        try {
+-                            service.deleteProfile(p.profileId)
+-                        } catch (e: Exception) {
+-                            Log.w("AppUninstallButton", "deleteProfile failed for ${p.profileId}", e)
+-                            ok = false
+-                        }
+-                    }
+                 }
+             }
+             if (!ok) {
+-- 
+2.47.3
+
