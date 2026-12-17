@@ -1,0 +1,161 @@
+From 2e7db2d09c5261a7fe59e7eea13799e169f2a217 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 05:17:28 +0100
+Subject: [PATCH 19/19] withhold private space notifications from accessibility
+
+---
+ .../systemui/statusbar/StatusBarIconView.java |  6 ++
+ .../notification/PrivateSpaceA11y.java        | 69 +++++++++++++++++++
+ .../inflation/NotificationRowBinderImpl.java  |  6 ++
+ .../com/android/systemui/toast/ToastUI.java   |  4 ++
+ 4 files changed, 85 insertions(+)
+ create mode 100644 packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
+
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java b/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java
+index cbf26cf..a064c23 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java
+@@ -64,6 +64,7 @@ import com.android.systemui.scene.shared.flag.SceneContainerFlag;
+ import com.android.systemui.statusbar.notification.NotificationContentDescription;
+ import com.android.systemui.statusbar.notification.NotificationDozeHelper;
+ import com.android.systemui.statusbar.notification.NotificationUtils;
++import com.android.systemui.statusbar.notification.PrivateSpaceA11y;
+ import com.android.systemui.statusbar.notification.collection.BundleEntry;
+ import com.android.systemui.util.drawable.DrawableSize;
+ 
+@@ -373,6 +374,11 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
+     public void setNotification(@Nullable StatusBarNotification notification,
+             @Nullable CharSequence notificationContentDescription) {
+         mNotification = notification;
++        // ObliviOS (PS-22): the icon of a closed Private Space's notification is no node, and its
++        // events, which carry the whole notification, are not sent.
++        PrivateSpaceA11y.apply(this, mContext,
++                notification != null ? notification.getUser().getIdentifier()
++                        : UserHandle.USER_NULL);
+         if (!TextUtils.isEmpty(notificationContentDescription)) {
+             setContentDescription(notificationContentDescription);
+         }
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
+new file mode 100644
+index 0000000..6cc08c4
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
+@@ -0,0 +1,69 @@
++package com.android.systemui.statusbar.notification;
++
++import android.content.Context;
++import android.content.pm.UserInfo;
++import android.database.ContentObserver;
++import android.ext.settings.ExtSettings;
++import android.os.Handler;
++import android.os.Looper;
++import android.os.UserHandle;
++import android.os.UserManager;
++import android.provider.Settings;
++import android.view.View;
++
++import java.util.ArrayList;
++import java.util.Map;
++import java.util.WeakHashMap;
++
++/**
++ * ObliviOS (PS-22): what SystemUI shows of a Private Space (a notification row in the shade, in
++ * a heads-up card or on the lock screen, the status bar icon of a notification, a toast) is a view
++ * of a window of user 0, so the window test of the accessibility service does not see whose it
++ * is. A view of a space that is closed to the services of the main user is withheld from
++ * accessibility instead ({@link View#setWithheldFromAccessibility}). Closed means the same as for
++ * the notification event of the attention helper: the space's switch (PS-16) is off.
++ *
++ * <p>A change of the switch is applied to the views already shown. Main thread only.
++ */
++public final class PrivateSpaceA11y {
++    // shortcut: a static registry of views, not injected; replace it with a singleton if more than
++    // views of notifications and toasts ever need it.
++    private static final Map<View, Integer> sViews = new WeakHashMap<>();
++    private static ContentObserver sObserver;
++
++    private PrivateSpaceA11y() {
++    }
++
++    /** Whether {@code userId} is a Private Space that has not opened itself to the services. */
++    public static boolean isClosed(Context context, int userId) {
++        if (userId < 0) {
++            return false;
++        }
++        final UserInfo info = context.getSystemService(UserManager.class).getUserInfo(userId);
++        return info != null && info.isPrivateProfile()
++                && !ExtSettings.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY.get(context, userId);
++    }
++
++    /** Withholds {@code view} while it shows something of {@code userId}, a closed space. */
++    public static void apply(View view, Context context, int userId) {
++        view.setWithheldFromAccessibility(isClosed(context, userId));
++        sViews.put(view, userId);
++        if (sObserver == null) {
++            observe(context.getApplicationContext());
++        }
++    }
++
++    private static void observe(Context context) {
++        sObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
++            @Override
++            public void onChange(boolean selfChange) {
++                for (Map.Entry<View, Integer> e : new ArrayList<>(sViews.entrySet())) {
++                    e.getKey().setWithheldFromAccessibility(isClosed(context, e.getValue()));
++                }
++            }
++        };
++        context.getContentResolver().registerContentObserver(
++                Settings.Secure.getUriFor(Settings.Secure.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY),
++                false /* notifyForDescendants */, sObserver, UserHandle.USER_ALL);
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/inflation/NotificationRowBinderImpl.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/inflation/NotificationRowBinderImpl.java
+index b45897a..1dc82a8 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/inflation/NotificationRowBinderImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/inflation/NotificationRowBinderImpl.java
+@@ -43,6 +43,7 @@ import com.android.systemui.statusbar.NotificationPresenter;
+ import com.android.systemui.statusbar.NotificationRemoteInputManager;
+ import com.android.systemui.statusbar.notification.InflationException;
+ import com.android.systemui.statusbar.notification.NotificationClicker;
++import com.android.systemui.statusbar.notification.PrivateSpaceA11y;
+ import com.android.systemui.statusbar.notification.collection.NotificationEntry;
+ import com.android.systemui.statusbar.notification.icon.IconManager;
+ import com.android.systemui.statusbar.notification.row.BigPictureIconManager;
+@@ -228,6 +229,11 @@ public class NotificationRowBinderImpl implements NotificationRowBinder {
+ 
+         // bind the click event to the content area
+         requireNonNull(mNotificationClicker).register(row, entry.getSbn());
++
++        // ObliviOS (PS-22): the row of a closed Private Space is no node and no event for the
++        // accessibility services of the main user, in the shade, in a heads-up card and on the
++        // lock screen alike (all of them show this row).
++        PrivateSpaceA11y.apply(row, mContext, entry.getSbn().getUser().getIdentifier());
+     }
+ 
+     /**
+diff --git a/packages/SystemUI/src/com/android/systemui/toast/ToastUI.java b/packages/SystemUI/src/com/android/systemui/toast/ToastUI.java
+index 12f73b8..b258fd5 100644
+--- a/packages/SystemUI/src/com/android/systemui/toast/ToastUI.java
++++ b/packages/SystemUI/src/com/android/systemui/toast/ToastUI.java
+@@ -42,6 +42,7 @@ import androidx.annotation.VisibleForTesting;
+ import com.android.systemui.CoreStartable;
+ import com.android.systemui.dagger.SysUISingleton;
+ import com.android.systemui.statusbar.CommandQueue;
++import com.android.systemui.statusbar.notification.PrivateSpaceA11y;
+ import com.android.systemui.statusbar.policy.ConfigurationController;
+ 
+ import java.util.Objects;
+@@ -147,6 +148,9 @@ public class ToastUI implements
+                     mNotificationManager, packageName);
+             // Set as trusted overlay so touches can pass through toasts
+             mPresenter.getLayoutParams().setTrustedOverlay();
++            // ObliviOS (PS-22): the toast of an app of a closed Private Space is withheld from the
++            // accessibility services of the main user (no node, no event naming the app).
++            PrivateSpaceA11y.apply(mToast.getView(), mContext, userHandle.getIdentifier());
+             mToastLogger.logOnShowToast(uid, packageName, text.toString(), token.toString());
+             mPresenter.show(mToast.getView(), token, windowToken, duration, mToast.getGravity(),
+                     mToast.getXOffset(), mToast.getYOffset(), mToast.getHorizontalMargin(),
+-- 
+2.47.3
+

@@ -1,0 +1,340 @@
+From 6fac6ef50da1d5887409ade095bcf5365b1156a9 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 05:16:28 +0100
+Subject: [PATCH 18/19] let a view be withheld from accessibility
+
+---
+ .../AccessibilityInteractionController.java   |   5 +-
+ core/java/android/view/View.java              |  57 ++++++-
+ core/java/android/view/ViewGroup.java         |  10 ++
+ core/java/android/widget/ToastPresenter.java  |   5 +
+ .../view/accessibility/WithheldViewTest.java  | 161 ++++++++++++++++++
+ 5 files changed, 236 insertions(+), 2 deletions(-)
+ create mode 100644 core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java
+
+diff --git a/core/java/android/view/AccessibilityInteractionController.java b/core/java/android/view/AccessibilityInteractionController.java
+index 9175689..af3b806 100644
+--- a/core/java/android/view/AccessibilityInteractionController.java
++++ b/core/java/android/view/AccessibilityInteractionController.java
+@@ -168,7 +168,10 @@ public final class AccessibilityInteractionController {
+     }
+ 
+     private boolean isShown(View view) {
+-        return (view != null) && (view.getWindowVisibility() == View.VISIBLE && view.isShown());
++        // ObliviOS (PS-22): a view withheld from accessibility, or below one, is not shown to a
++        // service, whichever way the service asks for it.
++        return (view != null) && (view.getWindowVisibility() == View.VISIBLE && view.isShown()
++                && !view.isWithheldFromAccessibilityTree());
+     }
+ 
+     private boolean isVisibleToAccessibilityService(View view) {
+diff --git a/core/java/android/view/View.java b/core/java/android/view/View.java
+index a250d49..52f6ed4 100644
+--- a/core/java/android/view/View.java
++++ b/core/java/android/view/View.java
+@@ -9274,6 +9274,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+      * @hide
+      */
+     public void sendAccessibilityEventUncheckedInternal(AccessibilityEvent event) {
++        // ObliviOS (PS-22): a withheld view, or one below it, sends no event, not even a
++        // disappearance.
++        if (isWithheldFromAccessibilityTree()) {
++            return;
++        }
+         // Panes disappearing are relevant even if though the view is no longer visible.
+         boolean isWindowStateChanged =
+                 (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);
+@@ -9395,6 +9400,10 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+      * @return True if the event population was completed.
+      */
+     public boolean dispatchPopulateAccessibilityEvent(AccessibilityEvent event) {
++        // ObliviOS (PS-22): a withheld view puts none of its text into an event.
++        if (mWithheldFromAccessibility) {
++            return false;
++        }
+         if (mAccessibilityDelegate != null) {
+             return mAccessibilityDelegate.dispatchPopulateAccessibilityEvent(this, event);
+         } else {
+@@ -16097,6 +16106,47 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+ 
+     }
+ 
++    /**
++     * ObliviOS (PS-22): this view and everything below it is withheld from accessibility: it is no
++     * node, its text populates no event, it sends no event and its changes are not announced.
++     * Importance is no boundary here; a service that asks for the unimportant views does not see
++     * it either. Set by SystemUI for what it shows of a Private Space that is closed to the
++     * services of the main user.
++     */
++    private boolean mWithheldFromAccessibility;
++
++    /** @hide */
++    public void setWithheldFromAccessibility(boolean withheld) {
++        if (mWithheldFromAccessibility == withheld) {
++            return;
++        }
++        mWithheldFromAccessibility = withheld;
++        // The parent announces the change, so that a service drops what it has cached of the
++        // subtree; this view itself stays silent while it is withheld.
++        if (mParent != null && AccessibilityManager.getInstance(mContext).isEnabled()) {
++            mParent.notifySubtreeAccessibilityStateChanged(this, this,
++                    AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE);
++        }
++    }
++
++    /** @hide */
++    public boolean isWithheldFromAccessibility() {
++        return mWithheldFromAccessibility;
++    }
++
++    /** Whether this view or one of its ancestors is withheld from accessibility. @hide */
++    public boolean isWithheldFromAccessibilityTree() {
++        View current = this;
++        do {
++            if (current.mWithheldFromAccessibility) {
++                return true;
++            }
++            final ViewParent parent = current.mParent;
++            current = parent instanceof View ? (View) parent : null;
++        } while (current != null);
++        return false;
++    }
++
+     /**
+      * @see #includeForAccessibility(boolean)
+      * @hide
+@@ -16130,7 +16180,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+      * @hide
+      */
+     public boolean includeForAccessibility(boolean considerDataSensitivity) {
+-        if (mAttachInfo == null) {
++        if (mAttachInfo == null || mWithheldFromAccessibility) {
+             return false;
+         }
+ 
+@@ -16253,6 +16303,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+             return;
+         }
+ 
++        // ObliviOS (PS-22): what changes inside a withheld view is not announced to the parent.
++        if (isWithheldFromAccessibilityTree()) {
++            return;
++        }
++
+         // Changes to views with a pane title count as window state changes, as the pane title
+         // marks them as significant parts of the UI. A visible view with a nulled title may send
+         // a disappeared event.
+diff --git a/core/java/android/view/ViewGroup.java b/core/java/android/view/ViewGroup.java
+index 115ae5c..cd315ac 100644
+--- a/core/java/android/view/ViewGroup.java
++++ b/core/java/android/view/ViewGroup.java
+@@ -2593,6 +2593,11 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager
+             for (int i = 0; i < childrenCount; i++) {
+                 View child = children.getChildAt(i);
+                 if ((child.mViewFlags & VISIBILITY_MASK) == VISIBLE) {
++                    // ObliviOS (PS-22): a withheld child is skipped with everything below it; it
++                    // is not looked through to the children that would be included.
++                    if (child.isWithheldFromAccessibility()) {
++                        continue;
++                    }
+                     if (child.includeForAccessibility()) {
+                         outChildren.add(child);
+                     } else {
+@@ -3681,6 +3686,11 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager
+             for (int i = 0; i < childCount; i++) {
+                 View child = children.getChildAt(i);
+                 if ((child.mViewFlags & VISIBILITY_MASK) == VISIBLE) {
++                    // ObliviOS (PS-22): the text of a withheld child, and of what is below it,
++                    // stays out of this event.
++                    if (child.isWithheldFromAccessibility()) {
++                        continue;
++                    }
+                     if (sRestrictViewGroupAccessibilityEventPopulation) {
+                         // Further restrict population of events to children based on accessibility
+                         // importance and data sensitivity.  We intentionally consider the
+diff --git a/core/java/android/widget/ToastPresenter.java b/core/java/android/widget/ToastPresenter.java
+index 17981fa..add7ab3 100644
+--- a/core/java/android/widget/ToastPresenter.java
++++ b/core/java/android/widget/ToastPresenter.java
+@@ -310,6 +310,11 @@ public class ToastPresenter {
+      * enabled.
+      */
+     public void trySendAccessibilityEvent(View view, String packageName) {
++        // ObliviOS (PS-22): no event for a toast that is withheld from accessibility: it would
++        // name the app and carry the text.
++        if (view.isWithheldFromAccessibilityTree()) {
++            return;
++        }
+         final Context context = mContext.get();
+         if (context == null) {
+             return;
+diff --git a/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java b/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java
+new file mode 100644
+index 0000000..fffc0a5
+--- /dev/null
++++ b/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java
+@@ -0,0 +1,161 @@
++package android.view.accessibility;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertTrue;
++
++import android.app.Instrumentation;
++import android.content.Context;
++import android.view.View;
++import android.view.ViewGroup;
++import android.view.ViewGroupTestActivity;
++import android.widget.FrameLayout;
++import android.widget.LinearLayout;
++import android.widget.TextView;
++
++import androidx.test.core.app.ActivityScenario;
++import androidx.test.ext.junit.runners.AndroidJUnit4;
++import androidx.test.platform.app.InstrumentationRegistry;
++
++import org.junit.Test;
++import org.junit.runner.RunWith;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * ObliviOS (PS-22): a view withheld from accessibility, and everything below it, is absent from
++ * the node tree, from the text of the events of its parents and from the events it sends itself.
++ * Importance is no boundary: the child is important, so a service that does not ask for the
++ * unimportant views sees it as well as one that does.
++ */
++@RunWith(AndroidJUnit4.class)
++public class WithheldViewTest {
++    private static final String SECRET = "secret text";
++
++    /** A parent that records the events a child asks it to send up. */
++    private static final class Recorder extends LinearLayout {
++        final List<AccessibilityEvent> mSent = new ArrayList<>();
++
++        Recorder(Context context) {
++            super(context);
++        }
++
++        @Override
++        public boolean requestSendAccessibilityEvent(View child, AccessibilityEvent event) {
++            mSent.add(AccessibilityEvent.obtain(event));
++            return false;
++        }
++    }
++
++    private interface Check {
++        void run(Recorder parent, ViewGroup group, TextView leaf, TextView sibling) throws Exception;
++    }
++
++    private void onScreen(Check check) throws Exception {
++        final Instrumentation inst = InstrumentationRegistry.getInstrumentation();
++        try (ActivityScenario<ViewGroupTestActivity> scenario =
++                ActivityScenario.launch(ViewGroupTestActivity.class)) {
++            scenario.onActivity(activity -> {
++                final Context context = activity;
++                final Recorder parent = new Recorder(context);
++                final FrameLayout group = new FrameLayout(context);
++                final TextView leaf = new TextView(context);
++                leaf.setText(SECRET);
++                leaf.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
++                group.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
++                group.addView(leaf);
++                final TextView sibling = new TextView(context);
++                sibling.setText("other");
++                sibling.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
++                parent.addView(group);
++                parent.addView(sibling);
++                ((ViewGroup) activity.findViewById(android.R.id.content)).addView(parent);
++                try {
++                    check.run(parent, group, leaf, sibling);
++                } catch (Exception e) {
++                    throw new AssertionError(e);
++                }
++            });
++        }
++        inst.waitForIdleSync();
++    }
++
++    private static List<CharSequence> eventText(ViewGroup parent) {
++        final AccessibilityEvent event =
++                AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);
++        parent.dispatchPopulateAccessibilityEvent(event);
++        return new ArrayList<>(event.getText());
++    }
++
++    @Test
++    public void withheldChildIsNotAChildNode() throws Exception {
++        onScreen((parent, group, leaf, sibling) -> {
++            assertEquals(2, parent.createAccessibilityNodeInfo().getChildCount());
++            group.setWithheldFromAccessibility(true);
++            assertEquals("the withheld child is skipped, its sibling stays", 1,
++                    parent.createAccessibilityNodeInfo().getChildCount());
++            group.setWithheldFromAccessibility(false);
++            assertEquals("clearing the flag brings it back", 2,
++                    parent.createAccessibilityNodeInfo().getChildCount());
++        });
++    }
++
++    @Test
++    public void descendantsAreWithheldToo() throws Exception {
++        onScreen((parent, group, leaf, sibling) -> {
++            assertFalse(leaf.isWithheldFromAccessibilityTree());
++            group.setWithheldFromAccessibility(true);
++            assertTrue("a descendant is withheld with its ancestor",
++                    leaf.isWithheldFromAccessibilityTree());
++            assertFalse("a sibling is not", sibling.isWithheldFromAccessibilityTree());
++            assertFalse("the parent is not", parent.isWithheldFromAccessibilityTree());
++            group.setWithheldFromAccessibility(false);
++            assertFalse(leaf.isWithheldFromAccessibilityTree());
++        });
++    }
++
++    @Test
++    public void withheldTextDoesNotPopulateTheEventOfAParent() throws Exception {
++        onScreen((parent, group, leaf, sibling) -> {
++            assertTrue(eventText(parent).toString().contains(SECRET));
++            group.setWithheldFromAccessibility(true);
++            assertFalse("the text of a withheld subtree stays out of the event",
++                    eventText(parent).toString().contains(SECRET));
++            group.setWithheldFromAccessibility(false);
++            leaf.setWithheldFromAccessibility(true);
++            assertFalse(eventText(parent).toString().contains(SECRET));
++        });
++    }
++
++    @Test
++    public void withheldViewSendsNoEvent() throws Exception {
++        onScreen((parent, group, leaf, sibling) -> {
++            parent.mSent.clear();
++            leaf.sendAccessibilityEventUnchecked(
++                    AccessibilityEvent.obtain(AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED));
++            assertEquals(1, parent.mSent.size());
++            parent.mSent.clear();
++            group.setWithheldFromAccessibility(true);
++            leaf.sendAccessibilityEventUnchecked(
++                    AccessibilityEvent.obtain(AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED));
++            group.sendAccessibilityEventUnchecked(
++                    AccessibilityEvent.obtain(AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED));
++            leaf.notifyViewAccessibilityStateChangedIfNeeded(
++                    AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT);
++            assertEquals("a withheld view and its descendants send nothing", 0,
++                    parent.mSent.size());
++        });
++    }
++
++    @Test
++    public void withheldViewDoesNotPopulateItsOwnEvent() throws Exception {
++        onScreen((parent, group, leaf, sibling) -> {
++            final AccessibilityEvent event =
++                    AccessibilityEvent.obtain(AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED);
++            leaf.setWithheldFromAccessibility(true);
++            leaf.dispatchPopulateAccessibilityEvent(event);
++            assertTrue("a toast view populates nothing", event.getText().isEmpty());
++        });
++    }
++}
+-- 
+2.47.3
+

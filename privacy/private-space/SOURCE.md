@@ -435,6 +435,38 @@ input to the sessions itself (`InputMethodManager.invalidateInput`).
   overlay of a service that lies over the space takes the touches itself, outside this gate.
 - Not landed, not built; the behaviour is `PSP-020` on an image.
 
+## Patches (Slice 4: `PS-22`)
+
+Base: `frameworks/base` `52d1101788db` (emulator tree, branch `oblivios-phase-c-emulator`, 2026-12-17); `git apply --check`
+of both passes there. The build tree (`lynx`) is not read: its head is not checked.
+
+| Patch | Change | Why it diverges from upstream |
+| --- | --- | --- |
+| `frameworks-base/0018-let-a-view-be-withheld-from-accessibility.patch` | `View.setWithheldFromAccessibility` (hidden): the view and everything below it is no node (`AccessibilityInteractionController.isShown`, `ViewGroup.addChildrenForAccessibility`, which skips it and does not look through it, and `includeForAccessibility`, before the importance test), puts no text into an event (`View.dispatchPopulateAccessibilityEvent`, and the loop of `ViewGroup.dispatchPopulateAccessibilityEventInternal`), sends no event (`sendAccessibilityEventUncheckedInternal`) and announces no change (`notifyViewAccessibilityStateChangedIfNeeded`); `ToastPresenter.trySendAccessibilityEvent` sends nothing for it. A change of the flag is announced by the parent, so that a service drops what it cached. `WithheldViewTest` (coretests). | Upstream decides what a service sees by importance and data sensitivity, and a service that asks for the unimportant views, or an accessibility tool, sees the rest. Neither can hold back what a window of another user shows. |
+| `frameworks-base/0019-withhold-private-space-notifications-from-accessibility.patch` | `PrivateSpaceA11y` (SystemUI): `isClosed` (a private profile whose switch of `PS-16` is off) and `apply` (sets the flag on a view, remembers it, and a content observer of the switch for every user applies a change to the views shown). Used for the notification row (`NotificationRowBinderImpl.updateRow`: shade, heads-up card and lock screen show this row), the status bar icon of a notification (`StatusBarIconView.setNotification`) and the toast (`ToastUI.showToast`). | The views of SystemUI belong to a window of user 0, so the window test of `0011` cannot tell whose they are. |
+
+Closed: a Private Space whose switch of `PS-16` (`0009`) is off, as for `0008` and `0011`. Two points differ from the
+Slice 4 plan: `ViewGroup.dispatchPopulateAccessibilityEventInternal` also needs the guard (a parent builds the text
+of its event from its children, so a withheld child would otherwise put its text into the event of the shade), and the
+content description of the icon is not emptied (the withheld icon is no node, so nothing reads it).
+
+- `test/run-withheld-wiring.sh <frameworks/base at the base>`: `OK (18 points)`; fails with `PATCH=none` and on
+  eighteen deliberate defects. It reads text.
+- Type-check (`typecheck-duress-frameworks.sh` with `TC_CONTEXT` for the unchanged `ExtSettings.java` and `Settings.java`
+  of the emulator tree and `TC_SYSTEMUI_CORE=1`, which compiles the changed `core/` files into the SystemUI run, since
+  the jars of the last build lack the new `View` methods and predate `0009`): base 3 errors, head 3 (the jar gaps
+  `withPerUserDefault` and `XmlPullParser`), `OK`; a planted error in `View.java` and in `PrivateSpaceA11y.java` fails
+  it, and with a planted error in every changed file it fails in each.
+- `NOTICE`: `View.java`, `ViewGroup.java`, `AccessibilityInteractionController.java`, `ToastPresenter.java`,
+  `StatusBarIconView.java`, `ToastUI.java` and `NotificationRowBinderImpl.java` are counted as modified files for the
+  first time (all with a header); `PrivateSpaceA11y.java` and `WithheldViewTest.java` are created files.
+- Not run: `WithheldViewTest` (needs the module build of Task 9). Not read: the heads-up card and lock screen paths
+  beyond the shared row class, a custom `AccessibilityDelegate` of a SystemUI view that overrides
+  `sendAccessibilityEventUnchecked` (the default delegate calls the internal method), the media controls, bubbles,
+  running-apps list and the microphone and camera indicator of SystemUI (the plan's open list), and a service that
+  cached the text before the flag was set (the parent announces the change; the cache drop is not measured).
+- Not landed, not built; the behaviour is `PSP-021` on an image.
+
 ## Apply
 
 With no build running and clean build trees:
