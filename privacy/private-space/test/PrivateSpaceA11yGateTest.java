@@ -55,6 +55,31 @@ public class PrivateSpaceA11yGateTest {
                 () -> { switchAsked.incrementAndGet(); return false; });
         check(typeAsked.get() == 2 && switchAsked.get() == 1, "space owner asks the switch once");
 
+        // PS-21: with a closed space on screen, the actions that send a key into the focused window
+        AtomicInteger visibleAsked = new AtomicInteger();
+        java.util.function.BooleanSupplier visible = () -> { visibleAsked.incrementAndGet(); return true; };
+        for (int action : new int[] {10 /* headset hook */, 16, 17, 18, 19, 20 /* dpad */, 21 /* menu */}) {
+            check(PrivateSpaceA11yGate.closesGlobalAction(action, visible), "closes action " + action);
+            check(!PrivateSpaceA11yGate.closesGlobalAction(action, () -> false),
+                    "no space on screen keeps action " + action);
+        }
+        visibleAsked.set(0);
+        for (int action : new int[] {1 /* back */, 2 /* home */, 3, 4, 5, 6, 8, 9, 15, 22 /* media */}) {
+            check(!PrivateSpaceA11yGate.closesGlobalAction(action, visible), "keeps action " + action);
+        }
+        check(visibleAsked.get() == 0, "a kept action asks the window manager nothing");
+
+        // PS-23: one answer per gesture, taken where the gesture starts
+        PrivateSpaceA11yGate.GestureLatch latch = new PrivateSpaceA11yGate.GestureLatch();
+        check(!latch.closed(true, () -> false), "gesture starts open");
+        check(!latch.closed(false, () -> true), "a space that appears mid-gesture cuts nothing");
+        check(latch.closed(true, () -> true), "the next gesture is closed");
+        check(latch.closed(false, () -> false), "it stays closed to its end");
+        visibleAsked.set(0);
+        latch.closed(false, visible);
+        check(visibleAsked.get() == 0, "a running gesture asks nothing");
+        check(!latch.closed(true, () -> false), "open again at the next start");
+
         System.out.println("PrivateSpaceA11yGateTest: OK (" + tests + " checks)");
     }
 }

@@ -13,6 +13,10 @@ trap 'rm -rf "$OUT"' EXIT
 mkdir -p "$OUT/src"
 if [ "${PATCH:-}" != none ]; then
   (cd "$OUT/src" && git apply --include="$F" "$T"/../patches/frameworks-base/0011-*.patch)
+  # 0016 (PS-21, PS-23) adds the action list and the gesture latch to the same file
+  for p in "$T"/../patches/frameworks-base/0016-*.patch; do
+    if [ -f "$p" ]; then (cd "$OUT/src" && git apply --include="$F" "$p"); fi
+  done
 fi
 if [ -f "$OUT/src/$F" ]; then cp "$OUT/src/$F" "$OUT/patched.java"; fi
 case "${MUTANT:-}" in
@@ -31,8 +35,22 @@ case "${MUTANT:-}" in
     sed -i 's/ownerUserId == serviceUserId || !ownerIsPrivateSpace.getAsBoolean()/!ownerIsPrivateSpace.getAsBoolean() || ownerUserId == serviceUserId/' "$OUT/src/$F" ;;
   7) # the switch is read before the type is known
     sed -i 's/return !ownerAllows.getAsBoolean();/return !ownerAllows.getAsBoolean() \&\& ownerIsPrivateSpace.getAsBoolean();/; s/if (ownerUserId == serviceUserId || !ownerIsPrivateSpace.getAsBoolean()) {/final boolean allows = ownerAllows.getAsBoolean();\n        if (ownerUserId == serviceUserId || !ownerIsPrivateSpace.getAsBoolean()) {/' "$OUT/src/$F" ;;
+  8) # the menu key still goes through
+    sed -i '/case AccessibilityService.GLOBAL_ACTION_MENU:/d' "$OUT/src/$F" ;;
+  9) # the headset hook still goes through
+    sed -i '/case AccessibilityService.GLOBAL_ACTION_KEYCODE_HEADSETHOOK:/d' "$OUT/src/$F" ;;
+  10) # key actions are closed with no space on screen
+    sed -i 's/return spaceVisible.getAsBoolean();/return true;/' "$OUT/src/$F" ;;
+  11) # no action is closed
+    sed -i 's/return spaceVisible.getAsBoolean();/return false;/' "$OUT/src/$F" ;;
+  12) # every action asks the window manager and is closed with a space on screen
+    sed -i 's/switch (action) {/if (spaceVisible.getAsBoolean()) return true;\n        switch (action) {/' "$OUT/src/$F" ;;
+  13) # the latch asks on every event: a space that appears mid-gesture cuts it
+    sed -i 's/if (startsGesture) {/if (true) {/' "$OUT/src/$F" ;;
+  14) # the latch never asks
+    sed -i 's/if (startsGesture) {/if (false) {/' "$OUT/src/$F" ;;
   *) echo "unknown MUTANT" >&2; exit 2 ;;
 esac
 if [ -n "${MUTANT:-}" ] && cmp -s "$OUT/patched.java" "$OUT/src/$F"; then echo "mutant changed nothing" >&2; exit 2; fi
-javac -d "$OUT/classes" $( [ -f "$OUT/src/$F" ] && echo "$OUT/src/$F" ) "$T"/PrivateSpaceA11yGateTest.java
+javac -d "$OUT/classes" $( [ -f "$OUT/src/$F" ] && echo "$OUT/src/$F" ) "$T"/PrivateSpaceA11yGateTest.java "$T"/stubs/AccessibilityService.java
 java -ea -cp "$OUT/classes" com.android.server.accessibility.PrivateSpaceA11yGateTest

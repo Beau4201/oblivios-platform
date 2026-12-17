@@ -1319,7 +1319,9 @@ Written on the build tree's `packages/apps/Settings` `276f39733b3`. Landed by `g
 
 ### No Bluetooth snoop log by default (DUR-100)
 
-Written on `packages/modules/Bluetooth` `5e46e19d79` (equal on the build and emulator trees). Not landed.
+Written on `packages/modules/Bluetooth` `5e46e19d79` (equal on the build and emulator trees). Landed on 2026-12-17 with
+`git am` on both trees (build tree head `0b70631c1796`, emulator tree head `bfef234cd2e9`); `snoop_logger.cc` has the
+same `sha256sum` on both. Not built.
 
 | Patch | Row | Change | Checked |
 | --- | --- | --- | --- |
