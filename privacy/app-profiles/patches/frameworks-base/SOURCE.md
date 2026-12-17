@@ -40,6 +40,13 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 git -C frameworks/base am privacy/app-profiles/patches/frameworks-base/00*.patch
 ```
 
+## Landing 2026-12-17 of `0018` to `0025` `[measured]`
+
+Emulator tree only, with `git am` after `compartments-profiles` `0040` and `0041`: `frameworks/base` `52d1101788db` to
+`c945aefef58a`, tree clean, every touched file equal to its copy of the preflight. The other App Profiles packages landed in
+the same step (heads in the status record of the foundation repository, `status-app-surfaces.md`). Not built, not run; the
+"not landed" of the rows above is older than this.
+
 ## Landing 2026-12-17 of `0016` and `0017` `[measured]`
 
 Landed with one `git am` per tree, together with the duress package's `0087` and `0088`, after `git apply --check`, on
