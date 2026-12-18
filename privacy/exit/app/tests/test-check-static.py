@@ -24,8 +24,9 @@ CASES = [
     ("AndroidManifest.xml", 'android:allowBackup="false"', 'android:allowBackup="true"', "allowBackup is not false"),
     ("AndroidManifest.xml", 'android:name=".ActionReceiver"\n            android:exported="false"',
      'android:name=".ActionReceiver"\n            android:exported="true"', "exported without a permission"),
-    ("AndroidManifest.xml", 'android:name=".ExitAppsActivity"\n            android:theme="@style/Theme.Compartments.Setup"\n            android:label="@string/apps_title"\n            android:excludeFromRecents="true"\n            android:exported="false"',
-     'android:name=".ExitAppsActivity"\n            android:theme="@style/Theme.Compartments.Setup"\n            android:label="@string/apps_title"\n            android:excludeFromRecents="true"\n            android:exported="true"', "exported without a permission"),
+    # ExitAppsActivity is exported for Settings and guarded by NETWORK_SETTINGS: without the permission it is exported open.
+    ("AndroidManifest.xml", 'android:name=".ExitAppsActivity"\n            android:theme="@style/Theme.Compartments.Setup"\n            android:label="@string/apps_title"\n            android:excludeFromRecents="true"\n            android:permission="android.permission.NETWORK_SETTINGS"\n            android:exported="true" />',
+     'android:name=".ExitAppsActivity"\n            android:theme="@style/Theme.Compartments.Setup"\n            android:label="@string/apps_title"\n            android:excludeFromRecents="true"\n            android:exported="true" />', "exported without a permission"),
     ("AndroidManifest.xml", '<uses-permission android:name="android.permission.MANAGE_USERS" />', '', "only listed"),
     ("privapp-permissions-org.oblivios.exit.xml", '<permission name="android.permission.MANAGE_USERS"/>', '', "only requested"),
     ("privapp-permissions-org.oblivios.exit.xml", '<permission name="android.permission.MANAGE_USERS"/>',
@@ -200,6 +201,83 @@ for old, new, want in (
     open(p, "w").write(text.replace(old, new))
     problems = cs.check(os.path.join(d, "a"))
     assert any(want in x and "policy core" in x for x in problems), (want, problems)
+    shutil.rmtree(d)
+# ADR-470, ADR-471, ADR-474 (TW-04): the People and Clipboard rows claim only what the Tripwire package holds. A package of the
+# decoy patches, each an empty diff of the file that makes the claim true.
+TW_PLACES = os.path.join("system-server", "src", "com", "android", "server", "tripwire", "ClipDecoyPlaces.java")
+
+
+def tripwire_package(without=(), empty=(), other=()):
+    d = tempfile.mkdtemp()
+    for (repo, n), path in cs.TRIPWIRE_TOUCHES.items():
+        if (repo, n) in without:
+            continue
+        os.makedirs(os.path.join(d, "patches", repo), exist_ok=True)
+        with open(os.path.join(d, "patches", repo, f"{n}-x.patch"), "w") as f:
+            if (repo, n) in other:
+                f.write("diff --git a/other/File.java b/other/File.java\n")
+            elif (repo, n) not in empty:
+                f.write(f"diff --git a/{path} b/{path}\n")
+    # the list of regions of the app is compared with the places of the clipboard decoy
+    os.makedirs(os.path.dirname(os.path.join(d, TW_PLACES)))
+    shutil.copy(os.path.join(cs.TRIPWIRE_PACKAGE, TW_PLACES), os.path.join(d, TW_PLACES))
+    return d
+
+
+def tw_problems(app, tw, name=None):
+    problems = cs.check(app, cs.PACKAGE, tw)
+    return [x for x in problems if name is None or name in x]
+
+
+tw = tripwire_package()
+assert cs.check(APP, cs.PACKAGE, tw) == [], cs.check(APP, cs.PACKAGE, tw)
+shutil.rmtree(tw)
+for gone, name in (((("frameworks-base", "0004")), "tripwire_people_title"),
+                   ((("packages-providers-contactsprovider", "0002")), "tripwire_people_title"),
+                   ((("packages-providers-contactsprovider", "0003")), "tripwire_people_title"),
+                   ((("packages-providers-telephonyprovider", "0002")), "tripwire_people_title"),
+                   ((("packages-providers-calendarprovider", "0002")), "tripwire_people_title"),
+                   ((("frameworks-base", "0006")), "tripwire_clipboard_title"),
+                   ((("frameworks-base", "0006")), "tripwire_clipboard_global_title"),
+                   ((("frameworks-base", "0007")), "tripwire_clipboard_global_title")):
+    for mode in ("gone", "empty", "other"):
+        tw = tripwire_package(**{{"gone": "without", "empty": "empty", "other": "other"}[mode]: (gone,)})
+        problems = tw_problems(APP, tw, name)
+        assert any("/".join(gone) in x and "not built" in x for x in problems), (gone, mode, problems)
+        shutil.rmtree(tw)
+# the global switch needs the setter that only 0007 adds, the per-app clipboard row does not
+tw = tripwire_package(without=(("frameworks-base", "0007"),))
+assert not any("tripwire_clipboard_title" in x for x in tw_problems(APP, tw)), tw_problems(APP, tw)
+shutil.rmtree(tw)
+
+# The text of an unavailable row says that the app sees the real data: a region without packs serves no decoy (ADR-470 point 3).
+for old, new, want in (
+        ('Not available for this region. The app sees the real data.', 'Not available for this region.', "tripwire_people_unavailable_summary"),
+        ('<string name="tripwire_people_unavailable_summary">', '<string name="tripwire_people_unavailable_summary_gone">', "tripwire_people_unavailable_summary"),
+        ):
+    d = copy_of_app("src")
+    p = os.path.join(d, "a", "res", "values", "strings.xml")
+    text = open(p).read()
+    assert text.count(old) == 1, old
+    open(p, "w").write(text.replace(old, new))
+    tw = tripwire_package()
+    problems = cs.check(os.path.join(d, "a"), cs.PACKAGE, tw)
+    assert any(want in x and "real data" in x for x in problems), (old, problems)
+    shutil.rmtree(tw)
+    shutil.rmtree(d)
+
+# The regions of the app are those of the places of the clipboard decoy.
+for old, new in (('DECOY_COUNTRIES = {"NL"}', 'DECOY_COUNTRIES = {"NL", "DE"}'), ('DECOY_COUNTRIES = {"NL"}', 'DECOY_COUNTRIES = {}')):
+    d = tempfile.mkdtemp()
+    shutil.copytree(APP, os.path.join(d, "a"), ignore=shutil.ignore_patterns("tests", ".typecheck-*"))
+    p = os.path.join(d, "a", "src", "org", "oblivios", "exit", "TripwirePresenter.java")
+    text = open(p).read()
+    assert text.count(old) == 1, old
+    open(p, "w").write(text.replace(old, new))
+    tw = tripwire_package()
+    problems = cs.check(os.path.join(d, "a"), cs.PACKAGE, tw)
+    assert any("DECOY_COUNTRIES" in x and "places" in x for x in problems), (new, problems)
+    shutil.rmtree(tw)
     shutil.rmtree(d)
 print("check-static tests passed")
 sys.exit(0)

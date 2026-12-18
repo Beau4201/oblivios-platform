@@ -80,9 +80,19 @@ PY
 fi
 
 # 1. Generate Java stubs from the new Tripwire AIDL files and compile them against framework.
-mkdir -p "$W/aidl-gen" "$W/aidl-out"
+mkdir -p "$W/aidl-gen" "$W/aidl-out" "$W/overlay"
+# A changed or new AIDL file must replace its tree copy, because aidl refuses two definitions of one type: the AIDL files of the
+# tree are copied to an overlay that the changed ones overwrite, and the overlay is the only include root then.
+if [ -d "$W/head/core/java" ]; then
+  (cd frameworks/base/core/java && find . -name '*.aidl' -exec cp --parents {} "$W/overlay" \;)
+  cp -r "$W/head/core/java/." "$W/overlay/"
+fi
 for af in $(find "$W/head/core" -name '*.aidl' 2>/dev/null | sort); do
-  "$AIDL" --lang=java -I"$W/head/core/java" -I"frameworks/base/core/java" -o "$W/aidl-gen" "$af" || {
+  # a tree that already holds an identical copy must see one definition only, or aidl refuses the duplicate
+  own=(-I"$W/overlay")
+  intree="frameworks/base/${af#"$W/head/"}"
+  if cmp -s "$af" "$intree"; then own=(-I"frameworks/base/core/java"); af=$intree; else af="$W/overlay/${af#"$W/head/core/java/"}"; fi
+  "$AIDL" --lang=java "${own[@]}" -o "$W/aidl-gen" "$af" || {
     echo "typecheck: FAILED (aidl on $af)"
     exit 1
   }
@@ -93,9 +103,8 @@ if [ ! -d "$CORE_SYS" ]; then
   CORE_SYS=$(find "$I/libcore" -maxdepth 4 -type d -name system 2>/dev/null | head -1)
 fi
 AIDL_SRCS=$(find "$W/aidl-gen" -name '*.java' | sort)
-"$J" -proc:none -nowarn -encoding UTF-8 -source 21 -target 21 --system "$CORE_SYS" \
-  -classpath "$FW_JAR" -d "$W/aidl-out" $AIDL_SRCS >"$W/aidl-javac.log" 2>&1
-if [ $? -ne 0 ]; then
+if [ -n "$AIDL_SRCS" ] && ! "$J" -proc:none -nowarn -encoding UTF-8 -source 21 -target 21 --system "$CORE_SYS" \
+  -classpath "$FW_JAR" -d "$W/aidl-out" $AIDL_SRCS >"$W/aidl-javac.log" 2>&1; then
   echo "typecheck: FAILED (compiling generated AIDL stubs):"
   head -n 30 "$W/aidl-javac.log"
   exit 1

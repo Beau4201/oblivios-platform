@@ -129,6 +129,33 @@ final class TripwireClient {
         }
     }
 
+    boolean setClipboardDecoyGlobal(boolean enabled) {
+        ITripwireService s = service();
+        if (s == null) {
+            return false;
+        }
+        try {
+            s.setClipboardDecoyGlobal(enabled);
+            return true;
+        } catch (RemoteException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Sets an explicit decoy mode of one app for one surface; false when the service refuses it or is absent. */
+    boolean setAppDecoyMode(int userId, String packageName, int surface, int mode) {
+        ITripwireService s = service();
+        if (s == null || packageName == null) {
+            return false;
+        }
+        try {
+            s.setAppDecoyMode(userId, packageName, surface, mode);
+            return true;
+        } catch (RemoteException | RuntimeException e) {
+            return false;
+        }
+    }
+
     boolean clearAll() {
         ITripwireService s = service();
         if (s == null) {

@@ -1,0 +1,68 @@
+From 7fe2c99ab93f20f902bcb967d586a0f79daac675 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 18 Dec 2026 04:26:25 +0100
+Subject: [PATCH] tripwire: keep the owner's own apps out of the Substituted
+ rule (ADR-470)
+
+A preinstalled app, the default dialer and the default SMS app are served People only by a per-app override, never because they are Substituted. The state is read for the People surface only: the clipboard asks the decoy mode under its own lock.
+---
+ .../server/tripwire/TripwireService.java      | 29 +++++++++++++++++--
+ 1 file changed, 27 insertions(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index 6d4a0d9..9ac8cfd 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -7,6 +7,7 @@ import android.app.ActivityManager;
+ import android.app.ActivityManagerInternal;
+ import android.app.AppOpsManager;
+ import android.app.appprofiles.AppProfileInfo;
++import android.app.role.RoleManager;
+ import android.content.BroadcastReceiver;
+ import android.content.Context;
+ import android.content.Intent;
+@@ -698,7 +699,10 @@ public final class TripwireService extends ITripwireService.Stub {
+         if (!SurfaceCatalog.validPackage(pkg) || isPlatformSigned(pkg)) {
+             return DecoyPolicy.DECOY_OFF;
+         }
+-        return mPolicy.modeFor(userId, pkg, surface, isIdentifiedUid(uid), isSubstitutedUid(uid));
++        // only People reads it: the clipboard asks under its lock, where the package and role reads must not run
++        boolean substituted = surface == SurfaceCatalog.SURFACE_PEOPLE && isSubstitutedUid(uid)
++                && followsSubstituted(userId, pkg);
++        return mPolicy.modeFor(userId, pkg, surface, isIdentifiedUid(uid), substituted);
+     }
+ 
+     private long resolveDecoySeed(int uid) {
+@@ -829,7 +833,28 @@ public final class TripwireService extends ITripwireService.Stub {
+ 
+     private boolean isSubstitutedApp(int userId, String packageName) {
+         CompartmentsInternal c = LocalServices.getService(CompartmentsInternal.class);
+-        return c != null && c.isSubstituted(userId, packageName);
++        return c != null && c.isSubstituted(userId, packageName) && followsSubstituted(userId, packageName);
++    }
++
++    /**
++     * People follows Substituted only for an app the owner installed (owner, 2026-12-17): a preinstalled app, the default
++     * dialer and the default SMS app would show the owner invented contacts. A per-app override still serves them.
++     */
++    private boolean followsSubstituted(int userId, String packageName) {
++        final long token = Binder.clearCallingIdentity();
++        try {
++            if (mContext.getPackageManager().getApplicationInfoAsUser(packageName, 0, userId).isSystemApp()) {
++                return false;
++            }
++            RoleManager roles = mContext.getSystemService(RoleManager.class);
++            UserHandle user = UserHandle.of(userId);
++            return !roles.getRoleHoldersAsUser(RoleManager.ROLE_DIALER, user).contains(packageName)
++                    && !roles.getRoleHoldersAsUser(RoleManager.ROLE_SMS, user).contains(packageName);
++        } catch (PackageManager.NameNotFoundException e) {
++            return false;
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
+     }
+ 
+     @Nullable
+-- 
+2.47.3
+

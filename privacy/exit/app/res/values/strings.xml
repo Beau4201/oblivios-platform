@@ -210,6 +210,25 @@
     <string name="tripwire_ch_documents">Documents</string>
     <string name="tripwire_ch_storage_bait">Decoy file</string>
 
+    <!-- Decoys of one app and of all apps (ADR-470, ADR-471, ADR-474). A region without the country packs shows a row as unavailable. -->
+    <string name="tripwire_decoys_title">Decoys for this app</string>
+    <string name="tripwire_people_title">Contacts, calls, messages and calendar</string>
+    <string name="tripwire_people_on_summary">The app reads invented data. Your own data is not changed.</string>
+    <string name="tripwire_people_off_summary">The app sees the real data.</string>
+    <string name="tripwire_people_unavailable_summary">Not available for this region. The app sees the real data.</string>
+    <string name="tripwire_people_limits_title">What the app can notice</string>
+    <string name="tripwire_people_limits_text">Search and favourites are empty, and writes are dropped, so a messenger cannot sync its contacts. Message threads appear only where a sourced text exists. The invented data stays the same for the app until you clear all records. A preinstalled app, the default dialer and the default messaging app are served only when you turn the row on for them. A contact you pick for an app without the contacts permission is the real one, and an app with Contact Scopes of its own keeps them.</string>
+    <string name="tripwire_clipboard_title">Clipboard</string>
+    <string name="tripwire_clipboard_on_summary">When Android denies a read, the app gets the name of a town instead of nothing. Pasting by you is not changed.</string>
+    <string name="tripwire_clipboard_off_summary">When Android denies a read, the app gets nothing.</string>
+    <string name="tripwire_clipboard_unavailable_summary">Not available for this region. A denied read gets nothing.</string>
+    <string name="tripwire_clipboard_limits_title">What the app can notice</string>
+    <string name="tripwire_clipboard_limits_text">An app that reads the clipboard when it starts can make Android show its Paste prompt.</string>
+    <string name="tripwire_clipboard_global_title">Decoy clip for all apps</string>
+    <string name="tripwire_clipboard_global_summary">Every app that Android denies a clipboard read gets the name of a town instead of nothing, unless you turn it off for that app.</string>
+    <string name="tripwire_clipboard_global_unavailable_summary">Not available for this region. A denied read gets nothing.</string>
+    <string name="tripwire_decoys_settings_title">Decoys</string>
+
     <plurals name="tripwire_sessions">
         <item quantity="one">%1$d session</item>
         <item quantity="other">%1$d sessions</item>

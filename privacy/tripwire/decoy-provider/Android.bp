@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copied to vendor/oblivios/tripwire-decoy of the build tree at landing. The data providers take it as a static library.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+java_library {
+    name: "oblivios-tripwire-decoy",
+    srcs: ["src/**/*.java"],
+    static_libs: ["oblivios-decoy-content-prebuilt"],
+    platform_apis: true,
+}

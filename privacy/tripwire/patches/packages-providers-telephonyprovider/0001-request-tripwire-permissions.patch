@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 13:53:30 +0100
+Subject: [PATCH] tripwire: request the decoy config and report permissions
+ (ADR-470)
+
+---
+ AndroidManifest.xml | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 298cea0..412e0e9 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -53,6 +53,9 @@
+     <!-- Needed to query for whether the device is managed by an enterprise admin -->
+     <uses-permission android:name="android.permission.MANAGE_USERS"/>
+     <uses-permission android:name="android.permission.QUERY_DOMAIN_VERIFICATION" />
++    <!-- Tripwire decoy classes (ADR-470): read the decoy mode of a caller and report a served decoy -->
++    <uses-permission android:name="org.oblivios.permission.READ_TRIPWIRE_DECOY_CONFIG" />
++    <uses-permission android:name="org.oblivios.permission.REPORT_TRIPWIRE" />
+ 
+     <application android:process="com.android.phone"
+                  android:allowClearUserData="false"

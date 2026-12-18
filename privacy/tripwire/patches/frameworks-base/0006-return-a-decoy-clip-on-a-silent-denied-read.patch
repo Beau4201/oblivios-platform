@@ -1,0 +1,542 @@
+From 46ae4260a6a6dd1383f6007a71b4c9b901e4f7ec Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 21:47:54 +0100
+Subject: [PATCH] return a decoy clip on a silent denied read
+
+Tripwire (ADR-471): a silent clipboard read that Android denies returns one
+sourced place name as plain text when the app is served the Secrets decoy,
+instead of nothing. A read that is allowed or holds a paste grant returns the
+real clip, and a copy is never altered. The hit is counted once per read.
+---
+ .../server/clipboard/ClipboardService.java    |  33 +-
+ .../android/server/tripwire/ClipDecoy.java    |  33 ++
+ .../server/tripwire/ClipDecoyPlaces.java      | 362 ++++++++++++++++++
+ .../server/tripwire/TripwireInternal.java     |   7 +
+ .../server/tripwire/TripwireService.java      |  10 +
+ 5 files changed, 439 insertions(+), 6 deletions(-)
+ create mode 100644 services/core/java/com/android/server/tripwire/ClipDecoy.java
+ create mode 100644 services/core/java/com/android/server/tripwire/ClipDecoyPlaces.java
+
+diff --git a/services/core/java/com/android/server/clipboard/ClipboardService.java b/services/core/java/com/android/server/clipboard/ClipboardService.java
+index fb3116b..2fa97ed 100644
+--- a/services/core/java/com/android/server/clipboard/ClipboardService.java
++++ b/services/core/java/com/android/server/clipboard/ClipboardService.java
+@@ -705,10 +705,9 @@ public class ClipboardService extends SystemService {
+                     isDefaultIme);
+             if (!accessAllowed) {
+                 // ObliviOS (ADR-449, TW-01): mAppOps.checkPackage already verified pkg ownership.
+-                if (intendingDeviceId != DEVICE_ID_INVALID) {
+-                    noteTripwireClipboard(intendingUid, pkg, true);
+-                }
+-                return null;
++                // ObliviOS (ADR-471): an app that is served the decoy gets a place name instead of nothing.
++                return intendingDeviceId != DEVICE_ID_INVALID
++                        ? tripwireDeniedRead(intendingUid, pkg) : null;
+             }
+             if (isDeviceLocked(intendingUserId, deviceId)) {
+                 return null;
+@@ -721,12 +720,12 @@ public class ClipboardService extends SystemService {
+                         mAccess.getPayloadReadAccessLocked(readPolicy.readAllowed,
+                                 intendingUid, intendingUserId, intendingDeviceId);
+                 if (readAccess == ClipboardAccess.PayloadReadAccess.DENIED) {
+-                    noteTripwireClipboard(intendingUid, pkg, true);
++                    final ClipData tripwireDecoy = tripwireDeniedRead(intendingUid, pkg);
+                     if (readPolicy.showAccessDeniedNotification) {
+                         showAccessDeniedNotificationLocked(pkg, intendingUid, intendingUserId,
+                                 intendingDeviceId, deviceId);
+                     }
+-                    return null;
++                    return tripwireDecoy;
+                 }
+ 
+                 try {
+@@ -1955,6 +1954,28 @@ public class ClipboardService extends SystemService {
+         return uid;
+     }
+ 
++    /**
++     * ObliviOS (ADR-449, ADR-471): counts one silent denied read and returns the decoy clip of an app that is served
++     * one, else null. A real paste never comes here, and nothing here writes the clipboard.
++     */
++    private static ClipData tripwireDeniedRead(int uid, String pkg) {
++        if (UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {
++            return null;
++        }
++        final com.android.server.tripwire.TripwireInternal tw =
++                com.android.server.LocalServices.getService(
++                        com.android.server.tripwire.TripwireInternal.class);
++        if (tw == null) {
++            return null;
++        }
++        final String text =
++                tw.getDecoyMode(uid, com.android.server.tripwire.SurfaceCatalog.SURFACE_SECRETS)
++                == com.android.server.tripwire.DecoyPolicy.DECOY_SUBSTITUTE ? tw.decoyClipText(uid) : null;
++        tw.recordTouch(uid, pkg, com.android.server.tripwire.SurfaceCatalog.CHANNEL_CLIPBOARD_SILENT,
++                true, text != null, text != null);
++        return text == null ? null : ClipData.newPlainText(null, text);
++    }
++
+     /** ObliviOS (ADR-449): write-only Tripwire notification for clipboard reads and denied probes. */
+     private static void noteTripwireClipboard(int uid, String pkg, boolean denied) {
+         if (UserHandle.getAppId(uid) >= Process.FIRST_APPLICATION_UID) {
+diff --git a/services/core/java/com/android/server/tripwire/ClipDecoy.java b/services/core/java/com/android/server/tripwire/ClipDecoy.java
+new file mode 100644
+index 0000000..6743dd1
+--- /dev/null
++++ b/services/core/java/com/android/server/tripwire/ClipDecoy.java
+@@ -0,0 +1,33 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.server.tripwire;
++
++import java.util.Locale;
++
++/** What the clipboard decoy says (ADR-471): one sourced place name of the device's country, or nothing. */
++final class ClipDecoy {
++    private ClipDecoy() {}
++
++    /**
++     * The country of the device: the first SIM country of the system property (it holds one entry per SIM, comma
++     * separated), else the country of the locale. Upper case; empty when neither is known.
++     */
++    static String country(String simCountries, String localeCountry) {
++        if (simCountries != null) {
++            for (String sim : simCountries.split(",")) {
++                if (!sim.isBlank()) {
++                    return sim.trim().toUpperCase(Locale.ROOT);
++                }
++            }
++        }
++        return localeCountry == null ? "" : localeCountry.trim().toUpperCase(Locale.ROOT);
++    }
++
++    /**
++     * One place name of {@code country}, the same for one seed, or null when the country has no places: the real
++     * answer then stays nothing. A negative seed is as good as a positive one.
++     */
++    static String text(String country, long seed) {
++        String[] places = ClipDecoyPlaces.of(country);
++        return places == null || places.length == 0 ? null : places[(int) Math.floorMod(seed, (long) places.length)];
++    }
++}
+diff --git a/services/core/java/com/android/server/tripwire/ClipDecoyPlaces.java b/services/core/java/com/android/server/tripwire/ClipDecoyPlaces.java
+new file mode 100644
+index 0000000..742102b
+--- /dev/null
++++ b/services/core/java/com/android/server/tripwire/ClipDecoyPlaces.java
+@@ -0,0 +1,362 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.server.tripwire;
++
++/**
++ * The place names of the clipboard decoy (ADR-471). Generated by tools/gen-clip-places.py from
++ * places/NL/cities.tsv of decoy-content-core, second column; do not edit.
++ * source: CBS gebiedsindelingen (PDOK), CBS 100 metre squares and 86247NED, Rijksoverheid school holiday regions, Wikidata names and aliases; tools/decoy-content/places_cbs.py
++ * licence: CC BY 4.0 (CBS, PDOK); CC0 (Rijksoverheid, Wikidata)
++ * version: CBS squares 2025 v1, municipalities 2026, read 2026-11-26
++ */
++final class ClipDecoyPlaces {
++    private static final String[] NL = {
++        "Groningen",
++        "Almere",
++        "Stadskanaal",
++        "Veendam",
++        "Zeewolde",
++        "Achtkarspelen",
++        "Ameland",
++        "Harlingen",
++        "Heerenveen",
++        "Leeuwarden",
++        "Ooststellingwerf",
++        "Opsterland",
++        "Schiermonnikoog",
++        "Smallingerland",
++        "Terschelling",
++        "Vlieland",
++        "Weststellingwerf",
++        "Assen",
++        "Coevorden",
++        "Emmen",
++        "Hoogeveen",
++        "Meppel",
++        "Almelo",
++        "Borne",
++        "Dalfsen",
++        "Deventer",
++        "Enschede",
++        "Haaksbergen",
++        "Hardenberg",
++        "Hellendoorn",
++        "Hengelo",
++        "Kampen",
++        "Losser",
++        "Noordoostpolder",
++        "Oldenzaal",
++        "Ommen",
++        "Raalte",
++        "Staphorst",
++        "Tubbergen",
++        "Urk",
++        "Wierden",
++        "Zwolle",
++        "Aalten",
++        "Apeldoorn",
++        "Arnhem",
++        "Barneveld",
++        "Beuningen",
++        "Brummen",
++        "Buren",
++        "Culemborg",
++        "Doesburg",
++        "Doetinchem",
++        "Druten",
++        "Duiven",
++        "Ede",
++        "Elburg",
++        "Epe",
++        "Ermelo",
++        "Harderwijk",
++        "Hattem",
++        "Heerde",
++        "Heumen",
++        "Lochem",
++        "Maasdriel",
++        "Nijkerk",
++        "Nijmegen",
++        "Oldebroek",
++        "Putten",
++        "Renkum",
++        "Rheden",
++        "Rozendaal",
++        "Scherpenzeel",
++        "Tiel",
++        "Voorst",
++        "Wageningen",
++        "Westervoort",
++        "Winterswijk",
++        "Wijchen",
++        "Zaltbommel",
++        "Zevenaar",
++        "Zutphen",
++        "Nunspeet",
++        "Dronten",
++        "Amersfoort",
++        "Baarn",
++        "De Bilt",
++        "Bunnik",
++        "Bunschoten",
++        "Eemnes",
++        "Houten",
++        "Leusden",
++        "Lopik",
++        "Montfoort",
++        "Renswoude",
++        "Rhenen",
++        "Soest",
++        "Utrecht",
++        "Veenendaal",
++        "Woudenberg",
++        "Wijk bij Duurstede",
++        "IJsselstein",
++        "Zeist",
++        "Nieuwegein",
++        "Aalsmeer",
++        "Alkmaar",
++        "Amstelveen",
++        "Amsterdam",
++        "Bergen",
++        "Beverwijk",
++        "Blaricum",
++        "Bloemendaal",
++        "Castricum",
++        "Diemen",
++        "Edam-Volendam",
++        "Enkhuizen",
++        "Haarlem",
++        "Haarlemmermeer",
++        "Heemskerk",
++        "Heemstede",
++        "Heiloo",
++        "Den Helder",
++        "Hilversum",
++        "Hoorn",
++        "Huizen",
++        "Landsmeer",
++        "Laren",
++        "Medemblik",
++        "Oostzaan",
++        "Opmeer",
++        "Ouder-Amstel",
++        "Purmerend",
++        "Schagen",
++        "Texel",
++        "Uitgeest",
++        "Uithoorn",
++        "Velsen",
++        "Zandvoort",
++        "Zaanstad",
++        "Alblasserdam",
++        "Alphen aan den Rijn",
++        "Barendrecht",
++        "Drechterland",
++        "Capelle aan den IJssel",
++        "Delft",
++        "Dordrecht",
++        "Gorinchem",
++        "Gouda",
++        "Den Haag",
++        "Hardinxveld-Giessendam",
++        "Hendrik-Ido-Ambacht",
++        "Stede Broec",
++        "Hillegom",
++        "Katwijk",
++        "Krimpen aan den IJssel",
++        "Leiden",
++        "Leiderdorp",
++        "Lisse",
++        "Maassluis",
++        "Nieuwkoop",
++        "Noordwijk",
++        "Oegstgeest",
++        "Oudewater",
++        "Papendrecht",
++        "Ridderkerk",
++        "Rotterdam",
++        "Rijswijk",
++        "Schiedam",
++        "Sliedrecht",
++        "Albrandswaard",
++        "Vlaardingen",
++        "Voorschoten",
++        "Waddinxveen",
++        "Wassenaar",
++        "Woerden",
++        "Zoetermeer",
++        "Zoeterwoude",
++        "Zwijndrecht",
++        "Borsele",
++        "Goes",
++        "West Maas en Waal",
++        "Hulst",
++        "Kapelle",
++        "Middelburg",
++        "Reimerswaal",
++        "Terneuzen",
++        "Tholen",
++        "Veere",
++        "Vlissingen",
++        "De Ronde Venen",
++        "Tytsjerksteradiel",
++        "Asten",
++        "Baarle-Nassau",
++        "Bergen op Zoom",
++        "Best",
++        "Boekel",
++        "Boxtel",
++        "Breda",
++        "Deurne",
++        "Pekela",
++        "Dongen",
++        "Eersel",
++        "Eindhoven",
++        "Etten-Leur",
++        "Geertruidenberg",
++        "Gilze en Rijen",
++        "Goirle",
++        "Helmond",
++        "'s-Hertogenbosch",
++        "Heusden",
++        "Hilvarenbeek",
++        "Loon op Zand",
++        "Nuenen, Gerwen en Nederwetten",
++        "Oirschot",
++        "Oisterwijk",
++        "Oosterhout",
++        "Oss",
++        "Rucphen",
++        "Sint-Michielsgestel",
++        "Someren",
++        "Son en Breugel",
++        "Steenbergen",
++        "Waterland",
++        "Tilburg",
++        "Valkenswaard",
++        "Veldhoven",
++        "Vught",
++        "Waalre",
++        "Waalwijk",
++        "Woensdrecht",
++        "Zundert",
++        "Wormerland",
++        "Landgraaf",
++        "Beek",
++        "Beesel",
++        "Brunssum",
++        "Gennep",
++        "Heerlen",
++        "Kerkrade",
++        "Maastricht",
++        "Meerssen",
++        "Mook en Middelaar",
++        "Nederweert",
++        "Roermond",
++        "Simpelveld",
++        "Stein",
++        "Vaals",
++        "Venlo",
++        "Venray",
++        "Voerendaal",
++        "Weert",
++        "Valkenburg aan de Geul",
++        "Lelystad",
++        "Horst aan de Maas",
++        "Oude IJsselstreek",
++        "Teylingen",
++        "Utrechtse Heuvelrug",
++        "Oost Gelre",
++        "Koggenland",
++        "Lansingerland",
++        "Leudal",
++        "Maasgouw",
++        "Gemert-Bakel",
++        "Halderberge",
++        "Heeze-Leende",
++        "Laarbeek",
++        "Reusel-De Mierden",
++        "Roerdalen",
++        "Roosendaal",
++        "Schouwen-Duiveland",
++        "Aa en Hunze",
++        "Borger-Odoorn",
++        "De Wolden",
++        "Noord-Beveland",
++        "Wijdemeren",
++        "Noordenveld",
++        "Twenterand",
++        "Westerveld",
++        "Lingewaard",
++        "Cranendonck",
++        "Steenwijkerland",
++        "Moerdijk",
++        "Echt-Susteren",
++        "Sluis",
++        "Drimmelen",
++        "Bernheze",
++        "Alphen-Chaam",
++        "Bergeijk",
++        "Bladel",
++        "Gulpen-Wittem",
++        "Tynaarlo",
++        "Midden-Drenthe",
++        "Overbetuwe",
++        "Hof van Twente",
++        "Neder-Betuwe",
++        "Rijssen-Holten",
++        "Geldrop-Mierlo",
++        "Olst-Wijhe",
++        "Dinkelland",
++        "Westland",
++        "Midden-Delfland",
++        "Berkelland",
++        "Bronckhorst",
++        "Sittard-Geleen",
++        "Kaag en Braassem",
++        "Dantumadiel",
++        "Zuidplas",
++        "Peel en Maas",
++        "Oldambt",
++        "Zwartewaterland",
++        "S\u00fadwest-Frysl\u00e2n",
++        "Bodegraven-Reeuwijk",
++        "Eijsden-Margraten",
++        "Stichtse Vecht",
++        "Hollands Kroon",
++        "Leidschendam-Voorburg",
++        "Goeree-Overflakkee",
++        "Pijnacker-Nootdorp",
++        "Nissewaard",
++        "Krimpenerwaard",
++        "De Fryske Marren",
++        "Gooise Meren",
++        "Berg en Dal",
++        "Meierijstad",
++        "Waadhoeke",
++        "Westerwolde",
++        "Midden-Groningen",
++        "Beekdaelen",
++        "Montferland",
++        "Altena",
++        "West Betuwe",
++        "Vijfheerenlanden",
++        "Hoeksche Waard",
++        "Het Hogeland",
++        "Westerkwartier",
++        "Noardeast-Frysl\u00e2n",
++        "Molenlanden",
++        "Eemsdelta",
++        "Dijk en Waard",
++        "Land van Cuijk",
++        "Maashorst",
++        "Voorne aan Zee",
++    };
++
++    private ClipDecoyPlaces() {}
++
++    /** The names of a country, or null when there are none: such a device has no decoy clip. */
++    static String[] of(String country) {
++        return "NL".equals(country) ? NL : null;
++    }
++}
+diff --git a/services/core/java/com/android/server/tripwire/TripwireInternal.java b/services/core/java/com/android/server/tripwire/TripwireInternal.java
+index 4ccba87..e4a7896 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireInternal.java
++++ b/services/core/java/com/android/server/tripwire/TripwireInternal.java
+@@ -36,4 +36,11 @@ public interface TripwireInternal {
+      * for {@code uid}, or {@code 0L} when unavailable.
+      */
+     long getDecoySeed(int uid);
++
++    /**
++     * Returns one sourced place name for the clipboard decoy of {@code uid} (ADR-471), the same for one app, or
++     * {@code null} when the device country has no places or the seed is unavailable. Does not check the decoy mode:
++     * the caller asks {@link #getDecoyMode} first.
++     */
++    @Nullable String decoyClipText(int uid);
+ }
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index a9899e5..818f9d0 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -20,6 +20,7 @@ import android.os.Environment;
+ import android.os.FileUtils;
+ import android.os.Handler;
+ import android.os.Process;
++import android.os.SystemProperties;
+ import android.os.UserHandle;
+ import android.os.UserManager;
+ import android.util.AtomicFile;
+@@ -50,6 +51,7 @@ import java.util.HashMap;
+ import java.util.HashSet;
+ import java.util.LinkedHashSet;
+ import java.util.List;
++import java.util.Locale;
+ import java.util.Map;
+ import java.util.Set;
+ import java.util.concurrent.ConcurrentHashMap;
+@@ -161,6 +163,14 @@ public final class TripwireService extends ITripwireService.Stub {
+         public long getDecoySeed(int uid) {
+             return resolveDecoySeed(uid);
+         }
++
++        @Override
++        public String decoyClipText(int uid) {
++            final long seed = resolveDecoySeed(uid);
++            return seed == 0L ? null : ClipDecoy.text(
++                    ClipDecoy.country(SystemProperties.get("gsm.sim.operator.iso-country", ""),
++                            Locale.getDefault().getCountry()), seed);
++        }
+     };
+ 
+     private final Runnable mFlushRunnable = () -> {
+-- 
+2.47.3
+

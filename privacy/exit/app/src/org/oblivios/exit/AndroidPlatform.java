@@ -173,6 +173,12 @@ final class AndroidPlatform implements PlatformApi {
         return c == null ? "" : c.toUpperCase(Locale.ROOT);
     }
 
+    /** The region that the Tripwire decoys read: the SIM country, else the locale's (ADR-470, ADR-471). */
+    static String decoyCountry(Context ctx) {
+        TelephonyManager tm = ctx.getSystemService(TelephonyManager.class);
+        return TripwirePresenter.decoyCountry(tm == null ? "" : tm.getSimCountryIso(), Locale.getDefault().getCountry());
+    }
+
     @Override
     public boolean vpnActive() {
         // Audit M7: inspect all active networks, not only User 0's default active network, so per-user and split-tunnel VPNs are detected.

@@ -17,6 +17,7 @@ import androidx.fragment.app.FragmentActivity;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
+import androidx.preference.SwitchPreferenceCompat;
 
 import com.android.internal.compartments.CompartmentsAppPolicy;
 import com.android.internal.tripwire.TripwireAppDetail;
@@ -247,6 +248,12 @@ public final class TripwireAppActivity extends FragmentActivity {
             known.addPreference(ExitSettingsActivity.note(ctx, R.drawable.ic_info_24, R.string.tripwire_known_title,
                     inferred ? R.string.tripwire_known_inferred_text : R.string.tripwire_known_text));
 
+            // A platform-signed app accepts no decoy (ADR-211), and the page shows the rows only when the service answered.
+            if (!platformSigned && l.detail != null && l.detail.decoyModes != null
+                    && l.detail.decoyModes.length == TripwirePresenter.SURFACE_COUNT) {
+                decoyRows(ctx, screen, l.detail.decoyModes);
+            }
+
             boolean offerSubstitute = false;
             if (!platformSigned && l.policy != null) {
                 PreferenceCategory actCat = group(ctx);
@@ -285,6 +292,50 @@ public final class TripwireAppActivity extends FragmentActivity {
             // The bar of the page: "Clear activity" on the left, "Give substitute data" on the right when it is offered.
             substituteButton.setVisibility(offerSubstitute ? View.VISIBLE : View.GONE);
             substituteButton.setOnClickListener(v -> switchToSubstituted(l.policy));
+        }
+
+        /**
+         * The decoy rows of this app: People and Clipboard, each a switch that writes an explicit mode. A region without the
+         * country packs shows both as unavailable, and the app then sees the real data (ADR-470, ADR-471).
+         */
+        private void decoyRows(Context ctx, PreferenceScreen screen, int[] modes) {
+            boolean region = TripwirePresenter.decoyRegionAvailable(AndroidPlatform.decoyCountry(ctx));
+            PreferenceCategory cat = category(ctx, R.string.tripwire_decoys_title);
+            screen.addPreference(cat);
+            cat.addPreference(decoyRow(ctx, TripwirePresenter.ICON_CONTACTS, R.string.tripwire_people_title,
+                    TripwirePresenter.decoyRowState(region, modes[TripwirePresenter.SURFACE_PEOPLE]),
+                    R.string.tripwire_people_on_summary, R.string.tripwire_people_off_summary,
+                    R.string.tripwire_people_unavailable_summary, TripwirePresenter.SURFACE_PEOPLE));
+            cat.addPreference(decoyRow(ctx, TripwirePresenter.ICON_CLIPBOARD, R.string.tripwire_clipboard_title,
+                    TripwirePresenter.decoyRowState(region, modes[TripwirePresenter.SURFACE_SECRETS]),
+                    R.string.tripwire_clipboard_on_summary, R.string.tripwire_clipboard_off_summary,
+                    R.string.tripwire_clipboard_unavailable_summary, TripwirePresenter.SURFACE_SECRETS));
+            if (region) {
+                PreferenceCategory limits = group(ctx);
+                screen.addPreference(limits);
+                limits.addPreference(ExitSettingsActivity.note(ctx, R.drawable.ic_info_24,
+                        R.string.tripwire_people_limits_title, R.string.tripwire_people_limits_text));
+                limits.addPreference(ExitSettingsActivity.note(ctx, R.drawable.ic_info_24,
+                        R.string.tripwire_clipboard_limits_title, R.string.tripwire_clipboard_limits_text));
+            }
+        }
+
+        private Preference decoyRow(Context ctx, int iconKind, int title, int state, int onSummary, int offSummary,
+                int unavailableSummary, int surface) {
+            SwitchPreferenceCompat row = new SwitchPreferenceCompat(ctx);
+            row.setPersistent(false);
+            row.setIcon(ChannelIcons.drawable(iconKind));
+            row.setTitle(title);
+            row.setChecked(state == TripwirePresenter.ROW_ON);
+            row.setEnabled(state != TripwirePresenter.ROW_UNAVAILABLE);
+            row.setSummary(state == TripwirePresenter.ROW_ON ? onSummary
+                    : state == TripwirePresenter.ROW_OFF ? offSummary : unavailableSummary);
+            row.setOnPreferenceChangeListener((p, v) -> {
+                int mode = TripwirePresenter.decoyModeToSet((Boolean) v);
+                ProfileClient.write(() -> tripwire.setAppDecoyMode(userId, pkg, surface, mode), ok -> reader.run());
+                return false;
+            });
+            return row;
         }
 
         private static int effectiveIdentity(CompartmentsAppPolicy policy) {

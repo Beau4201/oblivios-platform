@@ -27,7 +27,7 @@ public final class DecoyPolicy {
     public static final int MAX_OVERRIDES = 4096;
 
     public static final DecoyPolicy DEFAULT =
-            new DecoyPolicy(false, DEFAULT_RETENTION_DAYS, true, Collections.emptyMap());
+            new DecoyPolicy(false, DEFAULT_RETENTION_DAYS, true, Collections.emptyMap(), false);
 
     public static final class OverrideKey implements Comparable<OverrideKey> {
         public final int userId;
@@ -87,8 +87,10 @@ public final class DecoyPolicy {
     private final boolean mDefaultBaitEnabled;
     private final Map<OverrideKey, Integer> mOverrides;
 
+    private final boolean mClipboardDecoyGlobal;
+
     DecoyPolicy(boolean historyEnabled, int retentionDays, boolean defaultBaitEnabled,
-            Map<OverrideKey, Integer> overrides) {
+            Map<OverrideKey, Integer> overrides, boolean clipboardDecoyGlobal) {
         if (retentionDays < MIN_RETENTION_DAYS || retentionDays > MAX_RETENTION_DAYS) {
             throw new IllegalArgumentException("retentionDays out of range: " + retentionDays);
         }
@@ -107,6 +109,11 @@ public final class DecoyPolicy {
         mRetentionDays = retentionDays;
         mDefaultBaitEnabled = defaultBaitEnabled;
         mOverrides = Collections.unmodifiableMap(copy);
+        mClipboardDecoyGlobal = clipboardDecoyGlobal;
+    }
+
+    public boolean clipboardDecoyGlobal() {
+        return mClipboardDecoyGlobal;
     }
 
     public static boolean isValidMode(int mode) {
@@ -139,8 +146,21 @@ public final class DecoyPolicy {
      * (neither by default nor from a stale override, ADR-449).
      */
     public int modeFor(int userId, String packageName, int surface, boolean isIdentified) {
+        return modeFor(userId, packageName, surface, isIdentified, false);
+    }
+
+    /**
+     * People and Secrets have no bait: they are substituted or off. An override decides; without one, People follows the
+     * app being Substituted in Compartments (ADR-470) and Secrets, the clipboard decoy, only the global switch (ADR-471).
+     */
+    public int modeFor(int userId, String packageName, int surface, boolean isIdentified, boolean isSubstituted) {
         OverrideKey key = new OverrideKey(userId, packageName, surface);
         Integer explicit = mOverrides.get(key);
+        if (surface == SurfaceCatalog.SURFACE_PEOPLE || surface == SurfaceCatalog.SURFACE_SECRETS) {
+            boolean unset = surface == SurfaceCatalog.SURFACE_PEOPLE ? isSubstituted : mClipboardDecoyGlobal;
+            boolean on = explicit != null ? explicit == DECOY_SUBSTITUTE : unset;
+            return on ? DECOY_SUBSTITUTE : DECOY_OFF;
+        }
         if (explicit != null) {
             return (isIdentified && explicit == DECOY_BAIT) ? DECOY_OFF : explicit;
         }
@@ -151,11 +171,15 @@ public final class DecoyPolicy {
     }
 
     public DecoyPolicy withHistory(boolean enabled, int retentionDays) {
-        return new DecoyPolicy(enabled, retentionDays, mDefaultBaitEnabled, mOverrides);
+        return new DecoyPolicy(enabled, retentionDays, mDefaultBaitEnabled, mOverrides, mClipboardDecoyGlobal);
     }
 
     public DecoyPolicy withDefaultBait(boolean enabled) {
-        return new DecoyPolicy(mHistoryEnabled, mRetentionDays, enabled, mOverrides);
+        return new DecoyPolicy(mHistoryEnabled, mRetentionDays, enabled, mOverrides, mClipboardDecoyGlobal);
+    }
+
+    public DecoyPolicy withClipboardDecoyGlobal(boolean enabled) {
+        return new DecoyPolicy(mHistoryEnabled, mRetentionDays, mDefaultBaitEnabled, mOverrides, enabled);
     }
 
     public DecoyPolicy withAppOverride(int userId, String packageName, int surface, int mode) {
@@ -168,7 +192,7 @@ public final class DecoyPolicy {
             throw new IllegalStateException("override limit reached: " + MAX_OVERRIDES);
         }
         next.put(key, mode);
-        return new DecoyPolicy(mHistoryEnabled, mRetentionDays, mDefaultBaitEnabled, next);
+        return new DecoyPolicy(mHistoryEnabled, mRetentionDays, mDefaultBaitEnabled, next, mClipboardDecoyGlobal);
     }
 
     public DecoyPolicy withoutApp(int userId, String packageName) {
@@ -179,7 +203,7 @@ public final class DecoyPolicy {
                 next.put(k, e.getValue());
             }
         }
-        return new DecoyPolicy(mHistoryEnabled, mRetentionDays, mDefaultBaitEnabled, next);
+        return new DecoyPolicy(mHistoryEnabled, mRetentionDays, mDefaultBaitEnabled, next, mClipboardDecoyGlobal);
     }
 
     public DecoyPolicy withoutUser(int userId) {
@@ -189,7 +213,7 @@ public final class DecoyPolicy {
                 next.put(e.getKey(), e.getValue());
             }
         }
-        return new DecoyPolicy(mHistoryEnabled, mRetentionDays, mDefaultBaitEnabled, next);
+        return new DecoyPolicy(mHistoryEnabled, mRetentionDays, mDefaultBaitEnabled, next, mClipboardDecoyGlobal);
     }
 
     /**
@@ -230,11 +254,12 @@ public final class DecoyPolicy {
         return mHistoryEnabled == other.mHistoryEnabled
                 && mRetentionDays == other.mRetentionDays
                 && mDefaultBaitEnabled == other.mDefaultBaitEnabled
-                && mOverrides.equals(other.mOverrides);
+                && mOverrides.equals(other.mOverrides)
+                && mClipboardDecoyGlobal == other.mClipboardDecoyGlobal;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(mHistoryEnabled, mRetentionDays, mDefaultBaitEnabled, mOverrides);
+        return Objects.hash(mHistoryEnabled, mRetentionDays, mDefaultBaitEnabled, mOverrides, mClipboardDecoyGlobal);
     }
 }

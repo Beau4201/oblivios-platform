@@ -18,7 +18,8 @@ import com.android.settingslib.widget.ActionButtonsPreference;
 
 /**
  * Tripwire settings page inside Compartments (ADR-449, Slice 1): optional history toggle,
- * retention window (1 to 90 days), and clear-all action with confirmation dialog.
+ * retention window (1 to 90 days), the switch of the clipboard decoy for all apps (Slice 2, ADR-471; unavailable
+ * where the region has no places), and clear-all action with confirmation dialog.
  * Invisible bait controls appear only once Slice 3 MediaProvider bait lands (TW-04).
  */
 public final class TripwireSettingsActivity extends FragmentActivity {
@@ -64,6 +65,7 @@ public final class TripwireSettingsActivity extends FragmentActivity {
             fallback.historyEnabled = false;
             fallback.retentionDays = 7;
             fallback.defaultBaitEnabled = true;
+            fallback.clipboardDecoyGlobal = false;
             return fallback;
         }
 
@@ -116,6 +118,28 @@ public final class TripwireSettingsActivity extends FragmentActivity {
                 });
                 histCat.addPreference(daysPref);
             }
+
+            // The clipboard decoy for all apps: off until the owner turns it on; a region without places shows it as unavailable
+            // (ADR-471). A row of one app writes its own mode over it (TripwireAppActivity).
+            int state = TripwirePresenter.globalClipboardRowState(
+                    TripwirePresenter.decoyRegionAvailable(AndroidPlatform.decoyCountry(ctx)), s.clipboardDecoyGlobal);
+            PreferenceCategory decoyCat = group(ctx);
+            decoyCat.setTitle(R.string.tripwire_decoys_settings_title);
+            screen.addPreference(decoyCat);
+            SwitchPreferenceCompat clipSwitch = new SwitchPreferenceCompat(ctx);
+            clipSwitch.setPersistent(false);
+            clipSwitch.setIcon(ChannelIcons.drawable(TripwirePresenter.ICON_CLIPBOARD));
+            clipSwitch.setTitle(R.string.tripwire_clipboard_global_title);
+            clipSwitch.setSummary(state == TripwirePresenter.ROW_UNAVAILABLE
+                    ? R.string.tripwire_clipboard_global_unavailable_summary : R.string.tripwire_clipboard_global_summary);
+            clipSwitch.setChecked(state == TripwirePresenter.ROW_ON);
+            clipSwitch.setEnabled(state != TripwirePresenter.ROW_UNAVAILABLE);
+            clipSwitch.setOnPreferenceChangeListener((p, v) -> {
+                boolean on = (Boolean) v;
+                ProfileClient.write(() -> tripwire.setClipboardDecoyGlobal(on), ok -> reader.run());
+                return false;
+            });
+            decoyCat.addPreference(clipSwitch);
 
             // The one destructive action of the page is the button row of Settings; the theme's dialog confirms it.
             ActionButtonsPreference clear = new ActionButtonsPreference(ctx);

@@ -15,6 +15,9 @@ and open lines apart and `parse` refuses an app on both, so no package is in bot
 Also left out: `sentCountries.clear()` in the idle path of `ExitController`. Nothing sends a country before `connect()`, which clears
 the map again, so removing it cannot be seen (an equivalent mutant; the line stays as a second guard).
 
+Also left out: a second country in `TripwirePresenter.DECOY_COUNTRIES`. No host check knows which countries have packs and places; `tools/check-static.py`
+compares the list with the places of the clipboard decoy, and `tests/test-check-static.py` shows that it refuses a mismatch.
+
 The result line is "N of N mutations killed"; the exit status is 0 only when all were killed.
 """
 import os
@@ -27,7 +30,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 J = "src/org/oblivios/exit/"
 SPT = J + "SpaceTarget.java"
-U, C, K, P, L, D, X, DC, RC, LK, PRE, CN, TN, ST, PR = (J + n + ".java" for n in ("UidRanges", "Choices", "Consent", "Policy", "Ladder", "ControlCodec", "ExitController", "DaemonClient", "RouteClient", "Link", "Presenter", "CompanyNames", "TunNet", "Status", "ProfileRows"))
+U, C, K, P, L, D, X, DC, RC, LK, PRE, CN, TN, ST, PR, TP = (J + n + ".java" for n in ("UidRanges", "Choices", "Consent", "Policy", "Ladder", "ControlCodec", "ExitController", "DaemonClient", "RouteClient", "Link", "Presenter", "CompanyNames", "TunNet", "Status", "ProfileRows", "TripwirePresenter"))
 
 # (name, file, old, new)
 MUTATIONS = [
@@ -420,6 +423,20 @@ MUTATIONS = [
     ('choices: the owner can be forgotten', C, 'if (userId <= 0) {\n            throw new IllegalArgumentException', 'if (userId < 0) {\n            throw new IllegalArgumentException'),
     ('choices: the apps of every user are counted', C, 'if (userIdOfKey(k) == userId) {\n                out.add(k);', 'if (true) {\n                out.add(k);'),
     ('choices: the Open apps are the Tor apps', C, 'return ofUser(open, userId);', 'return ofUser(tor, userId);'),
+    # TripwirePresenter: the decoy rows of the app page and the switch of the clipboard decoy
+    ('decoy region: the SIM country is ignored', TP, 'if (!sim.isEmpty()) {', 'if (false) {'),
+    ('decoy region: the SIM country is not trimmed', TP, 'simCountry.trim()', 'simCountry'),
+    ('decoy region: the SIM country keeps its case', TP, 'return sim.toUpperCase(java.util.Locale.ROOT);', 'return sim;'),
+    ('decoy region: the locale country keeps its case', TP, 'return locale.toUpperCase(java.util.Locale.ROOT);', 'return locale;'),
+    ('decoy region: every country is available', TP, 'if (c.equals(country)) {', 'if (true) {'),
+    ('decoy region: an unknown country is available', TP, 'if (country == null) {\n            return false;', 'if (country == null) {\n            return true;'),
+    ('decoy row: a region without packs shows the row', TP, 'if (!regionAvailable) {\n            return ROW_UNAVAILABLE;', 'if (false) {\n            return ROW_UNAVAILABLE;'),
+    ('decoy row: bait counts as on', TP, 'effectiveMode == DECOY_SUBSTITUTE ? ROW_ON', 'effectiveMode != DECOY_OFF ? ROW_ON'),
+    ('decoy row: Substituted counts as off', TP, 'effectiveMode == DECOY_SUBSTITUTE ? ROW_ON : ROW_OFF', 'effectiveMode == DECOY_SUBSTITUTE ? ROW_OFF : ROW_ON'),
+    ('decoy row: the global switch is always off', TP, 'switchedOn ? DECOY_SUBSTITUTE : DECOY_OFF', 'DECOY_OFF'),
+    ('decoy row: the global switch is always on', TP, 'switchedOn ? DECOY_SUBSTITUTE : DECOY_OFF', 'DECOY_SUBSTITUTE'),
+    ('decoy row: a row turned on writes bait', TP, 'return on ? DECOY_SUBSTITUTE : DECOY_OFF;', 'return on ? DECOY_BAIT : DECOY_OFF;'),
+    ('decoy row: a row turned off writes no mode', TP, 'return on ? DECOY_SUBSTITUTE : DECOY_OFF;', 'return on ? DECOY_SUBSTITUTE : DECOY_BAIT;'),
 ]
 
 _CONST = re.compile(r"^(?P<head>\s*(?:public |private )?static final (?:int|long) (?P<name>[A-Z0-9_]+) = )(?P<val>0x[0-9a-fA-F]+|[0-9]+)(?P<tail>L?;.*)$", re.M)
