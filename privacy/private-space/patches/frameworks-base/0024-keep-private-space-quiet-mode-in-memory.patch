@@ -1,0 +1,58 @@
+From b2487486faf9c8f84754ef2a6cba79f03555f7a7 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 15:33:59 +0100
+Subject: [PATCH 24/25] keep private space quiet mode in memory to avoid
+ rewriting user xml
+
+---
+ .../android/server/pm/UserManagerService.java | 21 ++++++++++++++++---
+ 1 file changed, 18 insertions(+), 3 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index 825fac4..2275388 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -2646,8 +2646,14 @@ public class UserManagerService extends IUserManager.Stub {
+             }
+             profileUserData = getUserDataLU(profile.id);
+         }
+-        synchronized (mPackagesLock) {
+-            writeUserLP(profileUserData);
++        // ObliviOS (PS-03): Private Space quiet mode is kept in memory only so lock/unlock never
++        // rewrites users/<id>.xml (which leaked exact last session time via mtime/ctime).
++        if (profile.isPrivateProfile()) {
++            UserManager.invalidateCacheOnUserDataChanged();
++        } else {
++            synchronized (mPackagesLock) {
++                writeUserLP(profileUserData);
++            }
+         }
+ 
+         try {
+@@ -6167,7 +6173,12 @@ public class UserManagerService extends IUserManager.Stub {
+         serializer.startTag(null, TAG_USER);
+         serializer.attributeInt(null, ATTR_ID, userInfo.id);
+         serializer.attributeInt(null, ATTR_SERIAL_NO, userInfo.serialNumber);
+-        serializer.attributeInt(null, ATTR_FLAGS, userInfo.flags);
++        // ObliviOS (PS-03): Private Space always starts locked after reboot; normalize
++        // FLAG_QUIET_MODE on disk so concurrent writes while unlocked leave users/<id>.xml unchanged.
++        final int persistedFlags = UserManager.USER_TYPE_PROFILE_PRIVATE.equals(userInfo.userType)
++                ? (userInfo.flags | UserInfo.FLAG_QUIET_MODE)
++                : userInfo.flags;
++        serializer.attributeInt(null, ATTR_FLAGS, persistedFlags);
+         serializer.attribute(null, ATTR_TYPE, userInfo.userType);
+         serializer.attributeLong(null, ATTR_CREATION_TIME, userInfo.creationTime);
+         serializer.attributeLong(null, ATTR_LAST_LOGGED_IN_TIME, userInfo.lastLoggedInTime);
+@@ -6562,6 +6573,10 @@ public class UserManagerService extends IUserManager.Stub {
+             }
+         }
+ 
++        // ObliviOS (PS-03): Private Space always starts locked after a reboot regardless of disk flags.
++        if (UserManager.USER_TYPE_PROFILE_PRIVATE.equals(userType) && !partial) {
++            flags |= UserInfo.FLAG_QUIET_MODE;
++        }
+         // Create the UserInfo object that gets passed around
+         UserInfo userInfo = new UserInfo(id, name, iconPath, flags, userType);
+         userInfo.serialNumber = serialNumber;
+-- 
+2.47.3

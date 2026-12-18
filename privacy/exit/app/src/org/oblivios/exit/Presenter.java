@@ -113,14 +113,33 @@ public final class Presenter {
         return new Choices.Choice[] {Choices.Choice.DIRECT, Choices.Choice.TOR, Choices.Choice.OPEN};
     }
 
-    /** Every (app, company) pair with "show my address", sorted by package and company. */
+    /** Every (app, company) pair with "show my address" for user 0, sorted by package and company. */
     public static List<OverrideRow> overrideRows(Choices choices, CompanyNames names) {
+        return overrideRows(choices, 0, names);
+    }
+
+    /** ObliviOS (PS-24): every (app, company) pair with "show my address" in {@code userId}, sorted by package and company. */
+    public static List<OverrideRow> overrideRows(Choices choices, int userId, CompanyNames names) {
         List<OverrideRow> rows = new ArrayList<>();
-        for (String pkg : choices.packagesWithOverrides()) {
-            for (int company : choices.shownCompanies(pkg)) {
+        for (String pkg : choices.packagesWithOverrides(userId)) {
+            for (int company : choices.shownCompanies(userId, pkg)) {
                 rows.add(new OverrideRow(pkg, company, names.nameOf(company)));
             }
         }
         return rows;
+    }
+
+    /** ObliviOS (PS-24): temporary speed-guard promotions belonging to user 0 only. */
+    public static List<Status.Promoted> ownerPromotions(List<Status.Promoted> promotions) {
+        List<Status.Promoted> out = new ArrayList<>();
+        if (promotions == null) {
+            return out;
+        }
+        for (Status.Promoted q : promotions) {
+            if (q.uid >= 0 && q.uid <= Integer.MAX_VALUE && UidRanges.userIdOf((int) q.uid) == 0) {
+                out.add(q);
+            }
+        }
+        return out;
     }
 }

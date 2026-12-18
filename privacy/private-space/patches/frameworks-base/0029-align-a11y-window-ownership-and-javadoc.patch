@@ -1,0 +1,111 @@
+From a606c50233cbe44c289dbe22f2887300ad98a72c Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 15:41:25 +0100
+Subject: [PATCH 29/32] align accessibility window ownership with WM and fix
+ javadoc placement
+
+---
+ .../AccessibilityWindowManager.java           | 16 ++++++-------
+ .../server/wm/WindowManagerInternal.java      |  6 +++++
+ .../server/wm/WindowManagerService.java       | 23 +++++++++++++++++--
+ 3 files changed, 35 insertions(+), 10 deletions(-)
+
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
+index fdecb38..9283ff1 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
+@@ -968,8 +968,8 @@ public class AccessibilityWindowManager {
+             final List<WindowInfo> kept = new ArrayList<>(windows.size());
+             for (int i = 0; i < windows.size(); i++) {
+                 final WindowInfo window = windows.get(i);
+-                if (window.token != null && com.android.internal.util.ArrayUtils.contains(blocked,
+-                        mWindowManagerInternal.getWindowOwnerUserId(window.token))) {
++                if (window.token != null
++                        && mWindowManagerInternal.isWindowOfUsers(window.token, blocked)) {
+                     continue;
+                 }
+                 kept.add(window);
+@@ -1542,12 +1542,6 @@ public class AccessibilityWindowManager {
+         }
+     }
+ 
+-    /**
+-     * Invoked when accessibility interaction connection of window is removed.
+-     *
+-     * @param windowId Removed windowId
+-     * @param binder Removed window token
+-     */
+     /**
+      * ObliviOS (PS-16): the Private Space user that owns {@code windowId}, or the window it is
+      * embedded in, or {@link UserHandle#USER_NULL} for every other window.
+@@ -1564,6 +1558,12 @@ public class AccessibilityWindowManager {
+                 UserHandle.USER_NULL);
+     }
+ 
++    /**
++     * Invoked when accessibility interaction connection of window is removed.
++     *
++     * @param windowId Removed windowId
++     * @param binder Removed window token
++     */
+     private void onAccessibilityInteractionConnectionRemovedLocked(
+             int windowId, @Nullable IBinder binder) {
+         mPrivateSpaceWindowOwners.delete(windowId);
+diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
+index 3c6cdd8..72d25bc 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
++++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
+@@ -1176,6 +1176,12 @@ public abstract class WindowManagerInternal {
+      */
+     public abstract boolean hasVisibleWindowOfUsers(int[] userIds);
+ 
++    /**
++     * ObliviOS (PS-REV-32): whether the window for {@code token} belongs to one of {@code userIds},
++     * using the same ownership rules as {@link #copyWindowSurfacesOfUsers}.
++     */
++    public abstract boolean isWindowOfUsers(IBinder token, int[] userIds);
++
+     /**
+      * Device has a software navigation bar (separate from the status bar) on specific display.
+      *
+diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
+index e045eed..b5a7f1a 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerService.java
++++ b/services/core/java/com/android/server/wm/WindowManagerService.java
+@@ -9547,13 +9547,32 @@ public class WindowManagerService extends IWindowManager.Stub
+             }
+         }
+ 
++        @Override
++        public boolean isWindowOfUsers(IBinder token, int[] userIds) {
++            if (token == null || userIds == null || userIds.length == 0) {
++                return false;
++            }
++            synchronized (mGlobalLock) {
++                final WindowState window = mWindowMap.get(token);
++                return window != null && isWindowOfUsers(window, userIds);
++            }
++        }
++
+         // A window belongs to a user by whom it is shown, by its app and by its task:
+         // a starting window or a dialog of the system inside a space task counts too.
++        // ObliviOS (PS-REV-25): Private Space's Compartments pages run in org.oblivios.exit under
++        // user 0 with FLAG_SECURE; treat them as Private Space windows while a closed space exists.
+         private boolean isWindowOfUsers(WindowState w, int[] userIds) {
+             final Task task = w.getTask();
+-            return ArrayUtils.contains(userIds, w.mShowUserId)
++            if (ArrayUtils.contains(userIds, w.mShowUserId)
+                     || ArrayUtils.contains(userIds, UserHandle.getUserId(w.getOwningUid()))
+-                    || (task != null && ArrayUtils.contains(userIds, task.mUserId));
++                    || (task != null && ArrayUtils.contains(userIds, task.mUserId))) {
++                return true;
++            }
++            return userIds.length > 0
++                    && (w.mAttrs.flags & WindowManager.LayoutParams.FLAG_SECURE) != 0
++                    && UserHandle.getUserId(w.getOwningUid()) == UserHandle.USER_SYSTEM
++                    && "org.oblivios.exit".equals(w.getOwningPackage());
+         }
+ 
+         @Override
+-- 
+2.47.3

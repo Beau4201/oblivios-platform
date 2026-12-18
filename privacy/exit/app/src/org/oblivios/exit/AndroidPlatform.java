@@ -20,6 +20,7 @@ import android.os.Looper;
 import android.os.UserHandle;
 import android.os.UserManager;
 import android.telephony.TelephonyManager;
+import android.view.View;
 
 import com.android.internal.compartments.CompartmentsAppPolicy;
 import com.android.internal.compartments.CompartmentsPlace;
@@ -326,6 +327,21 @@ final class AndroidPlatform implements PlatformApi {
             return ctx.createPackageContextAsUser("android", 0, user);
         } catch (PackageManager.NameNotFoundException e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * ObliviOS (PS-22, PS-REV-25): withholds a view tree from accessibility services via the hidden
+     * {@code View.setWithheldFromAccessibility(boolean)} API (ExitApp is hidden-API whitelisted).
+     */
+    static void setWithheldFromAccessibility(View view, boolean withheld) {
+        if (view == null) {
+            return;
+        }
+        try {
+            View.class.getMethod("setWithheldFromAccessibility", boolean.class).invoke(view, withheld);
+        } catch (ReflectiveOperationException e) {
+            android.util.Log.w("ExitApp", "setWithheldFromAccessibility unavailable: " + e.getClass().getSimpleName());
         }
     }
 

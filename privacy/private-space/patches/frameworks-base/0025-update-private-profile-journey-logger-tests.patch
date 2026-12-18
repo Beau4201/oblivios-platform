@@ -1,0 +1,64 @@
+From 143396fb76ec4b30e666702a0dc767fb7d6cf7d7 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 15:34:15 +0100
+Subject: [PATCH 25/25] update private profile journey logger tests for
+ suppressed stats
+
+---
+ .../server/pm/UserJourneyLoggerTest.java      | 34 ++++++++++++++++---
+ 1 file changed, 30 insertions(+), 4 deletions(-)
+
+diff --git a/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java b/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java
+index 5e4a42c..2d6fdb8 100644
+--- a/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java
++++ b/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java
+@@ -150,8 +150,21 @@ public class UserJourneyLoggerTest {
+ 
+     @Test
+     public void testCreatePrivateProfileUserJourney() {
+-        testCreateProfileUserJourney(UserManager.USER_TYPE_PROFILE_PRIVATE,
+-                FrameworkStatsLog.USER_LIFECYCLE_JOURNEY_REPORTED__USER_TYPE__PROFILE_PRIVATE);
++        // ObliviOS (PS-07): Private Space lifecycle journeys emit no statsd atoms.
++        final int profileUserId = 10;
++        mUserJourneyLogger.logUserJourneyBegin(
++                -1, USER_JOURNEY_USER_CREATE, UserManager.USER_TYPE_PROFILE_PRIVATE);
++        final UserInfo targetUser = new UserInfo(
++                profileUserId,
++                "test profile target user",
++                /* iconPath= */ null,
++                UserInfo.FLAG_PROFILE,
++                UserManager.USER_TYPE_PROFILE_PRIVATE);
++        mUserJourneyLogger.setPrivateSpace(profileUserId, true);
++        mUserJourneyLogger.logUserCreateJourneyFinish(0, targetUser);
++
++        verifyNoEventAtom();
++        verifyNoJourneyAtom();
+     }
+ 
+     @Test
+@@ -235,8 +248,21 @@ public class UserJourneyLoggerTest {
+ 
+     @Test
+     public void testRemovePrivateProfileUserJourneyWithError() {
+-        testRemoveProfileUserJourneyWithError(UserManager.USER_TYPE_PROFILE_PRIVATE,
+-                FrameworkStatsLog.USER_LIFECYCLE_JOURNEY_REPORTED__USER_TYPE__PROFILE_PRIVATE);
++        // ObliviOS (PS-07): Private Space lifecycle journeys emit no statsd atoms.
++        final int profileUserId = 10;
++        mUserJourneyLogger.setPrivateSpace(profileUserId, true);
++        mUserJourneyLogger.logUserJourneyBegin(profileUserId, USER_JOURNEY_USER_REMOVE);
++        final UserInfo targetUser = new UserInfo(
++                profileUserId,
++                "test profile target user",
++                /* iconPath= */ null,
++                UserInfo.FLAG_PROFILE,
++                UserManager.USER_TYPE_PROFILE_PRIVATE);
++        mUserJourneyLogger.logUserJourneyFinishWithError(
++                0, targetUser, USER_JOURNEY_USER_REMOVE, ERROR_CODE_INCOMPLETE_OR_TIMEOUT);
++
++        verifyNoEventAtom();
++        verifyNoJourneyAtom();
+     }
+ 
+     @Test
+-- 
+2.47.3

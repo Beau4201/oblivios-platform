@@ -235,6 +235,8 @@ public final class StandingTest {
         check(b.elapsedRealtimeNanos - a.elapsedRealtimeNanos >= 1_000_000L || b.elapsedRealtimeNanos - a.elapsedRealtimeNanos > 0,
                 "by at least a step");
         check(b.timeMs - a.timeMs == (b.elapsedRealtimeNanos - a.elapsedRealtimeNanos) / 1_000_000L, "and the wall time follows");
+        check(u.stand(c.elapsedRealtimeNanos, 1_800_000_000_000L, Source.NETWORK).elapsedRealtimeNanos <= c.elapsedRealtimeNanos,
+                "no fix is dated after the moment");
     }
 
     private static void speed() {

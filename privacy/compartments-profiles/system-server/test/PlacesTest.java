@@ -307,6 +307,20 @@ public final class PlacesTest {
         }
         check(nlPicked.equals(new HashSet<>(java.util.Arrays.asList(4, 5, 6))), "M5 small country spreads across >=75 km cities: " + nlPicked);
 
+        // M5: in a large country the radius stops at 150 km, and a position that is not finite counts every place
+        Places wide = Places.parse(ln(1, "Home", "ES", "40.1000", "0.0000", "Europe/Madrid", 214)   // ~11 km
+                + ln(2, "Mid", "ES", "41.5000", "0.0000", "Europe/Madrid", 214)                      // ~167 km
+                + ln(3, "Far", "ES", "49.0000", "0.0000", "Europe/Madrid", 214));                    // ~1000 km
+        Set<Integer> capped = new HashSet<>();
+        Set<Integer> unknown = new HashSet<>();
+        for (long seed = 1; seed <= 100; seed++) {
+            capped.add(wide.automaticFor("ES", 40.0, 0.0, seed));
+            unknown.add(wide.automaticFor("ES", Double.NaN, 0.0, seed));
+        }
+        check(capped.equals(new HashSet<>(java.util.Arrays.asList(2, 3))), "M5 radius capped at 150 km: " + capped);
+        check(unknown.equals(new HashSet<>(java.util.Arrays.asList(1, 2, 3))), "M5 an unknown position takes every place: " + unknown);
+        check(throwsIllegal(() -> CellSubset.parse("1\t214\t0001\t1\t1\n")), "an mnc of four digits refused");
+
         // M5: single >= 75 km city is never diluted by closer cities
         Places sparse = Places.parse(ln(1, "Center", "NL", "52.0000", "5.0000", "Europe/Amsterdam", 204)
                 + ln(2, "NearA", "NL", "52.1000", "5.0000", "Europe/Amsterdam", 204)         // ~11 km
@@ -462,6 +476,7 @@ public final class PlacesTest {
         PersonaFile nMulti = PersonaFile.parse(PersonaFile.format(5, map(), new java.util.TreeSet<>(java.util.List.of(10200, 1110200))));
         check(nMulti.hasPersona(1110200) && nMulti.hasPersona(1120200) && !nMulti.hasPersona(110200), "slot 11 n line and its sandbox");
         check(throwsIllegal(() -> PersonaFile.parse("v 1\np 101000 7\n")), "system uid in user 1 refused");
+        check(throwsIllegal(() -> PersonaFile.parse("v 1\ns 0000000000000005\np 10100 7\n")), "a salt line refused (audit L1)");
         check(throwsIllegal(() -> PersonaFile.parse("v 1\np 1120100 7\n")), "sandbox uid in user 11 refused");
         check(throwsIllegal(() -> PersonaFile.parse("v 1\nn 101000\n")), "n system uid in user 1 refused");
         check(throwsIllegal(() -> PersonaFile.parse("v 1\np 109999 7\n")), "appId 9999 in user 1 refused");

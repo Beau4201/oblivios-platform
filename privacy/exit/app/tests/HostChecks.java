@@ -17,6 +17,7 @@ import org.oblivios.exit.Policy;
 import org.oblivios.exit.Presenter;
 import org.oblivios.exit.ProfileRows;
 import org.oblivios.exit.SpaceTarget;
+import org.oblivios.exit.Status;
 import org.oblivios.exit.TunNet;
 import org.oblivios.exit.UidRanges;
 
@@ -60,6 +61,8 @@ public final class HostChecks {
         check(Arrays.equals(UidRanges.forUser(0), new int[] {10000, 19999}), "user 0 range");
         check(Arrays.equals(UidRanges.forUser(10), new int[] {1010000, 1019999}), "user 10 range");
         check(Arrays.equals(UidRanges.forUser(21474), new int[] {2147410000, 2147419999}), "largest user");
+        check(Arrays.equals(UidRanges.forUserWithSandbox(0), new int[] {10000, 29999}) && UidRanges.sandboxOf(10123) == 20123,
+                "the SDK sandbox range and uid (audit H4)");
         throwsIae(() -> UidRanges.forUser(-1), "negative user");
         throwsIae(() -> UidRanges.forUser(21475), "user past int range");
 
@@ -580,10 +583,20 @@ public final class HostChecks {
         c.setShowsAddress("org.b.beta", 7, true);
         c.setShowsAddress("org.b.beta", 8, true);
         c.setShowsAddress("org.a.alpha", 7, true);
+        c.setShowsAddress(11, "org.secret.space", 7, true);
         List<Presenter.OverrideRow> o = Presenter.overrideRows(c, names);
         check(o.size() == 3 && o.get(0).pkg.equals("org.a.alpha") && o.get(0).company == 7 && "Example Ads".equals(o.get(0).companyName)
-                && o.get(2).company == 8 && o.get(2).companyName == null, "override rows sorted by package and company");
+                && o.get(2).company == 8 && o.get(2).companyName == null, "override rows sorted by package and company and omit other users (PS-REV-24)");
+        List<Presenter.OverrideRow> spaceOverrides = Presenter.overrideRows(c, 11, names);
+        check(spaceOverrides.size() == 1 && spaceOverrides.get(0).pkg.equals("org.secret.space")
+                && spaceOverrides.get(0).company == 7, "per-user override rows return bare package names");
         check(Presenter.overrideRows(new Choices(), names).isEmpty(), "no overrides");
+        List<Status.Promoted> promos = Arrays.asList(
+                new Status.Promoted(10181, 7),
+                new Status.Promoted(1110181, 7));
+        List<Status.Promoted> ownerPromos = Presenter.ownerPromotions(promos);
+        check(ownerPromos.size() == 1 && ownerPromos.get(0).uid == 10181,
+                "ownerPromotions omits non-zero user promotions (PS-REV-24)");
     }
 
     // ---- ControlCodec ---------------------------------------------------------------------------------------------

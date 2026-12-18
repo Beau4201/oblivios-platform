@@ -1,0 +1,521 @@
+From 3ec51d351e3f52bb79e32ff5f0f2e82d726e1ebf Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 15:52:39 +0100
+Subject: [PATCH] wm,a11y: hide overlays over Private Space windows (PS-25)
+
+---
+ ...bstractAccessibilityServiceConnection.java |  16 ++
+ .../AccessibilityManagerService.java          |  98 +++++++++++-
+ .../server/wm/WindowManagerInternal.java      |  14 ++
+ .../server/wm/WindowManagerService.java       | 148 +++++++++++++++---
+ .../com/android/server/wm/WindowState.java    |  37 ++++-
+ 5 files changed, 279 insertions(+), 34 deletions(-)
+
+diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
+index 66589a9..e7424fe 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
++++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
+@@ -2882,6 +2882,22 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+             IAccessibilityInteractionConnectionCallback callback) {
+         final long identity = Binder.clearCallingIdentity();
+         try {
++            // ObliviOS (PS-25): do not attach third-party display overlays while a closed
++            // Private Space is visible.
++            if (mSystemSupport.isClosedPrivateSpaceVisible()) {
++                if (sc != null) {
++                    sc.release();
++                }
++                if (callback != null) {
++                    try {
++                        callback.sendAttachOverlayResult(
++                                AccessibilityService.OVERLAY_RESULT_INVALID, interactionId);
++                    } catch (RemoteException re) {
++                        Slog.e(LOG_TAG, "Exception while rejecting overlay.", re);
++                    }
++                }
++                return;
++            }
+             mSystemSupport.attachAccessibilityOverlayToDisplay(
+                     interactionId, displayId, sc, callback);
+             if (scvhSurfaceControlLifetimeFix()) {
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
+index 3b04f37..d0be18c 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
+@@ -441,6 +441,8 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+     boolean mRestarting;
+     boolean mInputSessionRequested;
+     private SparseArray<SurfaceControl> mA11yOverlayLayers = new SparseArray<>();
++    /** ObliviOS (PS-25): child container for third-party service overlays, hidden over Private Space. */
++    private final SparseArray<SurfaceControl> mServiceA11yOverlayLayers = new SparseArray<>();
+     private ComponentName mTrustedAccessibilityServiceForTesting = null;
+ 
+     private final FlashNotificationsController mFlashNotificationsController;
+@@ -695,6 +697,10 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+         registerBroadcastReceivers();
+         mAccessibilityContentObserver = new AccessibilityContentObserver(mMainHandler);
+         mAccessibilityContentObserver.register(mContext.getContentResolver());
++        if (mWindowManagerService != null) {
++            mWindowManagerService.setPrivateSpaceVisibilityChangedCallback(
++                    () -> mMainHandler.post(this::updatePrivateSpaceOverlayVisibility));
++        }
+ 
+         List<Integer> supportedGestures = new ArrayList<>();
+         if (enableColorInversionKeyGestures()) {
+@@ -734,6 +740,9 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+             }
+         }
+         mInputManager.unregisterKeyGestureEventHandler(mKeyGestureEventHandler);
++        if (mWindowManagerService != null) {
++            mWindowManagerService.setPrivateSpaceVisibilityChangedCallback(null);
++        }
+         mAccessibilityContentObserver.unregister(mContext.getContentResolver());
+         for (final BroadcastReceiver receiver : mRegisteredBroadcaseReveivers) {
+             mContext.unregisterReceiver(receiver);
+@@ -6149,6 +6158,11 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+                     return;
+                 }
+                 mA11yOverlayLayers.remove(displayId);
++                final SurfaceControl serviceLayer = mServiceA11yOverlayLayers.get(displayId);
++                if (serviceLayer != null) {
++                    mServiceA11yOverlayLayers.remove(displayId);
++                    serviceLayer.release();
++                }
+                 if (mInputFilter != null) {
+                     mInputFilter.onDisplayRemoved(displayId);
+                 }
+@@ -6359,6 +6373,9 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+         private final Uri mRepeatKeysTimeoutMsUri = Settings.Secure.getUriFor(
+                 Settings.Secure.KEY_REPEAT_TIMEOUT_MS);
+ 
++        private final Uri mPrivateSpaceAllowMainA11yUri = Settings.Secure.getUriFor(
++                Settings.Secure.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY);
++
+         public AccessibilityContentObserver(Handler handler) {
+             super(handler);
+         }
+@@ -6423,6 +6440,8 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+                     mRepeatKeysEnabledUri, false, this, UserHandle.USER_ALL);
+             contentResolver.registerContentObserver(
+                     mRepeatKeysTimeoutMsUri, false, this, UserHandle.USER_ALL);
++            contentResolver.registerContentObserver(
++                    mPrivateSpaceAllowMainA11yUri, false, this, UserHandle.USER_ALL);
+         }
+ 
+         public void unregister(ContentResolver contentResolver) {
+@@ -6527,6 +6546,9 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+                 } else if (mRepeatKeysEnabledUri.equals(uri)
+                         || mRepeatKeysTimeoutMsUri.equals(uri)) {
+                     readRepeatKeysSettingsLocked(userState);
++                } else if (mPrivateSpaceAllowMainA11yUri.equals(uri)) {
++                    mMainHandler.post(
++                            AccessibilityManagerService.this::updatePrivateSpaceOverlayVisibility);
+                 }
+             }
+         }
+@@ -7409,6 +7431,60 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+         return (navigationMode == NAV_BAR_MODE_GESTURAL) ? GESTURE : SOFTWARE;
+     }
+ 
++    private @Nullable SurfaceControl getOrCreateServiceA11yOverlayLayer(
++            int displayId, @NonNull SurfaceControl parent) {
++        SurfaceControl serviceLayer = mServiceA11yOverlayLayers.get(displayId);
++        if (serviceLayer != null && serviceLayer.isValid()) {
++            return serviceLayer;
++        }
++        serviceLayer = new SurfaceControl.Builder()
++                .setName("Service Accessibility Overlays")
++                .setContainerLayer()
++                .setParent(parent)
++                .setCallsite("AccessibilityManagerService.getOrCreateServiceA11yOverlayLayer")
++                .build();
++        mServiceA11yOverlayLayers.put(displayId, serviceLayer);
++        final boolean visible = !isClosedPrivateSpaceVisible();
++        try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) {
++            t.setVisibility(serviceLayer, visible).apply();
++        }
++        return serviceLayer;
++    }
++
++    /**
++     * ObliviOS (PS-25): synchronizes WM's accessibility-overlay gate and hides/shows the
++     * third-party service SurfaceControl overlay container when Private Space visibility or
++     * {@code PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY} changes. Runs on {@code mMainHandler}.
++     */
++    private void updatePrivateSpaceOverlayVisibility() {
++        final int[] blocked;
++        synchronized (mLock) {
++            blocked = mSecurityPolicy.getBlockedPrivateSpaceUserIdsLocked();
++        }
++        final boolean closed = blocked.length > 0;
++        if (mWindowManagerService != null) {
++            mWindowManagerService.setPrivateSpaceAccessibilityClosed(closed);
++        }
++        final boolean visible = !(closed && mWindowManagerService != null
++                && mWindowManagerService.hasVisibleWindowOfUsers(blocked));
++        if (mServiceA11yOverlayLayers.size() == 0) {
++            return;
++        }
++        try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) {
++            boolean applied = false;
++            for (int i = mServiceA11yOverlayLayers.size() - 1; i >= 0; i--) {
++                final SurfaceControl layer = mServiceA11yOverlayLayers.valueAt(i);
++                if (layer != null && layer.isValid()) {
++                    t.setVisibility(layer, visible);
++                    applied = true;
++                }
++            }
++            if (applied) {
++                t.apply();
++            }
++        }
++    }
++
+     void attachAccessibilityOverlayToDisplayInternal(
+             int interactionId,
+             int displayId,
+@@ -7419,15 +7495,27 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+             mA11yOverlayLayers.put(displayId, mWindowManagerService.getA11yOverlayLayer(displayId));
+         }
+         SurfaceControl parent = mA11yOverlayLayers.get(displayId);
+-        if (parent == null) {
++        if (callback != null && isClosedPrivateSpaceVisible()) {
++            // ObliviOS (PS-25): do not attach third-party service display overlays over a closed
++            // Private Space.
++            result = AccessibilityService.OVERLAY_RESULT_INVALID;
++        } else if (parent == null) {
+             Slog.e(LOG_TAG, "Unable to get accessibility overlay SurfaceControl.");
+             mA11yOverlayLayers.remove(displayId);
+             result = AccessibilityService.OVERLAY_RESULT_INVALID;
+         } else {
+-            SurfaceControl.Transaction t = new SurfaceControl.Transaction();
+-            t.reparent(sc, parent).setTrustedOverlay(sc, true).apply();
+-            t.close();
+-            result = AccessibilityService.OVERLAY_RESULT_SUCCESS;
++            SurfaceControl targetParent = parent;
++            if (callback != null) {
++                targetParent = getOrCreateServiceA11yOverlayLayer(displayId, parent);
++            }
++            if (targetParent == null) {
++                result = AccessibilityService.OVERLAY_RESULT_INVALID;
++            } else {
++                SurfaceControl.Transaction t = new SurfaceControl.Transaction();
++                t.reparent(sc, targetParent).setTrustedOverlay(sc, true).apply();
++                t.close();
++                result = AccessibilityService.OVERLAY_RESULT_SUCCESS;
++            }
+         }
+ 
+         if (scvhSurfaceControlLifetimeFix()) {
+diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
+index 72d25bc..37b06fb 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
++++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
+@@ -1182,6 +1182,20 @@ public abstract class WindowManagerInternal {
+      */
+     public abstract boolean isWindowOfUsers(IBinder token, int[] userIds);
+ 
++    /**
++     * ObliviOS (PS-25): sets whether third-party accessibility overlays must be hidden while a
++     * Private Space window is visible.
++     */
++    public void setPrivateSpaceAccessibilityClosed(boolean closed) {
++    }
++
++    /**
++     * ObliviOS (PS-25): registers a callback invoked (outside the WM lock) when Private Space
++     * window visibility changes.
++     */
++    public void setPrivateSpaceVisibilityChangedCallback(@Nullable Runnable callback) {
++    }
++
+     /**
+      * Device has a software navigation bar (separate from the status bar) on specific display.
+      *
+diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
+index b5a7f1a..1e2c040 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerService.java
++++ b/services/core/java/com/android/server/wm/WindowManagerService.java
+@@ -187,6 +187,7 @@ import android.content.pm.ApplicationInfo;
+ import android.content.pm.PackageManager;
+ import android.content.pm.PackageManagerInternal;
+ import android.content.pm.TestUtilityService;
++import android.content.pm.UserInfo;
+ import android.content.res.Configuration;
+ import android.content.res.TypedArray;
+ import android.database.ContentObserver;
+@@ -695,6 +696,12 @@ public class WindowManagerService extends IWindowManager.Stub
+     private final ArrayMap<Integer, Integer> mHidingNonSystemOverlayWindowsCountPerUid =
+             new ArrayMap<>();
+ 
++    /** ObliviOS (PS-25): visible Private Space / SpaceActivity windows hiding cross-user overlays. */
++    private final ArraySet<WindowState> mVisiblePrivateSpaceWindows = new ArraySet<>();
++    /** ObliviOS (PS-25): fail-closed until AccessibilityManagerService reports toggle state. */
++    private boolean mPrivateSpaceAccessibilityClosed = true;
++    private volatile Runnable mPrivateSpaceVisibilityChangedCallback;
++
+     /**
+      * In some cases (e.g. when {@link R.bool.config_reverseDefaultRotation} has value
+      * {@value true}) we need to map some orientation to others. This {@link SparseIntArray}
+@@ -1997,6 +2004,8 @@ public class WindowManagerService extends IWindowManager.Stub
+ 
+             final boolean hideSystemAlertWindows = shouldHideNonSystemOverlayWindow(win);
+             win.setForceHideNonSystemOverlayWindowIfNeeded(hideSystemAlertWindows);
++            win.setForceHideAccessibilityOverlayForPrivateSpace(
++                    shouldHideAccessibilityOverlayForPrivateSpaceLocked(win));
+ 
+             // A presentation window needs a transition because its visibility affects the lifecycle
+             // apps below (b/390481865).
+@@ -2292,7 +2301,62 @@ public class WindowManagerService extends IWindowManager.Stub
+         }
+     }
+ 
++    private boolean isPrivateProfileUser(int userId) {
++        if (userId <= UserHandle.USER_SYSTEM || mUmInternal == null) {
++            return false;
++        }
++        final UserInfo info = mUmInternal.getUserInfo(userId);
++        return info != null && info.isPrivateProfile();
++    }
++
++    // ObliviOS (PS-25): windows belonging to a Private Space (or Private Space's SpaceActivity)
++    // that must not be overlaid by non-system or third-party accessibility overlays.
++    private boolean isPrivateSpaceProtectedWindow(WindowState win) {
++        final int baseType = win.getBaseType();
++        if (baseType == WindowManager.LayoutParams.TYPE_TOAST
++                || WindowManager.LayoutParams.isSystemAlertWindowType(baseType)
++                || baseType == TYPE_ACCESSIBILITY_OVERLAY) {
++            return false;
++        }
++        if ((win.mAttrs.flags & WindowManager.LayoutParams.FLAG_SECURE) != 0
++                && UserHandle.getUserId(win.getOwningUid()) == UserHandle.USER_SYSTEM
++                && "org.oblivios.exit".equals(win.getOwningPackage())) {
++            return true;
++        }
++        final Task task = win.getTask();
++        return isPrivateProfileUser(win.mShowUserId)
++                || isPrivateProfileUser(UserHandle.getUserId(win.getOwningUid()))
++                || (task != null && isPrivateProfileUser(task.mUserId));
++    }
++
++    private boolean shouldHideOverlayForPrivateSpaceLocked(WindowState win) {
++        if (mVisiblePrivateSpaceWindows.isEmpty()) {
++            return false;
++        }
++        final int winUserId = UserHandle.getUserId(win.getOwningUid());
++        if (!isPrivateProfileUser(winUserId)) {
++            return true;
++        }
++        for (int i = mVisiblePrivateSpaceWindows.size() - 1; i >= 0; i--) {
++            final WindowState protectedWin = mVisiblePrivateSpaceWindows.valueAt(i);
++            if (UserHandle.getUserId(protectedWin.getOwningUid()) != winUserId) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    private boolean shouldHideAccessibilityOverlayForPrivateSpaceLocked(WindowState win) {
++        if (!mPrivateSpaceAccessibilityClosed || mVisiblePrivateSpaceWindows.isEmpty()) {
++            return false;
++        }
++        return !isPrivateProfileUser(UserHandle.getUserId(win.getOwningUid()));
++    }
++
+     private boolean shouldHideNonSystemOverlayWindow(WindowState win) {
++        if (shouldHideOverlayForPrivateSpaceLocked(win)) {
++            return true;
++        }
+         if (mHidingNonSystemOverlayWindows.isEmpty()) {
+             return false;
+         }
+@@ -9558,6 +9622,27 @@ public class WindowManagerService extends IWindowManager.Stub
+             }
+         }
+ 
++        @Override
++        public void setPrivateSpaceAccessibilityClosed(boolean closed) {
++            synchronized (mGlobalLock) {
++                if (mPrivateSpaceAccessibilityClosed == closed) {
++                    return;
++                }
++                mPrivateSpaceAccessibilityClosed = closed;
++                if (!mVisiblePrivateSpaceWindows.isEmpty()) {
++                    mRoot.forAllWindows((w) -> {
++                        w.setForceHideAccessibilityOverlayForPrivateSpace(
++                                shouldHideAccessibilityOverlayForPrivateSpaceLocked(w));
++                    }, false /* traverseTopToBottom */);
++                }
++            }
++        }
++
++        @Override
++        public void setPrivateSpaceVisibilityChangedCallback(@Nullable Runnable callback) {
++            mPrivateSpaceVisibilityChangedCallback = callback;
++        }
++
+         // A window belongs to a user by whom it is shown, by its app and by its task:
+         // a starting window or a dialog of the system inside a space task counts too.
+         // ObliviOS (PS-REV-25): Private Space's Compartments pages run in org.oblivios.exit under
+@@ -9797,36 +9882,53 @@ public class WindowManagerService extends IWindowManager.Stub
+     }
+ 
+     void updateNonSystemOverlayWindowsVisibilityIfNeeded(WindowState win, boolean surfaceShown) {
+-        final boolean effective = (surfaceShown && win.hideNonSystemOverlayWindowsWhenVisible());
+-        if (effective == mHidingNonSystemOverlayWindows.contains(win)) {
+-            return;
++        // ObliviOS (PS-25): track visible Private Space windows so cross-user overlays and
++        // third-party accessibility overlays are hidden synchronously while Private Space is shown.
++        final boolean wasPrivateSpaceVisible = !mVisiblePrivateSpaceWindows.isEmpty();
++        final boolean isProtected = surfaceShown && isPrivateSpaceProtectedWindow(win);
++        final boolean privateSpaceChanged = isProtected
++                ? mVisiblePrivateSpaceWindows.add(win)
++                : mVisiblePrivateSpaceWindows.remove(win);
++        final boolean isPrivateSpaceVisible = !mVisiblePrivateSpaceWindows.isEmpty();
++        if (wasPrivateSpaceVisible != isPrivateSpaceVisible) {
++            final Runnable callback = mPrivateSpaceVisibilityChangedCallback;
++            if (callback != null) {
++                mH.post(callback);
++            }
+         }
+ 
+-        if (effective) {
+-            mHidingNonSystemOverlayWindows.add(win);
+-        } else {
+-            mHidingNonSystemOverlayWindows.remove(win);
+-        }
++        boolean changed = false;
++        final boolean effective = (surfaceShown && win.hideNonSystemOverlayWindowsWhenVisible());
++        if (effective != mHidingNonSystemOverlayWindows.contains(win)) {
++            if (effective) {
++                mHidingNonSystemOverlayWindows.add(win);
++            } else {
++                mHidingNonSystemOverlayWindows.remove(win);
++            }
+ 
+-        final boolean changed;
+-        final int uid = win.getOwningUid();
+-        final int numUIDsPreUpdate = mHidingNonSystemOverlayWindowsCountPerUid.size();
+-        final int newCount = mHidingNonSystemOverlayWindowsCountPerUid.getOrDefault(uid, 0)
+-                + (effective ? +1 : -1);
+-        if (newCount <= 0) {
+-            mHidingNonSystemOverlayWindowsCountPerUid.remove(uid);
+-        } else {
+-            mHidingNonSystemOverlayWindowsCountPerUid.put(uid, newCount);
++            final int uid = win.getOwningUid();
++            final int numUIDsPreUpdate = mHidingNonSystemOverlayWindowsCountPerUid.size();
++            final int newCount = mHidingNonSystemOverlayWindowsCountPerUid.getOrDefault(uid, 0)
++                    + (effective ? +1 : -1);
++            if (newCount <= 0) {
++                mHidingNonSystemOverlayWindowsCountPerUid.remove(uid);
++            } else {
++                mHidingNonSystemOverlayWindowsCountPerUid.put(uid, newCount);
++            }
++            final int numUIDsPostUpdate = mHidingNonSystemOverlayWindowsCountPerUid.size();
++            // The visibility of SAWs needs to be refreshed when the number of uids that
++            // request hiding SAWs changes between "0", "1", or "2+".
++            changed = (numUIDsPostUpdate != numUIDsPreUpdate)
++                    && (numUIDsPostUpdate <= 1 || numUIDsPreUpdate <= 1);
+         }
+-        final int numUIDsPostUpdate = mHidingNonSystemOverlayWindowsCountPerUid.size();
+-        // The visibility of SAWs needs to be refreshed when the number of uids that
+-        // request hiding SAWs changes between "0", "1", or "2+".
+-        changed = (numUIDsPostUpdate != numUIDsPreUpdate)
+-                && (numUIDsPostUpdate <= 1 || numUIDsPreUpdate <= 1);
+ 
+-        if (changed) {
++        if (changed || privateSpaceChanged) {
+             mRoot.forAllWindows((w) -> {
+                 w.setForceHideNonSystemOverlayWindowIfNeeded(shouldHideNonSystemOverlayWindow(w));
++                if (privateSpaceChanged) {
++                    w.setForceHideAccessibilityOverlayForPrivateSpace(
++                            shouldHideAccessibilityOverlayForPrivateSpaceLocked(w));
++                }
+             }, false /* traverseTopToBottom */);
+         }
+     }
+diff --git a/services/core/java/com/android/server/wm/WindowState.java b/services/core/java/com/android/server/wm/WindowState.java
+index 0b83cce..6bf9090 100644
+--- a/services/core/java/com/android/server/wm/WindowState.java
++++ b/services/core/java/com/android/server/wm/WindowState.java
+@@ -369,6 +369,8 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+     boolean mPermanentlyHidden; // the window should never be shown again
+     /** This is a non-system overlay window that is currently force hidden. */
+     private boolean mIsForceHiddenNonSystemOverlayWindow;
++    /** ObliviOS (PS-25): third-party accessibility overlay hidden over a closed Private Space. */
++    private boolean mIsForceHiddenA11yOverlayForPrivateSpace;
+     boolean mHidden = true;    // Used to determine if to show child windows.
+     private boolean mDragResizing;
+     private boolean mDragResizingChangeReported = true;
+@@ -3117,8 +3119,8 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+             // Being hidden due to owner package being locked by App Lock.
+             return false;
+         }
+-        if (mIsForceHiddenNonSystemOverlayWindow) {
+-            // This is an alert window that is currently force hidden.
++        if (mIsForceHiddenNonSystemOverlayWindow || mIsForceHiddenA11yOverlayForPrivateSpace) {
++            // This is an alert or accessibility overlay window that is currently force hidden.
+             return false;
+         }
+         if (DEBUG_VISIBILITY) Slog.v(TAG, "Policy visibility true: " + this);
+@@ -3161,8 +3163,8 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+             if (!mToken.okToAnimate()) {
+                 doAnimation = false;
+             }
+-            if (mIsForceHiddenNonSystemOverlayWindow || mHiddenWhileSuspended
+-                    || !mAppOpVisibility || mPermanentlyHidden) {
++            if (mIsForceHiddenNonSystemOverlayWindow || mIsForceHiddenA11yOverlayForPrivateSpace
++                    || mHiddenWhileSuspended || !mAppOpVisibility || mPermanentlyHidden) {
+                 if (isAnimating()) {
+                     if (mAnimatingExit) {
+                         // Hide immediately if the window is playing an exit animation.
+@@ -3217,7 +3219,27 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+     }
+ 
+     boolean isForceHiddenNonSystemOverlayWindow() {
+-        return mIsForceHiddenNonSystemOverlayWindow;
++        return mIsForceHiddenNonSystemOverlayWindow || mIsForceHiddenA11yOverlayForPrivateSpace;
++    }
++
++    /**
++     * ObliviOS (PS-25): force-hides third-party {@code TYPE_ACCESSIBILITY_OVERLAY} windows while
++     * a closed Private Space window is visible.
++     */
++    void setForceHideAccessibilityOverlayForPrivateSpace(boolean forceHide) {
++        if (mSession.mCanAddInternalSystemWindow
++                || getBaseType() != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
++            return;
++        }
++        if (mIsForceHiddenA11yOverlayForPrivateSpace == forceHide) {
++            return;
++        }
++        mIsForceHiddenA11yOverlayForPrivateSpace = forceHide;
++        if (forceHide) {
++            hide(false /* doAnimation */, true /* requestAnim */);
++        } else {
++            show(true /* doAnimation */, true /* requestAnim */);
++        }
+     }
+ 
+     void setForceHideNonSystemOverlayWindowIfNeeded(boolean forceHide) {
+@@ -4366,6 +4388,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+         if (!isVisibleByPolicy() || !mLegacyPolicyVisibilityAfterAnim || !mAppOpVisibility
+                 || isParentWindowHidden() || mPermanentlyHidden
+                 || mIsForceHiddenNonSystemOverlayWindow
++                || mIsForceHiddenA11yOverlayForPrivateSpace
+                 || mHiddenWhileSuspended || mHiddenWhileLockedByAppLock) {
+             pw.println(prefix + "mPolicyVisibility=" + isVisibleByPolicy()
+                     + " mLegacyPolicyVisibilityAfterAnim=" + mLegacyPolicyVisibilityAfterAnim
+@@ -4375,7 +4398,9 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+                     + " mHiddenWhileSuspended=" + mHiddenWhileSuspended
+                     + " mHiddenWhileLockedByAppLock=" + mHiddenWhileLockedByAppLock
+                     + " mIsForceHiddenNonSystemOverlayWindow="
+-                    + mIsForceHiddenNonSystemOverlayWindow);
++                    + mIsForceHiddenNonSystemOverlayWindow
++                    + " mIsForceHiddenA11yOverlayForPrivateSpace="
++                    + mIsForceHiddenA11yOverlayForPrivateSpace);
+         }
+         if (!mRelayoutCalled || mLayoutNeeded) {
+             pw.println(prefix + "mRelayoutCalled=" + mRelayoutCalled
+-- 
+2.47.3

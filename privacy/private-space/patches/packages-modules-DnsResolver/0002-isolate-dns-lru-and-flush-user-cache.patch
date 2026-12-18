@@ -1,0 +1,298 @@
+From 5dab458ae2fd8c42a7797e5fd8969658cb8a857a Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 15:43:51 +0100
+Subject: [PATCH] isolate per-user DNS LRU pool, scrub freed entries and flush
+ user cache
+
+---
+ DnsResolverService.cpp           |  11 +++
+ res_cache.cpp                    | 117 ++++++++++++++++++++++++++++++-
+ resolv_cache.h                   |   3 +
+ tests/resolv_cache_unit_test.cpp |  35 +++++++++
+ 4 files changed, 163 insertions(+), 3 deletions(-)
+
+diff --git a/DnsResolverService.cpp b/DnsResolverService.cpp
+index 9220434..fb5ca56 100644
+--- a/DnsResolverService.cpp
++++ b/DnsResolverService.cpp
+@@ -293,6 +293,17 @@ binder_status_t DnsResolverService::dump(int fd, const char** args, uint32_t num
+     // Locking happens in res_cache.cpp functions.
+     ENFORCE_NETWORK_STACK_PERMISSIONS();
+ 
++    // ObliviOS (PS-REV-35): negative netIds <= -1000 encode -(1000 + userId) to flush one user's
++    // cached DNS entries across all networks without altering the frozen IDnsResolver AIDL.
++    // Small negative values such as -1 fall through and return ENONET (DnsResolverBinderTest).
++    constexpr int kFlushUserSentinelBase = 1000;
++    constexpr int kMaxFlushUserId = 1000000;
++    if (netId <= -kFlushUserSentinelBase && netId >= -(kFlushUserSentinelBase + kMaxFlushUserId)) {
++        const uint32_t userId =
++                static_cast<uint32_t>(-(static_cast<int64_t>(netId) + kFlushUserSentinelBase));
++        return statusFromErrcode(resolv_flush_cache_for_user(userId));
++    }
++
+     int res = gDnsResolv->resolverCtrl.flushNetworkCache(netId);
+ 
+     return statusFromErrcode(res);
+diff --git a/res_cache.cpp b/res_cache.cpp
+index 67eab2d..e151a1f 100644
+--- a/res_cache.cpp
++++ b/res_cache.cpp
+@@ -810,6 +810,16 @@ static uint32_t answer_getTTL(span<const uint8_t> answer) {
+ static void entry_free(Entry* e) {
+     /* everything is allocated in a single memory block */
+     if (e) {
++        // ObliviOS (PS-REV-35): scrub query and answer payload before releasing heap memory
++        // so flushed Private Space hostnames do not linger in netd RAM.
++        if (e->querylen > 0 || e->answerlen > 0) {
++            const size_t qlen = e->querylen > 0 ? static_cast<size_t>(e->querylen) : 0;
++            const size_t alen = e->answerlen > 0 ? static_cast<size_t>(e->answerlen) : 0;
++            volatile uint8_t* p = reinterpret_cast<volatile uint8_t*>(e + 1);
++            for (size_t i = 0; i < qlen + alen; ++i) {
++                p[i] = 0;
++            }
++        }
+         free(e);
+     }
+ }
+@@ -964,6 +974,7 @@ struct Cache {
+ 
+         mru_list.mru_next = mru_list.mru_prev = &mru_list;
+         num_entries = 0;
++        user_entries.clear();
+         last_id = 0;
+ 
+         LOG(INFO) << "DNS cache flushed";
+@@ -981,9 +992,14 @@ struct Cache {
+         cv.notify_all();
+     }
+ 
++    static constexpr int MAX_USERS_IN_CACHE = 4;
++
+     int get_max_cache_entries() { return max_cache_entries; }
++    int get_max_total_entries() const { return max_cache_entries * MAX_USERS_IN_CACHE; }
+ 
+     int num_entries = 0;
++    // ObliviOS (PS-REV-35): per-user entry count so each user has its own LRU budget.
++    std::unordered_map<uint32_t, int> user_entries;
+ 
+     // TODO: convert to std::list
+     Entry mru_list;
+@@ -993,6 +1009,7 @@ struct Cache {
+     // TODO: convert to std::vector
+     struct pending_req_info {
+         unsigned int hash;
++        uint32_t userId;
+         struct pending_req_info* next;
+     } pending_requests{};
+ 
+@@ -1091,6 +1108,7 @@ static bool cache_has_pending_request_locked(Cache* cache, const Entry* key,
+         ri = (Cache::pending_req_info*)calloc(1, sizeof(Cache::pending_req_info));
+         if (ri) {
+             ri->hash = key->hash;
++            ri->userId = key->userId;
+             prev->next = ri;
+         }
+     }
+@@ -1184,6 +1202,7 @@ static void _cache_add_p(Cache* cache, Entry** lookup, Entry* e) {
+     e->id = ++cache->last_id;
+     entry_mru_add(e, &cache->mru_list);
+     cache->num_entries += 1;
++    cache->user_entries[e->userId] += 1;
+ 
+     LOG(DEBUG) << __func__ << ": entry " << e->id << " added (count=" << cache->num_entries << ")";
+ }
+@@ -1198,10 +1217,17 @@ static void _cache_remove_p(Cache* cache, Entry** lookup) {
+     LOG(DEBUG) << __func__ << ": entry " << e->id << " removed (count=" << cache->num_entries - 1
+                << ")";
+ 
++    const uint32_t removedUserId = e->userId;
+     entry_mru_remove(e);
+     *lookup = e->hlink;
+     entry_free(e);
+     cache->num_entries -= 1;
++    auto it = cache->user_entries.find(removedUserId);
++    if (it != cache->user_entries.end()) {
++        if (--(it->second) <= 0) {
++            cache->user_entries.erase(it);
++        }
++    }
+ }
+ 
+ /* Remove the oldest entry from the hash table.
+@@ -1241,6 +1267,38 @@ static void _cache_remove_expired(Cache* cache) {
+     }
+ }
+ 
++/* ObliviOS (PS-REV-35): remove expired entries belonging only to userId. */
++static void _cache_remove_expired_for_user(Cache* cache, uint32_t userId) {
++    time_t now = _time_now();
++    for (Entry* e = cache->mru_list.mru_next; e != &cache->mru_list;) {
++        Entry* next = e->mru_next;
++        if (e->userId == userId && now >= e->expires) {
++            Entry** lookup = _cache_lookup_p(cache, e);
++            if (*lookup == NULL) {
++                LOG(INFO) << __func__ << ": ENTRY NOT IN HTABLE ?";
++                return;
++            }
++            _cache_remove_p(cache, lookup);
++        }
++        e = next;
++    }
++}
++
++/* ObliviOS (PS-REV-35): evict the oldest entry belonging only to userId. */
++static void _cache_remove_oldest_for_user(Cache* cache, uint32_t userId) {
++    for (Entry* e = cache->mru_list.mru_prev; e != &cache->mru_list; e = e->mru_prev) {
++        if (e->userId == userId) {
++            Entry** lookup = _cache_lookup_p(cache, e);
++            if (*lookup == NULL) {
++                LOG(INFO) << __func__ << ": OLDEST USER ENTRY NOT IN HTABLE ?";
++                return;
++            }
++            _cache_remove_p(cache, lookup);
++            return;
++        }
++    }
++}
++
+ // Get a NetConfig associated with a network, or nullptr if not found.
+ static NetConfig* find_netconfig_locked(unsigned netid) REQUIRES(cache_mutex);
+ 
+@@ -1448,12 +1506,27 @@ int resolv_cache_add(unsigned netid, span<const uint8_t> query, span<const uint8
+         return -EEXIST;
+     }
+ 
+-    if (cache->num_entries >= cache->get_max_cache_entries()) {
++    // ObliviOS (PS-REV-35): enforce per-user LRU cap so one user cannot evict another user's
++    // entries as a cross-user side channel, while keeping global memory strictly bounded.
++    bool evicted = false;
++    auto userIt = cache->user_entries.find(userId);
++    if (userIt != cache->user_entries.end() && userIt->second >= cache->get_max_cache_entries()) {
++        _cache_remove_expired_for_user(cache, userId);
++        userIt = cache->user_entries.find(userId);
++        if (userIt != cache->user_entries.end()
++                && userIt->second >= cache->get_max_cache_entries()) {
++            _cache_remove_oldest_for_user(cache, userId);
++        }
++        evicted = true;
++    }
++    if (cache->num_entries >= cache->get_max_total_entries()) {
+         _cache_remove_expired(cache);
+-        if (cache->num_entries >= cache->get_max_cache_entries()) {
++        if (cache->num_entries >= cache->get_max_total_entries()) {
+             _cache_remove_oldest(cache);
+         }
+-        // TODO: It looks useless, remove below code after having test to prove it.
++        evicted = true;
++    }
++    if (evicted) {
+         lookup = _cache_lookup_p(cache, key);
+         e = *lookup;
+         if (e != NULL) {
+@@ -1609,6 +1682,44 @@ int resolv_flush_cache_for_net(unsigned netid) {
+     return 0;
+ }
+ 
++int resolv_flush_cache_for_user(uint32_t userId) {
++    std::lock_guard guard(cache_mutex);
++    for (auto& [netId, netconfig] : sNetConfigMap) {
++        if (netconfig == nullptr || netconfig->cache == nullptr) {
++            continue;
++        }
++        Cache* cache = netconfig->cache.get();
++        for (Entry* e = cache->mru_list.mru_next; e != &cache->mru_list;) {
++            Entry* next = e->mru_next;
++            if (e->userId == userId) {
++                Entry** lookup = _cache_lookup_p(cache, e);
++                if (*lookup != nullptr) {
++                    _cache_remove_p(cache, lookup);
++                }
++            }
++            e = next;
++        }
++        Cache::pending_req_info* prev = &cache->pending_requests;
++        Cache::pending_req_info* ri = prev->next;
++        bool removedPending = false;
++        while (ri) {
++            if (ri->userId == userId) {
++                prev->next = ri->next;
++                free(ri);
++                ri = prev->next;
++                removedPending = true;
++            } else {
++                prev = ri;
++                ri = ri->next;
++            }
++        }
++        if (removedPending) {
++            cv.notify_all();
++        }
++    }
++    return 0;
++}
++
+ std::vector<unsigned> resolv_list_caches() {
+     std::lock_guard guard(cache_mutex);
+     std::vector<unsigned> result;
+diff --git a/resolv_cache.h b/resolv_cache.h
+index c945b0f..41a8412 100644
+--- a/resolv_cache.h
++++ b/resolv_cache.h
+@@ -97,6 +97,9 @@ void resolv_delete_cache_for_net(unsigned netid);
+ // Flushes the cache associated with the given network.
+ int resolv_flush_cache_for_net(unsigned netid);
+ 
++// ObliviOS (PS-REV-35): flushes cached entries belonging only to userId across all networks.
++int resolv_flush_cache_for_user(uint32_t userId);
++
+ // Get transport types to a given network.
+ android::net::NetworkType resolv_get_network_types_for_net(unsigned netid);
+ 
+diff --git a/tests/resolv_cache_unit_test.cpp b/tests/resolv_cache_unit_test.cpp
+index 0d8d36f..a374263 100644
+--- a/tests/resolv_cache_unit_test.cpp
++++ b/tests/resolv_cache_unit_test.cpp
+@@ -406,6 +406,41 @@ TEST_F(ResolvCacheTest, CachePartitionedByUser) {
+     EXPECT_TRUE(cacheLookup(RESOLV_CACHE_FOUND, TEST_NETID, owner));
+ }
+ 
++// ObliviOS (PS-REV-35): per-user LRU isolation and explicit user flush on Private Space lock.
++TEST_F(ResolvCacheTest, CacheLruIsolatedPerUser) {
++    EXPECT_EQ(0, cacheCreate(TEST_NETID));
++    const CacheEntry space = makeCacheEntry(QUERY, "private.space.test", ns_c_in, ns_t_a, "5.6.7.8");
++    EXPECT_EQ(0, resolv_cache_add(TEST_NETID, space.query, space.answer, 11));
++
++    for (int i = 0; i < 700; ++i) {
++        const std::string host = "owner-" + std::to_string(i) + ".example";
++        const CacheEntry entry = makeCacheEntry(QUERY, host.c_str(), ns_c_in, ns_t_a, "1.2.3.4");
++        EXPECT_EQ(0, resolv_cache_add(TEST_NETID, entry.query, entry.answer, 0));
++    }
++
++    std::vector<uint8_t> answer(MAXPACKET);
++    int anslen = 0;
++    EXPECT_EQ(RESOLV_CACHE_FOUND,
++              resolv_cache_lookup(TEST_NETID, space.query, answer, &anslen, 0, 11));
++}
++
++TEST_F(ResolvCacheTest, CacheFlushForUserLeavesOtherUsersIntact) {
++    EXPECT_EQ(0, cacheCreate(TEST_NETID));
++    const CacheEntry owner = makeCacheEntry(QUERY, "owner.test", ns_c_in, ns_t_a, "1.2.3.4");
++    const CacheEntry space = makeCacheEntry(QUERY, "space.test", ns_c_in, ns_t_a, "5.6.7.8");
++    EXPECT_EQ(0, resolv_cache_add(TEST_NETID, owner.query, owner.answer, 0));
++    EXPECT_EQ(0, resolv_cache_add(TEST_NETID, space.query, space.answer, 11));
++
++    EXPECT_EQ(0, resolv_flush_cache_for_user(11));
++
++    std::vector<uint8_t> answer(MAXPACKET);
++    int anslen = 0;
++    EXPECT_EQ(RESOLV_CACHE_NOTFOUND,
++              resolv_cache_lookup(TEST_NETID, space.query, answer, &anslen, 0, 11));
++    EXPECT_EQ(RESOLV_CACHE_FOUND,
++              resolv_cache_lookup(TEST_NETID, owner.query, answer, &anslen, 0, 0));
++}
++
+ TEST_F(ResolvCacheTest, CacheLookup_Types) {
+     EXPECT_EQ(0, cacheCreate(TEST_NETID));
+     static const struct QueryTypes {
+-- 
+2.47.3
