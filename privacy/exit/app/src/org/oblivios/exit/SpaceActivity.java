@@ -41,6 +41,17 @@ abstract class SpaceActivity extends FragmentActivity {
                 : AndroidPlatform.contextAsUser(ctx, UserHandle.of(userId)).getPackageManager();
     }
 
+    /** True when this page targets a Private Space (not User 0 and not an App Profiles slot). */
+    final boolean isPrivateSpace() {
+        int userId = userId();
+        if (userId <= 0 || userId == UserHandle.myUserId()) {
+            return false;
+        }
+        UserManager targetUm = AndroidPlatform.contextAsUser(this, UserHandle.of(userId))
+                .getSystemService(UserManager.class);
+        return targetUm != null && targetUm.isPrivateProfile();
+    }
+
     private boolean allowed() {
         int userId = userId();
         int own = UserHandle.myUserId();
@@ -51,9 +62,12 @@ abstract class SpaceActivity extends FragmentActivity {
             return false;
         }
         UserManager users = getSystemService(UserManager.class);
-        boolean isPrivate = AndroidPlatform.contextAsUser(this, UserHandle.of(userId)).getSystemService(UserManager.class)
-                .isPrivateProfile();
-        return SpaceTarget.accepts(userId, own, isPrivate, users.isSameProfileGroup(Process.myUserHandle(), UserHandle.of(userId)) ? own : -1,
+        UserManager targetUm = AndroidPlatform.contextAsUser(this, UserHandle.of(userId))
+                .getSystemService(UserManager.class);
+        boolean isPrivate = targetUm != null && targetUm.isPrivateProfile();
+        boolean isAppSlot = AppProfilesClient.isAppSlotProfile(targetUm);
+        return SpaceTarget.accepts(userId, own, isPrivate, isAppSlot,
+                users.isSameProfileGroup(Process.myUserHandle(), UserHandle.of(userId)) ? own : -1,
                 users.isQuietModeEnabled(UserHandle.of(userId)));
     }
 
@@ -70,7 +84,9 @@ abstract class SpaceActivity extends FragmentActivity {
      * surface from screenshots/recents and withhold its view tree from user-0 accessibility services.
      */
     private void protectWindowForSpace() {
-        if (userId() == UserHandle.myUserId()) {
+        // Not "another user": an App Profile slot is another user too, and frameworks-base 0029 and 0033 read a secure
+        // Exit window as a Private Space window.
+        if (!isPrivateSpace()) {
             return;
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);

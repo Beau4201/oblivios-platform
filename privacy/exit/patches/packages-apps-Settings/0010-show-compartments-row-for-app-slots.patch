@@ -1,0 +1,111 @@
+From f1f60c38707c032b82a0c95f11b1610c939d3b0a Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 06:16:44 +0100
+Subject: [PATCH] oblivios: show Compartments row for App Profiles slots with
+ per-user identity (AP-02)
+
+---
+ .../app/appinfo/AppCompartmentsPreference.kt  | 45 +++++++++++++++----
+ 1 file changed, 36 insertions(+), 9 deletions(-)
+
+diff --git a/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt b/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
+index 3afe0a0..087c726 100644
+--- a/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
++++ b/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
+@@ -13,6 +13,7 @@ import android.net.Uri
+ import android.os.Process
+ import android.os.ServiceManager
+ import android.os.UserHandle
++import android.os.UserManager
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+@@ -30,6 +31,7 @@ import com.android.settingslib.spaprivileged.model.app.installed
+ private const val COMPARTMENTS_PACKAGE = "org.oblivios.exit"
+ private const val COMPARTMENTS_PAGE = "org.oblivios.exit.ExitAppActivity"
+ private const val COMPARTMENTS_SERVICE = "compartments"
++private const val EXTRA_USER_ID = "org.oblivios.exit.USER_ID"
+ 
+ /**
+  * The "Compartments" row of an app's info page: it opens the page of this app in the Compartments app, where the app's profile,
+@@ -45,10 +47,16 @@ private const val COMPARTMENTS_SERVICE = "compartments"
+ @Composable
+ fun AppCompartmentsPreference(app: ApplicationInfo) {
+     val context = LocalContext.current
+-    val intent = remember(app.packageName) {
++    val appUserId = UserHandle.getUserId(app.uid)
++    val intent = remember(app.packageName, appUserId) {
+         Intent()
+             .setComponent(ComponentName(COMPARTMENTS_PACKAGE, COMPARTMENTS_PAGE))
+             .setData(Uri.fromParts("package", app.packageName, null))
++            .apply {
++                if (appUserId != UserHandle.USER_SYSTEM) {
++                    putExtra(EXTRA_USER_ID, appUserId)
++                }
++            }
+     }
+     // MATCH_SYSTEM_ONLY: only the page of the Compartments app of the system image counts. An app installed under the same package
+     // name cannot take the row (the package name is the system app's, and a name is held by one signature), and the row would be
+@@ -56,20 +64,25 @@ fun AppCompartmentsPreference(app: ApplicationInfo) {
+     val available = remember(intent) {
+         context.packageManager.resolveActivity(intent, PackageManager.MATCH_SYSTEM_ONLY) != null
+     }
++    val isAppSlot = remember(appUserId) {
++        appUserId != UserHandle.USER_SYSTEM && isAppSlotUser(context, appUserId)
++    }
+     // Only the owner has the row: in any other user (the Duress decoy among them) it would show a ObliviOS-only entry and the owner's
+     // choice for the app, which a decoy that must look like a fresh phone cannot afford (review A4).
+-    // ObliviOS (PS-11): an app of another user (a Private Space) has no row here, the page would be that of the owner's app of the
+-    // same name; its page is opened from the Private Space settings.
++    // ObliviOS (PS-11, AP-02): an app of a Private Space has no row here (its page is opened from Private Space settings),
++    // whereas User 0 apps and App Profiles slot copies (ADR-371) open their own per-(userId, packageName) page.
+     if (!available ||
+         UserHandle.myUserId() != UserHandle.USER_SYSTEM ||
+-        UserHandle.getUserId(app.uid) != UserHandle.USER_SYSTEM ||
++        (appUserId != UserHandle.USER_SYSTEM && !isAppSlot) ||
+         app.packageName == COMPARTMENTS_PACKAGE ||
+         UserHandle.getAppId(app.uid) < Process.FIRST_APPLICATION_UID
+     ) {
+         return
+     }
+-    var profile by remember(app.packageName) { mutableStateOf(profileLabel(context, app.packageName)) }
+-    LifecycleEffect(onStart = { profile = profileLabel(context, app.packageName) })
++    var profile by remember(app.packageName, appUserId) {
++        mutableStateOf(profileLabel(context, appUserId, app.packageName))
++    }
++    LifecycleEffect(onStart = { profile = profileLabel(context, appUserId, app.packageName) })
+     Preference(object : PreferenceModel {
+         override val title = stringResource(R.string.app_compartments_label)
+         override val summary = { profile }
+@@ -78,11 +91,25 @@ fun AppCompartmentsPreference(app: ApplicationInfo) {
+     })
+ }
+ 
+-/** The words of the identity of one package, or an empty string where the service does not answer. */
+-private fun profileLabel(context: Context, packageName: String): String =
++private fun isAppSlotUser(context: Context, userId: Int): Boolean =
++    try {
++        val um = context.getSystemService(UserManager::class.java)
++        val info = um?.getUserInfo(userId)
++        info != null && info.isAppSlotProfile()
++    } catch (e: Exception) {
++        false
++    }
++
++/** The words of the identity of one package in {@code userId}, or an empty string where the service does not answer. */
++private fun profileLabel(context: Context, userId: Int, packageName: String): String =
+     try {
+         val service = ICompartmentsPolicy.Stub.asInterface(ServiceManager.getService(COMPARTMENTS_SERVICE))
+-        when (service?.getIdentity(packageName)) {
++        val id = if (userId == UserHandle.USER_SYSTEM) {
++            service?.getIdentity(packageName)
++        } else {
++            service?.getIdentityForUser(userId, packageName)
++        }
++        when (id) {
+             ICompartmentsPolicy.IDENTITY_CUSTOM -> context.getString(R.string.app_compartments_profile_custom)
+             ICompartmentsPolicy.IDENTITY_SYSTEM -> context.getString(R.string.app_compartments_profile_system)
+             ICompartmentsPolicy.PROFILE_TRUSTED -> context.getString(R.string.app_compartments_profile_trusted)
+-- 
+2.47.3
+

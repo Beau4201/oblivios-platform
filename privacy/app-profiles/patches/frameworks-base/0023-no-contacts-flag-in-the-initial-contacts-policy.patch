@@ -1,0 +1,73 @@
+From 65172d9ba8d38c1db77beeb64e8f559658af82a4 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 18:10:20 +0100
+Subject: [PATCH] app-profiles: no contacts flag in the initial contacts policy
+ (AP-REV-20)
+
+applyInitialContactsPolicy took allowContacts and ignored it: every profile starts with empty Contact Scopes, and the owner picks contacts in Step 4 of the Settings flow, which reads the flag itself. The parameter leaves the Ports interface and the service method; it stays a parameter of the AIDL createProfile, with a comment that says so.
+---
+ .../android/server/appprofiles/AppProfilesController.java | 8 ++++++--
+ .../android/server/appprofiles/AppProfilesService.java    | 7 +++----
+ 2 files changed, 9 insertions(+), 6 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index 3bd345d..24b8fa4 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -53,7 +53,7 @@ public final class AppProfilesController {
+         boolean installGmsInSlot(int slotUserId);
+         boolean uninstallGmsFromSlot(int slotUserId);
+         void applyInitialStoragePolicy(String packageName, int slotUserId, boolean sharedFiles);
+-        void applyInitialContactsPolicy(String packageName, int slotUserId, boolean allowContacts);
++        void applyInitialContactsPolicy(String packageName, int slotUserId);
+         void applyInitialCompartmentsPolicy(String packageName, int slotUserId, int compartmentsProfile);
+         void removeCompartmentsPolicy(String packageName, int slotUserId);
+         void persistStore(byte[] encoded);
+@@ -129,6 +129,10 @@ public final class AppProfilesController {
+         }
+     }
+ 
++    /**
++     * {@code allowContacts} is not used here (AP-REV-20): every profile starts with empty Contact Scopes, whatever it is, and the
++     * owner picks the contacts in Step 4 of the Settings flow, which reads the flag itself. It stays a parameter of the AIDL method.
++     */
+     public synchronized AppProfileRecord createProfile(
+             int callingUserId,
+             String packageName,
+@@ -219,7 +223,7 @@ public final class AppProfilesController {
+         AppProfilesStore next;
+         try {
+             mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);
+-            mPorts.applyInitialContactsPolicy(packageName, slotUserId, allowContacts);
++            mPorts.applyInitialContactsPolicy(packageName, slotUserId);
+             mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);
+ 
+             long profileId = nextUniqueId();
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index 16a6888..a3b4aed 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -710,8 +710,7 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+         }
+ 
+         @Override
+-        public void applyInitialContactsPolicy(String packageName, int slotUserId,
+-                boolean allowContacts) {
++        public void applyInitialContactsPolicy(String packageName, int slotUserId) {
+             final UserHandle user = UserHandle.of(slotUserId);
+             final PackageManager pm = mContext.getPackageManager();
+             try {
+@@ -725,8 +724,8 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+                 // Package may not declare WRITE_CONTACTS.
+             }
+             // ObliviOS (AP-14, spec §5.3): always start with empty Contact Scopes so both Off and On
+-            // expose zero contacts without throwing SecurityException; when allowContacts is true,
+-            // Settings Step 4 offers the Contact Scopes picker for the owner to choose contacts.
++            // expose zero contacts without throwing SecurityException; when the owner turned contacts on,
++            // Settings Step 4 offers the Contact Scopes picker to choose contacts (AP-REV-20: no flag here).
+             final boolean ok = GosPackageState.edit(packageName, slotUserId)
+                     .setFlagState(GosPackageStateFlag.CONTACT_SCOPES_ENABLED, true)
+                     .setContactScopes(null)
+-- 
+2.47.3
+

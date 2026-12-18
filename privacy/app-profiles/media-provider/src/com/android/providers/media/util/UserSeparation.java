@@ -26,7 +26,8 @@ public final class UserSeparation {
         if (separatedUsers.isEmpty()) {
             return null;
         }
-        final StringJoiner ids = new StringJoiner(",", "_user_id NOT IN (", ")");
+        // Use ifnull(_user_id, 0) so rows with SQL NULL _user_id are not dropped by NOT IN (AP-09).
+        final StringJoiner ids = new StringJoiner(",", "ifnull(_user_id, 0) NOT IN (", ")");
         for (int user : separatedUsers) {
             ids.add(Integer.toString(user));
         }

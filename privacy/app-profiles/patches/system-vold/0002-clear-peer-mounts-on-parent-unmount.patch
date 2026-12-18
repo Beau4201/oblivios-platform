@@ -1,0 +1,65 @@
+From c0612ac002c68955e71545eb2687fbe4c556b868 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 13:56:22 +0100
+Subject: [PATCH] app-profiles: clear peer mount map on User 0 unmount and note
+ FUSE-BPF (AP-25)
+
+---
+ model/EmulatedVolume.cpp | 27 +++++++++++++++++++++------
+ 1 file changed, 21 insertions(+), 6 deletions(-)
+
+diff --git a/model/EmulatedVolume.cpp b/model/EmulatedVolume.cpp
+index eff8f30..73b0ec5 100644
+--- a/model/EmulatedVolume.cpp
++++ b/model/EmulatedVolume.cpp
+@@ -36,6 +36,7 @@
+ #include <sys/sysmacros.h>
+ #include <sys/types.h>
+ #include <sys/wait.h>
++#include <vector>
+ #include <android_vold_flags.h>
+ 
+ using android::base::StringPrintf;
+@@ -187,8 +188,10 @@ status_t EmulatedVolume::mountFuseBindMounts() {
+         return status;
+     }
+ 
+-    // Isolate per-user Android/media (e.g. WhatsApp media and local backups) so APP_SLOT
+-    // profiles sharing user 0's MediaProvider never collide or hit EACCES (ADR-371).
++    // Isolate per-user Android/media (e.g. WhatsApp media and local backups) on non-FUSE-BPF
++    // kernels so APP_SLOT profiles sharing user 0's MediaProvider never collide (ADR-371).
++    // Under FUSE-BPF mountFuseBindMounts() is skipped and ADR-442 MediaProvider user separation
++    // enforces isolation instead (AP-25).
+     if (VolumeManager::Instance()->getSharedStorageUser(userId) != USER_UNKNOWN) {
+         std::string androidMediaSource = StringPrintf("%s/media", androidSource.c_str());
+         std::string androidMediaTarget(
+@@ -285,11 +288,23 @@ status_t EmulatedVolume::unmountFuseBindMounts() {
+     int userId = getMountUserId();
+ 
+     if (!mSharedStorageMountPaths.empty()) {
++        std::vector<int> peerUserIds;
++        peerUserIds.reserve(mSharedStorageMountPaths.size());
++        for (const auto& entry : mSharedStorageMountPaths) {
++            peerUserIds.push_back(entry.first);
++        }
+         unbindAllSharedStorageMountPaths();
+-        auto vol = getSharedStorageVolume(userId);
+-        if (vol != nullptr) {
+-            auto sharedVol = static_cast<EmulatedVolume*>(vol.get());
+-            sharedVol->unbindSharedStorageMountPath(userId);
++        for (int peerUserId : peerUserIds) {
++            auto filter_fn = [&](const VolumeBase& vol) {
++                return vol.getType() == VolumeBase::Type::kEmulated
++                        && peerUserId >= 0 && vol.getMountUserId() == static_cast<userid_t>(peerUserId)
++                        && (vol.getMountFlags() & EmulatedVolume::MountFlags::kPrimary) != 0;
++            };
++            auto peerVol = VolumeManager::Instance()->findVolumeWithFilter(filter_fn);
++            if (peerVol != nullptr) {
++                auto sharedVol = static_cast<EmulatedVolume*>(peerVol.get());
++                sharedVol->unbindSharedStorageMountPath(userId);
++            }
+         }
+     }
+ 
+-- 
+2.47.3

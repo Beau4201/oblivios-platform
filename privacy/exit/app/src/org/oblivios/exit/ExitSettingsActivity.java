@@ -192,7 +192,7 @@ public final class ExitSettingsActivity extends FragmentActivity {
                     k.append('|').append(w.name());
                 }
             }
-            for (Status.Promoted q : Presenter.ownerPromotions(s.status.promotions)) {
+            for (Status.Promoted q : Presenter.ownerPromotions(s.status.promotions, index.users())) {
                 k.append('|').append(q.uid).append(':').append(q.company);
             }
             k.append('|').append(index.listed.size()).append('|').append(loaded.policy != null)
@@ -299,7 +299,7 @@ public final class ExitSettingsActivity extends FragmentActivity {
                 network.addPreference(visible);
             }
 
-            List<Status.Promoted> ownPromotions = Presenter.ownerPromotions(s.status.promotions);
+            List<Status.Promoted> ownPromotions = Presenter.ownerPromotions(s.status.promotions, index.users());
             if (!ownPromotions.isEmpty()) {
                 PreferenceCategory promoted = group(ctx);
                 promoted.setTitle(R.string.promoted_title);
@@ -339,7 +339,7 @@ public final class ExitSettingsActivity extends FragmentActivity {
                 appsPref.setSummary(tor == 0 && open == 0 ? getString(R.string.apps_summary_none) : getString(R.string.apps_summary, tor, open));
             }
             if (overridesPref != null) {
-                int allowed = Presenter.overrideRows(s.choices, names).size();
+                int allowed = Presenter.overrideRows(s.choices, index.users(), names).size();
                 overridesPref.setSummary(allowed == 0 ? getString(R.string.overrides_none) : getString(R.string.overrides_summary, allowed));
             }
             if (tripwireOverviewPref != null) {

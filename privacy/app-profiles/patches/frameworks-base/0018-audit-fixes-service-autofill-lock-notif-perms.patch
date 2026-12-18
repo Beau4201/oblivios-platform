@@ -1,0 +1,1103 @@
+From 14a25511891652bc9009c3d33692c9af394ba3bf Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 05:58:23 +0100
+Subject: [PATCH] app-profiles: audit fixes for service, autofill,
+ locksettings, notifications, allowlist, and perms
+
+---
+ .../app/appprofiles/IAppProfilesService.aidl  |   3 +
+ core/res/AndroidManifest.xml                  |   2 +
+ data/etc/com.android.launcher3.xml            |   1 -
+ data/etc/privapp-permissions-platform.xml     |   1 -
+ .../autofill/AutofillManagerServiceImpl.java  |  17 +-
+ .../com/android/server/autofill/Session.java  |   4 +-
+ .../server/am/BroadcastSkipPolicy.java        |  19 ++
+ .../appprofiles/AppProfilesController.java    | 127 ++++++--
+ .../appprofiles/AppProfilesService.java       | 284 +++++++++++++++---
+ .../server/appprofiles/AppProfilesStore.java  |  37 ++-
+ .../locksettings/LockSettingsService.java     |  26 +-
+ .../NotificationManagerInternal.java          |   6 +
+ .../NotificationManagerService.java           |  56 +++-
+ .../server/pm/UserSystemPackageInstaller.java |  13 +-
+ 14 files changed, 495 insertions(+), 101 deletions(-)
+
+diff --git a/core/java/android/app/appprofiles/IAppProfilesService.aidl b/core/java/android/app/appprofiles/IAppProfilesService.aidl
+index 2487cdc..93c39c4 100644
+--- a/core/java/android/app/appprofiles/IAppProfilesService.aidl
++++ b/core/java/android/app/appprofiles/IAppProfilesService.aidl
+@@ -22,6 +22,9 @@ interface IAppProfilesService {
+     const int ERROR_INSTALL_FAILED = -4;
+     const int ERROR_GMS_INSTALL_FAILED = -5;
+     const int ERROR_NOT_FOUND = -6;
++    const int ERROR_PROFILES_FULL = -7;
++    const int ERROR_UNINSTALL_FAILED = -8;
++    const int ERROR_GMS_UNINSTALL_FAILED = -9;
+ 
+     AppProfileInfo createProfile(String packageName, String label, byte badgeColor,
+             byte badgeIcon, boolean wantsGms, boolean sharedFiles, boolean allowContacts,
+diff --git a/core/res/AndroidManifest.xml b/core/res/AndroidManifest.xml
+index 8c8365c..3d5b3a1 100644
+--- a/core/res/AndroidManifest.xml
++++ b/core/res/AndroidManifest.xml
+@@ -875,6 +875,8 @@
+     <!-- Added in 26Q4 -->
+     <protected-broadcast android:name="android.app.action.DYNAMIC_BUNDLE_MODIFIED" />
+     <protected-broadcast android:name="android.app.action.BRIDGED_NOTIFICATION_PREFERENCES" />
++    <!-- ObliviOS App Profiles (AP-12) -->
++    <protected-broadcast android:name="org.oblivios.appprofiles.ACTION_PROFILES_CHANGED" />
+ 
+     <!-- ====================================================================== -->
+     <!--                          RUNTIME PERMISSIONS                           -->
+diff --git a/data/etc/com.android.launcher3.xml b/data/etc/com.android.launcher3.xml
+index f01887b..1480033 100644
+--- a/data/etc/com.android.launcher3.xml
++++ b/data/etc/com.android.launcher3.xml
+@@ -34,7 +34,6 @@
+         <permission name="android.permission.PERSONAL_CONTEXT_RECEIVE_INSIGHTS"/>
+         <permission name="android.permission.PERSONAL_CONTEXT_HOST_INSIGHT_SURFACE"/>
+         <permission name="android.permission.PERSONAL_CONTEXT_READ_SETTINGS"/>
+-        <permission name="org.oblivios.permission.MANAGE_APP_PROFILES"/>
+         <permission name="org.oblivios.permission.READ_APP_PROFILES"/>
+     </privapp-permissions>
+ </permissions>
+diff --git a/data/etc/privapp-permissions-platform.xml b/data/etc/privapp-permissions-platform.xml
+index b7098eb..3d39567 100644
+--- a/data/etc/privapp-permissions-platform.xml
++++ b/data/etc/privapp-permissions-platform.xml
+@@ -55,7 +55,6 @@ applications that come with the platform
+ 
+     <privapp-permissions package="com.android.launcher3">
+         <permission name="android.permission.WRITE_SECURE_SETTINGS"/>
+-        <permission name="org.oblivios.permission.MANAGE_APP_PROFILES"/>
+         <permission name="org.oblivios.permission.READ_APP_PROFILES"/>
+         <permission name="android.permission.READ_SYSTEM_GRAMMATICAL_GENDER"/>
+         <permission name="android.permission.READ_REMOTE_TASKS"/>
+diff --git a/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java b/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java
+index e3d8782..0a482c8 100644
+--- a/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java
++++ b/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java
+@@ -42,6 +42,7 @@ import android.content.pm.PackageManager.NameNotFoundException;
+ import android.content.pm.PackageManagerInternal;
+ import android.content.pm.ResolveInfo;
+ import android.content.pm.ServiceInfo;
++import android.content.pm.UserInfo;
+ import android.graphics.Rect;
+ import android.metrics.LogMaker;
+ import android.os.AsyncTask;
+@@ -361,13 +362,14 @@ final class AutofillManagerServiceImpl
+ 
+     // oblivios: an App Profiles slot installs no autofill service. It uses the service of its
+     // parent, looked up and bound as the parent, so the owner's Passwords app serves a slot app from
+-    // its one process (PRF-020). Any other user keeps its own service.
++    // its one process (PRF-020). Query UserManagerInternal directly (not AppProfilesInternal's
++    // in-memory store) so newly created slots and early-boot calls resolve before mStore updates (AP-04).
+     @Override // from PerUserSystemService
+     protected int getServiceLookupUserId() {
+-        final AppProfilesInternal appProfiles = LocalServices.getService(AppProfilesInternal.class);
+-        if (appProfiles != null && appProfiles.isAppSlotUser(mUserId)) {
+-            final int parentId =
+-                    LocalServices.getService(UserManagerInternal.class).getProfileParentId(mUserId);
++        final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++        final UserInfo ui = umi != null ? umi.getUserInfo(mUserId) : null;
++        if (ui != null && ui.isAppSlotProfile()) {
++            final int parentId = umi.getProfileParentId(mUserId);
+             if (parentId != mUserId) {
+                 return parentId;
+             }
+@@ -389,6 +391,11 @@ final class AutofillManagerServiceImpl
+     int addClientLocked(IAutoFillManagerClient client, ComponentName componentName,
+             boolean credmanRequested) {
+         synchronized (mLock) {
++            // ObliviOS (AP-04): refresh a slot's cached parent autofill service on client attach so
++            // addClientLocked never returns 0 (disabled) from a stale mInfo == null.
++            if (getServiceLookupUserId() != mUserId) {
++                updateServiceInfoLocked();
++            }
+             ComponentName credComponentName = getCredentialAutofillService(getContext());
+ 
+             if (!credmanRequested
+diff --git a/services/autofill/java/com/android/server/autofill/Session.java b/services/autofill/java/com/android/server/autofill/Session.java
+index 47adfd7..093aa78 100644
+--- a/services/autofill/java/com/android/server/autofill/Session.java
++++ b/services/autofill/java/com/android/server/autofill/Session.java
+@@ -1798,10 +1798,12 @@ final class Session
+             setClientLocked(client);
+         }
+ 
++        // ObliviOS (AP-28): an App Profiles slot has no IME of its own; route inline suggestion
++        // requests to the parent user whose IME is bound (configuredServiceUserId == parent for slots).
+         mInlineSessionController =
+                 new AutofillInlineSessionController(
+                         inputMethodManagerInternal,
+-                        userId,
++                        configuredServiceUserId,
+                         componentName,
+                         handler,
+                         mLock,
+diff --git a/services/core/java/com/android/server/am/BroadcastSkipPolicy.java b/services/core/java/com/android/server/am/BroadcastSkipPolicy.java
+index 5bcd466..ecf910e 100644
+--- a/services/core/java/com/android/server/am/BroadcastSkipPolicy.java
++++ b/services/core/java/com/android/server/am/BroadcastSkipPolicy.java
+@@ -37,6 +37,7 @@ import android.content.pm.ActivityInfo;
+ import android.content.pm.PackageManager;
+ import android.content.pm.PermissionInfo;
+ import android.content.pm.ResolveInfo;
++import android.content.pm.UserInfo;
+ import android.os.Process;
+ import android.os.RemoteException;
+ import android.os.UserHandle;
+@@ -45,6 +46,8 @@ import android.permission.PermissionManager;
+ import android.util.Slog;
+ 
+ import com.android.internal.util.ArrayUtils;
++import com.android.server.LocalServices;
++import com.android.server.pm.UserManagerInternal;
+ 
+ import java.util.Objects;
+ 
+@@ -104,6 +107,22 @@ public class BroadcastSkipPolicy {
+                 info.activityInfo.name);
+         final int receiverUid = info.activityInfo.getUid();
+ 
++        // ObliviOS (AP-03): com.android.settings is in APP_SLOT_ALLOWLIST so User-0 Settings
++        // screens can createContextAsUser(slot, 0) without crashing, but Settings must never spawn
++        // background processes inside an APP_SLOT user on boot/time/screen/battery broadcasts.
++        if ("com.android.settings".equals(info.activityInfo.applicationInfo.packageName)) {
++            final int receiverUserId = UserHandle.getUserId(receiverUid);
++            if (receiverUserId != UserHandle.USER_SYSTEM) {
++                final UserManagerInternal umi =
++                        LocalServices.getService(UserManagerInternal.class);
++                final UserInfo ui = umi != null ? umi.getUserInfo(receiverUserId) : null;
++                if (ui != null && ui.isAppSlotProfile()) {
++                    return "Skipping manifest broadcast to Settings in APP_SLOT user "
++                            + receiverUserId;
++                }
++            }
++        }
++
+         if (brOptions != null &&
+                 (info.activityInfo.applicationInfo.targetSdkVersion
+                         < brOptions.getMinManifestReceiverApiLevel() ||
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index d90630c..13aa8d7 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -24,6 +24,9 @@ public final class AppProfilesController {
+     public static final int ERROR_INSTALL_FAILED = -4;
+     public static final int ERROR_GMS_INSTALL_FAILED = -5;
+     public static final int ERROR_NOT_FOUND = -6;
++    public static final int ERROR_PROFILES_FULL = -7;
++    public static final int ERROR_UNINSTALL_FAILED = -8;
++    public static final int ERROR_GMS_UNINSTALL_FAILED = -9;
+ 
+     /** Typed service error returned across the controller boundary without mutating state. */
+     public static final class ServiceException extends RuntimeException {
+@@ -40,6 +43,7 @@ public final class AppProfilesController {
+     public interface Ports {
+         boolean isInstalledInUser0(String packageName);
+         boolean isPlatformSigned(String packageName);
++        boolean isSystemOrGmsPackage(String packageName);
+         boolean isGmsInstalledInUser0();
+         int createAppSlotUser(String name);
+         boolean startAndUnlockSlotUser(int slotUserId);
+@@ -63,6 +67,7 @@ public final class AppProfilesController {
+ 
+     private final Ports mPorts;
+     private AppProfilesStore mStore = AppProfilesStore.EMPTY;
++    private int mNextSlotNumber = 1;
+ 
+     public AppProfilesController(Ports ports) {
+         if (ports == null) {
+@@ -99,8 +104,12 @@ public final class AppProfilesController {
+             }
+         }
+ 
++        byte[] encoded = reconciled.encode();
++        mPorts.persistStore(encoded);
+         mStore = reconciled;
+-        mPorts.persistStore(mStore.encode());
++        if (mStore.slotCount() >= mNextSlotNumber) {
++            mNextSlotNumber = mStore.slotCount() + 1;
++        }
+         mPorts.notifyProfilesChanged();
+     }
+ 
+@@ -141,6 +150,13 @@ public final class AppProfilesController {
+         if (mPorts.isPlatformSigned(packageName)) {
+             throw new IllegalArgumentException("Platform-signed packages cannot be profiled: " + packageName);
+         }
++        if (mPorts.isSystemOrGmsPackage(packageName)) {
++            throw new IllegalArgumentException("System or Google Play packages cannot be profiled: " + packageName);
++        }
++        if (mStore.profileCount() >= AppProfilesStore.MAX_PROFILES) {
++            throw new ServiceException(ERROR_PROFILES_FULL,
++                    "Maximum number of app profiles reached: " + AppProfilesStore.MAX_PROFILES);
++        }
+         String labelLower = cleanLabel.toLowerCase(Locale.ROOT);
+         for (AppProfileRecord existing : mStore.profilesForPackage(packageName)) {
+             if (existing.label.toLowerCase(Locale.ROOT).equals(labelLower)) {
+@@ -161,7 +177,7 @@ public final class AppProfilesController {
+         boolean createdSlot = false;
+         long now = mPorts.nowMs();
+         if (alloc.kind == Allocation.Kind.CREATE_NEW) {
+-            int slotNumber = mStore.slotCount() + 1;
++            int slotNumber = mNextSlotNumber++;
+             slotUserId = mPorts.createAppSlotUser("App Slot " + slotNumber);
+             if (slotUserId <= 0) {
+                 throw new ServiceException(ERROR_SLOT_CREATE_FAILED, "Failed to create APP_SLOT user");
+@@ -177,6 +193,10 @@ public final class AppProfilesController {
+             }
+         } else {
+             slotUserId = alloc.slotUserId;
++            if (!mPorts.startAndUnlockSlotUser(slotUserId)) {
++                throw new ServiceException(ERROR_SLOT_CREATE_FAILED,
++                        "Failed to start reused APP_SLOT user " + slotUserId);
++            }
+         }
+ 
+         if (!mPorts.installExistingPackageInSlot(packageName, slotUserId)) {
+@@ -187,29 +207,57 @@ public final class AppProfilesController {
+                     "Failed to install " + packageName + " into slot " + slotUserId);
+         }
+ 
+-        // Apply initial isolation defaults BEFORE exposing the profile to Launcher/SystemUI.
+-        mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);
+-        mPorts.applyInitialContactsPolicy(packageName, slotUserId, allowContacts);
+-        mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);
++        // Apply initial isolation defaults, build store, encode, and persist BEFORE mutating mStore.
++        // Any failure rolls back the installed package, Compartments policy, and freshly created slot.
++        AppProfileRecord record;
++        AppProfilesStore next;
++        try {
++            mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);
++            mPorts.applyInitialContactsPolicy(packageName, slotUserId, allowContacts);
++            mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);
+ 
+-        long profileId = nextUniqueId();
+-        AppProfileRecord record = new AppProfileRecord(
+-                profileId, packageName, slotUserId, cleanLabel, badgeColor, badgeIcon, now);
+-        AppProfilesStore next = createdSlot
+-                ? mStore.withSlot(new SlotRecord(slotUserId, wantsGms, now))
+-                : mStore;
+-        next = next.withProfile(record);
++            long profileId = nextUniqueId();
++            record = new AppProfileRecord(
++                    profileId, packageName, slotUserId, cleanLabel, badgeColor, badgeIcon, now);
++            next = createdSlot
++                    ? mStore.withSlot(new SlotRecord(slotUserId, wantsGms, now))
++                    : mStore;
++            next = next.withProfile(record);
++            byte[] encoded = next.encode();
++            mPorts.persistStore(encoded);
++        } catch (RuntimeException e) {
++            rollbackInstalledProfile(packageName, slotUserId, createdSlot);
++            throw e;
++        }
+         mStore = next;
+-        mPorts.persistStore(mStore.encode());
+         mPorts.notifyProfilesChanged();
+         return record;
+     }
+ 
++    private void rollbackInstalledProfile(String packageName, int slotUserId, boolean createdSlot) {
++        try {
++            mPorts.removeCompartmentsPolicy(packageName, slotUserId);
++        } catch (RuntimeException ignored) {
++        }
++        try {
++            mPorts.uninstallPackageFromSlot(packageName, slotUserId);
++        } catch (RuntimeException ignored) {
++        }
++        if (createdSlot) {
++            try {
++                mPorts.stopAndRemoveSlotUser(slotUserId);
++            } catch (RuntimeException ignored) {
++            }
++        }
++    }
++
+     public synchronized AppProfileRecord updateProfileMetadata(
+             int callingUserId, long profileId, String label, byte badgeColor, byte badgeIcon) {
+         enforceSystemUser(callingUserId);
+-        mStore = mStore.withUpdatedMetadata(profileId, label, badgeColor, badgeIcon);
+-        mPorts.persistStore(mStore.encode());
++        AppProfilesStore next = mStore.withUpdatedMetadata(profileId, label, badgeColor, badgeIcon);
++        byte[] encoded = next.encode();
++        mPorts.persistStore(encoded);
++        mStore = next;
+         mPorts.notifyProfilesChanged();
+         return mStore.profile(profileId);
+     }
+@@ -220,17 +268,46 @@ public final class AppProfilesController {
+         if (rec == null) {
+             throw new ServiceException(ERROR_NOT_FOUND, "Unknown profileId: " + profileId);
+         }
+-        mPorts.uninstallPackageFromSlot(rec.packageName, rec.slotUserId);
++        if (!mPorts.uninstallPackageFromSlot(rec.packageName, rec.slotUserId)) {
++            throw new ServiceException(ERROR_UNINSTALL_FAILED,
++                    "Failed to uninstall " + rec.packageName + " from slot " + rec.slotUserId);
++        }
+         mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
+ 
+         AppProfilesStore next = mStore.withoutProfile(profileId);
+-        if (next.profilesInSlot(rec.slotUserId).isEmpty()) {
+-            mPorts.stopAndRemoveSlotUser(rec.slotUserId);
++        if (next.profilesInSlot(rec.slotUserId).isEmpty()
++                && mPorts.stopAndRemoveSlotUser(rec.slotUserId)) {
+             next = next.withoutSlot(rec.slotUserId);
+         }
++        byte[] encoded = next.encode();
++        mPorts.persistStore(encoded);
++        mStore = next;
++        mPorts.notifyProfilesChanged();
++    }
++
++    /**
++     * Synchronizes store and empty-slot teardown when a package is uninstalled from an APP_SLOT
++     * user outside {@link #deleteProfile} (for example Launcher uninstall or {@code pm uninstall}).
++     */
++    public synchronized boolean onPackageRemovedFromSlot(int slotUserId, String packageName) {
++        if (slotUserId <= 0 || packageName == null) {
++            return false;
++        }
++        AppProfileRecord rec = mStore.profileFor(packageName, slotUserId);
++        if (rec == null) {
++            return false;
++        }
++        mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
++        AppProfilesStore next = mStore.withoutProfile(rec.profileId);
++        if (next.profilesInSlot(slotUserId).isEmpty()
++                && mPorts.stopAndRemoveSlotUser(slotUserId)) {
++            next = next.withoutSlot(slotUserId);
++        }
++        byte[] encoded = next.encode();
++        mPorts.persistStore(encoded);
+         mStore = next;
+-        mPorts.persistStore(mStore.encode());
+         mPorts.notifyProfilesChanged();
++        return true;
+     }
+ 
+     public synchronized int setSlotGmsEnabled(int callingUserId, int slotUserId, boolean enabled) {
+@@ -250,10 +327,14 @@ public final class AppProfilesController {
+                 return ERROR_GMS_INSTALL_FAILED;
+             }
+         } else {
+-            mPorts.uninstallGmsFromSlot(slotUserId);
++            if (!mPorts.uninstallGmsFromSlot(slotUserId)) {
++                return ERROR_GMS_UNINSTALL_FAILED;
++            }
+         }
+-        mStore = mStore.withSlot(new SlotRecord(slotUserId, enabled, slot.createdAtEpochMs));
+-        mPorts.persistStore(mStore.encode());
++        AppProfilesStore next = mStore.withSlot(new SlotRecord(slotUserId, enabled, slot.createdAtEpochMs));
++        byte[] encoded = next.encode();
++        mPorts.persistStore(encoded);
++        mStore = next;
+         mPorts.notifyProfilesChanged();
+         return RESULT_OK;
+     }
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index d679bed..85c0dcc 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -9,11 +9,15 @@ import android.app.AppGlobals;
+ import android.app.appprofiles.AppProfileInfo;
+ import android.app.appprofiles.IAppProfilesService;
+ import android.app.appprofiles.SlotInfo;
++import android.content.BroadcastReceiver;
++import android.content.ComponentName;
+ import android.content.Context;
+ import android.content.Intent;
++import android.content.IntentFilter;
+ import android.content.pm.ApplicationInfo;
+ import android.content.pm.GosPackageState;
+ import android.content.pm.GosPackageStateFlag;
++import android.content.pm.IPackageDeleteObserver;
+ import android.content.pm.IPackageManager;
+ import android.content.pm.PackageManager;
+ import android.content.pm.UserInfo;
+@@ -32,14 +36,20 @@ import android.os.UserManager;
+ import android.util.AtomicFile;
+ import android.util.Slog;
+ 
++import com.android.server.IoThread;
+ import com.android.server.LocalServices;
+ import com.android.server.compartments.CompartmentsInternal;
++import com.android.server.notification.NotificationManagerInternal;
+ import com.android.server.SystemService;
+ import com.android.server.appprofiles.AppProfilesController.ServiceException;
+ import com.android.server.appprofiles.AppProfilesStore.AppProfileRecord;
+ import com.android.server.appprofiles.AppProfilesStore.SlotRecord;
+ import com.android.server.pm.UserManagerInternal;
+ 
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicInteger;
++
+ import java.io.File;
+ import java.io.FileDescriptor;
+ import java.io.FileOutputStream;
+@@ -66,6 +76,13 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+     public static final String ACTION_PROFILES_CHANGED =
+             "org.oblivios.appprofiles.ACTION_PROFILES_CHANGED";
+ 
++    private static final String SETTINGS_PACKAGE = "com.android.settings";
++    private static final String[] SETTINGS_HIDDEN_COMPONENTS = new String[] {
++            "com.android.settings.Settings",
++            "com.android.settings.Settings$CreateShortcutActivity",
++    };
++    private static final long PACKAGE_DELETE_TIMEOUT_MS = 15_000L;
++
+     private static final String[] GMS_PACKAGES = new String[] {
+             PackageId.GSF_NAME,
+             PackageId.GMS_CORE_NAME,
+@@ -111,12 +128,27 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+                 mService.onOwnerUnlocked();
+             }
+         }
++
++        @Override
++        public void onUserSwitching(@Nullable TargetUser from, @NonNull TargetUser to) {
++            if (to.getUserIdentifier() == UserHandle.USER_SYSTEM
++                    && from != null && from.getUserIdentifier() != UserHandle.USER_SYSTEM) {
++                mService.onOwnerUnlocked();
++            }
++        }
+     }
+ 
+     private void onBootReady() {
+         final long token = Binder.clearCallingIdentity();
+         try {
+             mController.reconcileOnBoot();
++            ensureSettingsInExistingSlots();
++            registerSlotPackageRemovalReceiver();
++            refreshActiveNotificationsForAllProfiles();
++            final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++            if (umi != null && umi.isUserUnlocked(UserHandle.USER_SYSTEM)) {
++                mController.startSlots();
++            }
+         } catch (Throwable t) {
+             Slog.e(TAG, "Failed to reconcile app profiles at boot", t);
+         } finally {
+@@ -124,6 +156,84 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+         }
+     }
+ 
++    private void ensureSettingsInExistingSlots() {
++        final IPackageManager ipm = AppGlobals.getPackageManager();
++        for (int slotUserId : mController.getActiveSlotUserIds()) {
++            try {
++                if (ipm.getPackageInfo(SETTINGS_PACKAGE, 0, slotUserId) == null) {
++                    ipm.installExistingPackageAsUser(SETTINGS_PACKAGE, slotUserId, 0,
++                            PackageManager.INSTALL_REASON_UNKNOWN, null);
++                }
++            } catch (RemoteException e) {
++                Slog.w(TAG, "Failed to install Settings into existing slot " + slotUserId, e);
++            }
++            hideSettingsLauncherInSlot(slotUserId);
++        }
++    }
++
++    private void hideSettingsLauncherInSlot(int slotUserId) {
++        final IPackageManager ipm = AppGlobals.getPackageManager();
++        for (String cls : SETTINGS_HIDDEN_COMPONENTS) {
++            try {
++                ipm.setComponentEnabledSetting(new ComponentName(SETTINGS_PACKAGE, cls),
++                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
++                        PackageManager.DONT_KILL_APP, slotUserId, mContext.getPackageName());
++            } catch (RemoteException | IllegalArgumentException e) {
++                Slog.w(TAG, "Failed to hide " + cls + " in slot " + slotUserId, e);
++            }
++        }
++    }
++
++    private void registerSlotPackageRemovalReceiver() {
++        final IntentFilter filter = new IntentFilter(Intent.ACTION_PACKAGE_REMOVED);
++        filter.addDataScheme("package");
++        mContext.registerReceiverAsUser(new BroadcastReceiver() {
++            @Override
++            public void onReceive(Context context, Intent intent) {
++                if (intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
++                    return;
++                }
++                final int uid = intent.getIntExtra(Intent.EXTRA_UID, -1);
++                if (uid < 0) {
++                    return;
++                }
++                final int userId = UserHandle.getUserId(uid);
++                final String pkg = intent.getData() != null
++                        ? intent.getData().getSchemeSpecificPart() : null;
++                if (pkg == null || userId == UserHandle.USER_SYSTEM) {
++                    return;
++                }
++                IoThread.getHandler().post(() -> {
++                    final long token = Binder.clearCallingIdentity();
++                    try {
++                        final UserManagerInternal umi =
++                                LocalServices.getService(UserManagerInternal.class);
++                        final UserInfo ui = umi != null ? umi.getUserInfo(userId) : null;
++                        if (ui != null && ui.isAppSlotProfile()) {
++                            mController.onPackageRemovedFromSlot(userId, pkg);
++                        }
++                    } catch (Throwable t) {
++                        Slog.w(TAG, "Failed to sync external package removal "
++                                + pkg + "@" + userId, t);
++                    } finally {
++                        Binder.restoreCallingIdentity(token);
++                    }
++                });
++            }
++        }, UserHandle.ALL, filter, null, IoThread.getHandler());
++    }
++
++    private void refreshActiveNotificationsForAllProfiles() {
++        final NotificationManagerInternal nmi =
++                LocalServices.getService(NotificationManagerInternal.class);
++        if (nmi == null) {
++            return;
++        }
++        for (AppProfileRecord rec : mController.listProfiles(UserHandle.USER_SYSTEM)) {
++            nmi.refreshAppProfileLabel(rec.packageName, rec.slotUserId, rec.label);
++        }
++    }
++
+     private void onOwnerUnlocked() {
+         final long token = Binder.clearCallingIdentity();
+         try {
+@@ -173,8 +283,14 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+         final int callingUserId = enforcePermissionAndSystemUser(PERMISSION_MANAGE);
+         final long token = Binder.clearCallingIdentity();
+         try {
+-            return toInfo(mController.updateProfileMetadata(
+-                    callingUserId, profileId, label, badgeColor, badgeIcon));
++            final AppProfileRecord rec = mController.updateProfileMetadata(
++                    callingUserId, profileId, label, badgeColor, badgeIcon);
++            final NotificationManagerInternal nmi =
++                    LocalServices.getService(NotificationManagerInternal.class);
++            if (nmi != null && rec != null) {
++                nmi.refreshAppProfileLabel(rec.packageName, rec.slotUserId, rec.label);
++            }
++            return toInfo(rec);
+         } finally {
+             Binder.restoreCallingIdentity(token);
+         }
+@@ -239,15 +355,15 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+         final long token = Binder.clearCallingIdentity();
+         try {
+             final List<SlotRecord> slots = mController.listSlots(callingUserId);
++            final List<AppProfileRecord> allProfiles = mController.listProfiles(callingUserId);
++            final Map<Integer, Integer> countsBySlot = new HashMap<>();
++            for (AppProfileRecord r : allProfiles) {
++                countsBySlot.put(r.slotUserId, countsBySlot.getOrDefault(r.slotUserId, 0) + 1);
++            }
+             final Map<Integer, Long> pssBySlot = computeSlotPssKb(slots);
+             final List<SlotInfo> out = new ArrayList<>(slots.size());
+             for (SlotRecord s : slots) {
+-                int count = 0;
+-                for (AppProfileRecord r : mController.listProfiles(callingUserId)) {
+-                    if (r.slotUserId == s.slotUserId) {
+-                        count++;
+-                    }
+-                }
++                int count = countsBySlot.getOrDefault(s.slotUserId, 0);
+                 long pss = pssBySlot.getOrDefault(s.slotUserId, 0L);
+                 out.add(new SlotInfo(s.slotUserId, s.gmsEnabled, count, pss));
+             }
+@@ -310,8 +426,8 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+     public void onShellCommand(FileDescriptor in, FileDescriptor out, FileDescriptor err,
+             String[] args, ShellCallback callback, ResultReceiver resultReceiver) {
+         final int uid = Binder.getCallingUid();
+-        if (uid != Process.ROOT_UID && uid != Process.SHELL_UID) {
+-            throw new SecurityException("Shell command requires root or shell UID");
++        if (uid != Process.ROOT_UID) {
++            throw new SecurityException("Shell command requires root UID");
+         }
+         new AppProfilesShellCommand().exec(this, in, out, err, args, callback, resultReceiver);
+     }
+@@ -412,6 +528,24 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+                     == PackageManager.SIGNATURE_MATCH;
+         }
+ 
++        @Override
++        public boolean isSystemOrGmsPackage(String packageName) {
++            if (isGmsPackage(packageName)) {
++                return true;
++            }
++            try {
++                final ApplicationInfo ai = AppGlobals.getPackageManager().getApplicationInfo(
++                        packageName, 0, UserHandle.USER_SYSTEM);
++                if (ai == null) {
++                    return true;
++                }
++                return (ai.flags & (ApplicationInfo.FLAG_SYSTEM
++                        | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
++            } catch (RemoteException e) {
++                return true;
++            }
++        }
++
+         @Override
+         public boolean isGmsInstalledInUser0() {
+             return isInstalledInUser0(PackageId.GMS_CORE_NAME);
+@@ -423,11 +557,31 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+             if (umi == null) {
+                 return -1;
+             }
++            final Set<String> existingNames = new HashSet<>();
++            for (UserInfo existing : umi.getUsers(true)) {
++                if (existing.isAppSlotProfile() && existing.name != null) {
++                    existingNames.add(existing.name);
++                }
++            }
++            String uniqueName = name;
++            if (existingNames.contains(uniqueName)) {
++                for (int n = 1; ; n++) {
++                    String candidate = "App Slot " + n;
++                    if (!existingNames.contains(candidate)) {
++                        uniqueName = candidate;
++                        break;
++                    }
++                }
++            }
+             try {
+                 final UserInfo info = umi.createProfileForUserEvenWhenDisallowed(
+-                        name, UserManager.USER_TYPE_PROFILE_APP_SLOT, 0,
++                        uniqueName, UserManager.USER_TYPE_PROFILE_APP_SLOT, 0,
+                         UserHandle.USER_SYSTEM, null, null, null);
+-                return info != null ? info.id : -1;
++                if (info == null) {
++                    return -1;
++                }
++                hideSettingsLauncherInSlot(info.id);
++                return info.id;
+             } catch (UserManager.CheckedUserOperationException e) {
+                 Slog.w(TAG, "createAppSlotUser failed", e);
+                 return -1;
+@@ -449,7 +603,14 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+         @Override
+         public boolean stopAndRemoveSlotUser(int slotUserId) {
+             final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
+-            return umi != null && umi.removeUserEvenWhenDisallowed(slotUserId);
++            if (umi == null) {
++                return false;
++            }
++            final UserInfo info = umi.getUserInfo(slotUserId);
++            if (info == null || !info.isAppSlotProfile()) {
++                return false;
++            }
++            return umi.removeUserEvenWhenDisallowed(slotUserId);
+         }
+ 
+         @Override
+@@ -465,19 +626,31 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+ 
+         @Override
+         public boolean uninstallPackageFromSlot(String packageName, int slotUserId) {
++            final IPackageManager ipm = AppGlobals.getPackageManager();
+             try {
+-                AppGlobals.getPackageManager().deletePackageAsUser(
+-                        packageName, PackageManager.VERSION_CODE_HIGHEST, null, slotUserId, 0);
+-                final CompartmentsInternal ci = LocalServices.getService(CompartmentsInternal.class);
+-                if (ci != null) {
+-                    ci.removeAppPolicy(slotUserId, packageName);
++                if (ipm.getPackageInfo(packageName, 0, slotUserId) == null) {
++                    return true;
+                 }
+-                final com.android.server.tripwire.TripwireInternal tw =
+-                        LocalServices.getService(com.android.server.tripwire.TripwireInternal.class);
+-                if (tw != null) {
+-                    tw.removeAppRecords(slotUserId, packageName);
++                final CountDownLatch latch = new CountDownLatch(1);
++                final AtomicInteger resultCode =
++                        new AtomicInteger(PackageManager.DELETE_FAILED_INTERNAL_ERROR);
++                final IPackageDeleteObserver.Stub observer = new IPackageDeleteObserver.Stub() {
++                    @Override
++                    public void packageDeleted(String pkg, int returnCode) {
++                        resultCode.set(returnCode);
++                        latch.countDown();
++                    }
++                };
++                ipm.deletePackageAsUser(
++                        packageName, PackageManager.VERSION_CODE_HIGHEST, observer, slotUserId, 0);
++                if (!latch.await(PACKAGE_DELETE_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
++                    Slog.w(TAG, "Timed out waiting to uninstall " + packageName + "@" + slotUserId);
++                    return false;
+                 }
+-                return true;
++                return resultCode.get() == PackageManager.DELETE_SUCCEEDED;
++            } catch (InterruptedException e) {
++                Thread.currentThread().interrupt();
++                return false;
+             } catch (RemoteException e) {
+                 return false;
+             }
+@@ -502,23 +675,25 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+ 
+         @Override
+         public boolean uninstallGmsFromSlot(int slotUserId) {
++            boolean allOk = true;
+             for (String pkg : GMS_PACKAGES) {
+-                uninstallPackageFromSlot(pkg, slotUserId);
++                if (!uninstallPackageFromSlot(pkg, slotUserId)) {
++                    allOk = false;
++                }
+             }
+-            return true;
++            return allOk;
+         }
+ 
+         @Override
+         public void applyInitialStoragePolicy(String packageName, int slotUserId,
+                 boolean sharedFiles) {
+-            try {
+-                GosPackageState.edit(packageName, slotUserId)
+-                        .setFlagState(GosPackageStateFlag.STORAGE_SCOPES_ENABLED, !sharedFiles)
+-                        .setStorageScopes(sharedFiles ? null : new byte[0])
+-                        .apply();
+-            } catch (Throwable t) {
+-                Slog.w(TAG, "Failed to apply initial Storage Scopes for "
+-                        + packageName + "@" + slotUserId, t);
++            final boolean ok = GosPackageState.edit(packageName, slotUserId)
++                    .setFlagState(GosPackageStateFlag.STORAGE_SCOPES_ENABLED, !sharedFiles)
++                    .setStorageScopes(sharedFiles ? null : new byte[0])
++                    .apply();
++            if (!ok) {
++                throw new IllegalStateException("Failed to apply initial Storage Scopes for "
++                        + packageName + "@" + slotUserId);
+             }
+         }
+ 
+@@ -529,36 +704,46 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+             final PackageManager pm = mContext.getPackageManager();
+             try {
+                 pm.revokeRuntimePermission(packageName, Manifest.permission.READ_CONTACTS, user);
+-            } catch (Throwable ignored) {
++            } catch (IllegalArgumentException | SecurityException ignored) {
+                 // Package may not declare READ_CONTACTS.
+             }
+             try {
+                 pm.revokeRuntimePermission(packageName, Manifest.permission.WRITE_CONTACTS, user);
+-            } catch (Throwable ignored) {
++            } catch (IllegalArgumentException | SecurityException ignored) {
+                 // Package may not declare WRITE_CONTACTS.
+             }
+-            try {
+-                GosPackageState.edit(packageName, slotUserId)
+-                        .setFlagState(GosPackageStateFlag.CONTACT_SCOPES_ENABLED, allowContacts)
+-                        .setContactScopes(null)
+-                        .apply();
+-            } catch (Throwable t) {
+-                Slog.w(TAG, "Failed to apply initial Contact Scopes for "
+-                        + packageName + "@" + slotUserId, t);
++            final boolean ok = GosPackageState.edit(packageName, slotUserId)
++                    .setFlagState(GosPackageStateFlag.CONTACT_SCOPES_ENABLED, allowContacts)
++                    .setContactScopes(null)
++                    .apply();
++            if (!ok) {
++                throw new IllegalStateException("Failed to apply initial Contact Scopes for "
++                        + packageName + "@" + slotUserId);
+             }
+         }
+ 
+         @Override
+         public void applyInitialCompartmentsPolicy(String packageName, int slotUserId,
+                 int compartmentsProfile) {
+-            // Wired to per-user CompartmentsInternal in Task 8 (PolicyStore v3).
+-            Slog.i(TAG, "Initial Compartments policy requested: slot=" + slotUserId
+-                    + " profile=" + compartmentsProfile);
++            final CompartmentsInternal ci = LocalServices.getService(CompartmentsInternal.class);
++            if (ci == null) {
++                throw new IllegalStateException("CompartmentsInternal unavailable for "
++                        + packageName + "@" + slotUserId);
++            }
++            ci.setAppProfile(slotUserId, packageName, compartmentsProfile);
+         }
+ 
+         @Override
+         public void removeCompartmentsPolicy(String packageName, int slotUserId) {
+-            // Wired to per-user CompartmentsInternal in Task 8 (PolicyStore v3).
++            final CompartmentsInternal ci = LocalServices.getService(CompartmentsInternal.class);
++            if (ci != null) {
++                ci.removeAppPolicy(slotUserId, packageName);
++            }
++            final com.android.server.tripwire.TripwireInternal tw =
++                    LocalServices.getService(com.android.server.tripwire.TripwireInternal.class);
++            if (tw != null) {
++                tw.removeAppRecords(slotUserId, packageName);
++            }
+         }
+ 
+         @Override
+@@ -572,7 +757,7 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+                 if (fos != null) {
+                     mStoreFile.failWrite(fos);
+                 }
+-                Slog.e(TAG, "Failed to persist app_profiles.bin", e);
++                throw new IllegalStateException("Failed to persist app_profiles.bin", e);
+             }
+         }
+ 
+@@ -627,7 +812,8 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+                     final List<ApplicationInfo> apps = ipm.getInstalledApplications(0, info.id)
+                             .getList();
+                     for (ApplicationInfo ai : apps) {
+-                        boolean isSystem = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
++                        boolean isSystem = (ai.flags & (ApplicationInfo.FLAG_SYSTEM
++                                | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
+                         if (!isSystem && !isGmsPackage(ai.packageName)
+                                 && !isPlatformSigned(ai.packageName)) {
+                             pkgs.add(ai.packageName);
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesStore.java b/services/core/java/com/android/server/appprofiles/AppProfilesStore.java
+index abc45e2..84618a3 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesStore.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesStore.java
+@@ -32,7 +32,8 @@ public final class AppProfilesStore {
+     public static final int MAX_SLOTS = 8;
+     public static final int MAX_PROFILES = 512;
+     public static final int MAX_LABEL_CHARS = 24;
+-    public static final int MAX_ENCODED_BYTES = 131072;
++    /** Upper bound on encoded store size: 256 KiB comfortably holds MAX_SLOTS + MAX_PROFILES worst-case records (193,145 B). */
++    public static final int MAX_ENCODED_BYTES = 262144;
+     public static final byte MAX_BADGE_COLOR = 7;
+     public static final byte MAX_BADGE_ICON = 11;
+ 
+@@ -148,12 +149,15 @@ public final class AppProfilesStore {
+         this.profiles = profiles;
+     }
+ 
+-    /** Trims a profile label and rejects empty, over-length, or control/newline text. */
++    /**
++     * Trims ASCII and Unicode whitespace from a profile label and rejects empty, over-length,
++     * control, line/paragraph separator, surrogate, or format/Bidi characters.
++     */
+     public static String sanitizeLabel(String raw) {
+         if (raw == null) {
+             throw new IllegalArgumentException("label must not be null");
+         }
+-        String trimmed = raw.trim();
++        String trimmed = stripAllWhitespace(raw);
+         if (trimmed.isEmpty()) {
+             throw new IllegalArgumentException("label must not be blank");
+         }
+@@ -163,7 +167,12 @@ public final class AppProfilesStore {
+         }
+         for (int i = 0; i < trimmed.length(); ) {
+             int cp = trimmed.codePointAt(i);
+-            if (Character.isISOControl(cp) || cp == 0x2028 || cp == 0x2029) {
++            int type = Character.getType(cp);
++            if (Character.isISOControl(cp)
++                    || type == Character.LINE_SEPARATOR
++                    || type == Character.PARAGRAPH_SEPARATOR
++                    || type == Character.FORMAT
++                    || type == Character.SURROGATE) {
+                 throw new IllegalArgumentException("label contains forbidden control character");
+             }
+             i += Character.charCount(cp);
+@@ -171,6 +180,26 @@ public final class AppProfilesStore {
+         return trimmed;
+     }
+ 
++    private static String stripAllWhitespace(String s) {
++        int start = 0;
++        int end = s.length();
++        while (start < end) {
++            int cp = s.codePointAt(start);
++            if (!Character.isWhitespace(cp) && !Character.isSpaceChar(cp)) {
++                break;
++            }
++            start += Character.charCount(cp);
++        }
++        while (end > start) {
++            int cp = s.codePointBefore(end);
++            if (!Character.isWhitespace(cp) && !Character.isSpaceChar(cp)) {
++                break;
++            }
++            end -= Character.charCount(cp);
++        }
++        return s.substring(start, end);
++    }
++
+     /** Returns true iff {@code pkg} is a valid Android application package name. */
+     public static boolean validPackage(String pkg) {
+         return pkg != null
+diff --git a/services/core/java/com/android/server/locksettings/LockSettingsService.java b/services/core/java/com/android/server/locksettings/LockSettingsService.java
+index 06c9e34..bc5bb29 100644
+--- a/services/core/java/com/android/server/locksettings/LockSettingsService.java
++++ b/services/core/java/com/android/server/locksettings/LockSettingsService.java
+@@ -945,12 +945,13 @@ public class LockSettingsService extends ILockSettings.Stub {
+ 
+     private void onUserStarting(final int userId) {
+         maybeShowEncryptionNotificationForUser(userId, "user started");
+-        // ObliviOS (PRF-016): a duress return verifies the owner while the app slots are stopped, so
+-        // unlockUser could only cache their unified challenge. Spend it when the slot starts, and
+-        // only while the owner is the current user: never in a decoy session.
+-        if (mSlotsAwaitingUnlock.remove(userId)) {
++        // ObliviOS (PRF-016, AP-11): a duress return verifies the owner while the app slots are
++        // stopped, so unlockUser could only cache their unified challenge. Spend the awaiting token
++        // only when the owner is the current user (never consume it during a decoy session).
++        if (mSlotsAwaitingUnlock.contains(userId)) {
+             mHandler.post(() -> {
+-                if (ActivityManager.getCurrentUser() == UserHandle.USER_SYSTEM) {
++                if (ActivityManager.getCurrentUser() == UserHandle.USER_SYSTEM
++                        && mSlotsAwaitingUnlock.remove(userId)) {
+                     tryUnlockWithCachedUnifiedChallenge(userId);
+                 }
+             });
+@@ -1926,12 +1927,18 @@ public class LockSettingsService extends ILockSettings.Stub {
+                             getDecryptedPasswordForUnifiedProfile(profile.id)) {
+                         // Profile not ready for unlock yet, but decrypt the unified challenge now
+                         // so it goes into the cache
++                        if (UserManager.USER_TYPE_PROFILE_APP_SLOT.equals(profile.userType)) {
++                            mSlotsAwaitingUnlock.add(profile.id);
++                            // Close race if slot started while caching unified challenge (AP-11).
++                            if (mUserManager.isUserRunning(profile.id)
++                                    && ActivityManager.getCurrentUser() == UserHandle.USER_SYSTEM
++                                    && mSlotsAwaitingUnlock.remove(profile.id)) {
++                                tryUnlockWithCachedUnifiedChallenge(profile.id);
++                            }
++                        }
+                     } catch (GeneralSecurityException | IOException e) {
+                         Slog.d(TAG, "Cache unified profile password failed", e);
+                     }
+-                    if (UserManager.USER_TYPE_PROFILE_APP_SLOT.equals(profile.userType)) {
+-                        mSlotsAwaitingUnlock.add(profile.id);
+-                    }
+                 }
+             }
+             // Now we have unlocked the parent user and attempted to unlock the profile we should
+@@ -4311,6 +4318,9 @@ public class LockSettingsService extends ILockSettings.Stub {
+      */
+     @VisibleForTesting
+     void lockUser(@UserIdInt int userId) {
++        if (userId == UserHandle.USER_SYSTEM) {
++            mSlotsAwaitingUnlock.clear();
++        }
+         // Lock the user's credential-encrypted storage.
+         try {
+             Slogf.i(TAG, "Locking CE storage for user #" + userId);
+diff --git a/services/core/java/com/android/server/notification/NotificationManagerInternal.java b/services/core/java/com/android/server/notification/NotificationManagerInternal.java
+index 5cf49ac..b232247 100644
+--- a/services/core/java/com/android/server/notification/NotificationManagerInternal.java
++++ b/services/core/java/com/android/server/notification/NotificationManagerInternal.java
+@@ -132,6 +132,12 @@ public interface NotificationManagerInternal {
+     /** Add a callback for monitoring zen mode change. */
+     void addZenModeCallback(ZenModeHelper.Callback callback);
+ 
++    /**
++     * ObliviOS (AP-19): refreshes {@link Notification#EXTRA_SUBSTITUTE_APP_NAME} on active and
++     * enqueued notifications of an App Profile after rename or boot reconciliation.
++     */
++    void refreshAppProfileLabel(String pkg, int userId, String profileLabel);
++
+     /**
+      * Check if a user has a zen mode config. Some user types don't have zen config, e.g. work
+      * profile, secondary user, etc.
+diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
+index dd1a47c..98f0da8 100644
+--- a/services/core/java/com/android/server/notification/NotificationManagerService.java
++++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
+@@ -8963,6 +8963,50 @@ public class NotificationManagerService extends SystemService {
+             return isNotificationShownInternal(pkg, tag, notificationId, userId);
+         }
+ 
++        @Override
++        public void refreshAppProfileLabel(String pkg, int userId, String profileLabel) {
++            checkCallerIsSystem();
++            if (pkg == null || profileLabel == null || profileLabel.isEmpty()) {
++                return;
++            }
++            mHandler.post(() -> {
++                final String headerLabel;
++                final long identity = Binder.clearCallingIdentity();
++                try {
++                    final ApplicationInfo ai = mPackageManager.getApplicationInfo(pkg, 0, userId);
++                    if (ai == null) {
++                        return;
++                    }
++                    headerLabel = getContext().getString(
++                            com.android.internal.R.string.app_profile_label_badge,
++                            ai.loadLabel(mPackageManagerClient), profileLabel);
++                } catch (RemoteException e) {
++                    return;
++                } finally {
++                    Binder.restoreCallingIdentity(identity);
++                }
++                synchronized (mNotificationLock) {
++                    for (int i = 0; i < mEnqueuedNotifications.size(); i++) {
++                        final NotificationRecord r = mEnqueuedNotifications.get(i);
++                        if (r != null && r.getUserId() == userId
++                                && pkg.equals(r.getSbn().getPackageName())) {
++                            r.getSbn().getNotification().extras.putString(
++                                    Notification.EXTRA_SUBSTITUTE_APP_NAME, headerLabel);
++                        }
++                    }
++                    for (int i = 0; i < mNotificationList.size(); i++) {
++                        final NotificationRecord r = mNotificationList.get(i);
++                        if (r != null && r.getUserId() == userId
++                                && pkg.equals(r.getSbn().getPackageName())) {
++                            r.getSbn().getNotification().extras.putString(
++                                    Notification.EXTRA_SUBSTITUTE_APP_NAME, headerLabel);
++                            mListeners.notifyPostedLocked(r, r);
++                        }
++                    }
++                }
++            });
++        }
++
+         @Override
+         public void removeForegroundServiceFlagFromNotification(String pkg, int notificationId,
+                 int userId) {
+@@ -9850,10 +9894,14 @@ public class NotificationManagerService extends SystemService {
+ 
+         // oblivios: the header of a notification of an App Profiles slot app names the profile first, "Work Messenger"
+         // (PRF-010, ADR-456), from a string resource, with no separator character in the code. Set here, after the
+-        // permission check above, so no app can set or strip it.
+-        final AppProfilesInternal appProfiles = LocalServices.getService(AppProfilesInternal.class);
+-        if (appProfiles != null && appProfiles.isAppSlotUser(userId)) {
+-            final AppProfileInfo profile = appProfiles.getProfile(pkg, userId);
++        // permission check above, so no app can set or strip it. Check UserManagerInternal directly so early-boot
++        // checks do not depend on mStore having finished reconcileOnBoot (AP-19).
++        final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++        final UserInfo slotInfo = umi != null ? umi.getUserInfo(userId) : null;
++        if (slotInfo != null && slotInfo.isAppSlotProfile()) {
++            final AppProfilesInternal appProfiles = LocalServices.getService(AppProfilesInternal.class);
++            final AppProfileInfo profile = appProfiles != null
++                    ? appProfiles.getProfile(pkg, userId) : null;
+             if (profile != null) {
+                 notification.extras.putString(Notification.EXTRA_SUBSTITUTE_APP_NAME,
+                         getContext().getString(com.android.internal.R.string.app_profile_label_badge,
+diff --git a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
+index c7bd221..557aeac 100644
+--- a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
++++ b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
+@@ -518,10 +518,12 @@ class UserSystemPackageInstaller {
+     /**
+      * Strict minimal system package allowlist for ObliviOS {@code APP_SLOT} profiles (ADR-371).
+      * Bypasses {@code IMPLICIT_ALLOWLIST} and {@code PROFILE} XML inheritance so zero persistent
+-     * duplicate system daemons spawn in a profile slot. SystemUI is installed because SystemUI and
+-     * WM Shell create a context of their own package for every profile of the current user and
+-     * die without it (PRF-023); it runs no process in a slot (its BootReceiver is
+-     * systemUserOnly, and an empty system process of a slot is killed by the OomAdjuster).
++     * duplicate system daemons spawn in a profile slot. SystemUI and Settings are installed
++     * because SystemUI/WM Shell (PRF-023) and 20+ Settings screens (AP-03) create a context of
++     * their own package for every profile of the current user; neither runs a persistent slot
++     * process (SystemUI's BootReceiver is systemUserOnly, BroadcastSkipPolicy skips manifest
++     * broadcasts to Settings in APP_SLOT users, Settings' launcher icon is disabled in slots, and
++     * OomAdjuster kills cached-empty system processes of a slot).
+      */
+     @VisibleForTesting
+     static final Set<String> APP_SLOT_ALLOWLIST = Set.of(
+@@ -530,7 +532,8 @@ class UserSystemPackageInstaller {
+             "app.vanadium.webview",
+             "com.android.permissioncontroller",
+             "com.android.intentresolver",
+-            "com.android.systemui");
++            "com.android.systemui",
++            "com.android.settings");
+ 
+     @VisibleForTesting
+     static @NonNull Set<String> resolveAppSlotAllowlist() {
+-- 
+2.47.3
+

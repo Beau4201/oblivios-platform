@@ -49,6 +49,11 @@ public final class ProfileRows {
         return userId == 0 ? deviceDefault : PROFILE_ISOLATED;
     }
 
+    /** AP-02: Private Space apps default to Substituted; User 0 and APP_SLOT apps follow the owner's deviceDefault. */
+    public static int defaultOf(boolean isPrivateSpace, int deviceDefault) {
+        return isPrivateSpace ? PROFILE_ISOLATED : deviceDefault;
+    }
+
     /** One class of an app: the values it can take, in the order the dialog lists them, and the one it has. */
     public static final class Row {
         public final int cls;

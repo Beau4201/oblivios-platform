@@ -31,6 +31,8 @@ U, C, K, P, L, D, X, DC, RC, LK, PRE, CN, TN, ST, PR = (J + n + ".java" for n in
 
 # (name, file, old, new)
 MUTATIONS = [
+    # AP-REV-16
+    ("choices: forgetApp forgets the choices of user 0", C, "if (userId <= 0) {\n            return false;\n        }\n        String key = keyOf(userId, pkg);", "String key = keyOf(userId, pkg);"),
     # UidRanges
     ("uid: a negative user id", U, "forUser(int userId) {\n        if (userId < 0 || userId > MAX_USER) {", "forUser(int userId) {\n        if (userId > MAX_USER) {"),
     ("uid: the largest user id off by one", U, "forUser(int userId) {\n        if (userId < 0 || userId > MAX_USER) {", "forUser(int userId) {\n        if (userId < 0 || userId >= MAX_USER) {"),
@@ -229,7 +231,7 @@ MUTATIONS = [
     ("presenter: the package is not searched", PRE, " && !a.pkg.toLowerCase(Locale.ROOT).contains(q)", ""),
     ("presenter: the label is not searched", PRE, "!a.label.toLowerCase(Locale.ROOT).contains(q) && ", ""),
     ("presenter: the label is not lower-cased for the search", PRE, "!a.label.toLowerCase(Locale.ROOT).contains(q)", "!a.label.contains(q)"),
-    ("presenter: apps with one label are not ordered by package", PRE, "return c != 0 ? c : x.pkg.compareTo(y.pkg);", "return c;"),
+    ("presenter: apps with one label are not ordered by package", PRE, "c = x.pkg.compareTo(y.pkg);", "c = 0;"),
     ("presenter: the sort is case sensitive", PRE, "x.label.compareToIgnoreCase(y.label)", "x.label.compareTo(y.label)"),
     ("names: a row with four columns is read", CN, "if (f.length != 3 ||", "if (f.length < 3 ||"),
     ("names: an id that is not digits is read", CN, "!f[1].matches(\"[0-9]{1,9}\")", "false"),
@@ -296,6 +298,11 @@ MUTATIONS = [
     ('policy: Open choice ignores userId', P, 'choices.choiceOf(userId, a.pkg) == Choices.Choice.OPEN', 'choices.choiceOf(0, a.pkg) == Choices.Choice.OPEN'),
     ('policy: oem pref drops userId prefix', P, 'prefs.put(userId + "/" + a.pkg, OEM_PRIVATE_ONLY);', 'prefs.put(a.pkg, OEM_PRIVATE_ONLY);'),
     ('controller: sendOverrides ignores userId', X, 'choices.shownCompanies(userId, a.pkg)', 'choices.shownCompanies(0, a.pkg)'),
+    ('presenter: override rows drop the user of a slot', PRE, 'int userId = Choices.userIdOfKey(key);', 'int userId = 0;'),
+    ('presenter: override rows lose the user id', PRE, 'new OverrideRow(userId, pkg, company, names.nameOf(company))', 'new OverrideRow(0, pkg, company, names.nameOf(company))'),
+    ('presenter: override rows list a user outside the set (PS-REV-24)', PRE, 'if (!users.contains(userId)) {', 'if (false) {'),
+    ('presenter: override rows list only a user outside the set (PS-REV-24)', PRE, 'if (!users.contains(userId)) {', 'if (users.contains(userId)) {'),
+    ('presenter: promotions list a user outside the set (PS-REV-24)', PRE, 'users.contains(UidRanges.userIdOf((int) q.uid))', 'true'),
     ('controller: sendCountries ignores userId in places lookup', X, 'places.get(userId + "/" + a.pkg)', 'places.get(a.pkg)'),
     ('controller: sendCountries falls back to bare pkg for non-zero user', X, 'if (country == null && userId == 0) {', 'if (country == null) {'),
     ('controller: sendCountries ignores userId in choiceOf', X, 'choices.choiceOf(userId, a.pkg)) == Presenter.Exit.COUNTRY', 'choices.choiceOf(0, a.pkg)) == Presenter.Exit.COUNTRY'),
@@ -307,7 +314,7 @@ MUTATIONS = [
     ('policy: no warning for too many open apps', P, 'warnings.add(Warning.TOO_MANY_OPEN_APPS);', 'warnings.add(Warning.TOO_MANY_TOR_APPS);'),
     ('presenter: the options lose Open', PRE, 'Choices.Choice.TOR, Choices.Choice.OPEN};', 'Choices.Choice.TOR};'),
     ('presenter: the options change order', PRE, '{Choices.Choice.DIRECT, Choices.Choice.TOR, Choices.Choice.OPEN}', '{Choices.Choice.TOR, Choices.Choice.DIRECT, Choices.Choice.OPEN}'),
-    ('presenter: the row does not show the choice', PRE, 'rows.add(new AppRow(a.pkg, a.label, choices.choiceOf(userId, a.pkg)));', 'rows.add(new AppRow(a.pkg, a.label, Choices.Choice.DIRECT));'),
+    ('presenter: the row does not show the choice', PRE, 'rows.add(new AppRow(rowUser, a.pkg, a.label, choices.choiceOf(rowUser, a.pkg)));', 'rows.add(new AppRow(rowUser, a.pkg, a.label, Choices.Choice.DIRECT));'),
     ('presenter: the row does not show Tor', PRE, 'this.tor = choice == Choices.Choice.TOR;', 'this.tor = false;'),
     ('codec: the release tag moves', D, 'private static final int TAG_RELEASE = 0x09;', 'private static final int TAG_RELEASE = 0x0a;'),
     ('codec: a release of company 0', D, 'if (company < 1) {\n            throw new IllegalArgumentException("company id is 1 to 2147483647");', 'if (company < 0) {\n            throw new IllegalArgumentException("company id is 1 to 2147483647");'),
@@ -398,11 +405,11 @@ MUTATIONS = [
     ("rows: the place row is never usable", PR, "personaPlaceId <= 0 ?", "true ?"),
     # PS-11 and PS-24: a Private Space
     ('space: any user is accepted', SPT, 'return requested == ownUserId', 'return true || requested == ownUserId'),
-    ('space: another user than the main one opens it', SPT, 'ownUserId == 0 && isPrivateProfile', 'isPrivateProfile'),
-    ('space: a user that is no private profile', SPT, 'isPrivateProfile && profileGroupId', 'profileGroupId'),
+    ('space: another user than the main one opens it', SPT, 'ownUserId == 0 && profileGroupId == ownUserId', 'profileGroupId == ownUserId'),
+    ('space: a user that is neither a private profile nor an app slot', SPT, '(isPrivateProfile || isAppSlotProfile)', 'true'),
     ('space: the space of another owner', SPT, 'profileGroupId == ownUserId && ', ''),
     ('space: a locked space', SPT, ' && !quietMode', ''),
-    ('rows: the choice of user 0 for every user', PRE, 'choices.choiceOf(userId, a.pkg)));', 'choices.choiceOf(0, a.pkg)));'),
+    ('rows: the choice of user 0 for every user', PRE, 'choices.choiceOf(rowUser, a.pkg)));', 'choices.choiceOf(0, a.pkg)));'),
     ('identity: the entries of every user', PR, 'if (e.startsWith(prefix)) {', 'if (true) {'),
     ('identity: a prefix without its separator', PR, 'String prefix = userId + "/";', 'String prefix = "" + userId;'),
     ('identity: unread entries read as none', PR, 'if (entries == null) {\n            return null;', 'if (entries == null) {\n            return new HashSet<>();'),
@@ -410,7 +417,7 @@ MUTATIONS = [
     ('identity: the owner follows Substituted', PR, 'return userId == 0 ? deviceDefault : PROFILE_ISOLATED;', 'return PROFILE_ISOLATED;'),
     ('choices: a removed user keeps its Open apps', C, '| open.removeIf(k -> userIdOfKey(k) == userId)', '| false'),
     ('choices: a removed user keeps its shown addresses', C, '| shown.keySet().removeIf(k -> userIdOfKey(k) == userId);', '| false;'),
-    ('choices: the owner can be forgotten', C, 'if (userId <= 0) {', 'if (userId < 0) {'),
+    ('choices: the owner can be forgotten', C, 'if (userId <= 0) {\n            throw new IllegalArgumentException', 'if (userId < 0) {\n            throw new IllegalArgumentException'),
     ('choices: the apps of every user are counted', C, 'if (userIdOfKey(k) == userId) {\n                out.add(k);', 'if (true) {\n                out.add(k);'),
     ('choices: the Open apps are the Tor apps', C, 'return ofUser(open, userId);', 'return ofUser(tor, userId);'),
 ]

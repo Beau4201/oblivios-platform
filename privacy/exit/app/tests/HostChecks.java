@@ -6,8 +6,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.oblivios.exit.Choices;
 import org.oblivios.exit.Consent;
 import org.oblivios.exit.ControlCodec;
@@ -584,19 +586,31 @@ public final class HostChecks {
         c.setShowsAddress("org.b.beta", 8, true);
         c.setShowsAddress("org.a.alpha", 7, true);
         c.setShowsAddress(11, "org.secret.space", 7, true);
-        List<Presenter.OverrideRow> o = Presenter.overrideRows(c, names);
+        List<Presenter.OverrideRow> o = Presenter.overrideRows(c, new HashSet<>(Arrays.asList(0)), names);
         check(o.size() == 3 && o.get(0).pkg.equals("org.a.alpha") && o.get(0).company == 7 && "Example Ads".equals(o.get(0).companyName)
                 && o.get(2).company == 8 && o.get(2).companyName == null, "override rows sorted by package and company and omit other users (PS-REV-24)");
-        List<Presenter.OverrideRow> spaceOverrides = Presenter.overrideRows(c, 11, names);
-        check(spaceOverrides.size() == 1 && spaceOverrides.get(0).pkg.equals("org.secret.space")
-                && spaceOverrides.get(0).company == 7, "per-user override rows return bare package names");
-        check(Presenter.overrideRows(new Choices(), names).isEmpty(), "no overrides");
+        check(Presenter.overrideRows(new Choices(), new HashSet<>(Arrays.asList(0)), names).isEmpty(), "no overrides");
+        // AP-REV-03: an override of an App Profile is listed with its user, not dropped.
+        // PS-REV-24: a Private Space (user 12 here) is not listed, whatever its number: only user 0 and the slots are.
+        Choices slotted = new Choices();
+        slotted.setShowsAddress(0, "com.whatsapp", 7, true);
+        slotted.setShowsAddress(11, "com.whatsapp", 8, true);
+        slotted.setShowsAddress(12, "org.secret.space", 9, true);
+        Set<Integer> owners = new HashSet<>(Arrays.asList(0, 11));
+        List<Presenter.OverrideRow> so = Presenter.overrideRows(slotted, owners, names);
+        check(so.size() == 2 && so.get(0).userId == 0 && so.get(0).pkg.equals("com.whatsapp") && so.get(0).company == 7
+                && so.get(1).userId == 11 && so.get(1).pkg.equals("com.whatsapp") && so.get(1).company == 8,
+                "override rows keep the user of an App Profile and omit a Private Space (AP-REV-03, PS-REV-24)");
+        check(Presenter.overrideRows(slotted, new HashSet<>(Arrays.asList(0)), names).size() == 1, "a slot outside the set is not listed");
         List<Status.Promoted> promos = Arrays.asList(
                 new Status.Promoted(10181, 7),
-                new Status.Promoted(1110181, 7));
-        List<Status.Promoted> ownerPromos = Presenter.ownerPromotions(promos);
-        check(ownerPromos.size() == 1 && ownerPromos.get(0).uid == 10181,
-                "ownerPromotions omits non-zero user promotions (PS-REV-24)");
+                new Status.Promoted(1110181, 7),
+                new Status.Promoted(1210181, 7));
+        List<Status.Promoted> ownerPromos = Presenter.ownerPromotions(promos, owners);
+        check(ownerPromos.size() == 2 && ownerPromos.get(0).uid == 10181 && ownerPromos.get(1).uid == 1110181,
+                "ownerPromotions keeps user 0 and a slot, omits a Private Space (PS-REV-24)");
+        check(Presenter.ownerPromotions(promos, new HashSet<>(Arrays.asList(0))).size() == 1
+                && Presenter.ownerPromotions(null, owners).isEmpty(), "ownerPromotions follows the set; null is empty");
     }
 
     // ---- ControlCodec ---------------------------------------------------------------------------------------------
@@ -1028,6 +1042,45 @@ public final class HostChecks {
         check(!SpaceTarget.accepts(11, 0, false, 0, false), "not for a user that is no space");
         check(!SpaceTarget.accepts(11, 0, true, 10, false), "not for the space of another owner");
         check(!SpaceTarget.accepts(11, 10, true, 10, false), "only the main user opens a space");
+        // AP-02: APP_SLOT children of user 0 are accepted while not quiet, never from another user.
+        check(SpaceTarget.accepts(12, 0, false, true, 0, false), "owner opens APP_SLOT page");
+        check(!SpaceTarget.accepts(12, 0, false, true, 0, true), "not when APP_SLOT is quiet");
+        check(!SpaceTarget.accepts(12, 0, false, true, 10, false), "not APP_SLOT of another parent");
+        check(!SpaceTarget.accepts(12, 10, false, true, 10, false), "only owner opens APP_SLOT");
+        check(ProfileRows.defaultOf(false, ProfileRows.PROFILE_PROTECTED) == ProfileRows.PROFILE_PROTECTED,
+                "APP_SLOT follows owner default");
+        check(ProfileRows.defaultOf(true, ProfileRows.PROFILE_PROTECTED) == ProfileRows.PROFILE_ISOLATED,
+                "Private Space defaults to Substituted");
+        // AP-02: mixed User 0 + APP_SLOT rows of same package show independent choices.
+        Choices mixed = new Choices();
+        mixed.set(12, "com.whatsapp", Choices.Choice.TOR);
+        List<Presenter.Listed> mixedApps = Arrays.asList(
+                new Presenter.Listed(0, "com.whatsapp", "WhatsApp", 10100),
+                new Presenter.Listed(12, "com.whatsapp", "Work WhatsApp", 1210100));
+        List<Presenter.AppRow> mixedRows = Presenter.appRows(mixed, 0, mixedApps, "");
+        check(mixedRows.size() == 2
+                && mixedRows.get(0).userId == 0 && mixedRows.get(0).choice == Choices.Choice.DIRECT
+                && mixedRows.get(1).userId == 12 && mixedRows.get(1).choice == Choices.Choice.TOR,
+                "mixed User 0 and APP_SLOT rows keep independent choices");
+        // AP-07: forgetApp clears only the uninstalled (userId, pkg) copy.
+        mixed.set(0, "com.whatsapp", Choices.Choice.OPEN);
+        mixed.setShowsAddress(12, "com.whatsapp", 7, true);
+        check(mixed.forgetApp(12, "com.whatsapp")
+                && mixed.choiceOf(12, "com.whatsapp") == Choices.Choice.DIRECT
+                && mixed.shownCompanies(12, "com.whatsapp").length == 0
+                && mixed.choiceOf(0, "com.whatsapp") == Choices.Choice.OPEN,
+                "forgetApp clears slot 12 copy only");
+        check(!mixed.forgetApp(12, "com.whatsapp"), "forgetApp returns false when already clean");
+        // AP-REV-16: the choices of the owner (user 0) survive an uninstall; only a slot copy is forgotten.
+        Choices owner = new Choices();
+        owner.set(0, "com.whatsapp", Choices.Choice.TOR);
+        owner.set(0, "org.signal", Choices.Choice.OPEN);
+        owner.setShowsAddress(0, "com.whatsapp", 7, true);
+        check(!owner.forgetApp(0, "com.whatsapp") && !owner.forgetApp(0, "org.signal")
+                && owner.choiceOf(0, "com.whatsapp") == Choices.Choice.TOR
+                && owner.choiceOf(0, "org.signal") == Choices.Choice.OPEN
+                && owner.shownCompanies(0, "com.whatsapp").length == 1,
+                "forgetApp leaves the choices of user 0");
         Choices ofSpace = new Choices();
         ofSpace.set(11, "a.b", Choices.Choice.TOR);
         List<Presenter.Listed> spaceApps = Arrays.asList(new Presenter.Listed("a.b", "A", 1110100));

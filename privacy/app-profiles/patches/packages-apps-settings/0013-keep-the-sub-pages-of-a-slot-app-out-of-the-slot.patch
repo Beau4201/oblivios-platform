@@ -1,0 +1,98 @@
+From c7c29876c1d027120869d39ecccb5495d0167140 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 20:00:53 +0100
+Subject: [PATCH 2/2] fix(app-profiles): keep the Settings sub-pages of a slot
+ app out of the slot (AP-REV-27)
+
+---
+ .../settings/core/AppSlotPageRouting.java     | 31 +++++++++++++++++++
+ .../settings/core/SubSettingLauncher.java     | 18 +++++++++++
+ 2 files changed, 49 insertions(+)
+ create mode 100644 src/com/android/settings/core/AppSlotPageRouting.java
+
+diff --git a/src/com/android/settings/core/AppSlotPageRouting.java b/src/com/android/settings/core/AppSlotPageRouting.java
+new file mode 100644
+index 0000000..4996826
+--- /dev/null
++++ b/src/com/android/settings/core/AppSlotPageRouting.java
+@@ -0,0 +1,31 @@
++package com.android.settings.core;
++
++/**
++ * ObliviOS (AP-REV-27): where a sub-page asked for an app of a slot opens. No component of Settings is enabled in
++ * a slot (ADR-479), so starting it there ends in an {@code ActivityNotFoundException}. The three notification
++ * pages read the package of the uid in their arguments and open in the current user. Every other page reads the
++ * current user's package and would show and change the owner's copy, so it does not open.
++ * Plain Java for the host test.
++ */
++final class AppSlotPageRouting {
++    /** Not a slot: start the page as the user the caller named. */
++    static final int AS_USER = 0;
++    /** Start the page in the current user. */
++    static final int HERE = 1;
++    /** Start nothing. */
++    static final int NOTHING = 2;
++
++    static int route(String destination, boolean appSlot) {
++        if (!appSlot) {
++            return AS_USER;
++        }
++        switch (destination) {
++            case "com.android.settings.notification.app.AppNotificationSettings":
++            case "com.android.settings.notification.app.ChannelNotificationSettings":
++            case "com.android.settings.notification.app.ConversationNotificationSettings":
++                return HERE;
++            default:
++                return NOTHING;
++        }
++    }
++}
+diff --git a/src/com/android/settings/core/SubSettingLauncher.java b/src/com/android/settings/core/SubSettingLauncher.java
+index 2f1f7d2..2b9942f 100644
+--- a/src/com/android/settings/core/SubSettingLauncher.java
++++ b/src/com/android/settings/core/SubSettingLauncher.java
+@@ -20,9 +20,12 @@ import android.annotation.StringRes;
+ import android.content.ComponentName;
+ import android.content.Context;
+ import android.content.Intent;
++import android.content.pm.UserInfo;
+ import android.os.Bundle;
+ import android.os.UserHandle;
++import android.os.UserManager;
+ import android.text.TextUtils;
++import android.util.Log;
+ 
+ import androidx.annotation.NonNull;
+ import androidx.annotation.VisibleForTesting;
+@@ -149,6 +152,15 @@ public class SubSettingLauncher {
+ 
+         boolean launchAsUser = mLaunchRequest.mUserHandle != null
+                 && mLaunchRequest.mUserHandle.getIdentifier() != UserHandle.myUserId();
++        // ObliviOS (AP-REV-27): see AppSlotPageRouting.
++        final int route = launchAsUser ? AppSlotPageRouting.route(mLaunchRequest.mDestinationName,
++                isAppSlot(mLaunchRequest.mUserHandle.getIdentifier())) : AppSlotPageRouting.AS_USER;
++        if (route == AppSlotPageRouting.NOTHING) {
++            Log.w("SubSettingLauncher",
++                    "No page for an app slot: " + mLaunchRequest.mDestinationName);
++            return;
++        }
++        launchAsUser &= route != AppSlotPageRouting.HERE;
+         boolean launchForResult = mLaunchRequest.mResultListener != null;
+         if (launchAsUser && launchForResult) {
+             launchForResultAsUser(intent, mLaunchRequest.mUserHandle,
+@@ -162,6 +174,12 @@ public class SubSettingLauncher {
+         }
+     }
+ 
++    private boolean isAppSlot(int userId) {
++        final UserManager um = mContext.getSystemService(UserManager.class);
++        final UserInfo info = um != null ? um.getUserInfo(userId) : null;
++        return info != null && info.isAppSlotProfile();
++    }
++
+     /**
+      * Verify intent is correctly constructed.
+      *
+-- 
+2.47.3
+

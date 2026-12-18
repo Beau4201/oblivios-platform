@@ -1,0 +1,1191 @@
+From 86559e19f1c7fd23d0eca605717da90ff5eb2055 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 13:42:52 +0100
+Subject: [PATCH] app-profiles: harden uninstall, perms, Contacts flow,
+ accounts/chooser, overview, validation, lifecycle, and Dutch badge arrays
+ (AP-06, AP-08, AP-12..16)
+
+---
+ AndroidManifest.xml                           | 18 ++--
+ res/values-nl/strings_app_profiles.xml        | 32 ++++++-
+ res/values/strings_app_profiles.xml           |  8 +-
+ res/xml/apps.xml                              |  7 ++
+ .../accounts/AccountPreferenceController.java |  9 +-
+ .../appprofiles/AddAppProfileActivity.java    | 87 ++++++++++++++++---
+ .../settings/appprofiles/AppProfileDraft.java |  6 +-
+ .../settings/appprofiles/AppProfiles.java     | 72 +++++++++++++++
+ .../AppProfilesOverviewActivity.java          | 49 ++++++++---
+ .../AppProfilesPreferenceController.java      | 37 ++++++++
+ .../appprofiles/DeleteAppProfileActivity.java | 35 +++++++-
+ .../appprofiles/EditAppProfileActivity.java   | 26 +++++-
+ .../appprofiles/ProfileNameFragment.java      | 67 ++++++++++++--
+ .../profileselector/ProfileSelectDialog.java  |  4 +-
+ .../spa/app/appinfo/AppProfilesPreference.kt  | 23 ++++-
+ .../spa/app/appinfo/AppUninstallButton.kt     | 77 +++++++++++++---
+ 16 files changed, 485 insertions(+), 72 deletions(-)
+ create mode 100644 src/com/android/settings/appprofiles/AppProfilesPreferenceController.java
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 638ce14..14a74bd 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -6514,32 +6514,34 @@
+             android:theme="@style/Theme.AppProfiles.Setup"
+             android:exported="false" />
+ 
+-        <!-- Started by Launcher3 (long press, "Add profile") and by the overview; only a holder of MANAGE_APP_PROFILES may start
+-             it. The configuration changes are handled in place so that the activity is not recreated while the service creates
+-             the profile. -->
++        <!-- Started by Launcher3 (long press, "Add profile") and by the overview; holders of READ_APP_PROFILES may start
++             it (AP-12: Launcher3 does not hold MANAGE_APP_PROFILES; Settings asks the owner before mutating). The
++             configuration changes are handled in place so that the activity is not recreated while the service works. -->
+         <activity android:name=".appprofiles.AddAppProfileActivity"
+             android:label="@string/app_profiles_title"
+             android:theme="@style/Theme.AppProfiles.Setup"
+-            android:permission="org.oblivios.permission.MANAGE_APP_PROFILES"
++            android:permission="org.oblivios.permission.READ_APP_PROFILES"
+             android:excludeFromRecents="true"
+             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|fontScale|density|uiMode|locale|layoutDirection"
+             android:exported="true" />
+ 
+         <!-- Started by Settings and by the long-press menu of Launcher3, which names the profile with
+-             EXTRA_PROFILE_ID. Like the add page, only a holder of MANAGE_APP_PROFILES may start them, and the service
+-             refuses an id that is no profile. -->
++             EXTRA_PROFILE_ID. Like the add page, holders of READ_APP_PROFILES may start them (AP-12), and the service
++             refuses an id that is no profile. configChanges prevents activity recreation mid-save/delete (AP-16). -->
+         <activity android:name=".appprofiles.EditAppProfileActivity"
+             android:label="@string/app_profile_edit_title"
+             android:theme="@style/Theme.AppProfiles.Setup"
+-            android:permission="org.oblivios.permission.MANAGE_APP_PROFILES"
++            android:permission="org.oblivios.permission.READ_APP_PROFILES"
+             android:excludeFromRecents="true"
++            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|fontScale|density|uiMode|locale|layoutDirection"
+             android:exported="true" />
+ 
+         <activity android:name=".appprofiles.DeleteAppProfileActivity"
+             android:label="@string/app_profile_delete_title"
+             android:theme="@style/Theme.AppProfiles.Setup"
+-            android:permission="org.oblivios.permission.MANAGE_APP_PROFILES"
++            android:permission="org.oblivios.permission.READ_APP_PROFILES"
+             android:excludeFromRecents="true"
++            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|fontScale|density|uiMode|locale|layoutDirection"
+             android:exported="true" />
+     </application>
+ </manifest>
+diff --git a/res/values-nl/strings_app_profiles.xml b/res/values-nl/strings_app_profiles.xml
+index b8069a2..508f79f 100644
+--- a/res/values-nl/strings_app_profiles.xml
++++ b/res/values-nl/strings_app_profiles.xml
+@@ -31,6 +31,7 @@
+     <string name="app_profile_name_empty">Voer een naam in</string>
+     <string name="app_profile_name_taken">Een profiel van <xliff:g id="app">%1$s</xliff:g> heeft al deze naam</string>
+     <string name="app_profile_name_long">Gebruik maximaal <xliff:g id="count">%1$d</xliff:g> tekens</string>
++    <string name="app_profile_name_invalid">Naam bevat niet-ondersteunde tekens</string>
+     <string name="app_profile_name_suggestions">Suggesties</string>
+     <string name="app_profile_name_work">Werk</string>
+     <string name="app_profile_name_personal">Persoonlijk</string>
+@@ -40,22 +41,49 @@
+     <string name="app_profile_badge_summary"><xliff:g id="glyph">%1$s</xliff:g>, <xliff:g id="color">%2$s</xliff:g></string>
+     <string name="app_profile_badge_glyph">Pictogram</string>
+     <string name="app_profile_badge_color">Kleur</string>
++    <string-array name="app_profile_badge_glyph_names">
++        <item>Werk</item>
++        <item>Thuis</item>
++        <item>Ster</item>
++        <item>Hart</item>
++        <item>Schild</item>
++        <item>Bliksem</item>
++        <item>Vlag</item>
++        <item>Wereldbol</item>
++        <item>Wolk</item>
++        <item>Slot</item>
++        <item>Persoon</item>
++        <item>Bladwijzer</item>
++    </string-array>
++    <string-array name="app_profile_badge_color_names">
++        <item>Blauw</item>
++        <item>Groen</item>
++        <item>Amber</item>
++        <item>Rood</item>
++        <item>Paars</item>
++        <item>Groenblauw</item>
++        <item>Grijs</item>
++        <item>Roze</item>
++    </string-array>
+     <string name="app_profile_access_headline">Wat mag het zien?</string>
+     <string name="app_profile_access_intro">Je kunt dit later wijzigen.</string>
+     <string name="app_profile_files_title">Bestanden en foto\'s</string>
+     <string name="app_profile_files_summary">Alleen wat je kiest</string>
+     <string name="app_profile_contacts_title">Contacten</string>
+-    <string name="app_profile_contacts_off">Uit</string>
+-    <string name="app_profile_contacts_on">Aan</string>
++    <string name="app_profile_contacts_off">Uit — ziet geen contacten</string>
++    <string name="app_profile_contacts_on">Kies contacten na het maken</string>
+     <string name="app_profile_identity_title">Apparaatidentiteit</string>
+     <string name="app_profile_play_title">Google Play</string>
+     <string name="app_profile_create">Maken</string>
+     <string name="app_profile_creating">Profiel wordt gemaakt</string>
+     <string name="app_profile_ready_headline"><xliff:g id="name">%1$s</xliff:g> is klaar</string>
+     <string name="app_profile_ready_intro">Meld je aan met je andere account.</string>
++    <string name="app_profile_choose_contacts_title">Contacten kiezen</string>
++    <string name="app_profile_choose_contacts_summary">Kies welke contacten dit profiel mag zien</string>
+     <string name="app_profile_open">Openen</string>
+     <string name="app_profile_error_generic">Het profiel kon niet worden gemaakt.</string>
+     <string name="app_profile_error_slots_full">Alle profielplekken zijn in gebruik. Verwijder eerst een profiel.</string>
++    <string name="app_profile_error_profiles_full">Maximumaantal profielen bereikt. Verwijder eerst een profiel.</string>
+     <string name="app_profile_error_play">Google Play is niet geïnstalleerd.</string>
+     <string name="app_profile_error_install">De app kon niet in het profiel worden geïnstalleerd.</string>
+     <string name="app_profile_edit_title">Naam en badge bewerken</string>
+diff --git a/res/values/strings_app_profiles.xml b/res/values/strings_app_profiles.xml
+index 9f1fd66..226b834 100644
+--- a/res/values/strings_app_profiles.xml
++++ b/res/values/strings_app_profiles.xml
+@@ -38,6 +38,7 @@
+     <string name="app_profile_name_empty">Enter a name</string>
+     <string name="app_profile_name_taken">A profile of <xliff:g id="app">%1$s</xliff:g> already has this name</string>
+     <string name="app_profile_name_long">Use at most <xliff:g id="count">%1$d</xliff:g> characters</string>
++    <string name="app_profile_name_invalid">Name contains unsupported characters</string>
+     <string name="app_profile_name_suggestions">Suggestions</string>
+ 
+     <string name="app_profile_name_work">Work</string>
+@@ -79,8 +80,8 @@
+     <string name="app_profile_files_title">Files and photos</string>
+     <string name="app_profile_files_summary">Only what you pick</string>
+     <string name="app_profile_contacts_title">Contacts</string>
+-    <string name="app_profile_contacts_off">Off</string>
+-    <string name="app_profile_contacts_on">On</string>
++    <string name="app_profile_contacts_off">Off — sees no contacts</string>
++    <string name="app_profile_contacts_on">Choose contacts after creating</string>
+     <string name="app_profile_identity_title">Device identity</string>
+     <string name="app_profile_play_title">Google Play</string>
+     <string name="app_profile_create">Create</string>
+@@ -89,11 +90,14 @@
+     <!-- Add flow, step 4 -->
+     <string name="app_profile_ready_headline"><xliff:g id="name">%1$s</xliff:g> is ready</string>
+     <string name="app_profile_ready_intro">Sign in with your other account.</string>
++    <string name="app_profile_choose_contacts_title">Choose contacts</string>
++    <string name="app_profile_choose_contacts_summary">Pick which contacts this profile may see</string>
+     <string name="app_profile_open">Open</string>
+ 
+     <!-- Failures of Create -->
+     <string name="app_profile_error_generic">The profile could not be created.</string>
+     <string name="app_profile_error_slots_full">All profile slots are in use. Delete a profile first.</string>
++    <string name="app_profile_error_profiles_full">Maximum number of profiles reached. Delete a profile first.</string>
+     <string name="app_profile_error_play">Google Play is not installed.</string>
+     <string name="app_profile_error_install">The app could not be installed in the profile.</string>
+ 
+diff --git a/res/xml/apps.xml b/res/xml/apps.xml
+index 8233a1f..0c72f25 100644
+--- a/res/xml/apps.xml
++++ b/res/xml/apps.xml
+@@ -75,6 +75,13 @@
+             android:targetPackage="${applicationId}"/>
+     </Preference>
+ 
++    <Preference
++        android:key="app_profiles"
++        android:title="@string/app_profiles_title"
++        android:summary="@string/app_profiles_intro"
++        android:order="-994"
++        settings:controller="com.android.settings.appprofiles.AppProfilesPreferenceController"/>
++
+     <PreferenceCategory
+         android:key="dashboard_tile_placeholder"
+         android:order="10"/>
+diff --git a/src/com/android/settings/accounts/AccountPreferenceController.java b/src/com/android/settings/accounts/AccountPreferenceController.java
+index ee8825c..bf76afa 100644
+--- a/src/com/android/settings/accounts/AccountPreferenceController.java
++++ b/src/com/android/settings/accounts/AccountPreferenceController.java
+@@ -345,8 +345,9 @@ public class AccountPreferenceController extends AbstractPreferenceController
+             }
+             return;
+         }
+-        if (mUm.getUserProperties(userInfo.getUserHandle()).getShowInSettings()
+-                == UserProperties.SHOW_IN_SETTINGS_NO) {
++        if (userInfo.isAppSlotProfile()
++                || mUm.getUserProperties(userInfo.getUserHandle()).getShowInSettings()
++                        == UserProperties.SHOW_IN_SETTINGS_NO) {
+             return;
+         }
+         final Context context = mContext;
+@@ -376,7 +377,7 @@ public class AccountPreferenceController extends AbstractPreferenceController
+             mHelper.enforceRestrictionOnPreference(profileData.removeWorkProfilePreference,
+                     DISALLOW_REMOVE_MANAGED_PROFILE, UserHandle.myUserId());
+             profileData.managedProfilePreference = newManagedProfileSettings();
+-        } else if (userInfo.isCloneProfile()) {
++        } else if (userInfo.usesSharedParentInfrastructure()) {
+             if (mType == ProfileSelectFragment.ProfileType.ALL) {
+                 setCategoryTitleFromDevicePolicyResource(preferenceGroup, CLONE_CATEGORY_HEADER,
+                         com.android.settingslib.R.string.category_clone);
+@@ -402,7 +403,7 @@ public class AccountPreferenceController extends AbstractPreferenceController
+         if (userInfo.isEnabled()) {
+             profileData.authenticatorHelper = new AuthenticatorHelper(context,
+                     userInfo.getUserHandle(), this);
+-            if (!userInfo.isCloneProfile()) {
++            if (!userInfo.usesSharedParentInfrastructure()) {
+                 profileData.addAccountPreference = newAddAccountPreference();
+                 mHelper.enforceRestrictionOnPreference(profileData.addAccountPreference,
+                         DISALLOW_MODIFY_ACCOUNTS, userInfo.id);
+diff --git a/src/com/android/settings/appprofiles/AddAppProfileActivity.java b/src/com/android/settings/appprofiles/AddAppProfileActivity.java
+index 0ee756a..97848f7 100644
+--- a/src/com/android/settings/appprofiles/AddAppProfileActivity.java
++++ b/src/com/android/settings/appprofiles/AddAppProfileActivity.java
+@@ -10,6 +10,7 @@ import android.content.Context;
+ import android.content.Intent;
+ import android.content.pm.ApplicationInfo;
+ import android.content.pm.PackageManager;
++import android.ext.cscopes.ContactScopesApi;
+ import android.net.Uri;
+ import android.os.Bundle;
+ import android.os.UserHandle;
+@@ -40,6 +41,7 @@ public class AddAppProfileActivity extends FragmentActivity implements ProfileDr
+     private static final String TAG = "AddAppProfile";
+     private static final String KEY_STEP = "step";
+     private static final String KEY_CREATED = "created";
++    private static final String KEY_CREATED_SLOT = "created_slot";
+     private static final int STEP_INTRO = 0;
+     private static final int STEP_NAME = 1;
+     private static final int STEP_ACCESS = 2;
+@@ -49,7 +51,9 @@ public class AddAppProfileActivity extends FragmentActivity implements ProfileDr
+     private CharSequence mAppLabel = "";
+     private int mStep = STEP_INTRO;
+     private boolean mCreating;
++    private boolean mPendingDone;
+     private long mCreatedId;
++    private int mCreatedSlotUserId;
+ 
+     @Override
+     protected void onCreate(Bundle savedInstanceState) {
+@@ -60,12 +64,13 @@ public class AddAppProfileActivity extends FragmentActivity implements ProfileDr
+             mDraft.restore(savedInstanceState);
+             mStep = savedInstanceState.getInt(KEY_STEP);
+             mCreatedId = savedInstanceState.getLong(KEY_CREATED);
++            mCreatedSlotUserId = savedInstanceState.getInt(KEY_CREATED_SLOT);
+             pkg = mDraft.packageName;
+         } else {
+             mDraft.packageName = pkg;
+         }
+-        // Only the owner has profiles, and only an app of the owner can have one.
+-        if (!AppProfiles.isOwner() || pkg == null) {
++        // Only the owner has profiles, and only a user-installed third-party app can have one (AP-08, AP-16).
++        if (!AppProfiles.isOwner() || !AppProfiles.canProfilePackage(this, pkg)) {
+             finish();
+             return;
+         }
+@@ -101,6 +106,16 @@ public class AddAppProfileActivity extends FragmentActivity implements ProfileDr
+         mDraft.save(out);
+         out.putInt(KEY_STEP, mStep);
+         out.putLong(KEY_CREATED, mCreatedId);
++        out.putInt(KEY_CREATED_SLOT, mCreatedSlotUserId);
++    }
++
++    @Override
++    protected void onPostResume() {
++        super.onPostResume();
++        if (mPendingDone) {
++            mPendingDone = false;
++            show(STEP_DONE);
++        }
+     }
+ 
+     private void show(int step) {
+@@ -199,7 +214,7 @@ public class AddAppProfileActivity extends FragmentActivity implements ProfileDr
+ 
+     private void afterCreate(AppProfileInfo created, @StringRes int errorText) {
+         mCreating = false;
+-        if (isDestroyed()) {
++        if (isDestroyed() || isFinishing()) {
+             return;
+         }
+         if (created == null) {
+@@ -208,7 +223,29 @@ public class AddAppProfileActivity extends FragmentActivity implements ProfileDr
+             return;
+         }
+         mCreatedId = created.profileId;
+-        show(STEP_DONE);
++        mCreatedSlotUserId = created.slotUserId;
++        if (getSupportFragmentManager().isStateSaved()) {
++            mPendingDone = true;
++        } else {
++            show(STEP_DONE);
++        }
++    }
++
++    int createdSlotUserId() {
++        return mCreatedSlotUserId;
++    }
++
++    /** Opens GrapheneOS Contact Scopes for the newly created profile slot (AP-14). */
++    void openContactScopes() {
++        if (mCreatedSlotUserId <= 0 || mDraft.packageName == null) {
++            return;
++        }
++        try {
++            Intent intent = ContactScopesApi.createConfigActivityIntent(mDraft.packageName);
++            startActivityAsUser(intent, UserHandle.of(mCreatedSlotUserId));
++        } catch (RuntimeException e) {
++            Log.w(TAG, "could not open Contact Scopes", e);
++        }
+     }
+ 
+     private void setBusy(boolean busy) {
+@@ -220,16 +257,29 @@ public class AddAppProfileActivity extends FragmentActivity implements ProfileDr
+ 
+     /** Starts the app of the new profile, in the slot user, then leaves the flow. */
+     private void openProfile() {
+-        AppProfileInfo p = AppProfiles.profile(mCreatedId);
+-        if (p != null) {
++        int slotUserId = mCreatedSlotUserId;
++        String pkg = mDraft.packageName;
++        if (slotUserId <= 0) {
++            AppProfileInfo p = AppProfiles.profile(mCreatedId);
++            if (p != null) {
++                slotUserId = p.slotUserId;
++                pkg = p.packageName;
++            }
++        }
++        if (slotUserId > 0 && pkg != null) {
+             try {
+-                UserHandle slot = UserHandle.of(p.slotUserId);
+-                Context slotContext = createContextAsUser(slot, 0);
+-                Intent launch = slotContext.getPackageManager().getLaunchIntentForPackage(p.packageName);
++                UserHandle slot = UserHandle.of(slotUserId);
++                Context slotContext;
++                try {
++                    slotContext = createContextAsUser(slot, 0);
++                } catch (IllegalStateException e) {
++                    slotContext = createPackageContextAsUser("android", 0, slot);
++                }
++                Intent launch = slotContext.getPackageManager().getLaunchIntentForPackage(pkg);
+                 if (launch != null) {
+                     startActivityAsUser(launch, slot);
+                 }
+-            } catch (RuntimeException e) {
++            } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+                 Log.w(TAG, "could not open the profile", e);
+             }
+         }
+@@ -351,7 +401,22 @@ public class AddAppProfileActivity extends FragmentActivity implements ProfileDr
+     public static final class DoneFragment extends AppProfileSetupFragment {
+         @Override
+         public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
+-            setPreferenceScreen(getPreferenceManager().createPreferenceScreen(requireContext()));
++            Context ctx = requireContext();
++            PreferenceScreen screen = getPreferenceManager().createPreferenceScreen(ctx);
++            setPreferenceScreen(screen);
++            AddAppProfileActivity host = (AddAppProfileActivity) requireActivity();
++            if (host.draft().allowContacts && host.createdSlotUserId() > 0) {
++                PreferenceCategory card = group(ctx, 0);
++                screen.addPreference(card);
++                Preference choose = row(ctx, AppProfiles.glyph(ctx, 10),
++                        getText(R.string.app_profile_choose_contacts_title));
++                choose.setSummary(R.string.app_profile_choose_contacts_summary);
++                choose.setOnPreferenceClickListener(p -> {
++                    host.openContactScopes();
++                    return true;
++                });
++                card.addPreference(choose);
++            }
+         }
+ 
+         @Override
+diff --git a/src/com/android/settings/appprofiles/AppProfileDraft.java b/src/com/android/settings/appprofiles/AppProfileDraft.java
+index c8e2f9a..90c290f 100644
+--- a/src/com/android/settings/appprofiles/AppProfileDraft.java
++++ b/src/com/android/settings/appprofiles/AppProfileDraft.java
+@@ -45,7 +45,11 @@ final class AppProfileDraft {
+     }
+ 
+     String cleanLabel() {
+-        return label.trim();
++        return AppProfiles.stripAllWhitespace(label);
++    }
++
++    boolean hasForbiddenChars() {
++        return AppProfiles.hasForbiddenLabelChars(cleanLabel());
+     }
+ 
+     boolean labelTooLong() {
+diff --git a/src/com/android/settings/appprofiles/AppProfiles.java b/src/com/android/settings/appprofiles/AppProfiles.java
+index 7ceeeb4..6df4865 100644
+--- a/src/com/android/settings/appprofiles/AppProfiles.java
++++ b/src/com/android/settings/appprofiles/AppProfiles.java
+@@ -8,6 +8,7 @@ import android.app.appprofiles.AppProfileInfo;
+ import android.app.appprofiles.IAppProfilesService;
+ import android.app.appprofiles.SlotInfo;
+ import android.content.Context;
++import android.content.pm.ApplicationInfo;
+ import android.content.pm.PackageManager;
+ import android.graphics.drawable.Drawable;
+ import android.os.RemoteException;
+@@ -32,7 +33,9 @@ import java.util.List;
+ public final class AppProfiles {
+     private static final String TAG = "AppProfiles";
+     private static final String SERVICE = "oblivios_app_profiles";
++    private static final String GSF = "com.google.android.gsf";
+     private static final String GMS = "com.google.android.gms";
++    private static final String PLAY_STORE = "com.android.vending";
+ 
+     /** The number of badge colours and glyphs of AppProfileInfo (0..7 and 0..11); Launcher3 and SystemUI draw the same sets. */
+     public static final int COLORS = 8;
+@@ -70,6 +73,72 @@ public final class AppProfiles {
+         }
+     }
+ 
++    /** True when {@code packageName} is a user-installed third-party app allowed to have an App Profile (AP-08). */
++    public static boolean canProfilePackage(Context context, @Nullable String packageName) {
++        if (packageName == null || packageName.isEmpty()
++                || GSF.equals(packageName) || GMS.equals(packageName) || PLAY_STORE.equals(packageName)) {
++            return false;
++        }
++        try {
++            PackageManager pm = context.getPackageManager();
++            ApplicationInfo ai = pm.getApplicationInfo(packageName, 0);
++            if ((ai.flags & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0) {
++                return false;
++            }
++            return pm.checkSignatures(packageName, "android") != PackageManager.SIGNATURE_MATCH;
++        } catch (PackageManager.NameNotFoundException e) {
++            return false;
++        }
++    }
++
++    /** Strips ASCII and Unicode whitespace from both ends, matching AppProfilesStore.sanitizeLabel (AP-15, AP-22). */
++    public static String stripAllWhitespace(@Nullable String raw) {
++        if (raw == null) {
++            return "";
++        }
++        int start = 0;
++        int end = raw.length();
++        while (start < end) {
++            int cp = raw.codePointAt(start);
++            if (!Character.isWhitespace(cp) && !Character.isSpaceChar(cp)) {
++                break;
++            }
++            start += Character.charCount(cp);
++        }
++        while (end > start) {
++            int cp = raw.codePointBefore(end);
++            if (!Character.isWhitespace(cp) && !Character.isSpaceChar(cp)) {
++                break;
++            }
++            end -= Character.charCount(cp);
++        }
++        return raw.substring(start, end);
++    }
++
++    /** True when {@code s} contains control, line/paragraph separator, format/Bidi, or unpaired surrogate chars (AP-15). */
++    public static boolean hasForbiddenLabelChars(@Nullable String s) {
++        if (s == null) {
++            return false;
++        }
++        for (int i = 0; i < s.length(); ) {
++            int cp = s.codePointAt(i);
++            int type = Character.getType(cp);
++            if (Character.isISOControl(cp)
++                    || type == Character.LINE_SEPARATOR
++                    || type == Character.PARAGRAPH_SEPARATOR
++                    || type == Character.FORMAT
++                    || type == Character.SURROGATE) {
++                return true;
++            }
++            i += Character.charCount(cp);
++        }
++        return false;
++    }
++
++    public static int clampIndex(int index, int count) {
++        return index < 0 || index >= count ? 0 : index;
++    }
++
+     public static List<AppProfileInfo> list() {
+         try {
+             IAppProfilesService s = service();
+@@ -169,6 +238,9 @@ public final class AppProfiles {
+             if (m.startsWith("code=" + IAppProfilesService.ERROR_SLOTS_FULL)) {
+                 return R.string.app_profile_error_slots_full;
+             }
++            if (m.startsWith("code=" + IAppProfilesService.ERROR_PROFILES_FULL)) {
++                return R.string.app_profile_error_profiles_full;
++            }
+             if (m.startsWith("code=" + IAppProfilesService.ERROR_GMS_NOT_INSTALLED)) {
+                 return R.string.app_profile_error_play;
+             }
+diff --git a/src/com/android/settings/appprofiles/AppProfilesOverviewActivity.java b/src/com/android/settings/appprofiles/AppProfilesOverviewActivity.java
+index eef1c38..d0eeca9 100644
+--- a/src/com/android/settings/appprofiles/AppProfilesOverviewActivity.java
++++ b/src/com/android/settings/appprofiles/AppProfilesOverviewActivity.java
+@@ -33,9 +33,11 @@ import com.android.settings.spa.app.appinfo.AppInfoSettingsProvider;
+ 
+ import java.util.ArrayList;
+ import java.util.Collections;
++import java.util.HashSet;
+ import java.util.LinkedHashMap;
+ import java.util.List;
+ import java.util.Map;
++import java.util.Set;
+ 
+ /**
+  * "App profiles" (ADR-371, ADR-456): the apps that have a second copy and the names of their profiles, a row to add a profile to
+@@ -68,6 +70,8 @@ public class AppProfilesOverviewActivity extends FragmentActivity {
+     }
+ 
+     public static final class OverviewFragment extends AppProfileSetupFragment {
++        private static final String KEY_SLOT_PLAY_PREFIX = "slot_play_";
++        private final Set<Integer> mBusySlots = new HashSet<>();
+         private volatile boolean mStopped;
+ 
+         @Override
+@@ -88,9 +92,9 @@ public class AppProfilesOverviewActivity extends FragmentActivity {
+             mStopped = false;
+             new Thread(() -> {
+                 final Loaded loaded = new Loaded(AppProfiles.list(), AppProfiles.slots());
+-                Context ctx = getContext();
+-                if (ctx != null && getActivity() != null) {
+-                    getActivity().runOnUiThread(() -> {
++                FragmentActivity activity = getActivity();
++                if (activity != null) {
++                    activity.runOnUiThread(() -> {
+                         if (!mStopped && getContext() != null) {
+                             render(loaded);
+                         }
+@@ -213,21 +217,29 @@ public class AppProfilesOverviewActivity extends FragmentActivity {
+ 
+         private Preference slotPlayRow(Context ctx, SlotInfo slot, int number) {
+             SwitchPreferenceCompat s = new SwitchPreferenceCompat(ctx);
++            s.setKey(KEY_SLOT_PLAY_PREFIX + slot.slotUserId);
+             s.setPersistent(false);
+             s.setIcon(R.drawable.ic_app_profile_play);
+             s.setTitle(getString(R.string.app_profiles_slot_play_title, number));
+             s.setSummary(R.string.app_profiles_play_summary);
+             s.setChecked(slot.gmsEnabled);
++            s.setEnabled(!mBusySlots.contains(slot.slotUserId));
+             s.setOnPreferenceChangeListener((p, v) -> {
+-                setPlay(slot.slotUserId, (Boolean) v, s);
++                setPlay(slot.slotUserId, (Boolean) v);
+                 return false;  // the row follows the service's answer, not the tap
+             });
+             return s;
+         }
+ 
+         /** Installing or removing Play in a slot takes seconds: off the main thread, and the switch moves only on success. */
+-        private void setPlay(int slotUserId, boolean enabled, SwitchPreferenceCompat row) {
+-            row.setEnabled(false);
++        private void setPlay(int slotUserId, boolean enabled) {
++            if (!mBusySlots.add(slotUserId)) {
++                return;
++            }
++            Preference current = getPreferenceScreen().findPreference(KEY_SLOT_PLAY_PREFIX + slotUserId);
++            if (current != null) {
++                current.setEnabled(false);
++            }
+             new Thread(() -> {
+                 boolean ok = false;
+                 try {
+@@ -237,12 +249,21 @@ public class AppProfilesOverviewActivity extends FragmentActivity {
+                     Log.w("AppProfiles", "setSlotGmsEnabled failed", e);
+                 }
+                 final boolean done = ok;
+-                if (getActivity() != null) {
+-                    getActivity().runOnUiThread(() -> {
+-                        row.setEnabled(true);
+-                        if (done) {
+-                            row.setChecked(enabled);
+-                        } else if (getContext() != null) {
++                FragmentActivity activity = getActivity();
++                if (activity != null) {
++                    activity.runOnUiThread(() -> {
++                        mBusySlots.remove(slotUserId);
++                        if (mStopped || getContext() == null) {
++                            return;
++                        }
++                        Preference attached = getPreferenceScreen().findPreference(KEY_SLOT_PLAY_PREFIX + slotUserId);
++                        if (attached instanceof SwitchPreferenceCompat) {
++                            attached.setEnabled(true);
++                            if (done) {
++                                ((SwitchPreferenceCompat) attached).setChecked(enabled);
++                            }
++                        }
++                        if (!done) {
+                             Toast.makeText(getContext(), R.string.app_profiles_play_failed, Toast.LENGTH_LONG).show();
+                         }
+                     });
+@@ -250,7 +271,7 @@ public class AppProfilesOverviewActivity extends FragmentActivity {
+             }, "app-profiles-play").start();
+         }
+ 
+-        /** The apps that can be given a profile: launchable apps of the owner that are not part of the system image. */
++        /** The apps that can be given a profile: launchable third-party apps of the owner (AP-08). */
+         private void pickApp() {
+             Context ctx = requireContext();
+             PackageManager pm = ctx.getPackageManager();
+@@ -258,7 +279,7 @@ public class AppProfilesOverviewActivity extends FragmentActivity {
+             final Map<String, CharSequence> labels = new LinkedHashMap<>();
+             for (ResolveInfo ri : pm.queryIntentActivities(main, 0)) {
+                 ApplicationInfo ai = ri.activityInfo.applicationInfo;
+-                if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) == 0) {
++                if (AppProfiles.canProfilePackage(ctx, ai.packageName)) {
+                     labels.put(ai.packageName, ai.loadLabel(pm));
+                 }
+             }
+diff --git a/src/com/android/settings/appprofiles/AppProfilesPreferenceController.java b/src/com/android/settings/appprofiles/AppProfilesPreferenceController.java
+new file mode 100644
+index 0000000..86e00f6
+--- /dev/null
++++ b/src/com/android/settings/appprofiles/AppProfilesPreferenceController.java
+@@ -0,0 +1,37 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.appprofiles;
++
++import android.content.Context;
++import android.content.Intent;
++
++import androidx.preference.Preference;
++
++import com.android.settings.core.BasePreferenceController;
++
++/**
++ * Exposes "App profiles" in Settings ▸ Apps for the owner user only (AP-13, ADR-274, ADR-371).
++ */
++public class AppProfilesPreferenceController extends BasePreferenceController {
++    public AppProfilesPreferenceController(Context context, String preferenceKey) {
++        super(context, preferenceKey);
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        return AppProfiles.isOwner() && AppProfiles.service() != null
++                ? AVAILABLE
++                : UNSUPPORTED_ON_DEVICE;
++    }
++
++    @Override
++    public boolean handlePreferenceTreeClick(Preference preference) {
++        if (getPreferenceKey().equals(preference.getKey())) {
++            mContext.startActivity(new Intent(mContext, AppProfilesOverviewActivity.class));
++            return true;
++        }
++        return super.handlePreferenceTreeClick(preference);
++    }
++}
+diff --git a/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java b/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
+index 16c96a1..27214bb 100644
+--- a/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
++++ b/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
+@@ -13,6 +13,8 @@ import android.util.Log;
+ import android.view.View;
+ import android.widget.Toast;
+ 
++import androidx.activity.OnBackPressedCallback;
++import androidx.fragment.app.Fragment;
+ import androidx.fragment.app.FragmentActivity;
+ import androidx.preference.PreferenceCategory;
+ import androidx.preference.PreferenceScreen;
+@@ -49,6 +51,14 @@ public class DeleteAppProfileActivity extends FragmentActivity {
+         } catch (PackageManager.NameNotFoundException e) {
+             mAppLabel = p.packageName;
+         }
++        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
++            @Override
++            public void handleOnBackPressed() {
++                if (!mDeleting) {
++                    finish();
++                }
++            }
++        });
+         if (savedInstanceState == null) {
+             getSupportFragmentManager().beginTransaction()
+                     .replace(android.R.id.content, new ConfirmFragment()).commit();
+@@ -63,11 +73,18 @@ public class DeleteAppProfileActivity extends FragmentActivity {
+         return AppProfiles.badgedLabel(this, mAppLabel, mProfileLabel);
+     }
+ 
++    private void cancelDelete() {
++        if (!mDeleting) {
++            finish();
++        }
++    }
++
+     private void delete() {
+         if (mDeleting) {
+             return;
+         }
+         mDeleting = true;
++        setBusy(true);
+         new Thread(() -> {
+             boolean ok = false;
+             try {
+@@ -82,15 +99,26 @@ public class DeleteAppProfileActivity extends FragmentActivity {
+             final boolean deleted = ok;
+             runOnUiThread(() -> {
+                 mDeleting = false;
++                if (isDestroyed() || isFinishing()) {
++                    return;
++                }
+                 if (deleted) {
+                     finish();
+                 } else {
++                    setBusy(false);
+                     Toast.makeText(this, R.string.app_profile_error_generic, Toast.LENGTH_LONG).show();
+                 }
+             });
+         }, "app-profile-delete").start();
+     }
+ 
++    private void setBusy(boolean busy) {
++        Fragment f = getSupportFragmentManager().findFragmentById(android.R.id.content);
++        if (f instanceof ConfirmFragment) {
++            ((ConfirmFragment) f).setBusy(busy);
++        }
++    }
++
+     /** The confirmation: what is erased, what stays, and a bar with Cancel and Delete profile. */
+     public static final class ConfirmFragment extends AppProfileSetupFragment {
+         @Override
+@@ -114,7 +142,12 @@ public class DeleteAppProfileActivity extends FragmentActivity {
+             header(requireContext().getDrawable(R.drawable.ic_delete_accent),
+                     getString(R.string.app_profile_delete_headline, host.badgedLabel()));
+             description(getText(R.string.app_profile_delete_intro));
+-            bar(R.string.cancel, host::finish, R.string.app_profile_delete_title, host::delete);
++            bar(R.string.cancel, host::cancelDelete, R.string.app_profile_delete_title, host::delete);
++        }
++
++        void setBusy(boolean busy) {
++            setPrimaryEnabled(!busy);
++            setSecondaryEnabled(!busy);
+         }
+     }
+ }
+diff --git a/src/com/android/settings/appprofiles/EditAppProfileActivity.java b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
+index d7dbd03..f4accfb 100644
+--- a/src/com/android/settings/appprofiles/EditAppProfileActivity.java
++++ b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
+@@ -11,7 +11,9 @@ import android.os.Bundle;
+ import android.util.Log;
+ import android.widget.Toast;
+ 
++import androidx.activity.OnBackPressedCallback;
+ import androidx.annotation.StringRes;
++import androidx.fragment.app.Fragment;
+ import androidx.fragment.app.FragmentActivity;
+ 
+ import com.android.settings.R;
+@@ -54,6 +56,14 @@ public class EditAppProfileActivity extends FragmentActivity implements ProfileD
+         } catch (PackageManager.NameNotFoundException e) {
+             mAppLabel = p.packageName;
+         }
++        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
++            @Override
++            public void handleOnBackPressed() {
++                if (!mSaving) {
++                    finish();
++                }
++            }
++        });
+         if (savedInstanceState == null) {
+             getSupportFragmentManager().beginTransaction()
+                     .replace(android.R.id.content, new ProfileNameFragment()).commit();
+@@ -93,7 +103,9 @@ public class EditAppProfileActivity extends FragmentActivity implements ProfileD
+ 
+     @Override
+     public void onSecondary() {
+-        finish();
++        if (!mSaving) {
++            finish();
++        }
+     }
+ 
+     @Override
+@@ -102,6 +114,7 @@ public class EditAppProfileActivity extends FragmentActivity implements ProfileD
+             return;
+         }
+         mSaving = true;
++        setBusy(true);
+         final String label = mDraft.cleanLabel();
+         final int color = mDraft.badgeColor;
+         final int glyph = mDraft.badgeGlyph;
+@@ -117,12 +130,23 @@ public class EditAppProfileActivity extends FragmentActivity implements ProfileD
+             final boolean saved = ok;
+             runOnUiThread(() -> {
+                 mSaving = false;
++                if (isDestroyed() || isFinishing()) {
++                    return;
++                }
+                 if (saved) {
+                     finish();
+                 } else {
++                    setBusy(false);
+                     Toast.makeText(this, R.string.app_profile_error_generic, Toast.LENGTH_LONG).show();
+                 }
+             });
+         }, "app-profile-save").start();
+     }
++
++    private void setBusy(boolean busy) {
++        Fragment f = getSupportFragmentManager().findFragmentById(android.R.id.content);
++        if (f instanceof ProfileNameFragment) {
++            ((ProfileNameFragment) f).setBusy(busy);
++        }
++    }
+ }
+diff --git a/src/com/android/settings/appprofiles/ProfileNameFragment.java b/src/com/android/settings/appprofiles/ProfileNameFragment.java
+index 26d9218..07e5061 100644
+--- a/src/com/android/settings/appprofiles/ProfileNameFragment.java
++++ b/src/com/android/settings/appprofiles/ProfileNameFragment.java
+@@ -17,6 +17,7 @@ import android.widget.ImageView;
+ import android.widget.LinearLayout;
+ import android.widget.TextView;
+ 
++import androidx.fragment.app.FragmentActivity;
+ import androidx.preference.EditTextPreference;
+ import androidx.preference.Preference;
+ import androidx.preference.PreferenceCategory;
+@@ -24,6 +25,7 @@ import androidx.preference.PreferenceScreen;
+ 
+ import com.android.settings.R;
+ 
++import java.util.List;
+ import java.util.Locale;
+ 
+ /**
+@@ -41,6 +43,8 @@ public final class ProfileNameFragment extends AppProfileSetupFragment {
+     private ProfileDraftHost mHost;
+     private EditTextPreference mName;
+     private Preference mBadge;
++    private List<AppProfileInfo> mExistingProfiles;
++    private boolean mBusy;
+ 
+     @Override
+     public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
+@@ -56,6 +60,7 @@ public final class ProfileNameFragment extends AppProfileSetupFragment {
+         mName.setPersistent(false);
+         mName.setTitle(R.string.app_profile_name_title);
+         mName.setDialogTitle(R.string.app_profile_name_title);
++        mName.setOnBindEditTextListener(editText -> editText.setSingleLine(true));
+         mName.setOnPreferenceChangeListener((p, value) -> {
+             mHost.draft().label = String.valueOf(value);
+             refresh();
+@@ -94,20 +99,57 @@ public final class ProfileNameFragment extends AppProfileSetupFragment {
+         description(getText(R.string.app_profile_name_intro));
+         bar(mHost.secondaryText(), mHost::onSecondary, mHost.primaryText(), mHost::onPrimary);
+         refresh();
++        loadExistingProfiles();
++    }
++
++    /** Disables buttons while the host activity saves changes (AP-16). */
++    void setBusy(boolean busy) {
++        mBusy = busy;
++        setSecondaryEnabled(!busy);
++        if (busy) {
++            setPrimaryEnabled(false);
++        } else if (isAdded() && getView() != null) {
++            refresh();
++        }
++    }
++
++    /** Loads sibling profiles off the UI thread so typing never blocks on Binder IPC (AP-15). */
++    private void loadExistingProfiles() {
++        final String pkg = mHost.draft().packageName;
++        new Thread(() -> {
++            final List<AppProfileInfo> list = AppProfiles.listForPackage(pkg);
++            FragmentActivity activity = getActivity();
++            if (activity != null) {
++                activity.runOnUiThread(() -> {
++                    if (!isAdded() || getView() == null) {
++                        return;
++                    }
++                    mExistingProfiles = list;
++                    refresh();
++                });
++            }
++        }, "app-profile-names").start();
+     }
+ 
+     /** Shows the draft in the rows and lets the bar go on only for a name the service will take. */
+     private void refresh() {
+-        Context ctx = requireContext();
++        Context ctx = getContext();
++        if (ctx == null) {
++            return;
++        }
+         AppProfileDraft d = mHost.draft();
+         mName.setText(d.label);
+         String problem = problem(d);
+         mName.setSummary(problem != null ? problem : d.cleanLabel());
+         String[] glyphs = getResources().getStringArray(R.array.app_profile_badge_glyph_names);
+         String[] colors = getResources().getStringArray(R.array.app_profile_badge_color_names);
++        int gIdx = AppProfiles.clampIndex(d.badgeGlyph, glyphs.length);
++        int cIdx = AppProfiles.clampIndex(d.badgeColor, colors.length);
+         mBadge.setIcon(AppProfiles.badge(ctx, d.badgeGlyph, d.badgeColor));
+-        mBadge.setSummary(getString(R.string.app_profile_badge_summary, glyphs[d.badgeGlyph], colors[d.badgeColor]));
+-        setPrimaryEnabled(problem == null && !d.cleanLabel().isEmpty());
++        mBadge.setSummary(getString(R.string.app_profile_badge_summary,
++                glyphs.length > 0 ? glyphs[gIdx] : "",
++                colors.length > 0 ? colors[cIdx] : ""));
++        setPrimaryEnabled(!mBusy && mExistingProfiles != null && problem == null && !d.cleanLabel().isEmpty());
+     }
+ 
+     /** Why the name cannot be used, in words, or null when it can. An empty name is a prompt, not yet a fault. */
+@@ -116,13 +158,18 @@ public final class ProfileNameFragment extends AppProfileSetupFragment {
+         if (label.isEmpty()) {
+             return getString(R.string.app_profile_name_empty);
+         }
++        if (d.hasForbiddenChars()) {
++            return getString(R.string.app_profile_name_invalid);
++        }
+         if (d.labelTooLong()) {
+             return getString(R.string.app_profile_name_long, AppProfileDraft.MAX_LABEL_CHARS);
+         }
+-        for (AppProfileInfo p : AppProfiles.listForPackage(d.packageName)) {
+-            if (p.profileId != mHost.editingProfileId()
+-                    && p.label.toLowerCase(Locale.ROOT).equals(label.toLowerCase(Locale.ROOT))) {
+-                return getString(R.string.app_profile_name_taken, mHost.appLabel());
++        if (mExistingProfiles != null) {
++            for (AppProfileInfo p : mExistingProfiles) {
++                if (p.profileId != mHost.editingProfileId()
++                        && p.label.toLowerCase(Locale.ROOT).equals(label.toLowerCase(Locale.ROOT))) {
++                    return getString(R.string.app_profile_name_taken, mHost.appLabel());
++                }
+             }
+         }
+         return null;
+@@ -157,7 +204,8 @@ public final class ProfileNameFragment extends AppProfileSetupFragment {
+             colorGrid.removeAllViews();
+             for (int g = 0; g < AppProfiles.GLYPHS; g++) {
+                 final int glyph = g;
+-                ImageView v = cell(ctx, glyphNames[g]);
++                ImageView v = cell(ctx, glyphNames.length > 0
++                        ? glyphNames[AppProfiles.clampIndex(g, glyphNames.length)] : "");
+                 v.setImageDrawable(AppProfiles.badge(ctx, glyph, d.badgeColor));
+                 v.setPadding(dp(10), dp(10), dp(10), dp(10));
+                 v.setBackground(glyph == d.badgeGlyph ? ring(ctx) : null);
+@@ -170,7 +218,8 @@ public final class ProfileNameFragment extends AppProfileSetupFragment {
+             }
+             for (int c = 0; c < AppProfiles.COLORS; c++) {
+                 final int color = c;
+-                ImageView v = cell(ctx, colorNames[c]);
++                ImageView v = cell(ctx, colorNames.length > 0
++                        ? colorNames[AppProfiles.clampIndex(c, colorNames.length)] : "");
+                 GradientDrawable dot = new GradientDrawable();
+                 dot.setShape(GradientDrawable.OVAL);
+                 dot.setColor(AppProfiles.color(ctx, color));
+diff --git a/src/com/android/settings/dashboard/profileselector/ProfileSelectDialog.java b/src/com/android/settings/dashboard/profileselector/ProfileSelectDialog.java
+index b276a39..cb184bb 100644
+--- a/src/com/android/settings/dashboard/profileselector/ProfileSelectDialog.java
++++ b/src/com/android/settings/dashboard/profileselector/ProfileSelectDialog.java
+@@ -185,7 +185,7 @@ public class ProfileSelectDialog extends DialogFragment implements UserAdapter.O
+         for (int i = userHandles.size() - 1; i >= 0; i--) {
+             UserInfo userInfo = userManager.getUserInfo(userHandles.get(i).getIdentifier());
+             if (userInfo == null
+-                    || userInfo.isCloneProfile()
++                    || userInfo.usesSharedParentInfrastructure()
+                     || Utils.shouldHideUser(userHandles.get(i), userManager)) {
+                 if (DEBUG) {
+                     Log.d(TAG, "Delete the user: " + userHandles.get(i).getIdentifier());
+@@ -218,7 +218,7 @@ public class ProfileSelectDialog extends DialogFragment implements UserAdapter.O
+         for (UserHandle userHandle : List.copyOf(tile.pendingIntentMap.keySet())) {
+             UserInfo userInfo = userManager.getUserInfo(userHandle.getIdentifier());
+             if (userInfo == null
+-                    || userInfo.isCloneProfile()
++                    || userInfo.usesSharedParentInfrastructure()
+                     || Utils.shouldHideUser(userHandle, userManager)) {
+                 if (DEBUG) {
+                     Log.d(TAG, "Delete the user: " + userHandle.getIdentifier());
+diff --git a/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt b/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
+index 9a2715d..a53b424 100644
+--- a/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
++++ b/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
+@@ -22,6 +22,7 @@ import com.android.settings.appprofiles.AppProfiles
+ import com.android.settings.appprofiles.DeleteAppProfileActivity
+ import com.android.settings.appprofiles.EditAppProfileActivity
+ import com.android.settingslib.spa.framework.compose.LifecycleEffect
++import com.android.settingslib.spa.framework.compose.LocalNavController
+ import com.android.settingslib.spa.widget.preference.Preference
+ import com.android.settingslib.spa.widget.preference.PreferenceModel
+ 
+@@ -35,13 +36,16 @@ import com.android.settingslib.spa.widget.preference.PreferenceModel
+ fun AppProfilesPreference(app: ApplicationInfo) {
+     if (!AppProfiles.isOwner() ||
+         UserHandle.getAppId(app.uid) < Process.FIRST_APPLICATION_UID ||
+-        (app.flags and ApplicationInfo.FLAG_SYSTEM) != 0
++        (app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
+     ) {
+         return
+     }
+     val context = LocalContext.current
+     val userId = UserHandle.getUserId(app.uid)
+     if (userId == UserHandle.USER_SYSTEM) {
++        if (!AppProfiles.canProfilePackage(context, app.packageName)) {
++            return
++        }
+         // Read again whenever the page comes back: the pages that the row opens change the answer.
+         var names by remember(app.packageName) { mutableStateOf(profileNames(context, app.packageName)) }
+         LifecycleEffect(onStart = { names = profileNames(context, app.packageName) })
+@@ -54,19 +58,30 @@ fun AppProfilesPreference(app: ApplicationInfo) {
+         })
+         return
+     }
+-    val profile = remember(app.packageName, userId) { AppProfiles.profileOf(app.packageName, userId) } ?: return
++    val navController = LocalNavController.current
++    var profile by remember(app.packageName, userId) { mutableStateOf(AppProfiles.profileOf(app.packageName, userId)) }
++    val wasProfile = remember(app.packageName, userId) { profile != null }
++    LifecycleEffect(onStart = {
++        val latest = AppProfiles.profileOf(app.packageName, userId)
++        profile = latest
++        // AP-16: leave stale App Info immediately after DeleteAppProfileActivity removes this profile/slot.
++        if (wasProfile && latest == null) {
++            navController.navigateBack()
++        }
++    })
++    val current = profile ?: return
+     Preference(object : PreferenceModel {
+         override val title = stringResource(R.string.app_profile_edit_title)
+         override val onClick = {
+             context.startActivity(
+                 Intent(context, EditAppProfileActivity::class.java)
+-                    .putExtra(EditAppProfileActivity.EXTRA_PROFILE_ID, profile.profileId)
++                    .putExtra(EditAppProfileActivity.EXTRA_PROFILE_ID, current.profileId)
+             )
+         }
+     })
+     Preference(object : PreferenceModel {
+         override val title = stringResource(R.string.app_profile_delete_title)
+-        override val onClick = { startDeleteProfile(context, profile.profileId) }
++        override val onClick = { startDeleteProfile(context, current.profileId) }
+     })
+ }
+ 
+diff --git a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
+index 4290072..0170009 100644
+--- a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
++++ b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
+@@ -21,11 +21,17 @@ import android.app.appprofiles.AppProfileInfo
+ import android.app.settings.SettingsEnums
+ import android.content.Intent
+ import android.content.pm.ApplicationInfo
++import android.content.pm.IPackageDeleteObserver
++import android.content.pm.PackageManager
+ import android.os.Handler
+ import android.os.Looper
+ import android.os.UserHandle
+ import android.os.UserManager
++import android.util.Log
++import android.widget.Toast
+ import androidx.compose.runtime.Composable
++import com.android.settings.Utils
++import com.android.settings.applications.appinfo.AppInfoDashboardFragment
+ import com.android.settings.utils.HsuUtils
+ import androidx.compose.runtime.remember
+ import androidx.compose.ui.graphics.vector.ImageVector
+@@ -40,6 +46,9 @@ import com.android.settingslib.spaprivileged.model.app.userHandle
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.flow.flow
+ import kotlinx.coroutines.flow.flowOn
++import java.util.concurrent.CountDownLatch
++import java.util.concurrent.TimeUnit
++import java.util.concurrent.atomic.AtomicInteger
+ import kotlin.concurrent.thread
+ 
+ class AppUninstallButton(private val packageInfoPresenter: PackageInfoPresenter) {
+@@ -99,7 +108,7 @@ class AppUninstallButton(private val packageInfoPresenter: PackageInfoPresenter)
+                     startDeleteProfile(context, it.profileId)
+                     return
+                 }
+-            } else {
++            } else if (AppProfiles.canProfilePackage(context, app.packageName)) {
+                 val profiles = AppProfiles.listForPackage(app.packageName)
+                 if (profiles.isNotEmpty()) {
+                     askWhichCopiesToUninstall(app, profiles)
+@@ -111,8 +120,9 @@ class AppUninstallButton(private val packageInfoPresenter: PackageInfoPresenter)
+     }
+ 
+     /**
+-     * "Only Personal, keep Work" uninstalls the app of the owner and leaves the profiles; "Every Messenger, with all data" deletes
+-     * the profiles first (the service removes a slot that becomes empty) and then uninstalls the app for every user.
++     * "Only Personal, keep Work" opens the stock uninstall dialog for User 0 only; "Every Messenger, with all data"
++     * uninstalls User 0's copy and deletes only the listed App Profiles after confirmation — never deleting before
++     * confirmation and never passing DELETE_ALL_USERS (which would wipe Private Space / Work Profile copies, AP-06).
+      */
+     private fun askWhichCopiesToUninstall(app: ApplicationInfo, profiles: List<AppProfileInfo>) {
+         val label = app.loadLabel(context.packageManager)
+@@ -131,17 +141,13 @@ class AppUninstallButton(private val packageInfoPresenter: PackageInfoPresenter)
+             ) { _, which -> all = which == 1 }
+             .setPositiveButton(R.string.app_profile_uninstall_ok) { _, _ ->
+                 if (!all) {
+-                    packageInfoPresenter.startUninstallActivity()
++                    packageInfoPresenter.startUninstallActivity(forAllUsers = false)
+                 } else {
+-                    // Binder calls that create and remove users take seconds: off the main thread, then the stock uninstall.
+-                    thread(name = "app-profile-uninstall") {
+-                        runCatching {
+-                            val service = AppProfiles.service()
+-                            profiles.forEach { service?.deleteProfile(it.profileId) }
+-                        }
+-                        Handler(Looper.getMainLooper()).post {
+-                            packageInfoPresenter.startUninstallActivity(forAllUsers = true)
+-                        }
++                    val runUninstall = { uninstallOwnerAndAppProfiles(app.packageName, profiles) }
++                    if (Utils.isProtectedPackage(context, app.packageName)) {
++                        AppInfoDashboardFragment.showLockScreen(context) { runUninstall() }
++                    } else {
++                        runUninstall()
+                     }
+                 }
+             }
+@@ -149,6 +155,51 @@ class AppUninstallButton(private val packageInfoPresenter: PackageInfoPresenter)
+             .show()
+     }
+ 
++    private fun uninstallOwnerAndAppProfiles(packageName: String, profiles: List<AppProfileInfo>) {
++        packageInfoPresenter.logAction(SettingsEnums.ACTION_SETTINGS_UNINSTALL_APP)
++        val appContext = context.applicationContext
++        thread(name = "app-profile-uninstall") {
++            val latch = CountDownLatch(1)
++            val resultCode = AtomicInteger(PackageManager.DELETE_FAILED_INTERNAL_ERROR)
++            val observer = object : IPackageDeleteObserver.Stub() {
++                override fun packageDeleted(pkg: String?, returnCode: Int) {
++                    resultCode.set(returnCode)
++                    latch.countDown()
++                }
++            }
++            var ok = false
++            try {
++                appContext.packageManager.deletePackageAsUser(
++                    packageName, observer, 0, UserHandle.USER_SYSTEM
++                )
++                ok = latch.await(15_000L, TimeUnit.MILLISECONDS)
++                    && resultCode.get() == PackageManager.DELETE_SUCCEEDED
++            } catch (e: Exception) {
++                Log.w("AppUninstallButton", "deletePackageAsUser failed for $packageName", e)
++            }
++            if (ok) {
++                val service = AppProfiles.service()
++                if (service == null) {
++                    ok = false
++                } else {
++                    for (p in profiles) {
++                        try {
++                            service.deleteProfile(p.profileId)
++                        } catch (e: Exception) {
++                            Log.w("AppUninstallButton", "deleteProfile failed for ${p.profileId}", e)
++                            ok = false
++                        }
++                    }
++                }
++            }
++            if (!ok) {
++                Handler(Looper.getMainLooper()).post {
++                    Toast.makeText(appContext, R.string.app_profile_error_generic, Toast.LENGTH_LONG).show()
++                }
++            }
++        }
++    }
++
+     private fun isCloneApp(app: ApplicationInfo): Boolean {
+         val userInfo = userManager.getUserInfo(UserHandle.getUserId(app.uid))
+         return userInfo != null && userInfo.isCloneProfile
+-- 
+2.47.3

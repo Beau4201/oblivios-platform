@@ -56,10 +56,10 @@ public final class ExitAppsActivity extends SpaceActivity {
         });
 
         private static final class Identities {
-            /** Null when the service cannot say. */
+            /** Keys "userId/pkg" of configured apps; null when the service cannot say. */
             Set<String> configured;
             CompartmentsAppPolicy defaults;
-            /** The identity of each configured app (a profile or ProfileRows.IDENTITY_CUSTOM), IDENTITY_UNKNOWN when the service cannot say. */
+            /** Key "userId/pkg" -> identity (a profile or ProfileRows.IDENTITY_CUSTOM), IDENTITY_UNKNOWN when unreadable. */
             final Map<String, Integer> own = new HashMap<>();
         }
 
@@ -146,7 +146,7 @@ public final class ExitAppsActivity extends SpaceActivity {
             List<Presenter.AppRow> list = Presenter.appRows(s.choices, userId, index.listed, query);
             StringBuilder shape = new StringBuilder(query).append('#');
             for (Presenter.AppRow r : list) {
-                shape.append(r.pkg).append(',');
+                shape.append(AppIndex.keyOf(r.userId, r.pkg)).append(',');
             }
             if (!shape.toString().equals(built)) {
                 screen.removeAll();
@@ -157,17 +157,18 @@ public final class ExitAppsActivity extends SpaceActivity {
                 PreferenceCategory apps = group(ctx);
                 screen.addPreference(apps);
                 for (Presenter.AppRow r : list) {
+                    String rowKey = AppIndex.keyOf(r.userId, r.pkg);
                     Preference p = new Preference(ctx);
-                    p.setKey(r.pkg);
+                    p.setKey(rowKey);
                     p.setPersistent(false);
                     p.setTitle(r.label);
                     p.setSingleLineTitle(true);
-                    Drawable icon = index.icons.get(r.pkg);
+                    Drawable icon = index.icon(r.userId, r.pkg);
                     if (icon != null) {
                         p.setIcon(icon);
                     }
-                    p.setIntent(ExitAppActivity.intentFor(ctx, userId, r.pkg));
-                    rows.put(r.pkg, p);
+                    p.setIntent(ExitAppActivity.intentFor(ctx, r.userId, r.pkg));
+                    rows.put(rowKey, p);
                     apps.addPreference(p);
                 }
                 built = shape.toString();
@@ -178,29 +179,70 @@ public final class ExitAppsActivity extends SpaceActivity {
         }
 
         /**
-         * The identity of an app (ADR-209): its own when the user set it (Custom when a detail differs), else the default for
-         * new apps; one call per configured app and one for the defaults, however long the list is. Runs on the worker thread.
+         * The identity of an app (ADR-209, AP-02): its own when the user set it (Custom when a detail differs), else the default for
+         * new apps; reads all configured entries across User 0 + App Profile slots (or the Private Space when targeted).
          */
         private Identities read() {
             Identities v = new Identities();
             if (!profiles.available()) {
                 return v;
             }
-            Set<String> set = profiles.getConfiguredOf(userId);
+            String[] rawEntries = profiles.getConfiguredApps();
             v.defaults = profiles.getDefaults();
-            if (set == null || v.defaults == null) {
+            if (rawEntries == null || v.defaults == null) {
                 return v;
             }
-            v.configured = set;
-            for (String pkg : set) {
-                v.own.put(pkg, ownIdentity(pkg));
+            Context ctx = getContext();
+            Map<Integer, Boolean> skipUser = new HashMap<>();
+            Set<String> set = new java.util.HashSet<>();
+            for (String entry : rawEntries) {
+                int slash = entry.indexOf('/');
+                int entryUser;
+                String entryPkg;
+                if (slash > 0 && slash + 1 < entry.length()) {
+                    try {
+                        entryUser = Integer.parseInt(entry.substring(0, slash));
+                    } catch (NumberFormatException e) {
+                        continue;
+                    }
+                    entryPkg = entry.substring(slash + 1);
+                } else {
+                    entryUser = 0;
+                    entryPkg = entry;
+                }
+                if (userId != 0) {
+                    if (entryUser != userId) {
+                        continue;
+                    }
+                } else if (entryUser != 0) {
+                    // User 0's Compartments ▸ Apps lists User 0 and APP_SLOT copies only; never read Private Space.
+                    boolean skip = skipUser.computeIfAbsent(entryUser, u -> {
+                        if (ctx == null) {
+                            return true;
+                        }
+                        try {
+                            android.os.UserManager um = AndroidPlatform.contextAsUser(ctx, android.os.UserHandle.of(u))
+                                    .getSystemService(android.os.UserManager.class);
+                            return !AppProfilesClient.isAppSlotProfile(um);
+                        } catch (RuntimeException e) {
+                            return true;
+                        }
+                    });
+                    if (skip) {
+                        continue;
+                    }
+                }
+                String k = AppIndex.keyOf(entryUser, entryPkg);
+                set.add(k);
+                v.own.put(k, ownIdentity(entryUser, entryPkg));
             }
+            v.configured = set;
             return v;
         }
 
         /** The identity the user set for an app (Custom included), or IDENTITY_UNKNOWN when the service cannot say. */
-        private int ownIdentity(String pkg) {
-            CompartmentsAppPolicy a = profiles.getAppForUser(userId, pkg);
+        private int ownIdentity(int targetUserId, String pkg) {
+            CompartmentsAppPolicy a = profiles.getAppForUser(targetUserId, pkg);
             if (a == null) {
                 return ProfileRows.IDENTITY_UNKNOWN;
             }
@@ -216,19 +258,22 @@ public final class ExitAppsActivity extends SpaceActivity {
             if (getContext() == null) {
                 return;
             }
+            boolean privateSpace = ((SpaceActivity) requireActivity()).isPrivateSpace();
             Identities v = identities;
             for (Presenter.AppRow r : listed) {
-                Preference p = rows.get(r.pkg);
+                String rowKey = AppIndex.keyOf(r.userId, r.pkg);
+                Preference p = rows.get(rowKey);
                 if (p != null) {
                     String address = getString(hintOf(r.choice));
                     String identity = null;
-                    if (index.platform.contains(r.pkg)) {
+                    if (index.isPlatform(r.userId, r.pkg)) {
                         identity = getString(R.string.identity_system);
                     } else if (v != null && v.configured != null) {
-                        if (!v.configured.contains(r.pkg)) {
-                            identity = getString(ProfileText.profileName(ProfileRows.defaultOf(userId, v.defaults.profile)));
+                        if (!v.configured.contains(rowKey)) {
+                            identity = getString(ProfileText.profileName(
+                                    ProfileRows.defaultOf(privateSpace, v.defaults.profile)));
                         } else {
-                            Integer read = v.own.get(r.pkg);
+                            Integer read = v.own.get(rowKey);
                             int own = read == null ? ProfileRows.IDENTITY_UNKNOWN : read;
                             identity = own == ProfileRows.IDENTITY_UNKNOWN ? null
                                     : getString(own == ProfileRows.IDENTITY_CUSTOM ? R.string.identity_custom : ProfileText.profileName(own));

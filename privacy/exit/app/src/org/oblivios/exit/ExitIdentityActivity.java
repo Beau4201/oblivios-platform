@@ -59,6 +59,8 @@ public final class ExitIdentityActivity extends SpaceActivity {
         /** What the service reports, read off the main thread (X1, G8). */
         private static final class Loaded {
             boolean available;
+            boolean privateSpace;
+            String profileLabel;
             CompartmentsAppPolicy defaults;
             CompartmentsAppPolicy app;
             boolean configured;
@@ -107,6 +109,10 @@ public final class ExitIdentityActivity extends SpaceActivity {
             if (!l.available) {
                 return l;
             }
+            l.privateSpace = getActivity() instanceof SpaceActivity
+                    && ((SpaceActivity) getActivity()).isPrivateSpace();
+            l.profileLabel = (pkg != null && userId != 0 && !l.privateSpace)
+                    ? AppProfilesClient.profileLabel(userId, pkg) : null;
             l.defaults = profiles.getDefaults();
             l.app = pkg == null ? null : profiles.getAppForUser(userId, pkg);
             Set<String> configured = pkg == null ? null : profiles.getConfiguredOf(userId);
@@ -140,11 +146,13 @@ public final class ExitIdentityActivity extends SpaceActivity {
                 selected = defaults.profile;
                 choices = ProfileRows.profileChoices(true);
             } else {
-                description(getString(R.string.identity_app_description, packages.getApplicationLabel(info)));
+                String display = AppProfilesClient.formatDisplayName(
+                        String.valueOf(packages.getApplicationLabel(info)), l.profileLabel);
+                description(getString(R.string.identity_app_description, display));
                 selected = ProfileRows.selectedChoice(l.configured, app.profile);
                 choices = ProfileRows.profileChoices(false);
                 radios.addPreference(radio(ctx, ProfileRows.CHOICE_FOLLOW_DEFAULT, selected, R.string.identity_follow_default,
-                        getString(R.string.identity_follow_default_summary, getString(ProfileText.profileName(ProfileRows.defaultOf(userId, defaults.profile))))));
+                        getString(R.string.identity_follow_default_summary, getString(ProfileText.profileName(ProfileRows.defaultOf(l.privateSpace, defaults.profile))))));
             }
             for (int profile : choices) {
                 radios.addPreference(radio(ctx, profile, selected, ProfileText.profileName(profile),

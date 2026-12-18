@@ -1,0 +1,149 @@
+From ac363c214653c1b70fb83d983290f6768a87ad0c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 17 Dec 2026 19:08:10 +0100
+Subject: [PATCH] app-profiles: disable every Settings component in a slot
+ (AP-REV-15)
+
+Settings shares the system uid and sits in every APP_SLOT user since the
+audit fix of AP-03, with only its two launcher components disabled: a
+slot app could start any of its other exported components. The owner's
+createContextAsUser, the reason it is installed there, reads the
+application info only, which ignores component states. Disable every
+activity, alias, service, receiver and provider of Settings in the slot
+in one call, at slot creation and at each boot. The package as a whole
+cannot be disabled: Settings is a required package.
+
+Slot creation fails closed: when the components cannot be disabled the
+new user, not yet started, is removed. No host test reaches the service;
+the chain is read in the build tree. Not reached by any check: the
+launcher's App info of a slot app (now opens nothing, as before AP-03)
+and slot apps that start a Settings intent (ActivityNotFoundException).
+---
+ .../appprofiles/AppProfilesService.java       | 65 +++++++++++++++----
+ .../server/pm/UserSystemPackageInstaller.java |  4 +-
+ 2 files changed, 53 insertions(+), 16 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index a3b4aed..36947ca 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -15,10 +15,12 @@ import android.content.Context;
+ import android.content.Intent;
+ import android.content.IntentFilter;
+ import android.content.pm.ApplicationInfo;
++import android.content.pm.ComponentInfo;
+ import android.content.pm.GosPackageState;
+ import android.content.pm.GosPackageStateFlag;
+ import android.content.pm.IPackageDeleteObserver;
+ import android.content.pm.IPackageManager;
++import android.content.pm.PackageInfo;
+ import android.content.pm.PackageManager;
+ import android.content.pm.UserInfo;
+ import android.ext.PackageId;
+@@ -78,10 +80,6 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+             "org.oblivios.appprofiles.ACTION_PROFILES_CHANGED";
+ 
+     private static final String SETTINGS_PACKAGE = "com.android.settings";
+-    private static final String[] SETTINGS_HIDDEN_COMPONENTS = new String[] {
+-            "com.android.settings.Settings",
+-            "com.android.settings.Settings$CreateShortcutActivity",
+-    };
+     private static final long PACKAGE_DELETE_TIMEOUT_MS = 15_000L;
+ 
+     private static final String[] GMS_PACKAGES = new String[] {
+@@ -179,20 +177,55 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+             } catch (RemoteException e) {
+                 Slog.w(TAG, "Failed to install Settings into existing slot " + slotUserId, e);
+             }
+-            hideSettingsLauncherInSlot(slotUserId);
++            disableSettingsInSlot(slotUserId);
+         }
+     }
+ 
+-    private void hideSettingsLauncherInSlot(int slotUserId) {
++    /**
++     * ObliviOS (AP-REV-15): Settings shares the system uid, so its copy in a slot is there only as the target of the
++     * owner's {@code createContextAsUser} (AP-03), which reads the application info and no component state. Every
++     * component (activities with their aliases, services, receivers, providers) is disabled in the slot, so a slot app
++     * can start, bind, query or send to none of them. Components and not the package: Settings is a required package
++     * ({@code system-required-packages.xml}) and the package manager refuses to disable one as a whole. Read again at
++     * every boot, so a component that an update adds is disabled too.
++     *
++     * @return false when a component of Settings in the slot may still be enabled
++     */
++    private boolean disableSettingsInSlot(int slotUserId) {
+         final IPackageManager ipm = AppGlobals.getPackageManager();
+-        for (String cls : SETTINGS_HIDDEN_COMPONENTS) {
+-            try {
+-                ipm.setComponentEnabledSetting(new ComponentName(SETTINGS_PACKAGE, cls),
+-                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+-                        PackageManager.DONT_KILL_APP, slotUserId, mContext.getPackageName());
+-            } catch (RemoteException | IllegalArgumentException e) {
+-                Slog.w(TAG, "Failed to hide " + cls + " in slot " + slotUserId, e);
++        try {
++            final PackageInfo info = ipm.getPackageInfo(SETTINGS_PACKAGE,
++                    PackageManager.GET_ACTIVITIES | PackageManager.GET_SERVICES
++                            | PackageManager.GET_RECEIVERS | PackageManager.GET_PROVIDERS
++                            | PackageManager.MATCH_DISABLED_COMPONENTS, slotUserId);
++            if (info == null) {
++                Slog.w(TAG, "Settings is not installed in slot " + slotUserId);
++                return true;
+             }
++            final List<PackageManager.ComponentEnabledSetting> settings = new ArrayList<>();
++            addDisabled(settings, info.activities);
++            addDisabled(settings, info.services);
++            addDisabled(settings, info.receivers);
++            addDisabled(settings, info.providers);
++            if (!settings.isEmpty()) {
++                ipm.setComponentEnabledSettings(settings, slotUserId, mContext.getPackageName());
++            }
++            return true;
++        } catch (RemoteException | IllegalArgumentException | SecurityException e) {
++            Slog.e(TAG, "Failed to disable Settings in slot " + slotUserId, e);
++            return false;
++        }
++    }
++
++    private static void addDisabled(List<PackageManager.ComponentEnabledSetting> out,
++            @Nullable ComponentInfo[] components) {
++        if (components == null) {
++            return;
++        }
++        for (ComponentInfo c : components) {
++            out.add(new PackageManager.ComponentEnabledSetting(
++                    new ComponentName(SETTINGS_PACKAGE, c.name),
++                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP));
+         }
+     }
+ 
+@@ -592,7 +625,11 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+                 if (info == null) {
+                     return -1;
+                 }
+-                hideSettingsLauncherInSlot(info.id);
++                if (!disableSettingsInSlot(info.id)) {
++                    // AP-REV-15: fail closed; the user is not started yet, so nothing of it has run.
++                    stopAndRemoveSlotUser(info.id);
++                    return -1;
++                }
+                 return info.id;
+             } catch (UserManager.CheckedUserOperationException e) {
+                 Slog.w(TAG, "createAppSlotUser failed", e);
+diff --git a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
+index 557aeac..561310a 100644
+--- a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
++++ b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
+@@ -522,8 +522,8 @@ class UserSystemPackageInstaller {
+      * because SystemUI/WM Shell (PRF-023) and 20+ Settings screens (AP-03) create a context of
+      * their own package for every profile of the current user; neither runs a persistent slot
+      * process (SystemUI's BootReceiver is systemUserOnly, BroadcastSkipPolicy skips manifest
+-     * broadcasts to Settings in APP_SLOT users, Settings' launcher icon is disabled in slots, and
+-     * OomAdjuster kills cached-empty system processes of a slot).
++     * broadcasts to Settings in APP_SLOT users, every Settings component is disabled in slots
++     * (AP-REV-15), and OomAdjuster kills cached-empty system processes of a slot).
+      */
+     @VisibleForTesting
+     static final Set<String> APP_SLOT_ALLOWLIST = Set.of(
+-- 
+2.47.3
+
