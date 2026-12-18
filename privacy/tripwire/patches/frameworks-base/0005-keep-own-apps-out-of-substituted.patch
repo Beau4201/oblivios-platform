@@ -1,17 +1,16 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From 7fe2c99ab93f20f902bcb967d586a0f79daac675 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
-Date: Thu, 17 Dec 2026 15:05:48 +0100
+Date: Fri, 18 Dec 2026 04:26:25 +0100
 Subject: [PATCH] tripwire: keep the owner's own apps out of the Substituted
  rule (ADR-470)
 
-A preinstalled app, the default dialer and the default SMS app are served
-People only by a per-app override, never because they are Substituted.
+A preinstalled app, the default dialer and the default SMS app are served People only by a per-app override, never because they are Substituted. The state is read for the People surface only: the clipboard asks the decoy mode under its own lock.
 ---
- .../server/tripwire/TripwireService.java      | 27 +++++++++++++++++--
- 1 file changed, 25 insertions(+), 2 deletions(-)
+ .../server/tripwire/TripwireService.java      | 29 +++++++++++++++++--
+ 1 file changed, 27 insertions(+), 2 deletions(-)
 
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
-index 756b537..221af71 100644
+index 6d4a0d9..9ac8cfd 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireService.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
 @@ -7,6 +7,7 @@ import android.app.ActivityManager;
@@ -22,17 +21,19 @@ index 756b537..221af71 100644
  import android.content.BroadcastReceiver;
  import android.content.Context;
  import android.content.Intent;
-@@ -696,7 +697,8 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -698,7 +699,10 @@ public final class TripwireService extends ITripwireService.Stub {
          if (!SurfaceCatalog.validPackage(pkg) || isPlatformSigned(pkg)) {
              return DecoyPolicy.DECOY_OFF;
          }
 -        return mPolicy.modeFor(userId, pkg, surface, isIdentifiedUid(uid), isSubstitutedUid(uid));
-+        boolean substituted = isSubstitutedUid(uid) && followsSubstituted(userId, pkg);
++        // only People reads it: the clipboard asks under its lock, where the package and role reads must not run
++        boolean substituted = surface == SurfaceCatalog.SURFACE_PEOPLE && isSubstitutedUid(uid)
++                && followsSubstituted(userId, pkg);
 +        return mPolicy.modeFor(userId, pkg, surface, isIdentifiedUid(uid), substituted);
      }
  
      private long resolveDecoySeed(int uid) {
-@@ -801,7 +803,28 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -829,7 +833,28 @@ public final class TripwireService extends ITripwireService.Stub {
  
      private boolean isSubstitutedApp(int userId, String packageName) {
          CompartmentsInternal c = LocalServices.getService(CompartmentsInternal.class);
@@ -62,3 +63,6 @@ index 756b537..221af71 100644
      }
  
      @Nullable
+-- 
+2.47.3
+
