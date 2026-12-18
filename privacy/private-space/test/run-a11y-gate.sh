@@ -13,8 +13,8 @@ trap 'rm -rf "$OUT"' EXIT
 mkdir -p "$OUT/src"
 if [ "${PATCH:-}" != none ]; then
   (cd "$OUT/src" && git apply --include="$F" "$T"/../patches/frameworks-base/0011-*.patch)
-  # 0016 (PS-21, PS-23) adds the action list and the gesture latch to the same file
-  for p in "$T"/../patches/frameworks-base/0016-*.patch; do
+  # 0016 (PS-21, PS-23) and 0022 (PS-REV-22) add/update the action list and gesture latch
+  for p in "$T"/../patches/frameworks-base/0016-*.patch "$T"/../patches/frameworks-base/0022-*.patch; do
     if [ -f "$p" ]; then (cd "$OUT/src" && git apply --include="$F" "$p"); fi
   done
 fi
@@ -49,6 +49,10 @@ case "${MUTANT:-}" in
     sed -i 's/if (startsGesture) {/if (true) {/' "$OUT/src/$F" ;;
   14) # the latch never asks
     sed -i 's/if (startsGesture) {/if (false) {/' "$OUT/src/$F" ;;
+  15) # screenshot global action still goes through
+    sed -i '/case AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT:/d' "$OUT/src/$F" ;;
+  16) # media play/pause global action still goes through
+    sed -i '/case AccessibilityService.GLOBAL_ACTION_MEDIA_PLAY_PAUSE:/d' "$OUT/src/$F" ;;
   *) echo "unknown MUTANT" >&2; exit 2 ;;
 esac
 if [ -n "${MUTANT:-}" ] && cmp -s "$OUT/patched.java" "$OUT/src/$F"; then echo "mutant changed nothing" >&2; exit 2; fi

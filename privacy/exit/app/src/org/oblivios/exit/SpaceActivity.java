@@ -10,6 +10,8 @@ import android.os.Bundle;
 import android.os.Process;
 import android.os.UserHandle;
 import android.os.UserManager;
+import android.view.View;
+import android.view.WindowManager;
 
 import androidx.fragment.app.FragmentActivity;
 
@@ -77,9 +79,24 @@ abstract class SpaceActivity extends FragmentActivity {
         return true;
     }
 
+    /**
+     * ObliviOS (PS-REV-25): when this page runs under user 0 on behalf of a Private Space, hide its
+     * surface from screenshots/recents and withhold its view tree from user-0 accessibility services.
+     */
+    private void protectWindowForSpace() {
+        if (userId() == UserHandle.myUserId()) {
+            return;
+        }
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        View decor = getWindow().getDecorView();
+        AndroidPlatform.setWithheldFromAccessibility(decor, true);
+        decor.setFilterTouchesWhenObscured(true);
+    }
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(allowed() ? b : null);  // a refused page restores no fragment
+        protectWindowForSpace();
     }
 
     /** True when the page may be built; a subclass that gets false sets no content, so no fragment reads anything. */
@@ -90,7 +107,9 @@ abstract class SpaceActivity extends FragmentActivity {
     @Override
     protected void onStart() {
         registerReceiver(locked, new IntentFilter(Intent.ACTION_PROFILE_UNAVAILABLE), Context.RECEIVER_NOT_EXPORTED);
-        endWhenRefused();
+        if (!endWhenRefused()) {
+            protectWindowForSpace();
+        }
         super.onStart();
     }
 

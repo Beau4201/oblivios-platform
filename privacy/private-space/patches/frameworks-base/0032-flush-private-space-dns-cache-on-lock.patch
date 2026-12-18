@@ -1,0 +1,75 @@
+From 7750030049458d52c77d6adbb7fb6bd403d0a9d6 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 15:42:08 +0100
+Subject: [PATCH 32/32] flush private space DNS cache in netd on lock and
+ removal
+
+---
+ .../android/server/pm/UserManagerService.java | 38 +++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index 1ec9cb8..021fce4 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -2661,6 +2661,9 @@ public class UserManagerService extends IUserManager.Stub {
+                 stopUserForQuietMode(userId, quietModeEnabledParams);
+                 LocalServices.getService(ActivityManagerInternal.class)
+                         .killForegroundAppsForUser(userId);
++                if (profile.isPrivateProfile()) {
++                    flushPrivateSpaceDnsCache(userId);
++                }
+             } else {
+                 IProgressListener callback = target != null
+                         ? new DisableQuietModeUserUnlockedCallback(target)
+@@ -2694,6 +2697,38 @@ public class UserManagerService extends IUserManager.Stub {
+         ActivityManager.getService().stopUserWithDelayedLocking(userId, null);
+     }
+ 
++    // ObliviOS (PS-REV-35): flush only this Private Space's entries across all DNS caches in netd
++    // when locking or removing the space (IDnsResolver.flushNetworkCache transaction 11 with
++    // sentinel -(1000 + userId), preserving frozen AIDL and negative-netId error tests).
++    private static final String DNS_RESOLVER_DESCRIPTOR = "android.net.IDnsResolver";
++    private static final int TRANSACTION_FLUSH_NETWORK_CACHE = IBinder.FIRST_CALL_TRANSACTION + 10;
++    private static final int DNS_FLUSH_USER_SENTINEL_BASE = 1000;
++
++    private void flushPrivateSpaceDnsCache(@UserIdInt int userId) {
++        if (userId <= UserHandle.USER_SYSTEM || userId > 1_000_000) {
++            return;
++        }
++        final long token = Binder.clearCallingIdentity();
++        final Parcel data = Parcel.obtain();
++        final Parcel reply = Parcel.obtain();
++        try {
++            final IBinder resolver = ServiceManager.getService("dnsresolver");
++            if (resolver == null) {
++                return;
++            }
++            data.writeInterfaceToken(DNS_RESOLVER_DESCRIPTOR);
++            data.writeInt(-(DNS_FLUSH_USER_SENTINEL_BASE + userId));
++            resolver.transact(TRANSACTION_FLUSH_NETWORK_CACHE, data, reply, 0);
++            reply.readException();
++        } catch (RemoteException | RuntimeException e) {
++            Slog.w(LOG_TAG, "Unable to flush Private Space DNS cache for user " + userId, e);
++        } finally {
++            reply.recycle();
++            data.recycle();
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
+     private void logQuietModeEnabled(@UserIdInt int userId, boolean enableQuietMode,
+             @Nullable String callingPackage) {
+         UserData userData;
+@@ -7673,6 +7708,9 @@ public class UserManagerService extends IUserManager.Stub {
+                 sendProfileRemovedBroadcast(userData.info.profileGroupId, userData.info.id,
+                         userData.info.userType);
+             }
++            if (userData.info.isPrivateProfile()) {
++                flushPrivateSpaceDnsCache(userId);
++            }
+ 
+             if (DBG) Slog.i(LOG_TAG, "Stopping user " + userId);
+             int res;
+-- 
+2.47.3

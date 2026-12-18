@@ -1,0 +1,63 @@
+From 606a1cbe0bd175658e98397e69f0d3dc56deb46f Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 20:25:59 +0100
+Subject: [PATCH] answer for a private space like for an unused id in
+ handleIncomingUser (PS-REV-39)
+
+---
+ .../com/android/server/am/UserController.java     | 15 ++++++++++++---
+ 1 file changed, 12 insertions(+), 3 deletions(-)
+
+diff --git a/services/core/java/com/android/server/am/UserController.java b/services/core/java/com/android/server/am/UserController.java
+index cc64fba..01cb475 100644
+--- a/services/core/java/com/android/server/am/UserController.java
++++ b/services/core/java/com/android/server/am/UserController.java
+@@ -3995,6 +3995,9 @@ class UserController implements Handler.Callback {
+         if (callingUid != 0 && callingUid != SYSTEM_UID) {
+             final boolean allow;
+             final boolean isSameProfileGroup = isSameProfileGroup(callingUserId, targetUserId);
++            // ObliviOS (PS-18): a hidden profile is not reached by the cross profile permission and
++            // the refusal does not name it, so that its id answers like an unused one.
++            final boolean visibleGroup = isSameProfileGroup && !isHiddenProfile(targetUserId);
+             if (mInjector.isCallerRecents(callingUid) && isSameProfileGroup) {
+                 // If the caller is Recents and the caller has ownership of the profile group,
+                 // we then allow it to access its profiles.
+@@ -4007,7 +4010,7 @@ class UserController implements Handler.Callback {
+                 // We require full access, sucks to be you.
+                 allow = false;
+             } else if (canInteractWithAcrossProfilesPermission(
+-                    allowMode, isSameProfileGroup, callingPid, callingUid, callerPackage)) {
++                    allowMode, visibleGroup, callingPid, callingUid, callerPackage)) {
+                 allow = true;
+             } else if (mInjector.checkComponentPermission(INTERACT_ACROSS_USERS, callingPid,
+                     callingUid, -1, true) != PackageManager.PERMISSION_GRANTED) {
+@@ -4045,11 +4048,11 @@ class UserController implements Handler.Callback {
+                     if (allowMode != ALLOW_FULL_ONLY) {
+                         if (allowMode == ALLOW_NON_FULL
+                                 || allowMode == ALLOW_PROFILES_OR_NON_FULL
+-                                || (allowMode == ALLOW_NON_FULL_IN_PROFILE && isSameProfileGroup)) {
++                                || (allowMode == ALLOW_NON_FULL_IN_PROFILE && visibleGroup)) {
+                             builder.append(" or ");
+                             builder.append(INTERACT_ACROSS_USERS);
+                         }
+-                        if (isSameProfileGroup && allowMode == ALLOW_PROFILES_OR_NON_FULL) {
++                        if (visibleGroup && allowMode == ALLOW_PROFILES_OR_NON_FULL) {
+                             builder.append(" or ");
+                             builder.append(INTERACT_ACROSS_PROFILES);
+                         }
+@@ -4073,6 +4076,12 @@ class UserController implements Handler.Callback {
+         return targetUserId;
+     }
+ 
++    private boolean isHiddenProfile(@UserIdInt int userId) {
++        final UserProperties properties = userId >= 0 ? getUserProperties(userId) : null;
++        return properties != null && properties.getProfileApiVisibility()
++                == UserProperties.PROFILE_API_VISIBILITY_HIDDEN;
++    }
++
+     private boolean canInteractWithAcrossProfilesPermission(
+             int allowMode, boolean isSameProfileGroup, int callingPid, int callingUid,
+             String callingPackage) {
+-- 
+2.47.3
+

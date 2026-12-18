@@ -4,7 +4,7 @@ Usage: mutate_process.py   (run from anywhere; reads the sources next to this fi
 import pathlib, shutil, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SCENARIOS = ("none", "null", "full", "badzone", "partial", "twice", "otherpackage",
+SCENARIOS = ("none", "null", "full", "badzone", "partial", "twice", "otherpackage", "placeless", "roaming",
              "realzone com.android.deskclock", "realzone app.seamlessupdate.client", "realzone app.attestation.auditor")
 MUTANTS = [
     ("the zone property is not the persona zone", 'return sTimeZone;  //', 'return null;  //'),
@@ -17,9 +17,11 @@ MUTANTS = [
     ("the operator property is the country", 'case "gsm.operator.numeric":\n                return sOperator;', 'case "gsm.operator.numeric":\n                return sCountry;'),
     ("the country property is the operator", 'case "gsm.operator.iso-country":\n                return sCountry;', 'case "gsm.operator.iso-country":\n                return sOperator;'),
     ("the operator name is not emptied", 'case "gsm.operator.alpha":\n                return "";', 'case "gsm.operator.alpha":\n                return null;'),
-    ("roaming is not false", 'return "false";', 'return "true";'),
+    ("a SIM of the persona's country is roaming", 'return isRoamingFor(sCountry, simCountry) ? "true" : "false";', 'return "true";'),
+    ("a foreign SIM is not roaming", 'return isRoamingFor(sCountry, simCountry) ? "true" : "false";', 'return "false";'),
+    ("no SIM is roaming", "return anySim;", "return true;"),
     ("the SIM operator is touched", 'case "gsm.operator.isroaming":', 'case "gsm.sim.operator.numeric":\n                return sOperator;\n            case "gsm.operator.isroaming":'),
-    ("a process without a persona answers", 'if (sOperator == null || key == null) {', 'if (key == null) {'),
+    ("a process without a persona answers", "if (!sHasPersona || key == null) {", "if (key == null) {"),
     ("a second call is accepted", "if (sSet) {", "if (false) {"),
     ("a bundle with one key is a persona", "if (timeZone == null || country == null || operator == null) {", "if (timeZone == null && country == null && operator == null) {"),
     ("the time zone is not stored", "sTimeZone = REAL_ZONE_PACKAGES.contains(packageName) ? null : timeZone;", ""),
@@ -40,7 +42,7 @@ MUTANTS = [
 
 def run(d):
     out = d / "out"
-    c = subprocess.run(["javac", "-d", str(out), str(d / "PersonaProcess.java"), str(d / "PersonaProcessTest.java"), str(d / "Bundle.java"), str(d / "Intent.java")], capture_output=True, text=True)
+    c = subprocess.run(["javac", "-d", str(out), *map(str, d.glob("*.java"))], capture_output=True, text=True)
     if c.returncode != 0:
         return c
     runs = [subprocess.run(["java", "-ea", "-cp", str(out), "com.android.internal.compartments.PersonaProcessTest", *s.split()], capture_output=True, text=True) for s in SCENARIOS]
@@ -52,6 +54,8 @@ def fresh(d):
     shutil.copy(ROOT / "test" / "PersonaProcessTest.java", d / "PersonaProcessTest.java")
     shutil.copy(ROOT / "test" / "stubs" / "android" / "os" / "Bundle.java", d / "Bundle.java")
     shutil.copy(ROOT / "test" / "stubs" / "android" / "content" / "Intent.java", d / "Intent.java")
+    for stub in (ROOT / "test" / "stubs" / "android" / "system").glob("*.java"):
+        shutil.copy(stub, d / stub.name)
 
 
 # The unmutated tree must pass first: with a failing baseline every mutant would count as killed and prove nothing.

@@ -16,19 +16,20 @@ OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 for f in $A/AbstractAccessibilityServiceConnection.java $A/AccessibilityServiceConnection.java \
     $A/AccessibilityInputFilter.java $A/AccessibilityManagerService.java $A/KeyEventDispatcher.java \
-    $A/PrivateSpaceA11yGate.java $WM/WindowManagerInternal.java $WM/WindowManagerService.java \
-    $IM/InputMethodManagerService.java; do
+    $A/MotionEventInjector.java $A/PrivateSpaceA11yGate.java $WM/WindowManagerInternal.java \
+    $WM/WindowManagerService.java $IM/InputMethodManagerService.java; do
   mkdir -p "$OUT/src/$(dirname "$f")"
   cp "$SRC/$f" "$OUT/src/$f"
 done
 if [ "${PATCH:-}" != none ]; then
-  (cd "$OUT/src" && git apply "$T"/../patches/frameworks-base/0016-*.patch "$T"/../patches/frameworks-base/0017-*.patch)
+  (cd "$OUT/src" && git apply "$T"/../patches/frameworks-base/0016-*.patch "$T"/../patches/frameworks-base/0017-*.patch "$T"/../patches/frameworks-base/0022-*.patch)
 fi
 C=$OUT/src/$A/AbstractAccessibilityServiceConnection.java
 V=$OUT/src/$A/AccessibilityServiceConnection.java
 F=$OUT/src/$A/AccessibilityInputFilter.java
 M=$OUT/src/$A/AccessibilityManagerService.java
 K=$OUT/src/$A/KeyEventDispatcher.java
+J=$OUT/src/$A/MotionEventInjector.java
 G=$OUT/src/$A/PrivateSpaceMotionGate.java
 I=$OUT/src/$WM/WindowManagerInternal.java
 S=$OUT/src/$WM/WindowManagerService.java
@@ -56,6 +57,9 @@ case "${MUTANT:-}" in
   17) sed -i 's/w.isVisible() \&\& isWindowOfUsers(w, userIds)/isWindowOfUsers(w, userIds)/' "$S" ;; # hidden windows count
   18) sed -i 's/|| (task != null \&\& ArrayUtils.contains(userIds, task.mUserId));/;/' "$S" ;; # the task's user is not used
   19) sed -i 's/return blocked.length > 0 \&\& mWindowManagerService.hasVisibleWindowOfUsers(blocked);/return false;/' "$M" ;; # never visible
+  20) sed -i 's/mAms::isClosedPrivateSpaceVisible//' "$F" ;; # MotionEventInjector not wired with visibility check
+  21) sed -i 's/if (mIsClosedPrivateSpaceVisible.getAsBoolean()) {/if (false) {/' "$J" ;; # queued gestures not checked at delivery
+  22) sed -i '/cancelBlockedInjectedEvents();/d' "$J" ;; # blocked gestures not cancelled
   *) echo "unknown MUTANT" >&2; exit 2 ;;
 esac
 if [ -n "${MUTANT:-}" ] && diff -rq "$OUT/patched" "$OUT/src" >/dev/null; then echo "mutant changed nothing" >&2; exit 2; fi
@@ -92,4 +96,8 @@ has "$N" 'boolean isClientOfClosedPrivateSpaceLocked\(' 'UserHandle\.getUserId\(
 has_any "$I" 'public abstract boolean hasVisibleWindowOfUsers\(int\[\] userIds\);' || fail "WindowManagerInternal lacks hasVisibleWindowOfUsers"
 has "$S" 'public boolean hasVisibleWindowOfUsers\(' 'w\.isVisible\(\) && isWindowOfUsers\(w, userIds\)' 8 || fail "the visibility or the owner of a window is not tested"
 has "$S" 'private boolean isWindowOfUsers\(' 'w\.mShowUserId\)\s+\|\| ArrayUtils\.contains\(userIds, UserHandle\.getUserId\(w\.getOwningUid\(\)\)\)\s+\|\| \(task != null && ArrayUtils\.contains\(userIds, task\.mUserId\)\);' 8 || fail "a window is not chosen by the user it is shown for, by its app and by its task"
-echo "a11y input wiring check: OK (19 points)"
+# 6: queued/delayed gesture injection (PS-REV-23)
+has_any "$F" 'new MotionEventInjector\(mContext\.getMainLooper\(\), mAms\.getTraceManager\(\),\s+mAms::isClosedPrivateSpaceVisible\)' || fail "MotionEventInjector is not wired with isClosedPrivateSpaceVisible"
+has "$J" 'public boolean handleMessage\(Message message\)' 'if \(mIsClosedPrivateSpaceVisible\.getAsBoolean\(\)\) \{\s+motionEvent\.recycle\(\);\s+cancelBlockedInjectedEvents\(\);\s+return true;' || fail "handleMessage does not block queued injected events when a closed space is visible"
+has "$J" 'private void injectEventsMainThread\(' 'if \(mIsClosedPrivateSpaceVisible\.getAsBoolean\(\)\) \{\s+cancelBlockedInjectedEvents\(\);\s+notifyService\(serviceInterface, sequence, false\);\s+return;' || fail "injectEventsMainThread does not block when a closed space is visible"
+echo "a11y input wiring check: OK (22 points)"

@@ -1,0 +1,86 @@
+From 8c9aecad17745681b3e79285e04de1521d517210 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 15:36:21 +0100
+Subject: [PATCH 26/28] quiesce and asynchronously lock private space on duress
+ switch
+
+---
+ .../java/com/android/server/am/RealUserQuiescer.java |  3 ++-
+ .../server/locksettings/DecoyProfileHelper.java      |  6 ++++++
+ .../com/android/server/pm/UserManagerInternal.java   |  6 ++++++
+ .../com/android/server/pm/UserManagerService.java    | 12 ++++++++++++
+ 4 files changed, 26 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/am/RealUserQuiescer.java b/services/core/java/com/android/server/am/RealUserQuiescer.java
+index bfc1030..7eb4470 100644
+--- a/services/core/java/com/android/server/am/RealUserQuiescer.java
++++ b/services/core/java/com/android/server/am/RealUserQuiescer.java
+@@ -90,7 +90,8 @@ class RealUserQuiescer {
+         final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
+         if (umi != null) {
+             for (UserInfo info : umi.getUsers(true)) {
+-                if (info != null && info.isAppSlotProfile()
++                // ObliviOS (PS-REV-29): freeze Private Space alongside APP_SLOT profiles on Duress.
++                if (info != null && (info.isAppSlotProfile() || info.isPrivateProfile())
+                         && info.profileGroupId == UserHandle.USER_SYSTEM
+                         && info.id > UserHandle.USER_SYSTEM) {
+                     ids.add(info.id);
+diff --git a/services/core/java/com/android/server/locksettings/DecoyProfileHelper.java b/services/core/java/com/android/server/locksettings/DecoyProfileHelper.java
+index e5358c8..7c2948c 100644
+--- a/services/core/java/com/android/server/locksettings/DecoyProfileHelper.java
++++ b/services/core/java/com/android/server/locksettings/DecoyProfileHelper.java
+@@ -796,6 +796,12 @@ class DecoyProfileHelper {
+             DecoyRoutingFailureMarker.record(lockSettingsStorage,
+                     DecoyRoutingFailureMarker.REASON_QUIESCE_FAILED);
+         }
++        // ObliviOS (PS-REV-29): lock and stop any unlocked Private Space asynchronously with
++        // immediate CE key eviction right after the switch and freeze, keeping ADR-274's budget.
++        final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++        if (umi != null) {
++            umi.lockPrivateSpaceOnDuressAsync(realUserId);
++        }
+     }
+ 
+     /**
+diff --git a/services/core/java/com/android/server/pm/UserManagerInternal.java b/services/core/java/com/android/server/pm/UserManagerInternal.java
+index f5647a1..8052bb3 100644
+--- a/services/core/java/com/android/server/pm/UserManagerInternal.java
++++ b/services/core/java/com/android/server/pm/UserManagerInternal.java
+@@ -700,6 +700,12 @@ public abstract class UserManagerInternal {
+      */
+     public abstract boolean hidesProfileFromCaller(int callingUid, @UserIdInt int targetUserId);
+ 
++    /**
++     * ObliviOS (PS-REV-29, ADR-274): asynchronously locks and stops any unlocked Private Space of
++     * {@code parentUserId} with immediate CE key eviction on Duress decoy switch.
++     */
++    public abstract void lockPrivateSpaceOnDuressAsync(@UserIdInt int parentUserId);
++
+     /**
+      * Checks whether to show a notification for sounds (e.g., alarms, timers, etc.) from background
+      * users.
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index 2275388..1ec9cb8 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -9749,6 +9749,18 @@ public class UserManagerService extends IUserManager.Stub {
+                     () -> callerMayKnowHiddenProfiles(callingUid));
+         }
+ 
++        @Override
++        public void lockPrivateSpaceOnDuressAsync(@UserIdInt int parentUserId) {
++            final int privateProfileUserId = getPrivateProfileUserId(parentUserId);
++            if (privateProfileUserId != UserHandle.USER_NULL
++                    && !isQuietModeEnabledUnchecked(privateProfileUserId)) {
++                setQuietModeEnabledAsync(privateProfileUserId,
++                        /* enableQuietMode */ true, /* target */ null,
++                        mContext.getPackageName(),
++                        new QuietModeEnabledParams(/* alwaysLockImmediately */ true));
++            }
++        }
++
+     } // class LocalService
+ 
+     /**
+-- 
+2.47.3

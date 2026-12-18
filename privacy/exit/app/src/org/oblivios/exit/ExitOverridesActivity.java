@@ -81,7 +81,7 @@ public final class ExitOverridesActivity extends FragmentActivity {
                 }
                 return;
             }
-            List<Presenter.OverrideRow> rows = Presenter.overrideRows(s.choices, names);
+            List<Presenter.OverrideRow> rows = Presenter.overrideRows(s.choices, index.users(), names);
             // The status is polled every few seconds and each poll reaches here: the rows are built only when they change.
             StringBuilder shape = new StringBuilder().append(index.listed.size()).append('#');
             for (Presenter.OverrideRow r : rows) {

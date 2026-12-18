@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * What the settings screens list, as plain data: the apps with their choice, filtered by the search text, and the
@@ -137,11 +138,18 @@ public final class Presenter {
         return new Choices.Choice[] {Choices.Choice.DIRECT, Choices.Choice.TOR, Choices.Choice.OPEN};
     }
 
-    /** Every (app, company) pair with "show my address", sorted by package and company. */
-    public static List<OverrideRow> overrideRows(Choices choices, CompanyNames names) {
+    /**
+     * ObliviOS (PS-REV-24, AP-REV-03): every (app, company) pair with "show my address" in a user of {@code users}
+     * (user 0 and its App Profile slots), sorted by package, user and company. A user outside the set, a Private Space
+     * among them, is not listed: its package names never reach the main pages.
+     */
+    public static List<OverrideRow> overrideRows(Choices choices, Set<Integer> users, CompanyNames names) {
         List<OverrideRow> rows = new ArrayList<>();
         for (String key : choices.packagesWithOverrides()) {
             int userId = Choices.userIdOfKey(key);
+            if (!users.contains(userId)) {
+                continue;
+            }
             String pkg = Choices.packageOfKey(key);
             for (int company : choices.shownCompanies(userId, pkg)) {
                 rows.add(new OverrideRow(userId, pkg, company, names.nameOf(company)));
@@ -150,5 +158,33 @@ public final class Presenter {
         // The keys sort a slot ("11/pkg") before user 0 ("pkg"): list by package, then user, then company.
         rows.sort(Comparator.comparing((OverrideRow r) -> r.pkg).thenComparingInt(r -> r.userId).thenComparingInt(r -> r.company));
         return rows;
+    }
+
+    /** ObliviOS (PS-24): every (app, company) pair with "show my address" in {@code userId}, as bare package names. */
+    public static List<OverrideRow> overrideRows(Choices choices, int userId, CompanyNames names) {
+        List<OverrideRow> rows = new ArrayList<>();
+        for (String pkg : choices.packagesWithOverrides(userId)) {
+            for (int company : choices.shownCompanies(userId, pkg)) {
+                rows.add(new OverrideRow(pkg, company, names.nameOf(company)));
+            }
+        }
+        return rows;
+    }
+
+    /**
+     * ObliviOS (PS-REV-24): temporary speed-guard promotions of the users in {@code users} (user 0 and its App Profile
+     * slots); the promotion of an app in any other user, a Private Space among them, is not listed.
+     */
+    public static List<Status.Promoted> ownerPromotions(List<Status.Promoted> promotions, Set<Integer> users) {
+        List<Status.Promoted> out = new ArrayList<>();
+        if (promotions == null) {
+            return out;
+        }
+        for (Status.Promoted q : promotions) {
+            if (q.uid >= 0 && q.uid <= Integer.MAX_VALUE && users.contains(UidRanges.userIdOf((int) q.uid))) {
+                out.add(q);
+            }
+        }
+        return out;
     }
 }

@@ -58,13 +58,13 @@ public class PrivateSpaceA11yGateTest {
         // PS-21: with a closed space on screen, the actions that send a key into the focused window
         AtomicInteger visibleAsked = new AtomicInteger();
         java.util.function.BooleanSupplier visible = () -> { visibleAsked.incrementAndGet(); return true; };
-        for (int action : new int[] {10 /* headset hook */, 16, 17, 18, 19, 20 /* dpad */, 21 /* menu */}) {
+        for (int action : new int[] {9 /* screenshot */, 10 /* headset hook */, 16, 17, 18, 19, 20 /* dpad */, 21 /* menu */, 22 /* media */}) {
             check(PrivateSpaceA11yGate.closesGlobalAction(action, visible), "closes action " + action);
             check(!PrivateSpaceA11yGate.closesGlobalAction(action, () -> false),
                     "no space on screen keeps action " + action);
         }
         visibleAsked.set(0);
-        for (int action : new int[] {1 /* back */, 2 /* home */, 3, 4, 5, 6, 8, 9, 15, 22 /* media */}) {
+        for (int action : new int[] {1 /* back */, 2 /* home */, 3, 4, 5, 6, 8, 15}) {
             check(!PrivateSpaceA11yGate.closesGlobalAction(action, visible), "keeps action " + action);
         }
         check(visibleAsked.get() == 0, "a kept action asks the window manager nothing");

@@ -1,0 +1,31 @@
+From 91e8b2ebdbf3a77f46f82ba32ad50871fa7d9106 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 15:24:31 +0100
+Subject: [PATCH 20/22] allow SystemUI to read private space accessibility
+ setting
+
+---
+ core/java/android/provider/Settings.java | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
+index 2309043..34313c1 100644
+--- a/core/java/android/provider/Settings.java
++++ b/core/java/android/provider/Settings.java
+@@ -7533,11 +7533,11 @@ public final class Settings {
+                 "private_space_allow_cross_profile_calls_sms";
+ 
+         /**
+-         * ObliviOS (PS-16): per user, stored for the Private Space; 1 lets the accessibility services
+-         * of other users see its windows, 0 (default) hides them.
++         * ObliviOS (PS-16, PS-22): per user, stored for the Private Space; 1 lets the accessibility
++         * services of other users see its windows and SystemUI surfaces, 0 (default) hides them.
+          * @hide
+          */
+-        @Protected(readWrite = KnownSystemPackage.SETTINGS)
++        @Protected(read = KnownSystemPackage.SYSTEM_UI, readWrite = KnownSystemPackage.SETTINGS)
+         public static final String PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY =
+                 "private_space_allow_main_accessibility";
+ 
+-- 
+2.47.3
