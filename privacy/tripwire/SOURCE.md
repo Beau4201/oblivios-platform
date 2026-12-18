@@ -28,11 +28,11 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `frameworks-base/0006-return-a-decoy-clip-on-a-silent-denied-read.patch` | tripwire: return a decoy clip on a silent denied read | Slice 2 (ADR-471): at the two denial returns of `getPrimaryClip` in `ClipboardService` an app that is served the Secrets decoy gets a plain-text place name instead of nothing; `TripwireInternal.decoyClipText` and the core classes `ClipDecoy` and `ClipDecoyPlaces` make the text. Base: the tree with 0001 to 0005. |
 | `frameworks-base/0007-clipboard-decoy-switch-for-all-apps.patch` | tripwire: let the owner turn the clipboard decoy on for all apps | Slice 2 (ADR-471): the binder method `setClipboardDecoyGlobal` of `ITripwireService` (permission `MANAGE_TRIPWIRE`, writes `DecoyPolicy.withClipboardDecoyGlobal` to the config and logs the change) and `clipboardDecoyGlobal` in `TripwireSettings`, which the Exit app shows as a switch. Base: the tree with 0001 to 0006. |
 
-`decoy-provider/` is not a patch: the library `oblivios-tripwire-decoy` that the three data providers take as a static library (`TripwireDecoy` asks the service, builds the decoy tables in memory and counts the read; `DecoyRows` maps the persona to the contract columns; `DecoyRoutes` says which table and rows answer a URI). It is copied to `vendor/oblivios/tripwire-decoy` at landing and needs a `decoy-content-core.jar` with `TripwirePersona` in `vendor/oblivios/decoy-content`. Not copied; the contacts, call log, messages and calendar hooks use it (`0002`, `0003`, telephony `0002`, calendar `0002`). Its host scripts take that jar as `DECOY_JAR`; `./gradlew :decoy-content-core:jar --offline` in `oblivios-services` builds it.
+`decoy-provider/` is not a patch: the library `oblivios-tripwire-decoy` that the three data providers take as a static library (`TripwireDecoy` asks the service, builds the decoy tables in memory and counts the read; `DecoyRows` maps the persona to the contract columns; `DecoyRoutes` says which table and rows answer a URI). It is copied to `vendor/oblivios/tripwire-decoy` at landing and needs a `decoy-content-core.jar` with `TripwirePersona` in `vendor/oblivios/decoy-content`. Copied (see "Landing of Slice 2"); the contacts, call log, messages and calendar hooks use it (`0002`, `0003`, telephony `0002`, calendar `0002`). Its host scripts take that jar as `DECOY_JAR`; `./gradlew :decoy-content-core:jar --offline` in `oblivios-services` builds it.
 
 ## Contacts provider (`packages-providers-contactsprovider/0002-serve-the-people-decoy.patch`)
 
-Base `8147819b9ee4`, on top of `0001`. Not landed.
+Base `8147819b9ee4`, on top of `0001`. Landed (see "Landing of Slice 2").
 
 - `query` of a served app answers from the decoy tables for the routed URIs (contacts, raw_contacts, data, data/phones, data/emails, phone_lookup) and with an empty cursor for every other one, also the `filter`, `strequent`, profile, group and photo URIs: a search or a favourites list of a served app is empty.
 - `insert`, `update`, `delete` and `bulkInsert` change nothing and report success; `call` returns an empty bundle; `openAssetFile` has no file to read (vCard export and photos) and sends a write to `/dev/null`.
@@ -43,7 +43,7 @@ Base `8147819b9ee4`, on top of `0001`. Not landed.
 
 ### Call log (`0003-serve-the-people-decoy-in-the-call-log.patch`)
 
-On top of `0002`. Not landed.
+On top of `0002`. Landed.
 
 - `query` of a served app answers for `calls`, `calls/<id>` and `calls/filter/<number>` with the decoy calls (limit and offset kept) and with an empty cursor for every other URI, `calls/voip` included: a served app does not see its own VoIP log entries.
 - `insert`, `update`, `delete` and `bulkInsert` change nothing and report success; a call picture cannot be read and a write of one goes to `/dev/null`.
@@ -53,7 +53,7 @@ On top of `0002`. Not landed.
 
 ## Messages (`packages-providers-telephonyprovider/0002-serve-the-messages-decoy.patch`)
 
-Base `511aa6a0c863`, on top of `0001`. Not landed. It covers `SmsProvider`, `MmsSmsProvider` and `MmsProvider`, not only the `SmsProvider` that the plan names: an app that holds `READ_SMS` reads messages through all three authorities (`sms`, `mms-sms`, `mms`), and `content://mms-sms/conversations`, the plan's `threads`, is answered by `MmsSmsProvider`, not by `SmsProvider`. Hooking one would leave the real messages open through the others.
+Base `511aa6a0c863`, on top of `0001`. Landed. It covers `SmsProvider`, `MmsSmsProvider` and `MmsProvider`, not only the `SmsProvider` that the plan names: an app that holds `READ_SMS` reads messages through all three authorities (`sms`, `mms-sms`, `mms`), and `content://mms-sms/conversations`, the plan's `threads`, is answered by `MmsSmsProvider`, not by `SmsProvider`. Hooking one would leave the real messages open through the others.
 
 - `query` of a served app answers from the decoy tables for `content://sms`, `sms/inbox`, `sms/sent`, `sms/conversations` and `mms-sms/conversations`, and with an empty cursor for every other URI of the three providers: one message, a draft, the raw table, a thread's messages, a search, an MMS. A projection or selection that the real path refuses for a restricted caller (a subquery, a forbidden token) is refused the same way before it is routed.
 - The persona holds no message (no message text has a source, ADR-470 point 3), so every served cursor is empty and carries the columns that were asked for.
@@ -65,7 +65,7 @@ Base `511aa6a0c863`, on top of `0001`. Not landed. It covers `SmsProvider`, `Mms
 
 ## Calendar provider (`packages-providers-calendarprovider/0002-serve-the-calendar-decoy.patch`)
 
-Base `5c74ede4c457`, on top of `0001`. Not landed.
+Base `5c74ede4c457`, on top of `0001`. Landed.
 
 - `query` of a served app answers from the decoy tables for `events`, `events/<id>`, `calendars`, `calendars/<id>` and the instances of a window, `instances/when/<begin>/<end>` and `instances/whenbyday/<first day>/<last day>`, with the window rule of the real provider (`begin <= end of the window AND end >= begin of it`, by Julian day for the second). Every other URI gets an empty cursor: a search, the grouped days, event and calendar entities, attendees, reminders, alerts, colours, sync state and the `enterprise/` URIs, so a served app reads no real event, attendee or reminder, and no work profile calendar through the provider. A window that is not a number is an empty cursor, not the exception of the real provider.
 - The provider clears its calling identity before `queryInternal`, which makes `Binder.getCallingUid()` the provider's own: the decoy is asked before that, and before the statistics are opened, so that a failure leaves no operation open.
@@ -76,7 +76,7 @@ Base `5c74ede4c457`, on top of `0001`. Not landed.
 
 ## Clipboard decoy (`frameworks-base/0006-return-a-decoy-clip-on-a-silent-denied-read.patch`)
 
-Base `frameworks/base` `c156fb52692d` with `0004` and `0005`. Not landed.
+Base `frameworks/base` `c156fb52692d` with `0004` and `0005`. Landed.
 
 - `getPrimaryClip` asks `tripwireDeniedRead` at its two denial returns: the access is not allowed (a background or unfocused read) and the payload read is `DENIED`. The helper counts the read once (the call that the denial sites made before) and returns a decoy clip only when `TripwireInternal.getDecoyMode(uid, SURFACE_SECRETS)` is `DECOY_SUBSTITUTE` and `decoyClipText` has a text; the count then carries the decoy-hit and substitute flags. A read that is allowed, a paste grant and the lock-screen refusal are as before; `getPrimaryClipDescription`, `hasPrimaryClip`, `setPrimaryClip` and `clearPrimaryClip` are not touched, so a served app that asks `hasPrimaryClip` first still reads nothing (ADR-471 leaves those two silent until measured).
 - The decoy is `ClipData.newPlainText(null, text)`: `text/plain`, no label, one item without URI or `Intent`, never stored in the clipboard. The second denial site is inside `mLock`, where the code already calls the notification and app-ops services; the decoy lookup there does the same package reads that `getDecoyConfigForUid` does.
@@ -85,7 +85,23 @@ Base `frameworks/base` `c156fb52692d` with `0004` and `0005`. Not landed.
 
 The switch of `0007` is the one write path of the global clipboard decoy: `DecoyPolicy.withClipboardDecoyGlobal` existed since `0004` and had no caller. The Exit app (`TripwireSettingsActivity`) calls `setClipboardDecoyGlobal` and the per-app rows call `setAppDecoyMode`; both compile against the two AIDL copies in `privacy/exit/app/src/com/android/internal/tripwire`, which `tools/check-copies.py` compares with the patches `0001` and `0007` applied. The app shows the rows only for a region that has the packs and places (`TripwirePresenter.DECOY_COUNTRIES`, compared with `ClipDecoyPlaces` by the static checks of the app).
 
-The Slice 2 patches (bases: `frameworks/base` `63cefd4226a7`, `system/sepolicy` `abbe7f926259`, `ContactsProvider` `8147819b9ee4`, `TelephonyProvider` `511aa6a0c863`, `CalendarProvider` `5c74ede4c457`) are **not landed** on any tree. `android.uid.shared` and `android.uid.phone` are shared uids, so the other system packages of those uids hold the two permissions too.
+## Landing of Slice 2
+
+Landed by `git am` on 2026-12-18 (owner: "Yes, land them"), no build. The series is in `/srv/oblivios/landing-20261218-tripwire-slice2/` of the build host; the two detached providers (`TelephonyProvider`, `CalendarProvider`) got the branch `oblivios-2026110200` first. Both trees were clean, no build process ran, and the 12 patches had applied before in throw-away indexes on those heads.
+
+| Project | Patches | Build tree, new head on base | Emulator tree, new head on base |
+| --- | --- | --- | --- |
+| `frameworks/base` | `0004` to `0007` | `d2cba800b332` on `9c72c2a48f93` | `9c2aded0b61d` on `c945aefef58a` |
+| `system/sepolicy` | `0002` | `39c573b4e1b4` on `abbe7f926259` | `0c0628e4f995` on `abbe7f926259` |
+| `ContactsProvider` | `0001` to `0003` | `9242ff933b9c` on `8147819b9ee4` | `74801dd030fe` on `8147819b9ee4` |
+| `TelephonyProvider` | `0001`, `0002` | `3d15d1ee51f9` on `511aa6a0c863` | `35198a619e96` on `511aa6a0c863` |
+| `CalendarProvider` | `0001`, `0002` | `86f13714e53e` on `5c74ede4c457` | `c3272d1b4bbf` on `5c74ede4c457` |
+| `vendor/oblivios/decoy-content` | jar from `oblivios-services` `6690127` | `a425a63` | `a8809ae` |
+| `vendor/oblivios/tripwire-decoy` | new repository, `decoy-provider` of `1294b24` | `321fbd5` | `321fbd5` |
+
+Read after the landing: the patch-id of every one of the 12 landed commits equals the patch-id of its file, on both trees; all projects report 0 changed paths; the jar has SHA-256 `60c46d4d51751eb0fb7b8d880c6da64823601ec13594d5bd094ef8846bf9da69` on both trees and holds `TripwirePersona`, `TripwirePersonaFactory` and `TripwireNumbers`. `tools/docs/round-areas.tsv` has the `vendor` line of `tripwire-decoy`. Not built: the module builds, the emulator image and rows `TRP-015` to `TRP-021` each need the owner's yes.
+
+`android.uid.shared` and `android.uid.phone` are shared uids, so the other system packages of those uids hold the two permissions too.
 
 ## Conflict surface on upstream rebase
 
