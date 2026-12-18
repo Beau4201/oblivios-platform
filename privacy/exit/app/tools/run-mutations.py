@@ -299,7 +299,6 @@ MUTATIONS = [
     ('policy: oem pref drops userId prefix', P, 'prefs.put(userId + "/" + a.pkg, OEM_PRIVATE_ONLY);', 'prefs.put(a.pkg, OEM_PRIVATE_ONLY);'),
     ('controller: sendOverrides ignores userId', X, 'choices.shownCompanies(userId, a.pkg)', 'choices.shownCompanies(0, a.pkg)'),
     ('presenter: override rows drop the user of a slot', PRE, 'int userId = Choices.userIdOfKey(key);', 'int userId = 0;'),
-    ('presenter: the rows of one user drop the user', PRE, 'choices.packagesWithOverrides(userId)', 'choices.packagesWithOverrides(0)'),
     ('presenter: override rows lose the user id', PRE, 'new OverrideRow(userId, pkg, company, names.nameOf(company))', 'new OverrideRow(0, pkg, company, names.nameOf(company))'),
     ('presenter: override rows list a user outside the set (PS-REV-24)', PRE, 'if (!users.contains(userId)) {', 'if (false) {'),
     ('presenter: override rows list only a user outside the set (PS-REV-24)', PRE, 'if (!users.contains(userId)) {', 'if (users.contains(userId)) {'),

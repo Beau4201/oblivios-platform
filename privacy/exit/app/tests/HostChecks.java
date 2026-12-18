@@ -589,9 +589,6 @@ public final class HostChecks {
         List<Presenter.OverrideRow> o = Presenter.overrideRows(c, new HashSet<>(Arrays.asList(0)), names);
         check(o.size() == 3 && o.get(0).pkg.equals("org.a.alpha") && o.get(0).company == 7 && "Example Ads".equals(o.get(0).companyName)
                 && o.get(2).company == 8 && o.get(2).companyName == null, "override rows sorted by package and company and omit other users (PS-REV-24)");
-        List<Presenter.OverrideRow> spaceOverrides = Presenter.overrideRows(c, 11, names);
-        check(spaceOverrides.size() == 1 && spaceOverrides.get(0).pkg.equals("org.secret.space")
-                && spaceOverrides.get(0).company == 7, "per-user override rows return bare package names");
         check(Presenter.overrideRows(new Choices(), new HashSet<>(Arrays.asList(0)), names).isEmpty(), "no overrides");
         // AP-REV-03: an override of an App Profile is listed with its user, not dropped.
         // PS-REV-24: a Private Space (user 12 here) is not listed, whatever its number: only user 0 and the slots are.

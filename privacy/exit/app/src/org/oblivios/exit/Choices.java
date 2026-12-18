@@ -286,18 +286,6 @@ public final class Choices {
         return Collections.unmodifiableSet(shown.keySet());
     }
 
-    /** ObliviOS (PS-24): packages in {@code userId} that have a "show the address" choice, as bare package names. */
-    public Set<String> packagesWithOverrides(int userId) {
-        Set<String> out = new TreeSet<>();
-        for (String k : shown.keySet()) {
-            if (userIdOfKey(k) == userId) {
-                int slash = k.indexOf('/');
-                out.add(slash < 0 ? k : k.substring(slash + 1));
-            }
-        }
-        return Collections.unmodifiableSet(out);
-    }
-
     private int shownCount() {
         int n = 0;
         for (Set<Integer> s : shown.values()) {

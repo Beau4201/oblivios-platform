@@ -160,17 +160,6 @@ public final class Presenter {
         return rows;
     }
 
-    /** ObliviOS (PS-24): every (app, company) pair with "show my address" in {@code userId}, as bare package names. */
-    public static List<OverrideRow> overrideRows(Choices choices, int userId, CompanyNames names) {
-        List<OverrideRow> rows = new ArrayList<>();
-        for (String pkg : choices.packagesWithOverrides(userId)) {
-            for (int company : choices.shownCompanies(userId, pkg)) {
-                rows.add(new OverrideRow(pkg, company, names.nameOf(company)));
-            }
-        }
-        return rows;
-    }
-
     /**
      * ObliviOS (PS-REV-24): temporary speed-guard promotions of the users in {@code users} (user 0 and its App Profile
      * slots); the promotion of an app in any other user, a Private Space among them, is not listed.
