@@ -84,7 +84,9 @@ abstract class SpaceActivity extends FragmentActivity {
      * surface from screenshots/recents and withhold its view tree from user-0 accessibility services.
      */
     private void protectWindowForSpace() {
-        if (userId() == UserHandle.myUserId()) {
+        // Not "another user": an App Profile slot is another user too, and frameworks-base 0029 and 0033 read a secure
+        // Exit window as a Private Space window.
+        if (!isPrivateSpace()) {
             return;
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
