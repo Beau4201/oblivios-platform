@@ -1,0 +1,46 @@
+From 017699ca0f2e6f31983babd2ecd750c6326490d9 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 15:41:37 +0100
+Subject: [PATCH 30/32] gate notification channel callbacks on target user for
+ private space
+
+---
+ .../notification/NotificationManagerService.java   | 14 ++++++++++----
+ 1 file changed, 10 insertions(+), 4 deletions(-)
+
+diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
+index dd1a47c..fe35150 100644
+--- a/services/core/java/com/android/server/notification/NotificationManagerService.java
++++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
+@@ -16195,9 +16195,12 @@ public class NotificationManagerService extends SystemService {
+             if (channel == null) {
+                 return;
+             }
++            // ObliviOS (PS-REV-33): gate delivery on the target channel's user, not Settings' calling user.
++            final int targetUserId =
++                    user != null ? user.getIdentifier() : UserHandle.getCallingUserId();
+             for (final ManagedServiceInfo info : getServices()) {
+-                if (!info.enabledAndUserMatches(UserHandle.getCallingUserId())
+-                        || !isInteractionVisibleToListener(info, UserHandle.getCallingUserId())) {
++                if (!info.enabledAndUserMatches(targetUserId)
++                        || !isInteractionVisibleToListener(info, targetUserId)) {
+                     continue;
+                 }
+ 
+@@ -16218,9 +16221,12 @@ public class NotificationManagerService extends SystemService {
+             if (group == null) {
+                 return;
+             }
++            // ObliviOS (PS-REV-33): gate delivery on the target channel group's user, not Settings' calling user.
++            final int targetUserId =
++                    user != null ? user.getIdentifier() : UserHandle.getCallingUserId();
+             for (final ManagedServiceInfo info : getServices()) {
+-                if (!info.enabledAndUserMatches(UserHandle.getCallingUserId())
+-                        || !isInteractionVisibleToListener(info, UserHandle.getCallingUserId())) {
++                if (!info.enabledAndUserMatches(targetUserId)
++                        || !isInteractionVisibleToListener(info, targetUserId)) {
+                     continue;
+                 }
+ 
+-- 
+2.47.3

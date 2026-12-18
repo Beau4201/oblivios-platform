@@ -73,6 +73,17 @@ final class AppIndex {
         return platform.contains(keyOf(userId, pkg)) || (userId == 0 && platform.contains(pkg));
     }
 
+    /** ObliviOS (PS-REV-24): the users whose apps a main page may name: user 0 and the App Profile slots listed here
+     *  (only for an index loaded by user 0: one loaded for a Private Space lists that space). */
+    Set<Integer> users() {
+        Set<Integer> out = new HashSet<>();
+        out.add(0);
+        for (Presenter.Listed l : listed) {
+            out.add(l.userId);
+        }
+        return out;
+    }
+
     /** The label of the app that has this uid, or {@code fallback}. */
     String labelOfUid(long uid, String fallback) {
         for (Presenter.Listed l : listed) {

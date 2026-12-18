@@ -6,8 +6,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.oblivios.exit.Choices;
 import org.oblivios.exit.Consent;
 import org.oblivios.exit.ControlCodec;
@@ -17,6 +19,7 @@ import org.oblivios.exit.Policy;
 import org.oblivios.exit.Presenter;
 import org.oblivios.exit.ProfileRows;
 import org.oblivios.exit.SpaceTarget;
+import org.oblivios.exit.Status;
 import org.oblivios.exit.TunNet;
 import org.oblivios.exit.UidRanges;
 
@@ -60,6 +63,8 @@ public final class HostChecks {
         check(Arrays.equals(UidRanges.forUser(0), new int[] {10000, 19999}), "user 0 range");
         check(Arrays.equals(UidRanges.forUser(10), new int[] {1010000, 1019999}), "user 10 range");
         check(Arrays.equals(UidRanges.forUser(21474), new int[] {2147410000, 2147419999}), "largest user");
+        check(Arrays.equals(UidRanges.forUserWithSandbox(0), new int[] {10000, 29999}) && UidRanges.sandboxOf(10123) == 20123,
+                "the SDK sandbox range and uid (audit H4)");
         throwsIae(() -> UidRanges.forUser(-1), "negative user");
         throwsIae(() -> UidRanges.forUser(21475), "user past int range");
 
@@ -580,18 +585,32 @@ public final class HostChecks {
         c.setShowsAddress("org.b.beta", 7, true);
         c.setShowsAddress("org.b.beta", 8, true);
         c.setShowsAddress("org.a.alpha", 7, true);
-        List<Presenter.OverrideRow> o = Presenter.overrideRows(c, names);
+        c.setShowsAddress(11, "org.secret.space", 7, true);
+        List<Presenter.OverrideRow> o = Presenter.overrideRows(c, new HashSet<>(Arrays.asList(0)), names);
         check(o.size() == 3 && o.get(0).pkg.equals("org.a.alpha") && o.get(0).company == 7 && "Example Ads".equals(o.get(0).companyName)
-                && o.get(2).company == 8 && o.get(2).companyName == null, "override rows sorted by package and company");
-        check(Presenter.overrideRows(new Choices(), names).isEmpty(), "no overrides");
+                && o.get(2).company == 8 && o.get(2).companyName == null, "override rows sorted by package and company and omit other users (PS-REV-24)");
+        check(Presenter.overrideRows(new Choices(), new HashSet<>(Arrays.asList(0)), names).isEmpty(), "no overrides");
         // AP-REV-03: an override of an App Profile is listed with its user, not dropped.
+        // PS-REV-24: a Private Space (user 12 here) is not listed, whatever its number: only user 0 and the slots are.
         Choices slotted = new Choices();
         slotted.setShowsAddress(0, "com.whatsapp", 7, true);
         slotted.setShowsAddress(11, "com.whatsapp", 8, true);
-        List<Presenter.OverrideRow> so = Presenter.overrideRows(slotted, names);
+        slotted.setShowsAddress(12, "org.secret.space", 9, true);
+        Set<Integer> owners = new HashSet<>(Arrays.asList(0, 11));
+        List<Presenter.OverrideRow> so = Presenter.overrideRows(slotted, owners, names);
         check(so.size() == 2 && so.get(0).userId == 0 && so.get(0).pkg.equals("com.whatsapp") && so.get(0).company == 7
                 && so.get(1).userId == 11 && so.get(1).pkg.equals("com.whatsapp") && so.get(1).company == 8,
-                "override rows keep the user of an App Profile (AP-REV-03)");
+                "override rows keep the user of an App Profile and omit a Private Space (AP-REV-03, PS-REV-24)");
+        check(Presenter.overrideRows(slotted, new HashSet<>(Arrays.asList(0)), names).size() == 1, "a slot outside the set is not listed");
+        List<Status.Promoted> promos = Arrays.asList(
+                new Status.Promoted(10181, 7),
+                new Status.Promoted(1110181, 7),
+                new Status.Promoted(1210181, 7));
+        List<Status.Promoted> ownerPromos = Presenter.ownerPromotions(promos, owners);
+        check(ownerPromos.size() == 2 && ownerPromos.get(0).uid == 10181 && ownerPromos.get(1).uid == 1110181,
+                "ownerPromotions keeps user 0 and a slot, omits a Private Space (PS-REV-24)");
+        check(Presenter.ownerPromotions(promos, new HashSet<>(Arrays.asList(0))).size() == 1
+                && Presenter.ownerPromotions(null, owners).isEmpty(), "ownerPromotions follows the set; null is empty");
     }
 
     // ---- ControlCodec ---------------------------------------------------------------------------------------------

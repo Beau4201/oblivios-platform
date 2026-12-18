@@ -25,14 +25,7 @@ MUTANTS = [
     ("ExitMaskList.cpp", "(c >= '0' && c <= '9') || c == '-'", "(c > '0' && c <= '9') || c == '-'", ""),
     ("ExitMaskList.cpp", "(c >= '0' && c <= '9') || c == '-'", "(c >= '0' && c < '9') || c == '-'", ""),
     ("ExitMaskList.cpp", "(c >= '0' && c <= '9') || c == '-'", "(c >= '0' && c <= '9') || c == '_'", ""),
-    ("ExitMaskList.cpp", "if (d.empty() || d.size() > kMaxDomain) return false;", "if (d.size() > kMaxDomain) return false;", "EQUIVALENT: the empty label check rejects the empty domain"),
-    ("ExitMaskList.cpp", "if (d.empty() || d.size() > kMaxDomain) return false;", "if (d.empty() || d.size() >= kMaxDomain) return false;", ""),
-    ("ExitMaskList.cpp", "if (label.empty() || label.size() > kMaxLabel ||", "if (label.size() > kMaxLabel ||", ""),
-    ("ExitMaskList.cpp", "label.size() > kMaxLabel || label.front()", "label.size() >= kMaxLabel || label.front()", ""),
-    ("ExitMaskList.cpp", "label.front() == '-' || label.back() == '-')", "label.back() == '-')", ""),
-    ("ExitMaskList.cpp", "label.front() == '-' || label.back() == '-')", "label.front() == '-')", ""),
     ("ExitMaskList.cpp", "if (!std::all_of(label.begin(), label.end(), isLabelChar)) return false;", "if (false && !std::all_of(label.begin(), label.end(), isLabelChar)) return false;", ""),
-    ("ExitMaskList.cpp", "if (dot == std::string_view::npos) return true;\n        start = dot + 1;", "if (dot == std::string_view::npos) return true;\n        start = dot;", ""),
     ("ExitMaskList.cpp", "if (s.empty()) return false;\n    uint64_t v", "uint64_t v", ""),
     ("ExitMaskList.cpp", "if (c < '0' || c > '9') return false;", "if (c < '0' || c >= '9') return false;", ""),
     ("ExitMaskList.cpp", "if (c < '0' || c > '9') return false;", "if (c <= '0' || c > '9') return false;", ""),
@@ -44,7 +37,7 @@ MUTANTS = [
     ("ExitMaskList.cpp", "if (line.empty()) continue;", "", ""),
     ("ExitMaskList.cpp", "if (tab == std::string_view::npos) return fail(", "if (false) return fail(", ""),
     ("ExitMaskList.cpp", "id = id.substr(0, id.find('\\t'));", "", ""),
-    ("ExitMaskList.cpp", "if (!isValidDomain(domain)) return fail(", "if (false) return fail(", ""),
+    ("ExitMaskList.cpp", "if (!isValidDomain(domain)) return fail(", "if (!isValidDomain(domain) && false) return fail(", ""),
     ("ExitMaskList.cpp", "if (!parseCompany(id, &company)) return fail(\"a row with a company id that is not valid\");", "if (!parseCompany(id, &company)) company = 0;", ""),
     ("ExitMaskList.cpp", "if (rows.size() >= kMaxRows)", "if (rows.size() > kMaxRows)", ""),
     ("ExitMaskList.cpp", "if (rows.size() >= kMaxRows)", "if (rows.size() >= kMaxRows - 1)", ""),
@@ -63,7 +56,8 @@ MUTANTS = [
     ("ExitMaskList.cpp", "(c >= 'A' && c <= 'Z') ? static_cast<char>(c | 0x20) : c;", "(c > 'A' && c <= 'Z') ? static_cast<char>(c | 0x20) : c;", ""),
     ("ExitMaskList.cpp", "(c >= 'A' && c <= 'Z') ? static_cast<char>(c | 0x20) : c;", "(c >= 'A' && c < 'Z') ? static_cast<char>(c | 0x20) : c;", ""),
     ("ExitMaskList.cpp", "(c >= 'A' && c <= 'Z') ? static_cast<char>(c | 0x20) : c;", "c;", ""),
-    ("ExitMaskList.cpp", "if (!isValidDomain(rest)) return false;", "", ""),
+    ("ExitMaskList.cpp", "if (!isValidQueryDomain(rest)) return false;", "if (!isValidQueryDomain(rest) && false) return false;", ""),
+    ("ExitMaskList.cpp", "if (!std::all_of(label.begin(), label.end(), isQueryLabelChar)) return false;", "if (false && !std::all_of(label.begin(), label.end(), isQueryLabelChar)) return false;", ""),
     ("ExitMaskList.cpp", "return row->company != 0;", "return row->company == 0;", ""),
     ("ExitMaskList.cpp", "return row->company != 0;", "return row->company != 0 || row != nullptr;", ""),
     ("ExitMaskList.cpp", "if (dot == std::string_view::npos) return false;\n        rest.remove_prefix(dot + 1);", "if (dot == std::string_view::npos) return true;\n        rest.remove_prefix(dot + 1);", ""),
@@ -86,6 +80,18 @@ MUTANTS = [
     ("ExitMaskList.cpp", "for (; questions > 0; --questions) {", "for (; questions > 1; --questions) {", ""),
 ]
 
+# isValidQueryDomain repeats the shape of isValidDomain: each of these runs once inside each of the two functions.
+_SHARED = [
+    ("ExitMaskList.cpp", "if (d.empty() || d.size() > kMaxDomain) return false;", "if (d.size() > kMaxDomain) return false;", "EQUIVALENT: the empty label check rejects the empty domain"),
+    ("ExitMaskList.cpp", "if (d.empty() || d.size() > kMaxDomain) return false;", "if (d.empty() || d.size() >= kMaxDomain) return false;", ""),
+    ("ExitMaskList.cpp", "if (label.empty() || label.size() > kMaxLabel ||", "if (label.size() > kMaxLabel ||", ""),
+    ("ExitMaskList.cpp", "label.size() > kMaxLabel || label.front()", "label.size() >= kMaxLabel || label.front()", ""),
+    ("ExitMaskList.cpp", "label.front() == '-' || label.back() == '-')", "label.back() == '-')", ""),
+    ("ExitMaskList.cpp", "label.front() == '-' || label.back() == '-')", "label.front() == '-')", ""),
+    ("ExitMaskList.cpp", "if (dot == std::string_view::npos) return true;\n        start = dot + 1;", "if (dot == std::string_view::npos) return true;\n        start = dot;", ""),
+]
+MUTANTS += [(*m, scope) for scope in ("bool isValidDomain(", "bool isValidQueryDomain(") for m in _SHARED]
+
 
 class Result:
     def __init__(self, returncode, stderr):
@@ -107,15 +113,19 @@ def run_unit(src_dir):
 
 
 def one(i_mutant):
-    i, (name, old, new, note) = i_mutant
+    i, (name, old, new, note, *scope) = i_mutant
     work = tempfile.mkdtemp(prefix="exitmask-mutant-")
     try:
         dst = os.path.join(work, "src")
         shutil.copytree(SRC, dst)
         path = os.path.join(dst, name)
         text = open(path, encoding="utf-8").read()
-        assert text.count(old) == 1, f"mutant {i}: the pattern occurs {text.count(old)} times: {old!r}"
-        open(path, "w", encoding="utf-8").write(text.replace(old, new))
+        # with a scope the pattern is looked for only in the function that starts there
+        start = text.index(scope[0]) if scope else 0
+        end = text.index("\n}\n", start) if scope else len(text)
+        part = text[start:end]
+        assert part.count(old) == 1, f"mutant {i}: the pattern occurs {part.count(old)} times: {old!r}"
+        open(path, "w", encoding="utf-8").write(text[:start] + part.replace(old, new) + text[end:])
         r = run_unit(dst)
         if r.returncode == 0:
             return i, "SURVIVED", note

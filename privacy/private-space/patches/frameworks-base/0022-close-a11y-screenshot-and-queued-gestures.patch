@@ -1,0 +1,162 @@
+From b27a47c133d1aa049be2082333df12f0b5b65511 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Thu, 17 Dec 2026 15:25:20 +0100
+Subject: [PATCH 22/22] close a11y screenshot action and queued gesture
+ injection in private space
+
+---
+ .../AccessibilityInputFilter.java             |  3 +-
+ .../accessibility/MotionEventInjector.java    | 47 +++++++++++++++++++
+ .../accessibility/PrivateSpaceA11yGate.java   |  8 ++--
+ 3 files changed, 54 insertions(+), 4 deletions(-)
+
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
+index d67c10b..4b8ef4b 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
+@@ -829,7 +829,8 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
+ 
+         if ((mEnabledFeatures & FLAG_FEATURE_INJECT_MOTION_EVENTS) != 0) {
+             MotionEventInjector injector =
+-                    new MotionEventInjector(mContext.getMainLooper(), mAms.getTraceManager());
++                    new MotionEventInjector(mContext.getMainLooper(), mAms.getTraceManager(),
++                            mAms::isClosedPrivateSpaceVisible);
+             addFirstEventHandler(displayId, injector);
+             mMotionEventInjectors.put(displayId, injector);
+         }
+diff --git a/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java b/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java
+index 9881925..e60d2b2 100644
+--- a/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java
++++ b/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java
+@@ -40,6 +40,7 @@ import com.android.internal.os.SomeArgs;
+ import java.util.ArrayList;
+ import java.util.Arrays;
+ import java.util.List;
++import java.util.function.BooleanSupplier;
+ 
+ /**
+  * Injects MotionEvents to permit {@code AccessibilityService}s to touch the screen on behalf of
+@@ -70,6 +71,8 @@ public class MotionEventInjector extends BaseEventStreamTransformation implement
+     private boolean mOpenTouchGestureInProgress = false;
+ 
+     private final AccessibilityTraceManager mTrace;
++    // ObliviOS (PS-21): checked at inject and at every queued frame to block delayed gestures.
++    private final BooleanSupplier mIsClosedPrivateSpaceVisible;
+     private IAccessibilityServiceClient mServiceInterfaceForCurrentGesture;
+     private IntArray mSequencesInProgress = new IntArray(5);
+     private boolean mIsDestroyed = false;
+@@ -83,16 +86,30 @@ public class MotionEventInjector extends BaseEventStreamTransformation implement
+      * @param looper A looper on the main thread to use for dispatching new events
+      */
+     public MotionEventInjector(Looper looper, AccessibilityTraceManager trace) {
++        this(looper, trace, () -> false);
++    }
++
++    public MotionEventInjector(Looper looper, AccessibilityTraceManager trace,
++            BooleanSupplier isClosedPrivateSpaceVisible) {
+         mHandler = new Handler(looper, this);
+         mTrace = trace;
++        mIsClosedPrivateSpaceVisible =
++                isClosedPrivateSpaceVisible != null ? isClosedPrivateSpaceVisible : () -> false;
+     }
+ 
+     /**
+      * @param handler A handler to post messages. Exposes internal state for testing only.
+      */
+     public MotionEventInjector(Handler handler, AccessibilityTraceManager trace) {
++        this(handler, trace, () -> false);
++    }
++
++    public MotionEventInjector(Handler handler, AccessibilityTraceManager trace,
++            BooleanSupplier isClosedPrivateSpaceVisible) {
+         mHandler = handler;
+         mTrace = trace;
++        mIsClosedPrivateSpaceVisible =
++                isClosedPrivateSpaceVisible != null ? isClosedPrivateSpaceVisible : () -> false;
+     }
+ 
+     /**
+@@ -179,6 +196,13 @@ public class MotionEventInjector extends BaseEventStreamTransformation implement
+             return false;
+         }
+         MotionEvent motionEvent = (MotionEvent) message.obj;
++        // ObliviOS (PS-21): re-check visibility at delivery time so a delayed or continuing
++        // gesture queued before Private Space opened cannot inject touches into it.
++        if (mIsClosedPrivateSpaceVisible.getAsBoolean()) {
++            motionEvent.recycle();
++            cancelBlockedInjectedEvents();
++            return true;
++        }
+         int policyFlags = WindowManagerPolicyConstants.FLAG_PASS_TO_USER
+                 | WindowManagerPolicyConstants.FLAG_INJECTED_FROM_ACCESSIBILITY;
+         boolean fromAccessibilityTool = message.arg2 == 1;
+@@ -211,6 +235,11 @@ public class MotionEventInjector extends BaseEventStreamTransformation implement
+             notifyService(serviceInterface, sequence, false);
+             return;
+         }
++        if (mIsClosedPrivateSpaceVisible.getAsBoolean()) {
++            cancelBlockedInjectedEvents();
++            notifyService(serviceInterface, sequence, false);
++            return;
++        }
+ 
+         boolean continuingGesture = newGestureTriesToContinueOldOne(gestureSteps);
+ 
+@@ -366,6 +395,24 @@ public class MotionEventInjector extends BaseEventStreamTransformation implement
+         mStrokeIdToPointerId.clear();
+     }
+ 
++    /**
++     * ObliviOS (PS-21): cancels any queued or in-progress injected gesture when a closed Private
++     * Space becomes visible, including a sequence whose final event was just dequeued.
++     */
++    private void cancelBlockedInjectedEvents() {
++        mHandler.removeMessages(MESSAGE_SEND_MOTION_EVENT);
++        cancelInjectedGestureInProgress();
++        for (int i = mSequencesInProgress.size() - 1; i >= 0; i--) {
++            if (mServiceInterfaceForCurrentGesture != null) {
++                notifyService(mServiceInterfaceForCurrentGesture,
++                        mSequencesInProgress.get(i), false);
++            }
++            mSequencesInProgress.remove(i);
++        }
++        mNumLastTouchPoints = 0;
++        mStrokeIdToPointerId.clear();
++    }
++
+     private void notifyService(IAccessibilityServiceClient service, int sequence, boolean success) {
+         try {
+             service.onPerformGestureResult(sequence, success);
+diff --git a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
+index f142e3f..ac6f872 100644
+--- a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
++++ b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
+@@ -38,14 +38,15 @@ final class PrivateSpaceA11yGate {
+     }
+ 
+     /**
+-     * ObliviOS (PS-21): a global action that sends a key into the focused window, while a closed
+-     * space is on screen. Such a key is not attributed to a window, so the window test never sees
+-     * it. Back, home, recents and the system panels stay.
++     * ObliviOS (PS-21): a global action that sends a key into the focused window or captures the
++     * display while a closed space is on screen. Such calls are not attributed to a window, so the
++     * window test never sees them. Back, home, recents and the system panels stay.
+      *
+      * @param spaceVisible asked only for those actions: it takes the window manager lock
+      */
+     static boolean closesGlobalAction(int action, BooleanSupplier spaceVisible) {
+         switch (action) {
++            case AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT:
+             case AccessibilityService.GLOBAL_ACTION_KEYCODE_HEADSETHOOK:
+             case AccessibilityService.GLOBAL_ACTION_DPAD_UP:
+             case AccessibilityService.GLOBAL_ACTION_DPAD_DOWN:
+@@ -53,6 +54,7 @@ final class PrivateSpaceA11yGate {
+             case AccessibilityService.GLOBAL_ACTION_DPAD_RIGHT:
+             case AccessibilityService.GLOBAL_ACTION_DPAD_CENTER:
+             case AccessibilityService.GLOBAL_ACTION_MENU:
++            case AccessibilityService.GLOBAL_ACTION_MEDIA_PLAY_PAUSE:
+                 return spaceVisible.getAsBoolean();
+             default:
+                 return false;
+-- 
+2.47.3

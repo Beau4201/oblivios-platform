@@ -118,6 +118,7 @@ public final class PersonaProcessTest {
                 check("false".equals(PersonaProcess.property("gsm.operator.isroaming", "nl,es")), "dual SIM with match is not roaming");
                 check("true".equals(PersonaProcess.property("gsm.operator.isroaming", "nl,de")), "dual SIM without match is roaming");
                 check("false".equals(PersonaProcess.property("gsm.operator.isroaming", "")), "no SIM is not roaming");
+                check("false".equals(PersonaProcess.property("gsm.operator.isroaming", ",")), "two empty SIM slots are not roaming");
                 break;
             case "twice": // a second push of the core settings does not replace the values
                 PersonaProcess.setFrom(persona("Europe/Madrid"));
