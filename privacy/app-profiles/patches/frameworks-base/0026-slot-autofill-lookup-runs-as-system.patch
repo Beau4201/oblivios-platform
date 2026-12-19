@@ -1,0 +1,65 @@
+From 529a41ffded6263f89c3f84f2f7a0b7a4819c74f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 19 Dec 2026 05:42:27 +0100
+Subject: [PATCH] app-profiles: look up a slot's autofill service as the system
+ server (PRF-020)
+
+A slot app calls addClient and startSession; the lookup of the parent's
+autofill service ran under the identity of that app, so the package
+manager refused the read of user 0 (SecurityException "to access user
+0"), mServiceInfo stayed null, isEnabledLocked() was false and no
+session started. Both places that read the service again for a slot
+now do it in updateServiceInfoAsSystemLocked, which clears the calling
+identity around updateServiceInfoLocked and restores it in a finally.
+The rest of addClientLocked and startSessionLocked keeps the caller's
+identity. No host test reaches the service: checked by type-check and
+by the row PRF-020 on the emulator.
+---
+ .../autofill/AutofillManagerServiceImpl.java    | 17 +++++++++++++++--
+ 1 file changed, 15 insertions(+), 2 deletions(-)
+
+diff --git a/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java b/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java
+index 0a482c8..af23138 100644
+--- a/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java
++++ b/services/autofill/java/com/android/server/autofill/AutofillManagerServiceImpl.java
+@@ -377,6 +377,19 @@ final class AutofillManagerServiceImpl
+         return mUserId;
+     }
+ 
++    // oblivios: the caller of addClient and startSession is the slot app, which may not read the packages
++    // of the parent that the lookup of a slot reads (SecurityException, no service, no session: PRF-020).
++    // The lookup runs as the system server; the caller's identity is put back after it.
++    @GuardedBy("mLock")
++    private void updateServiceInfoAsSystemLocked() {
++        final long token = Binder.clearCallingIdentity();
++        try {
++            updateServiceInfoLocked();
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
+     @Nullable
+     String[] getUrlBarResourceIdsForCompatMode(@NonNull String packageName) {
+         return mAutofillCompatState.getUrlBarResourceIds(packageName, mUserId);
+@@ -394,7 +407,7 @@ final class AutofillManagerServiceImpl
+             // ObliviOS (AP-04): refresh a slot's cached parent autofill service on client attach so
+             // addClientLocked never returns 0 (disabled) from a stale mInfo == null.
+             if (getServiceLookupUserId() != mUserId) {
+-                updateServiceInfoLocked();
++                updateServiceInfoAsSystemLocked();
+             }
+             ComponentName credComponentName = getCredentialAutofillService(getContext());
+ 
+@@ -477,7 +490,7 @@ final class AutofillManagerServiceImpl
+         // oblivios: a slot follows its parent's autofill service, so read it again for each session:
+         // no package or setting event of the parent reaches the slot's cached service (PRF-020).
+         if (getServiceLookupUserId() != mUserId) {
+-            updateServiceInfoLocked();
++            updateServiceInfoAsSystemLocked();
+         }
+         if (!isEnabledLocked() && !forAugmentedAutofillOnly) {
+             return 0;
+-- 
+2.47.3
+
