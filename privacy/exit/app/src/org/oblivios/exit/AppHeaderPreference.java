@@ -9,8 +9,14 @@ import android.widget.TextView;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceViewHolder;
 
-/** The head of the page of one app (ADR-484): the real logo of the app, its name and one line, as App info of Settings shows them. */
-final class AppHeaderPreference extends Preference {
+import com.android.settingslib.widget.GroupSectionDividerMixin;
+
+/**
+ * The head of the page of one app (ADR-484): the real logo of the app, its name and one line, centred as the head of App info
+ * of Settings is. {@code GroupSectionDividerMixin} keeps SettingsLib from putting a card behind it, as it does for
+ * {@code TopIntroPreference} and {@code LayoutPreference} (SettingsPreferenceGroupAdapter.isGroupDivider).
+ */
+final class AppHeaderPreference extends Preference implements GroupSectionDividerMixin {
     private final Drawable logo;
     private final CharSequence name;
 

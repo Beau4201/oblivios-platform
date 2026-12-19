@@ -8,12 +8,14 @@
     android:orientation="vertical"
     android:paddingStart="24dp"
     android:paddingEnd="24dp"
-    android:paddingBottom="8dp">
+    android:paddingTop="8dp"
+    android:paddingBottom="16dp">
 
     <ImageView
         android:id="@+id/app_header_icon"
-        android:layout_width="72dp"
-        android:layout_height="72dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:scaleType="fitCenter"
         android:importantForAccessibility="no" />
 
     <TextView
