@@ -187,7 +187,14 @@
     <string name="tripwire_data_recording_intro">Apps that used the microphone or the camera %1$s.</string>
     <string name="tripwire_data_apps_intro">Apps that looked at which apps are installed %1$s.</string>
     <string name="tripwire_data_scans_intro">Apps that scanned for Wi-Fi or Bluetooth %1$s.</string>
-    <string name="tripwire_data_footer">Observed: the system saw each of these apps do it. Tripwire never claims data left this phone.</string>
+    <!-- %1$s: what the apps did, as the design words it for the page of one kind of data. -->
+    <string name="tripwire_data_footer">Observed: the system saw each app %1$s. Tripwire never claims data left this phone.</string>
+    <string name="tripwire_data_location_did">ask for your location</string>
+    <string name="tripwire_data_people_did">read your contacts, call log, messages or calendar</string>
+    <string name="tripwire_data_clipboard_did">read your clipboard</string>
+    <string name="tripwire_data_recording_did">use the microphone or the camera</string>
+    <string name="tripwire_data_apps_did">look at which apps are installed</string>
+    <string name="tripwire_data_scans_did">scan for Wi-Fi or Bluetooth</string>
     <string name="tripwire_no_activity">No activity recorded yet.</string>
     <!-- A profile is named as Android names a work app, profile first (Work Messenger); %1$s is the app. -->
     <string name="tripwire_profile_badge_label">%2$s %1$s</string>

@@ -50,6 +50,17 @@ public final class TripwireAppsActivity extends PageActivity {
         }
     }
 
+    private static int dataDid(int kind) {
+        switch (kind) {
+            case TripwirePresenter.DATA_LOCATION: return R.string.tripwire_data_location_did;
+            case TripwirePresenter.DATA_PEOPLE: return R.string.tripwire_data_people_did;
+            case TripwirePresenter.DATA_CLIPBOARD: return R.string.tripwire_data_clipboard_did;
+            case TripwirePresenter.DATA_RECORDING: return R.string.tripwire_data_recording_did;
+            case TripwirePresenter.DATA_APPS: return R.string.tripwire_data_apps_did;
+            default: return R.string.tripwire_data_scans_did;
+        }
+    }
+
     private static int dataIntro(int kind) {
         switch (kind) {
             case TripwirePresenter.DATA_LOCATION: return R.string.tripwire_data_location_intro;
@@ -195,7 +206,7 @@ public final class TripwireAppsActivity extends PageActivity {
                 screen.removePreference(apps);
                 screen.addPreference(footer(ctx, getText(R.string.tripwire_no_activity)));
             } else if (kind != ALL) {
-                screen.addPreference(footer(ctx, getText(R.string.tripwire_data_footer)));
+                screen.addPreference(footer(ctx, getString(R.string.tripwire_data_footer, getString(dataDid(kind)))));
             }
         }
 
