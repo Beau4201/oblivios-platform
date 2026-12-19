@@ -9,6 +9,9 @@ class BiometricCipher(val cipher: Cipher)
 /** The biometric key is gone or was invalidated, because the enrolled biometrics changed: only the passphrase is left. */
 class BiometricKeyInvalidated : Exception()
 
+/** The device is locked, so the Keystore cannot use the biometric key now: the key is not invalid, the caller waits for the unlock. */
+class BiometricDeviceLocked : Exception()
+
 /**
  * The keys that live in the Android Keystore and never in the app: the hardware secret that is mixed into the
  * passphrase wrapper, the key of the domain index, and the biometric key that wraps the vault key.
@@ -39,7 +42,10 @@ interface KeyGateway {
     /** After the prompt succeeded: `iv || ciphertext` of the vault key. */
     fun finishWrap(cipher: BiometricCipher, vaultKey: ByteArray): ByteArray
 
-    /** A decrypting cipher for the biometric prompt. Throws [BiometricKeyInvalidated] when the key is gone or invalidated. */
+    /**
+     * A decrypting cipher for the biometric prompt. Throws [BiometricKeyInvalidated] when the key is gone or invalidated,
+     * and [BiometricDeviceLocked] while the device is locked (the key is not invalid then).
+     */
     fun biometricCipherForUnwrap(wrapped: ByteArray): BiometricCipher
 
     /** After the prompt succeeded: the vault key. */

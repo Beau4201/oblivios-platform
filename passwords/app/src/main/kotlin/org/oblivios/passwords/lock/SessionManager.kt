@@ -20,6 +20,7 @@ import org.oblivios.passwords.core.Reply
 import org.oblivios.passwords.core.VaultCore
 import org.oblivios.passwords.core.handleOrCode
 import org.oblivios.passwords.keys.BiometricCipher
+import org.oblivios.passwords.keys.BiometricDeviceLocked
 import org.oblivios.passwords.keys.BiometricKeyInvalidated
 import org.oblivios.passwords.keys.KeyGateway
 
@@ -40,6 +41,9 @@ sealed interface BiometricOutcome {
     data object UsePassphrase : BiometricOutcome
     data object Cancelled : BiometricOutcome
     data object Invalidated : BiometricOutcome
+
+    /** The device is locked, so the prompt was not opened; the vault stays locked and nothing is lost. */
+    data object DeviceLocked : BiometricOutcome
     data object NoWrapper : BiometricOutcome
     data class Failed(val code: Int) : BiometricOutcome
 }
@@ -306,6 +310,8 @@ class SessionManager(
         } catch (e: BiometricKeyInvalidated) {
             publish(policy.stateAtStart())
             return done(BiometricOutcome.Invalidated)
+        } catch (e: BiometricDeviceLocked) {
+            return done(BiometricOutcome.DeviceLocked)
         }
         val finished = AtomicBoolean(false)
         val cancel = CancellationSignal()
