@@ -14,8 +14,16 @@ sessions of a kind are read for the first 50 apps only, one service call each); 
 
 Checked: `check-static.py`, `check-resources.py`, `tests/test-check-static.py`, `run-host-checks.sh` (10 presenter checks) pass;
 `tests/test-check-resources.py` fails on a case that was stale before (`Notifier.java`). Type-check on the build server's scratch
-directory: `app type-check passed: 62 files`, and a planted type error was reported. Landed on the emulator tree only; the module is
-built there and not run, and no page was seen on a screen.
+directory: `app type-check passed: 62 files`, and a planted type error was reported. Landed on the emulator tree only.
+
+Run on the emulator on 2026-12-19 (`CMP-024` to `CMP-028`, `CMP-031` and `TRP-008` pass, `TRP-013` waits for the owner's look) two
+defects were found and fixed. (1) `AppHeaderPreference` is a `GroupSectionDividerMixin`: without it SettingsLib puts the round card
+behind the head of the Tripwire page of one app (`SettingsPreferenceGroupAdapter.kt:326-327`), and the 72 dp logo sat inside it; the
+head is now a centred 48 dp logo, name and line with no card (`tripwire_app_header.xml`). (2) The Snackbar of the page cannot inflate
+on this theme (`design_layout_snackbar_include` fails on the unresolved `android:textColorLink`), and the old catch held only
+`IllegalArgumentException`, so "Give substitute data" ended the page; `confirmSwitched()` now catches `RuntimeException` and shows
+the toast. The Snackbar action that ADR-484 names is not met; the Undo row is the way back, and the cause of the unresolved
+attribute is not read. Both fixes are replayed in the emulator tree and built there as the `ExitApp` module.
 
 ## Written 2026-12-16: the Compartments pages of a Private Space (`PS-11`, ADR-466)
 
