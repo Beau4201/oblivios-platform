@@ -57,6 +57,8 @@ class AndroidKeyGateway : KeyGateway {
             BiometricCipher(c)
         } catch (e: KeyPermanentlyInvalidatedException) {
             throw BiometricKeyInvalidated()
+        } catch (e: InvalidKeyException) {
+            if (deviceLocked(e)) throw BiometricDeviceLocked() else throw e
         }
     }
 
@@ -72,11 +74,15 @@ class AndroidKeyGateway : KeyGateway {
         } catch (e: KeyPermanentlyInvalidatedException) {
             false
         } catch (e: InvalidKeyException) {
-            // A locked device cannot answer (the key needs it unlocked; Keystore reports DEVICE_LOCKED as this public code):
-            // the key is not invalid, so it is neither dropped nor called changed. Any other failure is not hidden.
-            if ((e.cause as? KeyStoreException)?.numericErrorCode == KeyStoreException.ERROR_USER_AUTHENTICATION_REQUIRED) true else throw e
+            // A locked device cannot answer: the key is not invalid, so it is neither dropped nor called changed.
+            // Any other failure is not hidden.
+            if (deviceLocked(e)) true else throw e
         }
     }
+
+    /** The key needs the device unlocked; Keystore reports DEVICE_LOCKED as this public code. */
+    private fun deviceLocked(e: InvalidKeyException): Boolean =
+        (e.cause as? KeyStoreException)?.numericErrorCode == KeyStoreException.ERROR_USER_AUTHENTICATION_REQUIRED
 
     override fun strongBoxBacked(): Boolean {
         if (!store.containsAlias(HW_ALIAS)) return false

@@ -207,6 +207,8 @@ class AppController(val activity: SecureActivity) {
                 BiometricOutcome.Opened -> lockedError = null
                 BiometricOutcome.Invalidated, BiometricOutcome.UsePassphrase, BiometricOutcome.NoWrapper -> lock = session.state
                 BiometricOutcome.Cancelled -> Unit
+                // No prompt was opened on a locked device: the next showing of the locked screen may open it, and the button stays.
+                BiometricOutcome.DeviceLocked -> autoPrompted = false
                 is BiometricOutcome.Failed -> lockedError = activity.getString(R.string.pm_save_failed)
             }
         }
