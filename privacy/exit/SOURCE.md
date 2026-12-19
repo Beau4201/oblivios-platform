@@ -1,5 +1,22 @@
 # Source record: network exit (ADR-178)
 
+## Written 2026-12-19: the Compartments and Tripwire pages as Settings pages (ADR-483, ADR-484; `CMP-024` to `CMP-031`, `TRP-013`)
+
+Every page of `app/` runs under `PageActivity` (`CollapsingToolbarBaseActivity`) and `SettingsPageFragment` (a `PreferenceFragment`
+with the intro as a `TopIntroPreference` of order -1 and the long text as a `FooterPreference`) instead of the Glif setup layout; the
+theme file, `setup_preference.xml` and `SetupPageFragment` are gone and `setupdesign` and `setupcompat` leave `Android.bp`. The
+24 `ic_*_24.xml` icons tint with `?android:attr/colorControlNormal`. Tripwire: App activity (`TripwireOverviewActivity`) has the lenses
+Needs a look, By data and By app, whose logic is in `TripwirePresenter` (`appsByRecency`, `appsOfData`, `dataChannels`; host check
+`dataLensesListTheAppsOfEachKind`); `TripwireAppsActivity` lists the apps of one kind of data or all apps with a search (the
+sessions of a kind are read for the first 50 apps only, one service call each); `TripwireHowActivity`; `TripwireAppActivity` with
+`AppHeaderPreference`, an Undo row and a Snackbar; `TripwireSettingsActivity` with the rows How Tripwire works and Clear all records.
+`MAX_TOR_APPS` and `MAX_OPEN_APPS` stay (ADR-485 is its own change).
+
+Checked: `check-static.py`, `check-resources.py`, `tests/test-check-static.py`, `run-host-checks.sh` (10 presenter checks) pass;
+`tests/test-check-resources.py` fails on a case that was stale before (`Notifier.java`). Type-check on the build server's scratch
+directory: `app type-check passed: 62 files`, and a planted type error was reported. Landed on the emulator tree only; the module is
+built there and not run, and no page was seen on a screen.
+
 ## Written 2026-12-16: the Compartments pages of a Private Space (`PS-11`, ADR-466)
 
 `ExitAppsActivity`, `ExitAppActivity`, `ExitIdentityActivity` and `ExitPlaceActivity` take the user of the apps from the extra
