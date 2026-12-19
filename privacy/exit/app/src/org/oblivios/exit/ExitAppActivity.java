@@ -58,7 +58,7 @@ public final class ExitAppActivity extends SpaceActivity {
         }
     }
 
-    public static final class AppFragment extends SetupPageFragment implements ExitRuntime.Listener {
+    public static final class AppFragment extends SettingsPageFragment implements ExitRuntime.Listener {
         private final Handler main = new Handler(Looper.getMainLooper());
         private ExitRuntime rt;
         private CompanyNames names;
@@ -118,7 +118,7 @@ public final class ExitAppActivity extends SpaceActivity {
         public void onViewCreated(View view, Bundle savedInstanceState) {
             super.onViewCreated(view, savedInstanceState);
             if (info != null) {
-                header(packages.getApplicationIcon(info), getString(R.string.app_headline, packages.getApplicationLabel(info)));
+                title(getString(R.string.app_headline, packages.getApplicationLabel(info)));
             }
             built = "";  // a new view draws its rows and its sentence again
         }
@@ -150,7 +150,7 @@ public final class ExitAppActivity extends SpaceActivity {
             PreferenceScreen screen = getPreferenceScreen();
             if (!rt.runsHere() || s == null) {
                 if (!"owner".equals(built)) {
-                    screen.removeAll();
+                    reset(screen);
                     addressPref = null;
                     screen.addPreference(ExitSettingsActivity.note(ctx, null, getString(R.string.owner_only)));
                     built = "owner";
@@ -243,7 +243,7 @@ public final class ExitAppActivity extends SpaceActivity {
             if (!shape.toString().equals(built)) {
                 String display = AppProfilesClient.formatDisplayName(
                         String.valueOf(packages.getApplicationLabel(info)), l.profileLabel);
-                header(packages.getApplicationIcon(info), getString(R.string.app_headline, display));
+                title(getString(R.string.app_headline, display));
                 build(ctx, screen, fixed, shown, promoted, policy, display);
                 built = shape.toString();
             }
@@ -255,16 +255,16 @@ public final class ExitAppActivity extends SpaceActivity {
 
         private void build(Context ctx, PreferenceScreen screen, boolean fixed, List<Presenter.OverrideRow> shown,
                 List<Status.Promoted> promoted, CompartmentsAppPolicy policy, CharSequence displayLabel) {
-            screen.removeAll();
+            reset(screen);
             addressPref = null;
             if (fixed) {
-                description(R.string.app_exempt);
+                intro(R.string.app_exempt);
                 return;
             }
 
-            description(policy == null ? null : addIdentity(ctx, screen, policy, displayLabel));
+            intro(policy == null ? null : addIdentity(ctx, screen, policy, displayLabel));
 
-            PreferenceCategory network = group(ctx);
+            PreferenceCategory network = group(ctx, R.string.address_title);
             screen.addPreference(network);
             Choices.Choice[] options = Presenter.options();
             int[] indexes = new int[options.length];
@@ -371,7 +371,7 @@ public final class ExitAppActivity extends SpaceActivity {
                 group.addPreference(twRow);
             }
 
-            PreferenceCategory details = group(ctx);
+            PreferenceCategory details = group(ctx, R.string.app_receives_title);
             screen.addPreference(details);
             for (ProfileRows.Row r : rows) {
                 final int cls = r.cls;

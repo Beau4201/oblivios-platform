@@ -15,6 +15,7 @@ public final class TripwirePresenterChecks {
         undoRestoresExactPriorCustomPolicy();
         undoClearsAppEntryWhenAppFollowedDefault();
         overviewSortsBaitHitsFirstThenRecent();
+        dataLensesListTheAppsOfEachKind();
         channelSurfacesAndSubstituteActionGating();
         everyChannelHasAnIcon();
         decoyCountryPrefersTheSimThenTheLocale();
@@ -78,6 +79,34 @@ public final class TripwirePresenterChecks {
         check(part.recent.get(0).packageName.equals("com.example.new")
                 && part.recent.get(0).userId == 11, "most recent app first with slot userId preserved");
         check(part.recent.get(1).packageName.equals("com.example.old"), "oldest non-bait last");
+        passed++;
+    }
+
+    /** The By data and By app lenses of App activity (ADR-484): an app is listed under each kind it touched, newest first. */
+    private static void dataLensesListTheAppsOfEachKind() {
+        List<TripwirePresenter.OverviewItem> items = Arrays.asList(
+                new TripwirePresenter.OverviewItem(0, "com.example.maps", 500L, 4, 2, 0, new int[] {0, 3}),
+                new TripwirePresenter.OverviewItem(0, "com.example.chat", 600L, 1, 0, 0, new int[] {9, 0}),
+                new TripwirePresenter.OverviewItem(11, "com.example.notes", 100L, 1, 0, 0, new int[] {11}),
+                new TripwirePresenter.OverviewItem(0, "com.example.bait", 50L, 0, 0, 1, new int[] {16}),
+                new TripwirePresenter.OverviewItem(0, "com.example.idle", 900L, 0, 0, 0, new int[0]));
+        List<TripwirePresenter.OverviewItem> byApp = TripwirePresenter.appsByRecency(items);
+        check(byApp.size() == 4 && byApp.get(0).packageName.equals("com.example.chat")
+                && byApp.get(3).packageName.equals("com.example.bait"),
+                "By app lists an app with a session or a bait hit, newest first, and no idle app");
+        List<TripwirePresenter.OverviewItem> loc = TripwirePresenter.appsOfData(items, TripwirePresenter.DATA_LOCATION);
+        check(loc.size() == 2 && loc.get(0).packageName.equals("com.example.chat"), "two apps used the location, chat newest");
+        check(TripwirePresenter.appsOfData(items, TripwirePresenter.DATA_PEOPLE).size() == 1, "messages count under people");
+        check(TripwirePresenter.appsOfData(items, TripwirePresenter.DATA_CLIPBOARD).get(0).userId == 11,
+                "a slot app keeps its user under clipboard");
+        check(TripwirePresenter.appsOfData(items, TripwirePresenter.DATA_RECORDING).isEmpty(), "nobody used the microphone");
+        check(TripwirePresenter.appsOfData(items, TripwirePresenter.DATA_COUNT).isEmpty()
+                && TripwirePresenter.appsOfData(items, -1).isEmpty(), "a kind that does not exist lists no app");
+        check(TripwirePresenter.dataChannels(TripwirePresenter.DATA_PEOPLE).length == 4, "people counts four channels");
+        check(TripwirePresenter.dataIcon(TripwirePresenter.DATA_SCANS) == TripwirePresenter.ICON_NEARBY, "scans draw the nearby icon");
+        check(TripwirePresenter.dataIcon(7) == TripwirePresenter.ICON_NONE, "no icon for a kind that does not exist");
+        check(TripwirePresenter.isOffScreenChannel(4) && TripwirePresenter.isOffScreenChannel(6)
+                && !TripwirePresenter.isOffScreenChannel(0), "microphone, camera and screen reads are the off-screen channels");
         passed++;
     }
 

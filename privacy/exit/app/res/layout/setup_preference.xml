@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- SPDX-License-Identifier: Apache-2.0 -->
-<!-- The list of a setup-style page (ADR-456), the same single view Settings uses on its setup pages. -->
-<com.google.android.setupdesign.GlifPreferenceLayout
-    xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@android:id/list_container"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent" />

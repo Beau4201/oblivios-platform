@@ -44,7 +44,6 @@
              taken for an app of its own. -->
         <activity
             android:name=".ExitSettingsActivity"
-            android:theme="@style/Theme.Compartments.Setup"
             android:label="@string/app_name"
             android:excludeFromRecents="true"
             android:permission="android.permission.NETWORK_SETTINGS"
@@ -55,7 +54,6 @@
              can open it, and a package that is not installed closes it. -->
         <activity
             android:name=".ExitAppActivity"
-            android:theme="@style/Theme.Compartments.Setup"
             android:label="@string/app_name"
             android:excludeFromRecents="true"
             android:permission="android.permission.NETWORK_SETTINGS"
@@ -64,14 +62,12 @@
         <!-- The two sub-pages, started by the rows of the main page only. -->
         <activity
             android:name=".ExitAppsActivity"
-            android:theme="@style/Theme.Compartments.Setup"
             android:label="@string/apps_title"
             android:excludeFromRecents="true"
             android:permission="android.permission.NETWORK_SETTINGS"
             android:exported="true" />
         <activity
             android:name=".ExitOverridesActivity"
-            android:theme="@style/Theme.Compartments.Setup"
             android:label="@string/overrides_title"
             android:excludeFromRecents="true"
             android:exported="false" />
@@ -79,14 +75,12 @@
              Compartments only. -->
         <activity
             android:name=".ExitIdentityActivity"
-            android:theme="@style/Theme.Compartments.Setup"
             android:label="@string/identity_title"
             android:excludeFromRecents="true"
             android:exported="false" />
         <!-- What stays visible (ADR-206, ADR-208): read-only, started by a row of the main page only. -->
         <activity
             android:name=".ExitVisibleActivity"
-            android:theme="@style/Theme.Compartments.Setup"
             android:label="@string/identity_visible_title"
             android:excludeFromRecents="true"
             android:exported="false" />
@@ -94,7 +88,6 @@
         <!-- The place of the persona of one app (ADR-208): opened by the page of the app, so not exported. -->
         <activity
             android:name=".ExitPlaceActivity"
-            android:theme="@style/Theme.Compartments.Setup"
             android:label="@string/place_title"
             android:excludeFromRecents="true"
             android:exported="false" />
@@ -102,19 +95,26 @@
         <!-- Tripwire screens inside Compartments (ADR-449): opened from Compartments pages only. -->
         <activity
             android:name=".TripwireOverviewActivity"
-            android:theme="@style/Theme.Compartments.Setup"
             android:label="@string/tripwire_overview_title"
             android:excludeFromRecents="true"
             android:exported="false" />
         <activity
             android:name=".TripwireSettingsActivity"
-            android:theme="@style/Theme.Compartments.Setup"
             android:label="@string/tripwire_settings_title"
             android:excludeFromRecents="true"
             android:exported="false" />
         <activity
+            android:name=".TripwireAppsActivity"
+            android:label="@string/tripwire_all_apps_title"
+            android:excludeFromRecents="true"
+            android:exported="false" />
+        <activity
+            android:name=".TripwireHowActivity"
+            android:label="@string/tripwire_how_title"
+            android:excludeFromRecents="true"
+            android:exported="false" />
+        <activity
             android:name=".TripwireAppActivity"
-            android:theme="@style/Theme.Compartments.Setup"
             android:label="@string/tripwire_title"
             android:excludeFromRecents="true"
             android:exported="false" />

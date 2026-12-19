@@ -5,15 +5,17 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.UserHandle;
 import android.text.TextUtils;
 import android.text.format.DateUtils;
-import android.view.View;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.widget.Toast;
 
-import androidx.fragment.app.FragmentActivity;
+import androidx.fragment.app.Fragment;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
@@ -22,19 +24,18 @@ import androidx.preference.SwitchPreferenceCompat;
 import com.android.internal.compartments.CompartmentsAppPolicy;
 import com.android.internal.tripwire.TripwireAppDetail;
 import com.android.internal.tripwire.TripwireChannelRecord;
-import com.google.android.setupcompat.template.FooterBarMixin;
-import com.google.android.setupcompat.template.FooterButton;
-import com.google.android.setupdesign.GlifPreferenceLayout;
+import com.google.android.material.snackbar.Snackbar;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Per-app Tripwire page inside Compartments (ADR-449): shows observed and inferred
- * surface touches for one (userId, packageName) and offers one-tap switch to Substituted
- * with immediate Undo restoring the exact prior Compartments policy. The two actions of the page are the bar at the bottom.
+ * Per-app Tripwire page inside Compartments (ADR-449, ADR-484): built like App info of Settings. The head shows the app's own
+ * logo and name; the rows say what the app touched (Observed or Inferred), offer one tap to Substituted, and show the decoys of
+ * the app. Undo is a row at the top and a Snackbar action only after a change, restoring the exact prior Compartments policy;
+ * Clear activity and How Tripwire works are in the menu of the toolbar.
  */
-public final class TripwireAppActivity extends FragmentActivity {
+public final class TripwireAppActivity extends PageActivity {
     static final String EXTRA_USER_ID = "org.oblivios.exit.TRIPWIRE_USER_ID";
 
     static Intent intentFor(Context ctx, int userId, String pkg) {
@@ -61,6 +62,28 @@ public final class TripwireAppActivity extends FragmentActivity {
         setContentView(R.layout.tripwire_app_activity);
     }
 
+    @Override
+    public boolean onCreateOptionsMenu(Menu menu) {
+        getMenuInflater().inflate(R.menu.tripwire_app_menu, menu);
+        return true;
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == R.id.tripwire_how) {
+            startActivity(new Intent(this, TripwireHowActivity.class));
+            return true;
+        }
+        if (item.getItemId() == R.id.tripwire_clear_app) {
+            Fragment page = getSupportFragmentManager().findFragmentById(R.id.fragment_container_view);
+            if (page instanceof AppFragment) {
+                ((AppFragment) page).clearActivity();
+            }
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
+    }
+
     static int channelTitleRes(int channel) {
         switch (channel) {
             case 0: return R.string.tripwire_ch_location;
@@ -84,7 +107,7 @@ public final class TripwireAppActivity extends FragmentActivity {
         }
     }
 
-    public static final class AppFragment extends SetupPageFragment {
+    public static final class AppFragment extends SettingsPageFragment {
         private static final String STATE_HAS_UNDO = "tw_has_undo";
         private static final String STATE_UNDO_PROFILE = "tw_undo_profile";
         private static final String STATE_UNDO_SENSORS = "tw_undo_sensors";
@@ -98,8 +121,6 @@ public final class TripwireAppActivity extends FragmentActivity {
         private String pkg;
         private int userId;
         private TripwirePresenter.UndoSnapshot undoSnapshot;
-        /** The primary button of the bar; hidden until the page knows that the app can be switched to Substituted. */
-        private FooterButton substituteButton;
         private final ProfileClient.Reader<Loaded> reader =
                 new ProfileClient.Reader<>(this::read, this::render);
 
@@ -147,31 +168,17 @@ public final class TripwireAppActivity extends FragmentActivity {
         }
 
         @Override
-        public void onViewCreated(View view, Bundle savedInstanceState) {
-            super.onViewCreated(view, savedInstanceState);
-            Context ctx = requireContext();
-            FooterBarMixin bar = ((GlifPreferenceLayout) view).getMixin(FooterBarMixin.class);
-            FooterButton clear = new FooterButton.Builder(ctx)
-                    .setText(R.string.tripwire_clear_app_title)
-                    .setListener(v -> ProfileClient.write(() -> tripwire.clearApp(userId, pkg), ok -> reader.run()))
-                    .setButtonType(FooterButton.ButtonType.OTHER)
-                    .setTheme(com.google.android.setupdesign.R.style.SudGlifButton_Secondary)
-                    .build();
-            substituteButton = new FooterButton.Builder(ctx)
-                    .setText(R.string.tripwire_substitute_title)
-                    .setButtonType(FooterButton.ButtonType.OTHER)
-                    .setTheme(com.google.android.setupdesign.R.style.SudGlifButton_Primary)
-                    .build();
-            substituteButton.setVisibility(View.GONE);  // render() shows it when the app can be switched
-            bar.setSecondaryButton(clear);
-            bar.setPrimaryButton(substituteButton);
-        }
-
-        @Override
         public void onStart() {
             super.onStart();
             if (pkg != null) {
                 reader.run();
+            }
+        }
+
+        /** The menu item Clear activity: the records of this app go, the page is read again. */
+        void clearActivity() {
+            if (pkg != null) {
+                ProfileClient.write(() -> tripwire.clearApp(userId, pkg), ok -> reader.run());
             }
         }
 
@@ -199,7 +206,7 @@ public final class TripwireAppActivity extends FragmentActivity {
                 return;
             }
             PreferenceScreen screen = getPreferenceScreen();
-            screen.removeAll();
+            reset(screen);
 
             PackageManager pm = packageManagerForUser(ctx, userId);
             CharSequence label = pkg;
@@ -223,13 +230,23 @@ public final class TripwireAppActivity extends FragmentActivity {
             } else {
                 displayTitle = label;
             }
-            requireActivity().setTitle(displayTitle);
+            Drawable logo = info != null ? pm.getApplicationIcon(info) : ctx.getDrawable(R.drawable.ic_eye_24);
+            screen.addPreference(new AppHeaderPreference(ctx, logo, displayTitle, headerLine(l.detail)));
 
-            header(info != null ? pm.getApplicationIcon(info) : ctx.getDrawable(R.drawable.ic_eye_24),
-                    getString(R.string.tripwire_app_headline, displayTitle));
-            description(identitySummary(ctx, l.policy, platformSigned));
+            // Undo is no standing action: it is a row at the top only after a change (ADR-484).
+            if (undoSnapshot != null && !platformSigned && l.policy != null) {
+                PreferenceCategory undoGroup = group(ctx);
+                screen.addPreference(undoGroup);
+                Preference undo = row(ctx, R.drawable.ic_undo_24, R.string.tripwire_undo_title);
+                undo.setSummary(getString(R.string.tripwire_undo_restore, undoTargetName()));
+                undo.setOnPreferenceClickListener(x -> {
+                    performUndo();
+                    return true;
+                });
+                undoGroup.addPreference(undo);
+            }
 
-            PreferenceCategory obsCat = category(ctx, R.string.tripwire_touched_title);
+            PreferenceCategory obsCat = group(ctx, R.string.tripwire_touched_title);
             screen.addPreference(obsCat);
             TripwireChannelRecord[] channels = l.detail == null || l.detail.channels == null
                     ? new TripwireChannelRecord[0] : l.detail.channels;
@@ -243,64 +260,86 @@ public final class TripwireAppActivity extends FragmentActivity {
                     inferred |= TripwirePresenter.isInferred(rec.label);
                 }
             }
-            PreferenceCategory known = group(ctx);
-            screen.addPreference(known);
-            known.addPreference(ExitSettingsActivity.note(ctx, R.drawable.ic_info_24, R.string.tripwire_known_title,
-                    inferred ? R.string.tripwire_known_inferred_text : R.string.tripwire_known_text));
+
+            if (platformSigned) {
+                PreferenceCategory system = group(ctx);
+                screen.addPreference(system);
+                system.addPreference(ExitSettingsActivity.note(ctx, null, getString(R.string.system_app_summary)));
+            } else if (l.policy != null) {
+                actions(ctx, screen, l, label);
+            }
 
             // A platform-signed app accepts no decoy (ADR-211), and the page shows the rows only when the service answered.
+            boolean region = TripwirePresenter.decoyRegionAvailable(AndroidPlatform.decoyCountry(ctx));
             if (!platformSigned && l.detail != null && l.detail.decoyModes != null
                     && l.detail.decoyModes.length == TripwirePresenter.SURFACE_COUNT) {
-                decoyRows(ctx, screen, l.detail.decoyModes);
+                decoyRows(ctx, screen, l.detail.decoyModes, region);
             }
 
-            boolean offerSubstitute = false;
             if (!platformSigned && l.policy != null) {
-                PreferenceCategory actCat = group(ctx);
-                screen.addPreference(actCat);
-                if (undoSnapshot != null) {
-                    Preference undo = new Preference(ctx);
-                    undo.setPersistent(false);
-                    undo.setTitle(R.string.tripwire_undo_title);
-                    undo.setSummary(R.string.tripwire_undo_summary);
-                    undo.setOnPreferenceClickListener(x -> {
-                        performUndo();
-                        return true;
-                    });
-                    actCat.addPreference(undo);
-                }
-                int currentIdentity = effectiveIdentity(l.policy);
-                if (TripwirePresenter.shouldOfferSubstituteAction(currentIdentity, false)) {
-                    offerSubstitute = true;
+                PreferenceCategory identityGroup = group(ctx);
+                screen.addPreference(identityGroup);
+                Preference id = row(ctx, R.drawable.ic_shield_24, R.string.identity_title);
+                id.setSummary(identityName(l.policy));
+                if (userId == 0 || l.appSlot) {
+                    id.setIntent(ExitIdentityActivity.intentForApp(ctx, userId, pkg));
                 } else {
-                    Preference already = new Preference(ctx);
-                    already.setPersistent(false);
-                    already.setTitle(R.string.tripwire_already_substituted_title);
-                    if (userId == 0 || l.appSlot) {
-                        already.setSummary(R.string.tripwire_already_substituted_summary);
-                        already.setIntent(ExitAppActivity.intentFor(ctx, userId, pkg));
-                    } else {
-                        already.setSelectable(false);
-                    }
-                    actCat.addPreference(already);
+                    id.setSelectable(false);
                 }
-                if (actCat.getPreferenceCount() == 0) {
-                    screen.removePreference(actCat);  // an empty card is no row
-                }
+                identityGroup.addPreference(id);
             }
 
-            // The bar of the page: "Clear activity" on the left, "Give substitute data" on the right when it is offered.
-            substituteButton.setVisibility(offerSubstitute ? View.VISIBLE : View.GONE);
-            substituteButton.setOnClickListener(v -> switchToSubstituted(l.policy));
+            screen.addPreference(footer(ctx, getText(inferred
+                    ? R.string.tripwire_known_inferred_footer : R.string.tripwire_known_footer)));
+            if (!platformSigned && region && l.detail != null && l.detail.decoyModes != null
+                    && l.detail.decoyModes.length == TripwirePresenter.SURFACE_COUNT) {
+                // What the app can notice of a decoy: kept as footers, the reference draws no such text (ADR-470, ADR-471).
+                screen.addPreference(footer(ctx, getString(R.string.tripwire_limits_footer,
+                        getString(R.string.tripwire_people_limits_title), getString(R.string.tripwire_people_limits_text))));
+                screen.addPreference(footer(ctx, getString(R.string.tripwire_limits_footer,
+                        getString(R.string.tripwire_clipboard_limits_title), getString(R.string.tripwire_clipboard_limits_text))));
+            }
+        }
+
+        /** "2 sessions, 2 in background", or the empty line, under the name of the app. */
+        private CharSequence headerLine(TripwireAppDetail d) {
+            if (d == null || d.totalSessions <= 0) {
+                return getString(R.string.tripwire_app_row_empty);
+            }
+            String sessions = getResources().getQuantityString(R.plurals.tripwire_sessions, d.totalSessions, d.totalSessions);
+            return d.bgSessions > 0 ? getString(R.string.tripwire_app_row_summary_bg, sessions, d.bgSessions) : sessions;
+        }
+
+        /** One tap to Substituted, with what happens in the row itself, or the row that says it already is (ADR-484). */
+        private void actions(Context ctx, PreferenceScreen screen, Loaded l, CharSequence label) {
+            PreferenceCategory actCat = group(ctx, R.string.tripwire_actions_title);
+            screen.addPreference(actCat);
+            if (TripwirePresenter.shouldOfferSubstituteAction(effectiveIdentity(l.policy), false)) {
+                Preference give = row(ctx, R.drawable.ic_shield_24, R.string.tripwire_substitute_title);
+                give.setSummary(getString(R.string.tripwire_substitute_summary, label));
+                give.setOnPreferenceClickListener(x -> {
+                    switchToSubstituted(l.policy);
+                    return true;
+                });
+                actCat.addPreference(give);
+            } else {
+                Preference already = row(ctx, R.drawable.ic_shield_24, R.string.tripwire_already_substituted_title);
+                if (userId == 0 || l.appSlot) {
+                    already.setSummary(R.string.tripwire_already_substituted_summary);
+                    already.setIntent(ExitAppActivity.intentFor(ctx, userId, pkg));
+                } else {
+                    already.setSelectable(false);
+                }
+                actCat.addPreference(already);
+            }
         }
 
         /**
          * The decoy rows of this app: People and Clipboard, each a switch that writes an explicit mode. A region without the
          * country packs shows both as unavailable, and the app then sees the real data (ADR-470, ADR-471).
          */
-        private void decoyRows(Context ctx, PreferenceScreen screen, int[] modes) {
-            boolean region = TripwirePresenter.decoyRegionAvailable(AndroidPlatform.decoyCountry(ctx));
-            PreferenceCategory cat = category(ctx, R.string.tripwire_decoys_title);
+        private void decoyRows(Context ctx, PreferenceScreen screen, int[] modes, boolean region) {
+            PreferenceCategory cat = group(ctx, R.string.tripwire_decoys_title);
             screen.addPreference(cat);
             cat.addPreference(decoyRow(ctx, TripwirePresenter.ICON_CONTACTS, R.string.tripwire_people_title,
                     TripwirePresenter.decoyRowState(region, modes[TripwirePresenter.SURFACE_PEOPLE]),
@@ -310,14 +349,6 @@ public final class TripwireAppActivity extends FragmentActivity {
                     TripwirePresenter.decoyRowState(region, modes[TripwirePresenter.SURFACE_SECRETS]),
                     R.string.tripwire_clipboard_on_summary, R.string.tripwire_clipboard_off_summary,
                     R.string.tripwire_clipboard_unavailable_summary, TripwirePresenter.SURFACE_SECRETS));
-            if (region) {
-                PreferenceCategory limits = group(ctx);
-                screen.addPreference(limits);
-                limits.addPreference(ExitSettingsActivity.note(ctx, R.drawable.ic_info_24,
-                        R.string.tripwire_people_limits_title, R.string.tripwire_people_limits_text));
-                limits.addPreference(ExitSettingsActivity.note(ctx, R.drawable.ic_info_24,
-                        R.string.tripwire_clipboard_limits_title, R.string.tripwire_clipboard_limits_text));
-            }
         }
 
         private Preference decoyRow(Context ctx, int iconKind, int title, int state, int onSummary, int offSummary,
@@ -347,20 +378,51 @@ public final class TripwireAppActivity extends FragmentActivity {
             }
         }
 
+        /** The identity of the app in words: its name, or Custom when a detail differs from it. */
+        private CharSequence identityName(CompartmentsAppPolicy policy) {
+            int id = effectiveIdentity(policy);
+            return getString(id == ProfileRows.IDENTITY_CUSTOM ? R.string.identity_custom : ProfileText.profileName(id));
+        }
+
+        /** What Undo restores, in words: the identity before the change, or Follow default when the app had no entry. */
+        private CharSequence undoTargetName() {
+            TripwirePresenter.UndoSnapshot s = undoSnapshot;
+            if (s == null || !s.hadEntry) {
+                return getString(R.string.identity_follow_default);
+            }
+            try {
+                int id = ProfileRows.identityOf(s.profile, s.sensors, s.loopback, s.settings, s.location);
+                return getString(id == ProfileRows.IDENTITY_CUSTOM ? R.string.identity_custom : ProfileText.profileName(id));
+            } catch (IllegalArgumentException e) {
+                return getString(R.string.identity_custom);
+            }
+        }
+
         private void switchToSubstituted(CompartmentsAppPolicy prior) {
             TripwirePresenter.UndoSnapshot captured = TripwirePresenter.captureUndo(
                     prior.profile, prior.sensors, prior.loopback, prior.settings, prior.location,
                     prior.configured);
             ProfileClient.write(() -> profiles.setProfileForUser(userId, pkg, ProfileRows.PROFILE_ISOLATED), ok -> {
-                Context c = getContext();
                 if (ok) {
                     undoSnapshot = captured;
-                    if (c != null) {
-                        Toast.makeText(c, R.string.tripwire_switched_toast, Toast.LENGTH_SHORT).show();
-                    }
+                    confirmSwitched();
                 }
                 reader.run();
             });
+        }
+
+        /** The Snackbar of ADR-484 with its Undo action; a toast when the page cannot show one. */
+        private void confirmSwitched() {
+            if (getView() == null) {
+                return;
+            }
+            try {
+                Snackbar.make(requireView(), R.string.tripwire_switched_toast, Snackbar.LENGTH_LONG)
+                        .setAction(R.string.tripwire_undo_action, v -> performUndo())
+                        .show();
+            } catch (IllegalArgumentException e) {
+                Toast.makeText(requireContext(), R.string.tripwire_switched_toast, Toast.LENGTH_SHORT).show();
+            }
         }
 
         private void performUndo() {
@@ -396,24 +458,6 @@ public final class TripwireAppActivity extends FragmentActivity {
             });
         }
 
-        private CharSequence identitySummary(Context ctx, CompartmentsAppPolicy policy, boolean platformSigned) {
-            if (platformSigned) {
-                return getString(R.string.system_app_summary);
-            }
-            if (policy == null) {
-                return null;
-            }
-            try {
-                int id = ProfileRows.identityOf(
-                        policy.profile, policy.sensors, policy.loopback, policy.settings, policy.location);
-                CharSequence name = getString(id == ProfileRows.IDENTITY_CUSTOM
-                        ? R.string.identity_custom : ProfileText.profileName(id));
-                return getString(R.string.tripwire_identity_status, name);
-            } catch (IllegalArgumentException e) {
-                return null;
-            }
-        }
-
         private Preference channelRow(Context ctx, TripwireChannelRecord rec) {
             CharSequence title = getString(channelTitleRes(rec.channel));
             CharSequence ago = rec.lastSeenSec > 0L
@@ -422,10 +466,7 @@ public final class TripwireAppActivity extends FragmentActivity {
                     : "";
             TripwirePresenter.ChannelDisplay d = TripwirePresenter.describeChannel(
                     rec.channel, rec.fgSessions, rec.bgSessions, rec.deniedAttempts, rec.decoyHits);
-            List<CharSequence> parts = new ArrayList<>(5);
-            if (ago.length() > 0) {
-                parts.add(ago);
-            }
+            List<CharSequence> parts = new ArrayList<>(4);
             if (d.showBait) {
                 parts.add(getResources().getQuantityString(
                         R.plurals.tripwire_bait_hits, d.decoyHits, d.decoyHits));
@@ -443,18 +484,15 @@ public final class TripwireAppActivity extends FragmentActivity {
                         : R.plurals.tripwire_denied_attempts;
                 parts.add(getResources().getQuantityString(pluralRes, d.deniedAttempts, d.deniedAttempts));
             }
-            if (TripwirePresenter.isInferred(rec.label)) {
-                parts.add(getString(R.string.tripwire_label_inferred));
+            if (ago.length() > 0) {
+                parts.add(ago);
             }
+            // The row says how the system knows it, then what happened (spec section 4.4).
+            String how = TripwirePresenter.isInferred(rec.label)
+                    ? getString(R.string.tripwire_inferred_summary, TextUtils.join(getString(R.string.list_separator), parts))
+                    : getString(R.string.tripwire_observed_summary, TextUtils.join(getString(R.string.list_separator), parts));
             int icon = ChannelIcons.drawable(TripwirePresenter.channelIcon(rec.channel));
-            return ExitSettingsActivity.note(ctx, icon, title, TextUtils.join(getString(R.string.list_separator), parts));
-        }
-
-        private static PreferenceCategory category(Context ctx, int title) {
-            PreferenceCategory c = new PreferenceCategory(ctx);
-            c.setPersistent(false);
-            c.setTitle(title);
-            return c;
+            return ExitSettingsActivity.note(ctx, icon, title, how);
         }
     }
 }

@@ -39,7 +39,8 @@
     <string name="warn_damaged">Your choices could not be read completely. Check which apps send all traffic via Tor.</string>
 
     <string name="consent_title">Hide your address from trackers</string>
-    <string name="consent_text">Advertising, analytics and crash-reporting companies see your internet address whenever an app contacts them, and they can use it to tell that two apps belong to the same person. Compartments sends only those connections through the Tor network, so they no longer see your address. Everything else stays as it is.\n\nGood to know: Tor is slower. If one of these companies sends an app a lot of data, it sees your address for 30 minutes and you are told. An app may load slowly or not at all when it cannot reach such a company; you are then asked what to do. Your internet provider can see that this phone uses Tor. It does not cover an app that brings its own encrypted DNS or connects to a fixed address, nor the moments while Compartments is starting or restarting. Nothing is hidden until you continue.</string>
+    <string name="consent_text">Advertising, analytics and crash-reporting companies see your internet address whenever an app contacts them, and they can use it to tell that two apps belong to the same person. Compartments sends only those connections through the Tor network, so they no longer see your address. Everything else stays as it is.</string>
+    <string name="consent_footer">Good to know: Tor is slower. If one of these companies sends an app a lot of data, it sees your address for 30 minutes and you are told. An app may load slowly or not at all when it cannot reach such a company; you are then asked what to do. Your internet provider can see that this phone uses Tor. It does not cover an app that brings its own encrypted DNS or connects to a fixed address, nor the moments while Compartments is starting or restarting. Nothing is hidden until you continue.</string>
     <string name="consent_switch">Hide my address from trackers</string>
     <string name="consent_confirm">Continue</string>
     <string name="masked_title">Hide my address from trackers</string>
@@ -87,6 +88,7 @@
     <string name="place_not_available">Not available</string>
     <string name="app_headline">What %1$s can learn</string>
     <string name="app_intro">Changing a setting stops the app and starts it again.</string>
+    <string name="app_receives_title">What it receives</string>
     <string name="app_footer_no_place">This image has no place data, so %1$s receives no location.</string>
     <string name="identity_follow_default">Follow default</string>
     <string name="identity_follow_default_summary">Uses the default for new apps, now %1$s.</string>
@@ -95,7 +97,8 @@
     <string name="identity_substituted_summary">Substitute location and sensor data, and a place of its own.</string>
     <string name="identity_default_description">New apps get this. A running app gets it when it next starts.</string>
     <string name="identity_app_description">Choose the device identity of %1$s.</string>
-    <string name="identity_good_to_know">Good to know</string>
+    <!-- The footer of the identity pages: the short warning, then its text (ADR-484, pages 5 and 6). -->
+    <string name="identity_footer">%1$s. %2$s</string>
     <string name="identity_warn_title">Some apps may stop</string>
     <string name="identity_warn_app">An app may stop working if it detects substitute data. Changing this stops the app and starts it again with the new setting.</string>
     <string name="identity_warn_default">An app may stop working if it detects substitute data. Changing the default stops no app.</string>
@@ -159,9 +162,32 @@
     <string name="tripwire_app_row_summary_bg">%1$s, %2$d in background</string>
     <!-- Two facts in one summary are joined by this, never by an interpunct or a dash (ADR-456). -->
     <string name="list_separator">", "</string>
-    <string name="tripwire_overview_intro">What apps touched. Tripwire never blocks an app.</string>
-    <string name="tripwire_bait_hits_title">Bait hits</string>
-    <string name="tripwire_recent_title">Recent app activity</string>
+    <string name="tripwire_overview_intro">What apps touched on this phone since it started. Tripwire never blocks an app.</string>
+    <string name="tripwire_overview_intro_history">What apps touched on this phone in the last %1$s. Tripwire never blocks an app.</string>
+    <!-- The three lenses of App activity and the pages they open (ADR-484, pages 12 to 14). -->
+    <string name="tripwire_needs_title">Needs a look</string>
+    <string name="tripwire_by_data_title">By data</string>
+    <string name="tripwire_by_app_title">By app</string>
+    <string name="tripwire_all_apps_title">All apps</string>
+    <string name="tripwire_all_apps_intro">Sorted by the most recent activity.</string>
+    <string name="tripwire_how_summary">What it watches and what it cannot see</string>
+    <string name="tripwire_look_inferred">Inferred: used the %1$s while off screen, %2$s</string>
+    <string name="tripwire_data_location">Location</string>
+    <string name="tripwire_data_people">Contacts, messages and calendar</string>
+    <string name="tripwire_data_clipboard">Clipboard</string>
+    <string name="tripwire_data_recording">Microphone and camera</string>
+    <string name="tripwire_data_apps">Installed apps</string>
+    <string name="tripwire_data_scans">Wi-Fi and Bluetooth scans</string>
+    <!-- %1$s is the period: "since the phone started" while the counts are in memory, else "in the last 7 days". -->
+    <string name="tripwire_period_memory">since the phone started</string>
+    <string name="tripwire_period_history">in the last %1$s</string>
+    <string name="tripwire_data_location_intro">Apps that used your location %1$s.</string>
+    <string name="tripwire_data_people_intro">Apps that read your contacts, call log, messages or calendar %1$s.</string>
+    <string name="tripwire_data_clipboard_intro">Apps that read your clipboard %1$s.</string>
+    <string name="tripwire_data_recording_intro">Apps that used the microphone or the camera %1$s.</string>
+    <string name="tripwire_data_apps_intro">Apps that looked at which apps are installed %1$s.</string>
+    <string name="tripwire_data_scans_intro">Apps that scanned for Wi-Fi or Bluetooth %1$s.</string>
+    <string name="tripwire_data_footer">Observed: the system saw each of these apps do it. Tripwire never claims data left this phone.</string>
     <string name="tripwire_no_activity">No activity recorded yet.</string>
     <!-- A profile is named as Android names a work app, profile first (Work Messenger); %1$s is the app. -->
     <string name="tripwire_profile_badge_label">%2$s %1$s</string>
@@ -176,21 +202,37 @@
     <string name="tripwire_clear_all_confirm">Clear</string>
     <string name="tripwire_clear_all_cancel">Cancel</string>
     <string name="tripwire_cleared_toast">Tripwire records cleared</string>
-    <string name="tripwire_app_headline">What %1$s did</string>
     <string name="tripwire_touched_title">What it touched</string>
-    <string name="tripwire_known_title">How this is known</string>
-    <string name="tripwire_known_text">The system saw it itself. Tripwire never claims data left this phone.</string>
-    <string name="tripwire_known_inferred_text">The system saw it itself, except where a row says Inferred, a pattern across several observations. Tripwire never claims data left this phone.</string>
+    <!-- The row of an observation says how it is known, then what happened (ADR-484, spec section 4.4). -->
+    <string name="tripwire_observed_summary">Observed: %1$s</string>
+    <string name="tripwire_inferred_summary">Inferred: %1$s</string>
+    <string name="tripwire_known_footer">How this is known: the system saw it itself. Tripwire never claims data left this phone.</string>
+    <string name="tripwire_known_inferred_footer">How this is known: the system saw it itself, except where a row says Inferred, a pattern across several observations. Tripwire never claims data left this phone.</string>
+    <string name="tripwire_actions_title">What you can do</string>
     <string name="tripwire_undo_title">Undo last change</string>
-    <string name="tripwire_undo_summary">Restore this app to its previous Compartments setting</string>
+    <string name="tripwire_undo_restore">Restore %1$s</string>
+    <string name="tripwire_undo_action">Undo</string>
+    <string name="tripwire_how_title">How Tripwire works</string>
+    <string name="tripwire_how_intro">Tripwire shows what the apps on this phone touch, so you can decide what each of them gets.</string>
+    <string name="tripwire_how_watches_title">It watches</string>
+    <string name="tripwire_how_watches_text">Tripwire counts when an app uses your location, looks at your contacts, messages, calendar or clipboard, checks which apps are installed, or uses the microphone or camera. It counts sessions, not single readings, and never keeps what an app read.</string>
+    <string name="tripwire_how_knows_title">It tells what it knows</string>
+    <string name="tripwire_how_knows_text">Observed means the system saw it happen. Inferred means a pattern across several observations. Tripwire says which one every time.</string>
+    <string name="tripwire_how_blocks_title">It never blocks</string>
+    <string name="tripwire_how_blocks_text">Tripwire never stops an app and never changes one by itself. You can give an app substitute data with one tap and undo it.</string>
+    <string name="tripwire_how_good_title">Good to know</string>
+    <string name="tripwire_how_cannot_title">What it cannot see</string>
+    <string name="tripwire_how_cannot_text">Tripwire sees what apps touch on this phone. It cannot see what leaves over encrypted links, so it never says that data was sent.</string>
+    <string name="tripwire_how_kept_title">Where it is kept</string>
+    <string name="tripwire_how_kept_text">In memory only, and cleared when the phone restarts, until you turn history on. Nothing leaves the phone.</string>
+    <string name="tripwire_limits_footer">%1$s: %2$s</string>
     <string name="tripwire_substitute_title">Give substitute data</string>
+    <string name="tripwire_substitute_summary">%1$s gets invented location and sensor data, and a place of its own. The app stops and starts again. You can undo it.</string>
     <string name="tripwire_already_substituted_title">Currently using substitute data</string>
     <string name="tripwire_already_substituted_summary">Open Compartments details for this app</string>
     <string name="tripwire_clear_app_title">Clear activity</string>
     <string name="tripwire_switched_toast">Switched to Substituted</string>
     <string name="tripwire_undone_toast">Previous setting restored</string>
-    <string name="tripwire_identity_status">Device identity: %1$s</string>
-    <string name="tripwire_label_inferred">Inferred</string>
     <string name="tripwire_sessions_with_bg">%1$s (%2$d in background)</string>
     <string name="tripwire_ch_location">Location</string>
     <string name="tripwire_ch_wifi">Wi-Fi scans</string>
@@ -232,6 +274,10 @@
     <plurals name="tripwire_sessions">
         <item quantity="one">%1$d session</item>
         <item quantity="other">%1$d sessions</item>
+    </plurals>
+    <plurals name="tripwire_apps">
+        <item quantity="one">%1$d app</item>
+        <item quantity="other">%1$d apps</item>
     </plurals>
     <plurals name="tripwire_bait_hits">
         <item quantity="one">%1$d bait hit</item>

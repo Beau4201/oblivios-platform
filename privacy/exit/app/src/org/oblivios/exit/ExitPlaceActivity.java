@@ -3,7 +3,6 @@ package org.oblivios.exit;
 
 import android.content.Context;
 import android.os.Bundle;
-import android.view.View;
 import android.widget.Toast;
 
 import androidx.preference.EditTextPreference;
@@ -31,7 +30,7 @@ public final class ExitPlaceActivity extends SpaceActivity {
         }
     }
 
-    public static final class PlaceFragment extends SetupPageFragment {
+    public static final class PlaceFragment extends SettingsPageFragment {
         private ProfileClient profiles;
         private String pkg;
         /** The user of the app (PS-11). */
@@ -55,13 +54,7 @@ public final class ExitPlaceActivity extends SpaceActivity {
             pkg = ExitAppActivity.packageOf(requireActivity().getIntent());
             userId = ((SpaceActivity) requireActivity()).userId();
             setPreferenceScreen(getPreferenceManager().createPreferenceScreen(requireContext()));
-        }
-
-        @Override
-        public void onViewCreated(View view, Bundle savedInstanceState) {
-            super.onViewCreated(view, savedInstanceState);
-            header(R.drawable.ic_location_24, R.string.place_title);
-            description(R.string.place_intro);
+            intro(R.string.place_intro);
         }
 
         @Override
@@ -121,7 +114,7 @@ public final class ExitPlaceActivity extends SpaceActivity {
                 return;
             }
             PreferenceScreen screen = getPreferenceScreen();
-            screen.removeAll();
+            reset(screen);
             int current = l.current;
             CompartmentsPlace[] found = l.found;
             // No way to read the choice: the page says so and offers nothing it could not store. An empty search is not "no data":
@@ -131,6 +124,7 @@ public final class ExitPlaceActivity extends SpaceActivity {
                 return;
             }
             PreferenceCategory search = group(ctx);
+            search.setOrder(-2);  // the search sits above the intro line, as the reference shows it (ADR-484)
             screen.addPreference(search);
             search.addPreference(searchRow(ctx, l.query));
             PreferenceCategory places = group(ctx);

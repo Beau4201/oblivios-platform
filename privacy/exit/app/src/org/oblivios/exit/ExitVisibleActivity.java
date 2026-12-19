@@ -3,29 +3,29 @@ package org.oblivios.exit;
 
 import android.content.Context;
 import android.os.Bundle;
-import android.view.View;
 
-import androidx.fragment.app.FragmentActivity;
 import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
+
 
 /**
  * "What stays visible" (ADR-206, ADR-208): what an app can still learn about this phone, as read-only icon rows. The page reads
  * no state and calls no service; the texts are fixed and a row is removed in the change that closes it.
  */
-public final class ExitVisibleActivity extends FragmentActivity {
+public final class ExitVisibleActivity extends PageActivity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         setContentView(R.layout.visible_activity);
     }
 
-    public static final class VisibleFragment extends SetupPageFragment {
+    public static final class VisibleFragment extends SettingsPageFragment {
         @Override
         public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
             Context ctx = requireContext();
             PreferenceScreen screen = getPreferenceManager().createPreferenceScreen(ctx);
             setPreferenceScreen(screen);
+            intro(R.string.identity_visible_intro);
             int[][] rows = {
                 {R.drawable.ic_globe_24, R.string.identity_visible_address_title, R.string.identity_visible_address_summary},
                 {R.drawable.ic_device_24, R.string.identity_visible_model_title, R.string.identity_visible_model_summary},
@@ -40,13 +40,6 @@ public final class ExitVisibleActivity extends FragmentActivity {
             for (int[] r : rows) {
                 group.addPreference(ExitSettingsActivity.note(ctx, r[0], r[1], r[2]));
             }
-        }
-
-        @Override
-        public void onViewCreated(View view, Bundle savedInstanceState) {
-            super.onViewCreated(view, savedInstanceState);
-            header(R.drawable.ic_eye_24, R.string.identity_visible_title);
-            description(R.string.identity_visible_intro);
         }
     }
 }

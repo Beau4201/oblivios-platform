@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- The overflow menu of the page of one app (ADR-484): the rare, destructive action and the explanation. -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/tripwire_how"
+        android:title="@string/tripwire_how_title"
+        android:showAsAction="never" />
+    <item
+        android:id="@+id/tripwire_clear_app"
+        android:title="@string/tripwire_clear_app_title"
+        android:showAsAction="never" />
+</menu>

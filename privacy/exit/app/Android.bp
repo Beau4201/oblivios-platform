@@ -35,9 +35,6 @@ android_app {
         "SettingsLibFooterPreference",
         "SettingsLibSelectorWithWidgetPreference",
         "SettingsLibTopIntroPreference",
-        // The layouts of the platform's setup screens, for the pages in that style (ADR-456).
-        "setupcompat",
-        "setupdesign",
     ],
     certificate: "platform",
     privileged: true,

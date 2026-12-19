@@ -25,8 +25,8 @@ CASES = [
     ("AndroidManifest.xml", 'android:name=".ActionReceiver"\n            android:exported="false"',
      'android:name=".ActionReceiver"\n            android:exported="true"', "exported without a permission"),
     # ExitAppsActivity is exported for Settings and guarded by NETWORK_SETTINGS: without the permission it is exported open.
-    ("AndroidManifest.xml", 'android:name=".ExitAppsActivity"\n            android:theme="@style/Theme.Compartments.Setup"\n            android:label="@string/apps_title"\n            android:excludeFromRecents="true"\n            android:permission="android.permission.NETWORK_SETTINGS"\n            android:exported="true" />',
-     'android:name=".ExitAppsActivity"\n            android:theme="@style/Theme.Compartments.Setup"\n            android:label="@string/apps_title"\n            android:excludeFromRecents="true"\n            android:exported="true" />', "exported without a permission"),
+    ("AndroidManifest.xml", 'android:name=".ExitAppsActivity"\n            android:label="@string/apps_title"\n            android:excludeFromRecents="true"\n            android:permission="android.permission.NETWORK_SETTINGS"\n            android:exported="true" />',
+     'android:name=".ExitAppsActivity"\n            android:label="@string/apps_title"\n            android:excludeFromRecents="true"\n            android:exported="true" />', "exported without a permission"),
     ("AndroidManifest.xml", '<uses-permission android:name="android.permission.MANAGE_USERS" />', '', "only listed"),
     ("privapp-permissions-org.oblivios.exit.xml", '<permission name="android.permission.MANAGE_USERS"/>', '', "only requested"),
     ("privapp-permissions-org.oblivios.exit.xml", '<permission name="android.permission.MANAGE_USERS"/>',
@@ -134,7 +134,8 @@ for add, want in (
     text = "\n".join(l for l in text.split("\n") if not any(k in l for k in (
         "class_location", "value_location", "place_", "persona_", "identity_time_zone", "identity_defaults_location",
         "profile_isolated_footer", "identity_substituted_summary", "app_footer_no_place",
-        "compartments_explanation", "tripwire_ch_location")))
+        "compartments_explanation", "tripwire_ch_location",
+        "tripwire_data_location", "tripwire_how_watches", "tripwire_substitute_summary")))
     open(p, "w").write(text.replace("</resources>", "    " + add + "\n</resources>"))
     assert cs.check(os.path.join(d, "a"), full) == [], (add, cs.check(os.path.join(d, "a"), full))
     pkg = package((("frameworks-base", "0005"),))
@@ -150,7 +151,8 @@ text = open(p).read()
 text = "\n".join(l for l in text.split("\n") if not any(k in l for k in (
     "class_location", "value_location", "place_", "persona_", "identity_time_zone", "identity_defaults_location",
     "profile_isolated_footer", "identity_substituted_summary", "app_footer_no_place",
-        "compartments_explanation", "tripwire_ch_location")))
+        "compartments_explanation", "tripwire_ch_location",
+        "tripwire_data_location", "tripwire_how_watches", "tripwire_substitute_summary")))
 open(p, "w").write(text.replace("</resources>", '    <string name="identity_visible_x_summary">Your location and time zone.</string>\n</resources>'))
 pkg = package((("frameworks-base", "0005"), ("frameworks-base", "0006")))
 assert cs.check(os.path.join(d, "a"), pkg) == [], cs.check(os.path.join(d, "a"), pkg)

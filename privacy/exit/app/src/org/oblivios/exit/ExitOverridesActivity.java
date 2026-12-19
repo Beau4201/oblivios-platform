@@ -7,22 +7,22 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 
-import androidx.fragment.app.FragmentActivity;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 
+
 import java.util.List;
 
 /** The hosts that the user chose to show the real address to, one row per app and company; a tap hides the address again. */
-public final class ExitOverridesActivity extends FragmentActivity {
+public final class ExitOverridesActivity extends PageActivity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         setContentView(R.layout.overrides_activity);
     }
 
-    public static final class OverridesFragment extends SetupPageFragment implements ExitRuntime.Listener {
+    public static final class OverridesFragment extends SettingsPageFragment implements ExitRuntime.Listener {
         private final Handler main = new Handler(Looper.getMainLooper());
         private ExitRuntime rt;
         private CompanyNames names;
@@ -44,7 +44,6 @@ public final class ExitOverridesActivity extends FragmentActivity {
         @Override
         public void onViewCreated(View view, Bundle savedInstanceState) {
             super.onViewCreated(view, savedInstanceState);
-            header(R.drawable.ic_check_24, R.string.overrides_title);
             built = "";  // a new view draws its sentence again
         }
 
@@ -75,7 +74,7 @@ public final class ExitOverridesActivity extends FragmentActivity {
             PreferenceScreen screen = getPreferenceScreen();
             if (!rt.runsHere() || s == null) {
                 if (!"owner".equals(built)) {
-                    screen.removeAll();
+                    reset(screen);
                     screen.addPreference(ExitSettingsActivity.note(ctx, null, getString(R.string.owner_only)));
                     built = "owner";
                 }
@@ -91,8 +90,14 @@ public final class ExitOverridesActivity extends FragmentActivity {
                 return;
             }
             built = shape.toString();
-            screen.removeAll();
-            description(rows.isEmpty() ? R.string.overrides_empty : R.string.overrides_intro);
+            reset(screen);
+            if (rows.isEmpty()) {
+                // The empty page is one footer line (ADR-484, page 10), no intro and no empty card.
+                intro(null);
+                screen.addPreference(footer(ctx, getText(R.string.overrides_empty)));
+                return;
+            }
+            intro(R.string.overrides_intro);
             PreferenceCategory group = group(ctx);
             screen.addPreference(group);
             for (Presenter.OverrideRow r : rows) {
@@ -110,9 +115,6 @@ public final class ExitOverridesActivity extends FragmentActivity {
                     return true;
                 });
                 group.addPreference(p);
-            }
-            if (rows.isEmpty()) {
-                screen.removePreference(group);  // an empty card is no row
             }
         }
     }

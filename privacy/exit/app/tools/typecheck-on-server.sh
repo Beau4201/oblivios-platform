@@ -18,21 +18,19 @@ for f in "$ML/framework-connectivity.jar" "$ML/android.jar" "$AAPT2" "$JAVAC"; d
 A="$W/app"
 OUT="$W/.typecheck-$(date +%Y%m%d-%H%M%S)"   # a new directory every run: nothing is deleted
 mkdir -p "$OUT/classes" "$OUT/gen"
-# The themes (res/values/themes.xml) name SettingsLib styles and attributes, which the SDK stubs do not hold: the file is left out of
-# the compile and every style it declares gets a stand-in below (the manifest names them).
 mkdir -p "$OUT/res-src"
 cp -r "$A/res/." "$OUT/res-src/"
-rm "$OUT/res-src/values/themes.xml"
 "$AAPT2" compile --dir "$OUT/res-src" -o "$OUT/res.zip"
-# The four screens and the theme come from SettingsLib, which the SDK stubs do not hold: the themes get stand-ins
-# here and the screens (ExitSettingsActivity, ExitAppsActivity, ExitAppActivity, ExitOverridesActivity) are left to the module build, which links
-# the libraries (build-exit-app-module.sh). Everything else, the controller included, is compiled as before.
+# The pages and the theme come from SettingsLib, which the SDK stubs do not hold: the theme the manifest names gets a stand-in
+# here and the pages (every class that extends PageActivity or SettingsPageFragment, and the activities of the pages) are left to the
+# module build, which links the libraries (build-exit-app-module.sh). Everything else, the controller included, is compiled as before.
 mkdir -p "$OUT/stub/values"
 {
   echo '<resources>'
   echo '<style name="Theme.SubSettingsBase" parent="android:Theme.DeviceDefault"/>'
-  grep -o '<style name="[^"]*"' "$A/res/values/themes.xml" | sed 's/^<style name="//; s/"$//' | sort -u | grep -v '^Theme.SubSettingsBase$' \
-    | while read -r s; do echo "<style name=\"$s\" parent=\"android:Theme.DeviceDefault\"/>"; done
+  # the colours of SettingsLibSettingsTheme that the drawables name (the library has a night variant of each)
+  grep -rhoE '@color/settingslib_[A-Za-z0-9_]+' "$A/res" | sort -u | sed 's#@color/##' \
+    | while read -r c; do echo "<color name=\"$c\">#000000</color>"; done
   echo '</resources>'
 } > "$OUT/stub/values/stub.xml"
 "$AAPT2" compile --dir "$OUT/stub" -o "$OUT/stub.zip"
@@ -61,7 +59,7 @@ if [ -n "$STMT_FILE" ]; then
   # the options hold paths relative to the tree
   (cd "$T" && "$JAVAC" -proc:none -Xlint:-options -Xlint:unchecked -Xlint:deprecation $BOOT $CPOPT -d "$OUT/classes" $SRCS)
 else
-  SRCS=$(find "$A/src" "$OUT/gen" -name '*.java' | grep -v -E '/(ExitSettingsActivity|ExitAppsActivity|ExitAppActivity|ExitOverridesActivity|ExitVisibleActivity|TripwireOverviewActivity|TripwireSettingsActivity|TripwireAppActivity)\.java$'; echo "$OUT/stubsrc/org/oblivios/exit/ExitSettingsActivity.java")
+  SRCS=$(find "$A/src" "$OUT/gen" -name '*.java' | grep -v -E '/(ExitSettingsActivity|ExitAppsActivity|ExitAppActivity|ExitOverridesActivity|ExitVisibleActivity|ExitIdentityActivity|ExitPlaceActivity|SpaceActivity|PageActivity|SettingsPageFragment|AppHeaderPreference|TripwireOverviewActivity|TripwireSettingsActivity|TripwireAppActivity|TripwireAppsActivity|TripwireHowActivity|TripwireRows)\.java$'; echo "$OUT/stubsrc/org/oblivios/exit/ExitSettingsActivity.java")
   SRCS=$(echo "$SRCS" | sort)
   "$JAVAC" -proc:none -Xlint:-options -Xlint:unchecked -Xlint:deprecation -cp "$CP" -d "$OUT/classes" $SRCS
 fi

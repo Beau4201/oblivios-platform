@@ -35,7 +35,7 @@ public final class ExitAppsActivity extends SpaceActivity {
         }
     }
 
-    public static final class AppsFragment extends SetupPageFragment implements ExitRuntime.Listener {
+    public static final class AppsFragment extends SettingsPageFragment implements ExitRuntime.Listener {
         private final Handler main = new Handler(Looper.getMainLooper());
         private ExitRuntime rt;
         private AppIndex index = AppIndex.EMPTY;
@@ -70,6 +70,7 @@ public final class ExitAppsActivity extends SpaceActivity {
             profiles = ProfileClient.find();
             userId = ((SpaceActivity) requireActivity()).userId();
             setPreferenceScreen(getPreferenceManager().createPreferenceScreen(ctx));
+            intro(R.string.apps_intro);
             AppIndex.load(ctx, userId, main, i -> {
                 index = i;
                 built = "";
@@ -85,8 +86,6 @@ public final class ExitAppsActivity extends SpaceActivity {
         @Override
         public void onViewCreated(View view, Bundle savedInstanceState) {
             super.onViewCreated(view, savedInstanceState);
-            header(R.drawable.ic_apps_24, R.string.apps_title);
-            description(R.string.apps_intro);
             built = "";  // a new view draws its rows again
         }
 
@@ -136,7 +135,7 @@ public final class ExitAppsActivity extends SpaceActivity {
             PreferenceScreen screen = getPreferenceScreen();
             if (!rt.runsHere() || s == null) {
                 if (!"owner".equals(built)) {
-                    screen.removeAll();
+                    reset(screen);
                     rows.clear();
                     screen.addPreference(ExitSettingsActivity.note(ctx, null, getString(R.string.owner_only)));
                     built = "owner";
@@ -149,9 +148,10 @@ public final class ExitAppsActivity extends SpaceActivity {
                 shape.append(AppIndex.keyOf(r.userId, r.pkg)).append(',');
             }
             if (!shape.toString().equals(built)) {
-                screen.removeAll();
+                reset(screen);
                 rows.clear();
                 PreferenceCategory search = group(ctx);
+                search.setOrder(-2);  // the search sits above the intro line, as the reference shows it (ADR-484)
                 screen.addPreference(search);
                 search.addPreference(searchRow(ctx));
                 PreferenceCategory apps = group(ctx);

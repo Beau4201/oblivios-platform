@@ -3,18 +3,17 @@ package org.oblivios.exit;
 
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.Intent;
 import android.os.Bundle;
-import android.view.View;
 import android.widget.Toast;
 
-import androidx.fragment.app.FragmentActivity;
 import androidx.preference.ListPreference;
+import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
 import androidx.preference.SwitchPreferenceCompat;
 
 import com.android.internal.tripwire.TripwireSettings;
-import com.android.settingslib.widget.ActionButtonsPreference;
 
 /**
  * Tripwire settings page inside Compartments (ADR-449, Slice 1): optional history toggle,
@@ -22,7 +21,7 @@ import com.android.settingslib.widget.ActionButtonsPreference;
  * where the region has no places), and clear-all action with confirmation dialog.
  * Invisible bait controls appear only once Slice 3 MediaProvider bait lands (TW-04).
  */
-public final class TripwireSettingsActivity extends FragmentActivity {
+public final class TripwireSettingsActivity extends PageActivity {
     private static final int[] RETENTION_CHOICES = {1, 7, 14, 30, 90};
 
     @Override
@@ -31,7 +30,7 @@ public final class TripwireSettingsActivity extends FragmentActivity {
         setContentView(R.layout.tripwire_settings_activity);
     }
 
-    public static final class SettingsFragment extends SetupPageFragment {
+    public static final class SettingsFragment extends SettingsPageFragment {
         private TripwireClient tripwire;
         private final ProfileClient.Reader<TripwireSettings> reader =
                 new ProfileClient.Reader<>(this::read, this::render);
@@ -41,13 +40,7 @@ public final class TripwireSettingsActivity extends FragmentActivity {
             Context ctx = requireContext();
             tripwire = TripwireClient.find();
             setPreferenceScreen(getPreferenceManager().createPreferenceScreen(ctx));
-        }
-
-        @Override
-        public void onViewCreated(View view, Bundle savedInstanceState) {
-            super.onViewCreated(view, savedInstanceState);
-            header(R.drawable.ic_clock_24, R.string.tripwire_settings_title);
-            description(R.string.tripwire_settings_intro);
+            intro(R.string.tripwire_settings_intro);
         }
 
         @Override
@@ -75,7 +68,7 @@ public final class TripwireSettingsActivity extends FragmentActivity {
                 return;
             }
             PreferenceScreen screen = getPreferenceScreen();
-            screen.removeAll();
+            reset(screen);
 
             PreferenceCategory histCat = group(ctx);
             screen.addPreference(histCat);
@@ -141,15 +134,17 @@ public final class TripwireSettingsActivity extends FragmentActivity {
             });
             decoyCat.addPreference(clipSwitch);
 
-            // The one destructive action of the page is the button row of Settings; the theme's dialog confirms it.
-            ActionButtonsPreference clear = new ActionButtonsPreference(ctx);
-            clear.setPersistent(false);
-            clear.setButton1Text(R.string.tripwire_clear_all_title);
-            clear.setButton1Icon(R.drawable.ic_trash_24);
-            clear.setButton1OnClickListener(v -> confirmClearAll(ctx));
-            clear.setButton1Visible(true);
+            // The explanation, and the one destructive action of the page as a row; a dialog confirms it (ADR-484, pages 16 and 17).
             PreferenceCategory action = group(ctx);
             screen.addPreference(action);
+            Preference how = row(ctx, R.drawable.ic_info_24, R.string.tripwire_how_title);
+            how.setIntent(new Intent(ctx, TripwireHowActivity.class));
+            action.addPreference(how);
+            Preference clear = row(ctx, R.drawable.ic_trash_24, R.string.tripwire_clear_all_title);
+            clear.setOnPreferenceClickListener(x -> {
+                confirmClearAll(ctx);
+                return true;
+            });
             action.addPreference(clear);
         }
 

@@ -264,14 +264,92 @@ public final class TripwirePresenter {
                 }
             }
         }
-        Comparator<OverviewItem> order = Comparator
-                .comparingLong((OverviewItem i) -> i.lastSeenSec).reversed()
-                .thenComparing(Comparator.comparingInt((OverviewItem i) -> i.bgSessions).reversed())
-                .thenComparingInt(i -> i.userId)
-                .thenComparing(i -> i.packageName);
-        bait.sort(order);
-        recent.sort(order);
+        bait.sort(MOST_RECENT_FIRST);
+        recent.sort(MOST_RECENT_FIRST);
         return new OverviewPartition(bait, recent);
+    }
+
+    /** The kinds of data of the "By data" lens of App activity (ADR-484), in the order the page lists them. */
+    public static final int DATA_LOCATION = 0;
+    /** Contacts, call log, messages and calendar. */
+    public static final int DATA_PEOPLE = 1;
+    public static final int DATA_CLIPBOARD = 2;
+    /** Microphone and camera. */
+    public static final int DATA_RECORDING = 3;
+    public static final int DATA_APPS = 4;
+    /** Wi-Fi and Bluetooth scans. */
+    public static final int DATA_SCANS = 5;
+    public static final int DATA_COUNT = 6;
+
+    private static final int[][] DATA_CHANNELS = {
+        {0},            // location
+        {7, 8, 9, 10},  // contacts, call log, messages, calendar
+        {11, 12},       // clipboard read silently, clipboard pasted
+        {4, 5},         // microphone, camera
+        {3},            // installed apps
+        {1, 2},         // Wi-Fi and Bluetooth scans
+    };
+
+    private static final int[] DATA_ICON = {
+        ICON_LOCATION, ICON_CONTACTS, ICON_CLIPBOARD, ICON_MICROPHONE, ICON_APPS, ICON_NEARBY,
+    };
+
+    /** The channels that one kind of data counts; empty for a kind that does not exist. */
+    public static int[] dataChannels(int kind) {
+        return kind < 0 || kind >= DATA_COUNT ? new int[0] : DATA_CHANNELS[kind].clone();
+    }
+
+    /** The icon kind of one kind of data, {@link #ICON_NONE} for a kind that does not exist. */
+    public static int dataIcon(int kind) {
+        return kind < 0 || kind >= DATA_COUNT ? ICON_NONE : DATA_ICON[kind];
+    }
+
+    private static final Comparator<OverviewItem> MOST_RECENT_FIRST = Comparator
+            .comparingLong((OverviewItem i) -> i.lastSeenSec).reversed()
+            .thenComparing(Comparator.comparingInt((OverviewItem i) -> i.bgSessions).reversed())
+            .thenComparingInt(i -> i.userId)
+            .thenComparing(i -> i.packageName);
+
+    /** The apps that have a record (a session or a bait hit), the most recent first: the "By app" lens and its page of all apps. */
+    public static List<OverviewItem> appsByRecency(List<OverviewItem> items) {
+        List<OverviewItem> out = new ArrayList<>();
+        if (items != null) {
+            for (OverviewItem item : items) {
+                if (item != null && (item.totalSessions > 0 || item.decoyHits > 0)) {
+                    out.add(item);
+                }
+            }
+        }
+        out.sort(MOST_RECENT_FIRST);
+        return out;
+    }
+
+    /** The apps that touched one kind of data (a channel of the kind in their record), the most recent first. */
+    public static List<OverviewItem> appsOfData(List<OverviewItem> items, int kind) {
+        int[] wanted = dataChannels(kind);
+        List<OverviewItem> out = new ArrayList<>();
+        for (OverviewItem item : appsByRecency(items)) {
+            if (touches(item.channels, wanted)) {
+                out.add(item);
+            }
+        }
+        return out;
+    }
+
+    private static boolean touches(int[] channels, int[] wanted) {
+        for (int c : channels) {
+            for (int w : wanted) {
+                if (c == w) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Whether a channel is one that Tripwire shows an off-screen use of under "Needs a look" (microphone, camera, screen reads). */
+    public static boolean isOffScreenChannel(int channel) {
+        return channel == 4 || channel == 5 || channel == 6;
     }
 
     public static boolean isInferred(int label) {

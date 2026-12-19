@@ -13,14 +13,13 @@ import android.os.UserManager;
 import android.view.View;
 import android.view.WindowManager;
 
-import androidx.fragment.app.FragmentActivity;
 
 /**
  * ObliviOS (PS-11): a page of Compartments that can be about the apps of a Private Space. The user is named by the intent
  * ({@link #EXTRA_USER_ID}, absent is this user). The page ends itself, and leaves the recents, when {@link SpaceTarget} refuses
  * that user: at creation, at every return, and at the moment the space locks while the page is shown.
  */
-abstract class SpaceActivity extends FragmentActivity {
+abstract class SpaceActivity extends PageActivity {
     static final String EXTRA_USER_ID = "org.oblivios.exit.USER_ID";
 
     private final BroadcastReceiver locked = new BroadcastReceiver() {

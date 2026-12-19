@@ -9,7 +9,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 
-import androidx.fragment.app.FragmentActivity;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
 import androidx.preference.PreferenceScreen;
@@ -28,7 +27,7 @@ import java.util.List;
  * the pages of the Settings app (the collapsing toolbar, the preference widgets and the theme of SettingsLib, as the Updater
  * does); the fragment only draws what {@link Presenter} lists and posts each change to {@link ExitRuntime}.
  */
-public final class ExitSettingsActivity extends FragmentActivity {
+public final class ExitSettingsActivity extends PageActivity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -60,7 +59,7 @@ public final class ExitSettingsActivity extends FragmentActivity {
         return p;
     }
 
-    public static final class MainFragment extends SetupPageFragment implements ExitRuntime.Listener {
+    public static final class MainFragment extends SettingsPageFragment implements ExitRuntime.Listener {
         private final Handler main = new Handler(Looper.getMainLooper());
         private ExitRuntime rt;
         private CompanyNames names;
@@ -113,7 +112,6 @@ public final class ExitSettingsActivity extends FragmentActivity {
         @Override
         public void onViewCreated(View view, Bundle savedInstanceState) {
             super.onViewCreated(view, savedInstanceState);
-            header(R.drawable.ic_shield_24, R.string.app_name);
             built = "";  // a new view draws its rows and its sentence again
         }
 
@@ -167,7 +165,7 @@ public final class ExitSettingsActivity extends FragmentActivity {
             PreferenceScreen screen = getPreferenceScreen();
             if (!rt.runsHere() || s == null) {
                 if (!"owner".equals(built)) {
-                    screen.removeAll();
+                    reset(screen);
                     screen.addPreference(note(ctx, null, getString(R.string.owner_only)));
                     built = "owner";
                 }
@@ -201,7 +199,7 @@ public final class ExitSettingsActivity extends FragmentActivity {
         }
 
         private void build(Context ctx, PreferenceScreen screen, ExitRuntime.Snapshot s) {
-            screen.removeAll();
+            reset(screen);
             switchPref = null;
             defaultPref = null;
             appsPref = null;
@@ -209,20 +207,23 @@ public final class ExitSettingsActivity extends FragmentActivity {
             tripwireOverviewPref = null;
             tripwireSettingsPref = null;
             if (s.consent == Consent.UNSET) {
-                PreferenceCategory ask = new PreferenceCategory(ctx);
-                ask.setPersistent(false);
-                ask.setTitle(R.string.consent_title);
+                // ADR-484, page 2: the sentence as intro, the switch, the long explanation as footer. The Continue is a button
+                // row after the footer: Settings has no pinned primary button on a preference page (open point of the design).
+                title(getText(R.string.consent_title));
+                intro(R.string.consent_text);
+                PreferenceCategory ask = group(ctx);
                 screen.addPreference(ask);
-                ask.addPreference(note(ctx, null, getString(R.string.consent_text)));
                 SwitchPreferenceCompat choice = new SwitchPreferenceCompat(ctx);
                 choice.setPersistent(false);
                 choice.setTitle(R.string.consent_switch);
+                choice.setIcon(R.drawable.ic_globe_24);
                 choice.setChecked(consentChoice);
                 choice.setOnPreferenceChangeListener((p, v) -> {
                     consentChoice = (Boolean) v;
                     return true;
                 });
                 ask.addPreference(choice);
+                screen.addPreference(footer(ctx, getText(R.string.consent_footer)));
                 ButtonPreference go = new ButtonPreference(ctx);
                 go.setTitle(R.string.consent_confirm);
                 go.setOnClickListener(v -> rt.setConsent(consentChoice ? Consent.ON : Consent.OFF));
@@ -233,14 +234,15 @@ public final class ExitSettingsActivity extends FragmentActivity {
         }
 
         /**
-         * The page as the reference shows it (ADR-456): the sentence under the headline, the default identity and the apps,
-         * Tripwire, then the network address with what Compartments does not hide. An image without the policy service has no
+         * The page as the reference shows it (ADR-484, page 1): the intro line, the default identity and the apps, Tripwire and the
+         * network address under their headings, then what Compartments does not hide. An image without the policy service has no
          * identity words: only the network address, with the list of apps in its group.
          */
         private void buildMain(Context ctx, PreferenceScreen screen, ExitRuntime.Snapshot s) {
+            title(getText(R.string.app_name));  // the consent page has a title of its own
             CompartmentsAppPolicy defaults = loaded.policy;
             boolean identity = defaults != null;
-            description(identity ? R.string.compartments_intro : R.string.masked_summary);
+            intro(identity ? R.string.compartments_intro : R.string.masked_summary);
             if (identity) {
                 PreferenceCategory group = group(ctx);
                 screen.addPreference(group);
@@ -253,7 +255,7 @@ public final class ExitSettingsActivity extends FragmentActivity {
             }
 
             if (loaded.tripwireAvailable) {
-                PreferenceCategory tw = group(ctx);
+                PreferenceCategory tw = group(ctx, R.string.tripwire_title);
                 screen.addPreference(tw);
                 tripwireOverviewPref = row(ctx, R.drawable.ic_eye_24, R.string.tripwire_overview_title);
                 tripwireOverviewPref.setIntent(new Intent(ctx, TripwireOverviewActivity.class));
@@ -263,7 +265,7 @@ public final class ExitSettingsActivity extends FragmentActivity {
                 tw.addPreference(tripwireSettingsPref);
             }
 
-            PreferenceCategory network = group(ctx);
+            PreferenceCategory network = group(ctx, R.string.address_title);
             screen.addPreference(network);
             switchPref = new SwitchPreferenceCompat(ctx);
             switchPref.setPersistent(false);
@@ -293,10 +295,12 @@ public final class ExitSettingsActivity extends FragmentActivity {
                 network.addPreference(appsPref);
             }
             if (identity) {
+                PreferenceCategory hidden = group(ctx);
+                screen.addPreference(hidden);
                 Preference visible = row(ctx, R.drawable.ic_info_24, R.string.identity_visible_title);
                 visible.setSummary(R.string.identity_visible_summary);
                 visible.setIntent(new Intent(ctx, ExitVisibleActivity.class));
-                network.addPreference(visible);
+                hidden.addPreference(visible);
             }
 
             List<Status.Promoted> ownPromotions = Presenter.ownerPromotions(s.status.promotions, index.users());

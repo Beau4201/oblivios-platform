@@ -8,7 +8,6 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.UserHandle;
-import android.view.View;
 import android.widget.Toast;
 
 import androidx.preference.Preference;
@@ -46,7 +45,7 @@ public final class ExitIdentityActivity extends SpaceActivity {
         }
     }
 
-    public static final class IdentityFragment extends SetupPageFragment {
+    public static final class IdentityFragment extends SettingsPageFragment {
         private ProfileClient profiles;
         /** Null for the default for new apps. */
         private String pkg;
@@ -84,16 +83,13 @@ public final class ExitIdentityActivity extends SpaceActivity {
                 }
             }
             setPreferenceScreen(getPreferenceManager().createPreferenceScreen(ctx));
+            if (pkg == null) {
+                title(getText(R.string.identity_defaults_profile));  // the label of the activity is Device identity
+            }
             // Nothing to set: a package that is not installed, an exempt package or a system uid (no service: see render).
             if (pkg != null && (info == null || Policy.EXEMPT_PACKAGES.contains(pkg) || !UidRanges.isAppUid(info.uid))) {
                 requireActivity().finish();
             }
-        }
-
-        @Override
-        public void onViewCreated(View view, Bundle savedInstanceState) {
-            super.onViewCreated(view, savedInstanceState);
-            header(R.drawable.ic_shield_24, pkg == null ? R.string.identity_defaults_profile : R.string.identity_title);
         }
 
         @Override
@@ -130,7 +126,7 @@ public final class ExitIdentityActivity extends SpaceActivity {
                 return;
             }
             PreferenceScreen screen = getPreferenceScreen();
-            screen.removeAll();
+            reset(screen);
             CompartmentsAppPolicy defaults = l.defaults;
             CompartmentsAppPolicy app = l.app;
             if (defaults == null || (pkg != null && app == null)) {
@@ -142,13 +138,13 @@ public final class ExitIdentityActivity extends SpaceActivity {
             PreferenceCategory radios = group(ctx);
             screen.addPreference(radios);
             if (pkg == null) {
-                description(R.string.identity_default_description);
+                intro(R.string.identity_default_description);
                 selected = defaults.profile;
                 choices = ProfileRows.profileChoices(true);
             } else {
                 String display = AppProfilesClient.formatDisplayName(
                         String.valueOf(packages.getApplicationLabel(info)), l.profileLabel);
-                description(getString(R.string.identity_app_description, display));
+                intro(getString(R.string.identity_app_description, display));
                 selected = ProfileRows.selectedChoice(l.configured, app.profile);
                 choices = ProfileRows.profileChoices(false);
                 radios.addPreference(radio(ctx, ProfileRows.CHOICE_FOLLOW_DEFAULT, selected, R.string.identity_follow_default,
@@ -158,12 +154,8 @@ public final class ExitIdentityActivity extends SpaceActivity {
                 radios.addPreference(radio(ctx, profile, selected, ProfileText.profileName(profile),
                         getString(ProfileText.profileSummary(profile))));
             }
-            PreferenceCategory good = new PreferenceCategory(ctx);
-            good.setPersistent(false);
-            good.setTitle(R.string.identity_good_to_know);
-            screen.addPreference(good);
-            good.addPreference(ExitSettingsActivity.note(ctx, R.drawable.ic_info_24, R.string.identity_warn_title,
-                    pkg == null ? R.string.identity_warn_default : R.string.identity_warn_app));
+            screen.addPreference(footer(ctx, getString(R.string.identity_footer, getString(R.string.identity_warn_title),
+                    getString(pkg == null ? R.string.identity_warn_default : R.string.identity_warn_app))));
         }
 
         private SelectorWithWidgetPreference radio(Context ctx, int value, int selected, int title, String summary) {
