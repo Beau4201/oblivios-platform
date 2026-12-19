@@ -69,6 +69,8 @@ public final class TripwireAppsActivity extends PageActivity {
     }
 
     public static final class AppsFragment extends SettingsPageFragment {
+        private static final int MAX_LOOKED_UP = 50;
+
         private TripwireClient tripwire;
         private int kind;
         private String query = "";
@@ -114,9 +116,12 @@ public final class TripwireAppsActivity extends PageActivity {
             List<TripwirePresenter.OverviewItem> listed = kind == ALL
                     ? TripwirePresenter.appsByRecency(items) : TripwirePresenter.appsOfData(items, kind);
             int[] wanted = TripwirePresenter.dataChannels(kind);
+            int looked = 0;
             for (TripwirePresenter.OverviewItem item : listed) {
                 l.apps.add(TripwireRows.resolve(ctx, item));
-                if (kind == ALL) {
+                // shortcut: the sessions of a kind are read for the first MAX_LOOKED_UP apps only (one service call each); the
+                // rest show when they were last seen. Upgrade when the overview carries the count per channel.
+                if (kind == ALL || looked++ >= MAX_LOOKED_UP) {
                     continue;
                 }
                 // The overview counts sessions of every kind together; the record of the app counts them per channel.
