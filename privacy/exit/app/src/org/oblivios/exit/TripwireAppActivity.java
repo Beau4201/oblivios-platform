@@ -411,7 +411,11 @@ public final class TripwireAppActivity extends PageActivity {
             });
         }
 
-        /** The Snackbar of ADR-484 with its Undo action; a toast when the page cannot show one. */
+        /**
+         * The Snackbar of ADR-484 with its Undo action; a toast when the page cannot show one. On the Settings theme of this page
+         * the Snackbar layout does not inflate (InflateException, unresolved android:textColorLink, TRP-013 on emulator
+         * 2026121801), so the catch holds every RuntimeException: the Undo row of render() is the way back either way.
+         */
         private void confirmSwitched() {
             if (getView() == null) {
                 return;
@@ -420,7 +424,7 @@ public final class TripwireAppActivity extends PageActivity {
                 Snackbar.make(requireView(), R.string.tripwire_switched_toast, Snackbar.LENGTH_LONG)
                         .setAction(R.string.tripwire_undo_action, v -> performUndo())
                         .show();
-            } catch (IllegalArgumentException e) {
+            } catch (RuntimeException e) {
                 Toast.makeText(requireContext(), R.string.tripwire_switched_toast, Toast.LENGTH_SHORT).show();
             }
         }
