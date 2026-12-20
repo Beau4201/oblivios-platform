@@ -1,0 +1,370 @@
+From a54444bbd8e81a8c472b2496616f16a41bb00d03 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 20 Dec 2026 20:53:42 +0100
+Subject: [PATCH] Treat hidden profiles as nonexistent before PM permission
+ checks (PS-REV-61)
+
+Close all 30 mUserManager.exists(userId)-before-permission user-existence
+oracles across ComputerEngine (18), PackageManagerService (7), and
+ResolveIntentHelper (5). When UserManagerInternal.hidesProfileFromCaller
+is true for the caller, return the exact same empty/null/-1/disabled or
+'User doesn't exist' result as !mUserManager.exists(userId), while
+preserving Recents child-profile access, forceAllowCrossUser, Share
+cross-user URI grants in resolveContentProvider, and forSend queryingUid
+in queryIntentReceiversInternal.
+---
+ .../com/android/server/pm/ComputerEngine.java | 53 ++++++++++++++-----
+ .../server/pm/PackageManagerService.java      | 25 ++++++---
+ .../server/pm/ResolveIntentHelper.java        | 21 ++++++--
+ 3 files changed, 74 insertions(+), 25 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/ComputerEngine.java b/services/core/java/com/android/server/pm/ComputerEngine.java
+index 946bb21..a4f4cb4 100644
+--- a/services/core/java/com/android/server/pm/ComputerEngine.java
++++ b/services/core/java/com/android/server/pm/ComputerEngine.java
+@@ -507,7 +507,7 @@ public class ComputerEngine implements Computer {
+             @PackageManagerInternal.PrivateResolveFlags long privateResolveFlags,
+             int filterCallingUid, int callingPid, int userId, boolean resolveForStart,
+             boolean allowDynamicSplits) {
+-        if (!mUserManager.exists(userId)) return Collections.emptyList();
++        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return Collections.emptyList();
+ 
+         // Allow to match activities of quarantined packages.
+         flags |= PackageManager.MATCH_QUARANTINED_COMPONENTS;
+@@ -657,7 +657,7 @@ public class ComputerEngine implements Computer {
+             Intent intent, String resolvedType, @PackageManager.ResolveInfoFlagsBits long flags,
+             int userId, int callingUid, int callingPid,
+             boolean includeInstantApps, boolean resolveForStart) {
+-        if (!mUserManager.exists(userId)) return Collections.emptyList();
++        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return Collections.emptyList();
+         enforceCrossUserOrProfilePermission(Binder.getCallingUid(),
+                 userId,
+                 false /*requireFullPermission*/,
+@@ -908,6 +908,10 @@ public class ComputerEngine implements Computer {
+     public final ActivityInfo getActivityInfoInternal(ComponentName component,
+             @PackageManager.ResolveInfoFlagsBits long flags, int filterCallingUid, int userId) {
+         if (!mUserManager.exists(userId)) return null;
++        if (!isRecentsAccessingChildProfiles(Binder.getCallingUid(), userId)
++                && !isUserVisibleToCaller(Binder.getCallingUid(), userId)) {
++            return null;
++        }
+         flags = updateFlagsForComponent(flags, userId);
+ 
+         if (!isRecentsAccessingChildProfiles(Binder.getCallingUid(), userId)) {
+@@ -1005,6 +1009,10 @@ public class ComputerEngine implements Computer {
+             @PackageManager.ApplicationInfoFlagsBits long flags,
+             int filterCallingUid, int userId) {
+         if (!mUserManager.exists(userId)) return null;
++        if (!isRecentsAccessingChildProfiles(Binder.getCallingUid(), userId)
++                && !isUserVisibleToCaller(Binder.getCallingUid(), userId)) {
++            return null;
++        }
+         flags = updateFlagsForApplication(flags, userId);
+ 
+         if (!isRecentsAccessingChildProfiles(Binder.getCallingUid(), userId)) {
+@@ -1607,7 +1615,7 @@ public class ComputerEngine implements Computer {
+      */
+     public final PackageInfo getPackageInfoInternal(String packageName, long versionCode,
+             long flags, int filterCallingUid, int userId) {
+-        if (!mUserManager.exists(userId)) return null;
++        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return null;
+         flags = updateFlagsForPackage(flags, userId);
+         enforceCrossUserPermission(Binder.getCallingUid(), userId,
+                 false /* requireFullPermission */, false /* checkShell */, "get package info");
+@@ -1712,7 +1720,7 @@ public class ComputerEngine implements Computer {
+         if (getInstantAppPackageName(callingUid) != null) {
+             return PackageInfoList.emptyList();
+         }
+-        if (!mUserManager.exists(userId)) return PackageInfoList.emptyList();
++        if (!isUserVisibleToCaller(callingUid, userId)) return PackageInfoList.emptyList();
+         final long updatedFlags = updateFlagsForPackage(flags, userId);
+ 
+         enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
+@@ -1836,7 +1844,7 @@ public class ComputerEngine implements Computer {
+ 
+     public final ServiceInfo getServiceInfo(ComponentName component,
+             @PackageManager.ResolveInfoFlagsBits long flags, int userId) {
+-        if (!mUserManager.exists(userId)) return null;
++        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return null;
+         final int callingUid = Binder.getCallingUid();
+         flags = updateFlagsForComponent(flags, userId);
+         enforceCrossUserOrProfilePermission(callingUid, userId,
+@@ -2537,6 +2545,17 @@ public class ComputerEngine implements Computer {
+         }
+     }
+ 
++    // ObliviOS (ADR-462): treat a hidden profile (Private Space) the same as a non-existent user
++    // before permission checks so callers without hidden-profile access cannot distinguish a
++    // Private Space userId from an unused userId (PS-REV-61).
++    private boolean isUserVisibleToCaller(int callingUid, @UserIdInt int userId) {
++        if (!mUserManager.exists(userId)) {
++            return false;
++        }
++        final UserManagerInternal umi = mInjector.getUserManagerInternal();
++        return umi == null || !umi.hidesProfileFromCaller(callingUid, userId);
++    }
++
+     public final boolean isSameProfileGroup(@UserIdInt int callerUserId,
+             @UserIdInt int userId) {
+         final long identity = Binder.clearCallingIdentity();
+@@ -3709,7 +3728,7 @@ public class ComputerEngine implements Computer {
+ 
+     @Override
+     public boolean isPackageAvailable(String packageName, int userId) {
+-        if (!mUserManager.exists(userId)) return false;
++        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return false;
+         final int callingUid = Binder.getCallingUid();
+         enforceCrossUserPermission(callingUid, userId, false /*requireFullPermission*/,
+                 false /*checkShell*/, "is package available");
+@@ -3787,7 +3806,7 @@ public class ComputerEngine implements Computer {
+     @Override
+     public int[] getPackageGids(@NonNull String packageName,
+             @PackageManager.PackageInfoFlagsBits long flags, @UserIdInt int userId) {
+-        if (!mUserManager.exists(userId)) return null;
++        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return null;
+         final int callingUid = Binder.getCallingUid();
+         flags = updateFlagsForPackage(flags, userId);
+         enforceCrossUserPermission(callingUid, userId, false /*requireFullPermission*/,
+@@ -3866,7 +3885,7 @@ public class ComputerEngine implements Computer {
+     @Override
+     public ActivityInfo getReceiverInfo(@NonNull ComponentName component,
+             @PackageManager.ComponentInfoFlagsBits long flags, @UserIdInt int userId) {
+-        if (!mUserManager.exists(userId)) return null;
++        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return null;
+         final int callingUid = Binder.getCallingUid();
+         flags = updateFlagsForComponent(flags, userId);
+         enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
+@@ -3899,7 +3918,7 @@ public class ComputerEngine implements Computer {
+     @Override
+     public ParceledListSlice<SharedLibraryInfo> getSharedLibraries(@NonNull String packageName,
+             @PackageManager.PackageInfoFlagsBits long flags, @UserIdInt int userId) {
+-        if (!mUserManager.exists(userId)) return null;
++        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return null;
+         Preconditions.checkArgumentNonnegative(userId, "userId must be >= 0");
+         final int callingUid = Binder.getCallingUid();
+         if (getInstantAppPackageName(callingUid) != null) {
+@@ -4196,7 +4215,7 @@ public class ComputerEngine implements Computer {
+     @Override
+     public ProviderInfo getProviderInfo(@NonNull ComponentName component,
+             @PackageManager.ComponentInfoFlagsBits long flags, @UserIdInt int userId) {
+-        if (!mUserManager.exists(userId)) return null;
++        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return null;
+         final int callingUid = Binder.getCallingUid();
+         flags = updateFlagsForComponent(flags, userId);
+         enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
+@@ -4666,7 +4685,7 @@ public class ComputerEngine implements Computer {
+     public ParceledListSlice<PackageInfo> getPackagesHoldingPermissions(
+             @NonNull String[] permissions, @PackageManager.PackageInfoFlagsBits long flags,
+             @UserIdInt int userId) {
+-        if (!mUserManager.exists(userId)) return ParceledListSlice.emptyList();
++        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return ParceledListSlice.emptyList();
+         flags = updateFlagsForPackage(flags, userId);
+         enforceCrossUserPermission(Binder.getCallingUid(), userId, true /* requireFullPermission */,
+                 false /* checkShell */, "get packages holding permissions");
+@@ -4735,6 +4754,9 @@ public class ComputerEngine implements Computer {
+             return Collections.emptyList();
+         }
+         if (!mUserManager.exists(userId)) return Collections.emptyList();
++        if (!forceAllowCrossUser && !isUserVisibleToCaller(Binder.getCallingUid(), userId)) {
++            return Collections.emptyList();
++        }
+         flags = updateFlagsForApplication(flags, userId);
+         final boolean listUninstalled = (flags & MATCH_KNOWN_PACKAGES) != 0;
+         final boolean listApex = (flags & MATCH_APEX) != 0;
+@@ -4892,6 +4914,9 @@ public class ComputerEngine implements Computer {
+             }
+ 
+             if (enforceCrossUser) {
++                if (!isUserVisibleToCaller(callingUid, userId)) {
++                    return null;
++                }
+                 enforceCrossUserPermission(callingUid, userId, false, false,
+                         "resolveContentProvider");
+             }
+@@ -5317,7 +5342,7 @@ public class ComputerEngine implements Computer {
+     @PackageManager.EnabledState
+     @Override
+     public int getApplicationEnabledSetting(@NonNull String packageName, @UserIdInt int userId) {
+-        if (!mUserManager.exists(userId)) return COMPONENT_ENABLED_STATE_DISABLED;
++        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return COMPONENT_ENABLED_STATE_DISABLED;
+         int callingUid = Binder.getCallingUid();
+         enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
+                 false /* checkShell */, "get enabled");
+@@ -5576,7 +5601,7 @@ public class ComputerEngine implements Computer {
+     public int getPackageUid(@NonNull String packageName,
+             @PackageManager.PackageInfoFlagsBits long flags, @UserIdInt int userId,
+             boolean forPcc) {
+-        if (!mUserManager.exists(userId)) return -1;
++        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return -1;
+         final int callingUid = Binder.getCallingUid();
+         flags = updateFlagsForPackage(flags, userId);
+         enforceCrossUserPermission(callingUid, userId, false /*requireFullPermission*/,
+@@ -5628,7 +5653,7 @@ public class ComputerEngine implements Computer {
+             @NonNull String[] targetPackageNames, @UserIdInt int userId) {
+         final int targetSize = targetPackageNames.length;
+         final boolean[] results = new boolean[targetSize];
+-        if (!mUserManager.exists(userId)) {
++        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) {
+             return results;
+         }
+         final int callingUid = Binder.getCallingUid();
+diff --git a/services/core/java/com/android/server/pm/PackageManagerService.java b/services/core/java/com/android/server/pm/PackageManagerService.java
+index 201d99a..71dd620 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerService.java
++++ b/services/core/java/com/android/server/pm/PackageManagerService.java
+@@ -4929,13 +4929,24 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+         mHandler.sendMessage(msg);
+     }
+ 
++    // ObliviOS (ADR-462): treat a hidden profile (Private Space) the same as a non-existent user
++    // before permission checks so callers without hidden-profile access cannot distinguish a
++    // Private Space userId from an unused userId (PS-REV-61).
++    private boolean isUserVisibleToCaller(int callingUid, @UserIdInt int userId) {
++        if (!mUserManager.exists(userId)) {
++            return false;
++        }
++        final UserManagerInternal umi = mInjector.getUserManagerInternal();
++        return umi == null || !umi.hidesProfileFromCaller(callingUid, userId);
++    }
++
+     void checkPackageStartable(@NonNull Computer snapshot, @NonNull String packageName,
+             @UserIdInt int userId) {
+         final int callingUid = Binder.getCallingUid();
+         if (snapshot.getInstantAppPackageName(callingUid) != null) {
+             throw new SecurityException("Instant applications don't have access to this method");
+         }
+-        if (!mUserManager.exists(userId)) {
++        if (!isUserVisibleToCaller(callingUid, userId)) {
+             throw new SecurityException("User doesn't exist");
+         }
+         snapshot.enforceCrossUserPermission(callingUid, userId, false, false,
+@@ -4956,7 +4967,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+ 
+     void setPackageStoppedState(@NonNull Computer snapshot, @NonNull String packageName,
+             boolean stopped, @UserIdInt int userId) {
+-        if (!mUserManager.exists(userId)) return;
++        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return;
+         final int callingUid = Binder.getCallingUid();
+         boolean wasStopped = false;
+         if (snapshot.getInstantAppPackageName(callingUid) == null) {
+@@ -5386,7 +5397,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+             if (snapshot.getInstantAppPackageName(callingUid) != null) {
+                 return;
+             }
+-            if (!mUserManager.exists(userId)) {
++            if (!isUserVisibleToCaller(callingUid, userId)) {
+                 return;
+             }
+             snapshot.enforceCrossUserPermission(callingUid, userId,
+@@ -5455,7 +5466,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+             if (snapshot.getInstantAppPackageName(callingUid) != null) {
+                 return null;
+             }
+-            if (!mUserManager.exists(userId)) {
++            if (!isUserVisibleToCaller(callingUid, userId)) {
+                 return null;
+             }
+             snapshot.enforceCrossUserPermission(callingUid, userId, false, false,
+@@ -6215,7 +6226,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+         @Override
+         public void setApplicationEnabledSetting(String appPackageName,
+                 int newState, int flags, int userId, String callingPackage) {
+-            if (!mUserManager.exists(userId)) return;
++            if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return;
+             if (callingPackage == null) {
+                 callingPackage = Integer.toString(Binder.getCallingUid());
+             }
+@@ -6429,7 +6440,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+         @Override
+         public void setComponentEnabledSetting(ComponentName componentName,
+                 int newState, int flags, int userId, String callingPackage) {
+-            if (!mUserManager.exists(userId)) return;
++            if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return;
+             if (callingPackage == null) {
+                 callingPackage = Integer.toString(Binder.getCallingUid());
+             }
+@@ -6442,7 +6453,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+         public void setComponentEnabledSettings(
+                 List<PackageManager.ComponentEnabledSetting> settings, int userId,
+                 String callingPackage) {
+-            if (!mUserManager.exists(userId)) return;
++            if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return;
+             if (settings == null || settings.isEmpty()) {
+                 throw new IllegalArgumentException("The list of enabled settings is empty");
+             }
+diff --git a/services/core/java/com/android/server/pm/ResolveIntentHelper.java b/services/core/java/com/android/server/pm/ResolveIntentHelper.java
+index 2692d52..a867112 100644
+--- a/services/core/java/com/android/server/pm/ResolveIntentHelper.java
++++ b/services/core/java/com/android/server/pm/ResolveIntentHelper.java
+@@ -52,6 +52,7 @@ import android.util.Slog;
+ 
+ import com.android.internal.app.ResolverActivity;
+ import com.android.internal.util.ArrayUtils;
++import com.android.server.LocalServices;
+ import com.android.server.compat.PlatformCompat;
+ import com.android.server.pm.pkg.AndroidPackage;
+ import com.android.server.pm.pkg.PackageStateInternal;
+@@ -100,6 +101,17 @@ final class ResolveIntentHelper {
+         mInstantAppInstallerActivitySupplier = instantAppInstallerActivitySupplier;
+     }
+ 
++    // ObliviOS (ADR-462): treat a hidden profile (Private Space) the same as a non-existent user
++    // before permission checks so callers without hidden-profile access cannot distinguish a
++    // Private Space userId from an unused userId (PS-REV-61).
++    private boolean isUserVisibleToCaller(int callingUid, @UserIdInt int userId) {
++        if (!mUserManager.exists(userId)) {
++            return false;
++        }
++        final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++        return umi == null || !umi.hidesProfileFromCaller(callingUid, userId);
++    }
++
+     /**
+      * Normally instant apps can only be resolved when they're visible to the caller.
+      * However, if {@code resolveForStart} is {@code true}, all instant apps are visible
+@@ -112,7 +124,7 @@ final class ResolveIntentHelper {
+         try {
+             Trace.traceBegin(TRACE_TAG_PACKAGE_MANAGER, "resolveIntent");
+ 
+-            if (!mUserManager.exists(userId)) return null;
++            if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return null;
+             final int callingUid = Binder.getCallingUid();
+             flags = computer.updateFlagsForResolve(flags, userId, filterCallingUid, resolveForStart,
+                     computer.isImplicitImageCaptureIntentAndNotSetByDpc(intent, userId,
+@@ -341,6 +353,7 @@ final class ResolveIntentHelper {
+         if (!mUserManager.exists(userId)) return Collections.emptyList();
+         // The identity used to filter the receiver components
+         final int queryingUid = forSend ? Process.SYSTEM_UID : filterCallingUid;
++        if (!isUserVisibleToCaller(queryingUid, userId)) return Collections.emptyList();
+         computer.enforceCrossUserPermission(queryingUid, userId,
+                 false /*requireFullPermission*/, false /*checkShell*/, "query intent receivers");
+         final String instantAppPkgName = computer.getInstantAppPackageName(queryingUid);
+@@ -439,7 +452,7 @@ final class ResolveIntentHelper {
+             @NonNull Computer computer, Intent intent,
+             String resolvedType, @PackageManager.ResolveInfoFlagsBits long flags, int userId,
+             int callingUid, int callingPid, boolean resolveForStart) {
+-        if (!mUserManager.exists(userId)) return null;
++        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return null;
+         flags = computer.updateFlagsForResolve(flags, userId, callingUid, false /*includeInstantApps*/,
+                 false /* isImplicitImageCaptureIntentAndNotSetByDpc */);
+         List<ResolveInfo> query = computer.queryIntentServicesInternal(
+@@ -458,7 +471,7 @@ final class ResolveIntentHelper {
+     public @NonNull List<ResolveInfo> queryIntentContentProvidersInternal(
+             @NonNull Computer computer, Intent intent, String resolvedType,
+             @PackageManager.ResolveInfoFlagsBits long flags, int userId) {
+-        if (!mUserManager.exists(userId)) return Collections.emptyList();
++        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return Collections.emptyList();
+         final int callingUid = Binder.getCallingUid();
+ 
+         final String instantAppPkgName = computer.getInstantAppPackageName(callingUid);
+@@ -594,7 +607,7 @@ final class ResolveIntentHelper {
+     public @NonNull List<ResolveInfo> queryIntentActivityOptionsInternal(Computer computer,
+             ComponentName caller, Intent[] specifics, String[] specificTypes, Intent intent,
+             String resolvedType, @PackageManager.ResolveInfoFlagsBits long flags, int userId) {
+-        if (!mUserManager.exists(userId)) return Collections.emptyList();
++        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return Collections.emptyList();
+         final int callingUid = Binder.getCallingUid();
+         flags = computer.updateFlagsForResolve(flags, userId, callingUid,
+                 false /*includeInstantApps*/,
+-- 
+2.47.3

@@ -34,6 +34,7 @@ case "${PS_REV:?set PS_REV to 44, 45, 46, 47, 62, 48, 49, 50, 51 or 52}" in
   53) NUM=0050; FILES="services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java" ;;
   63) NUM=0051; FILES="services/core/java/com/android/server/StorageManagerService.java" ;;
   65) NUM=0052; PRE="0040 0043 0044"; FILES="$A/AccessibilityManagerService.java $A/AccessibilityWindowManager.java $A/AccessibilitySecurityPolicy.java $A/AbstractAccessibilityServiceConnection.java" ;;
+  61) NUM=0053; PRE="0041"; FILES="services/core/java/com/android/server/pm/ComputerEngine.java services/core/java/com/android/server/pm/PackageManagerService.java services/core/java/com/android/server/pm/ResolveIntentHelper.java" ;;
   *) echo "unknown PS_REV" >&2; exit 2 ;;
 esac
 OUT=$(mktemp -d)
@@ -66,6 +67,8 @@ UC=$OUT/src/services/core/java/com/android/server/am/UserController.java
 US=$OUT/src/services/core/java/com/android/server/am/UserState.java
 CPAS=$OUT/src/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java
 SMS=$OUT/src/services/core/java/com/android/server/StorageManagerService.java
+PMS=$OUT/src/services/core/java/com/android/server/pm/PackageManagerService.java
+RIH=$OUT/src/services/core/java/com/android/server/pm/ResolveIntentHelper.java
 case "${MUTANT:-}" in
   "") ;;
   # 44
@@ -178,6 +181,15 @@ case "${MUTANT:-}" in
   93) sed -i 's/&& UserHandle.getUserId(callingUid) != ownerUserId//' "$AMS" ;; # blocks Private Space app querying its own window
   94) sed -i '/new Matrix().getValues(identityMatrix);/d' "$AMS" ;; # returns zeroed matrix instead of identity matrix (oracle)
   95) perl -0pi -e 's/synchronized \(mLock\) \{\s+ownerUserId = mA11yWindowManager\.getPrivateSpaceOwnerOfWindowLocked\(windowId\);\s+blocked = ownerUserId != UserHandle\.USER_NULL\s+&& mSecurityPolicy\.isPrivateSpaceWindowBlockedLocked\(windowId\);\s+\}/synchronized (mLock) {\n            ownerUserId = mA11yWindowManager.getPrivateSpaceOwnerOfWindowLocked(windowId);\n            blocked = ownerUserId != UserHandle.USER_NULL \&\& mSecurityPolicy.isPrivateSpaceWindowBlockedLocked(windowId);\n            LocalServices.getService(UserManagerInternal.class).hidesProfileFromCaller(callingUid, ownerUserId);\n        }/s' "$AMS" ;; # calls hidesProfileFromCaller under mLock
+  # 61
+  96) sed -i 's/return umi == null || !umi.hidesProfileFromCaller(callingUid, userId);/return true;/' "$CE" ;; # ComputerEngine helper drops hidesProfileFromCaller
+  97) sed -i 's/return umi == null || !umi.hidesProfileFromCaller(callingUid, userId);/return true;/' "$PMS" ;; # PackageManagerService helper drops hidesProfileFromCaller
+  98) sed -i 's/return umi == null || !umi.hidesProfileFromCaller(callingUid, userId);/return true;/' "$RIH" ;; # ResolveIntentHelper helper drops hidesProfileFromCaller
+  99) perl -0pi -e 's/if \(!isUserVisibleToCaller\(callingUid, userId\)\) \{\s+return null;\s+\}\s+enforceCrossUserPermission\(callingUid, userId, false, false,\s+"resolveContentProvider"\);/enforceCrossUserPermission(callingUid, userId, false, false,\n                        "resolveContentProvider");/s' "$CE" ;; # resolveContentProvider drops hidden gate before enforceCrossUserPermission
+  100) sed -i 's/if (!forceAllowCrossUser && !isUserVisibleToCaller(Binder.getCallingUid(), userId)) {/if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) {/' "$CE" ;; # getInstalledApplications ignores forceAllowCrossUser
+  101) perl -0pi -e 's/if \(!isUserVisibleToCaller\(queryingUid, userId\)\) return Collections\.emptyList\(\);/if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return Collections.emptyList();/' "$RIH" ;; # queryIntentReceiversInternal ignores forSend queryingUid
+  102) sed -i 's/if (!isUserVisibleToCaller(callingUid, userId)) {/if (!mUserManager.exists(userId)) {/' "$PMS" ;; # PackageManagerService reverts to bare exists
+  103) perl -0pi -e 's/if \(!isRecentsAccessingChildProfiles\(Binder\.getCallingUid\(\), userId\)\s+&& !isUserVisibleToCaller\(Binder\.getCallingUid\(\), userId\)\) \{\s+return null;\s+\}//s' "$CE" ;; # getActivityInfoInternal/getApplicationInfoInternal drops hidden check
   *) echo "unknown MUTANT" >&2; exit 2 ;;
 esac
 if [ -n "${MUTANT:-}" ] && diff -rq "$OUT/patched" "$OUT/src" >/dev/null; then echo "mutant changed nothing" >&2; exit 2; fi
@@ -373,5 +385,30 @@ case "$PS_REV" in
     hasnot "$AMS" 'public IAccessibilityManager\.WindowTransformationSpec getWindowTransformationSpec\(' 'synchronized \(mLock\) \{(?s:(?:(?!\n        \}\n).)*)hidesProfileFromCaller' \
       || fail "getWindowTransformationSpec calls hidesProfileFromCaller under mLock"
     echo "audit 2 wiring check PS-REV-65: OK (5 points)"
+    ;;
+  61)
+    has "$CE" 'private boolean isUserVisibleToCaller\(int callingUid, @UserIdInt int userId\) \{' 'if \(!mUserManager\.exists\(userId\)\) \{\s+return false;\s+\}\s+final UserManagerInternal umi = mInjector\.getUserManagerInternal\(\);\s+return umi == null \|\| !umi\.hidesProfileFromCaller\(callingUid, userId\);' \
+      || fail "ComputerEngine.isUserVisibleToCaller does not combine exists and hidesProfileFromCaller"
+    has "$PMS" 'private boolean isUserVisibleToCaller\(int callingUid, @UserIdInt int userId\) \{' 'if \(!mUserManager\.exists\(userId\)\) \{\s+return false;\s+\}\s+final UserManagerInternal umi = mInjector\.getUserManagerInternal\(\);\s+return umi == null \|\| !umi\.hidesProfileFromCaller\(callingUid, userId\);' \
+      || fail "PackageManagerService.isUserVisibleToCaller does not combine exists and hidesProfileFromCaller"
+    has "$RIH" 'private boolean isUserVisibleToCaller\(int callingUid, @UserIdInt int userId\) \{' 'if \(!mUserManager\.exists\(userId\)\) \{\s+return false;\s+\}\s+final UserManagerInternal umi = LocalServices\.getService\(UserManagerInternal\.class\);\s+return umi == null \|\| !umi\.hidesProfileFromCaller\(callingUid, userId\);' \
+      || fail "ResolveIntentHelper.isUserVisibleToCaller does not combine exists and hidesProfileFromCaller"
+    has "$CE" 'public final ActivityInfo getActivityInfoInternal\(' 'if \(!isRecentsAccessingChildProfiles\(Binder\.getCallingUid\(\), userId\)\s+&& !isUserVisibleToCaller\(Binder\.getCallingUid\(\), userId\)\) \{\s+return null;\s+\}' \
+      || fail "getActivityInfoInternal does not guard hidden profiles while preserving Recents"
+    has "$CE" 'public final ApplicationInfo getApplicationInfoInternal\(' 'if \(!isRecentsAccessingChildProfiles\(Binder\.getCallingUid\(\), userId\)\s+&& !isUserVisibleToCaller\(Binder\.getCallingUid\(\), userId\)\) \{\s+return null;\s+\}' \
+      || fail "getApplicationInfoInternal does not guard hidden profiles while preserving Recents"
+    has "$CE" 'public List<ApplicationInfo> getInstalledApplications\(' 'if \(!forceAllowCrossUser && !isUserVisibleToCaller\(Binder\.getCallingUid\(\), userId\)\) \{\s+return Collections\.emptyList\(\);\s+\}' \
+      || fail "getInstalledApplications does not respect forceAllowCrossUser when hiding profiles"
+    has "$CE" 'public ProviderInfo resolveContentProvider\(' 'if \(enforceCrossUser\) \{\s+if \(!isUserVisibleToCaller\(callingUid, userId\)\) \{\s+return null;\s+\}\s+enforceCrossUserPermission\(callingUid, userId, false, false,\s+"resolveContentProvider"\);' \
+      || fail "resolveContentProvider does not gate after URI grants and before enforceCrossUserPermission"
+    has "$RIH" 'int filterCallingUid, int callingPid, boolean forSend\) \{' 'final int queryingUid = forSend \? Process\.SYSTEM_UID : filterCallingUid;\s+if \(!isUserVisibleToCaller\(queryingUid, userId\)\) return Collections\.emptyList\(\);' \
+      || fail "queryIntentReceiversInternal does not gate on queryingUid"
+    perl -0e 'my ($f,$min)=@ARGV; local $/; open F,$f or die; $_=<F>; my @m=/isUserVisibleToCaller\(/g; exit(@m < $min)' "$CE" 19 \
+      || fail "ComputerEngine has fewer than 18 isUserVisibleToCaller call sites plus definition"
+    perl -0e 'my ($f,$min)=@ARGV; local $/; open F,$f or die; $_=<F>; my @m=/isUserVisibleToCaller\(/g; exit(@m < $min)' "$PMS" 8 \
+      || fail "PackageManagerService has fewer than 7 isUserVisibleToCaller call sites plus definition"
+    perl -0e 'my ($f,$min)=@ARGV; local $/; open F,$f or die; $_=<F>; my @m=/isUserVisibleToCaller\(/g; exit(@m < $min)' "$RIH" 6 \
+      || fail "ResolveIntentHelper has fewer than 5 isUserVisibleToCaller call sites plus definition"
+    echo "audit 2 wiring check PS-REV-61: OK (11 points)"
     ;;
 esac
