@@ -1,0 +1,138 @@
+From 1bea080cc24a13f0442ac7199f3a64c1ad23ae96 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Sun, 20 Dec 2026 18:24:07 +0100
+Subject: [PATCH 44/44] detach the overlays of a window of a closed Private
+ Space (PS-REV-62)
+
+A service overlay attached to a window of a Private Space while the owner allowed the
+services of the main user stayed drawn after the owner turned the switch off:
+updatePrivateSpaceOverlayVisibility hid the display overlay layers only. The window manager
+now lists the overlays per window and detaches those of a blocked window.
+---
+ ...bstractAccessibilityServiceConnection.java |  3 +
+ .../AccessibilityManagerService.java          |  5 ++
+ .../AccessibilityWindowManager.java           | 57 +++++++++++++++++++
+ 3 files changed, 65 insertions(+)
+
+diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
+index e7424fe..6c2808b 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
++++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
+@@ -2944,6 +2944,9 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+                         .getRemote()
+                         .attachAccessibilityOverlayToWindow(sc, interactionId, callback);
+                 mOverlays.add(sc);
++                // ObliviOS (ADR-462, PS-REV-62): the window manager detaches it again when the owner
++                // of a Private Space closes the space to the services of the main user
++                mA11yWindowManager.addWindowOverlayLocked(resolvedWindowId, sc);
+             }
+ 
+         } finally {
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
+index dca1bf9..6186270 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
+@@ -7467,6 +7467,11 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+         if (mWindowManagerService != null) {
+             mWindowManagerService.setPrivateSpaceAccessibilityClosed(closed);
+         }
++        if (closed) {
++            // ObliviOS (ADR-462, PS-REV-62): an overlay on a window of a closed space is detached,
++            // the layers of the display overlays below are only hidden
++            mA11yWindowManager.detachOverlaysOfBlockedWindows();
++        }
+         final boolean visible = !(closed && mWindowManagerService != null
+                 && mWindowManagerService.hasVisibleWindowOfUsers(blocked));
+         if (mServiceA11yOverlayLayers.size() == 0) {
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
+index b9883fb..e5f0d4b 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
+@@ -45,6 +45,7 @@ import android.util.Slog;
+ import android.util.SparseArray;
+ import android.view.Display;
+ import android.view.IWindow;
++import android.view.SurfaceControl;
+ import android.view.WindowInfo;
+ import android.view.WindowManager;
+ import android.view.accessibility.AccessibilityEvent;
+@@ -146,6 +147,13 @@ public class AccessibilityWindowManager {
+     private final android.util.SparseIntArray mPrivateSpaceWindowOwners =
+             new android.util.SparseIntArray();
+ 
++    /**
++     * ObliviOS (ADR-462, PS-REV-62): the service overlays attached to a window, by accessibility window
++     * id, so that the overlays of a window of a Private Space can be detached when its owner closes
++     * the space to the services of the main user. Guarded by {@code mLock}.
++     */
++    private final SparseArray<ArrayList<SurfaceControl>> mWindowOverlays = new SparseArray<>();
++
+     /**
+      * Map of window id and window attribute hierarchy.
+      * The key is the window id when the ViewRootImpl register to accessibility, and the value is
+@@ -1578,6 +1586,53 @@ public class AccessibilityWindowManager {
+                 UserHandle.USER_NULL);
+     }
+ 
++    /**
++     * ObliviOS (ADR-462, PS-REV-62): remembers that {@code overlay} was attached to {@code windowId}.
++     * The service connection keeps the overlay in its own list and releases it when it goes.
++     */
++    void addWindowOverlayLocked(int windowId, @NonNull SurfaceControl overlay) {
++        ArrayList<SurfaceControl> overlays = mWindowOverlays.get(windowId);
++        if (overlays == null) {
++            overlays = new ArrayList<>();
++            mWindowOverlays.put(windowId, overlays);
++        }
++        overlays.add(overlay);
++    }
++
++    /**
++     * ObliviOS (ADR-462, PS-REV-62): hides, unparents and releases every service overlay on a window
++     * of a Private Space that is closed to the services of the main user. An overlay that was attached
++     * while the owner allowed them would otherwise stay drawn and touchable over the space. The
++     * service has to attach again once the owner allows it. Takes {@code mLock}; the transaction is
++     * applied outside it.
++     */
++    void detachOverlaysOfBlockedWindows() {
++        try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) {
++            boolean detached = false;
++            synchronized (mLock) {
++                for (int i = mWindowOverlays.size() - 1; i >= 0; i--) {
++                    if (!mSecurityPolicy.isPrivateSpaceWindowBlockedLocked(mWindowOverlays.keyAt(i))) {
++                        continue;
++                    }
++                    final ArrayList<SurfaceControl> overlays = mWindowOverlays.valueAt(i);
++                    for (int j = overlays.size() - 1; j >= 0; j--) {
++                        final SurfaceControl overlay = overlays.get(j);
++                        if (overlay.isValid()) {
++                            t.setVisibility(overlay, false);
++                            t.reparent(overlay, null);
++                            overlay.release();
++                            detached = true;
++                        }
++                    }
++                    mWindowOverlays.removeAt(i);
++                }
++            }
++            if (detached) {
++                t.apply();
++            }
++        }
++    }
++
+     /**
+      * Invoked when accessibility interaction connection of window is removed.
+      *
+@@ -1587,6 +1642,8 @@ public class AccessibilityWindowManager {
+     private void onAccessibilityInteractionConnectionRemovedLocked(
+             int windowId, @Nullable IBinder binder) {
+         mPrivateSpaceWindowOwners.delete(windowId);
++        // ObliviOS (ADR-462, PS-REV-62): the connection of the service still releases its overlays
++        mWindowOverlays.delete(windowId);
+         // Active window will not update, if windows callback is unregistered.
+         // Update active window to invalid, when its a11y interaction connection is removed.
+         if (!isTrackingWindowsLocked() && windowId >= 0 && mActiveWindowId == windowId) {
+-- 
+2.47.3
+

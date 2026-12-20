@@ -1,23 +1,26 @@
 #!/bin/bash
-# Wiring check of the fixes of the Private Space audit of 2026-12-20 (patches 0040 to 0043): it applies the one patch
+# Wiring check of the fixes of the Private Space audit of 2026-12-20 (patches 0040 to 0044): it applies the one patch
 # of the finding to the files it touches and asserts, per method, that the fix is in the right place. It reads text; it
 # does not run the services (the type-check and the emulator rows do that).
-# usage: PS_REV=<44|45|46|47> run-audit-2-wiring.sh <frameworks/base directory without these patches>
+# usage: PS_REV=<44|45|46|47|62> run-audit-2-wiring.sh <frameworks/base directory without these patches>
 # PS_REV 44: PS-25 overlay of a service with a null callback        (0040, AccessibilityManagerService)
 # PS_REV 45: PS-18 oracle and INTERACT_ACROSS_PROFILES               (0041, ComputerEngine)
 # PS_REV 46: PS-22 focus search hands out a withheld view            (0042, AccessibilityInteractionController)
 # PS_REV 47: PS-16 owner of a window by the window manager's test    (0043, AccessibilityWindowManager, AccessibilitySecurityPolicy)
+# PS_REV 62: PS-16 overlays of a window of a closed space stay       (0044, AccessibilityWindowManager, AccessibilityManagerService, AbstractAccessibilityServiceConnection)
 # With PATCH=none the patch is not applied (the check then fails: that is the control; a missing patch file is the same).
 # With MUTANT=<n> the patched files are changed by one deliberate defect (see the case below); the check must fail.
 set -euo pipefail
 T=$(cd "$(dirname "$0")" && pwd)
-SRC=${1:?usage: PS_REV=<44|45|46|47> run-audit-2-wiring.sh <frameworks/base directory without these patches>}
+SRC=${1:?usage: PS_REV=<44|45|46|47|62> run-audit-2-wiring.sh <frameworks/base directory without these patches>}
 A=services/accessibility/java/com/android/server/accessibility
-case "${PS_REV:?set PS_REV to 44, 45, 46 or 47}" in
+case "${PS_REV:?set PS_REV to 44, 45, 46, 47 or 62}" in
   44) NUM=0040; FILES="$A/AccessibilityManagerService.java" ;;
   45) NUM=0041; FILES="services/core/java/com/android/server/pm/ComputerEngine.java" ;;
   46) NUM=0042; FILES="core/java/android/view/AccessibilityInteractionController.java" ;;
   47) NUM=0043; FILES="$A/AccessibilityWindowManager.java $A/AccessibilitySecurityPolicy.java" ;;
+  # 0044 is written on 0040 and 0043: their patches are applied first, whatever PATCH says
+  62) NUM=0044; PRE="0040 0043"; FILES="$A/AccessibilityManagerService.java $A/AccessibilityWindowManager.java $A/AccessibilitySecurityPolicy.java $A/AbstractAccessibilityServiceConnection.java" ;;
   *) echo "unknown PS_REV" >&2; exit 2 ;;
 esac
 OUT=$(mktemp -d)
@@ -26,11 +29,15 @@ for f in $FILES; do
   mkdir -p "$OUT/src/$(dirname "$f")"
   cp "$SRC/$f" "$OUT/src/$f"
 done
+for p in ${PRE:-}; do # the patches that the one of the finding is written on
+  (cd "$OUT/src" && git apply "$T"/../patches/frameworks-base/$p-*.patch --include="*/Accessibility*" --include="*/AbstractAccessibility*")
+done
 PATCHFILE=$(ls "$T"/../patches/frameworks-base/$NUM-*.patch 2>/dev/null | head -n1 || true)
 if [ "${PATCH:-}" != none ] && [ -n "$PATCHFILE" ]; then
   (cd "$OUT/src" && git apply "$PATCHFILE")
 fi
 cp -r "$OUT/src" "$OUT/patched"
+ACS=$OUT/src/$A/AbstractAccessibilityServiceConnection.java
 AMS=$OUT/src/$A/AccessibilityManagerService.java
 CE=$OUT/src/services/core/java/com/android/server/pm/ComputerEngine.java
 AIC=$OUT/src/core/java/android/view/AccessibilityInteractionController.java
@@ -60,6 +67,19 @@ case "${MUTANT:-}" in
   16) sed -i 's/mUserManager.getProfiles(userId)) {/mUserManager.getProfiles(0)) {/' "$ASP" ;; # only the main user's profiles are asked
   17) perl -0pi -e 's/(final int wmSpaceUserId = getPrivateSpaceUserOfWindowToken\(token\);\n)(\s+synchronized \(mLock\) \{)/$2\n$1/' "$AWM" ;; # the window manager is asked under mLock
   18) sed -i '/final ArrayList<Integer> spaces = new ArrayList<>();/a\            ExtSettings.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY.get(mContext, userId);' "$ASP" ;; # the list reads the owner's switch
+  # 62
+  19) sed -i '/mA11yWindowManager.addWindowOverlayLocked(resolvedWindowId, sc);/d' "$ACS" ;; # the overlay is not told to the window manager
+  20) sed -i 's/addWindowOverlayLocked(resolvedWindowId, sc)/addWindowOverlayLocked(accessibilityWindowId, sc)/' "$ACS" ;; # it is told under the window id the service gave
+  21) sed -i '/mA11yWindowManager.detachOverlaysOfBlockedWindows();/d' "$AMS" ;; # nothing is detached when the space closes
+  22) perl -0pi -e 's/if \(closed\) \{(\s+\/\/ ObliviOS \(ADR-462, PS-REV-62\))/if (!closed) {$1/' "$AMS" ;; # it is detached while the space is open
+  23) sed -i 's/if (!mSecurityPolicy.isPrivateSpaceWindowBlockedLocked(mWindowOverlays.keyAt(i))) {/if (mSecurityPolicy.isPrivateSpaceWindowBlockedLocked(mWindowOverlays.keyAt(i))) {/' "$AWM" ;; # the overlays of the other windows are detached
+  24) sed -i '/t.reparent(overlay, null);/d' "$AWM" ;; # the overlay stays on its window
+  25) sed -i '/^                            overlay.release();/d' "$AWM" ;; # the overlay is not released
+  26) sed -i '/t.setVisibility(overlay, false);/d' "$AWM" ;; # the overlay is not hidden
+  27) sed -i '/^                    mWindowOverlays.removeAt(i);/d' "$AWM" ;; # the entry stays after the detach
+  28) sed -i '/^                            detached = true;/a\                            t.apply();' "$AWM" ;; # the transaction is applied under mLock
+  29) sed -i '/^        mWindowOverlays.delete(windowId);/d' "$AWM" ;; # the entry of a removed window stays
+  30) sed -i '/^        overlays.add(overlay);/d' "$AWM" ;; # the overlay is not kept
   *) echo "unknown MUTANT" >&2; exit 2 ;;
 esac
 if [ -n "${MUTANT:-}" ] && diff -rq "$OUT/patched" "$OUT/src" >/dev/null; then echo "mutant changed nothing" >&2; exit 2; fi
@@ -116,5 +136,24 @@ case "$PS_REV" in
     hasnot "$ASP" 'int\[\] getPrivateSpaceUserIds\(int userId\) \{' 'ALLOW_MAIN_ACCESSIBILITY' \
       || fail "the list of spaces depends on the owner's switch, which can change while a window lives"
     echo "audit 2 wiring check PS-REV-47: OK (5 points)"
+    ;;
+  62)
+    has "$ACS" 'public void attachAccessibilityOverlayToWindow\(' 'mOverlays\.add\(sc\);(?s:.*?)mA11yWindowManager\.addWindowOverlayLocked\(resolvedWindowId, sc\);' \
+      || fail "the overlay of a window is not told to the window manager under the resolved window id"
+    has "$AMS" 'private void updatePrivateSpaceOverlayVisibility\(\) \{' 'if \(closed\) \{(?s:.*?)mA11yWindowManager\.detachOverlaysOfBlockedWindows\(\);\s+\}(?s:.*?)mServiceA11yOverlayLayers\.size\(\) == 0' \
+      || fail "the overlays of the windows of a closed space are not detached when the space closes"
+    has "$AWM" 'void detachOverlaysOfBlockedWindows\(\) \{' 'if \(!mSecurityPolicy\.isPrivateSpaceWindowBlockedLocked\(mWindowOverlays\.keyAt\(i\)\)\) \{\s+continue;' \
+      || fail "an overlay is detached although its window is not blocked"
+    has "$AWM" 'void detachOverlaysOfBlockedWindows\(\) \{' 't\.setVisibility\(overlay, false\);\s+t\.reparent\(overlay, null\);\s+overlay\.release\(\);' \
+      || fail "an overlay is not hidden, unparented and released"
+    has "$AWM" 'void detachOverlaysOfBlockedWindows\(\) \{' 'mWindowOverlays\.removeAt\(i\);' \
+      || fail "the entry of a detached window stays"
+    hasnot "$AWM" 'void detachOverlaysOfBlockedWindows\(\) \{' 'synchronized \(mLock\) \{(?s:(?:(?!\n            \}\n).)*)t\.apply\(\)' \
+      || fail "the transaction is applied under mLock"
+    has "$AWM" 'private void onAccessibilityInteractionConnectionRemovedLocked\(' 'mWindowOverlays\.delete\(windowId\);' \
+      || fail "the overlays of a removed window stay listed"
+    has "$AWM" 'void addWindowOverlayLocked\(int windowId, @NonNull SurfaceControl overlay\) \{' 'mWindowOverlays\.put\(windowId, overlays\);(?s:.*?)overlays\.add\(overlay\);' \
+      || fail "the overlay is not kept under its window"
+    echo "audit 2 wiring check PS-REV-62: OK (8 points)"
     ;;
 esac
