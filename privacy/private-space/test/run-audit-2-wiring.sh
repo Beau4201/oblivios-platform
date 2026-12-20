@@ -41,6 +41,7 @@ case "${PS_REV:?set PS_REV to 44, 45, 46, 47, 62, 48..54, 61, 63 or 65}" in
   65) NUM=0052; PRE="0040 0043 0044"; FILES="$A/AccessibilityManagerService.java $A/AccessibilityWindowManager.java $A/AccessibilitySecurityPolicy.java $A/AbstractAccessibilityServiceConnection.java" ;;
   61) NUM=0053; PRE="0041"; FILES="services/core/java/com/android/server/pm/ComputerEngine.java services/core/java/com/android/server/pm/PackageManagerService.java services/core/java/com/android/server/pm/ResolveIntentHelper.java" ;;
   54) NUM=0054; PRE="0040 0043 0044 0052"; FILES="services/core/java/com/android/server/wm/DragDropController.java services/core/java/com/android/server/wm/DragState.java services/core/java/com/android/server/wm/WindowManagerInternal.java services/core/java/com/android/server/wm/WindowManagerService.java services/core/java/com/android/server/inputmethod/InputMethodManagerService.java $A/AccessibilitySecurityPolicy.java $A/AccessibilityManagerService.java $A/AccessibilityWindowManager.java $A/AbstractAccessibilityServiceConnection.java packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java" ;;
+  55) NUM=0055; PRE="0040 0043 0044 0052 0054"; FILES="services/core/java/com/android/server/wm/DragDropController.java services/core/java/com/android/server/wm/DragState.java services/core/java/com/android/server/wm/WindowManagerInternal.java services/core/java/com/android/server/wm/WindowManagerService.java services/core/java/com/android/server/inputmethod/InputMethodManagerService.java $A/AccessibilitySecurityPolicy.java $A/AccessibilityManagerService.java $A/AccessibilityWindowManager.java $A/AbstractAccessibilityServiceConnection.java packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java" ;;
   *) echo "unknown PS_REV" >&2; exit 2 ;;
 esac
 OUT=$(mktemp -d)
@@ -215,6 +216,11 @@ case "${MUTANT:-}" in
   113) sed -i 's/if (context == null || userId <= UserHandle.USER_SYSTEM) {/if (context == null || userId < 0) {/' "$PSA" ;; # PrivateSpaceA11y.isClosed drops user 0 fast path
   114) sed -i '/sViews.remove(view);/d' "$PSA" ;; # PrivateSpaceA11y.apply keeps recycled user-0 view in sViews
   115) sed -i '/sClosedCache.clear();/d' "$PSA" ;; # PrivateSpaceA11y onChange fails to invalidate cache
+  # 55
+  116) perl -0pi -e 's/if \(userData\.mCurClient != null\s+&& isClientOfClosedPrivateSpaceLocked\(userData\.mCurClient\)\) \{\s+clearClientSessionForAccessibilityLocked/if (isClientOfClosedPrivateSpaceLocked(userData.mCurClient)) {\n            clearClientSessionForAccessibilityLocked/s' "$IMMS" ;; # attachNewInputLocked drops null check
+  117) perl -0pi -e 's/if \(userData\.mCurClient != null\s+&& isClientOfClosedPrivateSpaceLocked\(userData\.mCurClient\)\) \{\s+setEnabledSessionForAccessibilityLocked/if (isClientOfClosedPrivateSpaceLocked(userData.mCurClient)) {\n            setEnabledSessionForAccessibilityLocked/s' "$IMMS" ;; # attachNewAccessibilityLocked drops null check
+  118) perl -0pi -e 's/private boolean isClientOfClosedPrivateSpaceLocked\(\@Nullable ClientState cs\) \{\s+if \(cs == null\) \{\s+return false;\s+\}/private boolean isClientOfClosedPrivateSpaceLocked(\@Nullable ClientState cs) {/s' "$IMMS" ;; # helper drops null cs guard
+  119) perl -0pi -e 's/catch \(RuntimeException e\) \{\s+\/\/[^\n]*\n\s+\/\/[^\n]*\n\s+return true;/catch (RuntimeException e) {\n            return false;/s' "$PSA" ;; # PrivateSpaceA11y fails open on RuntimeException
   *) echo "unknown MUTANT" >&2; exit 2 ;;
 esac
 if [ -n "${MUTANT:-}" ] && diff -rq "$OUT/patched" "$OUT/src" >/dev/null; then echo "mutant changed nothing" >&2; exit 2; fi
@@ -474,5 +480,16 @@ case "$PS_REV" in
     has "$PSA" 'private static void observe\(Context context\) \{' 'sClosedCache\.clear\(\);(?s:.*?)sClosedCache\.delete\(removedUserId\);(?s:.*?)Intent\.ACTION_USER_REMOVED' \
       || fail "PrivateSpaceA11y.observe does not clear cache on setting change and user removal"
     echo "audit 2 wiring check PS-REV-54: OK (18 points)"
+    ;;
+  55)
+    has "$IMMS" 'InputBindResult attachNewInputLocked\(' 'if \(userData\.mCurClient != null\s+&& isClientOfClosedPrivateSpaceLocked\(userData\.mCurClient\)\) \{\s+clearClientSessionForAccessibilityLocked\(userData\.mCurClient\);' \
+      || fail "attachNewInputLocked does not guard null userData.mCurClient"
+    has "$IMMS" 'private void attachNewAccessibilityLocked\(' 'if \(userData\.mCurClient != null\s+&& isClientOfClosedPrivateSpaceLocked\(userData\.mCurClient\)\) \{\s+setEnabledSessionForAccessibilityLocked' \
+      || fail "attachNewAccessibilityLocked does not guard null userData.mCurClient"
+    has "$IMMS" 'private boolean isClientOfClosedPrivateSpaceLocked\(@Nullable ClientState cs\) \{' 'if \(cs == null\) \{\s+return false;\s+\}' \
+      || fail "isClientOfClosedPrivateSpaceLocked does not guard null cs"
+    has "$PSA" 'public static boolean isClosed\(Context context, int userId\) \{' 'try \{(?s:.*?)userManager\.getUserInfo\(userId\)(?s:.*?)\} catch \(RuntimeException e\) \{(?s:.*?)return true;\s+\}' \
+      || fail "PrivateSpaceA11y.isClosed does not catch RuntimeException and fail closed"
+    echo "audit 2 wiring check PS-REV-55: OK (4 points)"
     ;;
 esac

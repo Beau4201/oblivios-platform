@@ -1,0 +1,87 @@
+From fe965b37637588280fa10357d4b8fea96f40b033 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 20 Dec 2026 21:11:59 +0100
+Subject: [PATCH] Guard null IME mCurClient and fail-closed PrivateSpaceA11y
+ IPC errors (PS-REV-55)
+
+Check userData.mCurClient != null before calling
+isClientOfClosedPrivateSpaceLocked in attachNewInputLocked and
+attachNewAccessibilityLocked (and return false on null cs inside the
+helper), and catch RuntimeException in PrivateSpaceA11y.isClosed to
+fail closed without caching transient errors.
+---
+ .../notification/PrivateSpaceA11y.java        | 13 ++++++++++---
+ .../InputMethodManagerService.java            | 19 ++++++++++++-------
+ 2 files changed, 22 insertions(+), 10 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
+index c1a1386..c1db67d 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
+@@ -56,9 +56,16 @@ public final class PrivateSpaceA11y {
+         if (userManager == null) {
+             return false;
+         }
+-        final UserInfo info = userManager.getUserInfo(userId);
+-        final boolean closed = info != null && info.isPrivateProfile()
+-                && !ExtSettings.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY.get(context, userId);
++        final boolean closed;
++        try {
++            final UserInfo info = userManager.getUserInfo(userId);
++            closed = info != null && info.isPrivateProfile()
++                    && !ExtSettings.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY.get(context, userId);
++        } catch (RuntimeException e) {
++            // ObliviOS (ADR-462): fail closed without caching if UserManager or SettingsProvider
++            // throws on SystemUI's main thread (PS-REV-55).
++            return true;
++        }
+         if (sObserver != null) {
+             sClosedCache.put(userId, closed);
+         }
+diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+index d03bb62..bac411e 100644
+--- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
++++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+@@ -2160,9 +2160,10 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+         final InputMethodInfo curImi = InputMethodSettingsRepository.get(userId).getMethodMap()
+                 .get(curImeId);
+         final boolean suppressesSpellChecker = curImi != null && curImi.suppressesSpellChecker();
+-        // ObliviOS (PS-23): the client hands input to these sessions itself, so it gets none. The
+-        // switch may have been turned off since they were made.
+-        if (isClientOfClosedPrivateSpaceLocked(userData.mCurClient)) {
++        // ObliviOS (ADR-462): the client hands input to these sessions itself, so it gets none. The
++        // switch may have been turned off since they were made (PS-REV-55).
++        if (userData.mCurClient != null
++                && isClientOfClosedPrivateSpaceLocked(userData.mCurClient)) {
+             clearClientSessionForAccessibilityLocked(userData.mCurClient);
+         }
+         final SparseArray<IAccessibilityInputMethodSession> accessibilityInputMethodSessions =
+@@ -2182,10 +2183,11 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+             boolean initial, @UserIdInt int userId) {
+         final var userData = getUserData(userId);
+ 
+-        // ObliviOS (PS-23): no accessibility input method in a closed Private Space. The services
++        // ObliviOS (ADR-462): no accessibility input method in a closed Private Space. The services
+         // lose the previous client's input and get neither a connection nor an EditorInfo of this one
+-        // (a startInput with nulls would crash them in EditorInfo#makeCompatible).
+-        if (isClientOfClosedPrivateSpaceLocked(userData.mCurClient)) {
++        // (a startInput with nulls would crash them in EditorInfo#makeCompatible) (PS-REV-55).
++        if (userData.mCurClient != null
++                && isClientOfClosedPrivateSpaceLocked(userData.mCurClient)) {
+             setEnabledSessionForAccessibilityLocked(new SparseArray<>(), userData);
+             clearClientSessionForAccessibilityLocked(userData.mCurClient);
+             if (userData.mBoundToAccessibility) {
+@@ -2719,7 +2721,10 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+      * without SettingsProvider IPC under {@code ImfLock.class} and fails closed while priming.
+      */
+     @GuardedBy("ImfLock.class")
+-    private boolean isClientOfClosedPrivateSpaceLocked(@NonNull ClientState cs) {
++    private boolean isClientOfClosedPrivateSpaceLocked(@Nullable ClientState cs) {
++        if (cs == null) {
++            return false;
++        }
+         final int userId = UserHandle.getUserId(cs.mUid);
+         if (userId <= UserHandle.USER_SYSTEM) {
+             return false;
+-- 
+2.47.3
