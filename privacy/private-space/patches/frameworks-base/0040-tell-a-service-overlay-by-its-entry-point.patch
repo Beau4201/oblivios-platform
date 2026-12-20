@@ -1,0 +1,67 @@
+From 3e7d713fc059350ce195f146c3069c91af925df5 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Sun, 20 Dec 2026 08:00:10 +0100
+Subject: [PATCH 40/43] tell a service overlay by its entry point, not by a
+ null callback (PS-REV-44)
+
+The Binder entry of a service takes a null callback, and the overlay of such a call was
+attached as a system overlay, which the closed Private Space does not hide.
+---
+ .../AccessibilityManagerService.java              | 15 ++++++++++-----
+ 1 file changed, 10 insertions(+), 5 deletions(-)
+
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
+index d0be18c..dca1bf9 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
+@@ -7396,7 +7396,8 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+                         -1,
+                         displayId,
+                         sc,
+-                        null));
++                        null,
++                        false));
+     }
+ 
+     /** Called by services to attach accessibility overlays. */
+@@ -7413,7 +7414,8 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+                         interactionId,
+                         displayId,
+                         sc,
+-                        callback));
++                        callback,
++                        true));
+     }
+ 
+     @Override
+@@ -7489,13 +7491,16 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+             int interactionId,
+             int displayId,
+             SurfaceControl sc,
+-            IAccessibilityInteractionConnectionCallback callback) {
++            IAccessibilityInteractionConnectionCallback callback,
++            boolean serviceOverlay) {
+         int result;
+         if (!mA11yOverlayLayers.contains(displayId)) {
+             mA11yOverlayLayers.put(displayId, mWindowManagerService.getA11yOverlayLayer(displayId));
+         }
+         SurfaceControl parent = mA11yOverlayLayers.get(displayId);
+-        if (callback != null && isClosedPrivateSpaceVisible()) {
++        // ObliviOS (ADR-462): serviceOverlay is set by the entry point that was called, never
++        // read from the callback, which a service can leave null.
++        if (serviceOverlay && isClosedPrivateSpaceVisible()) {
+             // ObliviOS (PS-25): do not attach third-party service display overlays over a closed
+             // Private Space.
+             result = AccessibilityService.OVERLAY_RESULT_INVALID;
+@@ -7505,7 +7510,7 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+             result = AccessibilityService.OVERLAY_RESULT_INVALID;
+         } else {
+             SurfaceControl targetParent = parent;
+-            if (callback != null) {
++            if (serviceOverlay) {
+                 targetParent = getOrCreateServiceA11yOverlayLayer(displayId, parent);
+             }
+             if (targetParent == null) {
+-- 
+2.47.3
+
