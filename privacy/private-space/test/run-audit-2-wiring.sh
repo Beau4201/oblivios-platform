@@ -25,6 +25,7 @@ case "${PS_REV:?set PS_REV to 44, 45, 46, 47 or 62}" in
   49) NUM=0046; FILES="core/java/android/os/StrictMode.java" ;;
   50) NUM=0047; FILES="services/core/java/com/android/server/pm/UserManagerService.java" ;;
   51) NUM=0048; PRE="0047"; FILES="services/core/java/com/android/server/pm/UserManagerService.java" ;;
+  52) NUM=0049; FILES="services/core/java/com/android/server/pm/PackageMetrics.java services/core/java/com/android/server/pm/PackageInstallerSession.java" ;;
   *) echo "unknown PS_REV" >&2; exit 2 ;;
 esac
 OUT=$(mktemp -d)
@@ -51,6 +52,8 @@ NMS=$OUT/src/services/core/java/com/android/server/notification/NotificationMana
 SH=$OUT/src/services/core/java/com/android/server/notification/SnoozeHelper.java
 SM=$OUT/src/core/java/android/os/StrictMode.java
 UMS=$OUT/src/services/core/java/com/android/server/pm/UserManagerService.java
+PM=$OUT/src/services/core/java/com/android/server/pm/PackageMetrics.java
+PIS=$OUT/src/services/core/java/com/android/server/pm/PackageInstallerSession.java
 case "${MUTANT:-}" in
   "") ;;
   # 44
@@ -121,6 +124,16 @@ case "${MUTANT:-}" in
   57) sed -i 's/StorageManager.isCeStorageUnlocked(privateProfileUserId)/StorageManager.isCeStorageUnlocked(parentUserId)/' "$UMS" ;; # checks parent user instead of private space
   58) perl -0pi -e 's/if \(privateProfileUserId == UserHandle\.USER_NULL\) \{\s+return;\s+\}//' "$UMS" ;; # missing USER_NULL guard
   59) sed -i 's/new QuietModeEnabledParams(\/\* alwaysLockImmediately \*\/ true)/new QuietModeEnabledParams(\/* alwaysLockImmediately *\/ false)/' "$UMS" ;; # does not request immediate key eviction
+  # 52
+  60) perl -0pi -e 's/\s+\|\| \(targetUser != null\s+&& isPrivateProfileUser\(userManagerInternal,\s+targetUser\.getIdentifier\(\)\)\)//s' "$PM" ;; # onVerificationFailed ignores targetUser
+  61) perl -0pi -e 's/(onVerificationFailed.*?if \()userManagerInternal == null\s+\|\| /$1/s' "$PM" ;; # onVerificationFailed does not fail closed on null umi
+  62) perl -0pi -e 's/(onDependencyInstallationFailure.*?)\|\| isPrivateProfileUser\(userManagerInternal, userId\)\s+/$1/s' "$PM" ;; # onDependencyInstallationFailure ignores target userId
+  63) perl -0pi -e 's/(onDependencyInstallationFailure.*?if \()userManagerInternal == null\s+\|\| /$1/s' "$PM" ;; # onDependencyInstallationFailure does not fail closed on null umi
+  64) sed -i 's/e.error, mInstallerUid, userId, params,/e.error, mInstallerUid, 0, params,/' "$PIS" ;; # PackageInstallerSession passes 0 instead of userId
+  65) perl -0pi -e 's/(private void reportInstallationToSecurityLog.*?)\|\| isPrivateProfileUser\(userManagerInternal, userId\)\s+/$1/s' "$PM" ;; # SecurityLog ignores target userId
+  66) perl -0pi -e 's/(private void reportInstallationToSecurityLog.*?)\|\| isPrivateProfileUser\(userManagerInternal,\s+UserHandle\.getUserId\(mInstallRequest\.getInstallerPackageUid\(\)\)\)/$1/s' "$PM" ;; # SecurityLog ignores installer uid
+  67) perl -0pi -e 's/final int\[\] rawNewUsers = mInstallRequest\.getNewUsers\(\);\s+if \(rawNewUsers != null && rawNewUsers\.length > 0\s+&& withoutPrivateProfileUsers\(userManagerInternal, rawNewUsers\)\.length == 0\) \{\s+return;\s+\}//s' "$PM" ;; # SecurityLog ignores newUsers all-private case
+  68) perl -0pi -e 's/(private void reportInstallationToSecurityLog.*?if \()userManagerInternal == null\s+\|\| /$1/s' "$PM" ;; # SecurityLog does not fail closed on null umi
   *) echo "unknown MUTANT" >&2; exit 2 ;;
 esac
 if [ -n "${MUTANT:-}" ] && diff -rq "$OUT/patched" "$OUT/src" >/dev/null; then echo "mutant changed nothing" >&2; exit 2; fi
@@ -246,5 +259,16 @@ case "$PS_REV" in
     has "$UMS" 'public void lockPrivateSpaceOnDuressAsync\(@UserIdInt int parentUserId\) \{' 'if \(!isQuietModeEnabledUnchecked\(privateProfileUserId\) \|\| ceUnlocked\) \{\s+setQuietModeEnabledAsync\(privateProfileUserId,(?s:.*?)new QuietModeEnabledParams\(/\* alwaysLockImmediately \*/ true\)\);' 8 \
       || fail "lockPrivateSpaceOnDuressAsync does not lock immediately when already quiet with CE storage unlocked"
     echo "audit 2 wiring check PS-REV-51: OK (3 points)"
+    ;;
+  52)
+    has "$PM" 'public static void onVerificationFailed\(VerifyingSession verifyingSession\) \{' 'final UserHandle targetUser = verifyingSession\.getUser\(\);\s+if \(userManagerInternal == null\s+\|\| isPrivateProfileUser\(userManagerInternal,\s+UserHandle\.getUserId\(verifyingSession\.getInstallerPackageUid\(\)\)\)\s+\|\| \(targetUser != null\s+&& isPrivateProfileUser\(userManagerInternal,\s+targetUser\.getIdentifier\(\)\)\)\) \{\s+return;' \
+      || fail "onVerificationFailed does not gate on targetUser and null userManagerInternal"
+    has "$PM" 'static void onDependencyInstallationFailure\(\s+int sessionId, String packageName, int errorCode, int installerPackageUid,\s+int userId, PackageInstaller\.SessionParams params, int missingDependenciesCount\) \{' 'if \(userManagerInternal == null\s+\|\| isPrivateProfileUser\(userManagerInternal, userId\)\s+\|\| isPrivateProfileUser\(userManagerInternal,\s+UserHandle\.getUserId\(installerPackageUid\)\)\) \{\s+return;' \
+      || fail "onDependencyInstallationFailure does not take userId and gate on it and null userManagerInternal"
+    has "$PIS" 'private void handleDependencyResolutionFailure\(' 'PackageMetrics\.onDependencyInstallationFailure\(\s+sessionId, getPackageName\(\), e\.error, mInstallerUid, userId, params,' \
+      || fail "PackageInstallerSession does not pass userId to onDependencyInstallationFailure"
+    has "$PM" 'private void reportInstallationToSecurityLog\(int userId\) \{' 'if \(userManagerInternal == null\s+\|\| isPrivateProfileUser\(userManagerInternal, userId\)\s+\|\| isPrivateProfileUser\(userManagerInternal,\s+UserHandle\.getUserId\(mInstallRequest\.getInstallerPackageUid\(\)\)\)\) \{\s+return;\s+\}\s+final int\[\] rawNewUsers = mInstallRequest\.getNewUsers\(\);\s+if \(rawNewUsers != null && rawNewUsers\.length > 0\s+&& withoutPrivateProfileUsers\(userManagerInternal, rawNewUsers\)\.length == 0\) \{\s+return;' \
+      || fail "reportInstallationToSecurityLog does not gate on Private Space userId, installer, newUsers, and null userManagerInternal"
+    echo "audit 2 wiring check PS-REV-52: OK (4 points)"
     ;;
 esac
