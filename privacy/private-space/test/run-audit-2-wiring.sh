@@ -33,6 +33,7 @@ case "${PS_REV:?set PS_REV to 44, 45, 46, 47, 62, 48, 49, 50, 51 or 52}" in
   52) NUM=0049; FILES="services/core/java/com/android/server/pm/PackageMetrics.java services/core/java/com/android/server/pm/PackageInstallerSession.java" ;;
   53) NUM=0050; FILES="services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java" ;;
   63) NUM=0051; FILES="services/core/java/com/android/server/StorageManagerService.java" ;;
+  65) NUM=0052; PRE="0040 0043 0044"; FILES="$A/AccessibilityManagerService.java $A/AccessibilityWindowManager.java $A/AccessibilitySecurityPolicy.java $A/AbstractAccessibilityServiceConnection.java" ;;
   *) echo "unknown PS_REV" >&2; exit 2 ;;
 esac
 OUT=$(mktemp -d)
@@ -170,6 +171,13 @@ case "${MUTANT:-}" in
   87) perl -0pi -e 's/if \(!isCeStorageUnlockedInternal\(userId\)\) \{\s+Slog\.d\(TAG, "User "/if (!isCeStorageUnlocked(userId)) {\n            Slog.d(TAG, "User "/s' "$SMS" ;; # lockCeStorage calls gated Binder entry
   88) sed -i 's/ceStorageUnlocked = isCeStorageUnlockedInternal(userId);/ceStorageUnlocked = isCeStorageUnlocked(userId);/' "$SMS" ;; # getVolumeList calls gated Binder entry
   89) perl -0pi -e 's/if \(!isCeStorageUnlockedInternal\(userId\)\) \{\s+throw new IllegalStateException/if (!isCeStorageUnlocked(userId)) {\n            throw new IllegalStateException/s' "$SMS" ;; # mkdirs calls gated Binder entry
+  # 65
+  90) sed -i 's/boolean hide = blocked;/boolean hide = false;/' "$AMS" ;; # ignores accessibility block for closed Private Space
+  91) sed -i 's/hide = umi == null || umi.hidesProfileFromCaller(callingUid, ownerUserId);/hide = false;/' "$AMS" ;; # ignores hidesProfileFromCaller for unprivileged callers
+  92) sed -i 's/umi == null || umi.hidesProfileFromCaller(callingUid, ownerUserId)/umi != null \&\& umi.hidesProfileFromCaller(callingUid, ownerUserId)/' "$AMS" ;; # fails open if UserManagerInternal is null
+  93) sed -i 's/&& UserHandle.getUserId(callingUid) != ownerUserId//' "$AMS" ;; # blocks Private Space app querying its own window
+  94) sed -i '/new Matrix().getValues(identityMatrix);/d' "$AMS" ;; # returns zeroed matrix instead of identity matrix (oracle)
+  95) perl -0pi -e 's/synchronized \(mLock\) \{\s+ownerUserId = mA11yWindowManager\.getPrivateSpaceOwnerOfWindowLocked\(windowId\);\s+blocked = ownerUserId != UserHandle\.USER_NULL\s+&& mSecurityPolicy\.isPrivateSpaceWindowBlockedLocked\(windowId\);\s+\}/synchronized (mLock) {\n            ownerUserId = mA11yWindowManager.getPrivateSpaceOwnerOfWindowLocked(windowId);\n            blocked = ownerUserId != UserHandle.USER_NULL \&\& mSecurityPolicy.isPrivateSpaceWindowBlockedLocked(windowId);\n            LocalServices.getService(UserManagerInternal.class).hidesProfileFromCaller(callingUid, ownerUserId);\n        }/s' "$AMS" ;; # calls hidesProfileFromCaller under mLock
   *) echo "unknown MUTANT" >&2; exit 2 ;;
 esac
 if [ -n "${MUTANT:-}" ] && diff -rq "$OUT/patched" "$OUT/src" >/dev/null; then echo "mutant changed nothing" >&2; exit 2; fi
@@ -352,5 +360,18 @@ case "$PS_REV" in
     has_any "$SMS" 'ceStorageUnlocked = isCeStorageUnlockedInternal\(userId\);' \
       || fail "getVolumeList does not use isCeStorageUnlockedInternal"
     echo "audit 2 wiring check PS-REV-63: OK (7 points)"
+    ;;
+  65)
+    has "$AMS" 'public IAccessibilityManager\.WindowTransformationSpec getWindowTransformationSpec\(' 'synchronized \(mLock\) \{\s+ownerUserId = mA11yWindowManager\.getPrivateSpaceOwnerOfWindowLocked\(windowId\);\s+blocked = ownerUserId != UserHandle\.USER_NULL\s+&& mSecurityPolicy\.isPrivateSpaceWindowBlockedLocked\(windowId\);\s+\}' \
+      || fail "getWindowTransformationSpec does not read Private Space owner and blocked state under mLock"
+    has "$AMS" 'public IAccessibilityManager\.WindowTransformationSpec getWindowTransformationSpec\(' 'if \(ownerUserId != UserHandle\.USER_NULL\s+&& callingUid != Process\.SYSTEM_UID\s+&& callingUid != Process\.ROOT_UID\s+&& UserHandle\.getUserId\(callingUid\) != ownerUserId\)' \
+      || fail "getWindowTransformationSpec does not exempt system, root, and owning Private Space callers"
+    has "$AMS" 'public IAccessibilityManager\.WindowTransformationSpec getWindowTransformationSpec\(' 'boolean hide = blocked;\s+if \(!hide\) \{\s+final UserManagerInternal umi =\s+LocalServices\.getService\(UserManagerInternal\.class\);\s+hide = umi == null \|\| umi\.hidesProfileFromCaller\(callingUid, ownerUserId\);\s+\}' \
+      || fail "getWindowTransformationSpec does not combine blocked check and hidesProfileFromCaller with fail-closed null umi"
+    has "$AMS" 'public IAccessibilityManager\.WindowTransformationSpec getWindowTransformationSpec\(' 'new Matrix\(\)\.getValues\(identityMatrix\);\s+hiddenSpec\.transformationMatrix = identityMatrix;\s+hiddenSpec\.magnificationSpec = new MagnificationSpec\(\);\s+return hiddenSpec;' \
+      || fail "getWindowTransformationSpec does not return identity matrix and nop MagnificationSpec when hiding"
+    hasnot "$AMS" 'public IAccessibilityManager\.WindowTransformationSpec getWindowTransformationSpec\(' 'synchronized \(mLock\) \{(?s:(?:(?!\n        \}\n).)*)hidesProfileFromCaller' \
+      || fail "getWindowTransformationSpec calls hidesProfileFromCaller under mLock"
+    echo "audit 2 wiring check PS-REV-65: OK (5 points)"
     ;;
 esac
