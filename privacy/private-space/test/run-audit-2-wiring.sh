@@ -24,7 +24,7 @@ case "${PS_REV:?set PS_REV to 44, 45, 46, 47 or 62}" in
   48) NUM=0045; FILES="services/core/java/com/android/server/notification/NotificationManagerService.java services/core/java/com/android/server/notification/SnoozeHelper.java" ;;
   49) NUM=0046; FILES="core/java/android/os/StrictMode.java" ;;
   50) NUM=0047; FILES="services/core/java/com/android/server/pm/UserManagerService.java" ;;
-  51) NUM=0048; PRE="0047"; FILES="services/core/java/com/android/server/pm/UserManagerService.java" ;;
+  51) NUM=0048; PRE="0047"; FILES="services/core/java/com/android/server/pm/UserManagerService.java services/core/java/com/android/server/am/UserController.java services/core/java/com/android/server/am/UserState.java" ;;
   52) NUM=0049; FILES="services/core/java/com/android/server/pm/PackageMetrics.java services/core/java/com/android/server/pm/PackageInstallerSession.java" ;;
   *) echo "unknown PS_REV" >&2; exit 2 ;;
 esac
@@ -54,6 +54,8 @@ SM=$OUT/src/core/java/android/os/StrictMode.java
 UMS=$OUT/src/services/core/java/com/android/server/pm/UserManagerService.java
 PM=$OUT/src/services/core/java/com/android/server/pm/PackageMetrics.java
 PIS=$OUT/src/services/core/java/com/android/server/pm/PackageInstallerSession.java
+UC=$OUT/src/services/core/java/com/android/server/am/UserController.java
+US=$OUT/src/services/core/java/com/android/server/am/UserState.java
 case "${MUTANT:-}" in
   "") ;;
   # 44
@@ -134,6 +136,11 @@ case "${MUTANT:-}" in
   66) perl -0pi -e 's/(private void reportInstallationToSecurityLog.*?)\|\| isPrivateProfileUser\(userManagerInternal,\s+UserHandle\.getUserId\(mInstallRequest\.getInstallerPackageUid\(\)\)\)/$1/s' "$PM" ;; # SecurityLog ignores installer uid
   67) perl -0pi -e 's/final int\[\] rawNewUsers = mInstallRequest\.getNewUsers\(\);\s+if \(rawNewUsers != null && rawNewUsers\.length > 0\s+&& withoutPrivateProfileUsers\(userManagerInternal, rawNewUsers\)\.length == 0\) \{\s+return;\s+\}//s' "$PM" ;; # SecurityLog ignores newUsers all-private case
   68) perl -0pi -e 's/(private void reportInstallationToSecurityLog.*?if \()userManagerInternal == null\s+\|\| /$1/s' "$PM" ;; # SecurityLog does not fail closed on null umi
+  # 51 (in-flight delayed stop)
+  69) sed -i '/uss.forceLockOnStop = true;/d' "$UC" ;; # stopSingleUserLU drops immediate-lock flag during in-flight stop
+  70) sed -i 's/uss.forceLockOnStop || !keyEvictedCallbacks.isEmpty()/!keyEvictedCallbacks.isEmpty()/' "$UC" ;; # finishUserStopped ignores forceLockOnStop
+  71) sed -i '/public boolean forceLockOnStop;/d' "$US" ;; # UserState lacks forceLockOnStop field
+  72) sed -i '/forceLockOnStop = false;/d' "$US" ;; # UserState.setState fails to reset forceLockOnStop on restart
   *) echo "unknown MUTANT" >&2; exit 2 ;;
 esac
 if [ -n "${MUTANT:-}" ] && diff -rq "$OUT/patched" "$OUT/src" >/dev/null; then echo "mutant changed nothing" >&2; exit 2; fi
@@ -258,7 +265,15 @@ case "$PS_REV" in
       || fail "lockPrivateSpaceOnDuressAsync does not fail-closed read StorageManager.isCeStorageUnlocked(privateProfileUserId)"
     has "$UMS" 'public void lockPrivateSpaceOnDuressAsync\(@UserIdInt int parentUserId\) \{' 'if \(!isQuietModeEnabledUnchecked\(privateProfileUserId\) \|\| ceUnlocked\) \{\s+setQuietModeEnabledAsync\(privateProfileUserId,(?s:.*?)new QuietModeEnabledParams\(/\* alwaysLockImmediately \*/ true\)\);' 8 \
       || fail "lockPrivateSpaceOnDuressAsync does not lock immediately when already quiet with CE storage unlocked"
-    echo "audit 2 wiring check PS-REV-51: OK (3 points)"
+    has "$UC" 'private void stopSingleUserLU\(' 'if \(!allowDelayedLocking\) \{\s+uss\.forceLockOnStop = true;\s+\}' \
+      || fail "UserController.stopSingleUserLU does not set uss.forceLockOnStop when allowDelayedLocking is false"
+    has "$UC" 'void finishUserStopped\(UserState uss, boolean allowDelayedLocking\) \{' 'if \(allowDelayedLocking && \(uss\.forceLockOnStop \|\| !keyEvictedCallbacks\.isEmpty\(\)\)\) \{(?s:.*?)allowDelayedLocking = false;' \
+      || fail "UserController.finishUserStopped does not honor uss.forceLockOnStop"
+    has_any "$US" 'public boolean forceLockOnStop;' \
+      || fail "UserState lacks forceLockOnStop field"
+    has "$US" 'public void setState\(int newState\) \{' 'if \(newState != STATE_STOPPING && newState != STATE_SHUTDOWN\) \{\s+forceLockOnStop = false;\s+\}' \
+      || fail "UserState.setState does not clear forceLockOnStop outside stopping/shutdown"
+    echo "audit 2 wiring check PS-REV-51: OK (7 points)"
     ;;
   52)
     has "$PM" 'public static void onVerificationFailed\(VerifyingSession verifyingSession\) \{' 'final UserHandle targetUser = verifyingSession\.getUser\(\);\s+if \(userManagerInternal == null\s+\|\| isPrivateProfileUser\(userManagerInternal,\s+UserHandle\.getUserId\(verifyingSession\.getInstallerPackageUid\(\)\)\)\s+\|\| \(targetUser != null\s+&& isPrivateProfileUser\(userManagerInternal,\s+targetUser\.getIdentifier\(\)\)\)\) \{\s+return;' \

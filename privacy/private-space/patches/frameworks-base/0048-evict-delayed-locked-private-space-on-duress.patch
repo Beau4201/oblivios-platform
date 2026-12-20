@@ -1,14 +1,79 @@
-From e0d6847d7514987aa74ea942d43ad20208600167 Mon Sep 17 00:00:00 2001
+From a5d493391918eca05dda704a1ce176570d9b85fa Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
-Date: Sun, 20 Dec 2026 20:07:06 +0100
+Date: Sun, 20 Dec 2026 20:27:36 +0100
 Subject: [PATCH] Evict delayed-locked Private Space CE key on Duress Unlock
  (PS-REV-51)
 
-In UserManagerService.LocalService.lockPrivateSpaceOnDuressAsync, also invoke setQuietModeEnabledAsync(..., alwaysLockImmediately=true) when quiet mode is already enabled if StorageManager.isCeStorageUnlocked(privateProfileUserId) is true (or fails to read), so UserController.stopSingleUserLU evicts the CE key during Duress Unlock.
+In UserManagerService.LocalService.lockPrivateSpaceOnDuressAsync, also invoke setQuietModeEnabledAsync(..., alwaysLockImmediately=true) when quiet mode is already enabled if StorageManager.isCeStorageUnlocked(privateProfileUserId) is true (or fails to read). Also record UserState.forceLockOnStop in UserController.stopSingleUserLU when allowDelayedLocking is false so an immediate lock arriving during an in-flight delayed stop (STATE_STOPPING/STATE_SHUTDOWN) still evicts the CE key in finishUserStopped.
 ---
- .../android/server/pm/UserManagerService.java    | 16 ++++++++++++++--
- 1 file changed, 14 insertions(+), 2 deletions(-)
+ .../com/android/server/am/UserController.java   | 17 +++++++++++++----
+ .../java/com/android/server/am/UserState.java   | 10 ++++++++++
+ .../android/server/pm/UserManagerService.java   | 16 ++++++++++++++--
+ 3 files changed, 37 insertions(+), 6 deletions(-)
 
+diff --git a/services/core/java/com/android/server/am/UserController.java b/services/core/java/com/android/server/am/UserController.java
+index 01cb475..6cebb85 100644
+--- a/services/core/java/com/android/server/am/UserController.java
++++ b/services/core/java/com/android/server/am/UserController.java
+@@ -1611,6 +1611,11 @@ class UserController implements Handler.Callback {
+         if (keyEvictedCallback != null) {
+             uss.mKeyEvictedCallbacks.add(keyEvictedCallback);
+         }
++        // ObliviOS (ADR-481): if immediate lock is requested while a delayed-locking stop is
++        // already in flight, ensure finishUserStopped evicts the CE key (PS-REV-51).
++        if (!allowDelayedLocking) {
++            uss.forceLockOnStop = true;
++        }
+ 
+         if (uss.state != UserState.STATE_STOPPING
+                 && uss.state != UserState.STATE_SHUTDOWN) {
+@@ -1770,10 +1775,14 @@ class UserController implements Handler.Callback {
+                 mUserLru.remove(Integer.valueOf(userId));
+                 updateStartedUserArrayLU();
+ 
+-                if (allowDelayedLocking && !keyEvictedCallbacks.isEmpty()) {
+-                    Slogf.wtf(TAG,
+-                            "Delayed locking enabled while KeyEvictedCallbacks not empty, userId:"
+-                                    + userId + " callbacks:" + keyEvictedCallbacks);
++                // ObliviOS (ADR-481): honor an immediate-lock stop that arrived while a
++                // delayed-locking stop was in flight (PS-REV-51).
++                if (allowDelayedLocking && (uss.forceLockOnStop || !keyEvictedCallbacks.isEmpty())) {
++                    if (!keyEvictedCallbacks.isEmpty()) {
++                        Slogf.wtf(TAG,
++                                "Delayed locking enabled while KeyEvictedCallbacks not empty, userId:"
++                                        + userId + " callbacks:" + keyEvictedCallbacks);
++                    }
+                     allowDelayedLocking = false;
+                 }
+                 userIdToLock = updateUserToLockLU(userInfo, allowDelayedLocking);
+diff --git a/services/core/java/com/android/server/am/UserState.java b/services/core/java/com/android/server/am/UserState.java
+index 0668709..b62943a 100644
+--- a/services/core/java/com/android/server/am/UserState.java
++++ b/services/core/java/com/android/server/am/UserState.java
+@@ -63,6 +63,13 @@ public final class UserState {
+      */
+     public boolean bootCompletedDeferred;
+ 
++    /**
++     * ObliviOS (ADR-481): set when a stop with allowDelayedLocking=false arrives while a
++     * delayed-locking stop is already in flight (STATE_STOPPING/STATE_SHUTDOWN), so
++     * finishUserStopped evicts CE keys immediately (PS-REV-51). Guarded by UserController.mLock.
++     */
++    public boolean forceLockOnStop;
++
+     /** Callback for key eviction. */
+     public interface KeyEvictedCallback {
+         /** Invoked when the key is evicted. */
+@@ -111,6 +118,9 @@ public final class UserState {
+         EventLogTags.writeAmUserStateChanged(userId, newState);
+         lastState = state;
+         state = newState;
++        if (newState != STATE_STOPPING && newState != STATE_SHUTDOWN) {
++            forceLockOnStop = false;
++        }
+     }
+ 
+     public static String stateToString(int state) {
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
 index d40a6d1..8d10f1d 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
