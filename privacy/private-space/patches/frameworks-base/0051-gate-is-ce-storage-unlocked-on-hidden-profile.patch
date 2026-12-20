@@ -1,0 +1,89 @@
+From a140e9d0d491f3caf73b101456e7f877ddfc4cf0 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 20 Dec 2026 20:45:16 +0100
+Subject: [PATCH] Gate StorageManagerService.isCeStorageUnlocked on hidden
+ profiles (PS-REV-63)
+
+Split internal callers onto isCeStorageUnlockedInternal so in-process
+storage management (including under mLock) keeps the full answer, and
+gate the unguarded Binder entry point isCeStorageUnlocked outside mLock
+with UserManagerInternal.hidesProfileFromCaller (failing closed for
+non-system/root callers if UserManagerInternal is unavailable).
+---
+ .../android/server/StorageManagerService.java | 28 +++++++++++++++----
+ 1 file changed, 22 insertions(+), 6 deletions(-)
+
+diff --git a/services/core/java/com/android/server/StorageManagerService.java b/services/core/java/com/android/server/StorageManagerService.java
+index 8f6b0c7..e180d04 100644
+--- a/services/core/java/com/android/server/StorageManagerService.java
++++ b/services/core/java/com/android/server/StorageManagerService.java
+@@ -3123,7 +3123,7 @@ class StorageManagerService extends IStorageManager.Stub
+             // We need all the users unlocked to move their primary storage
+             users = mContext.getSystemService(UserManager.class).getUsers();
+             for (UserInfo user : users) {
+-                if (StorageManager.isFileEncrypted() && !isCeStorageUnlocked(user.id)) {
++                if (StorageManager.isFileEncrypted() && !isCeStorageUnlockedInternal(user.id)) {
+                     Slog.w(TAG, "Failing move due to locked user " + user.id);
+                     onMoveStatusLocked(PackageManager.MOVE_FAILED_LOCKED_USER);
+                     return;
+@@ -3386,7 +3386,7 @@ class StorageManagerService extends IStorageManager.Stub
+             throw new IllegalArgumentException("Headless system user data cannot be locked..");
+         }
+ 
+-        if (!isCeStorageUnlocked(userId)) {
++        if (!isCeStorageUnlockedInternal(userId)) {
+             Slog.d(TAG, "User " + userId + "'s CE storage is already locked");
+             return;
+         }
+@@ -3403,13 +3403,29 @@ class StorageManagerService extends IStorageManager.Stub
+         }
+     }
+ 
+-    @Override
+-    public boolean isCeStorageUnlocked(int userId) {
++    private boolean isCeStorageUnlockedInternal(int userId) {
+         synchronized (mLock) {
+             return mCeUnlockedUsers.contains(userId);
+         }
+     }
+ 
++    @Override
++    public boolean isCeStorageUnlocked(int userId) {
++        // ObliviOS (ADR-462): prevent unprivileged Binder callers from probing whether a hidden
++        // profile (Private Space) exists and is unlocked; return false like an unused userId
++        // outside mLock (PS-REV-63).
++        final int callingUid = Binder.getCallingUid();
++        final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++        if (umi != null) {
++            if (umi.hidesProfileFromCaller(callingUid, userId)) {
++                return false;
++            }
++        } else if (callingUid != Process.SYSTEM_UID && callingUid != Process.ROOT_UID) {
++            return false;
++        }
++        return isCeStorageUnlockedInternal(userId);
++    }
++
+     private boolean isSystemUnlocked(int userId) {
+         synchronized (mLock) {
+             return ArrayUtils.contains(mSystemUnlockedUsers, userId);
+@@ -3803,7 +3819,7 @@ class StorageManagerService extends IStorageManager.Stub
+         final String propertyName = "sys.user." + userId + ".ce_available";
+ 
+         // Ignore requests to create directories while CE storage is locked
+-        if (!isCeStorageUnlocked(userId)) {
++        if (!isCeStorageUnlockedInternal(userId)) {
+             throw new IllegalStateException("Failed to prepare " + appPath);
+         }
+ 
+@@ -3958,7 +3974,7 @@ class StorageManagerService extends IStorageManager.Stub
+                     .getUserInfo(userId).isDemo();
+             storagePermission = mStorageManagerInternal.hasExternalStorage(callingUid,
+                     callingPackage);
+-            ceStorageUnlocked = isCeStorageUnlocked(userId);
++            ceStorageUnlocked = isCeStorageUnlockedInternal(userId);
+         } finally {
+             Binder.restoreCallingIdentity(token);
+         }
+-- 
+2.47.3

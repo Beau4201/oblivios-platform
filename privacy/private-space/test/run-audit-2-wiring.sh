@@ -32,6 +32,7 @@ case "${PS_REV:?set PS_REV to 44, 45, 46, 47, 62, 48, 49, 50, 51 or 52}" in
   51) NUM=0048; PRE="0047"; FILES="services/core/java/com/android/server/pm/UserManagerService.java services/core/java/com/android/server/am/UserController.java services/core/java/com/android/server/am/UserState.java" ;;
   52) NUM=0049; FILES="services/core/java/com/android/server/pm/PackageMetrics.java services/core/java/com/android/server/pm/PackageInstallerSession.java" ;;
   53) NUM=0050; FILES="services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java" ;;
+  63) NUM=0051; FILES="services/core/java/com/android/server/StorageManagerService.java" ;;
   *) echo "unknown PS_REV" >&2; exit 2 ;;
 esac
 OUT=$(mktemp -d)
@@ -63,6 +64,7 @@ PIS=$OUT/src/services/core/java/com/android/server/pm/PackageInstallerSession.ja
 UC=$OUT/src/services/core/java/com/android/server/am/UserController.java
 US=$OUT/src/services/core/java/com/android/server/am/UserState.java
 CPAS=$OUT/src/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java
+SMS=$OUT/src/services/core/java/com/android/server/StorageManagerService.java
 case "${MUTANT:-}" in
   "") ;;
   # 44
@@ -160,6 +162,14 @@ case "${MUTANT:-}" in
   80) sed -i 's/getCrossProfileIds(callingUserId, \/\* enabled= \*\/ true)/mInjector.getUserManager().getProfileIdsExcludingHidden(callingUserId, true)/' "$CPAS" ;; # canRequestInteractAcrossProfilesUnchecked bypasses getCrossProfileIds
   81) sed -i 's/if (userId < 0) {/if (false) {/' "$CPAS" ;; # isHiddenProfile lacks negative userId guard
   82) sed -i 's/return info != null && info.isPrivateProfile();/return false;/' "$CPAS" ;; # isHiddenProfile drops isPrivateProfile check
+  # 63
+  83) perl -0pi -e 's/if \(umi\.hidesProfileFromCaller\(callingUid, userId\)\) \{\s+return false;\s+\}//s' "$SMS" ;; # Binder isCeStorageUnlocked drops hidesProfileFromCaller check
+  84) sed -i 's/} else if (callingUid != Process.SYSTEM_UID && callingUid != Process.ROOT_UID) {/} else if (false) {/' "$SMS" ;; # Binder isCeStorageUnlocked fails open when umi is null
+  85) sed -i 's/hidesProfileFromCaller(callingUid, userId)/hidesProfileFromCaller(Process.SYSTEM_UID, userId)/' "$SMS" ;; # checks SYSTEM_UID instead of callingUid
+  86) sed -i 's/!isCeStorageUnlockedInternal(user.id)/!isCeStorageUnlocked(user.id)/' "$SMS" ;; # movePrimaryStorage calls gated Binder entry under mLock
+  87) perl -0pi -e 's/if \(!isCeStorageUnlockedInternal\(userId\)\) \{\s+Slog\.d\(TAG, "User "/if (!isCeStorageUnlocked(userId)) {\n            Slog.d(TAG, "User "/s' "$SMS" ;; # lockCeStorage calls gated Binder entry
+  88) sed -i 's/ceStorageUnlocked = isCeStorageUnlockedInternal(userId);/ceStorageUnlocked = isCeStorageUnlocked(userId);/' "$SMS" ;; # getVolumeList calls gated Binder entry
+  89) perl -0pi -e 's/if \(!isCeStorageUnlockedInternal\(userId\)\) \{\s+throw new IllegalStateException/if (!isCeStorageUnlocked(userId)) {\n            throw new IllegalStateException/s' "$SMS" ;; # mkdirs calls gated Binder entry
   *) echo "unknown MUTANT" >&2; exit 2 ;;
 esac
 if [ -n "${MUTANT:-}" ] && diff -rq "$OUT/patched" "$OUT/src" >/dev/null; then echo "mutant changed nothing" >&2; exit 2; fi
@@ -325,5 +335,22 @@ case "$PS_REV" in
     has "$CPAS" 'private boolean hasOtherProfileWithPackageInstalled\(String packageName, @UserIdInt int userId\) \{' 'getCrossProfileIds\(userId, /\* enabled= \*/ false\)' \
       || fail "hasOtherProfileWithPackageInstalled does not use getCrossProfileIds"
     echo "audit 2 wiring check PS-REV-53: OK (8 points)"
+    ;;
+  63)
+    has "$SMS" 'private boolean isCeStorageUnlockedInternal\(int userId\) \{' 'synchronized \(mLock\) \{\s+return mCeUnlockedUsers\.contains\(userId\);\s+\}' \
+      || fail "isCeStorageUnlockedInternal does not read mCeUnlockedUsers under mLock"
+    has "$SMS" 'public boolean isCeStorageUnlocked\(int userId\) \{' 'final int callingUid = Binder\.getCallingUid\(\);\s+final UserManagerInternal umi = LocalServices\.getService\(UserManagerInternal\.class\);\s+if \(umi != null\) \{\s+if \(umi\.hidesProfileFromCaller\(callingUid, userId\)\) \{\s+return false;\s+\}\s+\} else if \(callingUid != Process\.SYSTEM_UID && callingUid != Process\.ROOT_UID\) \{\s+return false;\s+\}\s+return isCeStorageUnlockedInternal\(userId\);' \
+      || fail "isCeStorageUnlocked does not gate Binder callers on hidesProfileFromCaller and fail closed on null umi"
+    hasnot "$SMS" 'public boolean isCeStorageUnlocked\(int userId\) \{' 'synchronized \(mLock\)' \
+      || fail "isCeStorageUnlocked holds mLock around hidesProfileFromCaller"
+    has_any "$SMS" 'StorageManager\.isFileEncrypted\(\) && !isCeStorageUnlockedInternal\(user\.id\)' \
+      || fail "movePrimaryStorage does not use isCeStorageUnlockedInternal"
+    has_any "$SMS" 'if \(!isCeStorageUnlockedInternal\(userId\)\) \{\s+Slog\.d\(TAG, "User "' \
+      || fail "lockCeStorage does not use isCeStorageUnlockedInternal"
+    has_any "$SMS" 'if \(!isCeStorageUnlockedInternal\(userId\)\) \{\s+throw new IllegalStateException\("Failed to prepare "' \
+      || fail "mkdirs does not use isCeStorageUnlockedInternal"
+    has_any "$SMS" 'ceStorageUnlocked = isCeStorageUnlockedInternal\(userId\);' \
+      || fail "getVolumeList does not use isCeStorageUnlockedInternal"
+    echo "audit 2 wiring check PS-REV-63: OK (7 points)"
     ;;
 esac
