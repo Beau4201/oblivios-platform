@@ -141,6 +141,10 @@ case "${MUTANT:-}" in
   70) sed -i 's/uss.forceLockOnStop || !keyEvictedCallbacks.isEmpty()/!keyEvictedCallbacks.isEmpty()/' "$UC" ;; # finishUserStopped ignores forceLockOnStop
   71) sed -i '/public boolean forceLockOnStop;/d' "$US" ;; # UserState lacks forceLockOnStop field
   72) sed -i '/forceLockOnStop = false;/d' "$US" ;; # UserState.setState fails to reset forceLockOnStop on restart
+  # 52 (dataloader sibling)
+  73) perl -0pi -e 's/(private void logDataLoaderInstallationSession.*?)\|\| PackageMetrics\.isPrivateProfileUser\(userManagerInternal, userId\)\s+/$1/s' "$PIS" ;; # dataloader log ignores target userId
+  74) perl -0pi -e 's/(private void logDataLoaderInstallationSession.*?)\|\| PackageMetrics\.isPrivateProfileUser\(userManagerInternal,\s+UserHandle\.getUserId\(mInstallerUid\)\)/$1/s' "$PIS" ;; # dataloader log ignores installer uid
+  75) perl -0pi -e 's/(private void logDataLoaderInstallationSession.*?if \()userManagerInternal == null\s+\|\| /$1/s' "$PIS" ;; # dataloader log does not fail closed on null umi
   *) echo "unknown MUTANT" >&2; exit 2 ;;
 esac
 if [ -n "${MUTANT:-}" ] && diff -rq "$OUT/patched" "$OUT/src" >/dev/null; then echo "mutant changed nothing" >&2; exit 2; fi
@@ -284,6 +288,8 @@ case "$PS_REV" in
       || fail "PackageInstallerSession does not pass userId to onDependencyInstallationFailure"
     has "$PM" 'private void reportInstallationToSecurityLog\(int userId\) \{' 'if \(userManagerInternal == null\s+\|\| isPrivateProfileUser\(userManagerInternal, userId\)\s+\|\| isPrivateProfileUser\(userManagerInternal,\s+UserHandle\.getUserId\(mInstallRequest\.getInstallerPackageUid\(\)\)\)\) \{\s+return;\s+\}\s+final int\[\] rawNewUsers = mInstallRequest\.getNewUsers\(\);\s+if \(rawNewUsers != null && rawNewUsers\.length > 0\s+&& withoutPrivateProfileUsers\(userManagerInternal, rawNewUsers\)\.length == 0\) \{\s+return;' \
       || fail "reportInstallationToSecurityLog does not gate on Private Space userId, installer, newUsers, and null userManagerInternal"
-    echo "audit 2 wiring check PS-REV-52: OK (4 points)"
+    has "$PIS" 'private void logDataLoaderInstallationSession\(int returnCode\) \{' 'if \(userManagerInternal == null\s+\|\| PackageMetrics\.isPrivateProfileUser\(userManagerInternal, userId\)\s+\|\| PackageMetrics\.isPrivateProfileUser\(userManagerInternal,\s+UserHandle\.getUserId\(mInstallerUid\)\)\) \{\s+return;' \
+      || fail "logDataLoaderInstallationSession does not suppress Private Space dataloader statsd atoms"
+    echo "audit 2 wiring check PS-REV-52: OK (5 points)"
     ;;
 esac

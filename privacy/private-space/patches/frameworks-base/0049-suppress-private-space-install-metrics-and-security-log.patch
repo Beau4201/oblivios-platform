@@ -1,17 +1,17 @@
-From 70810d3cce659bbc49347691fbe99ed09005f001 Mon Sep 17 00:00:00 2001
+From b33fc1346c559a64cd2e1738bbc038eba0a9cc7c Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
-Date: Sun, 20 Dec 2026 20:10:42 +0100
-Subject: [PATCH] Suppress Private Space verification/dependency metrics and
- install SecurityLog (PS-REV-52)
+Date: Sun, 20 Dec 2026 20:29:48 +0100
+Subject: [PATCH] Suppress Private Space verification/dependency/dataloader
+ metrics and install SecurityLog (PS-REV-52)
 
-Check verifyingSession.getUser() in PackageMetrics.onVerificationFailed, pass target userId from PackageInstallerSession into PackageMetrics.onDependencyInstallationFailure, and gate PackageMetrics.reportInstallationToSecurityLog on Private Space target, installer, and newUsers (failing closed when UserManagerInternal is null).
+Check verifyingSession.getUser() in PackageMetrics.onVerificationFailed, pass target userId from PackageInstallerSession into PackageMetrics.onDependencyInstallationFailure, gate PackageMetrics.reportInstallationToSecurityLog on Private Space target, installer, and newUsers, and suppress PackageInstallerSession.logDataLoaderInstallationSession (PACKAGE_INSTALLER_V2_REPORTED) for Private Space target or installer (failing closed when UserManagerInternal is null).
 ---
- .../server/pm/PackageInstallerSession.java    |  2 +-
- .../com/android/server/pm/PackageMetrics.java | 35 ++++++++++++++++---
- 2 files changed, 32 insertions(+), 5 deletions(-)
+ .../server/pm/PackageInstallerSession.java    | 12 +++++-
+ .../com/android/server/pm/PackageMetrics.java | 39 ++++++++++++++++---
+ 2 files changed, 44 insertions(+), 7 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/PackageInstallerSession.java b/services/core/java/com/android/server/pm/PackageInstallerSession.java
-index 0e7863e..86d1738 100644
+index 0e7863e..226fcb4 100644
 --- a/services/core/java/com/android/server/pm/PackageInstallerSession.java
 +++ b/services/core/java/com/android/server/pm/PackageInstallerSession.java
 @@ -4291,7 +4291,7 @@ public class PackageInstallerSession extends IPackageInstallerSession.Stub {
@@ -23,10 +23,38 @@ index 0e7863e..86d1738 100644
                  mMissingSharedLibraryCount.get());
      }
  
+@@ -4395,6 +4395,16 @@ public class PackageInstallerSession extends IPackageInstallerSession.Stub {
+     }
+ 
+     private void logDataLoaderInstallationSession(int returnCode) {
++        // ObliviOS (ADR-481): suppress Private Space incremental/dataloader install statsd atoms
++        // even when initiated from user 0 or adb, and fail closed if UserManagerInternal is absent (PS-REV-52).
++        final UserManagerInternal userManagerInternal =
++                LocalServices.getService(UserManagerInternal.class);
++        if (userManagerInternal == null
++                || PackageMetrics.isPrivateProfileUser(userManagerInternal, userId)
++                || PackageMetrics.isPrivateProfileUser(userManagerInternal,
++                        UserHandle.getUserId(mInstallerUid))) {
++            return;
++        }
+         // Skip logging the side-loaded app installations, as those are private and aren't reported
+         // anywhere; app stores already have a record of the installation and that's why reporting
+         // it here is fine
 diff --git a/services/core/java/com/android/server/pm/PackageMetrics.java b/services/core/java/com/android/server/pm/PackageMetrics.java
-index 6e0aa83..0ff6b92 100644
+index 6e0aa83..2368f51 100644
 --- a/services/core/java/com/android/server/pm/PackageMetrics.java
 +++ b/services/core/java/com/android/server/pm/PackageMetrics.java
+@@ -346,8 +346,8 @@ public final class PackageMetrics {
+         return UserHandle.getUid(userId, appId);
+     }
+ 
+-    /** ObliviOS (PS-07, PS-19): whether {@code userId} belongs to a Private Space. */
+-    private static boolean isPrivateProfileUser(@Nullable UserManagerInternal umi, int userId) {
++    /** ObliviOS (ADR-481): whether {@code userId} belongs to a Private Space. */
++    static boolean isPrivateProfileUser(@Nullable UserManagerInternal umi, int userId) {
+         if (umi == null || userId < 0) {
+             return false;
+         }
 @@ -497,8 +497,15 @@ public final class PackageMetrics {
      public static void onVerificationFailed(VerifyingSession verifyingSession) {
          final UserManagerInternal userManagerInternal =
