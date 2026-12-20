@@ -1,0 +1,43 @@
+From 66192b2f66f44b34db5e654eee9c61d6fcdb68ff Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Sun, 20 Dec 2026 08:00:10 +0100
+Subject: [PATCH 41/43] answer for a Private Space like for an unused id in the
+ profile permission (PS-REV-45)
+
+The INTERACT_ACROSS_PROFILES arm and the refusal text of enforceCrossUserOrProfilePermission
+now treat a profile that is hidden from the caller as outside the profile group.
+---
+ .../java/com/android/server/pm/ComputerEngine.java     | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/ComputerEngine.java b/services/core/java/com/android/server/pm/ComputerEngine.java
+index 0fa7ffe..946bb21 100644
+--- a/services/core/java/com/android/server/pm/ComputerEngine.java
++++ b/services/core/java/com/android/server/pm/ComputerEngine.java
+@@ -2954,8 +2954,12 @@ public class ComputerEngine implements Computer {
+                 /*requirePermissionWhenSameUser= */ false)) {
+             return;
+         }
+-        final boolean isSameProfileGroup = isSameProfileGroup(callingUserId, userId);
+-        if (isSameProfileGroup && PermissionChecker.checkPermissionForPreflight(
++        // ObliviOS (ADR-462): a hidden profile (a Private Space) is not reached through the profile
++        // group by a caller that may not know it, and the refusal below does not name the profile
++        // permission for it, so that its id answers like an unused one.
++        final boolean isVisibleProfileGroup = isSameProfileGroup(callingUserId, userId)
++                && !mInjector.getUserManagerInternal().hidesProfileFromCaller(callingUid, userId);
++        if (isVisibleProfileGroup && PermissionChecker.checkPermissionForPreflight(
+                 mContext,
+                 android.Manifest.permission.INTERACT_ACROSS_PROFILES,
+                 PermissionChecker.PID_UNKNOWN,
+@@ -2965,7 +2969,7 @@ public class ComputerEngine implements Computer {
+             return;
+         }
+         String errorMessage = buildInvalidCrossUserOrProfilePermissionMessage(
+-                callingUid, userId, message, requireFullPermission, isSameProfileGroup);
++                callingUid, userId, message, requireFullPermission, isVisibleProfileGroup);
+         Slog.w(TAG, errorMessage);
+         throw new SecurityException(errorMessage);
+     }
+-- 
+2.47.3
+
