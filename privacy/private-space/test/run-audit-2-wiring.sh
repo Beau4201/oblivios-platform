@@ -31,6 +31,7 @@ case "${PS_REV:?set PS_REV to 44, 45, 46, 47, 62, 48, 49, 50, 51 or 52}" in
   50) NUM=0047; FILES="services/core/java/com/android/server/pm/UserManagerService.java" ;;
   51) NUM=0048; PRE="0047"; FILES="services/core/java/com/android/server/pm/UserManagerService.java services/core/java/com/android/server/am/UserController.java services/core/java/com/android/server/am/UserState.java" ;;
   52) NUM=0049; FILES="services/core/java/com/android/server/pm/PackageMetrics.java services/core/java/com/android/server/pm/PackageInstallerSession.java" ;;
+  53) NUM=0050; FILES="services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java" ;;
   *) echo "unknown PS_REV" >&2; exit 2 ;;
 esac
 OUT=$(mktemp -d)
@@ -61,6 +62,7 @@ PM=$OUT/src/services/core/java/com/android/server/pm/PackageMetrics.java
 PIS=$OUT/src/services/core/java/com/android/server/pm/PackageInstallerSession.java
 UC=$OUT/src/services/core/java/com/android/server/am/UserController.java
 US=$OUT/src/services/core/java/com/android/server/am/UserState.java
+CPAS=$OUT/src/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java
 case "${MUTANT:-}" in
   "") ;;
   # 44
@@ -150,6 +152,14 @@ case "${MUTANT:-}" in
   73) perl -0pi -e 's/(private void logDataLoaderInstallationSession.*?)\|\| PackageMetrics\.isPrivateProfileUser\(userManagerInternal, userId\)\s+/$1/s' "$PIS" ;; # dataloader log ignores target userId
   74) perl -0pi -e 's/(private void logDataLoaderInstallationSession.*?)\|\| PackageMetrics\.isPrivateProfileUser\(userManagerInternal,\s+UserHandle\.getUserId\(mInstallerUid\)\)/$1/s' "$PIS" ;; # dataloader log ignores installer uid
   75) perl -0pi -e 's/(private void logDataLoaderInstallationSession.*?if \()userManagerInternal == null\s+\|\| /$1/s' "$PIS" ;; # dataloader log does not fail closed on null umi
+  # 53
+  76) perl -0pi -e 's/if \(isHiddenProfile\(userId\)\) \{\s+return new int\[0\];\s+\}//s' "$CPAS" ;; # getCrossProfileIds does not reject hidden caller user
+  77) sed -i 's/if (isHiddenProfile(callerUserId) || isHiddenProfile(userId)) {/if (isHiddenProfile(userId)) {/' "$CPAS" ;; # isSameProfileGroup ignores hidden callerUserId
+  78) sed -i 's/if (isHiddenProfile(callerUserId) || isHiddenProfile(userId)) {/if (isHiddenProfile(callerUserId)) {/' "$CPAS" ;; # isSameProfileGroup ignores hidden target userId
+  79) sed -i 's/getCrossProfileIds(userId, \/\* enabled= \*\/ true)/mInjector.getUserManager().getProfileIdsExcludingHidden(userId, true)/' "$CPAS" ;; # getTargetUserProfilesUnchecked bypasses getCrossProfileIds
+  80) sed -i 's/getCrossProfileIds(callingUserId, \/\* enabled= \*\/ true)/mInjector.getUserManager().getProfileIdsExcludingHidden(callingUserId, true)/' "$CPAS" ;; # canRequestInteractAcrossProfilesUnchecked bypasses getCrossProfileIds
+  81) sed -i 's/if (userId < 0) {/if (false) {/' "$CPAS" ;; # isHiddenProfile lacks negative userId guard
+  82) sed -i 's/return info != null && info.isPrivateProfile();/return false;/' "$CPAS" ;; # isHiddenProfile drops isPrivateProfile check
   *) echo "unknown MUTANT" >&2; exit 2 ;;
 esac
 if [ -n "${MUTANT:-}" ] && diff -rq "$OUT/patched" "$OUT/src" >/dev/null; then echo "mutant changed nothing" >&2; exit 2; fi
@@ -296,5 +306,24 @@ case "$PS_REV" in
     has "$PIS" 'private void logDataLoaderInstallationSession\(int returnCode\) \{' 'if \(userManagerInternal == null\s+\|\| PackageMetrics\.isPrivateProfileUser\(userManagerInternal, userId\)\s+\|\| PackageMetrics\.isPrivateProfileUser\(userManagerInternal,\s+UserHandle\.getUserId\(mInstallerUid\)\)\) \{\s+return;' \
       || fail "logDataLoaderInstallationSession does not suppress Private Space dataloader statsd atoms"
     echo "audit 2 wiring check PS-REV-52: OK (5 points)"
+    ;;
+  53)
+    has "$CPAS" 'private int\[\] getCrossProfileIds\(@UserIdInt int userId, boolean enabled\) \{' 'if \(isHiddenProfile\(userId\)\) \{\s+return new int\[0\];\s+\}\s+return mInjector\.getUserManager\(\)\.getProfileIdsExcludingHidden\(userId, enabled\);' \
+      || fail "getCrossProfileIds does not return empty for hidden profiles"
+    has "$CPAS" 'private boolean isHiddenProfile\(@UserIdInt int userId\) \{' 'if \(userId < 0\) \{\s+return false;\s+\}(?s:.*?)PROFILE_API_VISIBILITY_HIDDEN(?s:.*?)info != null && info\.isPrivateProfile\(\)' \
+      || fail "isHiddenProfile does not guard negative userId and check hidden visibility / isPrivateProfile"
+    has "$CPAS" 'private boolean isSameProfileGroup\(@UserIdInt int callerUserId, @UserIdInt int userId\) \{' 'if \(isHiddenProfile\(callerUserId\) \|\| isHiddenProfile\(userId\)\) \{\s+return false;\s+\}' \
+      || fail "isSameProfileGroup does not reject hidden profiles in either direction"
+    has "$CPAS" 'private boolean canRequestInteractAcrossProfilesUnchecked\(String packageName\) \{' 'getCrossProfileIds\(callingUserId, /\* enabled= \*/ true\)' \
+      || fail "canRequestInteractAcrossProfilesUnchecked does not use getCrossProfileIds"
+    has "$CPAS" 'private List<UserHandle> getTargetUserProfilesUnchecked\(' 'getCrossProfileIds\(userId, /\* enabled= \*/ true\)' \
+      || fail "getTargetUserProfilesUnchecked does not use getCrossProfileIds"
+    has "$CPAS" 'private void setInteractAcrossProfilesAppOpUnchecked\(' 'getCrossProfileIds\(userId, /\* enabled= \*/ false\)' \
+      || fail "setInteractAcrossProfilesAppOpUnchecked does not use getCrossProfileIds"
+    has "$CPAS" 'private boolean canUserAttemptToConfigureInteractAcrossProfiles\(' 'getCrossProfileIds\(userId, /\* enabled= \*/ false\)' \
+      || fail "canUserAttemptToConfigureInteractAcrossProfiles does not use getCrossProfileIds"
+    has "$CPAS" 'private boolean hasOtherProfileWithPackageInstalled\(String packageName, @UserIdInt int userId\) \{' 'getCrossProfileIds\(userId, /\* enabled= \*/ false\)' \
+      || fail "hasOtherProfileWithPackageInstalled does not use getCrossProfileIds"
+    echo "audit 2 wiring check PS-REV-53: OK (8 points)"
     ;;
 esac

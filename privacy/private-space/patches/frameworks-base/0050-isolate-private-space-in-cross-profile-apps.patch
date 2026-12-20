@@ -1,0 +1,133 @@
+From bea69d19878b3ebfa1af25261ed2ee0e2415fb62 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 20 Dec 2026 20:41:55 +0100
+Subject: [PATCH] Isolate hidden profiles in CrossProfileAppsServiceImpl
+ (PS-REV-53)
+
+UserManagerService.getProfileIdsExcludingHidden only filters candidate
+profiles and still returns parent/work profiles when the queried userId
+itself is a hidden profile (Private Space), allowing a Private Space app
+to enumerate user-0 packages via getTargetUserProfiles() and launch
+user-0 activities via startMainActivity/startActivityAsUser. Route all
+five profile-id lookups through getCrossProfileIds (returning empty when
+userId is hidden) and reject hidden profiles in either direction in
+isSameProfileGroup.
+---
+ .../pm/CrossProfileAppsServiceImpl.java       | 59 +++++++++++++++----
+ 1 file changed, 46 insertions(+), 13 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java b/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java
+index b9aa28e..729bc35 100644
+--- a/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java
++++ b/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java
+@@ -49,6 +49,7 @@ import android.content.pm.PackageInfo;
+ import android.content.pm.PackageManager;
+ import android.content.pm.PackageManagerInternal;
+ import android.content.pm.ResolveInfo;
++import android.content.pm.UserInfo;
+ import android.content.pm.UserProperties;
+ import android.os.Binder;
+ import android.os.Bundle;
+@@ -269,8 +270,7 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
+     private boolean canRequestInteractAcrossProfilesUnchecked(String packageName) {
+         final int callingUserId = mInjector.getCallingUserId();
+         final int[] enabledProfileIds =
+-                mInjector.getUserManager().getProfileIdsExcludingHidden(
+-                        callingUserId, /* enabled= */ true);
++                getCrossProfileIds(callingUserId, /* enabled= */ true);
+         if (enabledProfileIds.length < 2) {
+             return false;
+         }
+@@ -352,8 +352,7 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
+             String packageName, @UserIdInt int userId) {
+         return mInjector.withCleanCallingIdentity(() -> {
+             final int[] enabledProfileIds =
+-                    mInjector.getUserManager().getProfileIdsExcludingHidden(userId, /* enabled= */
+-                            true);
++                    getCrossProfileIds(userId, /* enabled= */ true);
+ 
+             List<UserHandle> targetProfiles = new ArrayList<>();
+             for (final int profileId : enabledProfileIds) {
+@@ -468,9 +467,7 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
+                     + " app " + packageName);
+             return;
+         }
+-        final int[] profileIds =
+-                mInjector.getUserManager().getProfileIdsExcludingHidden(userId, /* enabled= */
+-                        false);
++        final int[] profileIds = getCrossProfileIds(userId, /* enabled= */ false);
+         for (int profileId : profileIds) {
+             if (!isPackageInstalled(packageName, profileId)) {
+                 continue;
+@@ -635,9 +632,7 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
+ 
+     private boolean canUserAttemptToConfigureInteractAcrossProfiles(
+             String packageName, @UserIdInt int userId) {
+-        final int[] profileIds =
+-                mInjector.getUserManager().getProfileIdsExcludingHidden(userId, /* enabled= */
+-                        false);
++        final int[] profileIds = getCrossProfileIds(userId, /* enabled= */ false);
+         if (profileIds.length < 2) {
+             return false;
+         }
+@@ -680,9 +675,7 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
+ 
+     private boolean hasOtherProfileWithPackageInstalled(String packageName, @UserIdInt int userId) {
+         return mInjector.withCleanCallingIdentity(() -> {
+-            final int[] profileIds =
+-                    mInjector.getUserManager().getProfileIdsExcludingHidden(userId, /* enabled= */
+-                            false);
++            final int[] profileIds = getCrossProfileIds(userId, /* enabled= */ false);
+             for (int profileId : profileIds) {
+                 if (profileId != userId && isPackageInstalled(packageName, profileId)) {
+                     return true;
+@@ -733,7 +726,47 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
+         return mLocalService;
+     }
+ 
++    private int[] getCrossProfileIds(@UserIdInt int userId, boolean enabled) {
++        // ObliviOS (ADR-462): hidden profiles (Private Space) never participate in
++        // CrossProfileApps in either direction; UserManagerService.getProfileIdsExcludingHidden
++        // only filters candidate profiles and still returns the parent/work profiles when the
++        // queried userId itself is hidden (PS-REV-53).
++        if (isHiddenProfile(userId)) {
++            return new int[0];
++        }
++        return mInjector.getUserManager().getProfileIdsExcludingHidden(userId, enabled);
++    }
++
++    private boolean isHiddenProfile(@UserIdInt int userId) {
++        if (userId < 0) {
++            return false;
++        }
++        return mInjector.withCleanCallingIdentity(() -> {
++            final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++            if (umi != null) {
++                final UserProperties props = umi.getUserProperties(userId);
++                if (props != null
++                        && props.getProfileApiVisibility()
++                                == UserProperties.PROFILE_API_VISIBILITY_HIDDEN) {
++                    return true;
++                }
++                final UserInfo info = umi.getUserInfo(userId);
++                return info != null && info.isPrivateProfile();
++            }
++            final UserProperties props =
++                    mInjector.getUserManager().getUserProperties(UserHandle.of(userId));
++            return props != null
++                    && props.getProfileApiVisibility()
++                            == UserProperties.PROFILE_API_VISIBILITY_HIDDEN;
++        });
++    }
++
+     private boolean isSameProfileGroup(@UserIdInt int callerUserId, @UserIdInt int userId) {
++        // ObliviOS (ADR-462): treat hidden profiles (Private Space) as outside the profile group
++        // for CrossProfileApps checks in both directions (PS-REV-53).
++        if (isHiddenProfile(callerUserId) || isHiddenProfile(userId)) {
++            return false;
++        }
+         return mInjector.withCleanCallingIdentity(() ->
+                 mInjector.getUserManager().isSameProfileGroup(callerUserId, userId));
+     }
+-- 
+2.47.3
