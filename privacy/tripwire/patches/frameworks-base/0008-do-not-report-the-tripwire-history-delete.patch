@@ -1,0 +1,51 @@
+From f35d3b820b458d43000dbecb2c1f985a77a70a78 Mon Sep 17 00:00:00 2001
+From: ObliviOS <dev@oblivios.invalid>
+Date: Sun, 20 Dec 2026 06:54:08 +0100
+Subject: [PATCH] do not report the removal of the Tripwire history of a locked user
+
+TripwireService.removeUserOnWorker deletes the CE history file of a removed user while its storage is locked; the access was reported by StrictMode in a dropbox report that names the user id (PSP-006).
+---
+ .../server/tripwire/TripwireService.java      | 19 +++++++++++++++----
+ 1 file changed, 15 insertions(+), 4 deletions(-)
+
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index 45f016b..04ac2e3 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -20,6 +20,7 @@ import android.os.Environment;
+ import android.os.FileUtils;
+ import android.os.Handler;
+ import android.os.Process;
++import android.os.StrictMode;
+ import android.os.SystemProperties;
+ import android.os.UserHandle;
+ import android.os.UserManager;
+@@ -1120,11 +1121,21 @@ public final class TripwireService extends ITripwireService.Stub {
+ 
+     private void deleteHistoryFileLocked(int userId) {
+         File dir = new File(Environment.getDataSystemCeDirectory(userId), "tripwire");
+-        if (!dir.isDirectory()) {
+-            return;
++        // ObliviOS (ADR-462): removeUserOnWorker runs while the CE storage of the removed user is locked;
++        // this delete is not an access to report, and a report would name the user id
++        final boolean wasCredentialProtectionWhileLockedEnabled =
++                StrictMode.getAndDisableCredentialProtectedWhileLocked();
++        try {
++            if (!dir.isDirectory()) {
++                return;
++            }
++            // AtomicFile.delete() removes base, .new, and legacy .bak so an interrupted write cannot resurrect.
++            new AtomicFile(new File(dir, "history.v1")).delete();
++        } finally {
++            if (wasCredentialProtectionWhileLockedEnabled) {
++                StrictMode.enableCredentialProtectedWhileLocked();
++            }
+         }
+-        // AtomicFile.delete() removes base, .new, and legacy .bak so an interrupted write cannot resurrect.
+-        new AtomicFile(new File(dir, "history.v1")).delete();
+     }
+ 
+     private DecoyPolicy readConfigLocked() {
+-- 
+2.47.3
+

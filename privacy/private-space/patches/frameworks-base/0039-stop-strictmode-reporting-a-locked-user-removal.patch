@@ -1,0 +1,66 @@
+From 2eb445db21f233b8f49c25da7104f49719c87e8a Mon Sep 17 00:00:00 2001
+From: ObliviOS <dev@oblivios.invalid>
+Date: Sun, 20 Dec 2026 06:54:08 +0100
+Subject: [PATCH] stop StrictMode reporting the removal of a locked user's data
+
+getAndDisableCredentialProtectedWhileLocked only cleared the policy mask; the BlockGuard hook stayed installed and onCredentialProtectedPathAccess never read the mask, so the system server reported its own deletion of a removed user's CE storage in a dropbox report that names the user id (a Private Space) and, through the locale override file, its apps. The hook now returns while the detection is off, and LocaleManagerService.deleteOverrideLocaleConfig, which deletes that file outside the guarded region, disables it as UserDataPreparer does (PSP-006).
+---
+ core/java/android/os/StrictMode.java            |  6 ++++++
+ .../server/locales/LocaleManagerService.java    | 17 ++++++++++++++---
+ 2 files changed, 20 insertions(+), 3 deletions(-)
+
+diff --git a/core/java/android/os/StrictMode.java b/core/java/android/os/StrictMode.java
+index 89614af..ce2fe4d 100644
+--- a/core/java/android/os/StrictMode.java
++++ b/core/java/android/os/StrictMode.java
+@@ -2723,6 +2723,12 @@ public final class StrictMode {
+ 
+     /** @hide */
+     private static void onCredentialProtectedPathAccess(String path, int userId) {
++        // ObliviOS (ADR-462): getAndDisableCredentialProtectedWhileLocked() only clears the policy mask,
++        // and the BlockGuard hook stays installed; without this the system server reported its own
++        // deletion of a removed user's data, naming the user id and the apps of a Private Space
++        if (!vmCredentialProtectedWhileLockedEnabled()) {
++            return;
++        }
+         // We can cache the unlocked state for the userId we're running as,
+         // since any relocking of that user will always result in our
+         // process being killed to release any CE FDs we're holding onto.
+diff --git a/services/core/java/com/android/server/locales/LocaleManagerService.java b/services/core/java/com/android/server/locales/LocaleManagerService.java
+index 9715c1f..98ac65d 100644
+--- a/services/core/java/com/android/server/locales/LocaleManagerService.java
++++ b/services/core/java/com/android/server/locales/LocaleManagerService.java
+@@ -41,6 +41,7 @@ import android.os.Process;
+ import android.os.RemoteException;
+ import android.os.ResultReceiver;
+ import android.os.ShellCallback;
++import android.os.StrictMode;
+ import android.os.SystemProperties;
+ import android.os.UserHandle;
+ import android.provider.Settings;
+@@ -817,9 +818,19 @@ public class LocaleManagerService extends SystemService {
+     void deleteOverrideLocaleConfig(@NonNull String appPackageName, @UserIdInt int userId) {
+         final File file = getXmlFileNameForUser(appPackageName, userId);
+ 
+-        if (file.exists()) {
+-            Slog.d(TAG, "Delete the override LocaleConfig.");
+-            file.delete();
++        // ObliviOS (ADR-462): the file is in the CE storage of the user, and a package is removed with
++        // its user while that storage is locked; the check and the delete are not an access to report
++        final boolean wasCredentialProtectionWhileLockedEnabled =
++                StrictMode.getAndDisableCredentialProtectedWhileLocked();
++        try {
++            if (file.exists()) {
++                Slog.d(TAG, "Delete the override LocaleConfig.");
++                file.delete();
++            }
++        } finally {
++            if (wasCredentialProtectionWhileLockedEnabled) {
++                StrictMode.enableCredentialProtectedWhileLocked();
++            }
+         }
+     }
+ 
+-- 
+2.47.3
+
