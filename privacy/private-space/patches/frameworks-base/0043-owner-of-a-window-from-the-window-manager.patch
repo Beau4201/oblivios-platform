@@ -1,0 +1,95 @@
+From 5fcf8d425b3e39d70d1fcbff1c877a9962a50870 Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Sun, 20 Dec 2026 08:00:10 +0100
+Subject: [PATCH 43/43] record the Private Space owner of a window by the
+ window manager's test (PS-REV-47)
+
+The owner of an accessibility window is the space that WindowManagerInternal.isWindowOfUsers
+names, so the Exit app and a window of a space task are blocked like the window list.
+---
+ .../AccessibilitySecurityPolicy.java          | 21 ++++++++++++++++++
+ .../AccessibilityWindowManager.java           | 22 ++++++++++++++++++-
+ 2 files changed, 42 insertions(+), 1 deletion(-)
+
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
+index 8e98e75..07bb5e9 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
+@@ -611,6 +611,27 @@ public class AccessibilitySecurityPolicy {
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): every Private Space in the profile group of {@code userId}, whether its
++     * owner has allowed the services of the main user or not: that switch can change while a
++     * window lives, so the owner of a window is recorded for every space and the switch is read
++     * when a request is decided. Does not take {@code mLock}.
++     */
++    int[] getPrivateSpaceUserIds(int userId) {
++        final long identity = Binder.clearCallingIdentity();
++        try {
++            final ArrayList<Integer> spaces = new ArrayList<>();
++            for (UserInfo profile : mUserManager.getProfiles(userId)) {
++                if (profile.isPrivateProfile()) {
++                    spaces.add(profile.id);
++                }
++            }
++            return ArrayUtils.convertToIntArray(spaces);
++        } finally {
++            Binder.restoreCallingIdentity(identity);
++        }
++    }
++
+     boolean isPrivateSpaceUser(int userId) {
+         final long identity = Binder.clearCallingIdentity();
+         try {
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
+index 9283ff1..b9883fb 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
+@@ -1362,6 +1362,9 @@ public class AccessibilityWindowManager {
+         final int displayId = mWindowManagerInternal.getDisplayIdForWindow(token);
+         // ObliviOS (PS-16): the user the window manager shows the window for, read outside mLock
+         final int wmOwnerUserId = mWindowManagerInternal.getWindowOwnerUserId(token);
++        // ObliviOS (ADR-462): the space the window manager's own test (shown for, owning app, task,
++        // Exit app) makes this window a window of, read outside mLock like wmOwnerUserId
++        final int wmSpaceUserId = getPrivateSpaceUserOfWindowToken(token);
+         synchronized (mLock) {
+             // We treat calls from a profile as if made by its parent as profiles
+             // share the accessibility state of the parent. The call below
+@@ -1378,7 +1381,8 @@ public class AccessibilityWindowManager {
+             windowId = sNextWindowId++;
+             // ObliviOS (PS-16): the owner is the user the window manager shows the window for, or the
+             // caller's own user, never the resolved parent; a window is a space's if either is
+-            final int ownerUserId = mSecurityPolicy.isPrivateSpaceUser(wmOwnerUserId)
++            final int ownerUserId = wmSpaceUserId != UserHandle.USER_NULL ? wmSpaceUserId
++                    : mSecurityPolicy.isPrivateSpaceUser(wmOwnerUserId)
+                     ? wmOwnerUserId : UserHandle.getCallingUserId();
+             if (ownerUserId != resolvedUserId && mSecurityPolicy.isPrivateSpaceUser(ownerUserId)) {
+                 mPrivateSpaceWindowOwners.put(windowId, ownerUserId);
+@@ -1542,6 +1546,22 @@ public class AccessibilityWindowManager {
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): the Private Space of the caller's profile group that the window manager
++     * counts {@code token} a window of (the user it is shown for, its app's user, its task's user,
++     * or an Exit app window with FLAG_SECURE), or {@link UserHandle#USER_NULL}. It takes the window
++     * manager lock, so it is called outside {@code mLock}.
++     */
++    private int getPrivateSpaceUserOfWindowToken(IBinder token) {
++        final int[] spaces = mSecurityPolicy.getPrivateSpaceUserIds(UserHandle.getCallingUserId());
++        for (int spaceUserId : spaces) {
++            if (mWindowManagerInternal.isWindowOfUsers(token, new int[] {spaceUserId})) {
++                return spaceUserId;
++            }
++        }
++        return UserHandle.USER_NULL;
++    }
++
+     /**
+      * ObliviOS (PS-16): the Private Space user that owns {@code windowId}, or the window it is
+      * embedded in, or {@link UserHandle#USER_NULL} for every other window.
+-- 
+2.47.3
+
