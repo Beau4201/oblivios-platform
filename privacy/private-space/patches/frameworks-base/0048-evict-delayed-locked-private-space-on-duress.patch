@@ -1,0 +1,40 @@
+From e0d6847d7514987aa74ea942d43ad20208600167 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 20 Dec 2026 20:07:06 +0100
+Subject: [PATCH] Evict delayed-locked Private Space CE key on Duress Unlock
+ (PS-REV-51)
+
+In UserManagerService.LocalService.lockPrivateSpaceOnDuressAsync, also invoke setQuietModeEnabledAsync(..., alwaysLockImmediately=true) when quiet mode is already enabled if StorageManager.isCeStorageUnlocked(privateProfileUserId) is true (or fails to read), so UserController.stopSingleUserLU evicts the CE key during Duress Unlock.
+---
+ .../android/server/pm/UserManagerService.java    | 16 ++++++++++++++--
+ 1 file changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index d40a6d1..8d10f1d 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -9807,8 +9807,20 @@ public class UserManagerService extends IUserManager.Stub {
+         @Override
+         public void lockPrivateSpaceOnDuressAsync(@UserIdInt int parentUserId) {
+             final int privateProfileUserId = getPrivateProfileUserId(parentUserId);
+-            if (privateProfileUserId != UserHandle.USER_NULL
+-                    && !isQuietModeEnabledUnchecked(privateProfileUserId)) {
++            if (privateProfileUserId == UserHandle.USER_NULL) {
++                return;
++            }
++            // ObliviOS (ADR-481): even when quiet mode is already set (delayed locking),
++            // CE storage can still be unlocked in RAM; lock immediately so UserController
++            // evicts the CE key during Duress Unlock (PS-REV-51).
++            boolean ceUnlocked = true;
++            try {
++                ceUnlocked = StorageManager.isCeStorageUnlocked(privateProfileUserId);
++            } catch (RuntimeException e) {
++                Slog.w(LOG_TAG, "Unable to read CE unlock state for user " + privateProfileUserId
++                        + ", locking immediately on duress", e);
++            }
++            if (!isQuietModeEnabledUnchecked(privateProfileUserId) || ceUnlocked) {
+                 setQuietModeEnabledAsync(privateProfileUserId,
+                         /* enableQuietMode */ true, /* target */ null,
+                         mContext.getPackageName(),
+-- 
+2.47.3

@@ -24,6 +24,7 @@ case "${PS_REV:?set PS_REV to 44, 45, 46, 47 or 62}" in
   48) NUM=0045; FILES="services/core/java/com/android/server/notification/NotificationManagerService.java services/core/java/com/android/server/notification/SnoozeHelper.java" ;;
   49) NUM=0046; FILES="core/java/android/os/StrictMode.java" ;;
   50) NUM=0047; FILES="services/core/java/com/android/server/pm/UserManagerService.java" ;;
+  51) NUM=0048; PRE="0047"; FILES="services/core/java/com/android/server/pm/UserManagerService.java" ;;
   *) echo "unknown PS_REV" >&2; exit 2 ;;
 esac
 OUT=$(mktemp -d)
@@ -33,7 +34,7 @@ for f in $FILES; do
   cp "$SRC/$f" "$OUT/src/$f"
 done
 for p in ${PRE:-}; do # the patches that the one of the finding is written on
-  (cd "$OUT/src" && git apply "$T"/../patches/frameworks-base/$p-*.patch --include="*/Accessibility*" --include="*/AbstractAccessibility*")
+  (cd "$OUT/src" && git apply "$T"/../patches/frameworks-base/$p-*.patch)
 done
 PATCHFILE=$(ls "$T"/../patches/frameworks-base/$NUM-*.patch 2>/dev/null | head -n1 || true)
 if [ "${PATCH:-}" != none ] && [ -n "$PATCHFILE" ]; then
@@ -113,6 +114,13 @@ case "${MUTANT:-}" in
   51) perl -0pi -e 's/(\s+synchronized \(mUms\.mUsersLock\) \{.*?)(            \}\n            if \(isPrivateSpace\) \{\n                mUms\.flushPrivateSpaceDnsCache\(userId\);\n            \})/$1                if (isPrivateSpace) { mUms.flushPrivateSpaceDnsCache(userId); }\n            }/s' "$UMS" ;; # flush runs under mUsersLock
   52) sed -i 's/if (isPrivateSpace) {/if (true) {/' "$UMS" ;; # flushes for every non-private user
   53) sed -i 's/isPrivateSpace = user != null/isPrivateSpace = user == null/' "$UMS" ;; # inverted null check
+  # 51
+  54) sed -i 's/if (!isQuietModeEnabledUnchecked(privateProfileUserId) || ceUnlocked) {/if (!isQuietModeEnabledUnchecked(privateProfileUserId)) {/' "$UMS" ;; # ignores ceUnlocked
+  55) sed -i 's/boolean ceUnlocked = true;/boolean ceUnlocked = false;/' "$UMS" ;; # fails open if StorageManager throws
+  56) sed -i '/ceUnlocked = StorageManager.isCeStorageUnlocked(privateProfileUserId);/d' "$UMS" ;; # never checks CE unlock state
+  57) sed -i 's/StorageManager.isCeStorageUnlocked(privateProfileUserId)/StorageManager.isCeStorageUnlocked(parentUserId)/' "$UMS" ;; # checks parent user instead of private space
+  58) perl -0pi -e 's/if \(privateProfileUserId == UserHandle\.USER_NULL\) \{\s+return;\s+\}//' "$UMS" ;; # missing USER_NULL guard
+  59) sed -i 's/new QuietModeEnabledParams(\/\* alwaysLockImmediately \*\/ true)/new QuietModeEnabledParams(\/* alwaysLockImmediately *\/ false)/' "$UMS" ;; # does not request immediate key eviction
   *) echo "unknown MUTANT" >&2; exit 2 ;;
 esac
 if [ -n "${MUTANT:-}" ] && diff -rq "$OUT/patched" "$OUT/src" >/dev/null; then echo "mutant changed nothing" >&2; exit 2; fi
@@ -229,5 +237,14 @@ case "$PS_REV" in
     hasnot "$UMS" 'public void onUserStopped\(@NonNull TargetUser targetUser\) \{' 'synchronized \(mUms\.mUsersLock\) \{(?s:(?:(?!\n            \}\n).)*)flushPrivateSpaceDnsCache' 8 \
       || fail "flushPrivateSpaceDnsCache runs under mUsersLock in onUserStopped"
     echo "audit 2 wiring check PS-REV-50: OK (2 points)"
+    ;;
+  51)
+    has "$UMS" 'public void lockPrivateSpaceOnDuressAsync\(@UserIdInt int parentUserId\) \{' 'if \(privateProfileUserId == UserHandle\.USER_NULL\) \{\s+return;\s+\}' 8 \
+      || fail "lockPrivateSpaceOnDuressAsync does not guard USER_NULL"
+    has "$UMS" 'public void lockPrivateSpaceOnDuressAsync\(@UserIdInt int parentUserId\) \{' 'boolean ceUnlocked = true;\s+try \{\s+ceUnlocked = StorageManager\.isCeStorageUnlocked\(privateProfileUserId\);\s+\} catch \(RuntimeException e\)' 8 \
+      || fail "lockPrivateSpaceOnDuressAsync does not fail-closed read StorageManager.isCeStorageUnlocked(privateProfileUserId)"
+    has "$UMS" 'public void lockPrivateSpaceOnDuressAsync\(@UserIdInt int parentUserId\) \{' 'if \(!isQuietModeEnabledUnchecked\(privateProfileUserId\) \|\| ceUnlocked\) \{\s+setQuietModeEnabledAsync\(privateProfileUserId,(?s:.*?)new QuietModeEnabledParams\(/\* alwaysLockImmediately \*/ true\)\);' 8 \
+      || fail "lockPrivateSpaceOnDuressAsync does not lock immediately when already quiet with CE storage unlocked"
+    echo "audit 2 wiring check PS-REV-51: OK (3 points)"
     ;;
 esac
