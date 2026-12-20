@@ -1,0 +1,120 @@
+#!/bin/bash
+# Wiring check of the fixes of the Private Space audit of 2026-12-20 (patches 0040 to 0043): it applies the one patch
+# of the finding to the files it touches and asserts, per method, that the fix is in the right place. It reads text; it
+# does not run the services (the type-check and the emulator rows do that).
+# usage: PS_REV=<44|45|46|47> run-audit-2-wiring.sh <frameworks/base directory without these patches>
+# PS_REV 44: PS-25 overlay of a service with a null callback        (0040, AccessibilityManagerService)
+# PS_REV 45: PS-18 oracle and INTERACT_ACROSS_PROFILES               (0041, ComputerEngine)
+# PS_REV 46: PS-22 focus search hands out a withheld view            (0042, AccessibilityInteractionController)
+# PS_REV 47: PS-16 owner of a window by the window manager's test    (0043, AccessibilityWindowManager, AccessibilitySecurityPolicy)
+# With PATCH=none the patch is not applied (the check then fails: that is the control; a missing patch file is the same).
+# With MUTANT=<n> the patched files are changed by one deliberate defect (see the case below); the check must fail.
+set -euo pipefail
+T=$(cd "$(dirname "$0")" && pwd)
+SRC=${1:?usage: PS_REV=<44|45|46|47> run-audit-2-wiring.sh <frameworks/base directory without these patches>}
+A=services/accessibility/java/com/android/server/accessibility
+case "${PS_REV:?set PS_REV to 44, 45, 46 or 47}" in
+  44) NUM=0040; FILES="$A/AccessibilityManagerService.java" ;;
+  45) NUM=0041; FILES="services/core/java/com/android/server/pm/ComputerEngine.java" ;;
+  46) NUM=0042; FILES="core/java/android/view/AccessibilityInteractionController.java" ;;
+  47) NUM=0043; FILES="$A/AccessibilityWindowManager.java $A/AccessibilitySecurityPolicy.java" ;;
+  *) echo "unknown PS_REV" >&2; exit 2 ;;
+esac
+OUT=$(mktemp -d)
+trap 'rm -rf "$OUT"' EXIT
+for f in $FILES; do
+  mkdir -p "$OUT/src/$(dirname "$f")"
+  cp "$SRC/$f" "$OUT/src/$f"
+done
+PATCHFILE=$(ls "$T"/../patches/frameworks-base/$NUM-*.patch 2>/dev/null | head -n1 || true)
+if [ "${PATCH:-}" != none ] && [ -n "$PATCHFILE" ]; then
+  (cd "$OUT/src" && git apply "$PATCHFILE")
+fi
+cp -r "$OUT/src" "$OUT/patched"
+AMS=$OUT/src/$A/AccessibilityManagerService.java
+CE=$OUT/src/services/core/java/com/android/server/pm/ComputerEngine.java
+AIC=$OUT/src/core/java/android/view/AccessibilityInteractionController.java
+AWM=$OUT/src/$A/AccessibilityWindowManager.java
+ASP=$OUT/src/$A/AccessibilitySecurityPolicy.java
+case "${MUTANT:-}" in
+  "") ;;
+  # 44
+  1) sed -i '/callback,$/{n;s/true))/false))/}' "$AMS" ;; # a service entry says it is the system's
+  2) sed -i '/null,$/{n;s/false))/true))/}' "$AMS" ;; # the system entry says it is a service's
+  3) sed -i 's/if (serviceOverlay \&\& isClosedPrivateSpaceVisible())/if (callback != null \&\& isClosedPrivateSpaceVisible())/' "$AMS" ;; # refusal tied to the callback
+  4) sed -i 's/if (serviceOverlay) {/if (callback != null) {/' "$AMS" ;; # parent layer tied to the callback
+  5) sed -i 's/if (serviceOverlay \&\& isClosedPrivateSpaceVisible())/if (false)/' "$AMS" ;; # nothing refused
+  # 45
+  6) sed -i 's/\&\& !mInjector.getUserManagerInternal().hidesProfileFromCaller(callingUid, userId);/;/' "$CE" ;; # a hidden profile counts as the group
+  7) sed -i 's/if (isVisibleProfileGroup \&\& PermissionChecker/if (isSameProfileGroup(callingUserId, userId) \&\& PermissionChecker/' "$CE" ;; # the permission arm ignores the gate
+  8) sed -i 's/requireFullPermission, isVisibleProfileGroup);/requireFullPermission, isSameProfileGroup(callingUserId, userId));/' "$CE" ;; # the text names the profile permission
+  9) sed -i 's/hidesProfileFromCaller(callingUid, userId)/hidesProfileFromCaller(callingUid, callingUserId)/' "$CE" ;; # the gate asks about the caller's own user
+  # 46
+  10) sed -i 's/if (nextView != null \&\& isShown(nextView)) {/if (nextView != null) {/' "$AIC" ;; # the found view is not tested
+  11) sed -i 's/if (nextView != null \&\& isShown(nextView)) {/if (nextView != null \&\& isShown(root)) {/' "$AIC" ;; # the start view is tested twice
+  # 47
+  12) sed -i 's/final int wmSpaceUserId = getPrivateSpaceUserOfWindowToken(token);/final int wmSpaceUserId = UserHandle.USER_NULL;/' "$AWM" ;; # the window manager's test is not asked
+  13) sed -i 's/final int ownerUserId = wmSpaceUserId != UserHandle.USER_NULL ? wmSpaceUserId/final int ownerUserId = false ? wmSpaceUserId/' "$AWM" ;; # its answer is not used
+  14) sed -i 's/isWindowOfUsers(token, new int\[\] {spaceUserId})/isWindowOfUsers(token, new int[] {UserHandle.USER_NULL})/' "$AWM" ;; # another user is asked about
+  15) sed -i 's/if (profile.isPrivateProfile()) {/if (!profile.isPrivateProfile()) {/' "$ASP" ;; # every other profile is taken for a space
+  16) sed -i 's/mUserManager.getProfiles(userId)) {/mUserManager.getProfiles(0)) {/' "$ASP" ;; # only the main user's profiles are asked
+  17) perl -0pi -e 's/(final int wmSpaceUserId = getPrivateSpaceUserOfWindowToken\(token\);\n)(\s+synchronized \(mLock\) \{)/$2\n$1/' "$AWM" ;; # the window manager is asked under mLock
+  18) sed -i '/final ArrayList<Integer> spaces = new ArrayList<>();/a\            ExtSettings.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY.get(mContext, userId);' "$ASP" ;; # the list reads the owner's switch
+  *) echo "unknown MUTANT" >&2; exit 2 ;;
+esac
+if [ -n "${MUTANT:-}" ] && diff -rq "$OUT/patched" "$OUT/src" >/dev/null; then echo "mutant changed nothing" >&2; exit 2; fi
+
+fail() { echo "FAIL: $1" >&2; exit 1; }
+# has <file> <method header regex> <needle regex> [indent]: the needle is inside the method, up to its closing brace
+has() {
+  perl -0e 'my ($f,$h,$n,$i)=@ARGV; $i//=4; local $/; open F,$f or die; $_=<F>; $h=qr/$h/; $n=qr/$n/; my $e="\n"." " x $i."}\n"; exit(!(/$h(.*?)\Q$e\E/s && $1 =~ $n))' "$1" "$2" "$3" "${4:-4}"
+}
+# in <file> the regex matches somewhere
+has_any() { perl -0ne 'exit(!/'"$2"'/s)' "$1"; }
+# hasnot <file> <method header regex> <needle regex> [indent]: the needle is nowhere in the method
+hasnot() { ! has "$@"; }
+
+case "$PS_REV" in
+  44)
+    has "$AMS" 'public void attachAccessibilityOverlayToDisplay\(int displayId, SurfaceControl sc\) \{' 'sc,\s+null,\s+false\)\);' \
+      || fail "the system entry does not tell that the overlay is not a service's"
+    has "$AMS" 'public void attachAccessibilityOverlayToDisplay\(\s+int interactionId,' 'callback,\s+true\)\);' \
+      || fail "the entry of a service does not tell that the overlay is a service's"
+    has "$AMS" 'void attachAccessibilityOverlayToDisplayInternal\(\s+int interactionId,[^)]*boolean serviceOverlay\) \{' 'if \(serviceOverlay && isClosedPrivateSpaceVisible\(\)\) \{' \
+      || fail "the refusal over a closed Private Space does not depend on the entry point"
+    has "$AMS" 'void attachAccessibilityOverlayToDisplayInternal\(' 'if \(serviceOverlay\) \{\s+targetParent = getOrCreateServiceA11yOverlayLayer\(displayId, parent\);' \
+      || fail "the layer of the overlay does not depend on the entry point"
+    hasnot "$AMS" 'void attachAccessibilityOverlayToDisplayInternal\(' 'if \(callback != null( &&|\) \{\s+targetParent)' \
+      || fail "the service or the system is still told from the callback"
+    echo "audit 2 wiring check PS-REV-44: OK (5 points)"
+    ;;
+  45)
+    has "$CE" 'void enforceCrossUserOrProfilePermission\(' 'final boolean isVisibleProfileGroup = isSameProfileGroup\(callingUserId, userId\)\s+&& !mInjector\.getUserManagerInternal\(\)\.hidesProfileFromCaller\(callingUid, userId\);' \
+      || fail "the profile group is not cut by the gate of the hidden profile"
+    has "$CE" 'void enforceCrossUserOrProfilePermission\(' 'if \(isVisibleProfileGroup && PermissionChecker\.checkPermissionForPreflight\(' \
+      || fail "the profile permission is granted through the profile group without the gate"
+    has "$CE" 'void enforceCrossUserOrProfilePermission\(' 'requireFullPermission, isVisibleProfileGroup\);' \
+      || fail "the refusal names the profile permission for a hidden profile"
+    hasnot "$CE" 'void enforceCrossUserOrProfilePermission\(' 'isSameProfileGroup && |, isSameProfileGroup\)' \
+      || fail "a bare profile group test is still used"
+    echo "audit 2 wiring check PS-REV-45: OK (4 points)"
+    ;;
+  46)
+    has "$AIC" 'private void focusSearchUiThread\(Message message\) \{' 'if \(root != null && isShown\(root\)\) \{\s+View nextView = root\.focusSearch\(direction\);(?s:.*?)if \(nextView != null && isShown\(nextView\)\) \{\s+next = nextView\.createAccessibilityNodeInfo\(\);' \
+      || fail "the view that the focus search found is not tested before its node is made"
+    echo "audit 2 wiring check PS-REV-46: OK (1 point)"
+    ;;
+  47)
+    has "$AWM" 'public int addAccessibilityInteractionConnection\(' 'final int wmSpaceUserId = getPrivateSpaceUserOfWindowToken\(token\);\s+synchronized \(mLock\) \{' \
+      || fail "the window manager is not asked before mLock is taken"
+    has "$AWM" 'public int addAccessibilityInteractionConnection\(' 'final int ownerUserId = wmSpaceUserId != UserHandle\.USER_NULL \? wmSpaceUserId\s+: mSecurityPolicy\.isPrivateSpaceUser\(wmOwnerUserId\)\s+\? wmOwnerUserId : UserHandle\.getCallingUserId\(\);' \
+      || fail "the owner of the window is not the space that the window manager names"
+    has "$AWM" 'private int getPrivateSpaceUserOfWindowToken\(IBinder token\) \{' 'mSecurityPolicy\.getPrivateSpaceUserIds\(UserHandle\.getCallingUserId\(\)\);(?s:.*?)isWindowOfUsers\(token, new int\[\] \{spaceUserId\}\)(?s:.*?)return spaceUserId;(?s:.*?)return UserHandle\.USER_NULL;' \
+      || fail "the helper does not ask the window manager about each space of the caller's group"
+    has "$ASP" 'int\[\] getPrivateSpaceUserIds\(int userId\) \{' 'mUserManager\.getProfiles\(userId\)\) \{\s+if \(profile\.isPrivateProfile\(\)\) \{\s+spaces\.add\(profile\.id\);' \
+      || fail "the list of spaces is not the private profiles of the given user's group"
+    hasnot "$ASP" 'int\[\] getPrivateSpaceUserIds\(int userId\) \{' 'ALLOW_MAIN_ACCESSIBILITY' \
+      || fail "the list of spaces depends on the owner's switch, which can change while a window lives"
+    echo "audit 2 wiring check PS-REV-47: OK (5 points)"
+    ;;
+esac
