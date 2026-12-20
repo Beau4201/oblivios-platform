@@ -16,7 +16,28 @@ public class ListenerSpaceVisibilityTest {
         everyFlagCombinationOfAThirdPartyListenerIsDenied();
         listenerOfAllUsersThatIsNotSystemIsDeniedForSpace();
         anotherSpaceIsDeniedToo();
-        System.out.println("ListenerSpaceVisibilityTest: OK (8 tests)");
+        listenerOfTheSpaceReadsOnlyTheSpace();
+        systemListenerOfTheSpaceStillReadsAll();
+        listenerOutsideTheSpaceIsNotTouchedByTheSpaceRule();
+        System.out.println("ListenerSpaceVisibilityTest: OK (11 tests)");
+    }
+
+    // PSP-014: the copy of a listener inside the space saw user 0 and USER_ALL
+    private static void listenerOfTheSpaceReadsOnlyTheSpace() {
+        check(PrivateSpaceListenerGate.deniesPrivateListener(false, false, PRIVATE, MAIN, true), "space listener, main");
+        check(PrivateSpaceListenerGate.deniesPrivateListener(false, false, PRIVATE, USER_ALL, true), "space listener, USER_ALL");
+        check(PrivateSpaceListenerGate.deniesPrivateListener(false, false, PRIVATE, WORK, true), "space listener, work");
+        check(!PrivateSpaceListenerGate.deniesPrivateListener(false, false, PRIVATE, PRIVATE, true), "space listener, own space");
+    }
+
+    private static void systemListenerOfTheSpaceStillReadsAll() {
+        check(!PrivateSpaceListenerGate.deniesPrivateListener(true, false, PRIVATE, MAIN, true), "system, main");
+        check(!PrivateSpaceListenerGate.deniesPrivateListener(false, true, PRIVATE, USER_ALL, true), "SystemUI, USER_ALL");
+    }
+
+    private static void listenerOutsideTheSpaceIsNotTouchedByTheSpaceRule() {
+        check(!PrivateSpaceListenerGate.deniesPrivateListener(false, false, MAIN, USER_ALL, false), "main, USER_ALL");
+        check(!PrivateSpaceListenerGate.deniesPrivateListener(false, false, WORK, MAIN, false), "work, main");
     }
 
     private static void thirdPartyMainListenerDeniedForSpace() {

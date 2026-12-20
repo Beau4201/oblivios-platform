@@ -1,0 +1,56 @@
+From 48749e8d45d66282f1eb5d27d05083be06009ce7 Mon Sep 17 00:00:00 2001
+From: ObliviOS <dev@oblivios.invalid>
+Date: Sun, 20 Dec 2026 06:38:30 +0100
+Subject: [PATCH] keep a Private Space listener to its own space
+
+A notification listener inside a Private Space received the notifications of user 0 and of USER_ALL: enabledAndUserMatches returns true for USER_ALL and for the listener's own user before any profile check, and isPermittedForProfile finds user 0 no profile. The listener now gets nothing outside its own space unless it is a system service or SystemUI (PSP-014, PS-15).
+---
+ .../server/notification/ManagedServices.java     |  6 ++++++
+ .../notification/PrivateSpaceListenerGate.java   | 16 ++++++++++++++++
+ 2 files changed, 22 insertions(+)
+
+diff --git a/services/core/java/com/android/server/notification/ManagedServices.java b/services/core/java/com/android/server/notification/ManagedServices.java
+index 2ceab1d..de2d900 100644
+--- a/services/core/java/com/android/server/notification/ManagedServices.java
++++ b/services/core/java/com/android/server/notification/ManagedServices.java
+@@ -2297,6 +2297,12 @@ abstract public class ManagedServices {
+             }
+             if (this.userid == USER_ALL) return true;
+             if (this.isSystem) return true;
++            // ObliviOS (ADR-462): a listener inside a Private Space reads that space only; without this the
++            // line below hands it USER_ALL and the profile check hands it user 0, a notification of the system
++            if (PrivateSpaceListenerGate.deniesPrivateListener(isSystem, isSystemUi, userid, nid,
++                    mUserProfiles.isPrivateProfileUser(userid))) {
++                return false;
++            }
+             if (nid == USER_ALL || nid == this.userid) return true;
+             if (managedServicesConcurrentMultiuser()
+                     && mUmInternal.getProfileParentId(nid)
+diff --git a/services/core/java/com/android/server/notification/PrivateSpaceListenerGate.java b/services/core/java/com/android/server/notification/PrivateSpaceListenerGate.java
+index 4549e1d..23fbefe 100644
+--- a/services/core/java/com/android/server/notification/PrivateSpaceListenerGate.java
++++ b/services/core/java/com/android/server/notification/PrivateSpaceListenerGate.java
+@@ -29,4 +29,20 @@ final class PrivateSpaceListenerGate {
+                 && !listenerIsSystem
+                 && !listenerIsSystemUi;
+     }
++
++    /**
++     * ObliviOS (ADR-462, PS-15): the other direction. A listener that runs inside a Private Space reads that space
++     * only: not user 0 and not {@code USER_ALL}, whose notifications are the system's and the main user's.
++     *
++     * @return true if a listener of {@code listenerUserId}, a Private Space, must not receive anything of
++     *         {@code targetUserId}: the target is not the listener's own user, and the listener is neither a
++     *         system service nor SystemUI.
++     */
++    static boolean deniesPrivateListener(boolean listenerIsSystem, boolean listenerIsSystemUi,
++            int listenerUserId, int targetUserId, boolean listenerIsPrivate) {
++        return listenerIsPrivate
++                && targetUserId != listenerUserId
++                && !listenerIsSystem
++                && !listenerIsSystemUi;
++    }
+ }
+-- 
+2.47.3
+
