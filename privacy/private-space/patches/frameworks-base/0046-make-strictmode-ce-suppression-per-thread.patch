@@ -1,16 +1,16 @@
-From 6b083777ce82dc9ef0889e7a10e57c80fae085fa Mon Sep 17 00:00:00 2001
+From 5ee8152b33161260b35815f393d0434254411a44 Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
-Date: Sun, 20 Dec 2026 19:58:34 +0100
+Date: Sun, 20 Dec 2026 20:29:57 +0100
 Subject: [PATCH] Scope StrictMode CE-while-locked suppression per thread
  (PS-REV-49)
 
-Replace the non-nested process-wide sVmPolicy mask toggle in getAndDisableCredentialProtectedWhileLocked/enableCredentialProtectedWhileLocked with a per-thread ThreadLocal<Boolean> suppression flag honored by vmCredentialProtectedWhileLockedEnabled(), preventing concurrent user-removal threads from prematurely re-enabling detection for each other.
+Replace the non-nested process-wide sVmPolicy mask toggle in getAndDisableCredentialProtectedWhileLocked/enableCredentialProtectedWhileLocked with a per-thread ThreadLocal<Boolean> suppression flag honored by vmCredentialProtectedWhileLockedEnabled(), preventing concurrent user-removal threads from prematurely re-enabling detection for each other, and update the comment in onCredentialProtectedPathAccess.
 ---
- core/java/android/os/StrictMode.java | 36 +++++++++++++++++++---------
- 1 file changed, 25 insertions(+), 11 deletions(-)
+ core/java/android/os/StrictMode.java | 42 ++++++++++++++++++----------
+ 1 file changed, 28 insertions(+), 14 deletions(-)
 
 diff --git a/core/java/android/os/StrictMode.java b/core/java/android/os/StrictMode.java
-index ce2fe4d..6ecbef2 100644
+index ce2fe4d..e521f98 100644
 --- a/core/java/android/os/StrictMode.java
 +++ b/core/java/android/os/StrictMode.java
 @@ -1692,6 +1692,11 @@ public final class StrictMode {
@@ -85,5 +85,18 @@ index ce2fe4d..6ecbef2 100644
      }
  
      /**
+@@ -2723,9 +2737,9 @@ public final class StrictMode {
+ 
+     /** @hide */
+     private static void onCredentialProtectedPathAccess(String path, int userId) {
+-        // ObliviOS (ADR-462): getAndDisableCredentialProtectedWhileLocked() only clears the policy mask,
+-        // and the BlockGuard hook stays installed; without this the system server reported its own
+-        // deletion of a removed user's data, naming the user id and the apps of a Private Space
++        // ObliviOS (ADR-462): the BlockGuard hook stays installed while per-thread suppression
++        // (getAndDisableCredentialProtectedWhileLocked) is active; return early so system_server's
++        // deletion of a removed user's CE data does not write dropbox reports naming a Private Space
+         if (!vmCredentialProtectedWhileLockedEnabled()) {
+             return;
+         }
 -- 
 2.47.3

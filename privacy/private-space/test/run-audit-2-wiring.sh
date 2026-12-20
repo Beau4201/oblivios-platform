@@ -1,20 +1,25 @@
 #!/bin/bash
-# Wiring check of the fixes of the Private Space audit of 2026-12-20 (patches 0040 to 0044): it applies the one patch
+# Wiring check of the fixes of the Private Space audit of 2026-12-20 (patches 0040 to 0049): it applies the one patch
 # of the finding to the files it touches and asserts, per method, that the fix is in the right place. It reads text; it
 # does not run the services (the type-check and the emulator rows do that).
-# usage: PS_REV=<44|45|46|47|62> run-audit-2-wiring.sh <frameworks/base directory without these patches>
+# usage: PS_REV=<44|45|46|47|62|48|49|50|51|52> run-audit-2-wiring.sh <frameworks/base directory without these patches>
 # PS_REV 44: PS-25 overlay of a service with a null callback        (0040, AccessibilityManagerService)
 # PS_REV 45: PS-18 oracle and INTERACT_ACROSS_PROFILES               (0041, ComputerEngine)
 # PS_REV 46: PS-22 focus search hands out a withheld view            (0042, AccessibilityInteractionController)
 # PS_REV 47: PS-16 owner of a window by the window manager's test    (0043, AccessibilityWindowManager, AccessibilitySecurityPolicy)
 # PS_REV 62: PS-16 overlays of a window of a closed space stay       (0044, AccessibilityWindowManager, AccessibilityManagerService, AbstractAccessibilityServiceConnection)
+# PS_REV 48: listener cancel-all gated on Private Space visibility   (0045, NotificationManagerService, SnoozeHelper)
+# PS_REV 49: per-thread StrictMode CE-while-locked suppression       (0046, StrictMode)
+# PS_REV 50: flush Private Space DNS cache on onUserStopped          (0047, UserManagerService)
+# PS_REV 51: evict delayed-locked Private Space on Duress PIN        (0048, UserManagerService, UserController, UserState)
+# PS_REV 52: suppress Private Space install metrics & security log   (0049, PackageMetrics, PackageInstallerSession)
 # With PATCH=none the patch is not applied (the check then fails: that is the control; a missing patch file is the same).
 # With MUTANT=<n> the patched files are changed by one deliberate defect (see the case below); the check must fail.
 set -euo pipefail
 T=$(cd "$(dirname "$0")" && pwd)
-SRC=${1:?usage: PS_REV=<44|45|46|47|62> run-audit-2-wiring.sh <frameworks/base directory without these patches>}
+SRC=${1:?usage: PS_REV=<44|45|46|47|62|48|49|50|51|52> run-audit-2-wiring.sh <frameworks/base directory without these patches>}
 A=services/accessibility/java/com/android/server/accessibility
-case "${PS_REV:?set PS_REV to 44, 45, 46, 47 or 62}" in
+case "${PS_REV:?set PS_REV to 44, 45, 46, 47, 62, 48, 49, 50, 51 or 52}" in
   44) NUM=0040; FILES="$A/AccessibilityManagerService.java" ;;
   45) NUM=0041; FILES="services/core/java/com/android/server/pm/ComputerEngine.java" ;;
   46) NUM=0042; FILES="core/java/android/view/AccessibilityInteractionController.java" ;;
