@@ -1,0 +1,29 @@
+From 65e24e9992fd5233d483c8446945d7dd0664ea8d Mon Sep 17 00:00:00 2001
+From: oblivios <dev@invalid>
+Date: Sun, 20 Dec 2026 08:00:10 +0100
+Subject: [PATCH 42/43] do not hand out a withheld view as the result of a
+ focus search (PS-REV-46)
+
+focusSearchUiThread tested the start view only.
+---
+ .../java/android/view/AccessibilityInteractionController.java | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/core/java/android/view/AccessibilityInteractionController.java b/core/java/android/view/AccessibilityInteractionController.java
+index af3b806..5611681 100644
+--- a/core/java/android/view/AccessibilityInteractionController.java
++++ b/core/java/android/view/AccessibilityInteractionController.java
+@@ -812,7 +812,9 @@ public final class AccessibilityInteractionController {
+             final View root = findViewByAccessibilityId(accessibilityViewId);
+             if (root != null && isShown(root)) {
+                 View nextView = root.focusSearch(direction);
+-                if (nextView != null) {
++                // ObliviOS (ADR-462): the view found is tested like the start view, so a view
++                // withheld from accessibility is not handed out as a neighbour.
++                if (nextView != null && isShown(nextView)) {
+                     next = nextView.createAccessibilityNodeInfo();
+                 }
+             }
+-- 
+2.47.3
+
