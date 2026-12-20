@@ -21,6 +21,7 @@ case "${PS_REV:?set PS_REV to 44, 45, 46, 47 or 62}" in
   47) NUM=0043; FILES="$A/AccessibilityWindowManager.java $A/AccessibilitySecurityPolicy.java" ;;
   # 0044 is written on 0040 and 0043: their patches are applied first, whatever PATCH says
   62) NUM=0044; PRE="0040 0043"; FILES="$A/AccessibilityManagerService.java $A/AccessibilityWindowManager.java $A/AccessibilitySecurityPolicy.java $A/AbstractAccessibilityServiceConnection.java" ;;
+  48) NUM=0045; FILES="services/core/java/com/android/server/notification/NotificationManagerService.java services/core/java/com/android/server/notification/SnoozeHelper.java" ;;
   *) echo "unknown PS_REV" >&2; exit 2 ;;
 esac
 OUT=$(mktemp -d)
@@ -43,6 +44,8 @@ CE=$OUT/src/services/core/java/com/android/server/pm/ComputerEngine.java
 AIC=$OUT/src/core/java/android/view/AccessibilityInteractionController.java
 AWM=$OUT/src/$A/AccessibilityWindowManager.java
 ASP=$OUT/src/$A/AccessibilitySecurityPolicy.java
+NMS=$OUT/src/services/core/java/com/android/server/notification/NotificationManagerService.java
+SH=$OUT/src/services/core/java/com/android/server/notification/SnoozeHelper.java
 case "${MUTANT:-}" in
   "") ;;
   # 44
@@ -80,6 +83,17 @@ case "${MUTANT:-}" in
   28) sed -i '/^                            detached = true;/a\                            t.apply();' "$AWM" ;; # the transaction is applied under mLock
   29) sed -i '/^        mWindowOverlays.delete(windowId);/d' "$AWM" ;; # the entry of a removed window stays
   30) sed -i '/^        overlays.add(overlay);/d' "$AWM" ;; # the overlay is not kept
+  # 48
+  31) perl -0pi -e 's/if \(listener != null\s+&& !isVisibleToListener\(r\.getSbn\(\), r\.getNotificationType\(\), listener\)\) \{\s+continue;\s+\}//' "$NMS" ;; # list cancel skips visibility check
+  32) sed -i 's/listenerName, true, cancellationElapsedTimeMs, listener);/listenerName, true, cancellationElapsedTimeMs, null);/' "$NMS" ;; # active list cancel drops listener
+  33) sed -i 's/reason, listenerName, false, cancellationElapsedTimeMs, listener);/reason, listenerName, false, cancellationElapsedTimeMs, null);/' "$NMS" ;; # enqueued list cancel drops listener
+  34) sed -i 's/if (listener != null) {/if (false) {/' "$NMS" ;; # snoozed cancel ignores listener
+  35) perl -0pi -e 's/if \(!isVisibleToListener\(r\.getSbn\(\), r\.getNotificationType\(\), listener\)\) \{\s+continue;\s+\}//' "$NMS" ;; # snoozed filter skips visibility check
+  36) sed -i 's/mSnoozeHelper.cancelByKeys(visibleKeys)/new ArrayList<NotificationRecord>()/' "$NMS" ;; # snoozed filter never cancels matched keys
+  37) perl -0pi -e 's/if \(!isVisibleToListener\(notificationRecord\.getSbn\(\),\s+notificationRecord\.getNotificationType\(\), info\)\) \{\s+continue;\s+\}//' "$NMS" ;; # rapid clear loop ignores visibility
+  38) perl -0pi -e 's/if \(listener != null && !isVisibleToListener\(record\.getSbn\(\),\s+record\.getNotificationType\(\), listener\)\) \{\s+continue;\s+\}//' "$NMS" ;; # lifetime-extended update ignores visibility
+  39) sed -i 's/mNotificationList, packageImportance, info);/mNotificationList, packageImportance, null);/' "$NMS" ;; # lifetime-extended caller drops listener
+  40) perl -0pi -e 's/(protected List<NotificationRecord> cancelByKeys.*?if \(r != null\) \{\s+)r\.isCanceled = true;/$1/s' "$SH" ;; # cancelByKeys never marks record canceled
   *) echo "unknown MUTANT" >&2; exit 2 ;;
 esac
 if [ -n "${MUTANT:-}" ] && diff -rq "$OUT/patched" "$OUT/src" >/dev/null; then echo "mutant changed nothing" >&2; exit 2; fi
@@ -155,5 +169,24 @@ case "$PS_REV" in
     has "$AWM" 'void addWindowOverlayLocked\(int windowId, @NonNull SurfaceControl overlay\) \{' 'mWindowOverlays\.put\(windowId, overlays\);(?s:.*?)overlays\.add\(overlay\);' \
       || fail "the overlay is not kept under its window"
     echo "audit 2 wiring check PS-REV-62: OK (8 points)"
+    ;;
+  48)
+    has "$NMS" 'private void cancelAllNotificationsByListLocked\(' 'if \(listener != null\s+&& !isVisibleToListener\(r\.getSbn\(\), r\.getNotificationType\(\), listener\)\) \{\s+continue;' \
+      || fail "cancelAllNotificationsByListLocked does not gate on isVisibleToListener"
+    has "$NMS" 'void cancelAllLocked\(' 'cancelAllNotificationsByListLocked\(mNotificationList,(?s:.*?)listenerName, true, cancellationElapsedTimeMs, listener\);' \
+      || fail "cancelAllLocked does not pass listener for mNotificationList"
+    has "$NMS" 'void cancelAllLocked\(' 'cancelAllNotificationsByListLocked\(mEnqueuedNotifications,(?s:.*?)reason, listenerName, false, cancellationElapsedTimeMs, listener\);' \
+      || fail "cancelAllLocked does not pass listener for mEnqueuedNotifications"
+    has "$NMS" 'void cancelAllLocked\(' 'if \(listener != null\) \{(?s:.*?)snoozed = cancelSnoozedForListenerLocked\(userId, includeCurrentProfiles,\s+listener\);' \
+      || fail "cancelAllLocked does not filter snoozed notifications for a listener"
+    has "$NMS" 'private List<NotificationRecord> cancelSnoozedForListenerLocked\(' 'if \(!isVisibleToListener\(r\.getSbn\(\), r\.getNotificationType\(\), listener\)\) \{\s+continue;(?s:.*?)visibleKeys\.add\(r\.getKey\(\)\);(?s:.*?)mSnoozeHelper\.cancelByKeys\(visibleKeys\)' \
+      || fail "cancelSnoozedForListenerLocked does not filter by isVisibleToListener and cancel by keys"
+    has "$NMS" 'public void cancelNotificationsFromListener\(' 'for \(NotificationRecord notificationRecord : mNotificationList\) \{(?s:.*?)if \(!isVisibleToListener\(notificationRecord\.getSbn\(\),\s+notificationRecord\.getNotificationType\(\), info\)\) \{\s+continue;(?s:.*?)maybeNotifySystemUiListenerLifetimeExtendedListLocked\(\s+mNotificationList, packageImportance, info\);' 8 \
+      || fail "cancelNotificationsFromListener(null) does not gate rapid-clear and lifetime-extended updates on info"
+    has "$NMS" 'private void maybeNotifySystemUiListenerLifetimeExtendedListLocked\(' 'if \(listener != null && !isVisibleToListener\(record\.getSbn\(\),\s+record\.getNotificationType\(\), listener\)\) \{\s+continue;' \
+      || fail "maybeNotifySystemUiListenerLifetimeExtendedListLocked does not gate on isVisibleToListener"
+    has "$SH" 'protected List<NotificationRecord> cancelByKeys\(@NonNull Set<String> keys\) \{' 'synchronized \(mLock\) \{(?s:.*?)NotificationRecord r = mSnoozedNotifications\.get\(key\);\s+if \(r != null\) \{\s+r\.isCanceled = true;\s+records\.add\(r\);' \
+      || fail "SnoozeHelper.cancelByKeys does not mark matching snoozed records canceled under mLock"
+    echo "audit 2 wiring check PS-REV-48: OK (8 points)"
     ;;
 esac
