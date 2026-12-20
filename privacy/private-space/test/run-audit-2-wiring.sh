@@ -22,6 +22,7 @@ case "${PS_REV:?set PS_REV to 44, 45, 46, 47 or 62}" in
   # 0044 is written on 0040 and 0043: their patches are applied first, whatever PATCH says
   62) NUM=0044; PRE="0040 0043"; FILES="$A/AccessibilityManagerService.java $A/AccessibilityWindowManager.java $A/AccessibilitySecurityPolicy.java $A/AbstractAccessibilityServiceConnection.java" ;;
   48) NUM=0045; FILES="services/core/java/com/android/server/notification/NotificationManagerService.java services/core/java/com/android/server/notification/SnoozeHelper.java" ;;
+  49) NUM=0046; FILES="core/java/android/os/StrictMode.java" ;;
   *) echo "unknown PS_REV" >&2; exit 2 ;;
 esac
 OUT=$(mktemp -d)
@@ -46,6 +47,7 @@ AWM=$OUT/src/$A/AccessibilityWindowManager.java
 ASP=$OUT/src/$A/AccessibilitySecurityPolicy.java
 NMS=$OUT/src/services/core/java/com/android/server/notification/NotificationManagerService.java
 SH=$OUT/src/services/core/java/com/android/server/notification/SnoozeHelper.java
+SM=$OUT/src/core/java/android/os/StrictMode.java
 case "${MUTANT:-}" in
   "") ;;
   # 44
@@ -94,6 +96,14 @@ case "${MUTANT:-}" in
   38) perl -0pi -e 's/if \(listener != null && !isVisibleToListener\(record\.getSbn\(\),\s+record\.getNotificationType\(\), listener\)\) \{\s+continue;\s+\}//' "$NMS" ;; # lifetime-extended update ignores visibility
   39) sed -i 's/mNotificationList, packageImportance, info);/mNotificationList, packageImportance, null);/' "$NMS" ;; # lifetime-extended caller drops listener
   40) perl -0pi -e 's/(protected List<NotificationRecord> cancelByKeys.*?if \(r != null\) \{\s+)r\.isCanceled = true;/$1/s' "$SH" ;; # cancelByKeys never marks record canceled
+  # 49
+  41) perl -0pi -e 's/if \(\(sVmPolicy\.mask & DETECT_VM_CREDENTIAL_PROTECTED_WHILE_LOCKED\) == 0\) \{\s+return false;\s+\}//' "$SM" ;; # suppresses even when VM policy bit is off
+  42) perl -0pi -e 's/if \(Boolean\.TRUE\.equals\(sCredentialProtectedWhileLockedSuppressed\.get\(\)\)\) \{\s+return false;\s+\}//' "$SM" ;; # returns true twice on same thread
+  43) sed -i '/sCredentialProtectedWhileLockedSuppressed.set(Boolean.TRUE);/d' "$SM" ;; # never sets thread-local suppression
+  44) perl -0pi -e 's/(enableCredentialProtectedWhileLocked\(\) \{.*?if \(Boolean\.TRUE\.equals\(sCredentialProtectedWhileLockedSuppressed\.get\(\)\)\) \{\s+)sCredentialProtectedWhileLockedSuppressed\.remove\(\);/$1/s' "$SM" ;; # never clears thread-local suppression
+  45) perl -0pi -e 's/(enableCredentialProtectedWhileLocked\(\) \{.*?sCredentialProtectedWhileLockedSuppressed\.remove\(\);\s+)return;/$1/s' "$SM" ;; # falls through to mutate global sVmPolicy
+  46) sed -i 's/&& !Boolean.TRUE.equals(sCredentialProtectedWhileLockedSuppressed.get());/;/' "$SM" ;; # vmCredentialProtectedWhileLockedEnabled ignores thread-local
+  47) perl -0pi -e 's/(public static void setVmPolicy\(final VmPolicy policy\) \{.*?)\s+sCredentialProtectedWhileLockedSuppressed\.remove\(\);/$1/s' "$SM" ;; # setVmPolicy leaves stale thread-local
   *) echo "unknown MUTANT" >&2; exit 2 ;;
 esac
 if [ -n "${MUTANT:-}" ] && diff -rq "$OUT/patched" "$OUT/src" >/dev/null; then echo "mutant changed nothing" >&2; exit 2; fi
@@ -188,5 +198,20 @@ case "$PS_REV" in
     has "$SH" 'protected List<NotificationRecord> cancelByKeys\(@NonNull Set<String> keys\) \{' 'synchronized \(mLock\) \{(?s:.*?)NotificationRecord r = mSnoozedNotifications\.get\(key\);\s+if \(r != null\) \{\s+r\.isCanceled = true;\s+records\.add\(r\);' \
       || fail "SnoozeHelper.cancelByKeys does not mark matching snoozed records canceled under mLock"
     echo "audit 2 wiring check PS-REV-48: OK (8 points)"
+    ;;
+  49)
+    has_any "$SM" 'private static final ThreadLocal<Boolean> sCredentialProtectedWhileLockedSuppressed =' \
+      || fail "sCredentialProtectedWhileLockedSuppressed ThreadLocal is missing"
+    has "$SM" 'public static boolean getAndDisableCredentialProtectedWhileLocked\(\) \{' 'if \(\(sVmPolicy\.mask & DETECT_VM_CREDENTIAL_PROTECTED_WHILE_LOCKED\) == 0\) \{\s+return false;\s+\}\s+if \(Boolean\.TRUE\.equals\(sCredentialProtectedWhileLockedSuppressed\.get\(\)\)\) \{\s+return false;\s+\}\s+sCredentialProtectedWhileLockedSuppressed\.set\(Boolean\.TRUE\);\s+return true;' \
+      || fail "getAndDisableCredentialProtectedWhileLocked does not enforce policy check and per-thread suppression"
+    hasnot "$SM" 'public static boolean getAndDisableCredentialProtectedWhileLocked\(\) \{' 'sVmPolicy\s*=' \
+      || fail "getAndDisableCredentialProtectedWhileLocked still mutates process-wide sVmPolicy"
+    has "$SM" 'public static void enableCredentialProtectedWhileLocked\(\) \{' 'if \(Boolean\.TRUE\.equals\(sCredentialProtectedWhileLockedSuppressed\.get\(\)\)\) \{\s+sCredentialProtectedWhileLockedSuppressed\.remove\(\);\s+return;\s+\}' \
+      || fail "enableCredentialProtectedWhileLocked does not clear thread-local suppression and return"
+    has "$SM" 'public static void setVmPolicy\(final VmPolicy policy\) \{' 'sCredentialProtectedWhileLockedSuppressed\.remove\(\);' \
+      || fail "setVmPolicy does not clear thread-local suppression"
+    has "$SM" 'public static boolean vmCredentialProtectedWhileLockedEnabled\(\) \{' '&& !Boolean\.TRUE\.equals\(sCredentialProtectedWhileLockedSuppressed\.get\(\)\);' \
+      || fail "vmCredentialProtectedWhileLockedEnabled does not check thread-local suppression"
+    echo "audit 2 wiring check PS-REV-49: OK (6 points)"
     ;;
 esac
