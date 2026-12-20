@@ -1,0 +1,58 @@
+From 44b136c67be101ce8e319177d5d792929ec045f0 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 20 Dec 2026 21:16:18 +0100
+Subject: [PATCH] Guard null Private Space handle in
+ PsBoolSettingPrefController (PS-REV-56)
+
+Fall back to ctx.getUser() in the constructor when no Private Space
+exists so BoolSettingPrefController does not NPE during Settings search
+indexing, and refuse availability and setChecked unless user matches the
+live Private Space handle.
+---
+ .../users/PsBoolSettingPrefController.java    | 21 +++++++++++++++++--
+ 1 file changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/src/com/android/settings/privatespace/users/PsBoolSettingPrefController.java b/src/com/android/settings/privatespace/users/PsBoolSettingPrefController.java
+index 5a1d274..525592b 100644
+--- a/src/com/android/settings/privatespace/users/PsBoolSettingPrefController.java
++++ b/src/com/android/settings/privatespace/users/PsBoolSettingPrefController.java
+@@ -14,18 +14,35 @@ abstract class PsBoolSettingPrefController extends BoolSettingPrefController {
+     private static final String TAG = "PsBoolSettingPrefCtrl";
+ 
+     PsBoolSettingPrefController(Context ctx, String key, BoolSetting setting) {
+-        super(ctx, key, setting, PrivateSpaceMaintainer.getInstance(ctx).getPrivateProfileHandle());
++        // ObliviOS (ADR-462): fall back to ctx.getUser() when no Private Space exists so
++        // BoolSettingPrefController does not NPE during Settings search indexing (PS-REV-56).
++        super(ctx, key, setting, resolveUserHandle(ctx));
++    }
++
++    private static UserHandle resolveUserHandle(Context ctx) {
++        UserHandle handle = PrivateSpaceMaintainer.getInstance(ctx).getPrivateProfileHandle();
++        return handle != null ? handle : ctx.getUser();
+     }
+ 
+     @Override
+     public int getAvailabilityStatus() {
+         UserHandle privateSpaceUserHandle =
+                 PrivateSpaceMaintainer.getInstance(mContext).getPrivateProfileHandle();
+-        if (privateSpaceUserHandle == null) {
++        if (privateSpaceUserHandle == null || !privateSpaceUserHandle.equals(user)) {
+             Log.w(TAG, "No private space user fetched, treating as unavailable");
+             return CONDITIONALLY_UNAVAILABLE;
+         }
+ 
+         return AVAILABLE;
+     }
++
++    @Override
++    public boolean setChecked(boolean isChecked) {
++        UserHandle privateSpaceUserHandle =
++                PrivateSpaceMaintainer.getInstance(mContext).getPrivateProfileHandle();
++        if (privateSpaceUserHandle == null || !privateSpaceUserHandle.equals(user)) {
++            return false;
++        }
++        return super.setChecked(isChecked);
++    }
+ }
+-- 
+2.47.3
