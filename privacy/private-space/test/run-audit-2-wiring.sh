@@ -23,6 +23,7 @@ case "${PS_REV:?set PS_REV to 44, 45, 46, 47 or 62}" in
   62) NUM=0044; PRE="0040 0043"; FILES="$A/AccessibilityManagerService.java $A/AccessibilityWindowManager.java $A/AccessibilitySecurityPolicy.java $A/AbstractAccessibilityServiceConnection.java" ;;
   48) NUM=0045; FILES="services/core/java/com/android/server/notification/NotificationManagerService.java services/core/java/com/android/server/notification/SnoozeHelper.java" ;;
   49) NUM=0046; FILES="core/java/android/os/StrictMode.java" ;;
+  50) NUM=0047; FILES="services/core/java/com/android/server/pm/UserManagerService.java" ;;
   *) echo "unknown PS_REV" >&2; exit 2 ;;
 esac
 OUT=$(mktemp -d)
@@ -48,6 +49,7 @@ ASP=$OUT/src/$A/AccessibilitySecurityPolicy.java
 NMS=$OUT/src/services/core/java/com/android/server/notification/NotificationManagerService.java
 SH=$OUT/src/services/core/java/com/android/server/notification/SnoozeHelper.java
 SM=$OUT/src/core/java/android/os/StrictMode.java
+UMS=$OUT/src/services/core/java/com/android/server/pm/UserManagerService.java
 case "${MUTANT:-}" in
   "") ;;
   # 44
@@ -104,6 +106,13 @@ case "${MUTANT:-}" in
   45) perl -0pi -e 's/(enableCredentialProtectedWhileLocked\(\) \{.*?sCredentialProtectedWhileLockedSuppressed\.remove\(\);\s+)return;/$1/s' "$SM" ;; # falls through to mutate global sVmPolicy
   46) sed -i 's/&& !Boolean.TRUE.equals(sCredentialProtectedWhileLockedSuppressed.get());/;/' "$SM" ;; # vmCredentialProtectedWhileLockedEnabled ignores thread-local
   47) perl -0pi -e 's/(public static void setVmPolicy\(final VmPolicy policy\) \{.*?)\s+sCredentialProtectedWhileLockedSuppressed\.remove\(\);/$1/s' "$SM" ;; # setVmPolicy leaves stale thread-local
+  # 50
+  48) sed -i '/mUms.flushPrivateSpaceDnsCache(userId);/d' "$UMS" ;; # onUserStopped never flushes
+  49) sed -i 's/? user.info.isPrivateProfile()/? false/' "$UMS" ;; # live Private Space not flushed on stop
+  50) sed -i 's/: mUms.mRecentlyRemovedPrivateIds.contains(userId);/: false;/' "$UMS" ;; # removed Private Space not flushed on stop
+  51) perl -0pi -e 's/(\s+synchronized \(mUms\.mUsersLock\) \{.*?)(            \}\n            if \(isPrivateSpace\) \{\n                mUms\.flushPrivateSpaceDnsCache\(userId\);\n            \})/$1                if (isPrivateSpace) { mUms.flushPrivateSpaceDnsCache(userId); }\n            }/s' "$UMS" ;; # flush runs under mUsersLock
+  52) sed -i 's/if (isPrivateSpace) {/if (true) {/' "$UMS" ;; # flushes for every non-private user
+  53) sed -i 's/isPrivateSpace = user != null/isPrivateSpace = user == null/' "$UMS" ;; # inverted null check
   *) echo "unknown MUTANT" >&2; exit 2 ;;
 esac
 if [ -n "${MUTANT:-}" ] && diff -rq "$OUT/patched" "$OUT/src" >/dev/null; then echo "mutant changed nothing" >&2; exit 2; fi
@@ -213,5 +222,12 @@ case "$PS_REV" in
     has "$SM" 'public static boolean vmCredentialProtectedWhileLockedEnabled\(\) \{' '&& !Boolean\.TRUE\.equals\(sCredentialProtectedWhileLockedSuppressed\.get\(\)\);' \
       || fail "vmCredentialProtectedWhileLockedEnabled does not check thread-local suppression"
     echo "audit 2 wiring check PS-REV-49: OK (6 points)"
+    ;;
+  50)
+    has "$UMS" 'public void onUserStopped\(@NonNull TargetUser targetUser\) \{' 'synchronized \(mUms\.mUsersLock\) \{\s+final UserData user = mUms\.getUserDataLU\(userId\);\s+isPrivateSpace = user != null\s+\? user\.info\.isPrivateProfile\(\)\s+: mUms\.mRecentlyRemovedPrivateIds\.contains\(userId\);\s+\}\s+if \(isPrivateSpace\) \{\s+mUms\.flushPrivateSpaceDnsCache\(userId\);\s+\}' 8 \
+      || fail "LifeCycle.onUserStopped does not identify Private Space under mUsersLock and flush DNS cache outside it"
+    hasnot "$UMS" 'public void onUserStopped\(@NonNull TargetUser targetUser\) \{' 'synchronized \(mUms\.mUsersLock\) \{(?s:(?:(?!\n            \}\n).)*)flushPrivateSpaceDnsCache' 8 \
+      || fail "flushPrivateSpaceDnsCache runs under mUsersLock in onUserStopped"
+    echo "audit 2 wiring check PS-REV-50: OK (2 points)"
     ;;
 esac
