@@ -1350,6 +1350,15 @@ both. Not built.
 | `frameworks-base/0088` | `DUR-186` | Changes what runs in a decoy session. The quiesce no longer freezes the media provider of a quiesced user (`StorageManagerInternal.isExternalStorageService`): it serves that user's storage over FUSE, and every process that touched it blocked. `AnrHelper` reports no ANR for a process whose freeze the quiesce holds | type-checked as above; `quiesceLeavesTheStorageServiceRunning` added to `RealUserQuiescerTest`, not compiled, not run |
 | `frameworks-base/0089` | `DUR-101` | `ZenModeHelper.setZenModeSetting` writes nothing when `zen_mode` already holds the value. `evaluateZenModeLocked` writes it at every user switch; after a real change of the setting (which leaves it preserved in restore) the system writing the same value clears that flag, which SettingsProvider counts as an update (`SettingsState.Setting.update`, `shouldPreserveSetting`) and logs as `update zen_mode` with a new setting id. Measured on emulator `2026121801` (2026-12-20, `dumpsys settings`): after `set_dnd priority` and `off` the setting read `_id:195` without `notPreservedInRestore`; one switch to user 11 and back wrote `update zen_mode` and left `_id:196` with the flag; a second switch pair without a change in between wrote nothing. `0087` removed the etag write; this removes the one left | type-checked (1 file), `typecheck: OK`, `FAILED` with `TC_PROBE_ALL=1`; `git apply --check` on the build tree; `check-defects.py` `OK`; no test (the class needs the Android runtime); landed 2026-12-20 on the emulator tree and the build tree, not built or run |
 
+## Fix 2026-12-22: the two calls of the return-path tests (`frameworks-base/0090`)
+
+`LockSettingsServiceTests` passed two arguments to `verifyPrimaryCredentialNoRouting`, which takes a progress callback
+since the early match of the return path, so `FrameworksServicesTests` did not compile. Test code only; both calls pass
+`null`. Checked on 2026-12-22: `git apply --check` on the emulator tree (`frameworks/base` at `d0671f8fcaba`); `javac` of
+the one file against the header jars of `out-emulator` reports `cannot be applied` at lines 652 and 669 without the patch
+and at neither with it (other symbols stay unresolved, the module's libraries are not built). Not landed, the module not
+built, no test run.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
