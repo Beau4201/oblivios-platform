@@ -1357,7 +1357,8 @@ since the early match of the return path, so `FrameworksServicesTests` did not c
 `null`. Checked on 2026-12-22: `git apply --check` on the emulator tree (`frameworks/base` at `d0671f8fcaba`); `javac` of
 the one file against the header jars of `out-emulator` reports `cannot be applied` at lines 652 and 669 without the patch
 and at neither with it (other symbols stay unresolved, the module's libraries are not built). Landed on the emulator tree
-on 2026-12-22 (owner; head `frameworks/base` `c8129b147191`). The module build is not finished, no test run.
+on 2026-12-22 (owner; head `frameworks/base` `c8129b147191`). The module build of that day reports no error in this
+file and fails on `AppProfilesControllerTest` (`privacy/app-profiles`, `0027`); no test run.
 
 ## Verification trail
 
