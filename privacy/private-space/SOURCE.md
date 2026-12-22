@@ -543,7 +543,7 @@ not measured and not changed. Checked: `git apply --check` on the emulator tree,
 `AFN-01`, upstream code, found by the two-world probe of this package: `setAppFunctionEnabled` with a `null` callback
 ended `system_server`, from any app. The method now requires the callback before it dispatches, as the three other
 callback methods of the class do. A test is added to `AppFunctionManagerServiceImplTest` (module
-`FrameworksAppFunctionsTests`). The patch is in this package because its finding is in the record of this package's
+`FrameworksAppFunctionsTests`); it has not run, so it is not seen to fail without the fix. The patch is in this package because its finding is in the record of this package's
 audit. Checked: `git apply --check` on the emulator tree, `check-defects.py`, `selfcheck.py --verify`. Not landed, not
 compiled, not run.
 
@@ -552,7 +552,8 @@ compiled, not run.
 `PS-REV-72`: `getShortcutConfigActivities` and `pinShortcuts` reached the home screen test, which throws for an id that
 no user has, before the access test; `getActivityLaunchIntentForAllApps` gave an empty list for such an id and threw
 for the space. The access test `canAccessProfile` now stands first in the four methods (`getAvailableShortcuts` had the
-same form). A caller that could pass before still passes. Checked: `git apply --check` on the emulator tree,
+same form). A caller that could pass before still passes. The flag `disable_private_space_items_on_home` that selects
+the home screen test was not read (the measured exception means it is on), and `ShortcutManagerTest` has not run. Checked: `git apply --check` on the emulator tree,
 `check-defects.py`, `selfcheck.py --verify`. Not landed, not compiled, not run.
 
 ## Calls about another user's package (2026-12-22, `frameworks-base/0062`, not landed)
