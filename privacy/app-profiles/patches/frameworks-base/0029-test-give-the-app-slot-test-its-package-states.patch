@@ -1,0 +1,87 @@
+From e0d7f08ac98d7a231288c0b9c80851dfb79f84f5 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Tue, 22 Dec 2026 15:13:55 +0100
+Subject: [PATCH] test: give the app slot test its package states
+
+The slot case registered no PackageManagerInternal and still refused
+Settings in the installable set.
+
+Consumers: none; test code only.
+Same pattern: the allowlist assert of the same case is already corrected.
+---
+ .../pm/UserSystemPackageInstallerTest.java    | 27 ++++++++++++++++++-
+ 1 file changed, 26 insertions(+), 1 deletion(-)
+
+diff --git a/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java b/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
+index a0acb2c..48e04c7 100644
+--- a/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
++++ b/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
+@@ -34,11 +34,17 @@ import static org.junit.Assert.assertFalse;
+ import static org.junit.Assert.assertNotNull;
+ import static org.junit.Assert.assertTrue;
+ import static org.junit.Assert.fail;
++import static org.mockito.Mockito.when;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.doReturn;
++import static org.mockito.Mockito.doAnswer;
++import static org.mockito.ArgumentMatchers.any;
+ 
+ import android.app.PropertyInvalidatedCache;
+ import android.content.Context;
+ import android.content.pm.PackageInfo;
+ import android.content.pm.PackageManager;
++import android.content.pm.PackageManagerInternal;
+ import android.content.pm.UserInfo;
+ import android.os.Looper;
+ import android.os.SystemProperties;
+@@ -60,6 +66,7 @@ import com.android.internal.pm.parsing.pkg.ParsedPackage;
+ import com.android.server.LocalServices;
+ import com.android.server.SystemConfig;
+ import com.android.server.pm.pkg.AndroidPackage;
++import com.android.server.pm.pkg.PackageStateInternal;
+ 
+ import org.junit.After;
+ import org.junit.Before;
+@@ -72,6 +79,7 @@ import java.util.ArrayList;
+ import java.util.Arrays;
+ import java.util.List;
+ import java.util.Set;
++import java.util.function.Consumer;
+ 
+ /**
+  * Tests for UserSystemPackageInstaller.
+@@ -588,13 +596,30 @@ public class UserSystemPackageInstallerTest {
+         assertFalse(allowlisted.contains("com.android.launcher3"));
+         assertFalse(allowlisted.contains("com.android.inputmethod.latin"));
+ 
++        // ObliviOS (ADR-371): the installable set of a slot is read from the package states
++        final PackageManagerInternal pmInt = mock(PackageManagerInternal.class);
++        doAnswer(invocation -> {
++            final Consumer<PackageStateInternal> consumer = invocation.getArgument(0);
++            for (String name : new String[] {"android", "com.android.settings",
++                    "com.android.providers.contacts"}) {
++                final PackageStateInternal state = mock(PackageStateInternal.class);
++                when(state.isSystem()).thenReturn(true);
++                doReturn(((ParsedPackage) PackageImpl.forTesting(name).hideAsParsed())
++                        .hideAsFinal()).when(state).getAndroidPackage();
++                consumer.accept(state);
++            }
++            return null;
++        }).when(pmInt).forEachPackageState(any());
++        LocalServices.removeServiceForTest(PackageManagerInternal.class);
++        LocalServices.addService(PackageManagerInternal.class, pmInt);
+         final Set<String> installable = mUserSystemPackageInstaller
+                 .getInstallablePackagesForUserType(UserManager.USER_TYPE_PROFILE_APP_SLOT);
++        LocalServices.removeServiceForTest(PackageManagerInternal.class);
+         assertNotNull(installable);
+         assertTrue(installable.contains("android"));
+         assertFalse(installable.contains("com.android.providers.media.module"));
+         assertFalse(installable.contains("com.android.providers.contacts"));
+-        assertFalse(installable.contains("com.android.settings"));
++        assertTrue(installable.contains("com.android.settings"));
+         assertFalse(installable.contains("com.android.launcher3"));
+         assertFalse(installable.contains("com.android.inputmethod.latin"));
+     }
+-- 
+2.47.3
+

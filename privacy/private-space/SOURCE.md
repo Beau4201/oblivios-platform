@@ -524,7 +524,8 @@ The first run of the upstream classes on the gates (emulator, 2026-12-22): `Acce
 58, `AbstractAccessibilityServiceConnectionTest` 11 of 49, `AccessibilityInputFilterTest` 2 of 24. The mocks of the
 policy ran its package-private methods, and the expected chain of the input filter lacked `PrivateSpaceMotionGate`. Test
 code only. The number follows `0056` of the branch `agy/ps-audit-fixes-20261220`. Landed on the emulator tree on
-2026-12-22 (owner; `git am`, head `frameworks/base` `dced181ac949`).
+2026-12-22 (owner; `git am`, head `frameworks/base` `dced181ac949`). `0058` stubs the second array method of the same
+mock (`getBlockedPrivateSpaceUserIdsLocked`), landed the same day (head `3f1ed56c8e75`).
 
 ## Apply
 
