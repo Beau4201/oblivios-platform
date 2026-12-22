@@ -1368,15 +1368,15 @@ loader), and `UserControllerTest` crashed on `LocalServices.getService(ActivityM
 did not register it, which ends the whole class. Test code only. Landed on the emulator tree on 2026-12-22 (owner; `git
 am`, head `frameworks/base` `dced181ac949`).
 
-## Fix 2026-12-22: the clock offset of the job store per store (`frameworks-base/0092`, not landed)
+## Fix 2026-12-22: the clock offset of the job store per store (`frameworks-base/0092`)
 
 `JobStoreTest` failed 1 to 7 of 31 tests in 7 of 8 runs on the emulator (2026-12-22), and `testClearJobs_singleFile`
 passed 3 of 3 runs alone. `0081` keeps the difference between the wall clock and the elapsed clock in a `static` field,
 so a second `JobStore` of the process wrote with the offset that an earlier one had read; the restored delay and
 deadline came out 1 ms off (measured with a temporary line in the failure message of the test), and `JobInfo` compares
 the delay exactly. The system server holds one `JobStore`, where the offset behaves as before. `0092` makes the field
-and the method members of the store. Checked: `git apply --check` on the emulator tree at `3f1ed56c8e75`. Not landed,
-not compiled, not run; the landing needs the owner's word.
+and the method members of the store. Landed on the emulator tree on 2026-12-22 (owner; `git am`, head `frameworks/base` `2256cbab46c5`). The module
+built and `JobStoreTest` passed 31 of 31 in 8 of 8 runs on the emulator (image `2026121801`).
 
 ## Verification trail
 
