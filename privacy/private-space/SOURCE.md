@@ -538,6 +538,15 @@ holds an interact-across-users permission, so only a refused caller gets another
 not measured and not changed. Checked: `git apply --check` on the emulator tree, `check-defects.py`,
 `selfcheck.py --verify`. Not landed, not compiled, not run.
 
+## Null callback of the app functions (2026-12-22, `frameworks-base/0060`, not landed)
+
+`AFN-01`, upstream code, found by the two-world probe of this package: `setAppFunctionEnabled` with a `null` callback
+ended `system_server`, from any app. The method now requires the callback before it dispatches, as the three other
+callback methods of the class do. A test is added to `AppFunctionManagerServiceImplTest` (module
+`FrameworksAppFunctionsTests`). The patch is in this package because its finding is in the record of this package's
+audit. Checked: `git apply --check` on the emulator tree, `check-defects.py`, `selfcheck.py --verify`. Not landed, not
+compiled, not run.
+
 ## Apply
 
 With no build running and clean build trees:

@@ -1,0 +1,66 @@
+From 98b50041e9a0c2a594419735323744652df12547 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Tue, 22 Dec 2026 17:49:34 +0100
+Subject: [PATCH] oblivios: setAppFunctionEnabled refuses a null callback on
+ the calling thread
+
+AFN-01. Any app could end system_server: the method dispatched to an executor without a test of the callback, and reportException called onError on it there. The three other callback methods of the class already test it.
+
+Consumers: setAppFunctionEnabled, a binder method; its callers pass a callback, the shell command included, so only a null caller sees a change.
+Same pattern: the other callback methods of the class already require it. reportException has no other caller than setAppFunctionEnabled. Other services were not swept with a null callback.
+---
+ .../AppFunctionManagerServiceImpl.java           |  3 +++
+ .../AppFunctionManagerServiceImplTest.kt         | 16 ++++++++++++++++
+ 2 files changed, 19 insertions(+)
+
+diff --git a/services/appfunctions/java/com/android/server/appfunctions/AppFunctionManagerServiceImpl.java b/services/appfunctions/java/com/android/server/appfunctions/AppFunctionManagerServiceImpl.java
+index c504b90..8c243e5 100644
+--- a/services/appfunctions/java/com/android/server/appfunctions/AppFunctionManagerServiceImpl.java
++++ b/services/appfunctions/java/com/android/server/appfunctions/AppFunctionManagerServiceImpl.java
+@@ -1101,6 +1101,9 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
+             @NonNull UserHandle userHandle,
+             @AppFunctionManager.EnabledState int enabledState,
+             @NonNull ISetAppFunctionEnabledCallback callback) {
++        // ObliviOS (ADR-493): refused on the calling thread; a null callback ran to the executor
++        // and ended system_server from reportException (AFN-01).
++        Objects.requireNonNull(callback);
+         try {
+             // Skip validation for shell to allow changing enabled state via shell.
+             if (Binder.getCallingUid() != Process.SHELL_UID) {
+diff --git a/services/tests/appfunctions/src/com/android/server/appfunctions/AppFunctionManagerServiceImplTest.kt b/services/tests/appfunctions/src/com/android/server/appfunctions/AppFunctionManagerServiceImplTest.kt
+index 286eb84..b871b25 100644
+--- a/services/tests/appfunctions/src/com/android/server/appfunctions/AppFunctionManagerServiceImplTest.kt
++++ b/services/tests/appfunctions/src/com/android/server/appfunctions/AppFunctionManagerServiceImplTest.kt
+@@ -21,6 +21,7 @@ import android.app.appfunctions.AppFunctionAccessServiceInterface
+ import android.app.appfunctions.flags.Flags
+ import android.content.pm.PackageManagerInternal
+ import android.os.IBinder
++import android.os.UserHandle
+ import android.platform.test.annotations.RequiresFlagsEnabled
+ import android.platform.test.flag.junit.CheckFlagsRule
+ import android.platform.test.flag.junit.DeviceFlagsValueProvider
+@@ -86,6 +87,21 @@ class AppFunctionManagerServiceImplTest {
+             mock<AppFunctionAllowlistReader>(),
+         )
+ 
++    // ObliviOS (ADR-493): any app could end system_server with a null callback (AFN-01). Java
++    // reflection, since Kotlin cannot pass null here; the own package, so that validation passes.
++    @Test
++    fun testSetAppFunctionEnabled_nullCallback_refusedOnTheCallingThread() {
++        val method =
++            serviceImpl.javaClass.methods.single { it.name == "setAppFunctionEnabled" }
++        val refused =
++            runCatching {
++                    method.invoke(serviceImpl, context.packageName, "f", UserHandle.SYSTEM, 0, null)
++                }
++                .exceptionOrNull()
++
++        assertThat(refused?.cause).isInstanceOf(NullPointerException::class.java)
++    }
++
+     @Test
+     fun testGetLockForPackage_samePackage() {
+         val packageName = "com.example.app"
+-- 
+2.47.3
+
