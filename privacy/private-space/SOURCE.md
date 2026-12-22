@@ -405,7 +405,7 @@ doubling to the same last wait of 51200 ms (ADR-464). Landed by `git am` on 2026
   planted unknown method fails. XML and strings: the module build is the check.
 - The info page of an app of another user gets no Compartments row: `privacy/exit`
   `packages-apps-Settings/0009`.
-- Not landed, not built.
+- Landed with `0015` to `0037` on 2026-12-17 (the branch section below); no image built.
 
 ## Patches (Slice 4: `PS-21`, `PS-23`)
 
@@ -433,7 +433,7 @@ input to the sessions itself (`InputMethodManager.invalidateInput`).
   time (all with a header); `PrivateSpaceMotionGate.java` is a created file.
 - Not read: the order of passed-on keys on a device; behaviour with a touch exploration service on; an accessibility
   overlay of a service that lies over the space takes the touches itself, outside this gate.
-- Not landed, not built; the behaviour is `PSP-020` on an image.
+- Landed with `0015` to `0037` on 2026-12-17 (the branch section below); the behaviour is `PSP-020` on an image.
 
 ## Patches (Slice 4: `PS-22`)
 
@@ -465,7 +465,7 @@ content description of the icon is not emptied (the withheld icon is no node, so
   `sendAccessibilityEventUnchecked` (the default delegate calls the internal method), the media controls, bubbles,
   running-apps list and the microphone and camera indicator of SystemUI (the plan's open list), and a service that
   cached the text before the flag was set (the parent announces the change; the cache drop is not measured).
-- Not landed, not built; the behaviour is `PSP-021` on an image.
+- Landed with `0015` to `0037` on 2026-12-17 (the branch section below); the behaviour is `PSP-021` on an image.
 
 ## Patches (Audit fixes: `PS-REV-19`..`PS-REV-36` and `PS-25`)
 
