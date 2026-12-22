@@ -1,0 +1,77 @@
+From 48aa12ac02312c56e30cc73e203c2b39e0f8b6d0 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Tue, 22 Dec 2026 17:50:50 +0100
+Subject: [PATCH] oblivios: the launcher calls answer a hidden profile as an
+ unused id
+
+PS-REV-72. getShortcutConfigActivities and pinShortcuts reached the home screen test, which throws for an id that no user has; getActivityLaunchIntentForAllApps gave an empty list for such an id and threw for the space. The access test now stands first. No host test reaches the code; the two-world probe does.
+
+Consumers: getShortcutConfigActivities, pinShortcuts, getActivityLaunchIntentForAllApps and getAvailableShortcuts are binder methods; canAccessProfile answers true for the own user and for every caller that could pass before, so only a refused caller gets another answer.
+Same pattern: getAvailableShortcuts had the form of the launch intent method and is changed with it. The archived app generator already tests canAccessProfile. The other callers of areShortcutsSupportedOnHomeScreen take the calling user.
+---
+ .../server/pm/LauncherAppsService.java        | 21 ++++++++++++++-----
+ 1 file changed, 16 insertions(+), 5 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/LauncherAppsService.java b/services/core/java/com/android/server/pm/LauncherAppsService.java
+index 7f023d9..3e7dd72 100644
+--- a/services/core/java/com/android/server/pm/LauncherAppsService.java
++++ b/services/core/java/com/android/server/pm/LauncherAppsService.java
+@@ -894,6 +894,11 @@ public class LauncherAppsService extends SystemService {
+         public ParceledListSlice getShortcutConfigActivities(
+                 String callingPackage, String packageName, UserHandle user)
+                 throws RemoteException {
++            // ObliviOS (ADR-462): first, so that a hidden profile answers as an unused id; the
++            // test below ends in an exception for an id that no user has (PS-REV-72).
++            if (!canAccessProfile(user.getIdentifier(), "Cannot retrieve activities")) {
++                return null;
++            }
+             // Not supported for user-profiles with items restricted on home screen.
+             if (!mShortcutServiceInternal.areShortcutsSupportedOnHomeScreen(user.getIdentifier())) {
+                 return null;
+@@ -1343,6 +1348,10 @@ public class LauncherAppsService extends SystemService {
+         @Override
+         public void pinShortcuts(String callingPackage, String packageName, List<String> ids,
+                 UserHandle targetUser) {
++            // ObliviOS (ADR-462): first, so that a hidden profile answers as an unused id (PS-REV-72).
++            if (!canAccessProfile(targetUser.getIdentifier(), "Cannot pin shortcuts")) {
++                return;
++            }
+             if (!mShortcutServiceInternal
+                     .areShortcutsSupportedOnHomeScreen(targetUser.getIdentifier())) {
+                 // Requires strict ACCESS_SHORTCUTS permission for user-profiles with items
+@@ -1352,9 +1361,6 @@ public class LauncherAppsService extends SystemService {
+                 ensureShortcutPermission(callingPackage);
+             }
+             ensureShortcutPermission(callingPackage);
+-            if (!canAccessProfile(targetUser.getIdentifier(), "Cannot pin shortcuts")) {
+-                return;
+-            }
+ 
+             mShortcutServiceInternal.pinShortcuts(getCallingUserId(),
+                     callingPackage, packageName, ids, targetUser.getIdentifier());
+@@ -1956,7 +1962,10 @@ public class LauncherAppsService extends SystemService {
+             List<AppLaunchInfo> availableApps = new ArrayList<>();
+             final int userId = user.getIdentifier();
+ 
+-            if (!mUserManagerInternal.isUserUnlocked(userId)) {
++            // ObliviOS (ADR-462): an inaccessible profile is answered as a locked one; upstream
++            // went on to a null list of the space and threw (PS-REV-72).
++            if (!canAccessProfile(userId, "Cannot retrieve activities")
++                    || !mUserManagerInternal.isUserUnlocked(userId)) {
+                 Log.d(TAG, "Unable to get apps, user " + userId + " not unlocked");
+                 return new ParceledListSlice<>(availableApps);
+             }
+@@ -2004,7 +2013,9 @@ public class LauncherAppsService extends SystemService {
+             List<ShortcutInfo> availableShortcuts = new ArrayList<>();
+             int userId = user.getIdentifier();
+ 
+-            if (!mUserManagerInternal.isUserUnlocked(userId)) {
++            // ObliviOS (ADR-462): as in getActivityLaunchIntentForAllApps (PS-REV-72).
++            if (!canAccessProfile(userId, "Cannot retrieve shortcuts")
++                    || !mUserManagerInternal.isUserUnlocked(userId)) {
+                 Log.d(TAG, "Unable to get shortcuts, user " + userId + " not unlocked");
+                 return new ParceledListSlice<>(availableShortcuts);
+             }
+-- 
+2.47.3
+

@@ -547,6 +547,14 @@ callback methods of the class do. A test is added to `AppFunctionManagerServiceI
 audit. Checked: `git apply --check` on the emulator tree, `check-defects.py`, `selfcheck.py --verify`. Not landed, not
 compiled, not run.
 
+## Launcher calls (2026-12-22, `frameworks-base/0061`, not landed)
+
+`PS-REV-72`: `getShortcutConfigActivities` and `pinShortcuts` reached the home screen test, which throws for an id that
+no user has, before the access test; `getActivityLaunchIntentForAllApps` gave an empty list for such an id and threw
+for the space. The access test `canAccessProfile` now stands first in the four methods (`getAvailableShortcuts` had the
+same form). A caller that could pass before still passes. Checked: `git apply --check` on the emulator tree,
+`check-defects.py`, `selfcheck.py --verify`. Not landed, not compiled, not run.
+
 ## Apply
 
 With no build running and clean build trees:
