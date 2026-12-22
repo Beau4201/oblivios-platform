@@ -1,0 +1,109 @@
+From 99461b86f78ba64437e8a3181623ca06b1321491 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Tue, 22 Dec 2026 17:47:20 +0100
+Subject: [PATCH] oblivios: the permission calls answer a hidden profile as an
+ unused id
+
+PS-REV-70. Ten IPermissionManager methods tested only that the user exists before the cross-user check, so the Private Space was refused while an unused id got an empty answer. No host test reaches the code; the two-world probe does.
+
+Consumers: existsForCaller, new; its users are setRuntimePermissionGranted, getPermissionFlags, getAllPermissionStates, isPermissionRevokedByPolicy, shouldShowRequestPermissionRationale, updatePermissionFlags, updatePermissionFlagsForAllApps and getAllowlistedRestrictedPermissions. A caller the cross-user check lets through is the same user or holds an interact-across-users permission, which may know the profile, so its answer is unchanged.
+Same pattern: checkUidPermission and checkPermission keep the plain test, they answer denied for both ids. The userExists helper of AppFunctionAccessService has the same form, is not measured and stays open under PS-REV-74.
+---
+ .../access/permission/PermissionService.kt    | 25 +++++++++++++------
+ 1 file changed, 17 insertions(+), 8 deletions(-)
+
+diff --git a/services/permission/java/com/android/server/permission/access/permission/PermissionService.kt b/services/permission/java/com/android/server/permission/access/permission/PermissionService.kt
+index 5784179..6d008ea 100644
+--- a/services/permission/java/com/android/server/permission/access/permission/PermissionService.kt
++++ b/services/permission/java/com/android/server/permission/access/permission/PermissionService.kt
+@@ -667,6 +667,15 @@ class PermissionService(private val service: AccessCheckingService) :
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): a hidden profile answers as an id that no user has, before the cross-user
++     * check can tell the two apart (PS-REV-70). Every caller that the check lets through may know
++     * the profile, so only a refused caller gets another answer than before.
++     */
++    private fun existsForCaller(userId: Int): Boolean =
++        userManagerInternal.exists(userId) &&
++            !userManagerInternal.hidesProfileFromCaller(Binder.getCallingUid(), userId)
++
+     /**
+      * Check whether a permission is granted, without any validation on caller.
+      *
+@@ -868,7 +877,7 @@ class PermissionService(private val service: AccessCheckingService) :
+             )
+         }
+ 
+-        if (!userManagerInternal.exists(userId)) {
++        if (!existsForCaller(userId)) {
+             Slog.w(LOG_TAG, "$methodName: Unknown user $userId")
+             return
+         }
+@@ -1205,7 +1214,7 @@ class PermissionService(private val service: AccessCheckingService) :
+         deviceId: String,
+         userId: Int,
+     ): Int {
+-        if (!userManagerInternal.exists(userId)) {
++        if (!existsForCaller(userId)) {
+             Slog.w(LOG_TAG, "getPermissionFlags: Unknown user $userId")
+             return 0
+         }
+@@ -1249,7 +1258,7 @@ class PermissionService(private val service: AccessCheckingService) :
+         deviceId: String,
+         userId: Int,
+     ): Map<String, PermissionState> {
+-        if (!userManagerInternal.exists(userId)) {
++        if (!existsForCaller(userId)) {
+             Slog.w(LOG_TAG, "getAllPermissionStates: Unknown user $userId")
+             return emptyMap()
+         }
+@@ -1298,7 +1307,7 @@ class PermissionService(private val service: AccessCheckingService) :
+         deviceId: String,
+         userId: Int,
+     ): Boolean {
+-        if (!userManagerInternal.exists(userId)) {
++        if (!existsForCaller(userId)) {
+             Slog.w(LOG_TAG, "isPermissionRevokedByPolicy: Unknown user $userId")
+             return false
+         }
+@@ -1348,7 +1357,7 @@ class PermissionService(private val service: AccessCheckingService) :
+         deviceId: String,
+         userId: Int,
+     ): Boolean {
+-        if (!userManagerInternal.exists(userId)) {
++        if (!existsForCaller(userId)) {
+             Slog.w(LOG_TAG, "shouldShowRequestPermissionRationale: Unknown user $userId")
+             return false
+         }
+@@ -1447,7 +1456,7 @@ class PermissionService(private val service: AccessCheckingService) :
+             )
+         }
+ 
+-        if (!userManagerInternal.exists(userId)) {
++        if (!existsForCaller(userId)) {
+             Slog.w(LOG_TAG, "updatePermissionFlags: Unknown user $userId")
+             return
+         }
+@@ -1568,7 +1577,7 @@ class PermissionService(private val service: AccessCheckingService) :
+             )
+         }
+ 
+-        if (!userManagerInternal.exists(userId)) {
++        if (!existsForCaller(userId)) {
+             Slog.w(LOG_TAG, "updatePermissionFlagsForAllApps: Unknown user $userId")
+             return
+         }
+@@ -1677,7 +1686,7 @@ class PermissionService(private val service: AccessCheckingService) :
+         Preconditions.checkFlagsArgument(allowlistedFlags, PERMISSION_ALLOWLIST_MASK)
+         Preconditions.checkArgumentNonnegative(userId, "userId cannot be null")
+ 
+-        if (!userManagerInternal.exists(userId)) {
++        if (!existsForCaller(userId)) {
+             Slog.w(LOG_TAG, "AllowlistedRestrictedPermission api: Unknown user $userId")
+             return null
+         }
+-- 
+2.47.3
+

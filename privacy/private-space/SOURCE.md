@@ -527,6 +527,17 @@ code only. The number follows `0056` of the branch `agy/ps-audit-fixes-20261220`
 2026-12-22 (owner; `git am`, head `frameworks/base` `dced181ac949`). `0058` stubs the second array method of the same
 mock (`getBlockedPrivateSpaceUserIdsLocked`), landed the same day (head `3f1ed56c8e75`).
 
+## Permission calls (2026-12-22, `frameworks-base/0059`, not landed)
+
+`PS-REV-70`: ten methods of `IPermissionManager` answered an unused id at once and refused the Private Space with a
+`SecurityException`, because the test that the user exists stands before the cross-user check. They now ask
+`existsForCaller`, which also answers no for a hidden profile that the caller may not know
+(`UserManagerInternal.hidesProfileFromCaller`). Every caller that the cross-user check lets through is the same user or
+holds an interact-across-users permission, so only a refused caller gets another answer. `checkPermission` and
+`checkUidPermission` keep the plain test: they answer denied for both. The same form in `AppFunctionAccessService` is
+not measured and not changed. Checked: `git apply --check` on the emulator tree, `check-defects.py`,
+`selfcheck.py --verify`. Not landed, not compiled, not run.
+
 ## Apply
 
 With no build running and clean build trees:
