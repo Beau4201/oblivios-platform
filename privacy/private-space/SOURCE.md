@@ -555,6 +555,14 @@ for the space. The access test `canAccessProfile` now stands first in the four m
 same form). A caller that could pass before still passes. Checked: `git apply --check` on the emulator tree,
 `check-defects.py`, `selfcheck.py --verify`. Not landed, not compiled, not run.
 
+## Calls about another user's package (2026-12-22, `frameworks-base/0062`, not landed)
+
+`PS-REV-75`: `isAutoRevokeExempted` and `setAutoRevokeExempted` tested no user, so an installer of record read and set
+the auto revoke state of a package of any user; `isPackageAllowedToAccessCalendarForUser` looked the package up before
+it refused a foreign caller. All three now ask for the cross-user permission first. `startViewCalendarEventInManagedProfile`
+calls the calendar method with a cleared identity and is not affected. Checked: `git apply --check` on the emulator
+tree, `check-defects.py`, `selfcheck.py --verify`. Not landed, not compiled, not run.
+
 ## Apply
 
 With no build running and clean build trees:

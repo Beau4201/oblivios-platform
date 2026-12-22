@@ -1,0 +1,71 @@
+From 104ad119b483bfe72c4ffc88fb1bf2fc8ed2c50c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Tue, 22 Dec 2026 17:51:53 +0100
+Subject: [PATCH] oblivios: calls about a package of another user ask for that
+ right first
+
+PS-REV-75. The auto revoke calls tested no user at all, so an installer read and set the state of a package of the space; the calendar call looked the package up before it refused. No host test reaches the code; the two-world probe does.
+
+Consumers: enforceAutoRevokeUser, new; used by isAutoRevokeExempted and setAutoRevokeExempted. isPackageAllowedToAccessCalendarForUser has one caller in its class, startViewCalendarEventInManagedProfile, which asks with a cleared identity as the system and so passes. A caller that asks about its own user is unchanged.
+Same pattern: getRegisteredAttributionSourceCount tests a permission of its own and names no user. The other calls of PermissionManagerService that name a user delegate to PermissionService, which tests it. Other package lookups before a user test were not swept.
+---
+ .../pm/permission/PermissionManagerService.java    | 14 ++++++++++++++
+ .../devicepolicy/DevicePolicyManagerService.java   |  7 +++++++
+ 2 files changed, 21 insertions(+)
+
+diff --git a/services/core/java/com/android/server/pm/permission/PermissionManagerService.java b/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
+index e1490f5..d5ae520 100644
+--- a/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
++++ b/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
+@@ -301,6 +301,7 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+     public boolean setAutoRevokeExempted(
+             @NonNull String packageName, boolean exempted, int userId) {
+         Objects.requireNonNull(packageName);
++        enforceAutoRevokeUser(userId);
+ 
+         final AndroidPackage pkg = mPackageManagerInt.getPackage(packageName);
+         final int callingUid = Binder.getCallingUid();
+@@ -361,9 +362,22 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+         return true;
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): the auto revoke calls name a user and upstream tested none, so an installer
++     * read and set the state of a package of any user, the Private Space included (PS-REV-75). Asked
++     * before the package is looked up, so that every other user id answers alike.
++     */
++    private void enforceAutoRevokeUser(int userId) {
++        if (userId != UserHandle.getUserId(Binder.getCallingUid())) {
++            mContext.enforceCallingOrSelfPermission(Manifest.permission.INTERACT_ACROSS_USERS,
++                    "auto revoke state of another user");
++        }
++    }
++
+     @Override
+     public boolean isAutoRevokeExempted(@NonNull String packageName, int userId) {
+         Objects.requireNonNull(packageName);
++        enforceAutoRevokeUser(userId);
+ 
+         final AndroidPackage pkg = mPackageManagerInt.getPackage(packageName);
+         final int callingUid = Binder.getCallingUid();
+diff --git a/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java b/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java
+index 4dd03aa..5bf5074 100644
+--- a/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java
++++ b/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java
+@@ -20189,6 +20189,13 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
+         }
+         Preconditions.checkStringNotEmpty(packageName, "Package name is null or empty");
+         Preconditions.checkArgumentNonnegative(userId, "Invalid userId");
++        // ObliviOS (ADR-462): another user is asked for before the package is looked up, else a
++        // refusal tells that the user holds it (PS-REV-75).
++        if (getCallerIdentity().getUserId() != userId) {
++            Preconditions.checkCallAuthorization(
++                    hasCallingOrSelfPermission(permission.INTERACT_ACROSS_USERS)
++                            || hasCallingOrSelfPermission(permission.INTERACT_ACROSS_USERS_FULL));
++        }
+ 
+         final int packageUid;
+         try (var snapshot = mInjector.getPackageManagerLocal().withUnfilteredSnapshot()) {
+-- 
+2.47.3
+
