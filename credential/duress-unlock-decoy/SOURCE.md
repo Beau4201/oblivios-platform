@@ -1360,6 +1360,14 @@ and at neither with it (other symbols stay unresolved, the module's libraries ar
 on 2026-12-22 (owner; head `frameworks/base` `c8129b147191`). The module build of that day reports no error in this
 file and fails on `AppProfilesControllerTest` (`privacy/app-profiles`, `0027`); no test run.
 
+## Fix 2026-12-22: the set-up of two upstream test classes (`frameworks-base/0091`)
+
+The first run of the classes that the patches touch (emulator, 2026-12-22): `LockSettingsShellCommandTest` failed 17 of
+17, since it mocks the package-private `LockSettingsStorage` that `0001` added to the command (needs a shared class
+loader), and `UserControllerTest` crashed on `LocalServices.getService(ActivityManagerInternal.class)` in a test that
+did not register it, which ends the whole class. Test code only. Landed on the emulator tree on 2026-12-22 (owner; `git
+am`, head `frameworks/base` `dced181ac949`).
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why

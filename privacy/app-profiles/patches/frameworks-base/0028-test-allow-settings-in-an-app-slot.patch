@@ -1,0 +1,31 @@
+From 09a0fb372bae4d89aa08ce6186691f084ffe19e0 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Tue, 22 Dec 2026 15:02:15 +0100
+Subject: [PATCH] test: allow settings in an app slot
+
+The slot allowlist holds Settings on purpose (AP-03); its components are off
+in a slot (AP-REV-15). The test still refused it.
+
+Consumers: none; test code only.
+Same pattern: the other asserts of the test hold.
+---
+ .../com/android/server/pm/UserSystemPackageInstallerTest.java  | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java b/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
+index 919643f..a0acb2c 100644
+--- a/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
++++ b/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
+@@ -583,7 +583,8 @@ public class UserSystemPackageInstallerTest {
+         assertTrue(allowlisted.contains("com.android.systemui"));
+         assertFalse(allowlisted.contains("com.android.providers.media.module"));
+         assertFalse(allowlisted.contains("com.android.providers.contacts"));
+-        assertFalse(allowlisted.contains("com.android.settings"));
++        // ObliviOS (ADR-371): installed for the screens that create its context; its components are off
++        assertTrue(allowlisted.contains("com.android.settings"));
+         assertFalse(allowlisted.contains("com.android.launcher3"));
+         assertFalse(allowlisted.contains("com.android.inputmethod.latin"));
+ 
+-- 
+2.47.3
+

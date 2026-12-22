@@ -1,0 +1,67 @@
+From 564a6a6bec80dc66c04a9282015d49f2fb2ea559 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Tue, 22 Dec 2026 15:02:15 +0100
+Subject: [PATCH] test: know the Private Space gates
+
+The upstream accessibility tests did not know the Private Space gates: a
+mock ran the package-private methods of the policy, and the expected chain
+of the input filter lacked the motion gate.
+
+Consumers: none; test code only.
+Same pattern: every red accessibility class of the run of 2026-12-22.
+---
+ .../AbstractAccessibilityServiceConnectionTest.java          | 5 +++++
+ .../server/accessibility/AccessibilityInputFilterTest.java   | 2 +-
+ .../server/accessibility/AccessibilityWindowManagerTest.java | 5 +++++
+ 3 files changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java b/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java
+index c3e1875..49efdb3 100644
+--- a/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java
++++ b/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java
+@@ -200,7 +200,12 @@ public class AbstractAccessibilityServiceConnectionTest {
+ 
+     @Before
+     public void setup() {
++        // ObliviOS (ADR-462): the package-private methods of the services are stubbed or mocked only with a
++        // shared class loader
++        System.setProperty("dexmaker.share_classloader", "true");
+         MockitoAnnotations.initMocks(this);
++        // ObliviOS (ADR-462): no Private Space is closed to the service
++        when(mMockSecurityPolicy.getBlockedPrivateSpaceUserIdsLocked()).thenReturn(new int[0]);
+ 
+         when(mMockSystemSupport.getCurrentUserIdLocked()).thenReturn(USER_ID);
+         when(mMockSystemSupport.getKeyEventDispatcher()).thenReturn(mMockKeyEventDispatcher);
+diff --git a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityInputFilterTest.java b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityInputFilterTest.java
+index 66fcf94..2a68c94 100644
+--- a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityInputFilterTest.java
++++ b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityInputFilterTest.java
+@@ -128,7 +128,7 @@ public class AccessibilityInputFilterTest {
+     // The expected order of EventStreamTransformations.
+     private final Class[] mExpectedEventHandlerTypes =
+             {MagnificationKeyHandler.class, KeyboardInterceptor.class, MotionEventInjector.class,
+-                    FullScreenMagnificationGestureHandler.class, TouchExplorer.class,
++                    FullScreenMagnificationGestureHandler.class, PrivateSpaceMotionGate.class, TouchExplorer.class,
+                     AutoclickController.class, AccessibilityInputFilter.class};
+ 
+     @Mock private WindowManagerInternal.AccessibilityControllerInternal mMockA11yController;
+diff --git a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java
+index 93cd7d5..1826409 100644
+--- a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java
++++ b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java
+@@ -150,7 +150,12 @@ public class AccessibilityWindowManagerTest {
+ 
+     @Before
+     public void setUp() throws RemoteException {
++        // ObliviOS (ADR-462): the package-private methods of the services are stubbed or mocked only with a
++        // shared class loader
++        System.setProperty("dexmaker.share_classloader", "true");
+         MockitoAnnotations.initMocks(this);
++        // ObliviOS (ADR-462): no Private Space on this device
++        when(mMockA11ySecurityPolicy.getPrivateSpaceUserIds(anyInt())).thenReturn(new int[0]);
+         when(mMockA11yUserManager.getCurrentUserIdLocked()).thenReturn(USER_SYSTEM_ID);
+         when(mMockA11ySecurityPolicy.resolveCallingUserIdEnforcingPermissionsLocked(
+                 USER_PROFILE)).thenReturn(USER_PROFILE_PARENT);
+-- 
+2.47.3
+

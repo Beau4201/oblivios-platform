@@ -518,6 +518,14 @@ Verification on host (2026-12-17, branch `agy/private-space-fixes`):
 - Landed on the primary tree on 2026-12-17, `0015..0037` with Settings `0004`, `0005`, DnsResolver `0001`, `0002` and the Exit app: heads `frameworks/base` `9c72c2a48f93`, Settings `56162b926a73`, DnsResolver `8a4d3dca2f6d`, `vendor/oblivios/exit` `fde3e7ca1619`. The module build (`tools/build-vm/build-private-space-modules.sh` of foundation) passes, the `clang` compile of the resolver included.
 - Not yet run: GTests and module tests, image build, emulator and physical-device validation.
 
+## Upstream accessibility tests and the gates (`frameworks-base/0057`, 2026-12-22)
+
+The first run of the upstream classes on the gates (emulator, 2026-12-22): `AccessibilityWindowManagerTest` failed 58 of
+58, `AbstractAccessibilityServiceConnectionTest` 11 of 49, `AccessibilityInputFilterTest` 2 of 24. The mocks of the
+policy ran its package-private methods, and the expected chain of the input filter lacked `PrivateSpaceMotionGate`. Test
+code only. The number follows `0056` of the branch `agy/ps-audit-fixes-20261220`. Landed on the emulator tree on
+2026-12-22 (owner; `git am`, head `frameworks/base` `dced181ac949`).
+
 ## Apply
 
 With no build running and clean build trees:
