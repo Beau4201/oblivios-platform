@@ -1,0 +1,81 @@
+From 2707d353932753d7a1ba94cd675809e8ccbcb3f9 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 20:54:26 +0100
+Subject: [PATCH] tripwire: keep the decoy photo out of the listing of Files
+
+ADR-472. ExternalStorageProvider asks MediaProvider for the path of the
+decoy photo, at most once in five seconds, and hides that document on the
+primary shared storage. Without an answer it hides nothing more than before.
+
+Consumers: shouldHideDocument is read by the listing, search and tree
+checks of FileSystemProvider; its earlier answers are unchanged.
+Same pattern: the images and documents screens of Files are filtered in
+MediaProvider.
+---
+ .../ExternalStorageProvider.java              | 34 ++++++++++++++++++-
+ 1 file changed, 33 insertions(+), 1 deletion(-)
+
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index 6fe19b9..fbc9dfd 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -37,6 +37,7 @@ import android.os.Binder;
+ import android.os.Bundle;
+ import android.os.CancellationSignal;
+ import android.os.Environment;
++import android.os.SystemClock;
+ import android.os.UserHandle;
+ import android.os.UserManager;
+ import android.os.storage.DiskInfo;
+@@ -102,6 +103,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+             new Uri.Builder().scheme(ContentResolver.SCHEME_CONTENT).authority(AUTHORITY).build();
+ 
+     private static final String PRIMARY_EMULATED_STORAGE_PATH = "/storage/emulated/";
++    private static final long DECOY_PATH_TTL_MS = 5_000L;
+ 
+     private static final String STORAGE_PATH = "/storage/";
+ 
+@@ -367,12 +369,42 @@ public class ExternalStorageProvider extends FileSystemProvider {
+         try {
+             final RootInfo root = getRootFromDocId(documentId);
+             final String canonicalPath = getPathFromDocId(documentId);
+-            return isRestrictedPath(root.rootId, canonicalPath);
++            return isRestrictedPath(root.rootId, canonicalPath)
++                    || isTripwireDecoy(root.rootId, canonicalPath);
+         } catch (Exception e) {
+             return true;
+         }
+     }
+ 
++    // ObliviOS (ADR-472): Files never lists the decoy photo of Tripwire; MediaProvider knows it.
++    private String mDecoyPath;
++    private long mDecoyPathAskedAt;
++
++    private synchronized String decoyPath() {
++        final long now = SystemClock.elapsedRealtime();
++        if (mDecoyPathAskedAt == 0 || now - mDecoyPathAskedAt > DECOY_PATH_TTL_MS) {
++            mDecoyPathAskedAt = now;
++            try {
++                final Bundle answer = getContext().getContentResolver()
++                        .call(MediaStore.AUTHORITY, "oblivios_tripwire_path", null, null);
++                mDecoyPath = answer == null ? null : answer.getString("path");
++            } catch (RuntimeException e) {
++                Log.w(TAG, "no answer on the decoy path", e);
++            }
++        }
++        return mDecoyPath;
++    }
++
++    private boolean isTripwireDecoy(String rootId, String canonicalPath) {
++        if (!ROOT_ID_PRIMARY_EMULATED.equalsIgnoreCase(rootId) || canonicalPath == null) {
++            return false;
++        }
++        final String decoy = decoyPath();
++        return decoy != null && decoy.equalsIgnoreCase(
++                Paths.get(PRIMARY_EMULATED_STORAGE_PATH + UserHandle.myUserId(), canonicalPath)
++                        .toString());
++    }
++
+     /**
+      * Based on the given root id and path, we restrict path access if file is Android/data or
+      * Android/obb or Android/sandbox or one of their subdirectories.

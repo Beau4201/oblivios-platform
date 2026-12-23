@@ -1,0 +1,505 @@
+From 72dd5dd67dddc7cbc4d98e3f4ad4381593656dd5 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 20:53:56 +0100
+Subject: [PATCH] tripwire: keep a decoy photo in the camera folder and report
+ who opens it
+
+ADR-472. system_server arms it through call(). The picture is made on the
+phone, without metadata, with the name of a camera file. It is left out of
+the image and file queries of system apps and of the apps the system names,
+of the photo picker and of the screens of Files. An open by another app,
+through FUSE, the provider or a thumbnail, is sent to system_server by a
+broadcast with the identity of the sender, once a minute per uid.
+
+Consumers: callInternal gains two methods; getQueryBuilderInternal adds a
+clause for the images and files matches only; onFileOpenForFuse,
+openFileAndEnforcePathPermissionsHelper and ensureThumbnail only report;
+queryDocument, queryChildDocuments, queryRecentDocuments and
+querySearchDocuments keep their rows under the platform view;
+createMediaQueryBuilder and createMediaQueryBuilderForMediaSets of the
+picker leave the row out.
+Same pattern: the download cursor of the picker reads no images, and audio
+and video queries cannot hold the row.
+---
+ .../media/MediaDocumentsProvider.java         |  30 ++
+ .../providers/media/MediaProvider.java        |  47 ++++
+ .../android/providers/media/TripwireBait.java | 262 ++++++++++++++++++
+ .../photopicker/data/ExternalDbFacade.java    |  12 +
+ 4 files changed, 351 insertions(+)
+ create mode 100644 src/com/android/providers/media/TripwireBait.java
+
+diff --git a/src/com/android/providers/media/MediaDocumentsProvider.java b/src/com/android/providers/media/MediaDocumentsProvider.java
+index fca7e6a..5d3e6b3 100644
+--- a/src/com/android/providers/media/MediaDocumentsProvider.java
++++ b/src/com/android/providers/media/MediaDocumentsProvider.java
+@@ -696,8 +696,16 @@ public class MediaDocumentsProvider extends DocumentsProvider {
+         return result;
+     }
+ 
++    // ObliviOS (ADR-472): these four fill the screens of Files, which never show the decoy photo of Tripwire
+     @Override
+     public Cursor queryDocument(String docId, String[] projection) throws FileNotFoundException {
++        try (TripwireBait.AutoScope scope = TripwireBait.platformView()) {
++            return queryDocumentRows(docId, projection);
++        }
++    }
++
++    private Cursor queryDocumentRows(String docId, String[] projection)
++            throws FileNotFoundException {
+         enforceShellRestrictions();
+         final ContentResolver resolver = getContext().getContentResolver();
+         final MatrixCursor result = new MatrixCursor(resolveDocumentProjection(projection));
+@@ -826,6 +834,13 @@ public class MediaDocumentsProvider extends DocumentsProvider {
+     @Override
+     public Cursor queryChildDocuments(String docId, String[] projection, String sortOrder)
+             throws FileNotFoundException {
++        try (TripwireBait.AutoScope scope = TripwireBait.platformView()) {
++            return queryChildDocumentRows(docId, projection, sortOrder);
++        }
++    }
++
++    private Cursor queryChildDocumentRows(String docId, String[] projection, String sortOrder)
++            throws FileNotFoundException {
+         enforceShellRestrictions();
+         final ContentResolver resolver = getContext().getContentResolver();
+         final MatrixCursor result = new MatrixCursor(resolveDocumentProjection(projection));
+@@ -943,6 +958,14 @@ public class MediaDocumentsProvider extends DocumentsProvider {
+     public Cursor queryRecentDocuments(String rootId, String[] projection,
+             @Nullable Bundle queryArgs, @Nullable CancellationSignal signal)
+             throws FileNotFoundException {
++        try (TripwireBait.AutoScope scope = TripwireBait.platformView()) {
++            return queryRecentDocumentRows(rootId, projection, queryArgs, signal);
++        }
++    }
++
++    private Cursor queryRecentDocumentRows(String rootId, String[] projection,
++            @Nullable Bundle queryArgs, @Nullable CancellationSignal signal)
++            throws FileNotFoundException {
+         enforceShellRestrictions();
+         final ContentResolver resolver = getContext().getContentResolver();
+         final MatrixCursor result = new MatrixCursor(resolveDocumentProjection(projection));
+@@ -1017,6 +1040,13 @@ public class MediaDocumentsProvider extends DocumentsProvider {
+     @Override
+     public Cursor querySearchDocuments(String rootId, String[] projection, Bundle queryArgs)
+             throws FileNotFoundException {
++        try (TripwireBait.AutoScope scope = TripwireBait.platformView()) {
++            return querySearchDocumentRows(rootId, projection, queryArgs);
++        }
++    }
++
++    private Cursor querySearchDocumentRows(String rootId, String[] projection, Bundle queryArgs)
++            throws FileNotFoundException {
+         enforceShellRestrictions();
+         final ContentResolver resolver = getContext().getContentResolver();
+         final MatrixCursor result = new MatrixCursor(resolveDocumentProjection(projection));
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 4e025a8..f6903af 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -1722,6 +1722,8 @@ public class MediaProvider extends ContentProvider {
+         } else {
+             mTranscodeHelper = new TranscodeHelperNoOp();
+         }
++        // ObliviOS (ADR-472): the decoy photo of Tripwire
++        mTripwireBait = new TripwireBait(context, this::scanFileAsMediaProvider);
+ 
+         final IntentFilter packageFilter = new IntentFilter();
+         packageFilter.setPriority(10);
+@@ -7162,6 +7164,23 @@ public class MediaProvider extends ContentProvider {
+ 
+         filterGeolocationClauses(qb, extras, type);
+ 
++        // ObliviOS (ADR-472): the decoy photo of Tripwire is in the images and the files only
++        String bait = TripwireBait.path();
++        if (bait != null) {
++            switch (match) {
++                case IMAGES_MEDIA:
++                case IMAGES_MEDIA_ID:
++                case FILES:
++                case FILES_ID:
++                    if (mTripwireBait.isHiddenFrom(mCallingIdentity.get().uid)) {
++                        appendWhereStandalone(qb, FileColumns.DATA + " IS NOT ?", bait);
++                    }
++                    break;
++                default:
++                    break;
++            }
++        }
++
+         return qb;
+     }
+ 
+@@ -7851,6 +7870,26 @@ public class MediaProvider extends ContentProvider {
+ 
+     private Bundle callInternal(String method, String arg, Bundle extras) {
+         switch (method) {
++            // ObliviOS (ADR-472): only system_server arms the decoy photo of Tripwire
++            case TripwireBait.METHOD_ARM: {
++                if (Binder.getCallingUid() != Process.SYSTEM_UID) {
++                    throw new SecurityException("only the system arms the decoy");
++                }
++                final boolean arm = extras.getBoolean(TripwireBait.EXTRA_ARM);
++                final String[] hidden = extras.getStringArray(TripwireBait.EXTRA_HIDDEN);
++                if (hidden != null) {
++                    BackgroundThread.getHandler().post(() -> mTripwireBait.configure(arm, hidden));
++                }
++                return null;
++            }
++            case TripwireBait.METHOD_PATH: {
++                if (!mTripwireBait.mayKnowPath(Binder.getCallingUid())) {
++                    return null;
++                }
++                final Bundle result = new Bundle();
++                result.putString(TripwireBait.EXTRA_PATH, TripwireBait.path());
++                return result;
++            }
+             case MediaStore.RESOLVE_PLAYLIST_MEMBERS_CALL: {
+                 return getResultForResolvePlaylistMembers(extras);
+             }
+@@ -11344,6 +11383,9 @@ public class MediaProvider extends ContentProvider {
+ 
+         Trace.beginSection("MP.ensureThumbnail");
+         checkAccessForThumbnail(uri, match, signal);
++        if (match == IMAGES_MEDIA_ID || match == FILES_ID) {
++            mTripwireBait.noteRow(ContentUris.parseId(uri), Binder.getCallingUid());
++        }
+         final LocalCallingIdentity token = clearLocalCallingIdentity();
+         try {
+             switch (match) {
+@@ -11733,6 +11775,7 @@ public class MediaProvider extends ContentProvider {
+         } else {
+             checkAccess(redactedUri, Bundle.EMPTY, file, false);
+         }
++        mTripwireBait.noteOpen(file.getPath(), Binder.getCallingUid());
+ 
+         // We don't check ownership for files with IS_PENDING set by FUSE
+         if (isPending && !isPendingFromFuse(file)) {
+@@ -12498,6 +12541,9 @@ public class MediaProvider extends ContentProvider {
+             if (isSuccess && logTransformsMetrics) {
+                 notifyTranscodeHelperOnFileOpen(path, ioPath, originalUid, transformsReason);
+             }
++            if (isSuccess) {
++                mTripwireBait.noteOpen(path, originalUid);
++            }
+             restoreLocalCallingIdentity(token);
+         }
+     }
+@@ -13730,6 +13776,7 @@ public class MediaProvider extends ContentProvider {
+     private ConfigStore mConfigStore;
+     private PickerSyncController mPickerSyncController;
+     private TranscodeHelper mTranscodeHelper;
++    private TripwireBait mTripwireBait;
+     private PhotoPickerTranscodeHelper mPhotoPickerTranscodeHelper;
+     private MediaGrants mMediaGrants;
+     private FilesOwnershipUtils mFilesOwnershipUtils;
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+new file mode 100644
+index 0000000..08a60bd
+--- /dev/null
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -0,0 +1,262 @@
++/*
++ * Copyright (C) 2026 ObliviOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.providers.media;
++
++import android.annotation.NonNull;
++import android.annotation.Nullable;
++import android.app.BroadcastOptions;
++import android.content.Context;
++import android.content.Intent;
++import android.content.SharedPreferences;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
++import android.graphics.Bitmap;
++import android.graphics.Canvas;
++import android.graphics.LinearGradient;
++import android.graphics.Paint;
++import android.graphics.Shader;
++import android.net.Uri;
++import android.os.Binder;
++import android.os.Environment;
++import android.os.Process;
++import android.os.SystemClock;
++import android.os.UserHandle;
++import android.util.ArraySet;
++import android.util.Log;
++import android.util.SparseLongArray;
++
++import com.android.modules.utils.build.SdkLevel;
++
++import java.io.File;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.io.OutputStream;
++import java.security.SecureRandom;
++import java.text.SimpleDateFormat;
++import java.util.Arrays;
++import java.util.Date;
++import java.util.Locale;
++import java.util.Random;
++import java.util.Set;
++import java.util.function.Function;
++
++/**
++ * ObliviOS (ADR-472): the decoy photo of Tripwire. A made-up picture with the name of a camera file lies in DCIM/Camera
++ * of the owner's user. System apps, the photo picker and the apps that system_server names do not see it; an open of it
++ * by another app is sent to Tripwire. It holds nothing of the owner and no metadata.
++ */
++public final class TripwireBait {
++    private static final String TAG = "TripwireBait";
++
++    static final String METHOD_ARM = "oblivios_tripwire_arm";
++    static final String METHOD_PATH = "oblivios_tripwire_path";
++    static final String EXTRA_ARM = "arm";
++    static final String EXTRA_HIDDEN = "hidden";
++    static final String EXTRA_PATH = "path";
++
++    private static final String ACTION = "org.oblivios.action.TRIPWIRE_STORAGE_BAIT";
++    private static final String EXTRA_UID = "org.oblivios.extra.TARGET_UID";
++    private static final String STORAGE_PROVIDER = "com.android.externalstorage";
++    private static final String PREFS = "oblivios_tripwire";
++    private static final String KEY_PATH = "path";
++    private static final String KEY_ID = "id";
++    private static final String KEY_HIDDEN = "hidden";
++    private static final long REPORT_INTERVAL_MS = 60_000L;
++
++    private static final ThreadLocal<Boolean> sPlatformView = new ThreadLocal<>();
++    @Nullable
++    private static volatile String sPath;
++
++    private final Context mContext;
++    private final Function<File, Uri> mScan;
++    private final SharedPreferences mPrefs;
++    private final SparseLongArray mReported = new SparseLongArray();
++    private volatile long mId;
++    private volatile Set<String> mHidden;
++
++    TripwireBait(@NonNull Context context, @NonNull Function<File, Uri> scan) {
++        mContext = context;
++        mScan = scan;
++        mPrefs = context.createDeviceProtectedStorageContext()
++                .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
++        sPath = mPrefs.getString(KEY_PATH, null);
++        mId = mPrefs.getLong(KEY_ID, -1);
++        mHidden = new ArraySet<>(mPrefs.getStringSet(KEY_HIDDEN, Set.of()));
++    }
++
++    /** The path of the planted picture, or null. */
++    @Nullable
++    public static String path() {
++        return sPath;
++    }
++
++    /** While it is open, the queries of this thread are those of a platform screen, which never shows the picture. */
++    static AutoScope platformView() {
++        sPlatformView.set(Boolean.TRUE);
++        return () -> sPlatformView.remove();
++    }
++
++    interface AutoScope extends AutoCloseable {
++        @Override
++        void close();
++    }
++
++    /** True when the picture is not to be shown to this caller. */
++    boolean isHiddenFrom(int uid) {
++        if (sPlatformView.get() == Boolean.TRUE) {
++            return true;
++        }
++        // MediaProvider itself has to see the row, or a scan would add it twice; shell and system are no apps.
++        if (uid == Process.myUid() || UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {
++            return false;
++        }
++        PackageManager pm = mContext.getPackageManager();
++        final long token = Binder.clearCallingIdentity();
++        try {
++            String[] packages = pm.getPackagesForUid(uid);
++            if (packages == null) {
++                return false;
++            }
++            for (String name : packages) {
++                if (mHidden.contains(name)) {
++                    return true;
++                }
++                try {
++                    if ((pm.getApplicationInfo(name, 0).flags & ApplicationInfo.FLAG_SYSTEM) != 0) {
++                        return true;
++                    }
++                } catch (PackageManager.NameNotFoundException ignored) {
++                    // A package of another user: it decides nothing here.
++                }
++            }
++            return false;
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
++    /** Whether this caller may learn the path: the storage provider of the system, which keeps the file out of Files. */
++    boolean mayKnowPath(int uid) {
++        if (uid == Process.SYSTEM_UID) {
++            return true;
++        }
++        String[] packages = mContext.getPackageManager().getPackagesForUid(uid);
++        return packages != null && Arrays.asList(packages).contains(STORAGE_PROVIDER) && isHiddenFrom(uid);
++    }
++
++    /**
++     * The word of system_server: the apps the picture is kept from, and with arm that it is to be there. Without arm a
++     * device that never had it stays without it. Call on a background thread.
++     */
++    synchronized void configure(boolean arm, @NonNull String[] hidden) {
++        mHidden = new ArraySet<>(hidden);
++        mPrefs.edit().putStringSet(KEY_HIDDEN, mHidden).apply();
++        String current = sPath;
++        if (current == null && !arm) {
++            return;
++        }
++        if (current == null || !new File(current).isFile()) {
++            plant();
++        }
++    }
++
++    private void plant() {
++        Random random = new SecureRandom();
++        File directory = new File(Environment.getExternalStorageDirectory(), "DCIM/Camera");
++        String name = "IMG_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".jpg";
++        File file = new File(directory, name);
++        if (!directory.isDirectory() && !directory.mkdirs()) {
++            Log.w(TAG, "no camera directory");
++            return;
++        }
++        if (file.exists()) {
++            return;
++        }
++        // Known as the decoy before it exists, so that no hidden caller sees it in between.
++        sPath = file.getAbsolutePath();
++        mId = -1;
++        Bitmap bitmap = Bitmap.createBitmap(1024, 768, Bitmap.Config.ARGB_8888);
++        Paint paint = new Paint();
++        paint.setShader(new LinearGradient(0, 0, random.nextInt(1024), 768,
++                0xff000000 | random.nextInt(0x1000000), 0xff000000 | random.nextInt(0x1000000),
++                Shader.TileMode.MIRROR));
++        new Canvas(bitmap).drawPaint(paint);
++        try (OutputStream out = new FileOutputStream(file)) {
++            // A compressed bitmap carries no EXIF: no place, no time of taking, no device.
++            bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out);
++        } catch (IOException e) {
++            Log.w(TAG, "decoy picture not written", e);
++            file.delete();
++            sPath = null;
++            return;
++        } finally {
++            bitmap.recycle();
++        }
++        Uri uri = mScan.apply(file);
++        mId = uri == null ? -1 : parseId(uri);
++        mPrefs.edit().putString(KEY_PATH, sPath).putLong(KEY_ID, mId).apply();
++    }
++
++    private static long parseId(Uri uri) {
++        try {
++            return Long.parseLong(uri.getLastPathSegment());
++        } catch (NumberFormatException e) {
++            return -1;
++        }
++    }
++
++    /** An app opened a file; when it is the picture, Tripwire hears of it. */
++    void noteOpen(@Nullable String opened, int uid) {
++        String current = sPath;
++        if (current != null && current.equalsIgnoreCase(opened)) {
++            report(uid);
++        }
++    }
++
++    /** As noteOpen, for a thumbnail that is asked for by its row. */
++    void noteRow(long id, int uid) {
++        if (sPath != null && id == mId) {
++            report(uid);
++        }
++    }
++
++    private void report(int uid) {
++        if (!SdkLevel.isAtLeastU() || UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID
++                || uid == Process.myUid() || isHiddenFrom(uid)) {
++            return;
++        }
++        long now = SystemClock.elapsedRealtime();
++        synchronized (mReported) {
++            long last = mReported.get(uid, -REPORT_INTERVAL_MS);
++            if (now - last < REPORT_INTERVAL_MS) {
++                return;
++            }
++            mReported.put(uid, now);
++        }
++        Intent intent = new Intent(ACTION)
++                .setPackage("android")
++                .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY)
++                .putExtra(EXTRA_UID, uid);
++        final long token = Binder.clearCallingIdentity();
++        try {
++            mContext.sendBroadcast(intent, null,
++                    BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle());
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++}
+diff --git a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
+index 4fe14ac..5723909 100644
+--- a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
++++ b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
+@@ -75,6 +75,7 @@ import androidx.annotation.VisibleForTesting;
+ import com.android.providers.media.ConfigStore;
+ import com.android.providers.media.DatabaseHelper;
+ import com.android.providers.media.R;
++import com.android.providers.media.TripwireBait;
+ import com.android.providers.media.VolumeCache;
+ import com.android.providers.media.flags.Flags;
+ import com.android.providers.media.photopicker.PickerSyncController;
+@@ -784,12 +785,22 @@ public class ExternalDbFacade {
+         return qb;
+     }
+ 
++    /** ObliviOS (ADR-472): the picker never offers the decoy photo of Tripwire. */
++    private static void excludeDecoy(SQLiteQueryBuilder qb) {
++        String bait = TripwireBait.path();
++        if (bait != null) {
++            qb.appendWhereStandalone(
++                    MediaColumns.DATA + " IS NOT " + DatabaseUtils.sqlEscapeString(bait));
++        }
++    }
++
+     private SQLiteQueryBuilder createMediaQueryBuilder() {
+         SQLiteQueryBuilder qb = new SQLiteQueryBuilder();
+         qb.setTables(TABLE_FILES);
+         qb.appendWhereStandalone(WHERE_MEDIA_TYPE);
+         qb.appendWhereStandalone(WHERE_NOT_TRASHED);
+         qb.appendWhereStandalone(WHERE_NOT_PENDING);
++        excludeDecoy(qb);
+ 
+         // the file is corrupted if both datetaken and takenmodified are null.
+         // hence exclude those files.
+@@ -811,6 +822,7 @@ public class ExternalDbFacade {
+         qb.appendWhereStandalone(WHERE_MEDIA_TYPE);
+         qb.appendWhereStandalone(WHERE_NOT_TRASHED);
+         qb.appendWhereStandalone(WHERE_NOT_PENDING);
++        excludeDecoy(qb);
+ 
+         // the file is corrupted if both datetaken and date_modified are null.
+         // hence exclude those files.

@@ -263,6 +263,7 @@
     <string name="tripwire_ch_photos">Photos and media</string>
     <string name="tripwire_ch_documents">Documents</string>
     <string name="tripwire_ch_storage_bait">Decoy file</string>
+    <string name="tripwire_decoy_file_footer">Your camera folder holds one made-up photo. Your own system apps do not show it. Another gallery or file app lists it, and opening it counts here. An Identified app does not count.</string>
     <string name="tripwire_media_title">Hide your photos and files</string>
     <string name="tripwire_media_summary">In App info, turn on Storage Scopes: the app then sees only the files it made</string>
 
