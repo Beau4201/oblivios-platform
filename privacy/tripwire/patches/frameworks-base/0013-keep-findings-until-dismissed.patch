@@ -1,0 +1,94 @@
+From 499e2b7e94b04830b283e4d161ad15e43f0823cc Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 20:30:35 +0100
+Subject: [PATCH] tripwire: keep the findings of an update until they are
+ dismissed
+
+A second update replaced the entry of the first, so an app could take a new
+permission off the page with two updates in a row (owner, 2026-12-23). The
+entry now keeps its starting point and what was added and is still asked.
+
+Consumers: add has one caller, refreshBaseline; entry is built as before;
+put stays for restore.
+Same pattern: restore never replaces an entry made since the boot.
+---
+ .../server/tripwire/TripwireService.java      |  4 +--
+ .../android/server/tripwire/UpdateLog.java    | 36 +++++++++++++++----
+ 2 files changed, 31 insertions(+), 9 deletions(-)
+
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index 722cb01..3fcd2d1 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -1278,8 +1278,8 @@ public final class TripwireService extends ITripwireService.Stub {
+             List<TripwireStore.ChannelCounters> persisted = mStore
+                     .persistableDeltas(userId, nowMs)
+                     .getOrDefault(packageName, Collections.emptyList());
+-            mUpdates.put(userId, packageName, UpdateLog.entry(old.version, now.version,
+-                    nowMs / 1000L, old.permissions, asked, before, persisted));
++            mUpdates.add(userId, packageName, UpdateLog.entry(old.version, now.version,
++                    nowMs / 1000L, old.permissions, asked, before, persisted), asked);
+             if (!mPolicy.historyEnabled()) {
+                 mUpdates.forgetStored(userId);
+             }
+diff --git a/services/core/java/com/android/server/tripwire/UpdateLog.java b/services/core/java/com/android/server/tripwire/UpdateLog.java
+index 071c135..5a63a8f 100644
+--- a/services/core/java/com/android/server/tripwire/UpdateLog.java
++++ b/services/core/java/com/android/server/tripwire/UpdateLog.java
+@@ -76,13 +76,7 @@ public final class UpdateLog {
+         // a name the decoder refuses would make the whole file unreadable
+         added.removeIf(name -> name.isEmpty()
+                 || name.getBytes(StandardCharsets.UTF_8).length > MAX_PERMISSION_BYTES);
+-        List<String> kept = new ArrayList<>(added);
+-        // the names of the platform first, so that other names cannot push them past the cap
+-        kept.sort(Comparator.comparing((String name) -> !name.startsWith("android.")));
+-        if (kept.size() > MAX_PERMISSIONS) {
+-            kept = kept.subList(0, MAX_PERMISSIONS);
+-        }
+-        return new Entry(oldVersion, newVersion, nowSec, kept, mask(before, true),
++        return new Entry(oldVersion, newVersion, nowSec, capped(added), mask(before, true),
+                 mask(before, false), mask(persisted, true), mask(persisted, false), true);
+     }
+ 
+@@ -95,6 +89,26 @@ public final class UpdateLog {
+         }
+     }
+ 
++    /**
++     * The entry of a new update. One that was not dismissed stays: the comparison still starts
++     * before it, and what it added and the app still asks stays listed, so that a second update
++     * cannot take a finding off the page.
++     */
++    public synchronized void add(int userId, String packageName, Entry next,
++            Set<String> requested) {
++        Entry old = get(userId, packageName);
++        if (old == null) {
++            put(userId, packageName, next);
++            return;
++        }
++        TreeSet<String> added = new TreeSet<>(old.newPermissions);
++        added.retainAll(requested);
++        added.addAll(next.newPermissions);
++        put(userId, packageName, new Entry(old.oldVersion, next.newVersion, next.updatedSec,
++                capped(added), old.seenFg, old.seenBg, old.storedFg, old.storedBg,
++                old.persistable && next.persistable));
++    }
++
+     public synchronized void put(int userId, String packageName, Entry entry) {
+         Map<String, Entry> apps = mByUser.computeIfAbsent(userId, u -> new HashMap<>());
+         if (apps.containsKey(packageName) || apps.size() < TripwireStore.MAX_PACKAGES_PER_USER) {
+@@ -142,6 +156,14 @@ public final class UpdateLog {
+         }
+     }
+ 
++    /** At most the number the file holds; the names of the platform first, so that other names
++     * cannot push them past it. */
++    private static List<String> capped(TreeSet<String> names) {
++        List<String> kept = new ArrayList<>(names);
++        kept.sort(Comparator.comparing((String name) -> !name.startsWith("android.")));
++        return kept.size() > MAX_PERMISSIONS ? kept.subList(0, MAX_PERMISSIONS) : kept;
++    }
++
+     private static int mask(List<TripwireStore.ChannelCounters> counters, boolean foreground) {
+         int mask = 0;
+         for (TripwireStore.ChannelCounters c : counters) {

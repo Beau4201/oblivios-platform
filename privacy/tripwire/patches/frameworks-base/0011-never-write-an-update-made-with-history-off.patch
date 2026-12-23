@@ -1,0 +1,126 @@
+From 32f21b7fe51c09f65f07ed5b30c1edd0f872135c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 20:23:29 +0100
+Subject: [PATCH] tripwire: hold the storage lock over an update entry and
+ never write one made with history off
+
+refreshBaseline read the records and added the entry without the lock, so
+history off or clear could run in between and the old masks came back. An
+entry kept or made while history is off was also written once history was
+on again. It now carries a flag and the flush leaves it out.
+
+Consumers: Entry is built by UpdateLog.entry, forgetStored and the
+decoder; snapshot has one caller, flushHistoryForUserLocked.
+Same pattern: dismissUpdate, clearApp, clearAll and removeAppOnWorker
+change the log under the same lock or on the worker that adds entries.
+---
+ .../android/server/tripwire/HistoryCodec.java |  2 +-
+ .../server/tripwire/TripwireService.java      | 24 ++++++++++++-------
+ .../android/server/tripwire/UpdateLog.java    | 14 +++++++----
+ 3 files changed, 27 insertions(+), 13 deletions(-)
+
+diff --git a/services/core/java/com/android/server/tripwire/HistoryCodec.java b/services/core/java/com/android/server/tripwire/HistoryCodec.java
+index d6348a3..9fa7742 100644
+--- a/services/core/java/com/android/server/tripwire/HistoryCodec.java
++++ b/services/core/java/com/android/server/tripwire/HistoryCodec.java
+@@ -206,7 +206,7 @@ public final class HistoryCodec {
+                     names.add(readString(dis, UpdateLog.MAX_PERMISSION_BYTES));
+                 }
+                 out.put(pkg, new UpdateLog.Entry(oldVersion, newVersion, updatedSec, names,
+-                        seenFg, seenBg, seenFg, seenBg));
++                        seenFg, seenBg, seenFg, seenBg, true));
+             }
+             return bais.available() == 0 ? out : Collections.emptyMap();
+         } catch (IOException e) {
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index b2ba806..862e285 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -1268,14 +1268,22 @@ public final class TripwireService extends ITripwireService.Stub {
+         }
+         Set<String> asked = new HashSet<>(now.permissions);
+         asked.removeIf(permission -> !isAskable(permission));
+-        TripwireStore.AppSnapshot snap = mStore.snapshotApp(userId, packageName);
+-        List<TripwireStore.ChannelCounters> before =
+-                snap != null ? snap.channels : Collections.emptyList();
+-        long nowMs = System.currentTimeMillis();
+-        List<TripwireStore.ChannelCounters> persisted = mStore.persistableDeltas(userId, nowMs)
+-                .getOrDefault(packageName, Collections.emptyList());
+-        mUpdates.put(userId, packageName, UpdateLog.entry(old.version, now.version,
+-                nowMs / 1000L, old.permissions, asked, before, persisted));
++        // ObliviOS (ADR-449): history off and clear hold this lock, so neither runs between the
++        // read of the records and the entry made from them
++        synchronized (mStorageLock) {
++            TripwireStore.AppSnapshot snap = mStore.snapshotApp(userId, packageName);
++            List<TripwireStore.ChannelCounters> before =
++                    snap != null ? snap.channels : Collections.emptyList();
++            long nowMs = System.currentTimeMillis();
++            List<TripwireStore.ChannelCounters> persisted = mStore
++                    .persistableDeltas(userId, nowMs)
++                    .getOrDefault(packageName, Collections.emptyList());
++            mUpdates.put(userId, packageName, UpdateLog.entry(old.version, now.version,
++                    nowMs / 1000L, old.permissions, asked, before, persisted));
++            if (!mPolicy.historyEnabled()) {
++                mUpdates.forgetStored(userId);
++            }
++        }
+     }
+ 
+     /** A permission the user grants or a special access; a normal permission is not listed. */
+diff --git a/services/core/java/com/android/server/tripwire/UpdateLog.java b/services/core/java/com/android/server/tripwire/UpdateLog.java
+index a70cb27..4bba66c 100644
+--- a/services/core/java/com/android/server/tripwire/UpdateLog.java
++++ b/services/core/java/com/android/server/tripwire/UpdateLog.java
+@@ -31,9 +31,11 @@ public final class UpdateLog {
+         public final int seenBg;
+         public final int storedFg;
+         public final int storedBg;
++        /** False for an entry made or kept while history is off: it is never written. */
++        public final boolean persistable;
+ 
+         public Entry(long oldVersion, long newVersion, long updatedSec, List<String> newPermissions,
+-                int seenFg, int seenBg, int storedFg, int storedBg) {
++                int seenFg, int seenBg, int storedFg, int storedBg, boolean persistable) {
+             this.oldVersion = oldVersion;
+             this.newVersion = newVersion;
+             this.updatedSec = updatedSec;
+@@ -42,6 +44,7 @@ public final class UpdateLog {
+             this.seenBg = seenBg;
+             this.storedFg = storedFg;
+             this.storedBg = storedBg;
++            this.persistable = persistable;
+         }
+ 
+         /** Channels touched now and never recorded before the update. */
+@@ -77,7 +80,7 @@ public final class UpdateLog {
+             kept = kept.subList(0, MAX_PERMISSIONS);
+         }
+         return new Entry(oldVersion, newVersion, nowSec, kept, mask(before, true),
+-                mask(before, false), mask(persisted, true), mask(persisted, false));
++                mask(before, false), mask(persisted, true), mask(persisted, false), true);
+     }
+ 
+     /** History turned off: what an entry holds stays in memory and is never written again. */
+@@ -85,7 +88,7 @@ public final class UpdateLog {
+         Map<String, Entry> apps = mByUser.get(userId);
+         if (apps != null) {
+             apps.replaceAll((pkg, e) -> new Entry(e.oldVersion, e.newVersion, e.updatedSec,
+-                    e.newPermissions, e.seenFg, e.seenBg, 0, 0));
++                    e.newPermissions, e.seenFg, e.seenBg, 0, 0, false));
+         }
+     }
+ 
+@@ -112,9 +115,12 @@ public final class UpdateLog {
+         mByUser.remove(userId);
+     }
+ 
++    /** The entries the file may hold. */
+     public synchronized Map<String, Entry> snapshot(int userId) {
+         Map<String, Entry> apps = mByUser.get(userId);
+-        return apps == null ? new HashMap<>() : new HashMap<>(apps);
++        Map<String, Entry> out = apps == null ? new HashMap<>() : new HashMap<>(apps);
++        out.values().removeIf(e -> !e.persistable);
++        return out;
+     }
+ 
+     /** Adds stored entries; one made since the boot is newer and stays. */

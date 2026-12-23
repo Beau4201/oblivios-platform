@@ -1,0 +1,73 @@
+From 7f70e7dc547cf50609308484e93fe8c1ecc3f903 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 20:26:39 +0100
+Subject: [PATCH] tripwire: keep platform permissions in a full update list
+
+An app could declare 64 permissions that sort before android.permission
+and push the camera or the microphone out of the list. Names of the
+platform now come first, and a permission the app declares itself is not
+listed.
+
+Consumers: isAskable has one caller, refreshBaseline; the list is read by
+the decoder, which keeps its order, and by the app page.
+Same pattern: the 64 cap is the only cut of what an app asks.
+---
+ .../android/server/tripwire/TripwireService.java   | 14 +++++++++-----
+ .../com/android/server/tripwire/UpdateLog.java     |  3 +++
+ 2 files changed, 12 insertions(+), 5 deletions(-)
+
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index 862e285..722cb01 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -1267,7 +1267,7 @@ public final class TripwireService extends ITripwireService.Stub {
+             return;
+         }
+         Set<String> asked = new HashSet<>(now.permissions);
+-        asked.removeIf(permission -> !isAskable(permission));
++        asked.removeIf(permission -> !isAskable(packageName, permission));
+         // ObliviOS (ADR-449): history off and clear hold this lock, so neither runs between the
+         // read of the records and the entry made from them
+         synchronized (mStorageLock) {
+@@ -1286,12 +1286,16 @@ public final class TripwireService extends ITripwireService.Stub {
+         }
+     }
+ 
+-    /** A permission the user grants or a special access; a normal permission is not listed. */
+-    private boolean isAskable(String permission) {
++    /**
++     * A permission the user grants or a special access; a normal permission is not listed, and
++     * neither is one the app declares itself, which opens only its own parts.
++     */
++    private boolean isAskable(String packageName, String permission) {
+         try {
+             PermissionInfo info = mContext.getPackageManager().getPermissionInfo(permission, 0);
+-            return info.getProtection() == PermissionInfo.PROTECTION_DANGEROUS
+-                    || (info.getProtectionFlags() & PermissionInfo.PROTECTION_FLAG_APPOP) != 0;
++            return !packageName.equals(info.packageName)
++                    && (info.getProtection() == PermissionInfo.PROTECTION_DANGEROUS
++                    || (info.getProtectionFlags() & PermissionInfo.PROTECTION_FLAG_APPOP) != 0);
+         } catch (PackageManager.NameNotFoundException e) {
+             return false;
+         }
+diff --git a/services/core/java/com/android/server/tripwire/UpdateLog.java b/services/core/java/com/android/server/tripwire/UpdateLog.java
+index 4bba66c..071c135 100644
+--- a/services/core/java/com/android/server/tripwire/UpdateLog.java
++++ b/services/core/java/com/android/server/tripwire/UpdateLog.java
+@@ -4,6 +4,7 @@ package com.android.server.tripwire;
+ import java.nio.charset.StandardCharsets;
+ import java.util.ArrayList;
+ import java.util.Collections;
++import java.util.Comparator;
+ import java.util.HashMap;
+ import java.util.List;
+ import java.util.Map;
+@@ -76,6 +77,8 @@ public final class UpdateLog {
+         added.removeIf(name -> name.isEmpty()
+                 || name.getBytes(StandardCharsets.UTF_8).length > MAX_PERMISSION_BYTES);
+         List<String> kept = new ArrayList<>(added);
++        // the names of the platform first, so that other names cannot push them past the cap
++        kept.sort(Comparator.comparing((String name) -> !name.startsWith("android.")));
+         if (kept.size() > MAX_PERMISSIONS) {
+             kept = kept.subList(0, MAX_PERMISSIONS);
+         }

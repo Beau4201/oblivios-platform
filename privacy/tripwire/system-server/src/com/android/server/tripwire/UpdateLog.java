@@ -4,6 +4,7 @@ package com.android.server.tripwire;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,9 +32,11 @@ public final class UpdateLog {
         public final int seenBg;
         public final int storedFg;
         public final int storedBg;
+        /** False for an entry made or kept while history is off: it is never written. */
+        public final boolean persistable;
 
         public Entry(long oldVersion, long newVersion, long updatedSec, List<String> newPermissions,
-                int seenFg, int seenBg, int storedFg, int storedBg) {
+                int seenFg, int seenBg, int storedFg, int storedBg, boolean persistable) {
             this.oldVersion = oldVersion;
             this.newVersion = newVersion;
             this.updatedSec = updatedSec;
@@ -42,6 +45,7 @@ public final class UpdateLog {
             this.seenBg = seenBg;
             this.storedFg = storedFg;
             this.storedBg = storedBg;
+            this.persistable = persistable;
         }
 
         /** Channels touched now and never recorded before the update. */
@@ -72,12 +76,8 @@ public final class UpdateLog {
         // a name the decoder refuses would make the whole file unreadable
         added.removeIf(name -> name.isEmpty()
                 || name.getBytes(StandardCharsets.UTF_8).length > MAX_PERMISSION_BYTES);
-        List<String> kept = new ArrayList<>(added);
-        if (kept.size() > MAX_PERMISSIONS) {
-            kept = kept.subList(0, MAX_PERMISSIONS);
-        }
-        return new Entry(oldVersion, newVersion, nowSec, kept, mask(before, true),
-                mask(before, false), mask(persisted, true), mask(persisted, false));
+        return new Entry(oldVersion, newVersion, nowSec, capped(added), mask(before, true),
+                mask(before, false), mask(persisted, true), mask(persisted, false), true);
     }
 
     /** History turned off: what an entry holds stays in memory and is never written again. */
@@ -85,8 +85,28 @@ public final class UpdateLog {
         Map<String, Entry> apps = mByUser.get(userId);
         if (apps != null) {
             apps.replaceAll((pkg, e) -> new Entry(e.oldVersion, e.newVersion, e.updatedSec,
-                    e.newPermissions, e.seenFg, e.seenBg, 0, 0));
+                    e.newPermissions, e.seenFg, e.seenBg, 0, 0, false));
         }
+    }
+
+    /**
+     * The entry of a new update. One that was not dismissed stays: the comparison still starts
+     * before it, and what it added and the app still asks stays listed, so that a second update
+     * cannot take a finding off the page.
+     */
+    public synchronized void add(int userId, String packageName, Entry next,
+            Set<String> requested) {
+        Entry old = get(userId, packageName);
+        if (old == null) {
+            put(userId, packageName, next);
+            return;
+        }
+        TreeSet<String> added = new TreeSet<>(old.newPermissions);
+        added.retainAll(requested);
+        added.addAll(next.newPermissions);
+        put(userId, packageName, new Entry(old.oldVersion, next.newVersion, next.updatedSec,
+                capped(added), old.seenFg, old.seenBg, old.storedFg, old.storedBg,
+                old.persistable && next.persistable));
     }
 
     public synchronized void put(int userId, String packageName, Entry entry) {
@@ -112,9 +132,12 @@ public final class UpdateLog {
         mByUser.remove(userId);
     }
 
+    /** The entries the file may hold. */
     public synchronized Map<String, Entry> snapshot(int userId) {
         Map<String, Entry> apps = mByUser.get(userId);
-        return apps == null ? new HashMap<>() : new HashMap<>(apps);
+        Map<String, Entry> out = apps == null ? new HashMap<>() : new HashMap<>(apps);
+        out.values().removeIf(e -> !e.persistable);
+        return out;
     }
 
     /** Adds stored entries; one made since the boot is newer and stays. */
@@ -131,6 +154,14 @@ public final class UpdateLog {
         if (apps != null) {
             apps.values().removeIf(e -> e.updatedSec < oldestSec);
         }
+    }
+
+    /** At most the number the file holds; the names of the platform first, so that other names
+     * cannot push them past it. */
+    private static List<String> capped(TreeSet<String> names) {
+        List<String> kept = new ArrayList<>(names);
+        kept.sort(Comparator.comparing((String name) -> !name.startsWith("android.")));
+        return kept.size() > MAX_PERMISSIONS ? kept.subList(0, MAX_PERMISSIONS) : kept;
     }
 
     private static int mask(List<TripwireStore.ChannelCounters> counters, boolean foreground) {

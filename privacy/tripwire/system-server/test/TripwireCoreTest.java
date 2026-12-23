@@ -56,6 +56,7 @@ public final class TripwireCoreTest {
         updateCodecRoundTripsAndFailsEmpty();
         updateWritesOnlyWhatHistoryHolds();
         updateFileStaysReadableAndBounded();
+        updateAfterAnUndismissedOneKeepsItsFindings();
         System.out.println("TripwireCoreTest: " + passed + " tests PASSED");
     }
 
@@ -100,6 +101,32 @@ public final class TripwireCoreTest {
         UpdateLog.Entry kept = log.get(0, "a.b");
         check(kept.seenBg == 1 << 4 && kept.storedFg == 0 && kept.storedBg == 0,
                 "history off: nothing of the entry may be written later");
+        check(log.snapshot(0).isEmpty(), "history off: the entry itself is never written");
+        passed++;
+    }
+
+    private static void updateAfterAnUndismissedOneKeepsItsFindings() {
+        UpdateLog log = new UpdateLog();
+        List<TripwireStore.ChannelCounters> first = List.of(counted(0, 1, 0));
+        List<TripwireStore.ChannelCounters> second = List.of(counted(0, 1, 1), counted(4, 1, 0));
+        Set<String> then = Set.of("a.CAMERA", "a.MIC");
+        Set<String> now = Set.of("a.MIC", "a.SMS");
+        log.add(0, "a.b", UpdateLog.entry(1, 2, 100, Set.of(), then, first, first), then);
+        log.add(0, "a.b", UpdateLog.entry(2, 3, 200, then, now, second, second), now);
+        UpdateLog.Entry e = log.get(0, "a.b");
+        check(e.oldVersion == 1 && e.newVersion == 3 && e.updatedSec == 200, "both updates");
+        check(e.newPermissions.equals(List.of("a.MIC", "a.SMS")),
+                "what an earlier update added and the app still asks stays: " + e.newPermissions);
+        check(e.seenFg == 1 && e.seenBg == 0 && e.storedFg == 1 && e.storedBg == 0,
+                "compared with what was recorded before the first of them");
+        UpdateLog off = new UpdateLog();
+        off.add(0, "a.b", UpdateLog.entry(1, 2, 100, Set.of(), then, first, first), then);
+        off.forgetStored(0);
+        off.add(0, "a.b", UpdateLog.entry(2, 3, 200, then, now, second, second), now);
+        check(off.snapshot(0).isEmpty(), "what was kept with history off is not written later");
+        log.remove(0, "a.b");
+        log.add(0, "a.b", UpdateLog.entry(2, 3, 200, then, now, second, second), now);
+        check(log.get(0, "a.b").oldVersion == 2, "a dismissed update is not brought back");
         passed++;
     }
 
@@ -155,6 +182,15 @@ public final class TripwireCoreTest {
         UpdateLog.Entry e = UpdateLog.entry(1, 2, 100, Set.of("a.CAMERA"),
                 Set.of("a.CAMERA", "a.MIC", "a.LOCATION"), List.of(), List.of());
         check(e.newPermissions.equals(List.of("a.LOCATION", "a.MIC")), "sorted new permissions");
+        Set<String> flood = new HashSet<>();
+        for (int i = 0; i < UpdateLog.MAX_PERMISSIONS; i++) {
+            flood.add("a.p" + i);
+        }
+        flood.add("android.permission.CAMERA");
+        UpdateLog.Entry cut =
+                UpdateLog.entry(1, 2, 100, Set.of(), flood, List.of(), List.of());
+        check(cut.newPermissions.contains("android.permission.CAMERA"),
+                "a platform permission is not pushed out of a full list");
         check(e.oldVersion == 1 && e.newVersion == 2 && e.updatedSec == 100, "versions kept");
         passed++;
     }

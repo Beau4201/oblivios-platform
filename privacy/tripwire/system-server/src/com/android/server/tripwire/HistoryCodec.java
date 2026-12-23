@@ -206,7 +206,7 @@ public final class HistoryCodec {
                     names.add(readString(dis, UpdateLog.MAX_PERMISSION_BYTES));
                 }
                 out.put(pkg, new UpdateLog.Entry(oldVersion, newVersion, updatedSec, names,
-                        seenFg, seenBg, seenFg, seenBg));
+                        seenFg, seenBg, seenFg, seenBg, true));
             }
             return bais.available() == 0 ? out : Collections.emptyMap();
         } catch (IOException e) {
