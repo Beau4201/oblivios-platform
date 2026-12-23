@@ -1,0 +1,49 @@
+From c10869670b54695f264896199c11dd8914d799e3 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 18:44:24 +0100
+Subject: [PATCH 103/103] security: keep a keyboard stand-in through a reset
+ that changes nothing (PS-REV-102)
+
+A locale change ended the stand-in and kept the owner's keyboard of a third party, so the start of
+input from settings saw the same id and sent its subtype to the stand-in that stayed bound.
+
+Consumers: resetDefaultImeLocked is called by onActionLocaleChanged and switchUserOnHandlerLocked,
+both followed by updateInputMethodsFromSettingsLocked, which with the stand-in kept sees another id
+and rebinds through setInputMethodLocked.
+Same pattern: resetSelectedInputMethodAndSubtypeLocked always rewrites the choice, so it ends the
+stand-in first, as before.
+---
+ .../server/inputmethod/InputMethodManagerService.java    | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+index c0238b9..5ffa043 100644
+--- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
++++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+@@ -1524,10 +1524,12 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+     @GuardedBy("ImfLock.class")
+     private void resetDefaultImeLocked(Context context, @UserIdInt int userId) {
+         final var bindingController = getInputMethodBindingController(userId);
+-        // Do not reset the default (current) IME when it is a 3rd-party IME
+-        endKeyboardStandInLocked(userId);
+-        final String selectedImeId = bindingController.getSelectedImeId();
+         final InputMethodSettings settings = InputMethodSettingsRepository.get(userId);
++        // ObliviOS (ADR-497): where a keyboard stands in, the owner's choice is in the settings, and
++        // the stand-in ends only where that choice is rewritten (PS-REV-102)
++        final String selectedImeId = mKeyboardReplacedForPrivateSpace.get(userId)
++                ? settings.getSelectedInputMethod() : bindingController.getSelectedImeId();
++        // Do not reset the default (current) IME when it is a 3rd-party IME
+         final InputMethodInfo selectedImi = settings.getMethodMap().get(selectedImeId);
+         if (selectedImi != null && !selectedImi.isSystem()) {
+             return;
+@@ -1540,6 +1542,7 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+         }
+         final InputMethodInfo defIm = suitableImes.getFirst();
+         ProtoLog.v(IMMS_DEBUG, "Default found, using %s", defIm.getId());
++        endKeyboardStandInLocked(userId);
+         setSelectedInputMethodAndSubtypeLocked(defIm, NOT_A_SUBTYPE_INDEX, false, userId);
+     }
+ 
+-- 
+2.47.3
+
