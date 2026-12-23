@@ -1,0 +1,156 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 19:11:32 +0100
+Subject: [PATCH] security: list no task of a withheld space in the quick
+ switcher (PS-REV-105)
+
+Each card said "item i of N" and the overflow card a number, both with the
+apps of a closed Private Space in them. While a service runs and the space is
+withheld its tasks are no longer listed, as the drawer search does (ADR-502,
+ADR-504); a desk keeps its other windows. A cached list is loaded again when
+that answer changes. A change while the switcher is open shows at its next
+opening. No test reaches this and it is not run: no module build (ADR-500).
+
+Consumers: processLoadedTasks is the one caller of listedTasks, which calls
+listedPartOf and unlistedUserIds; isListedAsNow is asked by openQuickSwitchView
+before both reuses of a loaded list (from onConfigurationChanged,
+openQuickSwitchView() and toggleQuickSwitchViewForTaskbar). mTasks and the
+hidden task count are read by the callbacks and the view from that list only.
+Same pattern: the drawer (AllAppsGridAdapter, DefaultAppSearchAlgorithm) and
+recents (RecentsView, TaskView) are covered; the taskbar's recent app icons are
+withheld one by one and carry no count.
+---
+ .../KeyboardQuickSwitchController.java        | 68 ++++++++++++++++++-
+ 1 file changed, 66 insertions(+), 2 deletions(-)
+
+diff --git a/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchController.java b/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchController.java
+index 0dddcdf..e55d02d 100644
+--- a/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchController.java
++++ b/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchController.java
+@@ -25,7 +25,10 @@ import static com.android.launcher3.util.Executors.getTaskbarUiThread;
+ 
+ import android.app.ActivityManager;
+ import android.content.ComponentName;
++import android.content.Context;
+ import android.content.pm.ActivityInfo;
++import android.os.Process;
++import android.os.UserHandle;
+ import android.view.MotionEvent;
+ 
+ import androidx.annotation.NonNull;
+@@ -33,8 +36,10 @@ import androidx.annotation.Nullable;
+ import androidx.annotation.VisibleForTesting;
+ 
+ import com.android.launcher3.R;
++import com.android.launcher3.compat.AccessibilityManagerCompat;
+ import com.android.launcher3.taskbar.overlay.TaskbarOverlayContext;
+ import com.android.launcher3.taskbar.overlay.TaskbarOverlayDragLayer;
++import com.android.launcher3.util.ApiWrapper;
+ import com.android.launcher3.util.Preconditions;
+ import com.android.launcher3.util.TouchController;
+ import com.android.quickstep.RecentsFilterState;
+@@ -52,6 +57,7 @@ import java.util.ArrayList;
+ import java.util.Collections;
+ import java.util.Comparator;
+ import java.util.List;
++import java.util.Objects;
+ import java.util.Set;
+ import java.util.function.Consumer;
+ import java.util.stream.Collectors;
+@@ -84,6 +90,10 @@ public final class KeyboardQuickSwitchController implements
+ 
+     private int mNumHiddenTasks = 0;
+ 
++    // ObliviOS (ADR-504): the users of the loaded tasks, and those whose tasks are not listed.
++    @NonNull private Set<Integer> mLoadedUserIds = Collections.emptySet();
++    @NonNull private Set<Integer> mUnlistedUserIds = Collections.emptySet();
++
+     // Initialized in init
+     private TaskbarControllers mControllers;
+     @Nullable private RecentsModel mModel;
+@@ -169,7 +179,7 @@ public final class KeyboardQuickSwitchController implements
+ 
+                 // Skip the task reload if the list is not changed.
+                 if (!mModel.isTaskListValid(mTaskListChangeId) || !taskIdsToExclude.equals(
+-                        mExcludedTaskIds)) {
++                        mExcludedTaskIds) || !isListedAsNow()) {
+                     mExcludedTaskIds = taskIdsToExclude;
+                     final KeyboardQuickSwitchViewController viewController =
+                             mQuickSwitchViewController;
+@@ -214,7 +224,7 @@ public final class KeyboardQuickSwitchController implements
+                 mControllers, mOverlayContext, keyboardQuickSwitchView, mControllerCallbacks);
+ 
+         if (mModel.isTaskListValid(mTaskListChangeId)
+-                && taskIdsToExclude.equals(mExcludedTaskIds)) {
++                && taskIdsToExclude.equals(mExcludedTaskIds) && isListedAsNow()) {
+             // When we are opening the KQS with no focus override, check if the first task is
+             // running. If not, focus that first task.
+             mQuickSwitchViewController.openQuickSwitchView(
+@@ -264,6 +274,7 @@ public final class KeyboardQuickSwitchController implements
+             Set<Integer> taskIdsToExclude) {
+         mHasDesktopTask = false;
+         mWasDesktopTaskFilteredOut = false;
++        tasks = listedTasks(tasks);
+ 
+         if (enableAltTabKqsFlatenning.isTrue()) {
+             processLoadedTasksCombined(tasks, taskIdsToExclude, openedFromTaskbar);
+@@ -295,6 +306,59 @@ public final class KeyboardQuickSwitchController implements
+         mNumHiddenTasks = hiddenTasks.size();
+     }
+ 
++    /**
++     * ObliviOS (ADR-504): while a service runs, the tasks of a Private Space that is withheld from
++     * it are not listed, so no position or count of this view tells of them (PS-REV-105). The list
++     * is changeable: a caller reverses it.
++     */
++    private List<GroupTask> listedTasks(List<GroupTask> tasks) {
++        mLoadedUserIds = tasks.stream()
++                .flatMap(group -> group.getTasks().stream())
++                .map(task -> task.key.userId)
++                .collect(Collectors.toSet());
++        mUnlistedUserIds = unlistedUserIds(mLoadedUserIds);
++        return tasks.stream()
++                .map(this::listedPartOf)
++                .filter(Objects::nonNull)
++                .collect(Collectors.toList());
++    }
++
++    /** A desk keeps its other windows; any other card with an unlisted task goes as a whole. */
++    @Nullable
++    private GroupTask listedPartOf(GroupTask group) {
++        List<Task> listed = group.getTasks().stream()
++                .filter(task -> !mUnlistedUserIds.contains(task.key.userId))
++                .collect(Collectors.toList());
++        if (listed.size() == group.getTasks().size()) {
++            return group;
++        }
++        if (group instanceof DesktopTask desktopTask && !listed.isEmpty()) {
++            return new DesktopTask(
++                    desktopTask.getDeskId(), desktopTask.getDisplayId(), listed);
++        }
++        return null;
++    }
++
++    private Set<Integer> unlistedUserIds(Set<Integer> userIds) {
++        int ownUserId = Process.myUserHandle().getIdentifier();
++        if (userIds.stream().allMatch(userId -> userId == ownUserId)) {
++            return Collections.emptySet();
++        }
++        Context context = mControllers.taskbarActivityContext;
++        if (!AccessibilityManagerCompat.isAccessibilityEnabled(context)) {
++            return Collections.emptySet();
++        }
++        ApiWrapper apiWrapper = ApiWrapper.INSTANCE.get(context);
++        return userIds.stream()
++                .filter(userId -> apiWrapper.isWithheldForProfile(UserHandle.of(userId)))
++                .collect(Collectors.toSet());
++    }
++
++    /** ObliviOS (ADR-504): a loaded list is kept only while it leaves out the same users. */
++    private boolean isListedAsNow() {
++        return unlistedUserIds(mLoadedUserIds).equals(mUnlistedUserIds);
++    }
++
+     private void processLoadedTasksCombined(List<GroupTask> tasks, Set<Integer> taskIdsToExclude,
+             boolean openedFromTaskbar) {
+         Stream<GroupTask> allTasks = tasks.stream()

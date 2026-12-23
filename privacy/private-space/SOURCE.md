@@ -718,8 +718,13 @@ runs, the apps of a withheld space are not searched; the search shares no rows a
 `git apply --cached` of `0004`..`0006` at `1ead351e9b`. Not run. Results already on screen when a service is turned on
 stay until the query changes.
 
-Open, no patch: the overflow tile of the taskbar's task switcher counts the tasks of a space (`PS-REV-105`, large screens
-only).
+`packages-apps-Launcher3/0007-list-no-withheld-task-in-quick-switcher` (`PS-REV-105`, ADR-504): each card of the task
+switcher said "item i of N" and its overflow card a number, both with the tasks of a space in them. While a service runs,
+the tasks of a withheld space are not listed there; a desk keeps its other windows; a loaded list is loaded again when
+that answer changes. The switcher shows on large screens and on every connected display (`OverviewCommandHelper`).
+`launcher-drawer-typecheck` compiles the controller (`typecheck: OK`; `FAILED` with a planted error). No test reaches it,
+not run. Open: a change while the switcher is shown takes effect at its next opening, and whether the taskbar shows its
+overflow button still depends on the recent apps of a space.
 
 Checked on 2026-12-23:
 
