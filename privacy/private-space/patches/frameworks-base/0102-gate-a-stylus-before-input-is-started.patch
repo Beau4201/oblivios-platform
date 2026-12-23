@@ -1,0 +1,40 @@
+From 6725ad1d308a52bc49b3eb60f6516a8ab0aeeb3f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 18:44:24 +0100
+Subject: [PATCH 102/103] security: gate a stylus that writes before input is
+ started (PS-REV-101)
+
+canInteractWithImeLocked lets a focused client start handwriting without a started input, so the
+keyboard bound for the earlier client got what is written. The keyboard gate is asked here too.
+
+Consumers: the private startStylusHandwriting is reached by startStylusHandwriting,
+startConnectionlessStylusHandwriting and acceptStylusHandwritingDelegationAsync; a refusal is the
+false that each already handles.
+Same pattern: canStartStylusHandwriting is the only call that hands a client's data to the bound
+keyboard ahead of the gate; bindInput, createSession and startStylusHandwriting follow it.
+---
+ .../server/inputmethod/InputMethodManagerService.java     | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+index 889819a..c0238b9 100644
+--- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
++++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+@@ -3642,6 +3642,14 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+                         return false;
+                     }
+                     ProtoLog.v(IMMS_DEBUG, "Client requesting Stylus Handwriting to be started");
++                    // ObliviOS (ADR-500): a stylus writes text too, and this may run before input
++                    // is started, so the bound keyboard is asked about here as well (PS-REV-101)
++                    final ClientState cs = mClientController.getClient(client.asBinder());
++                    final String curImeId = bindingController.getCurImeId();
++                    if (cs == null || curImeId == null || !curImeId.equals(
++                            computePrivateSpaceImeIdLocked(cs, curImeId, userId))) {
++                        return false;
++                    }
+                     final IInputMethodInvoker curIme = bindingController.getCurIme();
+                     if (curIme != null) {
+                         curIme.canStartStylusHandwriting(requestId.getAsInt(),
+-- 
+2.47.3
+

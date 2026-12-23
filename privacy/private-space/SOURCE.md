@@ -701,6 +701,13 @@ Base: `frameworks/base` `b1aa45c41e52` with `0094`, `packages/apps/Launcher3` `1
 | `packages-apps-Launcher3/0004-report-as-if-the-space-is-absent` | `PS-REV-94`, `-95`, `-96` | Counts, indexes and rows of the drawer and recents as if the withheld space were absent |
 | `packages-apps-Launcher3/0005-count-no-withheld-row-before-an-item` | `PS-REV-96` | Nor does the row index of an item below the space count its rows (the spacer at the bottom; found by the author before the reading of the repairs) |
 | `privacy/exit/app` (source, no patch) | `PS-REV-97` | A page of a space that is being removed is refused |
+| `0102-gate-a-stylus-before-input-is-started` | `PS-REV-101` | A stylus that writes before input is started asks the keyboard gate as well |
+| `0103-keep-a-stand-in-through-an-empty-reset` | `PS-REV-102` | A reset that keeps the owner's choice keeps the stand-in too |
+
+`0102` and `0103` came from the reading of the repairs: type-check of `0094`..`0103`'s keyboard files `errors in base: 4,
+in head: 4`, `typecheck: OK`, with a planted error `typecheck: FAILED`; `git apply --cached` of `0094`..`0103` at
+`b1aa45c41e52`. Not run. Not read: a stylus session that was asked for by the client before a focus change and is taken up
+by the keyboard after it.
 
 Not covered by `0004` and `0005`: what is drawn keeps its place, so the bounds of the neighbouring nodes and the range of
 a scroll are those of a list with the withheld cards and rows (`[assumption]`: not measured on a device).
