@@ -703,6 +703,7 @@ Base: `frameworks/base` `b1aa45c41e52` with `0094`, `packages/apps/Launcher3` `1
 | `privacy/exit/app` (source, no patch) | `PS-REV-97` | A page of a space that is being removed is refused |
 | `0102-gate-a-stylus-before-input-is-started` | `PS-REV-101` | A stylus that writes before input is started asks the keyboard gate as well |
 | `0103-keep-a-stand-in-through-an-empty-reset` | `PS-REV-102` | A reset that keeps the owner's choice keeps the stand-in too |
+| `0104-keep-the-space-a-waiting-request-names` | `PS-REV-107` | The space a request names is kept at once, also when the request waits for a user switch or is refused |
 
 `0102` and `0103` came from the reading of the repairs: type-check of `0094`..`0103`'s keyboard files `errors in base: 4,
 in head: 4`, `typecheck: OK`, with a planted error `typecheck: FAILED`; `git apply --cached` of `0094`..`0103` at
@@ -716,15 +717,29 @@ a scroll are those of a list with the withheld cards and rows (`[assumption]`: n
 runs, the apps of a withheld space are not searched; the search shares no rows and no "no results" answer with them.
 `launcher-drawer-typecheck` compiles `DefaultAppSearchAlgorithm` (0 unexpected errors, 1 with a planted one),
 `git apply --cached` of `0004`..`0006` at `1ead351e9b`. Not run. Results already on screen when a service is turned on
-stay until the query changes.
+are searched again by `0008`.
 
 `packages-apps-Launcher3/0007-list-no-withheld-task-in-quick-switcher` (`PS-REV-105`, ADR-504): each card of the task
 switcher said "item i of N" and its overflow card a number, both with the tasks of a space in them. While a service runs,
 the tasks of a withheld space are not listed there; a desk keeps its other windows; a loaded list is loaded again when
 that answer changes. The switcher shows on large screens and on every connected display (`OverviewCommandHelper`).
 `launcher-drawer-typecheck` compiles the controller (`typecheck: OK`; `FAILED` with a planted error). No test reaches it,
-not run. Open: a change while the switcher is shown takes effect at its next opening, and whether the taskbar shows its
-overflow button still depends on the recent apps of a space.
+not run. A change while the switcher is shown closes it (`0009`). Open: whether the taskbar shows its overflow button
+still depends on the recent apps of a space.
+
+`0104`, `packages-apps-Launcher3/0008` to `0010` (`PS-REV-107` to `-109`, from the fourth reading):
+
+- A request for input keeps the editor's user before it can be refused or wait for a user switch, so that the stylus
+  gate asks about the space in that moment too. Nothing is cleared there.
+- `ApiWrapper.addWithheldChangeListener` tells the launcher of a change of the services, once the cached answers are new.
+  The search field runs a shown search again on its own thread (`0010`), and a shown task switcher closes when its list
+  would differ.
+
+Type-check of `0094`..`0104`'s keyboard files: `errors in base: 4, in head: 4`, `typecheck: OK`, with a planted error
+`typecheck: FAILED`. The launcher files against the module output of the `lynx` build, base against head: no new error,
+and a planted one was reported in each of the three changed classes. `git apply --cached` of `0094`..`0104` at
+`b1aa45c41e52` and of `0006`..`0010` at `1ead351e9b`. No test reaches them, not run, and not read by a second reader
+(owner, 2026-12-23).
 
 Checked on 2026-12-23:
 
@@ -738,8 +753,7 @@ Checked on 2026-12-23:
   reported.
 - Exit app: `run-host-checks.sh` passes, `run-mutations.py` kills 428 of 428 (the new one of `PS-REV-97` with them),
   `typecheck-remote.sh` compiles 62 files and fails on a planted error.
-- Not landed, not built, not run (ADR-500: no module build for this round). The repairs are not read by a second
-  reader.
+- Not landed, not built, not run (ADR-500: no module build for this round).
 
 Callers that `selfcheck.py --verify` lists beyond the commit message:
 

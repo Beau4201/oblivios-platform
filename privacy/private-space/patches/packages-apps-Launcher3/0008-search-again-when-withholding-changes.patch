@@ -1,0 +1,142 @@
+From 882802f335d47fa570da966a4079d9dafa3b5549 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 19:26:36 +0100
+Subject: [PATCH] security: run a shown search again when the withholding
+ changes (PS-REV-108)
+
+A search that was shown when a service started kept the apps of a withheld
+space until the query changed. The launcher now tells listeners after a change
+of the services or of a space's switch, once its cached answers are new, and
+the search container searches again. No test reaches this; not run (ADR-500).
+
+Consumers: addWithheldChangeListener and removeWithheldChangeListener are
+overridden by SystemApiWrapper and called by AppsSearchContainerLayout from
+onAttachedToWindow and onDetachedFromWindow; reapplyProfileViews now also runs
+when the first service starts, which applies the same views again.
+Same pattern: the open task switcher is PS-REV-109; the drawer's counts are
+computed when they are read.
+---
+ .../launcher3/uioverrides/SystemApiWrapper.kt | 23 +++++++++++++++----
+ .../search/AppsSearchContainerLayout.java     |  7 ++++++
+ .../android/launcher3/util/ApiWrapper.java    | 12 ++++++++++
+ 3 files changed, 37 insertions(+), 5 deletions(-)
+
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
+index 0e64a97..57232e3 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
++++ b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
+@@ -55,6 +55,7 @@ import com.android.launcher3.util.StartActivityParams
+ import com.android.quickstep.util.FadeOutRemoteTransition
+ import java.util.WeakHashMap
+ import java.util.concurrent.ConcurrentHashMap
++import java.util.concurrent.CopyOnWriteArrayList
+ import java.util.concurrent.atomic.AtomicInteger
+ import java.util.function.Consumer
+ import java.util.function.Supplier
+@@ -72,6 +73,16 @@ open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Con
+     private val answers = ConcurrentHashMap<UserHandle, Pair<Int, Boolean>>()
+     private val switchGeneration = AtomicInteger()
+     private var switchListenerAdded = false
++    private val withheldListeners = CopyOnWriteArrayList<Runnable>()
++
++    override fun addWithheldChangeListener(listener: Runnable) {
++        listenForSwitch()
++        withheldListeners.add(listener)
++    }
++
++    override fun removeWithheldChangeListener(listener: Runnable) {
++        withheldListeners.remove(listener)
++    }
+ 
+     override fun withholdForProfiles(
+         view: View,
+@@ -125,11 +136,12 @@ open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Con
+     @Synchronized
+     private fun listenForSwitch() {
+         if (switchListenerAdded) return
+-        mContext
+-            .getSystemService(AccessibilityManager::class.java)!!
+-            .addAccessibilityServicesStateChangeListener(Executors.MAIN_EXECUTOR) {
+-                reapplyProfileViews()
+-            }
++        val manager = mContext.getSystemService(AccessibilityManager::class.java)!!
++        manager.addAccessibilityServicesStateChangeListener(Executors.MAIN_EXECUTOR) {
++            reapplyProfileViews()
++        }
++        // The first service to start changes what is listed, not what a view withholds.
++        manager.addAccessibilityStateChangeListener { reapplyProfileViews() }
+         switchListenerAdded = true
+     }
+ 
+@@ -143,6 +155,7 @@ open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Con
+             if (handler == null || handler.looper.isCurrentThread) applyWithheld(view)
+             else handler.post { applyWithheld(view) }
+         }
++        withheldListeners.forEach { it.run() }
+     }
+ 
+     override fun getPersons(si: ShortcutInfo) = si.persons ?: Utilities.EMPTY_PERSON_ARRAY
+diff --git a/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java b/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java
+index f078511..6ccfa6e 100644
+--- a/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java
++++ b/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java
+@@ -45,6 +45,7 @@ import com.android.launcher3.allapps.AllAppsStore;
+ import com.android.launcher3.allapps.BaseAllAppsAdapter.AdapterItem;
+ import com.android.launcher3.allapps.SearchUiManager;
+ import com.android.launcher3.search.SearchCallback;
++import com.android.launcher3.util.ApiWrapper;
+ import com.android.launcher3.views.ActivityContext;
+ 
+ import java.util.ArrayList;
+@@ -59,6 +60,10 @@ public class AppsSearchContainerLayout extends ExtendedEditText
+ 
+     private boolean mIsSearchSessionActive = false;
+ 
++    // ObliviOS (ADR-502): a shown search is run again when the services or a space's switch
++    // changed, so that it holds what a new search would (PS-REV-108).
++    private final Runnable mOnWithheldChange = this::onAppsUpdated;
++
+     private final ActivityContext mLauncher;
+     private final AllAppsSearchBarController mSearchBarController;
+     private final SpannableStringBuilder mSearchQueryBuilder;
+@@ -121,12 +126,14 @@ public class AppsSearchContainerLayout extends ExtendedEditText
+     protected void onAttachedToWindow() {
+         super.onAttachedToWindow();
+         mAppsView.getAppsStore().addUpdateListener(this);
++        ApiWrapper.INSTANCE.get(getContext()).addWithheldChangeListener(mOnWithheldChange);
+     }
+ 
+     @Override
+     protected void onDetachedFromWindow() {
+         super.onDetachedFromWindow();
+         mAppsView.getAppsStore().removeUpdateListener(this);
++        ApiWrapper.INSTANCE.get(getContext()).removeWithheldChangeListener(mOnWithheldChange);
+     }
+ 
+     @Override
+diff --git a/src/com/android/launcher3/util/ApiWrapper.java b/src/com/android/launcher3/util/ApiWrapper.java
+index a0d6cae..ea2074f 100644
+--- a/src/com/android/launcher3/util/ApiWrapper.java
++++ b/src/com/android/launcher3/util/ApiWrapper.java
+@@ -132,6 +132,18 @@ public class ApiWrapper {
+         return false;
+     }
+ 
++    /**
++     * ObliviOS (ADR-502): {@code listener} runs on the main thread after a change of the
++     * accessibility services or of a space's switch, when {@link #isWithheldForProfile} gives new
++     * answers. For content that was listed before the change (PS-REV-108).
++     */
++    public void addWithheldChangeListener(Runnable listener) {
++    }
++
++    /** ObliviOS (ADR-502): ends {@link #addWithheldChangeListener}. */
++    public void removeWithheldChangeListener(Runnable listener) {
++    }
++
+     private static Intent createMarketIntent(String packageName) {
+         return new Intent(Intent.ACTION_VIEW)
+                 .setData(new Uri.Builder()
+-- 
+2.47.3
+

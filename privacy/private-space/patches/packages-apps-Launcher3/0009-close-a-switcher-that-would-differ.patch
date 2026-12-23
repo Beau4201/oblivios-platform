@@ -1,0 +1,57 @@
+From 327b92ca5a886fed74f259e8dd2c7c93f901b3b2 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 19:26:44 +0100
+Subject: [PATCH] security: close a shown switcher when its list would differ
+ (PS-REV-109)
+
+A switcher that was shown when a service started kept the tasks of a withheld
+space in its positions and number. It now closes when the listed tasks would
+differ. No test reaches this and it is not run (ADR-500).
+
+Consumers: the listener is added where the view controller is made and removed
+in onCloseComplete, which every close reaches, onDestroy included;
+closeQuickSwitchView has no new caller outside it.
+Same pattern: the shown search is PS-REV-108.
+---
+ .../taskbar/KeyboardQuickSwitchController.java        | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchController.java b/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchController.java
+index e55d02d..39ff5cf 100644
+--- a/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchController.java
++++ b/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchController.java
+@@ -93,6 +93,13 @@ public final class KeyboardQuickSwitchController implements
+     // ObliviOS (ADR-504): the users of the loaded tasks, and those whose tasks are not listed.
+     @NonNull private Set<Integer> mLoadedUserIds = Collections.emptySet();
+     @NonNull private Set<Integer> mUnlistedUserIds = Collections.emptySet();
++    // ObliviOS (ADR-504): a shown switcher holds what was listed when it opened, so it is closed
++    // when that changes (PS-REV-109). The list lives on the thread of the taskbar.
++    private final Runnable mOnWithheldChange = () -> getTaskbarUiThread().execute(() -> {
++        if (!isListedAsNow()) {
++            closeQuickSwitchView(false);
++        }
++    });
+ 
+     // Initialized in init
+     private TaskbarControllers mControllers;
+@@ -222,6 +229,8 @@ public final class KeyboardQuickSwitchController implements
+                                 /* attachToRoot= */ false);
+         mQuickSwitchViewController = new KeyboardQuickSwitchViewController(
+                 mControllers, mOverlayContext, keyboardQuickSwitchView, mControllerCallbacks);
++        ApiWrapper.INSTANCE.get(mControllers.taskbarActivityContext)
++                .addWithheldChangeListener(mOnWithheldChange);
+ 
+         if (mModel.isTaskListValid(mTaskListChangeId)
+                 && taskIdsToExclude.equals(mExcludedTaskIds) && isListedAsNow()) {
+@@ -603,6 +612,8 @@ public final class KeyboardQuickSwitchController implements
+             }
+             mOverlayContext = null;
+             mQuickSwitchViewController = null;
++            ApiWrapper.INSTANCE.get(mControllers.taskbarActivityContext)
++                    .removeWithheldChangeListener(mOnWithheldChange);
+         }
+ 
+         boolean isTaskRunning(@Nullable GroupTask task) {
+-- 
+2.47.3
+

@@ -1,0 +1,34 @@
+From 9102389596a57bae5f56eb25686513a4755c0d50 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 19:30:02 +0100
+Subject: [PATCH] security: run the shown search again on the thread of its
+ view (PS-REV-108)
+
+The change is told on the main thread, and the search field of a taskbar may
+belong to a window with a thread of its own, so the search is posted to the
+view. Not run (ADR-500).
+
+Consumers: mOnWithheldChange is added and removed by this view only.
+Same pattern: the views that reapplyProfileViews changes are posted to their
+thread already, and the task switcher posts to the taskbar's.
+---
+ .../launcher3/allapps/search/AppsSearchContainerLayout.java    | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java b/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java
+index 6ccfa6e..36a04d8 100644
+--- a/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java
++++ b/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java
+@@ -62,7 +62,8 @@ public class AppsSearchContainerLayout extends ExtendedEditText
+ 
+     // ObliviOS (ADR-502): a shown search is run again when the services or a space's switch
+     // changed, so that it holds what a new search would (PS-REV-108).
+-    private final Runnable mOnWithheldChange = this::onAppsUpdated;
++    // Told on the main thread; posted, because the window of a taskbar may have a thread of its own.
++    private final Runnable mOnWithheldChange = () -> post(this::onAppsUpdated);
+ 
+     private final ActivityContext mLauncher;
+     private final AllAppsSearchBarController mSearchBarController;
+-- 
+2.47.3
+

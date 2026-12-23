@@ -1,0 +1,43 @@
+From 2b6b5962c952098f937cdf48136866ae7445830c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 19:25:41 +0100
+Subject: [PATCH] security: keep the space a waiting request names, for the
+ stylus (PS-REV-107)
+
+A request that waits for a user switch, or is refused, starts no input, so the
+user of its editor was not kept and a handwriting request in that moment passed
+with the keyboard of the main user. The named user, checked against the
+caller's right, is now kept at once; nothing is cleared before input starts.
+No test reaches this and it is not run (ADR-500).
+
+Consumers: ClientState.mEditorUserId is read by
+isClientOfClosedPrivateSpaceLocked only, which the stylus gate and the choice
+of the keyboard ask; both can only get stricter until the next started input
+sets it again.
+Same pattern: connectionless and delegated handwriting use the same gate.
+---
+ .../server/inputmethod/InputMethodManagerService.java     | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+index 5ffa043..2b83578 100644
+--- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
++++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+@@ -4115,6 +4115,14 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+                 if (cs == null) {
+                     throw new IllegalArgumentException("Unknown client " + client.asBinder());
+                 }
++                // ObliviOS (ADR-462): a request that waits for a user switch or is refused below
++                // starts no input, yet a stylus may write meanwhile, so the user that it names is
++                // kept at once (PS-REV-107). Nothing is cleared here: a request that names none
++                // must not open the field of an earlier one.
++                if (editorInfo != null && editorInfo.targetInputMethodUser != null
++                        && editorInfo.targetInputMethodUser.getIdentifier() == userId) {
++                    cs.mEditorUserId = userId;
++                }
+                 // Keep track on computer control input connection that was last provided by the
+                 // client on a particular display.
+                 if (mVdmInternal == null) {
+-- 
+2.47.3
+
