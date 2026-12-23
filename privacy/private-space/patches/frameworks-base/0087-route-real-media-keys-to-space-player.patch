@@ -1,0 +1,85 @@
+From 551890eb97d16ba6ab228a7af5d96b9e1858c4c6 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:48:43 +0100
+Subject: [PATCH] security: send a real media key to a Private Space player
+ past the app in front (PS-REV-88)
+
+The app in front forwards a media key with its own uid, which no longer reaches the space's player, so a headset button did nothing for it while such an app was open. While the button session is of a hidden profile, a key that was not injected goes from the input policy to the session service. Injected keys reach the window as before, so an app cannot make a key that the system sends on. No test reaches the input policy; not compiled and not run.
+
+Consumers: HiddenPlayerKeys has one reader, PhoneWindowManager.interceptKeyBeforeQueueing.
+Same pattern: volume keys need nothing: an app's volume key falls back to the music stream.
+---
+ .../server/media/MediaSessionService.java     | 23 +++++++++++++++++++
+ .../server/policy/PhoneWindowManager.java     |  8 +++++++
+ 2 files changed, 31 insertions(+)
+
+diff --git a/services/core/java/com/android/server/media/MediaSessionService.java b/services/core/java/com/android/server/media/MediaSessionService.java
+index 53f40ac..4307451 100644
+--- a/services/core/java/com/android/server/media/MediaSessionService.java
++++ b/services/core/java/com/android/server/media/MediaSessionService.java
+@@ -281,6 +281,8 @@ public class MediaSessionService extends SystemService implements Monitor {
+         // Before the binder service and the user records, which read it.
+         mUserManagerInternal = LocalServices.getService(UserManagerInternal.class);
+         publishBinderService(Context.MEDIA_SESSION_SERVICE, mSessionManagerImpl);
++        // ObliviOS (ADR-497): for the input policy, not for apps
++        LocalServices.addService(HiddenPlayerKeys.class, this::isButtonSessionOfHiddenProfile);
+         Watchdog.getInstance().addMonitor(this);
+         mKeyguardManager = (KeyguardManager) mContext.getSystemService(Context.KEYGUARD_SERVICE);
+         mAudioPlayerStateMonitor =
+@@ -1276,6 +1278,27 @@ public class MediaSessionService extends SystemService implements Monitor {
+                 == UserProperties.PROFILE_API_VISIBILITY_HIDDEN;
+     }
+ 
++    /**
++     * ObliviOS (ADR-497): an app forwards the media keys that its window gets, and such a key does
++     * not reach the player of a hidden profile. While that player takes the keys, the input policy
++     * keeps a real key press away from the window and sends it here itself (PS-REV-88).
++     */
++    public interface HiddenPlayerKeys {
++        /** Whether the media button session is of a hidden profile. */
++        boolean takesMediaKeys();
++    }
++
++    private boolean isButtonSessionOfHiddenProfile() {
++        synchronized (mLock) {
++            if (mCurrentFullUserRecord == null) {
++                return false;
++            }
++            final MediaSessionRecordImpl session =
++                    mCurrentFullUserRecord.getMediaButtonSessionLocked();
++            return session != null && isHiddenProfile(session.getUserId());
++        }
++    }
++
+     /**
+      * ObliviOS (ADR-462): a key that an app sends does not reach the player of a hidden profile it
+      * is not part of. The uid alone is asked: whether a key counts as the system's is the sender's
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index 5b7fe08..1b38696 100644
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -248,6 +248,7 @@ import com.android.server.SystemServiceManager;
+ import com.android.server.UiThread;
+ import com.android.server.input.InputManagerInternal;
+ import com.android.server.inputmethod.InputMethodManagerInternal;
++import com.android.server.media.MediaSessionService;
+ import com.android.server.pm.UserManagerInternal;
+ import com.android.server.policy.keyguard.KeyguardServiceDelegate;
+ import com.android.server.statusbar.StatusBarManagerInternal;
+@@ -4768,6 +4769,13 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                     // instead of the active window.
+                     result &= ~ACTION_PASS_TO_USER;
+                 }
++                // ObliviOS (ADR-497): the player of a hidden profile takes no key that an app
++                // forwards, so a real press goes to it from here (PS-REV-88)
++                final MediaSessionService.HiddenPlayerKeys hiddenPlayer =
++                        LocalServices.getService(MediaSessionService.HiddenPlayerKeys.class);
++                if (!isInjected && hiddenPlayer != null && hiddenPlayer.takesMediaKeys()) {
++                    result &= ~ACTION_PASS_TO_USER;
++                }
+                 if ((result & ACTION_PASS_TO_USER) == 0) {
+                     // Only do this if we would otherwise not pass it to the user. In that
+                     // case, the PhoneWindow class will do the same thing, except it will
+-- 
+2.47.3
+

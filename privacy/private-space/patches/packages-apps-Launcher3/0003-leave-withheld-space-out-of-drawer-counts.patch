@@ -1,0 +1,118 @@
+From 827528426654e44770e4cbc8426b452feb32f17f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 05:05:24 +0100
+Subject: [PATCH] security: leave a withheld Private Space out of the drawer's
+ counts (PS-REV-79)
+
+The list and row counts given to accessibility still held the space's icons and its install button, so their number showed that an unlocked space is there. No test reaches the adapter; not compiled and not run.
+
+Consumers: AllAppsGridAdapter's two count methods; ApiWrapper.isWithheldForProfile is false outside quickstep.
+Same pattern: the search result count holds no space apps while the space is withheld is not verified.
+---
+ .../launcher3/uioverrides/SystemApiWrapper.kt |  6 ++++
+ .../launcher3/allapps/AllAppsGridAdapter.java | 30 +++++++++++++++++--
+ .../android/launcher3/util/ApiWrapper.java    |  8 +++++
+ 3 files changed, 42 insertions(+), 2 deletions(-)
+
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
+index aaae50c..0e64a97 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
++++ b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
+@@ -91,6 +91,12 @@ open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Con
+         applyWithheld(view)
+     }
+ 
++    override fun isWithheldForProfile(user: UserHandle): Boolean {
++        if (user == Process.myUserHandle()) return false
++        listenForSwitch()
++        return isWithheld(user)
++    }
++
+     private fun register(view: View, users: List<UserHandle>) {
+         synchronized(profileViews) {
+             if (users.isEmpty()) profileViews.remove(view) else profileViews[view] = users
+diff --git a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
+index a1c8ae7..2ec723c 100644
+--- a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
++++ b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
+@@ -16,6 +16,7 @@
+ package com.android.launcher3.allapps;
+ 
+ import android.content.Context;
++import android.os.UserHandle;
+ import android.view.LayoutInflater;
+ import android.view.View;
+ import android.view.ViewGroup;
+@@ -29,6 +30,8 @@ import androidx.recyclerview.widget.RecyclerView;
+ import androidx.recyclerview.widget.RecyclerView.Adapter;
+ 
+ import com.android.launcher3.allapps.search.SearchAdapterProvider;
++import com.android.launcher3.model.data.PrivateSpaceInstallAppButtonInfo;
++import com.android.launcher3.util.ApiWrapper;
+ import com.android.launcher3.util.ScrollableLayoutManager;
+ import com.android.launcher3.views.ActivityContext;
+ 
+@@ -108,7 +111,7 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+             // adapter views
+             final AccessibilityRecordCompat record = AccessibilityEventCompat
+                     .asRecord(event);
+-            record.setItemCount(mApps.getNumFilteredApps());
++            record.setItemCount(mApps.getNumFilteredApps() - getNumWithheldIcons());
+             record.setFromIndex(Math.max(0,
+                     record.getFromIndex() - getRowsNotForAccessibility(record.getFromIndex())));
+             record.setToIndex(Math.max(0,
+@@ -118,8 +121,31 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+         @Override
+         public int getRowCountForAccessibility(RecyclerView.Recycler recycler,
+                 RecyclerView.State state) {
++            final int perRow = Math.max(1, mAppsPerRow);
+             return super.getRowCountForAccessibility(recycler, state) -
+-                    getRowsNotForAccessibility(mApps.getAdapterItems().size() - 1);
++                    getRowsNotForAccessibility(mApps.getAdapterItems().size() - 1)
++                    - (getNumWithheldIcons() + perRow - 1) / perRow;
++        }
++
++        /**
++         * ObliviOS (ADR-497): the icons of a profile that is withheld from accessibility, the
++         * install button of the space included (PS-REV-79).
++         */
++        private int getNumWithheldIcons() {
++            final ApiWrapper apiWrapper = ApiWrapper.INSTANCE.get(mActivityContext.asContext());
++            int withheld = 0;
++            for (AdapterItem item : mApps.getAdapterItems()) {
++                if (item.itemInfo == null || !isViewType(item.viewType, VIEW_TYPE_MASK_ICON)) {
++                    continue;
++                }
++                final UserHandle user =
++                        item.itemInfo instanceof PrivateSpaceInstallAppButtonInfo button
++                                ? button.spaceUser : item.itemInfo.user;
++                if (user != null && apiWrapper.isWithheldForProfile(user)) {
++                    withheld++;
++                }
++            }
++            return withheld;
+         }
+ 
+         @Override
+diff --git a/src/com/android/launcher3/util/ApiWrapper.java b/src/com/android/launcher3/util/ApiWrapper.java
+index f64f889..a0d6cae 100644
+--- a/src/com/android/launcher3/util/ApiWrapper.java
++++ b/src/com/android/launcher3/util/ApiWrapper.java
+@@ -124,6 +124,14 @@ public class ApiWrapper {
+         bindContent.accept(false);
+     }
+ 
++    /**
++     * ObliviOS (ADR-497): whether content of {@code user} is withheld from accessibility now, for
++     * a count that has no view of its own (PS-REV-79).
++     */
++    public boolean isWithheldForProfile(UserHandle user) {
++        return false;
++    }
++
+     private static Intent createMarketIntent(String packageName) {
+         return new Intent(Intent.ACTION_VIEW)
+                 .setData(new Uri.Builder()
+-- 
+2.47.3
+

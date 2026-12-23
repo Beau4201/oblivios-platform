@@ -1,0 +1,112 @@
+From e66d6c78ba9999dc6920889edf21ef120a303905 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 05:04:05 +0100
+Subject: [PATCH] security: ask the keyboard gate again when its inputs change
+ (PS-REV-80)
+
+A change of the allow switch or of the enabled services left the bound keyboard until the next input start. The space client now starts its input again. What is chosen on a stand-in keyboard is no longer written to the owner's settings. No test reaches the code; not compiled and not run.
+
+Consumers: refreshPrivateSpaceAllowMainA11y and the settings callback; setSelectedInputMethodAndSubtypeLocked writes only for a keyboard that is no stand-in.
+Same pattern: the accessibility input method sessions have their own test of the client.
+---
+ .../InputMethodManagerService.java            | 48 ++++++++++++++++---
+ 1 file changed, 42 insertions(+), 6 deletions(-)
+
+diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+index 5e15330..1b34b2c 100644
+--- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
++++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+@@ -794,6 +794,11 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+     @GuardedBy("ImfLock.class")
+     private void onSecureSettingsChangedLocked(@NonNull String key, @UserIdInt int userId) {
+         switch (key) {
++            case Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES: {
++                // ObliviOS (ADR-497): the keyboard of a service's app may not serve a closed space
++                restartPrivateSpaceInputLocked();
++                break;
++            }
+             case Settings.Secure.ACCESSIBILITY_SOFT_KEYBOARD_MODE: {
+                 final int accessibilitySoftKeyboardSetting = Settings.Secure.getIntForUser(
+                         mContext.getContentResolver(),
+@@ -1704,6 +1709,8 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+                 SecureSettingsChangeCallback.register(mHandler, mContext.getContentResolver(),
+                         new String[] {
+                                 Settings.Secure.ACCESSIBILITY_SOFT_KEYBOARD_MODE,
++                                // ObliviOS (ADR-497): read by the keyboard gate
++                                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                                 Settings.Secure.DEFAULT_INPUT_METHOD,
+                                 Settings.Secure.ENABLED_INPUT_METHODS,
+                                 Settings.Secure.SELECTED_INPUT_METHOD_SUBTYPE,
+@@ -2740,13 +2747,34 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+         }
+         final long identity = Binder.clearCallingIdentity();
+         try {
+-            mPrivateSpaceAllowMainA11y.put(userId,
+-                    ExtSettings.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY.get(mContext, userId));
++            final boolean allowed =
++                    ExtSettings.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY.get(mContext, userId);
++            // ObliviOS (ADR-497): not known yet counted as closed (PS-REV-80)
++            if (Boolean.TRUE.equals(mPrivateSpaceAllowMainA11y.put(userId, allowed)) != allowed) {
++                synchronized (ImfLock.class) {
++                    restartPrivateSpaceInputLocked();
++                }
++            }
+         } finally {
+             Binder.restoreCallingIdentity(identity);
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-497): what the keyboard gate reads has changed, so the client it decides about
++     * starts its input again and the gate is asked anew (PS-REV-80).
++     */
++    @GuardedBy("ImfLock.class")
++    private void restartPrivateSpaceInputLocked() {
++        final int userId = mCurrentImeUserId;
++        if (!mKeyboardReplacedForPrivateSpace.get(userId)
++                && !isClientOfClosedPrivateSpaceLocked(getUserData(userId).mCurClient)) {
++            return;
++        }
++        getInputMethodBindingController(userId).unbindIme();
++        unbindCurrentClientLocked(UnbindReason.SWITCH_IME, userId);
++    }
++
+     /**
+      * ObliviOS (ADR-462): whether the client runs in a Private Space that is closed to
+      * the accessibility services of the main user (the switch of PS-16). Reads the cached value
+@@ -6007,8 +6035,14 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+             boolean setSubtypeOnly, @UserIdInt int userId) {
+         final InputMethodSettings settings = InputMethodSettingsRepository.get(userId);
+         final var bindingController = getInputMethodBindingController(userId);
+-        settings.saveCurrentInputMethodAndSubtypeToHistory(bindingController.getSelectedImeId(),
+-                bindingController.getCurrentSubtype());
++        // ObliviOS (ADR-497): what is chosen on a keyboard that stands in for a closed Private
++        // Space is not the owner's setting; another keyboard chosen there is (PS-REV-80)
++        final boolean standIn = mKeyboardReplacedForPrivateSpace.get(userId) && imi != null
++                && imi.getId().equals(bindingController.getSelectedImeId());
++        if (!standIn) {
++            settings.saveCurrentInputMethodAndSubtypeToHistory(
++                    bindingController.getSelectedImeId(), bindingController.getCurrentSubtype());
++        }
+ 
+         // Set Subtype here
+         final int newSubtypeHashcode;
+@@ -6029,11 +6063,13 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+                 newSubtype = bindingController.getCurrentInputMethodSubtype();
+             }
+         }
+-        settings.putSelectedSubtype(newSubtypeHashcode);
++        if (!standIn) {
++            settings.putSelectedSubtype(newSubtypeHashcode);
++        }
+         bindingController.setCurrentSubtype(newSubtype);
+         notifyInputMethodSubtypeChangedLocked(settings.getUserId(), imi, newSubtype);
+ 
+-        if (!setSubtypeOnly) {
++        if (!setSubtypeOnly && !standIn) {
+             // Set InputMethod here
+             settings.putSelectedInputMethod(imi != null ? imi.getId() : "");
+         }
+-- 
+2.47.3
+

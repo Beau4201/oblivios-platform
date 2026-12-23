@@ -1,0 +1,111 @@
+From 325abbf65912a385b3244dc37095054f378a1115 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:51:17 +0100
+Subject: [PATCH] chore: name the decision in the remaining hook comments
+ (PS-REV-59)
+
+Comment lines only.
+
+Consumers: none, comments only.
+Same pattern: the bare hooks of other features are not of this package.
+---
+ .../com/android/server/pm/UserManagerService.java  | 14 +++++++-------
+ .../domain/DomainVerificationLegacySettings.java   |  2 +-
+ .../pm/UserManagerServicePrivateSpaceTest.java     |  2 +-
+ 3 files changed, 9 insertions(+), 9 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index 0be869f..c9de5f2 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -634,7 +634,7 @@ public class UserManagerService extends IUserManager.Stub {
+     private final LinkedList<Integer> mRecentlyRemovedIds = new LinkedList<>();
+ 
+     /**
+-     * ObliviOS: the ids in {@link #mRecentlyRemovedIds} that belonged to a Private Space. Only
++     * ObliviOS (ADR-462): the ids in {@link #mRecentlyRemovedIds} that belonged to a Private Space. Only
+      * {@link #dumpRecentlyRemovedIds} reads it, to leave them out of {@code dumpsys user}; they
+      * stay in the queue and in {@link #mRemovingUserIds}, so id reuse is unchanged.
+      */
+@@ -1399,7 +1399,7 @@ public class UserManagerService extends IUserManager.Stub {
+             applyUserRestrictionsLR(UserHandle.USER_SYSTEM);
+         }
+ 
+-        // ObliviOS: the record of the Duress decoy and of a Private Space keeps no time of a login
++        // ObliviOS (ADR-462): the record of the Duress decoy and of a Private Space keeps no time of a login
+         // or of a switch (see onUserLoggedIn and LifeCycle#onUserSwitching); a time stored before
+         // that is replaced here, at boot, where the write shows no switch. A user never unlocked
+         // keeps 0.
+@@ -6417,7 +6417,7 @@ public class UserManagerService extends IUserManager.Stub {
+             serializer.endTag(null, TAG_USER_PROPERTIES);
+         }
+ 
+-        // ObliviOS: the time of the last lock of a Private Space is kept in memory only (it feeds
++        // ObliviOS (ADR-462): the time of the last lock of a Private Space is kept in memory only (it feeds
+         // a statistic); after a reboot the statistic falls back to the creation time.
+         if (userData.getLastRequestQuietModeEnabledMillis() != 0L
+                 && !UserManager.USER_TYPE_PROFILE_PRIVATE.equals(userInfo.userType)) {
+@@ -7872,7 +7872,7 @@ public class UserManagerService extends IUserManager.Stub {
+         // after a reboot or recycling of userIds.
+         mRemovingUserIds.put(userId, true);
+         mRecentlyRemovedIds.add(userId);
+-        // ObliviOS: remember, while the user's type is still known, that this id was a Private
++        // ObliviOS (ADR-462): remember, while the user's type is still known, that this id was a Private
+         // Space (dumpRecentlyRemovedIds); a reused id of another type is not one any more.
+         final UserData removed = getUserDataLU(userId);
+         if (removed != null) {
+@@ -7892,7 +7892,7 @@ public class UserManagerService extends IUserManager.Stub {
+     }
+ 
+     /**
+-     * ObliviOS: prints the recently removed ids of {@code dumpsys user} without those of a
++     * ObliviOS (ADR-462): prints the recently removed ids of {@code dumpsys user} without those of a
+      * removed Private Space, which a bug report of user 0 would otherwise name.
+      */
+     @VisibleForTesting
+@@ -8688,14 +8688,14 @@ public class UserManagerService extends IUserManager.Stub {
+         scheduleWriteUser(userId);
+     }
+ 
+-    /** ObliviOS: whether the record of this user keeps no time of a login (onUserLoggedIn). */
++    /** ObliviOS (ADR-462): whether the record of this user keeps no time of a login (onUserLoggedIn). */
+     private static boolean keepsNoLoginTime(UserInfo info) {
+         return UserManager.USER_TYPE_FULL_OBLIVIOS_DECOY.equals(info.userType)
+                 || UserManager.USER_TYPE_PROFILE_PRIVATE.equals(info.userType);
+     }
+ 
+     /**
+-     * ObliviOS: the login time a Duress decoy or a Private Space keeps: its creation time, never
++     * ObliviOS (ADR-462): the login time a Duress decoy or a Private Space keeps: its creation time, never
+      * 0 (onUserLoggedIn).
+      */
+     private static long decoyLoginTime(UserInfo info) {
+diff --git a/services/core/java/com/android/server/pm/verify/domain/DomainVerificationLegacySettings.java b/services/core/java/com/android/server/pm/verify/domain/DomainVerificationLegacySettings.java
+index 0753582..df0a7f2 100644
+--- a/services/core/java/com/android/server/pm/verify/domain/DomainVerificationLegacySettings.java
++++ b/services/core/java/com/android/server/pm/verify/domain/DomainVerificationLegacySettings.java
+@@ -106,7 +106,7 @@ public class DomainVerificationLegacySettings {
+         return null;
+     }
+ 
+-    // ObliviOS: the clear methods of DomainVerificationService never reached this class, so a
++    // ObliviOS (ADR-462): the clear methods of DomainVerificationService never reached this class, so a
+     // removed user or package stayed in packages.xml for good (212 lines of a removed Private
+     // Space, PS-13). An entry is dropped when nothing is left to migrate or to write: no user
+     // state and no info still waiting to attach.
+diff --git a/services/tests/servicestests/src/com/android/server/pm/UserManagerServicePrivateSpaceTest.java b/services/tests/servicestests/src/com/android/server/pm/UserManagerServicePrivateSpaceTest.java
+index a9fb836..dc73b89 100644
+--- a/services/tests/servicestests/src/com/android/server/pm/UserManagerServicePrivateSpaceTest.java
++++ b/services/tests/servicestests/src/com/android/server/pm/UserManagerServicePrivateSpaceTest.java
+@@ -44,7 +44,7 @@ import java.io.PrintWriter;
+ import java.io.StringWriter;
+ 
+ /**
+- * ObliviOS: the record of a Private Space keeps no time of use, and a removed Private Space leaves
++ * ObliviOS (ADR-462): the record of a Private Space keeps no time of use, and a removed Private Space leaves
+  * no id in {@code dumpsys user} (PS-03, PS-08).
+  *
+  * <p>Run with
+-- 
+2.47.3
+

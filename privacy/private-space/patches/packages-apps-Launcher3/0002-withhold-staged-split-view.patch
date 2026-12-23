@@ -1,0 +1,116 @@
+From c72f0c2ae9f04dc284522fd7900f75eac1eb10c9 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 05:05:04 +0100
+Subject: [PATCH] security: withhold the staged split view of a closed Private
+ Space app (PS-REV-79)
+
+Split select copies the task's or icon's name into a floating view that was not withheld. No test reaches the view; not compiled and not run.
+
+Consumers: the two places that describe a staged view; SplitAnimInitProps gains a user with a default.
+Same pattern: the other floating views of split select set no description.
+---
+ .../android/launcher3/uioverrides/QuickstepLauncher.java | 7 ++++++-
+ .../android/quickstep/split/SplitAnimationController.kt  | 6 ++++++
+ .../src/com/android/quickstep/views/RecentsView.java     | 9 ++++++++-
+ 3 files changed, 20 insertions(+), 2 deletions(-)
+
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+index 220a92f..13e4519 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
++++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+@@ -179,6 +179,7 @@ import com.android.launcher3.uioverrides.touchcontrollers.TaskViewLaunchTouchCon
+ import com.android.launcher3.uioverrides.touchcontrollers.TransposedQuickSwitchTouchController;
+ import com.android.launcher3.uioverrides.touchcontrollers.TwoButtonNavbarTouchController;
+ import com.android.launcher3.util.ActivityOptionsWrapper;
++import com.android.launcher3.util.ApiWrapper;
+ import com.android.launcher3.util.IntSet;
+ import com.android.launcher3.util.ListenableRef;
+ import com.android.launcher3.util.NavigationMode;
+@@ -864,7 +865,11 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+         floatingTaskView.setOnClickListener(view ->
+                 mSplitSelectStateController.getSplitAnimationController().
+                         playAnimPlaceholderToFullscreen(this, view, Optional.empty()));
+-        floatingTaskView.setContentDescription(source.getItemInfo().contentDescription);
++        // ObliviOS (ADR-497): the staged view names the app it came from (PS-REV-79)
++        ApiWrapper.INSTANCE.get(this).withholdForProfiles(floatingTaskView,
++                Collections.singletonList(source.getItemInfo().user),
++                otherProfile -> floatingTaskView.setContentDescription(
++                        source.getItemInfo().contentDescription));
+ 
+         mSplitSelectStateController.setFirstFloatingTaskView(floatingTaskView);
+         anim.addListener(new AnimatorListenerAdapter() {
+diff --git a/quickstep/src/com/android/quickstep/split/SplitAnimationController.kt b/quickstep/src/com/android/quickstep/split/SplitAnimationController.kt
+index e3b7f06..aa00453 100644
+--- a/quickstep/src/com/android/quickstep/split/SplitAnimationController.kt
++++ b/quickstep/src/com/android/quickstep/split/SplitAnimationController.kt
+@@ -30,6 +30,7 @@ import android.graphics.Rect
+ import android.graphics.RectF
+ import android.graphics.drawable.ColorDrawable
+ import android.graphics.drawable.Drawable
++import android.os.UserHandle
+ import android.util.Log
+ import android.view.RemoteAnimationTarget
+ import android.view.SurfaceControl
+@@ -97,6 +98,8 @@ class SplitAnimationController(val splitSelectStateController: SplitSelectStateC
+             val isStagedTask: Boolean,
+             val iconView: View?,
+             val contentDescription: CharSequence?,
++            // ObliviOS (ADR-497): whose app the description names (PS-REV-79)
++            val user: UserHandle? = null,
+         )
+     }
+ 
+@@ -120,6 +123,7 @@ class SplitAnimationController(val splitSelectStateController: SplitSelectStateC
+                 isStagedTask = true,
+                 iconView = null,
+                 splitSelectSource.itemInfo.contentDescription,
++                splitSelectSource.itemInfo.user,
+             )
+         } else if (splitSelectStateController.isDismissingFromSplitPair) {
+             // Initiating split from overview, but on a split pair
+@@ -135,6 +139,7 @@ class SplitAnimationController(val splitSelectStateController: SplitSelectStateC
+                         isStagedTask = true,
+                         iconView = container.iconView,
+                         container.task.titleDescription,
++                        UserHandle.of(container.task.key.userId),
+                     )
+                 }
+             }
+@@ -155,6 +160,7 @@ class SplitAnimationController(val splitSelectStateController: SplitSelectStateC
+                     isStagedTask = true,
+                     iconView = it.iconView,
+                     it.task.titleDescription,
++                    UserHandle.of(it.task.key.userId),
+                 )
+             }
+             return null
+diff --git a/quickstep/src/com/android/quickstep/views/RecentsView.java b/quickstep/src/com/android/quickstep/views/RecentsView.java
+index 4ca0a11..0b4e9f4 100644
+--- a/quickstep/src/com/android/quickstep/views/RecentsView.java
++++ b/quickstep/src/com/android/quickstep/views/RecentsView.java
+@@ -165,6 +165,7 @@ import com.android.launcher3.taskbar.bubbles.BubbleHelper;
+ import com.android.launcher3.testing.TestLogging;
+ import com.android.launcher3.testing.shared.TestProtocol;
+ import com.android.launcher3.touch.OverScroll;
++import com.android.launcher3.util.ApiWrapper;
+ import com.android.launcher3.util.CancellableTask;
+ import com.android.launcher3.util.IntArray;
+ import com.android.launcher3.util.IntSet;
+@@ -3332,7 +3333,13 @@ public abstract class RecentsView<
+                 mSplitSelectStateController.getSplitAnimationController().
+                         playAnimPlaceholderToFullscreen(mContainer, view,
+                                 Optional.of(() -> mSplitSelectStateController.resetState())));
+-        firstFloatingTaskView.setContentDescription(splitAnimInitProps.getContentDescription());
++        // ObliviOS (ADR-497): the staged view names the app it came from (PS-REV-79)
++        final UserHandle stagedUser = splitAnimInitProps.getUser();
++        final CharSequence stagedDescription = splitAnimInitProps.getContentDescription();
++        ApiWrapper.INSTANCE.get(getContext()).withholdForProfiles(firstFloatingTaskView,
++                stagedUser == null ? Collections.emptyList()
++                        : Collections.singletonList(stagedUser),
++                otherProfile -> firstFloatingTaskView.setContentDescription(stagedDescription));
+ 
+         // SplitInstructionsView: animate in
+         safeRemoveDragLayerView(mSplitSelectStateController.getSplitInstructionsView());
+-- 
+2.47.3
+

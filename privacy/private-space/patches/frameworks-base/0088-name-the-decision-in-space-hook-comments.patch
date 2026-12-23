@@ -1,0 +1,1372 @@
+From de69ebea3700f582d7fcf5ece0a6606ae905cf25 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:51:12 +0100
+Subject: [PATCH] chore: name the decision in the hook comments of the Private
+ Space (PS-REV-59)
+
+Comment lines only: the finding and ticket ids give way to ADR-462, and ADR-274 where it was named.
+
+Consumers: none, comments only.
+Same pattern: the Settings and DnsResolver comments are rewritten in their own patches.
+---
+ .../android/ext/settings/BoolSetting.java     |  2 +-
+ .../CrossProfileClipboardAccessSettings.java  |  4 +-
+ .../android/ext/settings/ExtSettings.java     |  6 +--
+ .../java/android/ext/settings/IntSetting.java |  2 +-
+ core/java/android/provider/Settings.java      |  4 +-
+ .../AccessibilityInteractionController.java   |  2 +-
+ core/java/android/view/View.java              |  8 ++--
+ core/java/android/view/ViewGroup.java         |  4 +-
+ core/java/android/widget/ToastPresenter.java  |  2 +-
+ .../view/accessibility/WithheldViewTest.java  |  2 +-
+ .../systemui/statusbar/StatusBarIconView.java |  2 +-
+ .../notification/PrivateSpaceA11y.java        |  2 +-
+ .../inflation/NotificationRowBinderImpl.java  |  2 +-
+ .../com/android/systemui/toast/ToastUI.java   |  2 +-
+ ...bstractAccessibilityServiceConnection.java | 16 +++----
+ .../AccessibilityInputFilter.java             |  4 +-
+ .../AccessibilityManagerService.java          | 10 ++--
+ .../AccessibilitySecurityPolicy.java          |  8 ++--
+ .../AccessibilityServiceConnection.java       |  2 +-
+ .../AccessibilityWindowManager.java           | 10 ++--
+ .../accessibility/KeyEventDispatcher.java     |  2 +-
+ .../accessibility/MotionEventInjector.java    |  4 +-
+ .../accessibility/PrivateSpaceA11yGate.java   |  6 +--
+ .../accessibility/PrivateSpaceMotionGate.java |  2 +-
+ .../android/server/accounts/AccountsDb.java   |  2 +-
+ .../server/am/ActivityManagerService.java     |  2 +-
+ .../android/server/am/BroadcastQueueImpl.java |  2 +-
+ .../android/server/am/RealUserQuiescer.java   |  2 +-
+ .../com/android/server/am/UserController.java |  2 +-
+ .../CompartmentsPolicyService.java            |  4 +-
+ .../server/compartments/MirrorPlan.java       |  2 +-
+ .../server/compartments/PolicyStore.java      |  4 +-
+ .../InputMethodManagerService.java            |  4 +-
+ .../locksettings/DecoyProfileHelper.java      |  2 +-
+ .../server/notification/ManagedServices.java  |  4 +-
+ .../NotificationAttentionHelper.java          |  2 +-
+ .../NotificationManagerService.java           |  6 +--
+ .../PrivateSpaceListenerGate.java             |  2 +-
+ ...DefaultCrossProfileIntentFiltersUtils.java |  4 +-
+ .../android/server/pm/HiddenProfileGate.java  |  2 +-
+ .../com/android/server/pm/PackageMetrics.java |  6 +--
+ .../server/pm/PrivateProfileCallFilters.java  |  2 +-
+ .../android/server/pm/PrivateSpaceStats.java  |  2 +-
+ .../server/pm/UserManagerInternal.java        |  4 +-
+ .../android/server/pm/UserManagerService.java | 46 +++++++++----------
+ .../server/tripwire/TripwireService.java      |  2 +-
+ .../android/server/wm/CrossUserDragGate.java  |  2 +-
+ .../server/wm/WindowManagerInternal.java      | 10 ++--
+ .../server/wm/WindowManagerService.java       | 10 ++--
+ .../com/android/server/wm/WindowState.java    |  4 +-
+ .../server/pm/UserJourneyLoggerTest.java      |  4 +-
+ 51 files changed, 123 insertions(+), 123 deletions(-)
+
+diff --git a/core/java/android/ext/settings/BoolSetting.java b/core/java/android/ext/settings/BoolSetting.java
+index 2a60b99..5cf92e3 100644
+--- a/core/java/android/ext/settings/BoolSetting.java
++++ b/core/java/android/ext/settings/BoolSetting.java
+@@ -39,7 +39,7 @@ public class BoolSetting extends Setting<BoolSetting> {
+     }
+ 
+     /**
+-     * ObliviOS (PS-01): package-private factory with a non-caching per-user default predicate so
++     * ObliviOS (ADR-462): package-private factory with a non-caching per-user default predicate so
+      * a single BoolSetting instance can resolve distinct defaults per user type without altering
+      * {@code @SystemApi} or introducing constructor overload ambiguity with method references.
+      *
+diff --git a/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java b/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java
+index 1fe05c9..2eb1819 100644
+--- a/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java
++++ b/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java
+@@ -16,14 +16,14 @@ public class CrossProfileClipboardAccessSettings {
+     public static final IntSetting CROSS_PROFILE_CLIPBOARD_ACCESS_SETTINGS =
+             IntSetting.withPerUserDefault(
+             Setting.Scope.PER_USER, Settings.Secure.CROSS_PROFILE_CLIPBOARD_ACCESS,
+-            // ObliviOS (PS-14): an unset value of a Private Space blocks the clipboard both ways;
++            // ObliviOS (ADR-462): an unset value of a Private Space blocks the clipboard both ways;
+             // a stored value, also FOLLOW_DEFAULT, is the owner's choice and is kept
+             (ctx, userId) -> ExtSettings.isPrivateProfileUser(ctx, userId) ? BLOCK : FOLLOW_DEFAULT,
+             // valid values
+             FOLLOW_DEFAULT, ALLOW_IMPORT_DEFAULTS_ONLY, ALLOW_EXPORT_DEFAULTS_ONLY, BLOCK
+     );
+ 
+-    // ObliviOS (PS-14): the system server asks these two while it serves an app. Under the app's
++    // ObliviOS (ADR-462): the system server asks these two while it serves an app. Under the app's
+     // identity the user's type and another user's value are refused to it, and both reads answer
+     // as if nothing were set.
+     private static int read(Context ctx, int userId) {
+diff --git a/core/java/android/ext/settings/ExtSettings.java b/core/java/android/ext/settings/ExtSettings.java
+index 3b2d200..3108086 100644
+--- a/core/java/android/ext/settings/ExtSettings.java
++++ b/core/java/android/ext/settings/ExtSettings.java
+@@ -142,7 +142,7 @@ public class ExtSettings {
+     public static final BoolSetting SHOW_SYSTEM_PROCESS_CRASH_NOTIFICATIONS = new BoolSetting(
+             Setting.Scope.GLOBAL, Settings.Global.SHOW_SYSTEM_PROCESS_CRASH_NOTIFICATIONS, false);
+ 
+-    // ObliviOS (PS-01): default immediate CE key eviction on stop for Private Space while
++    // ObliviOS (ADR-462): default immediate CE key eviction on stop for Private Space while
+     // keeping false for all other users and honoring explicit per-user settings (0/1).
+     public static final BoolSetting DISALLOW_DELAYED_LOCKING_ON_USER_STOP =
+             BoolSetting.withPerUserDefault(
+@@ -150,7 +150,7 @@ public class ExtSettings {
+                     Settings.Secure.DISALLOW_DELAYED_LOCKING_ON_USER_STOP,
+                     ExtSettings::isPrivateProfileUser);
+ 
+-    // ObliviOS (PS-10, PS-16): both are stored in the secure settings of the Private Space and read
++    // ObliviOS (ADR-462): both are stored in the secure settings of the Private Space and read
+     // for that user; false (nothing shared with other users) until the owner turns one on
+     public static final BoolSetting PRIVATE_SPACE_ALLOW_CROSS_PROFILE_CALLS_SMS = new BoolSetting(
+             Setting.Scope.PER_USER, Settings.Secure.PRIVATE_SPACE_ALLOW_CROSS_PROFILE_CALLS_SMS, false);
+@@ -176,7 +176,7 @@ public class ExtSettings {
+         return ctx -> ctx.getString(res);
+     }
+ 
+-    // ObliviOS (PS-14): package-private, CrossProfileClipboardAccessSettings uses it as well
++    // ObliviOS (ADR-462): package-private, CrossProfileClipboardAccessSettings uses it as well
+     static boolean isPrivateProfileUser(Context ctx, int userId) {
+         UserManager um = ctx.getSystemService(UserManager.class);
+         if (um == null) {
+diff --git a/core/java/android/ext/settings/IntSetting.java b/core/java/android/ext/settings/IntSetting.java
+index a448276..f676bbe 100644
+--- a/core/java/android/ext/settings/IntSetting.java
++++ b/core/java/android/ext/settings/IntSetting.java
+@@ -35,7 +35,7 @@ public class IntSetting extends Setting<IntSetting> {
+     }
+ 
+     /**
+-     * ObliviOS (PS-14): package-private twin of {@code BoolSetting.withPerUserDefault}; the default
++     * ObliviOS (ADR-462): package-private twin of {@code BoolSetting.withPerUserDefault}; the default
+      * is resolved on every read for the user asked for and is never cached, so one instance can
+      * give a Private Space another default than the other users.
+      *
+diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
+index 34313c1..ac03dc7 100644
+--- a/core/java/android/provider/Settings.java
++++ b/core/java/android/provider/Settings.java
+@@ -7524,7 +7524,7 @@ public final class Settings {
+         public static final String DISALLOW_DELAYED_LOCKING_ON_USER_STOP = "disallow_delayed_locking_on_user_stop";
+ 
+         /**
+-         * ObliviOS (PS-10): per user, stored for the Private Space; 1 keeps the default cross-profile
++         * ObliviOS (ADR-462): per user, stored for the Private Space; 1 keeps the default cross-profile
+          * routes of calls and SMS between the space and its parent, 0 (default) removes them.
+          * @hide
+          */
+@@ -7533,7 +7533,7 @@ public final class Settings {
+                 "private_space_allow_cross_profile_calls_sms";
+ 
+         /**
+-         * ObliviOS (PS-16, PS-22): per user, stored for the Private Space; 1 lets the accessibility
++         * ObliviOS (ADR-462): per user, stored for the Private Space; 1 lets the accessibility
+          * services of other users see its windows and SystemUI surfaces, 0 (default) hides them.
+          * @hide
+          */
+diff --git a/core/java/android/view/AccessibilityInteractionController.java b/core/java/android/view/AccessibilityInteractionController.java
+index 5611681..cf6929e 100644
+--- a/core/java/android/view/AccessibilityInteractionController.java
++++ b/core/java/android/view/AccessibilityInteractionController.java
+@@ -168,7 +168,7 @@ public final class AccessibilityInteractionController {
+     }
+ 
+     private boolean isShown(View view) {
+-        // ObliviOS (PS-22): a view withheld from accessibility, or below one, is not shown to a
++        // ObliviOS (ADR-462): a view withheld from accessibility, or below one, is not shown to a
+         // service, whichever way the service asks for it.
+         return (view != null) && (view.getWindowVisibility() == View.VISIBLE && view.isShown()
+                 && !view.isWithheldFromAccessibilityTree());
+diff --git a/core/java/android/view/View.java b/core/java/android/view/View.java
+index 1ad0acf..8462f1a 100644
+--- a/core/java/android/view/View.java
++++ b/core/java/android/view/View.java
+@@ -9274,7 +9274,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+      * @hide
+      */
+     public void sendAccessibilityEventUncheckedInternal(AccessibilityEvent event) {
+-        // ObliviOS (PS-22): a withheld view, or one below it, sends no event, not even a
++        // ObliviOS (ADR-462): a withheld view, or one below it, sends no event, not even a
+         // disappearance.
+         if (isWithheldFromAccessibilityTree()) {
+             return;
+@@ -9400,7 +9400,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+      * @return True if the event population was completed.
+      */
+     public boolean dispatchPopulateAccessibilityEvent(AccessibilityEvent event) {
+-        // ObliviOS (PS-22): a withheld view or descendant puts none of its text into an event.
++        // ObliviOS (ADR-462): a withheld view or descendant puts none of its text into an event.
+         if (isWithheldFromAccessibilityTree()) {
+             return false;
+         }
+@@ -16107,7 +16107,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+     }
+ 
+     /**
+-     * ObliviOS (PS-22): this view and everything below it is withheld from accessibility: it is no
++     * ObliviOS (ADR-462): this view and everything below it is withheld from accessibility: it is no
+      * node, its text populates no event, it sends no event and its changes are not announced.
+      * Importance is no boundary here; a service that asks for the unimportant views does not see
+      * it either. Set by SystemUI for what it shows of a Private Space that is closed to the
+@@ -16307,7 +16307,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+             return;
+         }
+ 
+-        // ObliviOS (PS-22): what changes inside a withheld view is not announced to the parent.
++        // ObliviOS (ADR-462): what changes inside a withheld view is not announced to the parent.
+         if (isWithheldFromAccessibilityTree()) {
+             return;
+         }
+diff --git a/core/java/android/view/ViewGroup.java b/core/java/android/view/ViewGroup.java
+index cd315ac..555958a 100644
+--- a/core/java/android/view/ViewGroup.java
++++ b/core/java/android/view/ViewGroup.java
+@@ -2593,7 +2593,7 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager
+             for (int i = 0; i < childrenCount; i++) {
+                 View child = children.getChildAt(i);
+                 if ((child.mViewFlags & VISIBILITY_MASK) == VISIBLE) {
+-                    // ObliviOS (PS-22): a withheld child is skipped with everything below it; it
++                    // ObliviOS (ADR-462): a withheld child is skipped with everything below it; it
+                     // is not looked through to the children that would be included.
+                     if (child.isWithheldFromAccessibility()) {
+                         continue;
+@@ -3686,7 +3686,7 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager
+             for (int i = 0; i < childCount; i++) {
+                 View child = children.getChildAt(i);
+                 if ((child.mViewFlags & VISIBILITY_MASK) == VISIBLE) {
+-                    // ObliviOS (PS-22): the text of a withheld child, and of what is below it,
++                    // ObliviOS (ADR-462): the text of a withheld child, and of what is below it,
+                     // stays out of this event.
+                     if (child.isWithheldFromAccessibility()) {
+                         continue;
+diff --git a/core/java/android/widget/ToastPresenter.java b/core/java/android/widget/ToastPresenter.java
+index add7ab3..3c46681 100644
+--- a/core/java/android/widget/ToastPresenter.java
++++ b/core/java/android/widget/ToastPresenter.java
+@@ -310,7 +310,7 @@ public class ToastPresenter {
+      * enabled.
+      */
+     public void trySendAccessibilityEvent(View view, String packageName) {
+-        // ObliviOS (PS-22): no event for a toast that is withheld from accessibility: it would
++        // ObliviOS (ADR-462): no event for a toast that is withheld from accessibility: it would
+         // name the app and carry the text.
+         if (view.isWithheldFromAccessibilityTree()) {
+             return;
+diff --git a/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java b/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java
+index 29293f6..64bcfe4 100644
+--- a/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java
++++ b/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java
+@@ -24,7 +24,7 @@ import java.util.ArrayList;
+ import java.util.List;
+ 
+ /**
+- * ObliviOS (PS-22): a view withheld from accessibility, and everything below it, is absent from
++ * ObliviOS (ADR-462): a view withheld from accessibility, and everything below it, is absent from
+  * the node tree, from the text of the events of its parents and from the events it sends itself.
+  * Importance is no boundary: the child is important, so a service that does not ask for the
+  * unimportant views sees it as well as one that does.
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java b/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java
+index a064c23..27dbf09 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/StatusBarIconView.java
+@@ -374,7 +374,7 @@ public class StatusBarIconView extends AnimatedImageView implements StatusIconDi
+     public void setNotification(@Nullable StatusBarNotification notification,
+             @Nullable CharSequence notificationContentDescription) {
+         mNotification = notification;
+-        // ObliviOS (PS-22): the icon of a closed Private Space's notification is no node, and its
++        // ObliviOS (ADR-462): the icon of a closed Private Space's notification is no node, and its
+         // events, which carry the whole notification, are not sent.
+         PrivateSpaceA11y.apply(this, mContext,
+                 notification != null ? notification.getUser().getIdentifier()
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
+index cd8c500..6af8cfa 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
+@@ -20,7 +20,7 @@ import java.util.Map;
+ import java.util.WeakHashMap;
+ 
+ /**
+- * ObliviOS (PS-22): what SystemUI shows of a Private Space (a notification row in the shade, in
++ * ObliviOS (ADR-462): what SystemUI shows of a Private Space (a notification row in the shade, in
+  * a heads-up card or on the lock screen, the status bar icon of a notification, a toast) is a view
+  * of a window of user 0, so the window test of the accessibility service does not see whose it
+  * is. A view of a space that is closed to the services of the main user is withheld from
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/inflation/NotificationRowBinderImpl.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/inflation/NotificationRowBinderImpl.java
+index 1dc82a8..df66f5f 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/inflation/NotificationRowBinderImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/collection/inflation/NotificationRowBinderImpl.java
+@@ -230,7 +230,7 @@ public class NotificationRowBinderImpl implements NotificationRowBinder {
+         // bind the click event to the content area
+         requireNonNull(mNotificationClicker).register(row, entry.getSbn());
+ 
+-        // ObliviOS (PS-22): the row of a closed Private Space is no node and no event for the
++        // ObliviOS (ADR-462): the row of a closed Private Space is no node and no event for the
+         // accessibility services of the main user, in the shade, in a heads-up card and on the
+         // lock screen alike (all of them show this row).
+         PrivateSpaceA11y.apply(row, mContext, entry.getSbn().getUser().getIdentifier());
+diff --git a/packages/SystemUI/src/com/android/systemui/toast/ToastUI.java b/packages/SystemUI/src/com/android/systemui/toast/ToastUI.java
+index b258fd5..c11a856 100644
+--- a/packages/SystemUI/src/com/android/systemui/toast/ToastUI.java
++++ b/packages/SystemUI/src/com/android/systemui/toast/ToastUI.java
+@@ -148,7 +148,7 @@ public class ToastUI implements
+                     mNotificationManager, packageName);
+             // Set as trusted overlay so touches can pass through toasts
+             mPresenter.getLayoutParams().setTrustedOverlay();
+-            // ObliviOS (PS-22): the toast of an app of a closed Private Space is withheld from the
++            // ObliviOS (ADR-462): the toast of an app of a closed Private Space is withheld from the
+             // accessibility services of the main user (no node, no event naming the app).
+             PrivateSpaceA11y.apply(mToast.getView(), mContext, userHandle.getIdentifier());
+             mToastLogger.logOnShowToast(uid, packageName, text.toString(), token.toString());
+diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
+index e94d9c1..e83ada6 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
++++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
+@@ -278,7 +278,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+         @Nullable MotionEventInjector getMotionEventInjectorForDisplayLocked(int displayId);
+ 
+         /**
+-         * ObliviOS (PS-21, PS-23): a window of a Private Space that is closed to the services is on
++         * ObliviOS (ADR-462): a window of a Private Space that is closed to the services is on
+          * screen. Not to be called with the service lock held.
+          */
+         boolean isClosedPrivateSpaceVisible();
+@@ -676,7 +676,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+             try {
+                 AccessibilityWindowInfo window =
+                         mA11yWindowManager.findA11yWindowInfoByIdLocked(windowId);
+-                // ObliviOS (PS-16): the switch can change after the list was made
++                // ObliviOS (ADR-462): the switch can change after the list was made
+                 if (window != null && !mSecurityPolicy.isPrivateSpaceWindowBlockedLocked(windowId)) {
+                     AccessibilityWindowInfo windowClone = AccessibilityWindowInfo.obtain(window);
+                     windowClone.setConnectionId(mId);
+@@ -1145,7 +1145,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+         enforceCurrentUserIfVisibleBackgroundEnabled();
+         final long identity = Binder.clearCallingIdentity();
+         try {
+-            // ObliviOS (PS-21): these send a key into the focused window
++            // ObliviOS (ADR-462): these send a key into the focused window
+             if (PrivateSpaceA11yGate.closesGlobalAction(action,
+                     mSystemSupport::isClosedPrivateSpaceVisible)) {
+                 return false;
+@@ -1487,7 +1487,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+         final long identity = Binder.clearCallingIdentity();
+         try {
+             final int resolvedWindowId = resolveAccessibilityWindowIdLocked(accessibilityWindowId);
+-            // ObliviOS (PS-16): a window of a Private Space is an invalid window for a service
++            // ObliviOS (ADR-462): a window of a Private Space is an invalid window for a service
+             final boolean privateSpaceBlocked;
+             final int[] blockedUsers;
+             final IBinder windowToken;
+@@ -1635,7 +1635,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+             final int secureContentPolicy =
+                     canCaptureSecureLayers() ? ScreenCaptureParams.SECURE_CONTENT_POLICY_CAPTURE
+                             : ScreenCaptureParams.SECURE_CONTENT_POLICY_REDACT;
+-            // ObliviOS (PS-16): the windows of a Private Space that is not open to the main user's
++            // ObliviOS (ADR-462): the windows of a Private Space that is not open to the main user's
+             // services are left out of the image. A failure to build the list fails the call: no
+             // image is better than one with the space in it. The user's own screenshot is a
+             // different path (SystemUI) and is not touched.
+@@ -2472,7 +2472,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+         final int windowCount = internalWindowList.size();
+         for (int i = 0; i < windowCount; i++) {
+             AccessibilityWindowInfo window = internalWindowList.get(i);
+-            // ObliviOS (PS-16): the switch can change after the list was made
++            // ObliviOS (ADR-462): the switch can change after the list was made
+             if (mSecurityPolicy.isPrivateSpaceWindowBlockedLocked(window.getId())) {
+                 continue;
+             }
+@@ -2905,7 +2905,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+             IAccessibilityInteractionConnectionCallback callback) {
+         final long identity = Binder.clearCallingIdentity();
+         try {
+-            // ObliviOS (PS-25): do not attach third-party display overlays while a closed
++            // ObliviOS (ADR-462): do not attach third-party display overlays while a closed
+             // Private Space is visible.
+             if (mSystemSupport.isClosedPrivateSpaceVisible()) {
+                 if (sc != null) {
+@@ -2962,7 +2962,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+             synchronized (mLock) {
+                 final int resolvedWindowId =
+                         resolveAccessibilityWindowIdLocked(accessibilityWindowId);
+-                // ObliviOS (PS-16): no overlay on a window of a Private Space
++                // ObliviOS (ADR-462): no overlay on a window of a Private Space
+                 RemoteAccessibilityConnection connection =
+                         mSecurityPolicy.isPrivateSpaceWindowBlockedLocked(resolvedWindowId) ? null
+                         : mA11yWindowManager.getConnectionLocked(
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
+index 4b8ef4b..c2c40c4 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
+@@ -761,7 +761,7 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
+             addFirstEventHandler(displayId, mAutoclickController);
+         }
+ 
+-        // ObliviOS (PS-23): what comes before the consumers of the services, to go past them
++        // ObliviOS (ADR-462): what comes before the consumers of the services, to go past them
+         final EventStreamTransformation pastServices = mEventHandler.get(displayId);
+ 
+         if ((mEnabledFeatures & FLAG_FEATURE_TOUCH_EXPLORATION) != 0) {
+@@ -813,7 +813,7 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
+                     });
+         }
+ 
+-        // ObliviOS (PS-23): added after the explorer and the observers, so it sits before them
++        // ObliviOS (ADR-462): added after the explorer and the observers, so it sits before them
+         if (mEventHandler.get(displayId) != pastServices) {
+             addFirstEventHandler(displayId, new PrivateSpaceMotionGate(
+                     pastServices != null ? pastServices : this,
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
+index 858b6af..4df8738 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
+@@ -442,7 +442,7 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+     boolean mRestarting;
+     boolean mInputSessionRequested;
+     private SparseArray<SurfaceControl> mA11yOverlayLayers = new SparseArray<>();
+-    /** ObliviOS (PS-25): child container for third-party service overlays, hidden over Private Space. */
++    /** ObliviOS (ADR-462): child container for third-party service overlays, hidden over Private Space. */
+     private final SparseArray<SurfaceControl> mServiceA11yOverlayLayers = new SparseArray<>();
+     /** ObliviOS (ADR-462): fail-closed cached flag updated on mMainHandler. */
+     private volatile boolean mHasClosedPrivateSpace = true;
+@@ -2430,7 +2430,7 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+ 
+     @VisibleForTesting
+     public boolean notifyKeyEvent(KeyEvent event, int policyFlags) {
+-        // ObliviOS (PS-21): read outside mLock, it asks the window manager
++        // ObliviOS (ADR-462): read outside mLock, it asks the window manager
+         final boolean spaceVisible = isClosedPrivateSpaceVisible();
+         synchronized (mLock) {
+             List<AccessibilityServiceConnection> boundServices =
+@@ -2449,7 +2449,7 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+     }
+ 
+     /**
+-     * ObliviOS (PS-21, PS-23): whether a window of a Private Space that is closed to the services
++     * ObliviOS (ADR-462): whether a window of a Private Space that is closed to the services
+      * of the current user is on screen. Not to be called with mLock held.
+      */
+     @Override
+@@ -7551,7 +7551,7 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+     }
+ 
+     /**
+-     * ObliviOS (PS-25): synchronizes WM's accessibility-overlay gate and hides/shows the
++     * ObliviOS (ADR-462): synchronizes WM's accessibility-overlay gate and hides/shows the
+      * third-party service SurfaceControl overlay container when Private Space visibility or
+      * {@code PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY} changes. Runs on {@code mMainHandler}.
+      */
+@@ -7604,7 +7604,7 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+         // ObliviOS (ADR-462): serviceOverlay is set by the entry point that was called, never
+         // read from the callback, which a service can leave null.
+         if (serviceOverlay && isClosedPrivateSpaceVisible()) {
+-            // ObliviOS (PS-25): do not attach third-party service display overlays over a closed
++            // ObliviOS (ADR-462): do not attach third-party service display overlays over a closed
+             // Private Space.
+             result = AccessibilityService.OVERLAY_RESULT_INVALID;
+         } else if (parent == null) {
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
+index ad99269..f9b9c49 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
+@@ -188,7 +188,7 @@ public class AccessibilitySecurityPolicy {
+      */
+     public boolean canDispatchAccessibilityEventLocked(int userId,
+             @NonNull AccessibilityEvent event) {
+-        // ObliviOS (PS-16): nothing of a Private Space, also not the always-dispatched types
++        // ObliviOS (ADR-462): nothing of a Private Space, also not the always-dispatched types
+         if (isPrivateSpaceEventBlockedLocked(event)) {
+             return false;
+         }
+@@ -339,7 +339,7 @@ public class AccessibilitySecurityPolicy {
+      */
+     public boolean canGetAccessibilityNodeInfoLocked(int userId,
+             @NonNull AbstractAccessibilityServiceConnection service, int windowId) {
+-        // ObliviOS (PS-16): asked by a service, so the caller's identity does not matter here: a
++        // ObliviOS (ADR-462): asked by a service, so the caller's identity does not matter here: a
+         // service that runs with a cleared identity is still not allowed into a Private Space
+         return canRetrieveWindowContentLocked(service)
+                 && !isPrivateSpaceWindowBlockedLocked(windowId)
+@@ -580,7 +580,7 @@ public class AccessibilitySecurityPolicy {
+     }
+ 
+     /**
+-     * ObliviOS (PS-16): whether {@code windowId} (or the window it is embedded in) belongs to a Private
++     * ObliviOS (ADR-462): whether {@code windowId} (or the window it is embedded in) belongs to a Private
+      * Space whose owner has not allowed the services of the main user. It does not look at the
+      * caller's identity: a service is not the system even when it runs with a cleared identity.
+      */
+@@ -593,7 +593,7 @@ public class AccessibilitySecurityPolicy {
+         return mAccessibilityWindowManager.isKeyboardOfBlockedSpaceLocked(windowId);
+     }
+ 
+-    /** ObliviOS (PS-16): the event comes from a blocked Private Space, by its window or by its sender. */
++    /** ObliviOS (ADR-462): the event comes from a blocked Private Space, by its window or by its sender. */
+     private boolean isPrivateSpaceEventBlockedLocked(@NonNull AccessibilityEvent event) {
+         // The window decides for every sender, the system included: an event of a space window that
+         // the system forwards is still the space's. The sender's own user is asked only for an
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java
+index fdaf2cf..b78ea0d 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java
+@@ -598,7 +598,7 @@ class AccessibilityServiceConnection extends AbstractAccessibilityServiceConnect
+     @RequiresNoPermission
+     @Override
+     public void dispatchGesture(int sequence, ParceledListSlice gestureSteps, int displayId) {
+-        // ObliviOS (PS-21): a gesture goes by screen coordinates, so no window test can stop it.
++        // ObliviOS (ADR-462): a gesture goes by screen coordinates, so no window test can stop it.
+         // Asked outside mLock: it asks the window manager.
+         final boolean spaceVisible;
+         final long token = Binder.clearCallingIdentity();
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
+index 31b84b8..ea42bbe 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
+@@ -145,7 +145,7 @@ public class AccessibilityWindowManager {
+             new android.util.SparseIntArray();
+ 
+     /**
+-     * ObliviOS (PS-16): window id to the user that owns the window, for windows of a Private Space
++     * ObliviOS (ADR-462): window id to the user that owns the window, for windows of a Private Space
+      * only. The connection of a window is stored under the parent user, so the owner is kept here.
+      */
+     private final android.util.SparseIntArray mPrivateSpaceWindowOwners =
+@@ -807,7 +807,7 @@ public class AccessibilityWindowManager {
+          * @param windows The windows to update
+          */
+         private void updateWindowsLocked(int userId, @NonNull List<WindowInfo> windows) {
+-            // ObliviOS (PS-16): a blocked Private Space window is not in the list the services see
++            // ObliviOS (ADR-462): a blocked Private Space window is not in the list the services see
+             windows = withoutBlockedPrivateSpaceWindowsLocked(userId, windows);
+             if (mWindows == null) {
+                 mWindows = new ArrayList<>();
+@@ -1377,7 +1377,7 @@ public class AccessibilityWindowManager {
+             logTraceWM("getDisplayIdForWindow", "token=" + token);
+         }
+         final int displayId = mWindowManagerInternal.getDisplayIdForWindow(token);
+-        // ObliviOS (PS-16): the user the window manager shows the window for, read outside mLock
++        // ObliviOS (ADR-462): the user the window manager shows the window for, read outside mLock
+         final int wmOwnerUserId = mWindowManagerInternal.getWindowOwnerUserId(token);
+         // ObliviOS (ADR-462): asked outside mLock, as it takes the window manager lock
+         final boolean isKeyboardWindow = mWindowManagerInternal.isInputMethodWindow(token);
+@@ -1401,7 +1401,7 @@ public class AccessibilityWindowManager {
+             if (isKeyboardWindow) {
+                 mKeyboardWindowUids.put(windowId, Binder.getCallingUid());
+             }
+-            // ObliviOS (PS-16): the owner is the user the window manager shows the window for, or the
++            // ObliviOS (ADR-462): the owner is the user the window manager shows the window for, or the
+             // caller's own user, never the resolved parent; a window is a space's if either is
+             final int ownerUserId = wmSpaceUserId != UserHandle.USER_NULL ? wmSpaceUserId
+                     : mSecurityPolicy.isPrivateSpaceUser(wmOwnerUserId)
+@@ -1585,7 +1585,7 @@ public class AccessibilityWindowManager {
+     }
+ 
+     /**
+-     * ObliviOS (PS-16): the Private Space user that owns {@code windowId}, or the window it is
++     * ObliviOS (ADR-462): the Private Space user that owns {@code windowId}, or the window it is
+      * embedded in, or {@link UserHandle#USER_NULL} for every other window.
+      */
+     public int getPrivateSpaceOwnerOfWindowLocked(int windowId) {
+diff --git a/services/accessibility/java/com/android/server/accessibility/KeyEventDispatcher.java b/services/accessibility/java/com/android/server/accessibility/KeyEventDispatcher.java
+index 4e4792b..f3d6f44 100644
+--- a/services/accessibility/java/com/android/server/accessibility/KeyEventDispatcher.java
++++ b/services/accessibility/java/com/android/server/accessibility/KeyEventDispatcher.java
+@@ -156,7 +156,7 @@ public class KeyEventDispatcher implements Handler.Callback {
+     }
+ 
+     /**
+-     * ObliviOS (PS-21): hands a key back to the input filter as if no service had taken it, without
++     * ObliviOS (ADR-462): hands a key back to the input filter as if no service had taken it, without
+      * showing it to any. Must be called with the lock of this object held.
+      *
+      * @param event The key event, not kept: a copy goes on
+diff --git a/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java b/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java
+index 1529bc3..ca8de51 100644
+--- a/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java
++++ b/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java
+@@ -71,7 +71,7 @@ public class MotionEventInjector extends BaseEventStreamTransformation implement
+     private boolean mOpenTouchGestureInProgress = false;
+ 
+     private final AccessibilityTraceManager mTrace;
+-    // ObliviOS (PS-21): checked at inject and at every queued frame to block delayed gestures.
++    // ObliviOS (ADR-462): checked at inject and at every queued frame to block delayed gestures.
+     private final BooleanSupplier mIsClosedPrivateSpaceVisible;
+     private IAccessibilityServiceClient mServiceInterfaceForCurrentGesture;
+     private IntArray mSequencesInProgress = new IntArray(5);
+@@ -200,7 +200,7 @@ public class MotionEventInjector extends BaseEventStreamTransformation implement
+         }
+         MotionEvent motionEvent = (MotionEvent) message.obj;
+         mQueuedEvents.remove(motionEvent);
+-        // ObliviOS (PS-21): re-check visibility at delivery time so a delayed or continuing
++        // ObliviOS (ADR-462): re-check visibility at delivery time so a delayed or continuing
+         // gesture queued before Private Space opened cannot inject touches into it.
+         if (mIsClosedPrivateSpaceVisible.getAsBoolean()) {
+             motionEvent.recycle();
+diff --git a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
+index ac6f872..158739c 100644
+--- a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
++++ b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
+@@ -10,7 +10,7 @@ import android.accessibilityservice.AccessibilityService;
+ import java.util.function.BooleanSupplier;
+ 
+ /**
+- * ObliviOS (PS-16): what an accessibility service may see of a Private Space.
++ * ObliviOS (ADR-462): what an accessibility service may see of a Private Space.
+  *
+  * <p>Upstream shares the accessibility state of a profile with its parent, so every service of the
+  * main user gets the events, the windows and the node trees of the space. A window owned by a
+@@ -38,7 +38,7 @@ final class PrivateSpaceA11yGate {
+     }
+ 
+     /**
+-     * ObliviOS (PS-21): a global action that sends a key into the focused window or captures the
++     * ObliviOS (ADR-462): a global action that sends a key into the focused window or captures the
+      * display while a closed space is on screen. Such calls are not attributed to a window, so the
+      * window test never sees them. Back, home, recents and the system panels stay.
+      *
+@@ -62,7 +62,7 @@ final class PrivateSpaceA11yGate {
+     }
+ 
+     /**
+-     * ObliviOS (PS-23): one answer per gesture, taken where it starts, so that a consumer never
++     * ObliviOS (ADR-462): one answer per gesture, taken where it starts, so that a consumer never
+      * gets half a gesture.
+      */
+     static final class GestureLatch {
+diff --git a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceMotionGate.java b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceMotionGate.java
+index 89b1b4f..e8e48f1 100644
+--- a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceMotionGate.java
++++ b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceMotionGate.java
+@@ -11,7 +11,7 @@ import android.view.MotionEvent;
+ import java.util.function.BooleanSupplier;
+ 
+ /**
+- * ObliviOS (PS-23): sends a gesture past the consumers of the accessibility services (touch explorer,
++ * ObliviOS (ADR-462): sends a gesture past the consumers of the accessibility services (touch explorer,
+  * motion event observers) while a closed Private Space is on screen. Magnification sits before this
+  * node and is not affected.
+  */
+diff --git a/services/core/java/com/android/server/accounts/AccountsDb.java b/services/core/java/com/android/server/accounts/AccountsDb.java
+index dea87ef..37c9c31 100644
+--- a/services/core/java/com/android/server/accounts/AccountsDb.java
++++ b/services/core/java/com/android/server/accounts/AccountsDb.java
+@@ -1454,7 +1454,7 @@ class AccountsDb implements AutoCloseable {
+ 
+     @Override
+     public void close() {
+-        // ObliviOS (PS-12): mCeDatabase is a separate CeDatabaseHelper, not SQLite-ATTACHed
++        // ObliviOS (ADR-462): mCeDatabase is a separate CeDatabaseHelper, not SQLite-ATTACHed
+         // to mDeDatabase. Close it on user stop so system_server releases all open FDs on
+         // accounts_ce.db before vold evicts the user's CE encryption key.
+         mDeDatabase.mCeAttached = false;
+diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
+index 4902404..5df89da 100644
+--- a/services/core/java/com/android/server/am/ActivityManagerService.java
++++ b/services/core/java/com/android/server/am/ActivityManagerService.java
+@@ -17524,7 +17524,7 @@ public class ActivityManagerService extends IActivityManager.Stub
+         final int callingUserId = UserHandle.getUserId(callingUid);
+         final UserManagerInternal umInternal =
+                 LocalServices.getService(UserManagerInternal.class);
+-        // ObliviOS (PS-18): a hidden profile (Private Space) is not treated as the caller's
++        // ObliviOS (ADR-462): a hidden profile (Private Space) is not treated as the caller's
+         // profile group for unauthorized callers, matching HiddenProfileGate in UserManagerService.
+         final boolean sameGroup = callingUserId == userId
+                 || (mUserController.isSameProfileGroup(userId, callingUserId)
+diff --git a/services/core/java/com/android/server/am/BroadcastQueueImpl.java b/services/core/java/com/android/server/am/BroadcastQueueImpl.java
+index 0079350..f9a5f3a 100644
+--- a/services/core/java/com/android/server/am/BroadcastQueueImpl.java
++++ b/services/core/java/com/android/server/am/BroadcastQueueImpl.java
+@@ -2619,7 +2619,7 @@ class BroadcastQueueImpl extends BroadcastQueue {
+             if (userInfo != null) {
+                 userType = UserJourneyLogger.getUserTypeForStatsd(userInfo.userType);
+             }
+-            // ObliviOS (PS-19): neither the atom nor the log line may name a Private Space
++            // ObliviOS (ADR-462): neither the atom nor the log line may name a Private Space
+             if (userInfo != null && userInfo.isPrivateProfile()) {
+                 return;
+             }
+diff --git a/services/core/java/com/android/server/am/RealUserQuiescer.java b/services/core/java/com/android/server/am/RealUserQuiescer.java
+index 7eb4470..f54b555 100644
+--- a/services/core/java/com/android/server/am/RealUserQuiescer.java
++++ b/services/core/java/com/android/server/am/RealUserQuiescer.java
+@@ -90,7 +90,7 @@ class RealUserQuiescer {
+         final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
+         if (umi != null) {
+             for (UserInfo info : umi.getUsers(true)) {
+-                // ObliviOS (PS-REV-29): freeze Private Space alongside APP_SLOT profiles on Duress.
++                // ObliviOS (ADR-462): freeze Private Space alongside APP_SLOT profiles on Duress.
+                 if (info != null && (info.isAppSlotProfile() || info.isPrivateProfile())
+                         && info.profileGroupId == UserHandle.USER_SYSTEM
+                         && info.id > UserHandle.USER_SYSTEM) {
+diff --git a/services/core/java/com/android/server/am/UserController.java b/services/core/java/com/android/server/am/UserController.java
+index 1617219..08b3ba3 100644
+--- a/services/core/java/com/android/server/am/UserController.java
++++ b/services/core/java/com/android/server/am/UserController.java
+@@ -4017,7 +4017,7 @@ class UserController implements Handler.Callback {
+         if (callingUid != 0 && callingUid != SYSTEM_UID) {
+             final boolean allow;
+             final boolean isSameProfileGroup = isSameProfileGroup(callingUserId, targetUserId);
+-            // ObliviOS (PS-18): a hidden profile is not reached by the cross profile permission and
++            // ObliviOS (ADR-462): a hidden profile is not reached by the cross profile permission and
+             // the refusal does not name it, so that its id answers like an unused one.
+             final boolean visibleGroup = isSameProfileGroup && !isHiddenProfile(targetUserId);
+             if (mInjector.isCallerRecents(callingUid) && isSameProfileGroup) {
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+index 6f3a9e7..2011216 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+@@ -178,7 +178,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         mRevokedFile = new AtomicFile(new File(mDir, "revoked"));
+         mLedger = loadLedger();
+         mSalt = loadSalt(new File(mDir, "salt"));
+-        // ObliviOS (PS-11): a Private Space has defaults of its own (ADR-466); every copy of the store keeps them
++        // ObliviOS (ADR-462): a Private Space has defaults of its own (ADR-466); every copy of the store keeps them
+         mStore = loadStore().withSpaces(CompartmentsPolicyService::isPrivateSpace);
+         mPersona = loadPersona();
+         LocalServices.addService(CompartmentsInternal.class, new Internal());
+@@ -810,7 +810,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+             }
+         };
+         mContext.registerReceiverForAllUsers(appeared, added, null, handler);
+-        // ObliviOS (PS-11): a new space gets its apps without a package broadcast
++        // ObliviOS (ADR-462): a new space gets its apps without a package broadcast
+         mContext.registerReceiverForAllUsers(appeared, new IntentFilter(Intent.ACTION_PROFILE_ADDED), null, handler);
+         IntentFilter userRemoved = new IntentFilter(Intent.ACTION_USER_REMOVED);
+         mContext.registerReceiverForAllUsers(new BroadcastReceiver() {
+diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
+index 4a53fab..01e7214 100644
+--- a/services/core/java/com/android/server/compartments/MirrorPlan.java
++++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
+@@ -176,7 +176,7 @@ final class MirrorPlan {
+             }
+         }
+         Collection<AppKey> system = r.platformApps();
+-        // ObliviOS (PS-11): an app of a space without an entry has the sensors of its space, not those of the "d" line
++        // ObliviOS (ADR-462): an app of a space without an entry has the sensors of its space, not those of the "d" line
+         Set<AppKey> platform = new TreeSet<>(system);
+         for (AppKey k : r.installedApps()) {
+             if (s.isSpace(k.userId) && !platform.contains(k)) {
+diff --git a/services/core/java/com/android/server/compartments/PolicyStore.java b/services/core/java/com/android/server/compartments/PolicyStore.java
+index ba91790..dae874c 100644
+--- a/services/core/java/com/android/server/compartments/PolicyStore.java
++++ b/services/core/java/com/android/server/compartments/PolicyStore.java
+@@ -140,7 +140,7 @@ final class PolicyStore {
+         }
+     }
+ 
+-    /** ObliviOS (PS-11): what an app of a Private Space follows without an entry of its own (ADR-466). */
++    /** ObliviOS (ADR-462): what an app of a Private Space follows without an entry of its own (ADR-466). */
+     private static final AppPolicy SPACE_DEFAULTS = new AppPolicy(Profile.ISOLATED, new Value[Cls.values().length], 0);
+     private static final IntPredicate NO_SPACE = userId -> false;
+ 
+@@ -148,7 +148,7 @@ final class PolicyStore {
+ 
+     final AppPolicy defaults;
+     private final TreeMap<AppKey, AppPolicy> apps;
+-    /** ObliviOS (PS-11): the users that are a Private Space; the service says which, the file never holds it. */
++    /** ObliviOS (ADR-462): the users that are a Private Space; the service says which, the file never holds it. */
+     private final IntPredicate isSpace;
+ 
+     private PolicyStore(AppPolicy defaults, TreeMap<AppKey, AppPolicy> apps, IntPredicate isSpace) {
+diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+index 294fe26..5e15330 100644
+--- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
++++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+@@ -2712,7 +2712,7 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+      */
+     @GuardedBy("ImfLock.class")
+     void requestClientSessionForAccessibilityLocked(@NonNull ClientState cs) {
+-        // ObliviOS (PS-23): no session is asked for a client of a closed Private Space
++        // ObliviOS (ADR-462): no session is asked for a client of a closed Private Space
+         if (!cs.mSessionRequestedForAccessibility && !isClientOfClosedPrivateSpaceLocked(cs)) {
+             ProtoLog.v(IMMS_DEBUG, "Creating new accessibility sessions for client %s", cs);
+             cs.mSessionRequestedForAccessibility = true;
+@@ -6451,7 +6451,7 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+             synchronized (ImfLock.class) {
+                 final var userData = getUserData(userId);
+                 // TODO(b/305829876): Implement user ID verification
+-                // ObliviOS (PS-23): a session asked for another client must not reach a closed space
++                // ObliviOS (ADR-462): a session asked for another client must not reach a closed space
+                 if (userData.mCurClient != null
+                         && isClientOfClosedPrivateSpaceLocked(userData.mCurClient)) {
+                     try {
+diff --git a/services/core/java/com/android/server/locksettings/DecoyProfileHelper.java b/services/core/java/com/android/server/locksettings/DecoyProfileHelper.java
+index 7c2948c..c7b4cfc 100644
+--- a/services/core/java/com/android/server/locksettings/DecoyProfileHelper.java
++++ b/services/core/java/com/android/server/locksettings/DecoyProfileHelper.java
+@@ -796,7 +796,7 @@ class DecoyProfileHelper {
+             DecoyRoutingFailureMarker.record(lockSettingsStorage,
+                     DecoyRoutingFailureMarker.REASON_QUIESCE_FAILED);
+         }
+-        // ObliviOS (PS-REV-29): lock and stop any unlocked Private Space asynchronously with
++        // ObliviOS (ADR-462): lock and stop any unlocked Private Space asynchronously with
+         // immediate CE key eviction right after the switch and freeze, keeping ADR-274's budget.
+         final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
+         if (umi != null) {
+diff --git a/services/core/java/com/android/server/notification/ManagedServices.java b/services/core/java/com/android/server/notification/ManagedServices.java
+index de2d900..c89ad00 100644
+--- a/services/core/java/com/android/server/notification/ManagedServices.java
++++ b/services/core/java/com/android/server/notification/ManagedServices.java
+@@ -2356,7 +2356,7 @@ abstract public class ManagedServices {
+          * from receiving events from the profile.
+          */
+         public boolean isPermittedForProfile(int userId) {
+-            // ObliviOS (PS-15): the DevicePolicyManager below allows every listener of a profile without
++            // ObliviOS (ADR-462): the DevicePolicyManager below allows every listener of a profile without
+             // a profile owner, which is a Private Space; no listener of another user may read it
+             if (PrivateSpaceListenerGate.denies(isSystem, isSystemUi, userid, userId,
+                     mUserProfiles.isPrivateProfileUser(userId))) {
+@@ -2470,7 +2470,7 @@ abstract public class ManagedServices {
+             }
+         }
+ 
+-        // ObliviOS (PS-15): reads the cached UserInfo, so there is no UserManager call that can fail;
++        // ObliviOS (ADR-462): reads the cached UserInfo, so there is no UserManager call that can fail;
+         // a user that is not a current profile is not private here and never reaches the gate
+         boolean isPrivateProfileUser(int userId) {
+             synchronized (mCurrentProfiles) {
+diff --git a/services/core/java/com/android/server/notification/NotificationAttentionHelper.java b/services/core/java/com/android/server/notification/NotificationAttentionHelper.java
+index 8a83c2f..86149da 100644
+--- a/services/core/java/com/android/server/notification/NotificationAttentionHelper.java
++++ b/services/core/java/com/android/server/notification/NotificationAttentionHelper.java
+@@ -1291,7 +1291,7 @@ public final class NotificationAttentionHelper {
+             return false;
+         }
+ 
+-        // ObliviOS (PS-16): this event is sent as user 0 and carries the whole notification, so it
++        // ObliviOS (ADR-462): this event is sent as user 0 and carries the whole notification, so it
+         // reaches the accessibility services of the main user whatever the owner of the notification
+         // is. A Private Space that has not opened itself to them keeps its notifications out of it.
+         if (isNotificationOfClosedPrivateSpace(record)) {
+diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
+index 5904ae3..3a3f443 100644
+--- a/services/core/java/com/android/server/notification/NotificationManagerService.java
++++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
+@@ -4060,7 +4060,7 @@ public class NotificationManagerService extends SystemService {
+             maybeNotifyChannelGroupOwner(pkg, uid, preUpdate, group);
+         }
+         if (!fromListener) {
+-            // ObliviOS (PS-REV-33): the app's user; Settings edits a space app's group from user 0.
++            // ObliviOS (ADR-462): the app's user; Settings edits a space app's group from user 0.
+             mListeners.notifyNotificationChannelGroupChanged(pkg,
+                     UserHandle.getUserHandleForUid(uid), group,
+                     NOTIFICATION_CHANNEL_OR_GROUP_ADDED);
+@@ -16295,7 +16295,7 @@ public class NotificationManagerService extends SystemService {
+             if (channel == null) {
+                 return;
+             }
+-            // ObliviOS (PS-REV-33): gate delivery on the target channel's user, not Settings' calling user.
++            // ObliviOS (ADR-462): gate delivery on the target channel's user, not Settings' calling user.
+             final int targetUserId =
+                     user != null ? user.getIdentifier() : UserHandle.getCallingUserId();
+             for (final ManagedServiceInfo info : getServices()) {
+@@ -16321,7 +16321,7 @@ public class NotificationManagerService extends SystemService {
+             if (group == null) {
+                 return;
+             }
+-            // ObliviOS (PS-REV-33): gate delivery on the target channel group's user, not Settings' calling user.
++            // ObliviOS (ADR-462): gate delivery on the target channel group's user, not Settings' calling user.
+             final int targetUserId =
+                     user != null ? user.getIdentifier() : UserHandle.getCallingUserId();
+             for (final ManagedServiceInfo info : getServices()) {
+diff --git a/services/core/java/com/android/server/notification/PrivateSpaceListenerGate.java b/services/core/java/com/android/server/notification/PrivateSpaceListenerGate.java
+index 23fbefe..dc3e6f9 100644
+--- a/services/core/java/com/android/server/notification/PrivateSpaceListenerGate.java
++++ b/services/core/java/com/android/server/notification/PrivateSpaceListenerGate.java
+@@ -6,7 +6,7 @@
+ package com.android.server.notification;
+ 
+ /**
+- * ObliviOS (PS-15): who may receive the notifications of a Private Space.
++ * ObliviOS (ADR-462): who may receive the notifications of a Private Space.
+  *
+  * <p>Upstream decides this for a profile only through {@code DevicePolicyManager}, which allows every
+  * listener of a profile that has no profile owner, and a Private Space has none. A third-party
+diff --git a/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java b/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
+index 3db78d4..531830d 100644
+--- a/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
++++ b/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
+@@ -796,7 +796,7 @@ public class DefaultCrossProfileIntentFiltersUtils {
+                     .build();
+ 
+     /**
+-     * ObliviOS (PS-10): the filters of the Private Space that are always installed; an emergency call
++     * ObliviOS (ADR-462): the filters of the Private Space that are always installed; an emergency call
+      * must reach the dialer of the parent whatever the owner chose for the other calls.
+      */
+     public static List<DefaultCrossProfileIntentFilter> getDefaultPrivateProfileEmergencyFilters() {
+@@ -807,7 +807,7 @@ public class DefaultCrossProfileIntentFiltersUtils {
+     }
+ 
+     /**
+-     * ObliviOS (PS-10): the filters of the Private Space that send calls and SMS to the parent, and
++     * ObliviOS (ADR-462): the filters of the Private Space that send calls and SMS to the parent, and
+      * with them the call history and the messages; installed only when the owner allows it. Together
+      * with {@link #getDefaultPrivateProfileEmergencyFilters()} they are the upstream default set.
+      */
+diff --git a/services/core/java/com/android/server/pm/HiddenProfileGate.java b/services/core/java/com/android/server/pm/HiddenProfileGate.java
+index 0ff7e3c..f2ef553 100644
+--- a/services/core/java/com/android/server/pm/HiddenProfileGate.java
++++ b/services/core/java/com/android/server/pm/HiddenProfileGate.java
+@@ -23,7 +23,7 @@ import java.util.function.IntPredicate;
+ import java.util.function.ToIntFunction;
+ 
+ /**
+- * ObliviOS (PS-18): who may learn that a hidden profile (a Private Space) exists.
++ * ObliviOS (ADR-462): who may learn that a hidden profile (a Private Space) exists.
+  *
+  * <p>Upstream answers every app of the profile group: the profile list, the quiet and unlock state
+  * and the serial number of a hidden profile are free for any caller. This class holds the decision,
+diff --git a/services/core/java/com/android/server/pm/PackageMetrics.java b/services/core/java/com/android/server/pm/PackageMetrics.java
+index 2368f51..b11ffd2 100644
+--- a/services/core/java/com/android/server/pm/PackageMetrics.java
++++ b/services/core/java/com/android/server/pm/PackageMetrics.java
+@@ -258,7 +258,7 @@ public final class PackageMetrics {
+         final int[] rawNewUsers = mInstallRequest.getNewUsers();
+         final int[] rawOriginalUsers = mInstallRequest.getOriginUsers();
+         final int installerPackageUid = mInstallRequest.getInstallerPackageUid();
+-        // ObliviOS (PS-07, PS-19): suppress Private Space package installation statsd atoms.
++        // ObliviOS (ADR-462): suppress Private Space package installation statsd atoms.
+         if (isPrivateProfileUser(userManagerInternal, mInstallRequest.getUserId())
+                 || isPrivateProfileUser(userManagerInternal,
+                         UserHandle.getUserId(installerPackageUid))) {
+@@ -355,7 +355,7 @@ public final class PackageMetrics {
+         return info != null && info.isPrivateProfile();
+     }
+ 
+-    /** ObliviOS (PS-07, PS-19): removes Private Space user ids from a statsd user array. */
++    /** ObliviOS (ADR-462): removes Private Space user ids from a statsd user array. */
+     @Nullable
+     private static int[] withoutPrivateProfileUsers(@Nullable UserManagerInternal umi,
+             @Nullable int[] users) {
+@@ -471,7 +471,7 @@ public final class PackageMetrics {
+             // UserManagerService is not available. Skip metrics reporting.
+             return;
+         }
+-        // ObliviOS (PS-07, PS-19): suppress Private Space package uninstallation statsd atoms.
++        // ObliviOS (ADR-462): suppress Private Space package uninstallation statsd atoms.
+         if (isPrivateProfileUser(userManagerInternal, userId)) {
+             return;
+         }
+diff --git a/services/core/java/com/android/server/pm/PrivateProfileCallFilters.java b/services/core/java/com/android/server/pm/PrivateProfileCallFilters.java
+index 37521e0..39b11db 100644
+--- a/services/core/java/com/android/server/pm/PrivateProfileCallFilters.java
++++ b/services/core/java/com/android/server/pm/PrivateProfileCallFilters.java
+@@ -9,7 +9,7 @@ import java.util.ArrayList;
+ import java.util.List;
+ 
+ /**
+- * ObliviOS (PS-10): which default cross-profile intent filters a Private Space gets. The filters that send
++ * ObliviOS (ADR-462): which default cross-profile intent filters a Private Space gets. The filters that send
+  * calls and SMS to the parent put the call history and the messages of the space into the parent, so they
+  * are installed only when the owner allows it; the emergency filters are never dropped.
+  */
+diff --git a/services/core/java/com/android/server/pm/PrivateSpaceStats.java b/services/core/java/com/android/server/pm/PrivateSpaceStats.java
+index f13b227..ffb062c 100644
+--- a/services/core/java/com/android/server/pm/PrivateSpaceStats.java
++++ b/services/core/java/com/android/server/pm/PrivateSpaceStats.java
+@@ -10,7 +10,7 @@ import java.util.List;
+ import java.util.function.Predicate;
+ 
+ /**
+- * ObliviOS (PS-19): what the statsd pull atoms may say about a Private Space. The lifecycle atoms were
++ * ObliviOS (ADR-462): what the statsd pull atoms may say about a Private Space. The lifecycle atoms were
+  * silenced by 0005; the user list that statsd pulls would still name the space with its id, type, flags,
+  * creation time, last login and unlock state.
+  */
+diff --git a/services/core/java/com/android/server/pm/UserManagerInternal.java b/services/core/java/com/android/server/pm/UserManagerInternal.java
+index 0a81009..40af159 100644
+--- a/services/core/java/com/android/server/pm/UserManagerInternal.java
++++ b/services/core/java/com/android/server/pm/UserManagerInternal.java
+@@ -696,7 +696,7 @@ public abstract class UserManagerInternal {
+     public abstract void setDeviceOwnerUserId(@CanBeNULL @UserIdInt int userId);
+ 
+     /**
+-     * ObliviOS (PS-18): whether a hidden profile ({@code targetUserId}) must be hidden from
++     * ObliviOS (ADR-462): whether a hidden profile ({@code targetUserId}) must be hidden from
+      * {@code callingUid} as if the user did not exist.
+      */
+     public abstract boolean hidesProfileFromCaller(int callingUid, @UserIdInt int targetUserId);
+@@ -717,7 +717,7 @@ public abstract class UserManagerInternal {
+             @UserIdInt int userId);
+ 
+     /**
+-     * ObliviOS (PS-REV-29, ADR-274): asynchronously locks and stops any unlocked Private Space of
++     * ObliviOS (ADR-274): asynchronously locks and stops any unlocked Private Space of
+      * {@code parentUserId} with immediate CE key eviction on Duress decoy switch.
+      */
+     public abstract void lockPrivateSpaceOnDuressAsync(@UserIdInt int parentUserId);
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index ce7dcad..0be869f 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -712,7 +712,7 @@ public class UserManagerService extends IUserManager.Stub {
+             }
+         }
+ 
+-        // ObliviOS (PS-10): the key is registered for all users; a change of a Private Space installs
++        // ObliviOS (ADR-462): the key is registered for all users; a change of a Private Space installs
+         // or removes the filters that route its calls and SMS to the parent
+         @Override
+         public void onChange(boolean selfChange, Collection<Uri> uris, int flags, UserHandle user) {
+@@ -728,7 +728,7 @@ public class UserManagerService extends IUserManager.Stub {
+     }
+ 
+     /**
+-     * ObliviOS (PS-10): false until {@link #systemReady}; the package manager installs the default
++     * ObliviOS (ADR-462): false until {@link #systemReady}; the package manager installs the default
+      * filters of a Private Space on an OTA before the settings provider exists, so the switch cannot
+      * be read until then and only the emergency filters are installed.
+      */
+@@ -752,7 +752,7 @@ public class UserManagerService extends IUserManager.Stub {
+     }
+ 
+     /**
+-     * ObliviOS (PS-10): replaces the default cross-profile filters of a Private Space by the set its
++     * ObliviOS (ADR-462): replaces the default cross-profile filters of a Private Space by the set its
+      * switch allows, the way the OTA update does (clear both directions, install the default).
+      */
+     private void reapplyPrivateProfileCallFilters(@UserIdInt int profileUserId) {
+@@ -781,7 +781,7 @@ public class UserManagerService extends IUserManager.Stub {
+ 
+     private final Object mCallFilterReapplyLock = new Object();
+ 
+-    /** ObliviOS (PS-10): after an OTA only the emergency filters are installed; restore the allowed set. */
++    /** ObliviOS (ADR-462): after an OTA only the emergency filters are installed; restore the allowed set. */
+     private void reapplyAllowedPrivateProfileCallFilters() {
+         final ArrayList<Integer> profileIds = new ArrayList<>();
+         synchronized (mUsersLock) {
+@@ -1443,7 +1443,7 @@ public class UserManagerService extends IUserManager.Stub {
+                             mainUserId));
+         }
+ 
+-        // ObliviOS (PS-10): from here the switch of a Private Space can be read; a change of it is
++        // ObliviOS (ADR-462): from here the switch of a Private Space can be read; a change of it is
+         // applied at once, and the set it allows is restored once for the spaces that exist
+         mCallFilterSettingsReady = true;
+         mContext.getContentResolver().registerContentObserverAsUser(
+@@ -2092,7 +2092,7 @@ public class UserManagerService extends IUserManager.Stub {
+ 
+     @Override
+     public List<UserInfo> getProfiles(@UserIdInt int userId, boolean enabledOnly) {
+-        // ObliviOS (PS-18): a caller without a hidden-profile class is not told of a hidden profile.
++        // ObliviOS (ADR-462): a caller without a hidden-profile class is not told of a hidden profile.
+         final boolean remote = HiddenProfileGate.takeRemote();
+         final int callingUid = Binder.getCallingUid();
+         boolean returnFullInfo;
+@@ -2118,7 +2118,7 @@ public class UserManagerService extends IUserManager.Stub {
+ 
+     @Override
+     public int[] getProfileIds(@UserIdInt int userId, boolean enabledOnly) {
+-        // ObliviOS (PS-18): see getProfiles.
++        // ObliviOS (ADR-462): see getProfiles.
+         final boolean remote = HiddenProfileGate.takeRemote();
+         final int callingUid = Binder.getCallingUid();
+         return HiddenProfileGate.filterIds(remote,
+@@ -2239,7 +2239,7 @@ public class UserManagerService extends IUserManager.Stub {
+                 == UserProperties.PROFILE_API_VISIBILITY_HIDDEN;
+     }
+ 
+-    // ObliviOS (PS-18): only a real Binder transaction passes here. A call of another system service
++    // ObliviOS (ADR-462): only a real Binder transaction passes here. A call of another system service
+     // in this process (about 35 list profiles, with a per-process cache keyed by the user id) does not,
+     // so it keeps the full answer; see HiddenProfileGate.
+     @Override
+@@ -2695,7 +2695,7 @@ public class UserManagerService extends IUserManager.Stub {
+                     + "mode without credentials.");
+         }
+         final int callingUserId = UserHandle.getUserId(callingUid);
+-        // ObliviOS (PS-18): a hidden profile must throw the same exception as an unknown user id.
++        // ObliviOS (ADR-462): a hidden profile must throw the same exception as an unknown user id.
+         if (!isSameProfileGroupNoChecks(callingUserId, targetUserId)
+                 || hidesProfile(remote, callingUserId, targetUserId)) {
+             throw new SecurityException("MANAGE_USERS permission is required to modify quiet mode "
+@@ -2751,7 +2751,7 @@ public class UserManagerService extends IUserManager.Stub {
+             }
+             profileUserData = getUserDataLU(profile.id);
+         }
+-        // ObliviOS (PS-03): Private Space quiet mode is kept in memory only so lock/unlock never
++        // ObliviOS (ADR-462): Private Space quiet mode is kept in memory only so lock/unlock never
+         // rewrites users/<id>.xml (which leaked exact last session time via mtime/ctime).
+         if (profile.isPrivateProfile()) {
+             UserManager.invalidateCacheOnUserDataChanged();
+@@ -2802,7 +2802,7 @@ public class UserManagerService extends IUserManager.Stub {
+         ActivityManager.getService().stopUserWithDelayedLocking(userId, null);
+     }
+ 
+-    // ObliviOS (PS-REV-35): flush only this Private Space's entries across all DNS caches in netd
++    // ObliviOS (ADR-462): flush only this Private Space's entries across all DNS caches in netd
+     // when locking or removing the space (IDnsResolver.flushNetworkCache transaction 11 with
+     // sentinel -(1000 + userId), preserving frozen AIDL and negative-netId error tests).
+     private static final String DNS_RESOLVER_DESCRIPTOR = "android.net.IDnsResolver";
+@@ -2843,7 +2843,7 @@ public class UserManagerService extends IUserManager.Stub {
+         if (userData == null) {
+             return;
+         }
+-        // ObliviOS (PS-07, PS-19): emit neither statsd atom nor logcat line for Private Space.
++        // ObliviOS (ADR-462): emit neither statsd atom nor logcat line for Private Space.
+         if (userData.info.isPrivateProfile()) {
+             return;
+         }
+@@ -2867,7 +2867,7 @@ public class UserManagerService extends IUserManager.Stub {
+ 
+     @Override
+     public boolean isQuietModeEnabled(@UserIdInt int userId) {
+-        // ObliviOS (PS-18): a hidden profile answers like an id that does not exist.
++        // ObliviOS (ADR-462): a hidden profile answers like an id that does not exist.
+         if (hidesProfile(HiddenProfileGate.takeRemote(), UserHandle.getCallingUserId(), userId)) {
+             return false;
+         }
+@@ -3656,7 +3656,7 @@ public class UserManagerService extends IUserManager.Stub {
+             String name) {
+         final boolean remote = HiddenProfileGate.takeRemote();
+         final int callingUserId = UserHandle.getCallingUserId();
+-        // ObliviOS (PS-18): a hidden profile is not the caller's own profile group.
++        // ObliviOS (ADR-462): a hidden profile is not the caller's own profile group.
+         if (callingUserId == userId || (isSameProfileGroupNoChecks(callingUserId, userId)
+                 && !hidesProfile(remote, callingUserId, userId))) {
+             return;
+@@ -3687,7 +3687,7 @@ public class UserManagerService extends IUserManager.Stub {
+             @UserIdInt int userId, String name) {
+         final boolean remote = HiddenProfileGate.takeRemote();
+         final int callingUserId = UserHandle.getCallingUserId();
+-        // ObliviOS (PS-18): a hidden profile is not the caller's own profile group.
++        // ObliviOS (ADR-462): a hidden profile is not the caller's own profile group.
+         if (callingUserId == userId || (isSameProfileGroupNoChecks(callingUserId, userId)
+                 && !hidesProfile(remote, callingUserId, userId))) {
+             return;
+@@ -3719,7 +3719,7 @@ public class UserManagerService extends IUserManager.Stub {
+             @UserIdInt int userId, String name) {
+         final boolean remote = HiddenProfileGate.takeRemote();
+         final int callingUserId = UserHandle.getCallingUserId();
+-        // ObliviOS (PS-18): a hidden profile is not the caller's own profile group.
++        // ObliviOS (ADR-462): a hidden profile is not the caller's own profile group.
+         if (callingUserId == userId || (isSameProfileGroupNoChecks(callingUserId, userId)
+                 && !hidesProfile(remote, callingUserId, userId))) {
+             return;
+@@ -6315,7 +6315,7 @@ public class UserManagerService extends IUserManager.Stub {
+         serializer.startTag(null, TAG_USER);
+         serializer.attributeInt(null, ATTR_ID, userInfo.id);
+         serializer.attributeInt(null, ATTR_SERIAL_NO, userInfo.serialNumber);
+-        // ObliviOS (PS-03): Private Space always starts locked after reboot; normalize
++        // ObliviOS (ADR-462): Private Space always starts locked after reboot; normalize
+         // FLAG_QUIET_MODE on disk so concurrent writes while unlocked leave users/<id>.xml unchanged.
+         final int persistedFlags = UserManager.USER_TYPE_PROFILE_PRIVATE.equals(userInfo.userType)
+                 ? (userInfo.flags | UserInfo.FLAG_QUIET_MODE)
+@@ -6715,7 +6715,7 @@ public class UserManagerService extends IUserManager.Stub {
+             }
+         }
+ 
+-        // ObliviOS (PS-03): Private Space always starts locked after a reboot regardless of disk flags.
++        // ObliviOS (ADR-462): Private Space always starts locked after a reboot regardless of disk flags.
+         if (UserManager.USER_TYPE_PROFILE_PRIVATE.equals(userType) && !partial) {
+             flags |= UserInfo.FLAG_QUIET_MODE;
+         }
+@@ -7276,7 +7276,7 @@ public class UserManagerService extends IUserManager.Stub {
+         List<DefaultCrossProfileIntentFilter> filters =
+                 profileDetails.getDefaultCrossProfileIntentFilters();
+         if (UserManager.isUserTypePrivateProfile(profileDetails.getName())) {
+-            // ObliviOS (PS-10): calls and SMS go to the parent only when the owner allows it
++            // ObliviOS (ADR-462): calls and SMS go to the parent only when the owner allows it
+             filters = PrivateProfileCallFilters.select(filters,
+                     DefaultCrossProfileIntentFiltersUtils.getDefaultPrivateProfileCallsSmsFilters(),
+                     mayRouteCallsSmsToParent(profileUserId));
+@@ -7503,7 +7503,7 @@ public class UserManagerService extends IUserManager.Stub {
+             } else {
+                 users = getUsers(USER_FILTER_WITH_ALL_COMPLETE_USERS);
+             }
+-            // ObliviOS (PS-19): a Private Space is not a row of this atom, and not one of its count
++            // ObliviOS (ADR-462): a Private Space is not a row of this atom, and not one of its count
+             users = PrivateSpaceStats.withoutPrivate(users, UserInfo::isPrivateProfile);
+ 
+             final int size = users.size();
+@@ -8444,7 +8444,7 @@ public class UserManagerService extends IUserManager.Stub {
+ 
+     @Override
+     public int getUserSerialNumber(@UserIdInt int userId) {
+-        // ObliviOS (PS-18): a hidden profile answers like an id that does not exist.
++        // ObliviOS (ADR-462): a hidden profile answers like an id that does not exist.
+         if (hidesProfile(HiddenProfileGate.takeRemote(), UserHandle.getCallingUserId(), userId)) {
+             return -1;
+         }
+@@ -8472,7 +8472,7 @@ public class UserManagerService extends IUserManager.Stub {
+ 
+     @Override
+     public int getUserHandle(int userSerialNumber) {
+-        // ObliviOS (PS-18): the serial number of a hidden profile answers like one that is not used.
++        // ObliviOS (ADR-462): the serial number of a hidden profile answers like one that is not used.
+         final boolean remote = HiddenProfileGate.takeRemote();
+         final int userId = getUserHandleUnchecked(userSerialNumber);
+         return hidesProfile(remote, UserHandle.getCallingUserId(), userId) ? -1 : userId;
+@@ -8493,7 +8493,7 @@ public class UserManagerService extends IUserManager.Stub {
+     public long getUserCreationTime(@UserIdInt int userId) {
+         int callingUserId = UserHandle.getCallingUserId();
+         UserInfo userInfo = null;
+-        // ObliviOS (PS-18): a hidden profile answers like an id that does not exist. Decided before
++        // ObliviOS (ADR-462): a hidden profile answers like an id that does not exist. Decided before
+         // the lock is taken: the gate asks for permissions and a role.
+         final boolean hidden = hidesProfile(HiddenProfileGate.takeRemote(), callingUserId, userId);
+         synchronized (mUsersLock) {
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index 04ac2e3..fc3bad3 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -806,7 +806,7 @@ public final class TripwireService extends ITripwireService.Stub {
+         return decoy;
+     }
+ 
+-    /** ObliviOS (PS-REV-30): Tripwire neither tracks Private Space in RAM nor writes CE history for it. */
++    /** ObliviOS (ADR-462): Tripwire neither tracks Private Space in RAM nor writes CE history for it. */
+     private boolean isPrivateProfileUser(int userId) {
+         if (userId == UserHandle.USER_SYSTEM) {
+             return false;
+diff --git a/services/core/java/com/android/server/wm/CrossUserDragGate.java b/services/core/java/com/android/server/wm/CrossUserDragGate.java
+index c6a0252..5672833 100644
+--- a/services/core/java/com/android/server/wm/CrossUserDragGate.java
++++ b/services/core/java/com/android/server/wm/CrossUserDragGate.java
+@@ -7,7 +7,7 @@ package com.android.server.wm;
+ import java.util.function.IntPredicate;
+ 
+ /**
+- * ObliviOS (PS-14): whose window a drag may drop into. Upstream asks only whether the source may give its data away; a user
++ * ObliviOS (ADR-462): whose window a drag may drop into. Upstream asks only whether the source may give its data away; a user
+  * whose clipboard does not import (a Private Space by default) takes no drag of another user either.
+  */
+ final class CrossUserDragGate {
+diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
+index 9f69327..13f0cd3 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
++++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
+@@ -1163,21 +1163,21 @@ public abstract class WindowManagerInternal {
+             ScreenCaptureInternal.ScreenCaptureListener listener);
+ 
+     /**
+-     * ObliviOS (PS-16): copies of the surfaces of the windows on {@code displayId} that are owned by
++     * ObliviOS (ADR-462): copies of the surfaces of the windows on {@code displayId} that are owned by
+      * one of {@code userIds}, to pass to {@code CaptureArgs.Builder#setExcludeLayers}. The caller
+      * releases every copy.
+      */
+     public abstract SurfaceControl[] copyWindowSurfacesOfUsers(int displayId, int[] userIds);
+ 
+     /**
+-     * ObliviOS (PS-21, PS-23): whether a window of one of {@code userIds} is visible on any display,
++     * ObliviOS (ADR-462): whether a window of one of {@code userIds} is visible on any display,
+      * owned the same way as for {@link #copyWindowSurfacesOfUsers}. It does not depend on
+      * accessibility window tracking.
+      */
+     public abstract boolean hasVisibleWindowOfUsers(int[] userIds);
+ 
+     /**
+-     * ObliviOS (PS-REV-32): whether the window for {@code token} belongs to one of {@code userIds},
++     * ObliviOS (ADR-462): whether the window for {@code token} belongs to one of {@code userIds},
+      * using the same ownership rules as {@link #copyWindowSurfacesOfUsers}.
+      */
+     public abstract boolean isWindowOfUsers(IBinder token, int[] userIds);
+@@ -1193,14 +1193,14 @@ public abstract class WindowManagerInternal {
+     public abstract boolean hasVisibleLauncherWindowOfOpenSpace(int[] userIds);
+ 
+     /**
+-     * ObliviOS (PS-25): sets whether third-party accessibility overlays must be hidden while a
++     * ObliviOS (ADR-462): sets whether third-party accessibility overlays must be hidden while a
+      * Private Space window is visible.
+      */
+     public void setPrivateSpaceAccessibilityClosed(boolean closed) {
+     }
+ 
+     /**
+-     * ObliviOS (PS-25): registers a callback invoked (outside the WM lock) when Private Space
++     * ObliviOS (ADR-462): registers a callback invoked (outside the WM lock) when Private Space
+      * window visibility changes.
+      */
+     public void setPrivateSpaceVisibilityChangedCallback(@Nullable Runnable callback) {
+diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
+index 9c7bd65..0da53fb 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerService.java
++++ b/services/core/java/com/android/server/wm/WindowManagerService.java
+@@ -696,13 +696,13 @@ public class WindowManagerService extends IWindowManager.Stub
+     private final ArrayMap<Integer, Integer> mHidingNonSystemOverlayWindowsCountPerUid =
+             new ArrayMap<>();
+ 
+-    /** ObliviOS (PS-25): visible Private Space / SpaceActivity windows hiding cross-user overlays. */
++    /** ObliviOS (ADR-462): visible Private Space / SpaceActivity windows hiding cross-user overlays. */
+     private final ArraySet<WindowState> mVisiblePrivateSpaceWindows = new ArraySet<>();
+     /** ObliviOS (ADR-462): every shown window of a space, its toasts and overlays included. */
+     private final ArraySet<WindowState> mShownSpaceWindows = new ArraySet<>();
+     /** ObliviOS (ADR-462): lock-free mirror of !mShownSpaceWindows.isEmpty(). */
+     private volatile boolean mHasVisiblePrivateSpaceWindow;
+-    /** ObliviOS (PS-25): fail-closed until AccessibilityManagerService reports toggle state. */
++    /** ObliviOS (ADR-462): fail-closed until AccessibilityManagerService reports toggle state. */
+     private boolean mPrivateSpaceAccessibilityClosed = true;
+     private volatile Runnable mPrivateSpaceVisibilityChangedCallback;
+     /** ObliviOS (ADR-462): the users of the windows the keyboard types into; read without a lock. */
+@@ -2317,7 +2317,7 @@ public class WindowManagerService extends IWindowManager.Stub
+         return info != null && info.isPrivateProfile();
+     }
+ 
+-    // ObliviOS (PS-25): windows belonging to a Private Space (or Private Space's SpaceActivity)
++    // ObliviOS (ADR-462): windows belonging to a Private Space (or Private Space's SpaceActivity)
+     // that must not be overlaid by non-system or third-party accessibility overlays.
+     private boolean isPrivateSpaceProtectedWindow(WindowState win) {
+         final int baseType = win.getBaseType();
+@@ -10052,7 +10052,7 @@ public class WindowManagerService extends IWindowManager.Stub
+                         & WindowManager.LayoutParams.PRIVATE_FLAG_INPUT_METHOD_WINDOW) != 0;
+     }
+ 
+-    // ObliviOS (PS-REV-25): Private Space's Compartments pages run in org.oblivios.exit under
++    // ObliviOS (ADR-462): Private Space's Compartments pages run in org.oblivios.exit under
+     // user 0 with FLAG_SECURE; treat them as Private Space windows while a closed space exists.
+     private static boolean isExitSpacePage(WindowState w) {
+         return (w.mAttrs.flags & WindowManager.LayoutParams.FLAG_SECURE) != 0
+@@ -10073,7 +10073,7 @@ public class WindowManagerService extends IWindowManager.Stub
+                 mShownKeyboards.add(win);
+             }
+         }
+-        // ObliviOS (PS-25): track visible Private Space windows so cross-user overlays and
++        // ObliviOS (ADR-462): track visible Private Space windows so cross-user overlays and
+         // third-party accessibility overlays are hidden synchronously while Private Space is shown.
+         final boolean wasPrivateSpaceVisible = !mVisiblePrivateSpaceWindows.isEmpty();
+         final boolean isProtected = surfaceShown && isPrivateSpaceProtectedWindow(win);
+diff --git a/services/core/java/com/android/server/wm/WindowState.java b/services/core/java/com/android/server/wm/WindowState.java
+index 6bf9090..a1a445a 100644
+--- a/services/core/java/com/android/server/wm/WindowState.java
++++ b/services/core/java/com/android/server/wm/WindowState.java
+@@ -369,7 +369,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+     boolean mPermanentlyHidden; // the window should never be shown again
+     /** This is a non-system overlay window that is currently force hidden. */
+     private boolean mIsForceHiddenNonSystemOverlayWindow;
+-    /** ObliviOS (PS-25): third-party accessibility overlay hidden over a closed Private Space. */
++    /** ObliviOS (ADR-462): third-party accessibility overlay hidden over a closed Private Space. */
+     private boolean mIsForceHiddenA11yOverlayForPrivateSpace;
+     boolean mHidden = true;    // Used to determine if to show child windows.
+     private boolean mDragResizing;
+@@ -3223,7 +3223,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+     }
+ 
+     /**
+-     * ObliviOS (PS-25): force-hides third-party {@code TYPE_ACCESSIBILITY_OVERLAY} windows while
++     * ObliviOS (ADR-462): force-hides third-party {@code TYPE_ACCESSIBILITY_OVERLAY} windows while
+      * a closed Private Space window is visible.
+      */
+     void setForceHideAccessibilityOverlayForPrivateSpace(boolean forceHide) {
+diff --git a/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java b/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java
+index 2d6fdb8..a936af0 100644
+--- a/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java
++++ b/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java
+@@ -150,7 +150,7 @@ public class UserJourneyLoggerTest {
+ 
+     @Test
+     public void testCreatePrivateProfileUserJourney() {
+-        // ObliviOS (PS-07): Private Space lifecycle journeys emit no statsd atoms.
++        // ObliviOS (ADR-462): Private Space lifecycle journeys emit no statsd atoms.
+         final int profileUserId = 10;
+         mUserJourneyLogger.logUserJourneyBegin(
+                 -1, USER_JOURNEY_USER_CREATE, UserManager.USER_TYPE_PROFILE_PRIVATE);
+@@ -248,7 +248,7 @@ public class UserJourneyLoggerTest {
+ 
+     @Test
+     public void testRemovePrivateProfileUserJourneyWithError() {
+-        // ObliviOS (PS-07): Private Space lifecycle journeys emit no statsd atoms.
++        // ObliviOS (ADR-462): Private Space lifecycle journeys emit no statsd atoms.
+         final int profileUserId = 10;
+         mUserJourneyLogger.setPrivateSpace(profileUserId, true);
+         mUserJourneyLogger.logUserJourneyBegin(profileUserId, USER_JOURNEY_USER_REMOVE);
+-- 
+2.47.3
+

@@ -1,0 +1,36 @@
+From 4ede921dcf05aae8e2b1278b891c6981c4e5a677 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 05:03:10 +0100
+Subject: [PATCH] security: tell only the caller's own grant about a hidden
+ profile (PS-REV-87)
+
+The early held-grant answer took any uid the caller named, and the grant check says yes for root, so a hidden profile still differed from an unused id. It now applies to the caller's own uid only. No test reaches the call; not compiled and not run.
+
+Consumers: checkContentUriPermissionFull, reached through ContextImpl; the grant-only branch is private to it.
+Same pattern: checkUriPermission and checkUriPermissions are unchanged by this round.
+---
+ .../java/com/android/server/am/ActivityManagerService.java  | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
+index 5df89da..0c0b6a0 100644
+--- a/services/core/java/com/android/server/am/ActivityManagerService.java
++++ b/services/core/java/com/android/server/am/ActivityManagerService.java
+@@ -7598,11 +7598,11 @@ public class ActivityManagerService extends IActivityManager.Stub
+     public int checkContentUriPermissionFull(Uri uri, int pid, int uid,
+             final int modeFlags, int userId) {
+         // ObliviOS (ADR-462): a caller that may not know a named profile is answered as about an
+-        // unused id, by the same checks in the same order. Only a grant that the uid holds is told
+-        // before that (PS-REV-87).
++        // unused id, by the same checks in the same order. Only a grant that the caller itself
++        // holds is told before that: about another uid, root included, nothing is (PS-REV-87).
+         final int askedUid = RemoteUidQuery.answerUid(uid);
+         final int askedUserId = RemoteUidQuery.answerUserId(userId);
+-        if ((askedUid != uid || askedUserId != userId)
++        if (uid == Binder.getCallingUid() && askedUserId != userId
+                 && checkUriPermission(uri, pid, uid, modeFlags, userId,
+                         /* isFullAccessForContentUri */ false, "checkContentUriPermissionFull")
+                         == PackageManager.PERMISSION_GRANTED) {
+-- 
+2.47.3
+

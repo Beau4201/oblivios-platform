@@ -1,0 +1,72 @@
+From 186e79a6ce13b0b38a90a98757a2f61a7c862c37 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:51:40 +0100
+Subject: [PATCH] chore: name the decision in the hook comments of the Private
+ Space (PS-REV-59)
+
+Comment lines only.
+
+Consumers: none, comments only.
+Same pattern: the bare hooks of other features are not of this package.
+---
+ res/values/strings.xml                                          | 2 +-
+ res/xml/private_space_settings.xml                              | 2 +-
+ .../settings/privatespace/PsCompartmentsPrefController.java     | 2 +-
+ .../settings/spa/app/appinfo/AppCompartmentsPreference.kt       | 2 +-
+ 4 files changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index bdac280..47fcf8a 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -1603,7 +1603,7 @@
+     <string name="private_space_apps_permission_text">Private spaces are not suitable for apps that need to run in the background or send critical notifications, such as medical apps. This is because notifications and background activity are stopped when your space is locked.\n\nApps in your private space won\'t appear in permission manager, privacy dashboard, and other settings when your private space is locked.\n\nYour private space can\'t be moved to a new device. You\'ll need to set up another private space if you want to use it on another device.\n\nAnyone that connects your device to a computer or installs harmful apps on your device may be able to access your private space.</string>
+     <!-- This is footer text in private space settings page to help explain that when private space is locked the apps are stopped, the permissions granted to private space apps will not be shown in settings. [CHAR LIMIT=NONE] -->
+     <string name="private_space_settings_footer_text">Private spaces are not suitable for apps that need to run in the background or send critical notifications, such as medical apps. This is because notifications and background activity are stopped when your space is locked.\n\nApps in your private space won\'t appear in permission manager, privacy dashboard, and other settings when private space is locked.\n\nYour private space can\'t be restored to a new device. You\u2019ll need to set up another space if you want to use it on another device.\n\nAnyone that connects your device to a computer or installs malicious apps on your device may be able to access your private space.</string>
+-    <!-- ObliviOS: shown on the private space settings page [CHAR LIMIT=none] -->
++    <!-- ObliviOS (ADR-462): shown on the private space settings page [CHAR LIMIT=none] -->
+     <string name="private_space_vpn_footer_text">A VPN of your main profile does not cover Private space. For that, use Compartments or a VPN inside Private space.</string>
+     <!-- Private space footer link content description [CHAR LIMIT=40] -->
+     <string name="private_space_learn_more_text">Learn more about private space</string>
+diff --git a/res/xml/private_space_settings.xml b/res/xml/private_space_settings.xml
+index 7f75166..396121f 100644
+--- a/res/xml/private_space_settings.xml
++++ b/res/xml/private_space_settings.xml
+@@ -114,7 +114,7 @@
+ 
+     </PreferenceCategory>
+ 
+-    <!-- ObliviOS (PS-11): said on its own, so that no translation of the footer below hides it -->
++    <!-- ObliviOS (ADR-462): said on its own, so that no translation of the footer below hides it -->
+     <com.android.settingslib.widget.FooterPreference
+         android:key="private_space_vpn_footer"
+         android:title="@string/private_space_vpn_footer_text"
+diff --git a/src/com/android/settings/privatespace/PsCompartmentsPrefController.java b/src/com/android/settings/privatespace/PsCompartmentsPrefController.java
+index bc2d846..b277871 100644
+--- a/src/com/android/settings/privatespace/PsCompartmentsPrefController.java
++++ b/src/com/android/settings/privatespace/PsCompartmentsPrefController.java
+@@ -14,7 +14,7 @@ import androidx.preference.Preference;
+ import com.android.settings.core.BasePreferenceController;
+ 
+ /**
+- * ObliviOS (PS-11): the row that opens the Compartments pages of the apps of the private space. It is absent where there is no
++ * ObliviOS (ADR-462): the row that opens the Compartments pages of the apps of the private space. It is absent where there is no
+  * private space or no Compartments app of the system image.
+  */
+ public final class PsCompartmentsPrefController extends BasePreferenceController {
+diff --git a/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt b/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
+index 087c726..801a2c2 100644
+--- a/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
++++ b/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
+@@ -69,7 +69,7 @@ fun AppCompartmentsPreference(app: ApplicationInfo) {
+     }
+     // Only the owner has the row: in any other user (the Duress decoy among them) it would show a ObliviOS-only entry and the owner's
+     // choice for the app, which a decoy that must look like a fresh phone cannot afford (review A4).
+-    // ObliviOS (PS-11, AP-02): an app of a Private Space has no row here (its page is opened from Private Space settings),
++    // ObliviOS (ADR-462): an app of a Private Space has no row here (its page is opened from Private Space settings),
+     // whereas User 0 apps and App Profiles slot copies (ADR-371) open their own per-(userId, packageName) page.
+     if (!available ||
+         UserHandle.myUserId() != UserHandle.USER_SYSTEM ||
+-- 
+2.47.3
+

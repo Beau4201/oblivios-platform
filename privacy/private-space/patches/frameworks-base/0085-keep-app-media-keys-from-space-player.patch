@@ -1,0 +1,61 @@
+From 2d6d3276aee0ad9030133eada3b9d51fb9b173eb Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:42:40 +0100
+Subject: [PATCH] security: keep an app's media and volume keys from a Private
+ Space player (PS-REV-88)
+
+A key that an app of the main user sends still went to the session of a space when that was the media button or default volume session. Such a key now goes to the last session the app may know, or to the stored receiver; a volume key falls back to the stream. Keys of the system, Bluetooth included, are routed as before. No test reaches the code; not compiled and not run.
+
+Consumers: all six callers of dispatchMediaKeyEventLocked pass the sender's uid; hardware keys arrive as the system.
+Same pattern: the dispatched-key listeners are filtered already (PS-REV-82).
+---
+ .../server/media/MediaSessionService.java     | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/services/core/java/com/android/server/media/MediaSessionService.java b/services/core/java/com/android/server/media/MediaSessionService.java
+index 4b17766..53f40ac 100644
+--- a/services/core/java/com/android/server/media/MediaSessionService.java
++++ b/services/core/java/com/android/server/media/MediaSessionService.java
+@@ -1276,6 +1276,16 @@ public class MediaSessionService extends SystemService implements Monitor {
+                 == UserProperties.PROFILE_API_VISIBILITY_HIDDEN;
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): a key that an app sends does not reach the player of a hidden profile it
++     * is not part of. The uid alone is asked: whether a key counts as the system's is the sender's
++     * own word (PS-REV-88).
++     */
++    private boolean isKeyWithheldFrom(int uid, int sessionUserId) {
++        return UserHandle.getAppId(uid) >= Process.FIRST_APPLICATION_UID
++                && UserHandle.getUserId(uid) != sessionUserId && isHiddenProfile(sessionUserId);
++    }
++
+     /**
+      * Whether the session of {@code sessionUserId} is left out for a listener that was registered by
+      * {@code uid}.
+@@ -2881,6 +2891,10 @@ public class MediaSessionService extends SystemService implements Monitor {
+                 boolean musicOnly) {
+             MediaSessionRecordImpl session = isGlobalPriorityActiveLocked() ? mGlobalPrioritySession
+                     : mCurrentFullUserRecord.mPriorityStack.getDefaultVolumeSession();
++            // ObliviOS (ADR-462): an app's volume key leaves the player of a hidden profile alone
++            if (session != null && isKeyWithheldFrom(uid, session.getUserId())) {
++                session = null;
++            }
+ 
+             boolean preferSuggestedStream =
+                     isValidLocalStreamType(suggestedStream)
+@@ -2989,6 +3003,11 @@ public class MediaSessionService extends SystemService implements Monitor {
+ 
+             if (session == null && mediaButtonReceiverHolder == null) {
+                 session = (MediaSessionRecord) mCurrentFullUserRecord.getMediaButtonSessionLocked();
++                // ObliviOS (ADR-462): an app's key goes to the player that the app may know
++                if (session != null && isKeyWithheldFrom(uid, session.getUserId())) {
++                    session = mCurrentFullUserRecord.mShownButtonSession
++                            instanceof MediaSessionRecord shown ? shown : null;
++                }
+ 
+                 if (session == null) {
+                     mediaButtonReceiverHolder =
+-- 
+2.47.3
+

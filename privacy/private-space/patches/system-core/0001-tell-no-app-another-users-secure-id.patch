@@ -1,0 +1,67 @@
+From b396cb020bf23dde58cf0c14f86ca3cb4deb65c4 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:35:37 +0100
+Subject: [PATCH] security: tell no app the secure user id of another user
+ (PS-REV-71)
+
+getSecureUserId had no caller test: any app read a non-zero value for a Private Space and zero for an unused id. A caller that is not the system and holds no keyguard permission now gets zero for every user but its own. No host test reaches the daemon; the two-world probe does. Not compiled yet.
+
+Consumers: GateKeeper.getSecureUserId of an app asks its own user; LockSettingsService, BiometricService and Settings ask as the system.
+Same pattern: enroll, verify, clearSecureUserId and reportDeviceSetupComplete demand the keyguard permission already.
+---
+ gatekeeperd/Android.bp      |  2 ++
+ gatekeeperd/gatekeeperd.cpp | 14 ++++++++++++++
+ 2 files changed, 16 insertions(+)
+
+diff --git a/gatekeeperd/Android.bp b/gatekeeperd/Android.bp
+index f37bb81..dd341cd 100644
+--- a/gatekeeperd/Android.bp
++++ b/gatekeeperd/Android.bp
+@@ -41,6 +41,8 @@ cc_defaults {
+         "libhardware",
+         "libbase",
+         "libutils",
++        // ObliviOS (ADR-497): multiuser_get_user_id in gatekeeperd.cpp (PS-REV-71)
++        "libcutils",
+         "libcrypto",
+         "libhidlbase",
+         "android.hardware.gatekeeper-V1-ndk",
+diff --git a/gatekeeperd/gatekeeperd.cpp b/gatekeeperd/gatekeeperd.cpp
+index 7cea053..5fb15c9 100644
+--- a/gatekeeperd/gatekeeperd.cpp
++++ b/gatekeeperd/gatekeeperd.cpp
+@@ -30,10 +30,12 @@
+ #include <binder/IPCThreadState.h>
+ #include <binder/IServiceManager.h>
+ #include <binder/PermissionCache.h>
++#include <cutils/multiuser.h>
+ #include <gatekeeper/password_handle.h>  // for password_handle_t
+ #include <hardware/hw_auth_token.h>
+ #include <libgsi/libgsi.h>
+ #include <log/log.h>
++#include <private/android_filesystem_config.h>
+ #include <utils/String16.h>
+ 
+ #include <aidl/android/hardware/security/keymint/HardwareAuthToken.h>
+@@ -468,6 +470,18 @@ Status GateKeeperProxy::verifyChallenge(int32_t userId, int64_t challenge,
+ }
+ 
+ Status GateKeeperProxy::getSecureUserId(int32_t userId, int64_t* sid) {
++    // ObliviOS (ADR-497): the id of another user tells that the user exists, a Private Space
++    // included. About a user other than its own only the system and the keyguard may ask; every
++    // other caller gets the answer of an unused id (PS-REV-71).
++    IPCThreadState* ipc = IPCThreadState::self();
++    const int callingUid = ipc->getCallingUid();
++    const appid_t appId = multiuser_get_app_id(callingUid);
++    if (userId != static_cast<int32_t>(multiuser_get_user_id(callingUid)) && appId != AID_SYSTEM &&
++        appId != AID_ROOT &&
++        !PermissionCache::checkPermission(KEYGUARD_PERMISSION, ipc->getCallingPid(), callingUid)) {
++        *sid = 0;
++        return Status::ok();
++    }
+     *sid = read_sid(userId);
+     return Status::ok();
+ }
+-- 
+2.47.3
+

@@ -1,0 +1,43 @@
+From 94aaceb1ebb2e243ec379f38e4db7e183d0c7666 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:42:56 +0100
+Subject: [PATCH] security: borrow an archived icon only inside the profile
+ group (PS-REV-89)
+
+getArchivedAppIcon fell back to the archive of any user that was not hidden, so an app learned that another full user, a decoy included, holds a package archived. The fallback is now limited to the profile group of the asked user, which is what the work profile case needs. No test reaches the code; not compiled and not run.
+
+Consumers: getArchivedAppIcon is the one caller of getAnyArchiveState.
+Same pattern: the hidden profile test stays beside the group test.
+---
+ .../java/com/android/server/pm/PackageArchiver.java | 13 ++++++++++---
+ 1 file changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/PackageArchiver.java b/services/core/java/com/android/server/pm/PackageArchiver.java
+index 5d721c6..180f233 100644
+--- a/services/core/java/com/android/server/pm/PackageArchiver.java
++++ b/services/core/java/com/android/server/pm/PackageArchiver.java
+@@ -1055,11 +1055,18 @@ public class PackageArchiver {
+             return userState.getArchiveState();
+         }
+ 
++        // ObliviOS (ADR-462): the archive is borrowed only inside the profile group of the asked
++        // user, as the work profile fallback needs, never from another full user such as a decoy
++        // (PS-REV-89), and never from a hidden profile the caller may not know.
++        final var userManager = com.android.server.LocalServices.getService(
++                UserManagerInternal.class);
++        final int profileGroup = userManager.getProfileParentId(userId);
+         for (int i = 0; i < ps.getUserStates().size(); i++) {
+             userState = ps.getUserStates().valueAt(i);
+-            // ObliviOS (ADR-462): nor is the archive of a hidden profile borrowed for another user.
+-            if (isArchived(userState) && RemoteUidQuery.mayTell(
+-                    Binder.getCallingUid(), ps.getUserStates().keyAt(i))) {
++            final int otherUserId = ps.getUserStates().keyAt(i);
++            if (isArchived(userState)
++                    && userManager.getProfileParentId(otherUserId) == profileGroup
++                    && RemoteUidQuery.mayTell(Binder.getCallingUid(), otherUserId)) {
+                 return userState.getArchiveState();
+             }
+         }
+-- 
+2.47.3
+

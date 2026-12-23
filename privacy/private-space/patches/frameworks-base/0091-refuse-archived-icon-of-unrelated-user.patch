@@ -1,0 +1,43 @@
+From a73497a190d478eaa9057f35ea6c748759056225 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 05:04:05 +0100
+Subject: [PATCH] security: refuse the archived icon of a user outside the
+ profile group (PS-REV-89)
+
+The asked user itself was not tested, so an app named another full user and read its archive state. Such a call without the cross user permission now answers null, as for an unused id. No test reaches the call; not compiled and not run.
+
+Consumers: the two getArchivedAppIcon entries; system callers hold the permission.
+Same pattern: the fallback is limited to the profile group already.
+---
+ .../com/android/server/pm/PackageArchiver.java    | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/services/core/java/com/android/server/pm/PackageArchiver.java b/services/core/java/com/android/server/pm/PackageArchiver.java
+index 180f233..dba08ac 100644
+--- a/services/core/java/com/android/server/pm/PackageArchiver.java
++++ b/services/core/java/com/android/server/pm/PackageArchiver.java
+@@ -1004,6 +1004,21 @@ public class PackageArchiver {
+         if (!RemoteUidQuery.mayTell(callingUid, userId)) {
+             return null;
+         }
++        // ObliviOS (ADR-497): nor has a user outside the caller's profile group, unless the caller
++        // holds the cross user permission (PS-REV-89)
++        final int callingUserId = UserHandle.getUserId(callingUid);
++        final var userManager = com.android.server.LocalServices.getService(
++                UserManagerInternal.class);
++        if (userManager.getProfileParentId(userId)
++                != userManager.getProfileParentId(callingUserId)
++                && mContext.checkCallingOrSelfPermission(
++                        android.Manifest.permission.INTERACT_ACROSS_USERS)
++                        != PackageManager.PERMISSION_GRANTED
++                && mContext.checkCallingOrSelfPermission(
++                        android.Manifest.permission.INTERACT_ACROSS_USERS_FULL)
++                        != PackageManager.PERMISSION_GRANTED) {
++            return null;
++        }
+         PackageStateInternal ps;
+         try {
+             ps = getPackageState(packageName, snapshot, callingUid, userId);
+-- 
+2.47.3
+

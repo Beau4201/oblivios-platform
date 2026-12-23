@@ -1,0 +1,96 @@
+From ddba6f8ab1b6420bf0cfeba9b156ae2175d54f4d Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 05:06:39 +0100
+Subject: [PATCH] security: take no service screenshot while a closed Private
+ Space is open (PS-REV-79)
+
+The global screenshot is captured later and whole, so a service could switch to home or recents after the check. It is now refused while a space that is closed to services is unlocked (owner, ADR-497). No test reaches the action; not compiled and not run.
+
+Consumers: hasVisibleLauncherWindowOfOpenSpace had this one caller and is removed.
+Same pattern: takeScreenshot and takeScreenshotOfWindow leave such windows out at the capture itself.
+---
+ .../AbstractAccessibilityServiceConnection.java | 17 +++++++++++------
+ .../server/wm/WindowManagerInternal.java        |  3 ---
+ .../android/server/wm/WindowManagerService.java | 12 ------------
+ 3 files changed, 11 insertions(+), 21 deletions(-)
+
+diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
+index e83ada6..665f3c8 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
++++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
+@@ -1150,9 +1150,10 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+                     mSystemSupport::isClosedPrivateSpaceVisible)) {
+                 return false;
+             }
+-            // ObliviOS (ADR-497): a screenshot would keep what home or recents draws of a space
++            // ObliviOS (ADR-497): the screenshot is taken later and whole, so it could hold what
++            // home or recents draws of an open space by then (PS-REV-79)
+             if (action == AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT
+-                    && isLauncherOfOpenSpaceVisible()) {
++                    && isClosedSpaceOpen()) {
+                 return false;
+             }
+             return mSystemActionPerformer.performSystemAction(action);
+@@ -1560,14 +1561,18 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+         }
+     }
+ 
+-    // ObliviOS (ADR-497): home or recents on screen draws an open space that is closed to services
+-    private boolean isLauncherOfOpenSpaceVisible() {
++    // ObliviOS (ADR-497): an unlocked space that is closed to services; one that is stopping counts
++    private boolean isClosedSpaceOpen() {
+         final int[] blockedUsers;
+         synchronized (mLock) {
+             blockedUsers = mSecurityPolicy.getBlockedPrivateSpaceUserIdsLocked();
+         }
+-        return blockedUsers.length > 0
+-                && mWindowManagerService.hasVisibleLauncherWindowOfOpenSpace(blockedUsers);
++        for (int userId : blockedUsers) {
++            if (android.os.storage.StorageManager.isCeStorageUnlocked(userId)) {
++                return true;
++            }
++        }
++        return false;
+     }
+ 
+     @RequiresNoPermission
+diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
+index 13f0cd3..ee0ee76 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
++++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
+@@ -1189,9 +1189,6 @@ public abstract class WindowManagerInternal {
+      */
+     public abstract boolean isLauncherWindowOfOpenSpace(IBinder token, int[] userIds);
+ 
+-    /** ObliviOS (ADR-497): the same question for every visible window, before a whole capture. */
+-    public abstract boolean hasVisibleLauncherWindowOfOpenSpace(int[] userIds);
+-
+     /**
+      * ObliviOS (ADR-462): sets whether third-party accessibility overlays must be hidden while a
+      * Private Space window is visible.
+diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
+index 0da53fb..a21e539 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerService.java
++++ b/services/core/java/com/android/server/wm/WindowManagerService.java
+@@ -9654,18 +9654,6 @@ public class WindowManagerService extends IWindowManager.Stub
+             }
+         }
+ 
+-        @Override
+-        public boolean hasVisibleLauncherWindowOfOpenSpace(int[] userIds) {
+-            if (!isStorageOfAnyUserOpen(userIds)) {
+-                return false;
+-            }
+-            synchronized (mGlobalLock) {
+-                final ArraySet<Integer> uids = getLauncherUidsLocked();
+-                return mRoot.getWindow(
+-                        w -> w.isVisible() && uids.contains(w.getOwningUid())) != null;
+-            }
+-        }
+-
+         // ObliviOS (ADR-497): a space whose storage is open has apps that home and recents draw. One
+         // that is stopping still counts.
+         private boolean isStorageOfAnyUserOpen(int[] userIds) {
+-- 
+2.47.3
+

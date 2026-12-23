@@ -1,0 +1,48 @@
+From 9df7dd6432ec27ed2dc9d3330d7a50935e86b23e Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:40:16 +0100
+Subject: [PATCH] security: answer a full URI check on a hidden profile as on
+ an unused id (PS-REV-87)
+
+For a hidden profile the grant-only path was chosen, which refuses nothing that the full path refuses with an exception and grants no system uid: an app told the space from an unused id with mode flags 0, or with a system uid. The full path now serves every id, with a hidden user replaced by one that does not exist; a grant that the uid holds is told first. No test reaches the code; not compiled and not run.
+
+Consumers: Context.checkContentUriPermissionFull, the one caller of this binder method.
+Same pattern: checkSlicePermission and checkUriPermission take no full path.
+---
+ .../server/am/ActivityManagerService.java     | 20 ++++++++++++-------
+ 1 file changed, 13 insertions(+), 7 deletions(-)
+
+diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
+index 05c838f..4902404 100644
+--- a/services/core/java/com/android/server/am/ActivityManagerService.java
++++ b/services/core/java/com/android/server/am/ActivityManagerService.java
+@@ -7597,13 +7597,19 @@ public class ActivityManagerService extends IActivityManager.Stub
+     @Override
+     public int checkContentUriPermissionFull(Uri uri, int pid, int uid,
+             final int modeFlags, int userId) {
+-        // ObliviOS (ADR-462): for a hidden profile only a grant that the uid holds counts, not
+-        // what its provider allows; without one the answer is that of an unused id.
+-        final boolean full = RemoteUidQuery.mayTell(Binder.getCallingUid(), userId)
+-                && (uid < 0 || RemoteUidQuery.mayTell(
+-                        Binder.getCallingUid(), UserHandle.getUserId(uid)));
+-        return checkUriPermission(uri, pid, uid, modeFlags, userId,
+-                /* isFullAccessForContentUri */ full, "checkContentUriPermissionFull");
++        // ObliviOS (ADR-462): a caller that may not know a named profile is answered as about an
++        // unused id, by the same checks in the same order. Only a grant that the uid holds is told
++        // before that (PS-REV-87).
++        final int askedUid = RemoteUidQuery.answerUid(uid);
++        final int askedUserId = RemoteUidQuery.answerUserId(userId);
++        if ((askedUid != uid || askedUserId != userId)
++                && checkUriPermission(uri, pid, uid, modeFlags, userId,
++                        /* isFullAccessForContentUri */ false, "checkContentUriPermissionFull")
++                        == PackageManager.PERMISSION_GRANTED) {
++            return PackageManager.PERMISSION_GRANTED;
++        }
++        return checkUriPermission(uri, pid, askedUid, modeFlags, askedUserId,
++                /* isFullAccessForContentUri */ true, "checkContentUriPermissionFull");
+     }
+ 
+     private int checkUriPermission(Uri uri, int pid, int uid,
+-- 
+2.47.3
+

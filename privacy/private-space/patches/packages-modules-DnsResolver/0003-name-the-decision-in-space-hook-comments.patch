@@ -1,0 +1,149 @@
+From ec3f91ce14f261f3aa661a3d9c3b405080d10fa4 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:51:41 +0100
+Subject: [PATCH] chore: name the decision in the hook comments of the Private
+ Space (PS-REV-59)
+
+Comment lines only.
+
+Consumers: none, comments only.
+Same pattern: none left in this module.
+---
+ DnsResolverService.cpp           |  2 +-
+ res_cache.cpp                    | 12 ++++++------
+ res_send.cpp                     |  2 +-
+ resolv_cache.h                   |  4 ++--
+ tests/resolv_cache_unit_test.cpp |  4 ++--
+ 5 files changed, 12 insertions(+), 12 deletions(-)
+
+diff --git a/DnsResolverService.cpp b/DnsResolverService.cpp
+index fb5ca56..397bc1f 100644
+--- a/DnsResolverService.cpp
++++ b/DnsResolverService.cpp
+@@ -293,7 +293,7 @@ binder_status_t DnsResolverService::dump(int fd, const char** args, uint32_t num
+     // Locking happens in res_cache.cpp functions.
+     ENFORCE_NETWORK_STACK_PERMISSIONS();
+ 
+-    // ObliviOS (PS-REV-35): negative netIds <= -1000 encode -(1000 + userId) to flush one user's
++    // ObliviOS (ADR-462): negative netIds <= -1000 encode -(1000 + userId) to flush one user's
+     // cached DNS entries across all networks without altering the frozen IDnsResolver AIDL.
+     // Small negative values such as -1 fall through and return ENONET (DnsResolverBinderTest).
+     constexpr int kFlushUserSentinelBase = 1000;
+diff --git a/res_cache.cpp b/res_cache.cpp
+index e151a1f..f4a130a 100644
+--- a/res_cache.cpp
++++ b/res_cache.cpp
+@@ -711,7 +711,7 @@ struct Entry {
+     int answerlen;
+     time_t expires; /* time_t when the entry isn't valid any more */
+     int id;         /* for debugging purpose */
+-    uint32_t userId; /* ObliviOS (PS-11): the user whose app asked */
++    uint32_t userId; /* ObliviOS (ADR-462): the user whose app asked */
+ };
+ 
+ /*
+@@ -810,7 +810,7 @@ static uint32_t answer_getTTL(span<const uint8_t> answer) {
+ static void entry_free(Entry* e) {
+     /* everything is allocated in a single memory block */
+     if (e) {
+-        // ObliviOS (PS-REV-35): scrub query and answer payload before releasing heap memory
++        // ObliviOS (ADR-462): scrub query and answer payload before releasing heap memory
+         // so flushed Private Space hostnames do not linger in netd RAM.
+         if (e->querylen > 0 || e->answerlen > 0) {
+             const size_t qlen = e->querylen > 0 ? static_cast<size_t>(e->querylen) : 0;
+@@ -998,7 +998,7 @@ struct Cache {
+     int get_max_total_entries() const { return max_cache_entries * MAX_USERS_IN_CACHE; }
+ 
+     int num_entries = 0;
+-    // ObliviOS (PS-REV-35): per-user entry count so each user has its own LRU budget.
++    // ObliviOS (ADR-462): per-user entry count so each user has its own LRU budget.
+     std::unordered_map<uint32_t, int> user_entries;
+ 
+     // TODO: convert to std::list
+@@ -1267,7 +1267,7 @@ static void _cache_remove_expired(Cache* cache) {
+     }
+ }
+ 
+-/* ObliviOS (PS-REV-35): remove expired entries belonging only to userId. */
++/* ObliviOS (ADR-462): remove expired entries belonging only to userId. */
+ static void _cache_remove_expired_for_user(Cache* cache, uint32_t userId) {
+     time_t now = _time_now();
+     for (Entry* e = cache->mru_list.mru_next; e != &cache->mru_list;) {
+@@ -1284,7 +1284,7 @@ static void _cache_remove_expired_for_user(Cache* cache, uint32_t userId) {
+     }
+ }
+ 
+-/* ObliviOS (PS-REV-35): evict the oldest entry belonging only to userId. */
++/* ObliviOS (ADR-462): evict the oldest entry belonging only to userId. */
+ static void _cache_remove_oldest_for_user(Cache* cache, uint32_t userId) {
+     for (Entry* e = cache->mru_list.mru_prev; e != &cache->mru_list; e = e->mru_prev) {
+         if (e->userId == userId) {
+@@ -1506,7 +1506,7 @@ int resolv_cache_add(unsigned netid, span<const uint8_t> query, span<const uint8
+         return -EEXIST;
+     }
+ 
+-    // ObliviOS (PS-REV-35): enforce per-user LRU cap so one user cannot evict another user's
++    // ObliviOS (ADR-462): enforce per-user LRU cap so one user cannot evict another user's
+     // entries as a cross-user side channel, while keeping global memory strictly bounded.
+     bool evicted = false;
+     auto userIt = cache->user_entries.find(userId);
+diff --git a/res_send.cpp b/res_send.cpp
+index d2ab997..99a0e70 100644
+--- a/res_send.cpp
++++ b/res_send.cpp
+@@ -508,7 +508,7 @@ int res_nsend(ResState* statp, span<const uint8_t> msg, span<uint8_t> ans, int*
+ 
+     int anslen = 0;
+     Stopwatch cacheStopwatch;
+-    // ObliviOS (PS-11): the cache is split per user, so that a Private Space never learns from the owner's queries or back.
++    // ObliviOS (ADR-462): the cache is split per user, so that a Private Space never learns from the owner's queries or back.
+     const uint32_t userId = statp->uid / AID_USER_OFFSET;
+     ResolvCacheStatus cache_status =
+             resolv_cache_lookup(statp->netid, msg, ans, &anslen, flags, userId);
+diff --git a/resolv_cache.h b/resolv_cache.h
+index 41a8412..beb3389 100644
+--- a/resolv_cache.h
++++ b/resolv_cache.h
+@@ -62,7 +62,7 @@ typedef enum {
+     RESOLV_CACHE_SKIP         /* Don't do anything on cache */
+ } ResolvCacheStatus;
+ 
+-// ObliviOS (PS-11): userId is the user of the app that asks; the entries of a user are not served to another one.
++// ObliviOS (ADR-462): userId is the user of the app that asks; the entries of a user are not served to another one.
+ ResolvCacheStatus resolv_cache_lookup(unsigned netid, std::span<const uint8_t> query,
+                                       std::span<uint8_t> answer, int* answerlen, uint32_t flags,
+                                       uint32_t userId = 0);
+@@ -97,7 +97,7 @@ void resolv_delete_cache_for_net(unsigned netid);
+ // Flushes the cache associated with the given network.
+ int resolv_flush_cache_for_net(unsigned netid);
+ 
+-// ObliviOS (PS-REV-35): flushes cached entries belonging only to userId across all networks.
++// ObliviOS (ADR-462): flushes cached entries belonging only to userId across all networks.
+ int resolv_flush_cache_for_user(uint32_t userId);
+ 
+ // Get transport types to a given network.
+diff --git a/tests/resolv_cache_unit_test.cpp b/tests/resolv_cache_unit_test.cpp
+index a374263..63da44f 100644
+--- a/tests/resolv_cache_unit_test.cpp
++++ b/tests/resolv_cache_unit_test.cpp
+@@ -386,7 +386,7 @@ TEST_F(ResolvCacheTest, CacheLookup_CacheFlags) {
+                             ANDROID_RESOLV_NO_CACHE_LOOKUP | ANDROID_RESOLV_NO_CACHE_STORE));
+ }
+ 
+-// ObliviOS (PS-11): the cache of a network is shared by its users, an entry belongs to the user who asked.
++// ObliviOS (ADR-462): the cache of a network is shared by its users, an entry belongs to the user who asked.
+ TEST_F(ResolvCacheTest, CachePartitionedByUser) {
+     EXPECT_EQ(0, cacheCreate(TEST_NETID));
+     const CacheEntry owner = makeCacheEntry(QUERY, "shared.name", ns_c_in, ns_t_a, "1.2.3.4");
+@@ -406,7 +406,7 @@ TEST_F(ResolvCacheTest, CachePartitionedByUser) {
+     EXPECT_TRUE(cacheLookup(RESOLV_CACHE_FOUND, TEST_NETID, owner));
+ }
+ 
+-// ObliviOS (PS-REV-35): per-user LRU isolation and explicit user flush on Private Space lock.
++// ObliviOS (ADR-462): per-user LRU isolation and explicit user flush on Private Space lock.
+ TEST_F(ResolvCacheTest, CacheLruIsolatedPerUser) {
+     EXPECT_EQ(0, cacheCreate(TEST_NETID));
+     const CacheEntry space = makeCacheEntry(QUERY, "private.space.test", ns_c_in, ns_t_a, "5.6.7.8");
+-- 
+2.47.3
+

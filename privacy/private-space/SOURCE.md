@@ -625,9 +625,44 @@ Checked on 2026-12-23:
   `AccessibilityWindowManagerTest` and `DisplayContentTests`.
 - The host test of `RemoteUidQuery` that the message of `0063` names is not in this package; it was run on the draft of
   the class only.
-- Nothing is landed, built or run, so no finding is `Fixed`. The delta review of the round is open.
+- Nothing is built into an image or run, so no finding is `Fixed`.
 
-`PS-REV-59` stays open: hook comments of the older `ObliviOS (PS-nn):` form remain, one of them moved in `0070`.
+## Delta review and its fixes (2026-12-23, `frameworks-base/0082`..`0093` and four other projects, not landed)
+
+One reader read the round, a second pass of the reader read the first repairs, and the repairs of that pass are not
+read (ADR-497; record section "Delta review of the fix round"). Base: the round above; `packages/apps/Settings`
+`4a28f130fa0`, `packages/modules/DnsResolver` `61d7da1f`, `system/core` `ae6ebcb0d1c6`.
+
+| Patch | Finding | Change |
+| --- | --- | --- |
+| `0082-keep-service-keyboard-out-of-closed-space` | `PS-REV-80` | A closed space is served by a system keyboard when the chosen one belongs to the app of an accessibility service |
+| `0083-leave-launcher-out-of-service-captures` | `PS-REV-79` | A service capture leaves out the launcher while a closed space is unlocked |
+| `0084-answer-full-uri-check-as-for-unused-id` | `PS-REV-87` | A full URI check answers a hidden profile like an unused id |
+| `0085-keep-app-media-keys-from-space-player` | `PS-REV-88` | A media or volume key that an app sends does not reach the player of a space |
+| `0086-borrow-archived-icon-only-in-profile-group` | `PS-REV-89` | An archived icon is borrowed only inside the profile group |
+| `0087-route-real-media-keys-to-space-player` | `PS-REV-88` | A media key that was not injected goes from the input policy to the player of the space |
+| `0088`, `0089`, Settings `0007`, DnsResolver `0003` | `PS-REV-59` | Comment lines only: `ObliviOS (ADR-462)` |
+| `0090-tell-only-own-grant-about-hidden-profile` | `PS-REV-87` | Only the caller's own held grant is told before the unused id answer |
+| `0091-refuse-archived-icon-of-unrelated-user` | `PS-REV-89` | An archived icon of a user outside the profile group needs the cross user permission |
+| `0092-ask-keyboard-gate-again-on-change` | `PS-REV-80` | A change of the switch or of the enabled services restarts the input of a space client |
+| `0093-refuse-service-screenshot-of-open-space` | `PS-REV-79` | No global screenshot for a service while a closed space is unlocked |
+| `packages-apps-Launcher3/0002-withhold-staged-split-view` | `PS-REV-79` | The staged view of split select is withheld |
+| `packages-apps-Launcher3/0003-leave-withheld-space-out-of-drawer-counts` | `PS-REV-79` | The drawer's accessibility counts leave the space out |
+| `system-core/0001-tell-no-app-another-users-secure-id` | `PS-REV-71` | `gatekeeperd` answers a caller that may not know another user like an unused id |
+
+Checked on 2026-12-23:
+
+- `git apply --cached` on the built tree: `0045`..`0056` and `0059`..`0093` (47 of 47), Launcher3 `0001`..`0003`,
+  Settings `0007`, DnsResolver `0003`, `system-core/0001`.
+- Build-server `javac` type-check, `TC_SYSTEMUI_CORE=1`: against the base of the round, before the comment patches,
+  the only new errors name the new accessibility call, and errors planted in the eight files changed then were all
+  reported; from the commit that brought in the comment files to the head, `errors in base: 21, in head: 21`.
+- `PrivateSpaceKeyboardGateTest` on the host: 4 tests pass, and each of 6 mutants of the class fails it.
+- Not compiled: `gatekeeperd`, the Launcher3 patches `0002` and `0003`, the Settings and DnsResolver patches.
+- No test reaches the changes of `0083` to `0087` and `0090` to `0093`, the two Launcher3 patches or `system-core/0001`.
+
+Limits: with cast playback in a space, a volume key pressed over an app of the main user changes the local stream.
+An app in front does not receive a real media key while the space's player takes the keys.
 
 ## Apply
 
@@ -638,6 +673,7 @@ git -C frameworks/base am <path>/privacy/private-space/patches/frameworks-base/0
 git -C packages/apps/Settings am <path>/privacy/private-space/patches/packages-apps-Settings/00*.patch
 git -C packages/apps/Launcher3 am <path>/privacy/private-space/patches/packages-apps-Launcher3/00*.patch
 git -C system/vold am <path>/privacy/private-space/patches/system-vold/00*.patch
+git -C system/core am <path>/privacy/private-space/patches/system-core/00*.patch
 git -C packages/modules/DnsResolver am <path>/privacy/private-space/patches/packages-modules-DnsResolver/00*.patch
 ```
 
