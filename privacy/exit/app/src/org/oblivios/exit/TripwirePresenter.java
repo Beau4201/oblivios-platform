@@ -356,6 +356,11 @@ public final class TripwirePresenter {
         return label == LABEL_INFERRED;
     }
 
+    /** Photos and media (14) or documents (15): what Storage Scopes can hide. */
+    public static boolean isMediaChannel(int channel) {
+        return channel == 14 || channel == 15;
+    }
+
     public static int surfaceOfChannel(int channel) {
         if (channel < 0 || channel >= CHANNEL_TO_SURFACE.length) {
             return SURFACE_SURROUNDINGS;

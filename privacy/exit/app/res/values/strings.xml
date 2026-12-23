@@ -263,6 +263,8 @@
     <string name="tripwire_ch_photos">Photos and media</string>
     <string name="tripwire_ch_documents">Documents</string>
     <string name="tripwire_ch_storage_bait">Decoy file</string>
+    <string name="tripwire_media_title">Hide your photos and files</string>
+    <string name="tripwire_media_summary">In App info, turn on Storage Scopes: the app then sees only the files it made</string>
 
     <!-- Decoys of one app and of all apps (ADR-470, ADR-471, ADR-474). A region without the country packs shows a row as unavailable. -->
     <string name="tripwire_decoys_title">Decoys for this app</string>

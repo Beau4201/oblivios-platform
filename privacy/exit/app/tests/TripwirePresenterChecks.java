@@ -40,6 +40,8 @@ public final class TripwirePresenterChecks {
         check(TripwirePresenter.hasUpdateFindings(new String[] {"a.P"}, empty, empty), "permission");
         check(TripwirePresenter.hasUpdateFindings(none, new int[] {5}, empty), "new access");
         check(TripwirePresenter.hasUpdateFindings(none, empty, new int[] {4}), "background");
+        check(TripwirePresenter.isMediaChannel(14) && TripwirePresenter.isMediaChannel(15), "media channels");
+        check(!TripwirePresenter.isMediaChannel(13) && !TripwirePresenter.isMediaChannel(16), "not media");
     }
 
     private static void undoRestoresExactPriorCustomPolicy() {

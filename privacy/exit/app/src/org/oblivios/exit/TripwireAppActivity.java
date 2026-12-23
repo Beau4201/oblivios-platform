@@ -9,6 +9,7 @@ import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.UserHandle;
+import android.provider.Settings;
 import android.text.TextUtils;
 import android.text.format.DateUtils;
 import android.view.Menu;
@@ -251,6 +252,7 @@ public final class TripwireAppActivity extends PageActivity {
             TripwireChannelRecord[] channels = l.detail == null || l.detail.channels == null
                     ? new TripwireChannelRecord[0] : l.detail.channels;
             boolean inferred = false;
+            boolean media = false;
             if (channels.length == 0) {
                 obsCat.addPreference(ExitSettingsActivity.note(
                         ctx, null, getString(R.string.tripwire_no_activity)));
@@ -258,12 +260,24 @@ public final class TripwireAppActivity extends PageActivity {
                 for (TripwireChannelRecord rec : channels) {
                     obsCat.addPreference(channelRow(ctx, rec));
                     inferred |= TripwirePresenter.isInferred(rec.label);
+                    media |= TripwirePresenter.isMediaChannel(rec.channel);
                 }
             }
 
             if (!platformSigned && l.detail != null && TripwirePresenter.hasUpdateFindings(
                     l.detail.newPermissions, l.detail.newChannels, l.detail.newBackgroundChannels)) {
                 updateRows(ctx, screen, l.detail);
+            }
+
+            // Substitute media is Storage Scopes of the platform, reached through App info (ADR-472 point 3).
+            if (!platformSigned && userId == 0 && media) {
+                PreferenceCategory mediaGroup = group(ctx);
+                screen.addPreference(mediaGroup);
+                Preference scopes = row(ctx, R.drawable.ic_shield_24, R.string.tripwire_media_title);
+                scopes.setSummary(R.string.tripwire_media_summary);
+                scopes.setIntent(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", pkg, null)));
+                mediaGroup.addPreference(scopes);
             }
 
             if (platformSigned) {

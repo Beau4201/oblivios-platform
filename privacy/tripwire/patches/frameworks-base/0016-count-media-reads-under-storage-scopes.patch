@@ -1,0 +1,59 @@
+From 7305e75ef5fa5de3f78d38ffd80fce85432ee0eb Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 20:47:09 +0100
+Subject: [PATCH] tripwire: count media reads under Storage Scopes as
+ substituted
+
+Substitute media is Storage Scopes of the platform (ADR-472 point 3): the
+app sees only the files it made. A read of the media or documents channel
+by such a package is recorded as substituted.
+
+Consumers: the condition feeds recordActiveStart and record of the same
+handler, which took the flag before; isLocationLike is unchanged and no
+other caller of enqueueTouch changes.
+Same pattern: the location channels set the same flag for a persona.
+---
+ .../android/server/tripwire/TripwireService.java | 16 +++++++++++++++-
+ 1 file changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index e0c331b..22cffe9 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -12,6 +12,8 @@ import android.content.BroadcastReceiver;
+ import android.content.Context;
+ import android.content.Intent;
+ import android.content.IntentFilter;
++import android.content.pm.GosPackageState;
++import android.content.pm.GosPackageStateFlag;
+ import android.content.pm.PackageInfo;
+ import android.content.pm.PackageManager;
+ import android.content.pm.PermissionInfo;
+@@ -456,7 +458,9 @@ public final class TripwireService extends ITripwireService.Stub {
+                 }
+                 boolean isBg = isBackgroundUid(uid);
+                 boolean effectiveSub = usedSubstitute
+-                        || (isLocationLike(channel) && hasCompartmentsPersona(uid));
++                        || (isLocationLike(channel) && hasCompartmentsPersona(uid))
++                        // ObliviOS (ADR-472): under Storage Scopes the app sees only its own media
++                        || (isMediaLike(channel) && hasStorageScopes(userId, pkg));
+                 if (isActiveEvent) {
+                     if (activeState) {
+                         mStore.recordActiveStart(userId, pkg, channel, isBg, effectiveSub, nowMs);
+@@ -1424,6 +1428,16 @@ public final class TripwireService extends ITripwireService.Stub {
+         }
+     }
+ 
++    private static boolean isMediaLike(int channel) {
++        return channel == SurfaceCatalog.CHANNEL_PHOTOS_MEDIA
++                || channel == SurfaceCatalog.CHANNEL_DOCUMENTS_MEDIA;
++    }
++
++    private static boolean hasStorageScopes(int userId, String packageName) {
++        return GosPackageState.get(packageName, userId)
++                .hasFlag(GosPackageStateFlag.STORAGE_SCOPES_ENABLED);
++    }
++
+     private static boolean isLocationLike(int channel) {
+         return channel == SurfaceCatalog.CHANNEL_LOCATION
+                 || channel == SurfaceCatalog.CHANNEL_WIFI_SCAN
