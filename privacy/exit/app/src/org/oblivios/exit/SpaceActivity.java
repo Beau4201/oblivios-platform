@@ -25,8 +25,8 @@ abstract class SpaceActivity extends PageActivity {
     private final BroadcastReceiver locked = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            // ObliviOS (ADR-462): a removal is announced before the user is stopped, so what
-            // endWhenRefused asks does not show it yet (PS-REV-57)
+            // ObliviOS (ADR-462): a page that is shown when its user's state is announced ends at
+            // once (PS-REV-57)
             if (UserHandle.of(userId()).equals(
                     intent.getParcelableExtra(Intent.EXTRA_USER, UserHandle.class))) {
                 finishAndRemoveTask();
