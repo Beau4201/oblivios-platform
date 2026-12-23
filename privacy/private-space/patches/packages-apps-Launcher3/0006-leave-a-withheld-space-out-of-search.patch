@@ -1,0 +1,53 @@
+From 0daa24da70a3c1940538ed6176a6830e83886d18 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 18:48:37 +0100
+Subject: [PATCH] security: leave a withheld space out of search while a
+ service runs (PS-REV-103, PS-REV-104)
+
+The results of an unlocked space stood in the rows of other results, and a name that only the space
+had gave no "no results" item. Its apps are no longer searched while a service runs and the space
+is withheld (ADR-502); without a service search is as before.
+
+Consumers: isSearchableApp is used by doSearch only; the class has one creator,
+AppsSearchContainerLayout.
+Same pattern: the "Private Space" row of a search depends on the settings activity, not on a space;
+the drawer's own list is covered by AllAppsGridAdapter.
+---
+ .../allapps/search/DefaultAppSearchAlgorithm.java  | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/launcher3/allapps/search/DefaultAppSearchAlgorithm.java b/src/com/android/launcher3/allapps/search/DefaultAppSearchAlgorithm.java
+index 5fc5fd6..e16d4fb 100644
+--- a/src/com/android/launcher3/allapps/search/DefaultAppSearchAlgorithm.java
++++ b/src/com/android/launcher3/allapps/search/DefaultAppSearchAlgorithm.java
+@@ -27,6 +27,7 @@ import androidx.annotation.AnyThread;
+ import com.android.launcher3.LauncherAppState;
+ import com.android.launcher3.R;
+ import com.android.launcher3.allapps.BaseAllAppsAdapter.AdapterItem;
++import com.android.launcher3.compat.AccessibilityManagerCompat;
+ import com.android.launcher3.model.data.AppInfo;
+ import com.android.launcher3.pm.UserCache;
+ import com.android.launcher3.pm.UserCache.CachedUserInfo;
+@@ -136,7 +137,18 @@ public class DefaultAppSearchAlgorithm implements SearchAlgorithm<AdapterItem> {
+                 mUserCache.getUserManagerState().getCachedInfo(info.user);
+         return !PRIVATE_SPACE_PACKAGE.equals(info.getTargetPackage())
+                 && (!userInfo.getIconInfo().isPrivate()
+-                        || (userInfo.isUnlocked() && !userInfo.isQuietModeEnabled()));
++                        || (userInfo.isUnlocked() && !userInfo.isQuietModeEnabled()
++                                && !isKeptFromServices(info)));
++    }
++
++    /**
++     * ObliviOS (ADR-502): while a service runs, the apps of a Private Space that is withheld from
++     * it are not searched, so the results, their rows and the "no results" message are those of a
++     * device without them (PS-REV-103, PS-REV-104).
++     */
++    private boolean isKeptFromServices(AppInfo info) {
++        return AccessibilityManagerCompat.isAccessibilityEnabled(mContext)
++                && ApiWrapper.INSTANCE.get(mContext).isWithheldForProfile(info.user);
+     }
+ 
+     private boolean isPrivateSpaceQuery(String query) {
+-- 
+2.47.3
+

@@ -712,9 +712,14 @@ by the keyboard after it.
 Not covered by `0004` and `0005`: what is drawn keeps its place, so the bounds of the neighbouring nodes and the range of
 a scroll are those of a list with the withheld cards and rows (`[assumption]`: not measured on a device).
 
-Open, no patch yet: the drawer's search mixes apps of an unlocked space with the other results, so its row count, row
-indexes and missing "no results" message tell a service of them (`PS-REV-103`, `PS-REV-104`, waiting on the owner); the
-overflow tile of the taskbar's task switcher counts the tasks of a space (`PS-REV-105`, large screens only).
+`packages-apps-Launcher3/0006-leave-a-withheld-space-out-of-search` (`PS-REV-103`, `-104`, ADR-502): while a service
+runs, the apps of a withheld space are not searched; the search shares no rows and no "no results" answer with them.
+`launcher-drawer-typecheck` compiles `DefaultAppSearchAlgorithm` (0 unexpected errors, 1 with a planted one),
+`git apply --cached` of `0004`..`0006` at `1ead351e9b`. Not run. Results already on screen when a service is turned on
+stay until the query changes.
+
+Open, no patch: the overflow tile of the taskbar's task switcher counts the tasks of a space (`PS-REV-105`, large screens
+only).
 
 Checked on 2026-12-23:
 
