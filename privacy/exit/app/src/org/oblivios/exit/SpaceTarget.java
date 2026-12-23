@@ -22,4 +22,14 @@ public final class SpaceTarget {
                 || (ownUserId == 0 && profileGroupId == ownUserId && !quietMode
                         && (isPrivateProfile || isAppSlotProfile));
     }
+
+    /**
+     * ObliviOS (ADR-462): as above, and refused for another user that is not {@code listed} among the users that stay: a
+     * space that is being removed answers the questions above until it is gone (PS-REV-97).
+     */
+    public static boolean accepts(int requested, int ownUserId, boolean isPrivateProfile,
+            boolean isAppSlotProfile, int profileGroupId, boolean quietMode, boolean listed) {
+        return (requested == ownUserId || listed)
+                && accepts(requested, ownUserId, isPrivateProfile, isAppSlotProfile, profileGroupId, quietMode);
+    }
 }

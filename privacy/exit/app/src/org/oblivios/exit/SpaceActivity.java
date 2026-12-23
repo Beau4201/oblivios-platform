@@ -74,7 +74,8 @@ abstract class SpaceActivity extends PageActivity {
         boolean isAppSlot = AppProfilesClient.isAppSlotProfile(targetUm);
         return SpaceTarget.accepts(userId, own, isPrivate, isAppSlot,
                 users.isSameProfileGroup(Process.myUserHandle(), UserHandle.of(userId)) ? own : -1,
-                users.isQuietModeEnabled(UserHandle.of(userId)));
+                users.isQuietModeEnabled(UserHandle.of(userId)),
+                users.getUserHandles(true /* excludeDying */).contains(UserHandle.of(userId)));
     }
 
     private boolean endWhenRefused() {

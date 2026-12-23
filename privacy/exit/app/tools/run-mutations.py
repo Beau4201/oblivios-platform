@@ -412,6 +412,7 @@ MUTATIONS = [
     ('space: a user that is neither a private profile nor an app slot', SPT, '(isPrivateProfile || isAppSlotProfile)', 'true'),
     ('space: the space of another owner', SPT, 'profileGroupId == ownUserId && ', ''),
     ('space: a locked space', SPT, ' && !quietMode', ''),
+    ('space: a space that is being removed', SPT, '(requested == ownUserId || listed)', 'true'),
     ('rows: the choice of user 0 for every user', PRE, 'choices.choiceOf(rowUser, a.pkg)));', 'choices.choiceOf(0, a.pkg)));'),
     ('identity: the entries of every user', PR, 'if (e.startsWith(prefix)) {', 'if (true) {'),
     ('identity: a prefix without its separator', PR, 'String prefix = userId + "/";', 'String prefix = "" + userId;'),

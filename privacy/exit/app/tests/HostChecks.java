@@ -1047,6 +1047,9 @@ public final class HostChecks {
         check(!SpaceTarget.accepts(12, 0, false, true, 0, true), "not when APP_SLOT is quiet");
         check(!SpaceTarget.accepts(12, 0, false, true, 10, false), "not APP_SLOT of another parent");
         check(!SpaceTarget.accepts(12, 10, false, true, 10, false), "only owner opens APP_SLOT");
+        check(SpaceTarget.accepts(11, 0, true, false, 0, false, true), "a listed, unlocked space");
+        check(!SpaceTarget.accepts(11, 0, true, false, 0, false, false), "not while the space is being removed");
+        check(!SpaceTarget.accepts(12, 0, false, true, 0, false, false), "not while the slot is being removed");
         check(ProfileRows.defaultOf(false, ProfileRows.PROFILE_PROTECTED) == ProfileRows.PROFILE_PROTECTED,
                 "APP_SLOT follows owner default");
         check(ProfileRows.defaultOf(true, ProfileRows.PROFILE_PROTECTED) == ProfileRows.PROFILE_ISOLATED,
