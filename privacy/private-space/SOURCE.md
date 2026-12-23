@@ -699,12 +699,16 @@ Base: `frameworks/base` `b1aa45c41e52` with `0094`, `packages/apps/Launcher3` `1
 | `0099-count-a-space-being-removed` | `PS-REV-91` | A space that is being removed stays in the blocked list |
 | `0100-drop-lookup-that-did-nothing`, `0101-private-compute-plain-lookup` | `PS-REV-74` | A helper of `0079` that reached the same object as the plain call is removed |
 | `packages-apps-Launcher3/0004-report-as-if-the-space-is-absent` | `PS-REV-94`, `-95`, `-96` | Counts, indexes and rows of the drawer and recents as if the withheld space were absent |
+| `packages-apps-Launcher3/0005-count-no-withheld-row-before-an-item` | `PS-REV-96` | Nor does the row index of an item below the space count its rows (the spacer at the bottom; found by the author before the reading of the repairs) |
 | `privacy/exit/app` (source, no patch) | `PS-REV-97` | A page of a space that is being removed is refused |
+
+Not covered by `0004` and `0005`: what is drawn keeps its place, so the bounds of the neighbouring nodes and the range of
+a scroll are those of a list with the withheld cards and rows (`[assumption]`: not measured on a device).
 
 Checked on 2026-12-23:
 
 - `git am` of `0094`..`0101` on copies of the files they touch at `b1aa45c41e52` and `git apply --cached` of the
-  Launcher3 patch at `1ead351e9b`: all apply in order. The build tree was not changed.
+  Launcher3 patches at `1ead351e9b`: all apply in order. The build tree was not changed.
 - Build-server `javac` type-check of `0094`..`0101` together (production files of `services`): `errors in base: 4, in
   head: 4`, `typecheck: OK`. No test file was compiled.
 - `PrivateSpaceKeyboardGateTest` on the host, `0095`: 3 tests pass and each of 4 mutants of the class fails it.

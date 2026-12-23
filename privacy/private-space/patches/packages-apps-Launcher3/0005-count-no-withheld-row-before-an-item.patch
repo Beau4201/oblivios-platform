@@ -1,0 +1,60 @@
+From c2a1502b5bd62eb8c1fab3d7ccd41901be76f598 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 18:27:42 +0100
+Subject: [PATCH] security: count no withheld row before an item of the drawer
+ (PS-REV-96)
+
+The row count left the rows of a withheld space out, the row index of an item did not. The spacer
+below the space is an item of the collection too, so its index named more rows than the count.
+
+Consumers: getNumWithheldRows is read by getRowCountForAccessibility and by the item's node info.
+Same pattern: the two other positions a service reads, the event's from and to, are already over the
+list without the withheld items.
+---
+ .../launcher3/allapps/AllAppsGridAdapter.java       | 13 ++++++++-----
+ 1 file changed, 8 insertions(+), 5 deletions(-)
+
+diff --git a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
+index 72a49c3..0eddad9 100644
+--- a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
++++ b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
+@@ -126,7 +126,7 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+                 RecyclerView.State state) {
+             return super.getRowCountForAccessibility(recycler, state) -
+                     getRowsNotForAccessibility(mApps.getAdapterItems().size() - 1)
+-                    - getNumWithheldRows();
++                    - getNumWithheldRows(mApps.getAdapterItems().size());
+         }
+ 
+         /**
+@@ -164,12 +164,13 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+             return Math.min(getReportedItems(adapterPosition).size(), reported.size() - 1);
+         }
+ 
+-        /** ObliviOS (ADR-497): the rows that the withheld items fill. They stand together. */
+-        private int getNumWithheldRows() {
++        /** ObliviOS (ADR-497): the rows that the withheld items before {@code end} fill. They stand
++         * together. */
++        private int getNumWithheldRows(int end) {
+             final List<AdapterItem> items = mApps.getAdapterItems();
+             int first = -1;
+             int last = -1;
+-            for (int i = 0; i < items.size(); i++) {
++            for (int i = 0; i < end && i < items.size(); i++) {
+                 if (isWithheld(items.get(i))) {
+                     first = first < 0 ? i : first;
+                     last = i;
+@@ -206,7 +207,9 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+             }
+             LayoutParams glp = (LayoutParams) lp;
+             info.setCollectionItemInfo(AccessibilityNodeInfoCompat.CollectionItemInfoCompat.obtain(
+-                    cic.getRowIndex() - getRowsNotForAccessibility(glp.getViewAdapterPosition()),
++                    // ObliviOS (ADR-497): nor the withheld rows above this item (PS-REV-96)
++                    cic.getRowIndex() - getRowsNotForAccessibility(glp.getViewAdapterPosition())
++                            - getNumWithheldRows(glp.getViewAdapterPosition()),
+                     cic.getRowSpan(),
+                     cic.getColumnIndex(),
+                     cic.getColumnSpan(),
+-- 
+2.47.3
+
