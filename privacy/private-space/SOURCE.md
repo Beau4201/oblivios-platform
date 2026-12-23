@@ -712,6 +712,10 @@ by the keyboard after it.
 Not covered by `0004` and `0005`: what is drawn keeps its place, so the bounds of the neighbouring nodes and the range of
 a scroll are those of a list with the withheld cards and rows (`[assumption]`: not measured on a device).
 
+Open, no patch yet: the drawer's search mixes apps of an unlocked space with the other results, so its row count, row
+indexes and missing "no results" message tell a service of them (`PS-REV-103`, `PS-REV-104`, waiting on the owner); the
+overflow tile of the taskbar's task switcher counts the tasks of a space (`PS-REV-105`, large screens only).
+
 Checked on 2026-12-23:
 
 - `git am` of `0094`..`0101` on copies of the files they touch at `b1aa45c41e52` and `git apply --cached` of the
