@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 18:14:27 +0100
+Subject: [PATCH 98/98] security: take the editor's user only from a request
+ made for it (PS-REV-93)
+
+An app may write any user id into EditorInfo.targetInputMethodUser of a request for itself; the
+check of that field covers a request for another user only. Taking it as written gave the app a
+system keyboard exactly when the number was a closed Private Space.
+
+Consumers: ClientState.mEditorUserId has one writer and one reader,
+isClientOfClosedPrivateSpaceLocked.
+Same pattern: the other use of the field, the cross-user start, already compares it with the user.
+States: a direct reply still passes the user of the space as the user of the request.
+---
+ .../server/inputmethod/InputMethodManagerService.java     | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+index d27d837..889819a 100644
+--- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
++++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+@@ -2261,9 +2261,13 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+         final var visibilityStateComputer = userData.mVisibilityStateComputer;
+ 
+         // ObliviOS (ADR-462): recorded before anything below asks whether the client is a closed
+-        // space's: SystemUI types into the reply to a space's notification (PS-REV-93).
++        // space's: SystemUI types into the reply to a space's notification (PS-REV-93). Taken only
++        // where it names the user of this request, whom another user names with
++        // INTERACT_ACROSS_USERS_FULL: an app may write any number in the field, and the keyboard
++        // it then gets would tell it which number is a Private Space.
+         cs.mEditorUserId = editorInfo.targetInputMethodUser != null
+-                ? editorInfo.targetInputMethodUser.getIdentifier() : UserHandle.USER_NULL;
++                && editorInfo.targetInputMethodUser.getIdentifier() == userId
++                ? userId : UserHandle.USER_NULL;
+ 
+         // Compute the final shown display ID with validated cs.selfReportedDisplayId for this
+         // session & other conditions.

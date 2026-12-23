@@ -1,0 +1,97 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 18:11:25 +0100
+Subject: [PATCH 100/101] refactor: drop a package lookup that did what the
+ plain call does (PS-REV-74)
+
+system_server switches the four package caches off when the package service starts
+(PackageManagerService disablePackageCaches), so both branches of RemoteUidQuery.getPackagesForUid
+reached the same binder object. The refusal that answers a hidden profile like an unused id is the
+one of enforceCrossUserOrProfilePermission.
+
+Consumers: getPackagesForUid of RemoteUidQuery had two callers, SliceManagerService and
+PccSandboxManagerServiceImpl; both now call the package manager directly, same answer.
+Same pattern: the comment of GameManagerService.setGameState named that cache too.
+States: no behaviour changes for any user. Not run: type-check only.
+---
+ .../server/app/GameManagerService.java        |  3 +--
+ .../com/android/server/pm/RemoteUidQuery.java | 19 -------------------
+ .../server/slice/SliceManagerService.java     |  4 +---
+ 3 files changed, 2 insertions(+), 24 deletions(-)
+
+diff --git a/services/core/java/com/android/server/app/GameManagerService.java b/services/core/java/com/android/server/app/GameManagerService.java
+index f7c5c0a..64c084a 100644
+--- a/services/core/java/com/android/server/app/GameManagerService.java
++++ b/services/core/java/com/android/server/app/GameManagerService.java
+@@ -483,8 +483,7 @@ public final class GameManagerService extends IGameManagerService.Stub {
+      */
+     public void setGameState(String packageName, @NonNull GameState gameState,
+             @UserIdInt int userId) {
+-        // ObliviOS (ADR-462): nothing for a hidden profile, as for an unused id; the cache behind
+-        // isPackageGame would answer for it without the check of the package manager.
++        // ObliviOS (ADR-462): nothing for a hidden profile, as for an unused id.
+         if (!RemoteUidQuery.mayTell(Binder.getCallingUid(), userId)) {
+             return;
+         }
+diff --git a/services/core/java/com/android/server/pm/RemoteUidQuery.java b/services/core/java/com/android/server/pm/RemoteUidQuery.java
+index 2cb9419..1ae416d 100644
+--- a/services/core/java/com/android/server/pm/RemoteUidQuery.java
++++ b/services/core/java/com/android/server/pm/RemoteUidQuery.java
+@@ -16,12 +16,9 @@
+ 
+ package com.android.server.pm;
+ 
+-import android.app.AppGlobals;
+ import android.content.AttributionSourceState;
+-import android.content.pm.PackageManager;
+ import android.os.Binder;
+ import android.os.Process;
+-import android.os.RemoteException;
+ import android.os.UserHandle;
+ 
+ import com.android.internal.annotations.VisibleForTesting;
+@@ -128,22 +125,6 @@ public final class RemoteUidQuery {
+         return um != null && um.mayKnowHiddenProfiles(uid);
+     }
+ 
+-    /**
+-     * The packages of {@code uid}. The cache of {@code getPackagesForUid} in this process answers
+-     * for a hidden profile without the check that an unused id ends in, so a Binder caller that
+-     * may not know the profile is answered by the package manager itself.
+-     */
+-    public static String[] getPackagesForUid(PackageManager pm, int uid) {
+-        if (uid < 0 || mayTell(Binder.getCallingUid(), UserHandle.getUserId(uid))) {
+-            return pm.getPackagesForUid(uid);
+-        }
+-        try {
+-            return AppGlobals.getPackageManager().getPackagesForUid(uid);
+-        } catch (RemoteException e) {
+-            throw e.rethrowAsRuntimeException();
+-        }
+-    }
+-
+     /** {@code userId}, or no user when the Binder caller may not know it. */
+     public static int answerUserId(int userId) {
+         return mayTell(Binder.getCallingUid(), userId) ? userId : NO_USER_ID;
+diff --git a/services/core/java/com/android/server/slice/SliceManagerService.java b/services/core/java/com/android/server/slice/SliceManagerService.java
+index cfd7f0e..15fd35e 100644
+--- a/services/core/java/com/android/server/slice/SliceManagerService.java
++++ b/services/core/java/com/android/server/slice/SliceManagerService.java
+@@ -65,7 +65,6 @@ import com.android.internal.app.AssistUtils;
+ import com.android.server.LocalServices;
+ import com.android.server.ServiceThread;
+ import com.android.server.SystemService;
+-import com.android.server.pm.RemoteUidQuery;
+ 
+ import org.xmlpull.v1.XmlPullParser;
+ import org.xmlpull.v1.XmlPullParserException;
+@@ -236,8 +235,7 @@ public class SliceManagerService extends ISliceManager.Stub {
+             int uid, String[] autoGrantPermissions) {
+         int userId = UserHandle.getUserId(uid);
+         if (pkg == null) {
+-            // ObliviOS (ADR-462): past the cache for a uid of a hidden profile.
+-            for (String p : RemoteUidQuery.getPackagesForUid(mContext.getPackageManager(), uid)) {
++            for (String p : mContext.getPackageManager().getPackagesForUid(uid)) {
+                 if (checkSlicePermissionInternal(uri, callingPkg, p, pid, uid, autoGrantPermissions)
+                         == PERMISSION_GRANTED) {
+                     return PERMISSION_GRANTED;

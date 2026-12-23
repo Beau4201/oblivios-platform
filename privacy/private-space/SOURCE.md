@@ -684,12 +684,43 @@ screenshots fail while it is locked too. A failing screenshot tells an enabled s
 as the refused screenshot action does already. Assist and contextual search screenshots and screen recording are not
 calls of a service and were not read.
 
+## Second reading and its repairs (2026-12-23, `frameworks-base/0095`..`0101`, `packages-apps-Launcher3/0004`)
+
+The findings `PS-REV-91` to `-100` are in the
+[foundation record](https://github.com/Beau4201/oblivios-foundation/blob/master/docs/reviews/2026-12-22-private-space-attack-audit.md).
+Base: `frameworks/base` `b1aa45c41e52` with `0094`, `packages/apps/Launcher3` `1ead351e9b`.
+
+| Patch | Finding | Change |
+| --- | --- | --- |
+| `0095-system-keyboards-for-a-closed-space` | `PS-REV-92` | A closed space is served by system keyboards only (ADR-500) |
+| `0096-reply-to-a-space-is-its-client` | `PS-REV-93` | A reply typed for a space counts as its client, and a shown keyboard of a space is withheld |
+| `0097-end-stand-in-before-owner-choice` | `PS-REV-99` | A stand-in keyboard ends before the owner's choice is read or written |
+| `0098-editor-user-only-from-its-request` | `PS-REV-93` | The editor's user counts only where it is the user of the request |
+| `0099-count-a-space-being-removed` | `PS-REV-91` | A space that is being removed stays in the blocked list |
+| `0100-drop-lookup-that-did-nothing`, `0101-private-compute-plain-lookup` | `PS-REV-74` | A helper of `0079` that reached the same object as the plain call is removed |
+| `packages-apps-Launcher3/0004-report-as-if-the-space-is-absent` | `PS-REV-94`, `-95`, `-96` | Counts, indexes and rows of the drawer and recents as if the withheld space were absent |
+| `privacy/exit/app` (source, no patch) | `PS-REV-97` | A page of a space that is being removed is refused |
+
+Checked on 2026-12-23:
+
+- `git am` of `0094`..`0101` on copies of the files they touch at `b1aa45c41e52` and `git apply --cached` of the
+  Launcher3 patch at `1ead351e9b`: all apply in order. The build tree was not changed.
+- Build-server `javac` type-check of `0094`..`0101` together (production files of `services`): `errors in base: 4, in
+  head: 4`, `typecheck: OK`. No test file was compiled.
+- `PrivateSpaceKeyboardGateTest` on the host, `0095`: 3 tests pass and each of 4 mutants of the class fails it.
+- Launcher3: `AllAppsGridAdapter` compiles with `launcher-drawer-typecheck` (foundation); `RecentsView` and `TaskView`
+  were compiled against the module output of the `lynx` build, base against head: no new error, and a planted one was
+  reported.
+- Exit app: `run-host-checks.sh` passes, `typecheck-remote.sh` compiles 62 files and fails on a planted error.
+- Not landed, not built, not run (ADR-500: no module build for this round). The repairs are not read by a second
+  reader.
+
 ## Apply
 
 With no build running and clean build trees:
 
 ```sh
-git -C frameworks/base am <path>/privacy/private-space/patches/frameworks-base/00*.patch
+git -C frameworks/base am <path>/privacy/private-space/patches/frameworks-base/0*.patch
 git -C packages/apps/Settings am <path>/privacy/private-space/patches/packages-apps-Settings/00*.patch
 git -C packages/apps/Launcher3 am <path>/privacy/private-space/patches/packages-apps-Launcher3/00*.patch
 git -C system/vold am <path>/privacy/private-space/patches/system-vold/00*.patch

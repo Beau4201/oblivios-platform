@@ -1,0 +1,84 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 17:59:33 +0100
+Subject: [PATCH] security: count a Private Space that is being removed
+ (PS-REV-91)
+
+Consumers: getPrivateSpaceUserIds is read for the owner of a window and by the manager service;
+getBlockedPrivateSpaceUserIdsLocked now builds on it and keeps its seven callers: window list,
+events, node lookups, gestures and the service capture.
+Same pattern: the input method and SystemUI ask getUserInfo, which knows a user being removed.
+States: created, running, stopped and removing spaces are listed; a removed one is gone.
+Not run: needs a module build.
+---
+ .../AccessibilitySecurityPolicy.java          | 46 +++++++++----------
+ 1 file changed, 21 insertions(+), 25 deletions(-)
+
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
+index f9b9c49..82a8ca5 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
+@@ -677,32 +677,12 @@ public class AccessibilitySecurityPolicy {
+     int[] getBlockedPrivateSpaceUserIdsLocked() {
+         final int current = mAccessibilityUserManager.getCurrentUserIdLocked();
+         final ArrayList<Integer> blocked = new ArrayList<>();
+-        final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
+-        if (umi != null) {
+-            for (int profileId : umi.getProfileIds(current, /* enabledOnly= */ false)) {
+-                if (profileId != current) {
+-                    final UserInfo profile = umi.getUserInfo(profileId);
+-                    if (profile != null && profile.isPrivateProfile()
+-                            && !isPrivateSpaceAllowedForMainA11yCached(profileId)) {
+-                        blocked.add(profileId);
+-                    }
+-                }
+-            }
+-            return ArrayUtils.convertToIntArray(blocked);
+-        }
+-        final long identity = Binder.clearCallingIdentity();
+-        try {
+-            final List<UserInfo> profiles = mUserManager.getProfiles(current);
+-            for (UserInfo profile : profiles) {
+-                if (profile.id != current && profile.isPrivateProfile()
+-                        && !isPrivateSpaceAllowedForMainA11yCached(profile.id)) {
+-                    blocked.add(profile.id);
+-                }
++        for (int userId : getPrivateSpaceUserIds(current)) {
++            if (userId != current && !isPrivateSpaceAllowedForMainA11yCached(userId)) {
++                blocked.add(userId);
+             }
+-            return ArrayUtils.convertToIntArray(blocked);
+-        } finally {
+-            Binder.restoreCallingIdentity(identity);
+         }
++        return ArrayUtils.convertToIntArray(blocked);
+     }
+ 
+     /**
+@@ -712,9 +692,25 @@ public class AccessibilitySecurityPolicy {
+      * when a request is decided. Does not take {@code mLock}.
+      */
+     int[] getPrivateSpaceUserIds(int userId) {
++        final ArrayList<Integer> spaces = new ArrayList<>();
++        final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++        // every user there is: the profile lists drop a space that is being removed, while its
++        // windows and its unlocked storage are still there (PS-REV-91)
++        final UserInfo[] users = umi != null ? umi.getUserInfos() : null;
++        if (users != null) {
++            final UserInfo own = umi.getUserInfo(userId);
++            final int group = own != null ? own.profileGroupId : UserInfo.NO_PROFILE_GROUP_ID;
++            for (UserInfo user : users) {
++                if (user.isPrivateProfile() && (user.id == userId
++                        || (group != UserInfo.NO_PROFILE_GROUP_ID
++                                && user.profileGroupId == group))) {
++                    spaces.add(user.id);
++                }
++            }
++            return ArrayUtils.convertToIntArray(spaces);
++        }
+         final long identity = Binder.clearCallingIdentity();
+         try {
+-            final ArrayList<Integer> spaces = new ArrayList<>();
+             for (UserInfo profile : mUserManager.getProfiles(userId)) {
+                 if (profile.isPrivateProfile()) {
+                     spaces.add(profile.id);

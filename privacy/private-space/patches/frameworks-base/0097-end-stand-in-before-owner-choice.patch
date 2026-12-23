@@ -1,0 +1,95 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 17:57:39 +0100
+Subject: [PATCH 97/98] security: end a stand-in keyboard before the owner's
+ choice is rewritten (PS-REV-99)
+
+Consumers: resetDefaultImeLocked (locale change, user switch) and
+resetSelectedInputMethodAndSubtypeLocked (keyboard removed or disabled) both end the stand-in
+first; setInputMethodLocked drops the mark when another keyboard is bound.
+Same pattern: updateInputMethodsFromSettingsLocked reads the setting, not the bound keyboard.
+States: with no stand-in nothing changes. Not run: needs a module build.
+---
+ .../InputMethodManagerService.java            | 34 ++++++++++++++-----
+ 1 file changed, 25 insertions(+), 9 deletions(-)
+
+diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+index 1f83025..d27d837 100644
+--- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
++++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+@@ -1525,6 +1525,7 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+     private void resetDefaultImeLocked(Context context, @UserIdInt int userId) {
+         final var bindingController = getInputMethodBindingController(userId);
+         // Do not reset the default (current) IME when it is a 3rd-party IME
++        endKeyboardStandInLocked(userId);
+         final String selectedImeId = bindingController.getSelectedImeId();
+         final InputMethodSettings settings = InputMethodSettingsRepository.get(userId);
+         final InputMethodInfo selectedImi = settings.getMethodMap().get(selectedImeId);
+@@ -2270,14 +2271,8 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+                 visibilityStateComputer.computeImeDisplayId(cs.mSelfReportedDisplayId);
+         bindingController.setSelectedDisplayId(imeDisplayId);
+ 
+-        // ObliviOS (ADR-497): a keyboard that stood in for a client of a closed Private Space is
+-        // given back first, so that no choice below starts from it (PS-REV-80).
+-        if (mKeyboardReplacedForPrivateSpace.get(userId)) {
+-            mKeyboardReplacedForPrivateSpace.delete(userId);
+-            bindingController.setSelectedImeId(TextUtils.nullIfEmpty(
+-                    InputMethodSettingsRepository.get(userId).getSelectedInputMethod()));
+-            bindingController.setCurrentSubtype(null);
+-        }
++        // ObliviOS (ADR-497): given back first, so that no choice below starts from a stand-in
++        endKeyboardStandInLocked(userId);
+ 
+         // Potentially override the selected input method if the new display belongs to a virtual
+         // device with a custom IME.
+@@ -2804,6 +2799,23 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+         return !allowed;
+     }
+ 
++    /**
++     * ObliviOS (ADR-497): gives back the owner's keyboard where one stands in for a client of a
++     * closed Private Space (PS-REV-80). A stand-in is not the owner's choice, so whatever rewrites
++     * that choice ends the stand-in first (PS-REV-99).
++     */
++    @GuardedBy("ImfLock.class")
++    private void endKeyboardStandInLocked(@UserIdInt int userId) {
++        if (!mKeyboardReplacedForPrivateSpace.get(userId)) {
++            return;
++        }
++        mKeyboardReplacedForPrivateSpace.delete(userId);
++        final var bindingController = getInputMethodBindingController(userId);
++        bindingController.setSelectedImeId(TextUtils.nullIfEmpty(
++                InputMethodSettingsRepository.get(userId).getSelectedInputMethod()));
++        bindingController.setCurrentSubtype(null);
++    }
++
+     /**
+      * ObliviOS (ADR-500): the keyboard to bind for {@code cs}, or {@code null} for none. A closed
+      * Private Space is served by system keyboards only (PS-REV-92). Only the bound keyboard differs:
+@@ -3438,6 +3450,8 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+             // setSelectedInputMethodAndSubtypeLocked saves the selectedImeId in the history, so it
+             // must be updated after the call.
+             bindingController.setSelectedImeId(id);
++            // ObliviOS (ADR-500): another keyboard was chosen, so none stands in any more
++            mKeyboardReplacedForPrivateSpace.delete(userId);
+ 
+             if (mActivityManagerInternal.isSystemReady()) {
+                 Intent intent = new Intent(Intent.ACTION_INPUT_METHOD_CHANGED);
+@@ -6015,7 +6029,8 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+         // Space is not the owner's setting; another keyboard chosen there is (PS-REV-80)
+         final boolean standIn = mKeyboardReplacedForPrivateSpace.get(userId) && imi != null
+                 && imi.getId().equals(bindingController.getSelectedImeId());
+-        if (!standIn) {
++        // the history takes what was bound until now, which is not the owner's while one stands in
++        if (!mKeyboardReplacedForPrivateSpace.get(userId)) {
+             settings.saveCurrentInputMethodAndSubtypeToHistory(
+                     bindingController.getSelectedImeId(), bindingController.getCurrentSubtype());
+         }
+@@ -6065,6 +6080,7 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+     @GuardedBy("ImfLock.class")
+     void resetSelectedInputMethodAndSubtypeLocked(String newDefaultIme,
+             @UserIdInt int userId) {
++        endKeyboardStandInLocked(userId);
+         final var bindingController = getInputMethodBindingController(userId);
+         bindingController.setSelectedDisplayId(INVALID_DISPLAY);
+         bindingController.setDeviceId(DEVICE_ID_DEFAULT);

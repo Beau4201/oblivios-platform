@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 18:11:36 +0100
+Subject: [PATCH 101/101] refactor: call the package manager in the private
+ compute check too (PS-REV-74)
+
+Consumers: the second caller of the removed RemoteUidQuery.getPackagesForUid; same answer.
+Same pattern: a search of the built tree finds no third caller.
+States: no behaviour changes for any user.
+---
+ .../server/privatecompute/PccSandboxManagerServiceImpl.java    | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/privatecompute/PccSandboxManagerServiceImpl.java b/services/core/java/com/android/server/privatecompute/PccSandboxManagerServiceImpl.java
+index a3996dd..bab3311 100644
+--- a/services/core/java/com/android/server/privatecompute/PccSandboxManagerServiceImpl.java
++++ b/services/core/java/com/android/server/privatecompute/PccSandboxManagerServiceImpl.java
+@@ -246,8 +246,7 @@ public class PccSandboxManagerServiceImpl extends IPccSandboxManager.Stub {
+         }
+ 
+         PackageManager pm = mContext.getPackageManager();
+-        // ObliviOS (ADR-462): past the cache for a uid of a hidden profile.
+-        final String[] packagesForUid = RemoteUidQuery.getPackagesForUid(pm, uid);
++        final String[] packagesForUid = pm.getPackagesForUid(uid);
+         if (packagesForUid == null || packagesForUid.length == 0) {
+             return false;
+         }

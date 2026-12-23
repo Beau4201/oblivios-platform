@@ -1,0 +1,179 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 18:02:31 +0100
+Subject: [PATCH] security: report the drawer and recents as if a withheld
+ space were not there (PS-REV-94, PS-REV-95, PS-REV-96)
+
+Consumers: getNumFilteredApps and the collection info have no other reader; the count of cards also
+decides the split menu on a phone without a taskbar, which follows what the owner sees.
+Same pattern: the item count, the from and to index, the row count and the card index all come
+from one list of what is reported.
+States: with nothing withheld every number is upstream's. Not run: needs a Launcher build.
+---
+ .../android/quickstep/views/RecentsView.java  | 16 +++-
+ .../com/android/quickstep/views/TaskView.kt   |  2 +-
+ .../launcher3/allapps/AllAppsGridAdapter.java | 81 +++++++++++++------
+ 3 files changed, 74 insertions(+), 25 deletions(-)
+
+diff --git a/quickstep/src/com/android/quickstep/views/RecentsView.java b/quickstep/src/com/android/quickstep/views/RecentsView.java
+index 0b4e9f4..c207df5 100644
+--- a/quickstep/src/com/android/quickstep/views/RecentsView.java
++++ b/quickstep/src/com/android/quickstep/views/RecentsView.java
+@@ -4896,10 +4896,24 @@ public abstract class RecentsView<
+         // We only care about TaskView's for the `CollectionInfo` that Talkback uses to read out.
+         final AccessibilityNodeInfo.CollectionInfo
+                 collectionInfo = new AccessibilityNodeInfo.CollectionInfo(
+-                1, getTaskViewCount(), false);
++                1, getReportedTaskViews().size(), false);
+         info.setCollectionInfo(collectionInfo);
+     }
+ 
++    /**
++     * ObliviOS (ADR-497): the cards a service is told about, without those of a withheld Private
++     * Space, as if they were not there (PS-REV-95).
++     */
++    List<TaskView> getReportedTaskViews() {
++        final List<TaskView> reported = new ArrayList<>();
++        for (TaskView taskView : getTaskViews()) {
++            if (!taskView.isWithheldFromAccessibility()) {
++                reported.add(taskView);
++            }
++        }
++        return reported;
++    }
++
+     @Override
+     public CharSequence getAccessibilityClassName() {
+         // To hear position-in-list related feedback from Talkback.
+diff --git a/quickstep/src/com/android/quickstep/views/TaskView.kt b/quickstep/src/com/android/quickstep/views/TaskView.kt
+index e9f00b4..570db17 100644
+--- a/quickstep/src/com/android/quickstep/views/TaskView.kt
++++ b/quickstep/src/com/android/quickstep/views/TaskView.kt
+@@ -813,7 +813,7 @@ constructor(
+                         1,
+                         // We only care about TaskView's for the `CollectionInfo` that Talkback uses
+                         // to read out.
+-                        it.taskViews.reversed().indexOf(this@TaskView),
++                        it.reportedTaskViews.asReversed().indexOf(this@TaskView),
+                         1,
+                         false,
+                     )
+diff --git a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
+index 2ec723c..72a49c3 100644
+--- a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
++++ b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
+@@ -37,6 +37,7 @@ import com.android.launcher3.views.ActivityContext;
+ 
+ import java.util.List;
+ import java.util.concurrent.CopyOnWriteArrayList;
++import java.util.stream.Collectors;
+ 
+ /**
+  * The grid view adapter of all the apps.
+@@ -111,41 +112,74 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+             // adapter views
+             final AccessibilityRecordCompat record = AccessibilityEventCompat
+                     .asRecord(event);
+-            record.setItemCount(mApps.getNumFilteredApps() - getNumWithheldIcons());
+-            record.setFromIndex(Math.max(0,
+-                    record.getFromIndex() - getRowsNotForAccessibility(record.getFromIndex())));
+-            record.setToIndex(Math.max(0,
+-                    record.getToIndex() - getRowsNotForAccessibility(record.getToIndex())));
++            final List<AdapterItem> reported = getReportedItems(mApps.getAdapterItems().size());
++            record.setItemCount((int) reported.stream()
++                    .filter(AdapterItem::isCountedForAccessibility).count());
++            record.setFromIndex(Math.max(0, getReportedPosition(record.getFromIndex(), reported)
++                    - getRowsNotForAccessibility(record.getFromIndex())));
++            record.setToIndex(Math.max(0, getReportedPosition(record.getToIndex(), reported)
++                    - getRowsNotForAccessibility(record.getToIndex())));
+         }
+ 
+         @Override
+         public int getRowCountForAccessibility(RecyclerView.Recycler recycler,
+                 RecyclerView.State state) {
+-            final int perRow = Math.max(1, mAppsPerRow);
+             return super.getRowCountForAccessibility(recycler, state) -
+                     getRowsNotForAccessibility(mApps.getAdapterItems().size() - 1)
+-                    - (getNumWithheldIcons() + perRow - 1) / perRow;
++                    - getNumWithheldRows();
+         }
+ 
+         /**
+-         * ObliviOS (ADR-497): the icons of a profile that is withheld from accessibility, the
+-         * install button of the space included (PS-REV-79).
++         * ObliviOS (ADR-497): the item is part of a Private Space that is withheld from
++         * accessibility: its header, its divider, an app or its install button (PS-REV-79).
+          */
+-        private int getNumWithheldIcons() {
+-            final ApiWrapper apiWrapper = ApiWrapper.INSTANCE.get(mActivityContext.asContext());
+-            int withheld = 0;
+-            for (AdapterItem item : mApps.getAdapterItems()) {
+-                if (item.itemInfo == null || !isViewType(item.viewType, VIEW_TYPE_MASK_ICON)) {
+-                    continue;
+-                }
+-                final UserHandle user =
+-                        item.itemInfo instanceof PrivateSpaceInstallAppButtonInfo button
+-                                ? button.spaceUser : item.itemInfo.user;
+-                if (user != null && apiWrapper.isWithheldForProfile(user)) {
+-                    withheld++;
++        private boolean isWithheld(AdapterItem item) {
++            final UserHandle user;
++            if (item.viewType == VIEW_TYPE_PRIVATE_SPACE_HEADER
++                    || item.viewType == VIEW_TYPE_PRIVATE_SPACE_SYS_APPS_DIVIDER) {
++                user = mApps.getPrivateProfileManager().getProfileUser();
++            } else if (item.itemInfo != null && isViewType(item.viewType, VIEW_TYPE_MASK_ICON)) {
++                user = item.itemInfo instanceof PrivateSpaceInstallAppButtonInfo button
++                        ? button.spaceUser : item.itemInfo.user;
++            } else {
++                user = null;
++            }
++            return user != null && ApiWrapper.INSTANCE.get(mActivityContext.asContext())
++                    .isWithheldForProfile(user);
++        }
++
++        /**
++         * ObliviOS (ADR-497): what a service is told about: the items before {@code end} without
++         * the withheld ones, as if those were not there (PS-REV-94, PS-REV-96).
++         */
++        private List<AdapterItem> getReportedItems(int end) {
++            final List<AdapterItem> items = mApps.getAdapterItems();
++            return items.subList(0, Math.max(0, Math.min(end, items.size()))).stream()
++                    .filter(item -> !isWithheld(item))
++                    .collect(Collectors.toList());
++        }
++
++        /** ObliviOS (ADR-497): the adapter position in a list without the withheld items. */
++        private int getReportedPosition(int adapterPosition, List<AdapterItem> reported) {
++            return Math.min(getReportedItems(adapterPosition).size(), reported.size() - 1);
++        }
++
++        /** ObliviOS (ADR-497): the rows that the withheld items fill. They stand together. */
++        private int getNumWithheldRows() {
++            final List<AdapterItem> items = mApps.getAdapterItems();
++            int first = -1;
++            int last = -1;
++            for (int i = 0; i < items.size(); i++) {
++                if (isWithheld(items.get(i))) {
++                    first = first < 0 ? i : first;
++                    last = i;
+                 }
+             }
+-            return withheld;
++            if (first < 0) {
++                return 0;
++            }
++            return getSpanSizeLookup().getSpanGroupIndex(last, getSpanCount())
++                    - getSpanSizeLookup().getSpanGroupIndex(first, getSpanCount()) + 1;
+         }
+ 
+         @Override
+@@ -185,7 +219,8 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+          * which should not be counted towards the collection info.
+          */
+         private int getRowsNotForAccessibility(int adapterPosition) {
+-            List<AdapterItem> items = mApps.getAdapterItems();
++            // ObliviOS (ADR-497): over what a service is told about
++            List<AdapterItem> items = getReportedItems(mApps.getAdapterItems().size());
+             adapterPosition = Math.max(adapterPosition, items.size() - 1);
+             int extraRows = 0;
+             for (int i = 0; i <= adapterPosition && i < items.size(); i++) {

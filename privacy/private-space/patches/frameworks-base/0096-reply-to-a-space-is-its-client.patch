@@ -1,0 +1,111 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 17:56:44 +0100
+Subject: [PATCH 96/98] security: treat a reply typed for a closed Private
+ Space as the space's (PS-REV-93)
+
+Consumers: isClientOfClosedPrivateSpaceLocked has six callers in InputMethodManagerService: the
+keyboard gate, both accessibility attach paths, the session request, the restart and the session
+callback. All read the client, which now also carries the editor's user. isImeInputTargetOfUsers is
+read by the accessibility window list, the keyboard event test and the overlay detach.
+Same pattern: the notification row of the space is withheld by PrivateSpaceA11y already.
+States: a client whose next editor is its own is open again. Not run: needs a module build.
+---
+ .../android/server/inputmethod/ClientState.java  |  8 ++++++++
+ .../inputmethod/InputMethodManagerService.java   | 16 ++++++++++++----
+ .../android/server/wm/WindowManagerService.java  | 15 ++++++++++++---
+ 3 files changed, 32 insertions(+), 7 deletions(-)
+
+diff --git a/services/core/java/com/android/server/inputmethod/ClientState.java b/services/core/java/com/android/server/inputmethod/ClientState.java
+index 97489e7..f1f27cb 100644
+--- a/services/core/java/com/android/server/inputmethod/ClientState.java
++++ b/services/core/java/com/android/server/inputmethod/ClientState.java
+@@ -39,6 +39,14 @@ final class ClientState {
+     @NonNull
+     final IBinder.DeathRecipient mClientDeathRecipient;
+ 
++    /**
++     * ObliviOS (ADR-462): the user of the editor that the client last started input in. It is
++     * another user than the client's where the client types for it, as SystemUI does in the reply
++     * to a notification.
++     */
++    @GuardedBy("ImfLock.class")
++    int mEditorUserId = android.os.UserHandle.USER_NULL;
++
+     @GuardedBy("ImfLock.class")
+     boolean mSessionRequested;
+ 
+diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+index 11c341f..1f83025 100644
+--- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
++++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+@@ -2259,6 +2259,11 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+         final var userData = getUserData(userId);
+         final var visibilityStateComputer = userData.mVisibilityStateComputer;
+ 
++        // ObliviOS (ADR-462): recorded before anything below asks whether the client is a closed
++        // space's: SystemUI types into the reply to a space's notification (PS-REV-93).
++        cs.mEditorUserId = editorInfo.targetInputMethodUser != null
++                ? editorInfo.targetInputMethodUser.getIdentifier() : UserHandle.USER_NULL;
++
+         // Compute the final shown display ID with validated cs.selfReportedDisplayId for this
+         // session & other conditions.
+         final int imeDisplayId =
+@@ -2775,10 +2780,13 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+      */
+     @GuardedBy("ImfLock.class")
+     private boolean isClientOfClosedPrivateSpaceLocked(@Nullable ClientState cs) {
+-        if (cs == null) {
+-            return false;
+-        }
+-        final int userId = UserHandle.getUserId(cs.mUid);
++        return cs != null && (isClosedPrivateSpaceLocked(UserHandle.getUserId(cs.mUid))
++                || isClosedPrivateSpaceLocked(cs.mEditorUserId));
++    }
++
++    /** ObliviOS (ADR-462): {@code userId} is a Private Space closed to the services. */
++    @GuardedBy("ImfLock.class")
++    private boolean isClosedPrivateSpaceLocked(@UserIdInt int userId) {
+         if (userId <= UserHandle.USER_SYSTEM) {
+             return false;
+         }
+diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
+index a21e539..8e873a8 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerService.java
++++ b/services/core/java/com/android/server/wm/WindowManagerService.java
+@@ -705,7 +705,10 @@ public class WindowManagerService extends IWindowManager.Stub
+     /** ObliviOS (ADR-462): fail-closed until AccessibilityManagerService reports toggle state. */
+     private boolean mPrivateSpaceAccessibilityClosed = true;
+     private volatile Runnable mPrivateSpaceVisibilityChangedCallback;
+-    /** ObliviOS (ADR-462): the users of the windows the keyboard types into; read without a lock. */
++    /**
++     * ObliviOS (ADR-462): the users of the windows the keyboard types into, and of the shown
++     * keyboard itself; read without a lock.
++     */
+     private volatile int[] mImeInputTargetUsers = new int[0];
+     /** ObliviOS (ADR-462): the keyboard itself, while its surface is shown. */
+     private final ArraySet<WindowState> mShownKeyboards = new ArraySet<>();
+@@ -10010,6 +10013,11 @@ public class WindowManagerService extends IWindowManager.Stub
+                 users.add(UserHandle.USER_ALL);
+             }
+         });
++        // The keyboard runs as the user that is typed for, also where the window it types into is
++        // another user's: the reply to a space's notification is a window of SystemUI (PS-REV-93).
++        for (int i = mShownKeyboards.size() - 1; i >= 0; --i) {
++            users.add(UserHandle.getUserId(mShownKeyboards.valueAt(i).getOwningUid()));
++        }
+         // A keyboard that stays shown can still hold the suggestions and extract text of the
+         // earlier target, so those users are kept until it is hidden: it starts its views anew
+         // before it shows again.
+@@ -10057,8 +10065,9 @@ public class WindowManagerService extends IWindowManager.Stub
+                 if (mShownKeyboards.remove(win) && mShownKeyboards.isEmpty()) {
+                     updateImeInputTargetUsersLocked();
+                 }
+-            } else if ((win.mAttrs.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) == 0) {
+-                mShownKeyboards.add(win);
++            } else if ((win.mAttrs.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) == 0
++                    && mShownKeyboards.add(win)) {
++                updateImeInputTargetUsersLocked();
+             }
+         }
+         // ObliviOS (ADR-462): track visible Private Space windows so cross-user overlays and

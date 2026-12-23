@@ -1,0 +1,226 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 17:55:53 +0100
+Subject: [PATCH 95/98] security: serve a closed Private Space with system
+ keyboards only (PS-REV-92)
+
+Consumers: computePrivateSpaceImeIdLocked has one caller, startInputUncheckedLocked. The
+ENABLED_ACCESSIBILITY_SERVICES observer only asked that gate again; nothing else reads it here.
+Same pattern: the voice and handwriting keyboards go through the same start of input.
+States: no system keyboard gives none; an open space and the other users are unchanged.
+---
+ .../InputMethodManagerService.java            | 58 +++++--------------
+ .../inputmethod/PrivateSpaceKeyboardGate.java | 35 +++--------
+ .../PrivateSpaceKeyboardGateTest.java         | 36 +++++-------
+ 3 files changed, 36 insertions(+), 93 deletions(-)
+
+diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+index 1b34b2c..11c341f 100644
+--- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
++++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+@@ -794,11 +794,6 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+     @GuardedBy("ImfLock.class")
+     private void onSecureSettingsChangedLocked(@NonNull String key, @UserIdInt int userId) {
+         switch (key) {
+-            case Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES: {
+-                // ObliviOS (ADR-497): the keyboard of a service's app may not serve a closed space
+-                restartPrivateSpaceInputLocked();
+-                break;
+-            }
+             case Settings.Secure.ACCESSIBILITY_SOFT_KEYBOARD_MODE: {
+                 final int accessibilitySoftKeyboardSetting = Settings.Secure.getIntForUser(
+                         mContext.getContentResolver(),
+@@ -1709,8 +1704,6 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+                 SecureSettingsChangeCallback.register(mHandler, mContext.getContentResolver(),
+                         new String[] {
+                                 Settings.Secure.ACCESSIBILITY_SOFT_KEYBOARD_MODE,
+-                                // ObliviOS (ADR-497): read by the keyboard gate
+-                                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                                 Settings.Secure.DEFAULT_INPUT_METHOD,
+                                 Settings.Secure.ENABLED_INPUT_METHODS,
+                                 Settings.Secure.SELECTED_INPUT_METHOD_SUBTYPE,
+@@ -2804,10 +2797,9 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+     }
+ 
+     /**
+-     * ObliviOS (ADR-497): the keyboard to bind for {@code cs}, or {@code null} for none. A closed
+-     * Private Space is served by a system keyboard in place of one that belongs to an app with an
+-     * accessibility service (PS-REV-80). Only the bound keyboard differs: the owner's setting stays,
+-     * so nothing has to be restored after a restart and no app reads a switch from it.
++     * ObliviOS (ADR-500): the keyboard to bind for {@code cs}, or {@code null} for none. A closed
++     * Private Space is served by system keyboards only (PS-REV-92). Only the bound keyboard differs:
++     * the owner's setting stays, so nothing has to be restored after a restart.
+      */
+     @GuardedBy("ImfLock.class")
+     @Nullable
+@@ -2817,45 +2809,21 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+             return selectedImeId;
+         }
+         final InputMethodSettings settings = InputMethodSettingsRepository.get(userId);
+-        final var services = PrivateSpaceKeyboardGate.servicePackages(SecureSettingsWrapper
+-                .getString(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, null, userId));
+-        if (services.isEmpty()
+-                || !isServiceKeyboard(selectedImeId, services, settings, userId)) {
+-            return selectedImeId;
+-        }
+-        final var candidates = new ArrayList<InputMethodInfo>(settings.getEnabledInputMethodList());
++        final var installed = new ArrayList<InputMethodInfo>(settings.getEnabledInputMethodList());
+         final var all = settings.getMethodMap();
+         for (int i = 0; i < all.size(); i++) {
+-            candidates.add(all.valueAt(i));
++            installed.add(all.valueAt(i));
+         }
+-        final var systemKeyboards = new ArrayList<String>();
+-        for (InputMethodInfo imi : candidates) {
+-            if (imi.isSystem() && !imi.isAuxiliaryIme()) {
+-                systemKeyboards.add(imi.getId());
++        final var candidates = new ArrayList<String>();
++        for (InputMethodInfo imi : installed) {
++            if (!imi.isAuxiliaryIme()) {
++                candidates.add(imi.getId());
+             }
+         }
+-        return PrivateSpaceKeyboardGate.replacement(systemKeyboards,
+-                id -> isServiceKeyboard(id, services, settings, userId));
+-    }
+-
+-    /**
+-     * ObliviOS (ADR-497): whether the keyboard belongs to the app of an enabled accessibility
+-     * service, by its package or by a uid that package shares. A keyboard that is not known does.
+-     */
+-    private boolean isServiceKeyboard(@NonNull String imeId, @NonNull Set<String> servicePackages,
+-            @NonNull InputMethodSettings settings, @UserIdInt int userId) {
+-        final InputMethodInfo imi = settings.getMethodMap().get(imeId);
+-        if (imi == null || servicePackages.contains(imi.getPackageName())) {
+-            return true;
+-        }
+-        final int uid = imi.getServiceInfo().applicationInfo.uid;
+-        for (String servicePackage : servicePackages) {
+-            if (mPackageManagerInternal.getPackageUid(servicePackage, 0 /* flags */, userId)
+-                    == uid) {
+-                return true;
+-            }
+-        }
+-        return false;
++        return PrivateSpaceKeyboardGate.allowed(selectedImeId, candidates, id -> {
++            final InputMethodInfo imi = all.get(id);
++            return imi != null && imi.isSystem();
++        });
+     }
+ 
+     /**
+diff --git a/services/core/java/com/android/server/inputmethod/PrivateSpaceKeyboardGate.java b/services/core/java/com/android/server/inputmethod/PrivateSpaceKeyboardGate.java
+index 5c3dc78..34fc3d0 100644
+--- a/services/core/java/com/android/server/inputmethod/PrivateSpaceKeyboardGate.java
++++ b/services/core/java/com/android/server/inputmethod/PrivateSpaceKeyboardGate.java
+@@ -5,44 +5,27 @@
+ 
+ package com.android.server.inputmethod;
+ 
+-import java.util.HashSet;
+ import java.util.List;
+-import java.util.Set;
+ import java.util.function.Predicate;
+ 
+ /**
+- * ObliviOS (ADR-497): which keyboard a client of a closed Private Space may type with. The app of an
+- * accessibility service of the main user can be a keyboard as well, and a keyboard is given what is
+- * typed, so such a keyboard never serves a closed space (PS-REV-80).
++ * ObliviOS (ADR-500): which keyboard a client of a closed Private Space may type with. A keyboard is
++ * given what is typed, and an accessibility service can select its own app's keyboard and then turn
++ * itself off, so only a system keyboard serves a closed space (PS-REV-92).
+  */
+ final class PrivateSpaceKeyboardGate {
+     private PrivateSpaceKeyboardGate() {}
+ 
+     /**
+-     * The packages of the services that {@code Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES}
+-     * lists: components separated by a colon.
++     * {@code selected} when it is a system keyboard, else the first system keyboard of
++     * {@code candidates}, else {@code null}: then the space gets no keyboard.
+      */
+-    static Set<String> servicePackages(String enabledServices) {
+-        final Set<String> packages = new HashSet<>();
+-        if (enabledServices == null) {
+-            return packages;
++    static String allowed(String selected, List<String> candidates, Predicate<String> isSystem) {
++        if (isSystem.test(selected)) {
++            return selected;
+         }
+-        for (String component : enabledServices.split(":")) {
+-            final int slash = component.indexOf('/');
+-            if (slash > 0) {
+-                packages.add(component.substring(0, slash));
+-            }
+-        }
+-        return packages;
+-    }
+-
+-    /**
+-     * The first of {@code candidates} that belongs to no service app, or {@code null}: then the
+-     * space gets no keyboard.
+-     */
+-    static String replacement(List<String> candidates, Predicate<String> belongsToService) {
+         for (String id : candidates) {
+-            if (!belongsToService.test(id)) {
++            if (isSystem.test(id)) {
+                 return id;
+             }
+         }
+diff --git a/services/tests/InputMethodSystemServerTests/src/com/android/server/inputmethod/PrivateSpaceKeyboardGateTest.java b/services/tests/InputMethodSystemServerTests/src/com/android/server/inputmethod/PrivateSpaceKeyboardGateTest.java
+index 35045f3..b7b9b0a 100644
+--- a/services/tests/InputMethodSystemServerTests/src/com/android/server/inputmethod/PrivateSpaceKeyboardGateTest.java
++++ b/services/tests/InputMethodSystemServerTests/src/com/android/server/inputmethod/PrivateSpaceKeyboardGateTest.java
+@@ -12,38 +12,30 @@ import org.junit.Test;
+ 
+ import java.util.Arrays;
+ import java.util.Collections;
+-import java.util.HashSet;
+-import java.util.Set;
++import java.util.function.Predicate;
+ 
+-/** ObliviOS (ADR-497): the keyboard a closed Private Space may type with (PS-REV-80). */
++/** ObliviOS (ADR-500): a closed Private Space is served by system keyboards only (PS-REV-92). */
+ public final class PrivateSpaceKeyboardGateTest {
+ 
+-    @Test
+-    public void everyListedServiceNamesItsPackage() {
+-        assertEquals(new HashSet<>(Arrays.asList("a.reader", "b.switch")),
+-                PrivateSpaceKeyboardGate.servicePackages(
+-                        "a.reader/.Service:b.switch/b.switch.Service"));
+-    }
++    private static final Predicate<String> SYSTEM = id -> id.startsWith("system/");
+ 
+     @Test
+-    public void noListedServiceNamesNoPackage() {
+-        assertEquals(Collections.emptySet(), PrivateSpaceKeyboardGate.servicePackages(null));
+-        assertEquals(Collections.emptySet(), PrivateSpaceKeyboardGate.servicePackages(""));
+-        assertEquals(Collections.emptySet(), PrivateSpaceKeyboardGate.servicePackages(":/x:y"));
++    public void aSelectedSystemKeyboardStays() {
++        assertEquals("system/.Other", PrivateSpaceKeyboardGate.allowed("system/.Other",
++                Arrays.asList("system/.Latin", "system/.Other"), SYSTEM));
+     }
+ 
+     @Test
+-    public void theFirstKeyboardOfNoServiceAppStandsIn() {
+-        final Set<String> ofServices = Collections.singleton("reader/.Braille");
+-        assertEquals("system/.Latin", PrivateSpaceKeyboardGate.replacement(
+-                Arrays.asList("reader/.Braille", "system/.Latin", "system/.Other"),
+-                ofServices::contains));
++    public void anInstalledKeyboardNeverServes() {
++        // whatever chose it: no accessibility service has to be enabled for this
++        assertEquals("system/.Latin", PrivateSpaceKeyboardGate.allowed("own/.Keys",
++                Arrays.asList("own/.Keys", "system/.Latin", "system/.Other"), SYSTEM));
+     }
+ 
+     @Test
+-    public void onlyServiceKeyboardsGivesNone() {
+-        assertNull(PrivateSpaceKeyboardGate.replacement(
+-                Arrays.asList("reader/.Braille"), id -> true));
+-        assertNull(PrivateSpaceKeyboardGate.replacement(Collections.emptyList(), id -> false));
++    public void withoutASystemKeyboardThereIsNone() {
++        assertNull(PrivateSpaceKeyboardGate.allowed("own/.Keys",
++                Arrays.asList("own/.Keys"), SYSTEM));
++        assertNull(PrivateSpaceKeyboardGate.allowed("own/.Keys", Collections.emptyList(), SYSTEM));
+     }
+ }
