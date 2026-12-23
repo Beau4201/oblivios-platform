@@ -1,0 +1,70 @@
+From bf6dcb794e2d248ee98b20d7eb593c33179fa34f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:06:58 +0100
+Subject: [PATCH] security: treat a package that only a Private Space holds as
+ absent
+
+PS-REV-83. An app of user 0 that may see all packages listed the apps of the space with MATCH_UNINSTALLED_PACKAGES, flagged as not installed. A package that the queried user does not hold, and that is held only by profiles the caller may not know, is now filtered like an invisible package. No host test reaches the code.
+
+Consumers: the rule stands in the one shouldFilterApplication that the info, list, uid, name, permission and library queries and the filtered snapshot use. System, root, shell and the phone uid are unchanged; a launcher with the hidden-profile rights keeps the full answer. A user-0 installer without them now sees such a package as not installed anywhere.
+Same pattern: component queries need the package or its data in the queried user; getAllPackages is limited to system, root and shell.
+---
+ .../com/android/server/pm/ComputerEngine.java | 35 +++++++++++++++++++
+ 1 file changed, 35 insertions(+)
+
+diff --git a/services/core/java/com/android/server/pm/ComputerEngine.java b/services/core/java/com/android/server/pm/ComputerEngine.java
+index a4f4cb4..2cf4767 100644
+--- a/services/core/java/com/android/server/pm/ComputerEngine.java
++++ b/services/core/java/com/android/server/pm/ComputerEngine.java
+@@ -2556,6 +2556,35 @@ public class ComputerEngine implements Computer {
+         return umi == null || !umi.hidesProfileFromCaller(callingUid, userId);
+     }
+ 
++    /**
++     * Whether {@code userId} holds nothing of the package and every user that does is a profile
++     * that {@code callingUid} may not know. The users are only walked for a package that
++     * {@code userId} does not hold.
++     */
++    private boolean isHeldOnlyByHiddenProfiles(@NonNull PackageStateInternal ps, int callingUid,
++            @UserIdInt int userId) {
++        if (isSystemOrRootOrShell(callingUid) || isHeld(ps.getUserStateOrDefault(userId))) {
++            return false;
++        }
++        final UserManagerInternal umi = mInjector.getUserManagerInternal();
++        boolean heldByHidden = false;
++        for (int id : mUserManager.getUserIds()) {
++            if (!isHeld(ps.getUserStateOrDefault(id))) {
++                continue;
++            }
++            if (!umi.hidesProfileFromCaller(callingUid, id)) {
++                return false;
++            }
++            heldByHidden = true;
++        }
++        return heldByHidden;
++    }
++
++    /** Installed, archived, or with data kept for a user. */
++    private static boolean isHeld(@NonNull PackageUserState state) {
++        return state.isInstalled() || PackageArchiver.isArchived(state) || state.dataExists();
++    }
++
+     public final boolean isSameProfileGroup(@UserIdInt int callerUserId,
+             @UserIdInt int userId) {
+         final long identity = Binder.clearCallingIdentity();
+@@ -2614,6 +2643,12 @@ public class ComputerEngine implements Computer {
+             // exists, but, needs to be filtered
+             return (callerIsInstantApp || filterUninstall || Process.isSdkSandboxUid(callingUid));
+         }
++        // ObliviOS (ADR-462): a package that only hidden profiles hold is absent for who may not
++        // know them, also for a query that asks for uninstalled packages. Before the same-app test:
++        // that one compares the app id alone, which a shared uid carries to another package.
++        if (isHeldOnlyByHiddenProfiles(ps, callingUid, userId)) {
++            return true;
++        }
+         // if the target and caller are the same application, don't filter
+         if (isCallerSameApp(ps.getPackageName(), callingUid)) {
+             return false;
+-- 
+2.47.3
+

@@ -1,0 +1,36 @@
+From 17ea59f98ae52df4848c09f39d70eeee6c5a1742 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:06:58 +0100
+Subject: [PATCH] security: report no op mode change of a Private Space to
+ other apps
+
+PS-REV-81. startWatchingMode needs no permission and had no user test, so a watcher got the uid and package name of apps of the space when their modes changed. The notification is now dropped for a watcher that may not know the profile. No run reaches the code.
+
+Consumers: every mode notification goes through notifyOpChanged for one listener, from the message handler or outside the service lock. System services register their watchers with the system uid; native watchers have a core uid; both keep every event.
+Same pattern: the active, started and noted watchers are limited to the caller's own uid without WATCH_APPOPS; async noted ops are of the caller's own package.
+---
+ .../core/java/com/android/server/appop/AppOpsService.java | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/services/core/java/com/android/server/appop/AppOpsService.java b/services/core/java/com/android/server/appop/AppOpsService.java
+index 33d1712..55d1077 100644
+--- a/services/core/java/com/android/server/appop/AppOpsService.java
++++ b/services/core/java/com/android/server/appop/AppOpsService.java
+@@ -2581,6 +2581,14 @@ public class AppOpsService extends IAppOpsService.Stub {
+             return;
+         }
+ 
++        // ObliviOS (ADR-462): a mode change names a uid and a package, so of a hidden profile it is
++        // told only to a watcher that may know the profile. Every mode notification ends here, on
++        // no lock of this service.
++        if (uid >= 0 && !RemoteUidQuery.mayTell(onModeChangedListener.getCallingUid(),
++                UserHandle.getUserId(uid))) {
++            return;
++        }
++
+         // See CALL_BACK_ON_CHANGED_LISTENER_WITH_SWITCHED_OP_CHANGE
+         int[] switchedCodes;
+         if (onModeChangedListener.getWatchedOpCode() == ALL_OPS) {
+-- 
+2.47.3
+

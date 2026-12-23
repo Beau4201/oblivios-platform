@@ -582,6 +582,51 @@ it refused a foreign caller. All three now ask for the cross-user permission fir
 calls the calendar method with a cleared identity and is not affected. Checked: `git apply --check` on the emulator
 tree, `check-defects.py`, `selfcheck.py --verify`. Not landed, not compiled, not run.
 
+## Fix round of the reading attack (2026-12-23, `frameworks-base/0063`..`0081`, `packages-apps-Launcher3/0001`, not landed)
+
+One commit per finding of the reading attack and its probe
+([foundation record](https://github.com/Beau4201/oblivios-foundation/blob/master/docs/reviews/2026-12-22-private-space-attack-audit.md)).
+The commit message inside each patch states the behaviour, the callers and what stays open. Base: `frameworks/base`
+`2256cbab46c5` with `0045`..`0056` and `0059`..`0062`, `packages/apps/Launcher3` `4493e6d80f3d`.
+
+| Patch | Finding | Change |
+| --- | --- | --- |
+| `0063-answer-permission-questions-as-no-user` | `PS-REV-76` | A permission or app op question of an app about a hidden profile is answered as for a user that no id can be |
+| `0064-tell-space-events-only-who-may-know` | `PS-REV-77` | Profile and user broadcasts about a hidden profile go through a receiver filter |
+| `0065-leave-space-volume-out-of-storage` | `PS-REV-78` | `getVolumes` and storage listeners answer only about users the caller may know |
+| `0066-report-no-op-change-of-a-space` | `PS-REV-81` | An op mode watcher that may not know the profile gets no notification |
+| `0067-keep-space-media-session-from-parent` | `PS-REV-82` | The media button session and its listeners skip a session the caller may not know |
+| `0068-treat-space-only-package-as-absent` | `PS-REV-83` | A package held only by a hidden profile is filtered like an invisible package |
+| `0069-tell-launcher-which-space-to-withhold` | `PS-REV-79` | `AccessibilityManager.isProfileWithheldFromAccessibility(userId)`, for the launcher |
+| `0070-withhold-keyboard-while-space-types` | `PS-REV-80` | The keyboard is withheld from accessibility while a window of a closed space takes its input |
+| `0071-withhold-space-media-and-bubbles` | `PS-REV-84`, `BGT-REV-06` | Media cards, bubbles and privacy rows of a closed space are withheld |
+| `0072-storage-io-of-hidden-uid-not-blocked` | `PS-REV-66` | `isAppIoBlocked` answers false for a hidden profile |
+| `0073-no-archived-icon-of-hidden-profile` | `PS-REV-67` | No archived icon and no borrowed archive of a hidden profile |
+| `0074-default-captioning-for-hidden-profile` | `PS-REV-68` | The captioning setting of a hidden profile reads as the default |
+| `0075-no-a11y-state-for-a-named-user` | `PS-REV-69` | No accessibility state is created for a user id an app names |
+| `0076-count-space-toasts-and-overlays` | `PS-REV-85` | A toast or overlay window of a space counts as visible for screenshot and gesture blocks |
+| `0077-empty-list-for-unrelated-user` | `PS-REV-86` | Two launcher calls answer an unrelated user with an empty list |
+| `0078-widget-service-as-on-unused-id` | `PS-REV-73` | The widget service answers a hidden profile like an unused id |
+| `0079-close-further-existence-oracles` | `PS-REV-74` | Slices, private compute, game state, published providers, profile owner, contextual mode and URI checks |
+| `0080-attach-window-overlay-through-holder` | `PS-REV-64` | A window overlay of a service hangs in a layer that only `system_server` holds |
+| `0081-close-drag-clipboard-policy-until-set` | `BGT-REV-05` | A drag state refuses export and import until its policy is set |
+| `packages-apps-Launcher3/0001-withhold-closed-space-from-accessibility` | `PS-REV-79` | Drawer, taskbar, recents and app pair views of a closed space are withheld |
+
+Checked on 2026-12-23:
+
+- `git apply --cached` of `0045`..`0056` and `0059`..`0081` on `frameworks/base` `2256cbab46c5` and of the Launcher3
+  patch on `4493e6d80f3d`: all apply in order.
+- Build-server `javac` type-check (`typecheck-duress-frameworks.sh`, `TC_SYSTEMUI_CORE=1`): the only new errors are
+  the missing classpath of the check itself (the new accessibility call, `AppWidgetServiceImpl`); errors planted in six
+  modules were all reported. The one line added last to `0080` was not checked again.
+- WM Shell Java and Launcher3 Java and Kotlin, compiled against the module output of the `lynx` build: the only errors
+  name the new accessibility call.
+- Not compiled: the added cases in `UserControllerTest`, `AccessibilitySecurityPolicyTest`,
+  `AccessibilityWindowManagerTest` and `DisplayContentTests`.
+- Nothing is landed, built or run, so no finding is `Fixed`. The delta review of the round is open.
+
+`PS-REV-59` stays open: hook comments of the older `ObliviOS (PS-nn):` form remain, one of them moved in `0070`.
+
 ## Apply
 
 With no build running and clean build trees:
@@ -589,6 +634,7 @@ With no build running and clean build trees:
 ```sh
 git -C frameworks/base am <path>/privacy/private-space/patches/frameworks-base/00*.patch
 git -C packages/apps/Settings am <path>/privacy/private-space/patches/packages-apps-Settings/00*.patch
+git -C packages/apps/Launcher3 am <path>/privacy/private-space/patches/packages-apps-Launcher3/00*.patch
 git -C system/vold am <path>/privacy/private-space/patches/system-vold/00*.patch
 git -C packages/modules/DnsResolver am <path>/privacy/private-space/patches/packages-modules-DnsResolver/00*.patch
 ```

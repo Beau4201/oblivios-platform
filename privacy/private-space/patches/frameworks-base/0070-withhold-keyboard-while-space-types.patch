@@ -1,0 +1,489 @@
+From eeed11afc4662d048a91e4e011f94647731eb7ae Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:06:58 +0100
+Subject: [PATCH] security: withhold the keyboard from accessibility while a
+ closed Private Space types (PS-REV-80)
+
+A profile uses the keyboard of the main user, so its window belongs to user 0
+and an accessibility service reads its suggestions and keys while the owner
+types in a space. While a window of a closed space has the keyboard's input,
+the keyboard windows are withheld as space windows are: no node, no window
+list entry, no event from the keyboard, no screenshot layer, no overlay. The
+screenshot of a service also leaves out the space's activity surfaces and the
+picture of the keyboard that a transition keeps on them. An input target that
+is not known counts as a closed space's.
+
+A keyboard that stays shown after the input moved on can still hold the
+suggestions of the space, so the space stays blocked until the keyboard is
+hidden. In that case alone, for example a move between two panes of a split
+screen with the keyboard up, a service of the main user reads the keyboard
+again only after it was closed once.
+
+This does not cover a keyboard that belongs to the service's own app. Such an
+app can still switch to it and read the input; closing that stops a keyboard
+and needs an owner decision.
+
+Consumers: isPrivateSpaceWindowBlockedLocked gains the keyboard, so window,
+node, event, screenshot and overlay gates follow. The registration test
+isWindowOfUsers is unchanged, so no keyboard is recorded as a space's for
+good. refreshImeSecureFlag, reached from every target and secure flag change,
+now posts the overlay update when the users change. Window list, registration
+and screenshot use one test of what a keyboard window is.
+Same pattern: the keyboard window, its transition picture and the autofill
+tooltip draw typed text for user 0; recents and the drawer are PS-REV-79.
+
+A keyboard window that was counted as shown stays counted until it is hidden,
+also when the keyboard changes its touch flag meanwhile.
+---
+ .../AccessibilitySecurityPolicy.java          |  10 +-
+ .../AccessibilityWindowManager.java           |  40 +++++
+ .../com/android/server/wm/DisplayContent.java |   3 +
+ .../server/wm/WindowManagerInternal.java      |  13 ++
+ .../server/wm/WindowManagerService.java       | 141 ++++++++++++++++--
+ .../AccessibilityWindowManagerTest.java       |  21 +++
+ .../server/wm/DisplayContentTests.java        |  47 ++++++
+ 7 files changed, 262 insertions(+), 13 deletions(-)
+
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
+index caf431f..ad99269 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
+@@ -586,7 +586,11 @@ public class AccessibilitySecurityPolicy {
+      */
+     boolean isPrivateSpaceWindowBlockedLocked(int windowId) {
+         final int owner = mAccessibilityWindowManager.getPrivateSpaceOwnerOfWindowLocked(windowId);
+-        return owner != UserHandle.USER_NULL && isPrivateSpaceOwnerBlocked(owner);
++        if (owner != UserHandle.USER_NULL && isPrivateSpaceOwnerBlocked(owner)) {
++            return true;
++        }
++        // ObliviOS (ADR-462): the keyboard of the main user is the space's while it types there
++        return mAccessibilityWindowManager.isKeyboardOfBlockedSpaceLocked(windowId);
+     }
+ 
+     /** ObliviOS (PS-16): the event comes from a blocked Private Space, by its window or by its sender. */
+@@ -595,7 +599,9 @@ public class AccessibilitySecurityPolicy {
+         // the system forwards is still the space's. The sender's own user is asked only for an
+         // app: the system sends as user 0 for events it makes itself, and NotificationAttentionHelper
+         // keeps the notifications of a space out of this path (see 0011).
+-        if (isPrivateSpaceWindowBlockedLocked(event.getRealWindowId())) {
++        if (isPrivateSpaceWindowBlockedLocked(event.getRealWindowId())
++                || mAccessibilityWindowManager.isKeyboardUidOfBlockedSpaceLocked(
++                        Binder.getCallingUid())) {
+             return true;
+         }
+         return Binder.getCallingUid() != Process.SYSTEM_UID
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
+index e5f0d4b..31b84b8 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
+@@ -140,6 +140,10 @@ public class AccessibilityWindowManager {
+      */
+     private final SparseArray<IBinder> mWindowIdMap = new SparseArray<>();
+ 
++    /** ObliviOS (ADR-462): the window ids of keyboards, each with the uid that draws it. */
++    private final android.util.SparseIntArray mKeyboardWindowUids =
++            new android.util.SparseIntArray();
++
+     /**
+      * ObliviOS (PS-16): window id to the user that owns the window, for windows of a Private Space
+      * only. The connection of a window is stored under the parent user, so the owner is kept here.
+@@ -980,6 +984,11 @@ public class AccessibilityWindowManager {
+                         && mWindowManagerInternal.isWindowOfUsers(window.token, blocked)) {
+                     continue;
+                 }
++                if (window.token != null
++                        && mWindowManagerInternal.isImeInputTargetOfUsers(blocked)
++                        && mWindowManagerInternal.isInputMethodWindow(window.token)) {
++                    continue;
++                }
+                 kept.add(window);
+             }
+             return kept;
+@@ -1370,6 +1379,8 @@ public class AccessibilityWindowManager {
+         final int displayId = mWindowManagerInternal.getDisplayIdForWindow(token);
+         // ObliviOS (PS-16): the user the window manager shows the window for, read outside mLock
+         final int wmOwnerUserId = mWindowManagerInternal.getWindowOwnerUserId(token);
++        // ObliviOS (ADR-462): asked outside mLock, as it takes the window manager lock
++        final boolean isKeyboardWindow = mWindowManagerInternal.isInputMethodWindow(token);
+         // ObliviOS (ADR-462): the space the window manager's own test (shown for, owning app, task,
+         // Exit app) makes this window a window of, read outside mLock like wmOwnerUserId
+         final int wmSpaceUserId = getPrivateSpaceUserOfWindowToken(token);
+@@ -1387,6 +1398,9 @@ public class AccessibilityWindowManager {
+                     Binder.getCallingPid());
+ 
+             windowId = sNextWindowId++;
++            if (isKeyboardWindow) {
++                mKeyboardWindowUids.put(windowId, Binder.getCallingUid());
++            }
+             // ObliviOS (PS-16): the owner is the user the window manager shows the window for, or the
+             // caller's own user, never the resolved parent; a window is a space's if either is
+             final int ownerUserId = wmSpaceUserId != UserHandle.USER_NULL ? wmSpaceUserId
+@@ -1586,6 +1600,31 @@ public class AccessibilityWindowManager {
+                 UserHandle.USER_NULL);
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): {@code windowId} is a keyboard window, or is embedded in one, and a
++     * closed Private Space has the keyboard's input: it shows what is typed there.
++     */
++    boolean isKeyboardOfBlockedSpaceLocked(int windowId) {
++        if (mKeyboardWindowUids.size() == 0 || (mKeyboardWindowUids.indexOfKey(windowId) < 0
++                && mKeyboardWindowUids.indexOfKey(resolveParentWindowIdLocked(windowId)) < 0)) {
++            return false;
++        }
++        return isImeInputOfBlockedSpaceLocked();
++    }
++
++    /**
++     * ObliviOS (ADR-462): {@code uid} draws a keyboard and a closed space has its input. For the
++     * events a keyboard sends without a window, such as an announcement of a typed character.
++     */
++    boolean isKeyboardUidOfBlockedSpaceLocked(int uid) {
++        return mKeyboardWindowUids.indexOfValue(uid) >= 0 && isImeInputOfBlockedSpaceLocked();
++    }
++
++    private boolean isImeInputOfBlockedSpaceLocked() {
++        return mWindowManagerInternal.isImeInputTargetOfUsers(
++                mSecurityPolicy.getBlockedPrivateSpaceUserIdsLocked());
++    }
++
+     /**
+      * ObliviOS (ADR-462, PS-REV-62): remembers that {@code overlay} was attached to {@code windowId}.
+      * The service connection keeps the overlay in its own list and releases it when it goes.
+@@ -1642,6 +1681,7 @@ public class AccessibilityWindowManager {
+     private void onAccessibilityInteractionConnectionRemovedLocked(
+             int windowId, @Nullable IBinder binder) {
+         mPrivateSpaceWindowOwners.delete(windowId);
++        mKeyboardWindowUids.delete(windowId);
+         // ObliviOS (ADR-462, PS-REV-62): the connection of the service still releases its overlays
+         mWindowOverlays.delete(windowId);
+         // Active window will not update, if windows callback is unregistered.
+diff --git a/services/core/java/com/android/server/wm/DisplayContent.java b/services/core/java/com/android/server/wm/DisplayContent.java
+index c55085d..2ae608c 100644
+--- a/services/core/java/com/android/server/wm/DisplayContent.java
++++ b/services/core/java/com/android/server/wm/DisplayContent.java
+@@ -4924,6 +4924,9 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+      * target was set.
+      */
+     boolean refreshImeSecureFlag(Transaction t) {
++        // ObliviOS (ADR-462): the keyboard is withheld from accessibility by the user of its input
++        // target; a Compartments page is told by its secure flag, so both changes come here
++        mWmService.updateImeInputTargetUsersLocked();
+         boolean canScreenshot = mImeInputTarget == null || mImeInputTarget.canScreenshotIme();
+         return mImeContainer.setCanScreenshot(t, canScreenshot);
+     }
+diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
+index 18489c6..d9668b8 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
++++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
+@@ -1196,6 +1196,19 @@ public abstract class WindowManagerInternal {
+     public void setPrivateSpaceVisibilityChangedCallback(@Nullable Runnable callback) {
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): whether the window that receives the keyboard's input, on any display,
++     * belongs to one of {@code userIds}. Takes no lock.
++     */
++    public boolean isImeInputTargetOfUsers(int[] userIds) {
++        return false;
++    }
++
++    /** ObliviOS (ADR-462): whether {@code token} is a window of the keyboard. */
++    public boolean isInputMethodWindow(IBinder token) {
++        return false;
++    }
++
+     /**
+      * ObliviOS (ADR-462): lock-free snapshot of whether any Private Space (or secure
+      * SpaceActivity) window is currently visible, updated synchronously with window visibility.
+diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
+index 90477e1..d468f42 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerService.java
++++ b/services/core/java/com/android/server/wm/WindowManagerService.java
+@@ -703,6 +703,10 @@ public class WindowManagerService extends IWindowManager.Stub
+     /** ObliviOS (PS-25): fail-closed until AccessibilityManagerService reports toggle state. */
+     private boolean mPrivateSpaceAccessibilityClosed = true;
+     private volatile Runnable mPrivateSpaceVisibilityChangedCallback;
++    /** ObliviOS (ADR-462): the users of the windows the keyboard types into; read without a lock. */
++    private volatile int[] mImeInputTargetUsers = new int[0];
++    /** ObliviOS (ADR-462): the keyboard itself, while its surface is shown. */
++    private final ArraySet<WindowState> mShownKeyboards = new ArraySet<>();
+ 
+     /**
+      * In some cases (e.g. when {@link R.bool.config_reverseDefaultRotation} has value
+@@ -2320,9 +2324,7 @@ public class WindowManagerService extends IWindowManager.Stub
+                 || baseType == TYPE_ACCESSIBILITY_OVERLAY) {
+             return false;
+         }
+-        if ((win.mAttrs.flags & WindowManager.LayoutParams.FLAG_SECURE) != 0
+-                && UserHandle.getUserId(win.getOwningUid()) == UserHandle.USER_SYSTEM
+-                && "org.oblivios.exit".equals(win.getOwningPackage())) {
++        if (isExitSpacePage(win)) {
+             return true;
+         }
+         final Task task = win.getTask();
+@@ -2754,7 +2756,10 @@ public class WindowManagerService extends IWindowManager.Stub
+                     win.mActivityRecord.checkKeyguardFlagsChanged();
+                 }
+ 
+-                if ((privateFlagChanges & SYSTEM_FLAG_HIDE_NON_SYSTEM_OVERLAY_WINDOWS) != 0) {
++                // ObliviOS (ADR-462): a shown keyboard that starts to take touches counts from now.
++                if ((privateFlagChanges & SYSTEM_FLAG_HIDE_NON_SYSTEM_OVERLAY_WINDOWS) != 0
++                        || (win.mAttrs.type == TYPE_INPUT_METHOD && (flagChanges
++                                & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0)) {
+                     updateNonSystemOverlayWindowsVisibilityIfNeeded(
+                             win, win.mWinAnimator.getShown());
+                 }
+@@ -9598,10 +9603,29 @@ public class WindowManagerService extends IWindowManager.Stub
+                 }
+                 displayContent.forAllWindows(w -> {
+                     final SurfaceControl surface = w.getSurfaceControl();
+-                    if (surface != null && surface.isValid() && isWindowOfUsers(w, userIds)) {
++                    // ObliviOS (ADR-462): the keyboard shows what is typed, so it is left out
++                    // while one of these users has its input
++                    if (surface != null && surface.isValid() && (isWindowOfUsers(w, userIds)
++                            || (isKeyboardWindow(w) && isImeInputTargetOfUsers(userIds)))) {
+                         copies.add(new SurfaceControl(surface, "PrivateSpaceA11yExclude"));
+                     }
+                 }, false /* traverseTopToBottom */);
++                // ObliviOS (ADR-462): an activity's own surface carries what the window manager
++                // draws beside its windows, and the picture of the keyboard kept during a
++                // transition hangs there or on the target: it shows what was typed
++                displayContent.forAllActivities(activity -> {
++                    final SurfaceControl surface = activity.getSurfaceControl();
++                    if (surface != null && surface.isValid()
++                            && ArrayUtils.contains(userIds, activity.mUserId)) {
++                        copies.add(new SurfaceControl(surface, "PrivateSpaceA11yExclude"));
++                    }
++                });
++                final DisplayContent.ImeScreenshot keyboard = displayContent.mImeScreenshot;
++                if (keyboard != null && keyboard.getSurface() != null
++                        && keyboard.getSurface().isValid()
++                        && isWindowOfUsers(keyboard.getImeTarget(), userIds)) {
++                    copies.add(new SurfaceControl(keyboard.getSurface(), "PrivateSpaceA11yExclude"));
++                }
+             }
+             return copies.toArray(new SurfaceControl[0]);
+         }
+@@ -9652,8 +9676,6 @@ public class WindowManagerService extends IWindowManager.Stub
+ 
+         // A window belongs to a user by whom it is shown, by its app and by its task:
+         // a starting window or a dialog of the system inside a space task counts too.
+-        // ObliviOS (PS-REV-25): Private Space's Compartments pages run in org.oblivios.exit under
+-        // user 0 with FLAG_SECURE; treat them as Private Space windows while a closed space exists.
+         private boolean isWindowOfUsers(WindowState w, int[] userIds) {
+             final Task task = w.getTask();
+             if (ArrayUtils.contains(userIds, w.mShowUserId)
+@@ -9661,10 +9683,28 @@ public class WindowManagerService extends IWindowManager.Stub
+                     || (task != null && ArrayUtils.contains(userIds, task.mUserId))) {
+                 return true;
+             }
+-            return userIds.length > 0
+-                    && (w.mAttrs.flags & WindowManager.LayoutParams.FLAG_SECURE) != 0
+-                    && UserHandle.getUserId(w.getOwningUid()) == UserHandle.USER_SYSTEM
+-                    && "org.oblivios.exit".equals(w.getOwningPackage());
++            return userIds.length > 0 && isExitSpacePage(w);
++        }
++
++        @Override
++        public boolean isImeInputTargetOfUsers(int[] userIds) {
++            if (userIds == null || userIds.length == 0) {
++                return false;
++            }
++            for (int userId : mImeInputTargetUsers) {
++                if (userId == UserHandle.USER_ALL || ArrayUtils.contains(userIds, userId)) {
++                    return true;
++                }
++            }
++            return false;
++        }
++
++        @Override
++        public boolean isInputMethodWindow(IBinder token) {
++            synchronized (mGlobalLock) {
++                final WindowState window = mWindowMap.get(token);
++                return window != null && isKeyboardWindow(window);
++            }
+         }
+ 
+         @Override
+@@ -9888,7 +9928,86 @@ public class WindowManagerService extends IWindowManager.Stub
+         return mHasHdrSupport && hasWideColorGamutSupport();
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): records whose window receives the keyboard's input, on any display, so
++     * that the keyboard is withheld from accessibility while that window is a closed space's. A
++     * Compartments page of a space counts as every space's ({@link UserHandle#USER_ALL}).
++     */
++    void updateImeInputTargetUsersLocked() {
++        final IntArray users = new IntArray();
++        mRoot.forAllDisplays(displayContent -> {
++            final InputTarget target = displayContent.getImeInputTarget();
++            if (target == null) {
++                return;
++            }
++            users.add(UserHandle.getUserId(target.getUid()));
++            final WindowState w = target.getWindowState();
++            if (w == null) {
++                // an embedded window whose host is not known counts as every space's
++                users.add(UserHandle.USER_ALL);
++                return;
++            }
++            users.add(w.mShowUserId);
++            users.add(UserHandle.getUserId(w.getOwningUid()));
++            final Task task = w.getTask();
++            if (task != null) {
++                users.add(task.mUserId);
++            }
++            if (isExitSpacePage(w)) {
++                users.add(UserHandle.USER_ALL);
++            }
++        });
++        // A keyboard that stays shown can still hold the suggestions and extract text of the
++        // earlier target, so those users are kept until it is hidden: it starts its views anew
++        // before it shows again.
++        if (!mShownKeyboards.isEmpty()) {
++            for (int userId : mImeInputTargetUsers) {
++                if (users.indexOf(userId) < 0) {
++                    users.add(userId);
++                }
++            }
++        }
++        final int[] updated = users.toArray();
++        if (Arrays.equals(updated, mImeInputTargetUsers)) {
++            return;
++        }
++        mImeInputTargetUsers = updated;
++        // detaches the overlays a service left on the keyboard
++        final Runnable callback = mPrivateSpaceVisibilityChangedCallback;
++        if (callback != null) {
++            mH.post(callback);
++        }
++    }
++
++    // ObliviOS (ADR-462): one test for every gate on the keyboard: its windows and their children,
++    // any window under its token, and windows drawn as part of it (the autofill tooltip)
++    private static boolean isKeyboardWindow(WindowState w) {
++        return w.mIsImWindow || w.mToken.windowType == TYPE_INPUT_METHOD
++                || (w.mAttrs.privateFlags
++                        & WindowManager.LayoutParams.PRIVATE_FLAG_INPUT_METHOD_WINDOW) != 0;
++    }
++
++    // ObliviOS (PS-REV-25): Private Space's Compartments pages run in org.oblivios.exit under
++    // user 0 with FLAG_SECURE; treat them as Private Space windows while a closed space exists.
++    private static boolean isExitSpacePage(WindowState w) {
++        return (w.mAttrs.flags & WindowManager.LayoutParams.FLAG_SECURE) != 0
++                && UserHandle.getUserId(w.getOwningUid()) == UserHandle.USER_SYSTEM
++                && "org.oblivios.exit".equals(w.getOwningPackage());
++    }
++
+     void updateNonSystemOverlayWindowsVisibilityIfNeeded(WindowState win, boolean surfaceShown) {
++        // ObliviOS (ADR-462): every show, hide and removal of a surface comes here. A helper window
++        // of the keyboard that takes no touches does not count; one that was counted stays counted
++        // until it is hidden, whatever its flags become.
++        if (win.mAttrs.type == TYPE_INPUT_METHOD) {
++            if (!surfaceShown) {
++                if (mShownKeyboards.remove(win) && mShownKeyboards.isEmpty()) {
++                    updateImeInputTargetUsersLocked();
++                }
++            } else if ((win.mAttrs.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) == 0) {
++                mShownKeyboards.add(win);
++            }
++        }
+         // ObliviOS (PS-25): track visible Private Space windows so cross-user overlays and
+         // third-party accessibility overlays are hidden synchronously while Private Space is shown.
+         final boolean wasPrivateSpaceVisible = !mVisiblePrivateSpaceWindows.isEmpty();
+diff --git a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java
+index 4681bb5..6b56e01 100644
+--- a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java
++++ b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java
+@@ -1281,6 +1281,27 @@ public class AccessibilityWindowManagerTest {
+         return windowsForAccessibilityCallbacksCaptor.getValue();
+     }
+ 
++    // ObliviOS (ADR-462): the keyboard is withheld only while a closed space has its input, and
++    // no other window is.
++    @Test
++    public void keyboardOfBlockedSpace_onlyWhileASpaceHasTheInput() throws RemoteException {
++        final int appWindowId = addAccessibilityInteractionConnection(Display.DEFAULT_DISPLAY,
++                false, Mockito.mock(IBinder.class), USER_SYSTEM_ID);
++        when(mMockWindowManagerInternal.isInputMethodWindow(any())).thenReturn(true);
++        final int keyboardWindowId = addAccessibilityInteractionConnection(Display.DEFAULT_DISPLAY,
++                false, Mockito.mock(IBinder.class), USER_SYSTEM_ID);
++        final int[] blocked = {11};
++        when(mMockA11ySecurityPolicy.getBlockedPrivateSpaceUserIdsLocked()).thenReturn(blocked);
++
++        assertFalse(mA11yWindowManager.isKeyboardOfBlockedSpaceLocked(keyboardWindowId));
++
++        when(mMockWindowManagerInternal.isImeInputTargetOfUsers(blocked)).thenReturn(true);
++
++        assertTrue(mA11yWindowManager.isKeyboardOfBlockedSpaceLocked(keyboardWindowId));
++        assertFalse(mA11yWindowManager.isKeyboardOfBlockedSpaceLocked(appWindowId));
++        assertTrue(mA11yWindowManager.isKeyboardUidOfBlockedSpaceLocked(Binder.getCallingUid()));
++    }
++
+     private IWindow addAccessibilityInteractionConnection(int displayId, boolean bGlobal,
+             int userId) throws RemoteException {
+         final IWindow mockWindowToken = Mockito.mock(IWindow.class);
+diff --git a/services/tests/wmtests/src/com/android/server/wm/DisplayContentTests.java b/services/tests/wmtests/src/com/android/server/wm/DisplayContentTests.java
+index cc46297..99f96e4 100644
+--- a/services/tests/wmtests/src/com/android/server/wm/DisplayContentTests.java
++++ b/services/tests/wmtests/src/com/android/server/wm/DisplayContentTests.java
+@@ -455,6 +455,53 @@ public class DisplayContentTests extends WindowTestsBase {
+                 eq(false) /* visible */, any());
+     }
+ 
++    // ObliviOS (ADR-462): a keyboard that stays shown can still hold what was typed for the earlier
++    // target, so that target's user is kept until the keyboard is hidden.
++    @Test
++    public void testImeInputTargetUsers_keptUntilTheKeyboardIsHidden() {
++        final int spaceUser = 11;
++        final int[] space = {spaceUser};
++        final WindowState spaceWin = newWindowBuilder("spaceWin", TYPE_BASE_APPLICATION)
++                .setOwnerId(UserHandle.getUid(spaceUser, 10000)).build();
++        final WindowState mainWin = newWindowBuilder("mainWin", TYPE_BASE_APPLICATION).build();
++        final WindowState keyboard = newWindowBuilder("keyboard", TYPE_INPUT_METHOD).build();
++        final WindowManagerInternal wmInternal =
++                LocalServices.getService(WindowManagerInternal.class);
++
++        mDisplayContent.setImeInputTarget(spaceWin);
++        mWm.updateNonSystemOverlayWindowsVisibilityIfNeeded(keyboard, true /* surfaceShown */);
++        mDisplayContent.setImeInputTarget(mainWin);
++        assertTrue(wmInternal.isImeInputTargetOfUsers(space));
++        mDisplayContent.setImeInputTarget(null);
++        assertTrue(wmInternal.isImeInputTargetOfUsers(space));
++
++        mWm.updateNonSystemOverlayWindowsVisibilityIfNeeded(keyboard, false /* surfaceShown */);
++        assertFalse(wmInternal.isImeInputTargetOfUsers(space));
++    }
++
++    // ObliviOS (ADR-462): the flags of a shown keyboard may change; it still leaves when hidden.
++    @Test
++    public void testImeInputTargetUsers_keyboardThatStopsTakingTouches() {
++        final int spaceUser = 11;
++        final int[] space = {spaceUser};
++        final WindowState spaceWin = newWindowBuilder("spaceWin", TYPE_BASE_APPLICATION)
++                .setOwnerId(UserHandle.getUid(spaceUser, 10000)).build();
++        final WindowState mainWin = newWindowBuilder("mainWin", TYPE_BASE_APPLICATION).build();
++        final WindowState keyboard = newWindowBuilder("keyboard", TYPE_INPUT_METHOD).build();
++        final WindowManagerInternal wmInternal =
++                LocalServices.getService(WindowManagerInternal.class);
++
++        mDisplayContent.setImeInputTarget(spaceWin);
++        mWm.updateNonSystemOverlayWindowsVisibilityIfNeeded(keyboard, true /* surfaceShown */);
++        keyboard.mAttrs.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
++        mWm.updateNonSystemOverlayWindowsVisibilityIfNeeded(keyboard, true /* surfaceShown */);
++        mDisplayContent.setImeInputTarget(mainWin);
++        assertTrue(wmInternal.isImeInputTargetOfUsers(space));
++
++        mWm.updateNonSystemOverlayWindowsVisibilityIfNeeded(keyboard, false /* surfaceShown */);
++        assertFalse(wmInternal.isImeInputTargetOfUsers(space));
++    }
++
+     @Test
+     public void testUpdateImeParent_skipForOrganizedImeContainer() {
+         final ImeContainer imeContainer = mDisplayContent.getImeContainer();
+-- 
+2.47.3
+

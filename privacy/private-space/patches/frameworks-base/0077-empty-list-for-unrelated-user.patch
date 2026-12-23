@@ -1,0 +1,58 @@
+From e7dae392fd79af224005c77a7009eeecbe9ca4b6 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:06:58 +0100
+Subject: [PATCH] security: answer two launcher calls on an unrelated user with
+ an empty list (PS-REV-86)
+
+getActivityLaunchIntentForAllApps and getAvailableShortcuts threw for an
+existing unrelated user and answered empty for an unused id. Not run.
+
+Consumers: launchers, which ask only about their own profiles.
+Same pattern: the other LauncherApps calls throw for an unrelated user as
+upstream does and its tests expect; left as is.
+---
+ .../com/android/server/pm/LauncherAppsService.java | 14 ++++++++++++--
+ 1 file changed, 12 insertions(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/LauncherAppsService.java b/services/core/java/com/android/server/pm/LauncherAppsService.java
+index 3e7dd72..8cd7795 100644
+--- a/services/core/java/com/android/server/pm/LauncherAppsService.java
++++ b/services/core/java/com/android/server/pm/LauncherAppsService.java
+@@ -530,6 +530,16 @@ public class LauncherAppsService extends SystemService {
+                     injectBinderCallingPid(), targetUserId, message);
+         }
+ 
++        // ObliviOS (ADR-462): as canAccessProfile, but an unrelated user is answered with false,
++        // as an unused id is, where upstream throws.
++        private boolean canAccessProfileOrNone(int targetUserId, String message) {
++            try {
++                return canAccessProfile(targetUserId, message);
++            } catch (SecurityException e) {
++                return false;
++            }
++        }
++
+         private boolean canAccessProfile(int callingUid, int callingUserId, int callingPid,
+                 int targetUserId, String message) {
+             if (targetUserId == callingUserId) return true;
+@@ -1964,7 +1974,7 @@ public class LauncherAppsService extends SystemService {
+ 
+             // ObliviOS (ADR-462): an inaccessible profile is answered as a locked one; upstream
+             // went on to a null list of the space and threw (PS-REV-72).
+-            if (!canAccessProfile(userId, "Cannot retrieve activities")
++            if (!canAccessProfileOrNone(userId, "Cannot retrieve activities")
+                     || !mUserManagerInternal.isUserUnlocked(userId)) {
+                 Log.d(TAG, "Unable to get apps, user " + userId + " not unlocked");
+                 return new ParceledListSlice<>(availableApps);
+@@ -2014,7 +2024,7 @@ public class LauncherAppsService extends SystemService {
+             int userId = user.getIdentifier();
+ 
+             // ObliviOS (ADR-462): as in getActivityLaunchIntentForAllApps (PS-REV-72).
+-            if (!canAccessProfile(userId, "Cannot retrieve shortcuts")
++            if (!canAccessProfileOrNone(userId, "Cannot retrieve shortcuts")
+                     || !mUserManagerInternal.isUserUnlocked(userId)) {
+                 Log.d(TAG, "Unable to get shortcuts, user " + userId + " not unlocked");
+                 return new ParceledListSlice<>(availableShortcuts);
+-- 
+2.47.3
+

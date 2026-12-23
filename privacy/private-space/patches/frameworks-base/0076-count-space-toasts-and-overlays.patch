@@ -1,0 +1,68 @@
+From 8c2227526085efd77aa6841227afad520a9b6c40 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:06:58 +0100
+Subject: [PATCH] security: count a toast or an overlay of a Private Space as
+ visible (PS-REV-85)
+
+The flag behind the global screenshot and injected gesture blocks used the set
+that hides foreign overlays, which leaves toasts and overlay windows out. It
+now counts every shown window of a space; hiding foreign overlays is unchanged.
+A text toast is drawn by SystemUI in a window of user 0 and is still not
+counted. Not run.
+
+Consumers: hasVisiblePrivateSpaceWindow, read by isClosedPrivateSpaceVisible:
+the service screenshot, the hidden service overlays and MotionEventInjector.
+The change callback now also runs when only this flag changes.
+Same pattern: the set of hidden overlays keeps its own rule.
+---
+ .../server/wm/WindowManagerService.java       | 20 ++++++++++++++++---
+ 1 file changed, 17 insertions(+), 3 deletions(-)
+
+diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
+index d468f42..5f4fea5 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerService.java
++++ b/services/core/java/com/android/server/wm/WindowManagerService.java
+@@ -698,7 +698,9 @@ public class WindowManagerService extends IWindowManager.Stub
+ 
+     /** ObliviOS (PS-25): visible Private Space / SpaceActivity windows hiding cross-user overlays. */
+     private final ArraySet<WindowState> mVisiblePrivateSpaceWindows = new ArraySet<>();
+-    /** ObliviOS (ADR-462): lock-free mirror of !mVisiblePrivateSpaceWindows.isEmpty(). */
++    /** ObliviOS (ADR-462): every shown window of a space, its toasts and overlays included. */
++    private final ArraySet<WindowState> mShownSpaceWindows = new ArraySet<>();
++    /** ObliviOS (ADR-462): lock-free mirror of !mShownSpaceWindows.isEmpty(). */
+     private volatile boolean mHasVisiblePrivateSpaceWindow;
+     /** ObliviOS (PS-25): fail-closed until AccessibilityManagerService reports toggle state. */
+     private boolean mPrivateSpaceAccessibilityClosed = true;
+@@ -2324,6 +2326,11 @@ public class WindowManagerService extends IWindowManager.Stub
+                 || baseType == TYPE_ACCESSIBILITY_OVERLAY) {
+             return false;
+         }
++        return isSpaceWindow(win);
++    }
++
++    // ObliviOS (ADR-462): a screenshot shows a window of a space whatever its type is.
++    private boolean isSpaceWindow(WindowState win) {
+         if (isExitSpacePage(win)) {
+             return true;
+         }
+@@ -10016,8 +10023,15 @@ public class WindowManagerService extends IWindowManager.Stub
+                 ? mVisiblePrivateSpaceWindows.add(win)
+                 : mVisiblePrivateSpaceWindows.remove(win);
+         final boolean isPrivateSpaceVisible = !mVisiblePrivateSpaceWindows.isEmpty();
+-        mHasVisiblePrivateSpaceWindow = isPrivateSpaceVisible;
+-        if (wasPrivateSpaceVisible != isPrivateSpaceVisible) {
++        final boolean wasSpaceShown = mHasVisiblePrivateSpaceWindow;
++        if (surfaceShown && isSpaceWindow(win)) {
++            mShownSpaceWindows.add(win);
++        } else {
++            mShownSpaceWindows.remove(win);
++        }
++        mHasVisiblePrivateSpaceWindow = !mShownSpaceWindows.isEmpty();
++        if (wasPrivateSpaceVisible != isPrivateSpaceVisible
++                || wasSpaceShown != mHasVisiblePrivateSpaceWindow) {
+             final Runnable callback = mPrivateSpaceVisibilityChangedCallback;
+             if (callback != null) {
+                 mH.post(callback);
+-- 
+2.47.3
+

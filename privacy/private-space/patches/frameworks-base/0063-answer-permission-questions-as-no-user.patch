@@ -1,0 +1,486 @@
+From 72ad4bf8d7afc234d9e3196e3dcbdee46d41e817 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:06:57 +0100
+Subject: [PATCH] security: answer permission questions on a hidden profile as
+ on no user
+
+PS-REV-76. Any app asked for a permission of a uid or user that it named and was answered "granted" for the Private Space and "denied" for an unused id. A marked Binder transaction of an app that may not know the profile is now answered about a user that no id can be, so the answer is the one of an unused id. In-process calls carry no mark. A host test of RemoteUidQuery against stubs passes and fails with the rule removed; no run reaches the services.
+
+Behaviour: an app without the hidden-profile rights is now told "denied" for a uid of the space also when that uid called it. Core uids below 10000 (native daemons, bluetooth, phone) are answered as before.
+
+Consumers: PermissionManagerService.checkPermission and checkUidPermission take the mark set by onTransact of IPermissionManager, IPackageManager, IActivityManager, IActivityManagerStructured and IPermissionController; their in-process callers (PermissionManagerServiceInternal, ActivityManager.checkComponentPermission) set no mark. PermissionCheckerService.checkPermission and checkOp and the AppOps proxy methods rewrite the uids of the chain they received; the AppOps check methods and checkPackage rewrite the uid.
+Same pattern: the AppOps check, proxy and checkPackage methods and the permission checker, fixed here. noteOperation and startOperation demand UPDATE_APP_OPS_STATS before any lookup. checkContentUriPermissionFull and checkSlicePermission are PS-REV-74. isOperationActive demands WATCH_APPOPS for another uid.
+
+The permission checker's interface has no transaction names, so all its
+transactions are marked and each method takes the mark first.
+---
+ .../server/am/ActivityManagerService.java     |  21 ++++
+ .../server/am/ActivityManagerStructured.java  |  16 +++
+ .../android/server/appop/AppOpsService.java   |  29 +++++
+ .../server/pm/PackageManagerService.java      |   7 ++
+ .../com/android/server/pm/RemoteUidQuery.java | 112 ++++++++++++++++++
+ .../permission/PermissionManagerService.java  |  41 +++++++
+ 6 files changed, 226 insertions(+)
+ create mode 100644 services/core/java/com/android/server/pm/RemoteUidQuery.java
+
+diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
+index 0645fe9..ec30992 100644
+--- a/services/core/java/com/android/server/am/ActivityManagerService.java
++++ b/services/core/java/com/android/server/am/ActivityManagerService.java
+@@ -535,6 +535,7 @@ import com.android.server.job.JobSchedulerInternal;
+ import com.android.server.net.NetworkManagementInternal;
+ import com.android.server.os.NativeTombstoneManager;
+ import com.android.server.pm.Installer;
++import com.android.server.pm.RemoteUidQuery;
+ import com.android.server.pm.SaferIntentUtils;
+ import com.android.server.pm.UserManagerInternal;
+ import com.android.server.pm.permission.PermissionManagerServiceInternal;
+@@ -3296,6 +3297,11 @@ public class ActivityManagerService extends IActivityManager.Stub
+                 data2.recycle();
+             }
+         }
++        // ObliviOS (ADR-462): a permission question of an app about a hidden profile is answered
++        // about no user; see RemoteUidQuery.
++        final String name = IActivityManager.Stub.getDefaultTransactionName(code);
++        final boolean asked = RemoteUidQuery.enter(
++                "checkPermission".equals(name) || "checkPermissionForDevice".equals(name));
+         try {
+             return super.onTransact(code, data, reply, flags);
+         } catch (RuntimeException e) {
+@@ -3310,6 +3316,8 @@ public class ActivityManagerService extends IActivityManager.Stub
+                         + " TRANS:" + code, e);
+             }
+             throw e;
++        } finally {
++            RemoteUidQuery.exit(asked);
+         }
+     }
+ 
+@@ -6928,6 +6936,19 @@ public class ActivityManagerService extends IActivityManager.Stub
+             mActivityManagerService = activityManagerService;
+         }
+ 
++        // ObliviOS (ADR-462): see onTransact of the activity manager.
++        @Override
++        public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
++                throws RemoteException {
++            final boolean asked = RemoteUidQuery.enter("checkPermission".equals(
++                    IPermissionController.Stub.getDefaultTransactionName(code)));
++            try {
++                return super.onTransact(code, data, reply, flags);
++            } finally {
++                RemoteUidQuery.exit(asked);
++            }
++        }
++
+         @Override
+         public boolean checkPermission(String permission, int pid, int uid) {
+             return mActivityManagerService.checkPermission(permission, pid,
+diff --git a/services/core/java/com/android/server/am/ActivityManagerStructured.java b/services/core/java/com/android/server/am/ActivityManagerStructured.java
+index 2c4185f..6aa6398 100644
+--- a/services/core/java/com/android/server/am/ActivityManagerStructured.java
++++ b/services/core/java/com/android/server/am/ActivityManagerStructured.java
+@@ -23,9 +23,12 @@ import android.app.IActivityManagerStructured;
+ import android.app.IProcessObserver;
+ import android.app.IUidObserver;
+ import android.os.IBinder;
++import android.os.Parcel;
+ import android.os.ParcelFileDescriptor;
+ import android.os.RemoteException;
+ 
++import com.android.server.pm.RemoteUidQuery;
++
+ import java.util.ArrayList;
+ import java.util.List;
+ 
+@@ -37,6 +40,19 @@ final class ActivityManagerStructured extends IActivityManagerStructured.Stub {
+         mAm = am;
+     }
+ 
++    // ObliviOS (ADR-462): see onTransact of the activity manager.
++    @Override
++    public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
++            throws RemoteException {
++        final boolean asked = RemoteUidQuery.enter("checkPermission".equals(
++                IActivityManagerStructured.Stub.getDefaultTransactionName(code)));
++        try {
++            return super.onTransact(code, data, reply, flags);
++        } finally {
++            RemoteUidQuery.exit(asked);
++        }
++    }
++
+     @Override
+     public ParcelFileDescriptor openContentUri(String uriString) throws RemoteException {
+         return mAm.openContentUri(uriString);
+diff --git a/services/core/java/com/android/server/appop/AppOpsService.java b/services/core/java/com/android/server/appop/AppOpsService.java
+index 9e9b36c..33d1712 100644
+--- a/services/core/java/com/android/server/appop/AppOpsService.java
++++ b/services/core/java/com/android/server/appop/AppOpsService.java
+@@ -129,6 +129,7 @@ import android.os.Handler;
+ import android.os.HandlerExecutor;
+ import android.os.IBinder;
+ import android.os.PackageTagsList;
++import android.os.Parcel;
+ import android.os.Process;
+ import android.os.RemoteCallback;
+ import android.os.RemoteCallbackList;
+@@ -187,6 +188,7 @@ import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
+ import com.android.server.pm.PackageList;
+ import com.android.server.pm.PackageManagerLocal;
+ import com.android.server.pm.ProtectedPackages;
++import com.android.server.pm.RemoteUidQuery;
+ import com.android.server.pm.UserManagerInternal;
+ import com.android.server.pm.pkg.AndroidPackage;
+ import com.android.server.pm.pkg.PackageState;
+@@ -2979,9 +2981,27 @@ public class AppOpsService extends IAppOpsService.Stub {
+         return appId == Process.ROOT_UID || appId == Process.SYSTEM_UID;
+     }
+ 
++    // ObliviOS (ADR-462): the check and proxy methods answer about a uid that the caller names, so an
++    // app is answered about no user for a hidden profile; see RemoteUidQuery.
++    @Override
++    public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
++            throws RemoteException {
++        final String name = IAppOpsService.Stub.getDefaultTransactionName(code);
++        final boolean asked = RemoteUidQuery.enter(name != null
++                && (name.startsWith("checkOperation") || name.equals("checkAudioOperation")
++                        || name.equals("checkPackage") || name.startsWith("noteProxyOperation")
++                        || name.startsWith("startProxyOperation")));
++        try {
++            return super.onTransact(code, data, reply, flags);
++        } finally {
++            RemoteUidQuery.exit(asked);
++        }
++    }
++
+     @Override
+     public int checkOperationRaw(int code, int uid, String packageName,
+             @Nullable String attributionTag) {
++        uid = RemoteUidQuery.askedUid(uid);
+         if (Binder.getCallingPid() != Process.myPid()
+                 && Flags.appopAccessTrackingLoggingEnabled()) {
+             FrameworkStatsLog.write(
+@@ -2996,6 +3016,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+     @Override
+     public int checkOperationRawForDevice(int code, int uid, @Nullable String packageName,
+             @Nullable String attributionTag, int virtualDeviceId) {
++        uid = RemoteUidQuery.askedUid(uid);
+         if (Binder.getCallingPid() != Process.myPid()
+                 && Flags.appopAccessTrackingLoggingEnabled()) {
+             FrameworkStatsLog.write(
+@@ -3009,6 +3030,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+ 
+     @Override
+     public int checkOperation(int code, int uid, String packageName) {
++        uid = RemoteUidQuery.askedUid(uid);
+         if (Binder.getCallingPid() != Process.myPid()
+                 && Flags.appopAccessTrackingLoggingEnabled()) {
+             FrameworkStatsLog.write(
+@@ -3023,6 +3045,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+     @Override
+     public int checkOperationForDevice(int code, int uid, String packageName,
+             @Nullable String attributionTag, int virtualDeviceId) {
++        uid = RemoteUidQuery.askedUid(uid);
+         if (Binder.getCallingPid() != Process.myPid()
+                 && Flags.appopAccessTrackingLoggingEnabled()) {
+             FrameworkStatsLog.write(
+@@ -3185,6 +3208,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+ 
+     @Override
+     public int checkAudioOperation(int code, int usage, int uid, String packageName) {
++        uid = RemoteUidQuery.askedUid(uid);
+         return mCheckOpsDelegateDispatcher.checkAudioOperation(code, usage, uid, packageName);
+     }
+ 
+@@ -3231,6 +3255,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+ 
+     @Override
+     public int checkPackage(int uid, String packageName) {
++        uid = RemoteUidQuery.askedUid(uid);
+         Objects.requireNonNull(packageName);
+         try {
+             verifyAndGetBypass(uid, packageName, /* attributionTag= */ null,
+@@ -3270,6 +3295,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+     public SyncNotedAppOp noteProxyOperation(int code,
+             AttributionSource attributionSource, boolean shouldCollectAsyncNotedOp,
+             String message, boolean shouldCollectMessage, boolean skipProxyOperation) {
++        RemoteUidQuery.askedSource(attributionSource.asState());
+         return mCheckOpsDelegateDispatcher.noteProxyOperation(code, attributionSource,
+                 shouldCollectAsyncNotedOp, message, shouldCollectMessage, skipProxyOperation);
+     }
+@@ -3278,6 +3304,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+     public SyncNotedAppOp noteProxyOperationWithState(int code,
+             AttributionSourceState attributionSourceState, boolean shouldCollectAsyncNotedOp,
+             String message, boolean shouldCollectMessage, boolean skipProxyOperation) {
++        RemoteUidQuery.askedSource(attributionSourceState);
+         if (Binder.getCallingPid() != Process.myPid()
+                 && Flags.appopAccessTrackingLoggingEnabled()) {
+             FrameworkStatsLog.write(
+@@ -3990,6 +4017,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+             boolean shouldCollectAsyncNotedOp, String message, boolean shouldCollectMessage,
+             boolean skipProxyOperation, @AttributionFlags int proxyAttributionFlags,
+             @AttributionFlags int proxiedAttributionFlags, int attributionChainId) {
++        RemoteUidQuery.askedSource(attributionSource.asState());
+         return mCheckOpsDelegateDispatcher.startProxyOperation(clientId, code, attributionSource,
+                 startIfModeDefault, shouldCollectAsyncNotedOp, message, shouldCollectMessage,
+                 skipProxyOperation, proxyAttributionFlags, proxiedAttributionFlags,
+@@ -4002,6 +4030,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+             boolean shouldCollectAsyncNotedOp, String message, boolean shouldCollectMessage,
+             boolean skipProxyOperation, @AttributionFlags int proxyAttributionFlags,
+             @AttributionFlags int proxiedAttributionFlags, int attributionChainId) {
++        RemoteUidQuery.askedSource(attributionSourceState);
+         AttributionSource attributionSource = new AttributionSource(attributionSourceState);
+         return mCheckOpsDelegateDispatcher.startProxyOperation(clientId, code, attributionSource,
+                 startIfModeDefault, shouldCollectAsyncNotedOp, message, shouldCollectMessage,
+diff --git a/services/core/java/com/android/server/pm/PackageManagerService.java b/services/core/java/com/android/server/pm/PackageManagerService.java
+index 71dd620..c495713 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerService.java
++++ b/services/core/java/com/android/server/pm/PackageManagerService.java
+@@ -7082,6 +7082,11 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+         @Override
+         public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
+                 throws RemoteException {
++            // ObliviOS (ADR-462): a permission question of an app about a hidden profile is answered
++            // about no user; see RemoteUidQuery.
++            final String name = getDefaultTransactionName(code);
++            final boolean asked = RemoteUidQuery.enter(
++                    "checkPermission".equals(name) || "checkUidPermission".equals(name));
+             try {
+                 return super.onTransact(code, data, reply, flags);
+             } catch (RuntimeException e) {
+@@ -7090,6 +7095,8 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+                     Slog.wtf(TAG, "Package Manager Unexpected Exception", e);
+                 }
+                 throw e;
++            } finally {
++                RemoteUidQuery.exit(asked);
+             }
+         }
+ 
+diff --git a/services/core/java/com/android/server/pm/RemoteUidQuery.java b/services/core/java/com/android/server/pm/RemoteUidQuery.java
+new file mode 100644
+index 0000000..92c5f44
+--- /dev/null
++++ b/services/core/java/com/android/server/pm/RemoteUidQuery.java
+@@ -0,0 +1,112 @@
++/*
++ * Copyright (C) 2026 The ObliviOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.pm;
++
++import android.content.AttributionSourceState;
++import android.os.Binder;
++import android.os.Process;
++import android.os.UserHandle;
++
++import com.android.internal.annotations.VisibleForTesting;
++import com.android.server.LocalServices;
++
++/**
++ * ObliviOS (ADR-462): a Binder question about a uid or a user that the caller names, such as a
++ * permission check. An app that may not know a hidden profile is answered about a user that does not
++ * exist, so the answer is exactly the one of an unused id, whatever code forms it.
++ *
++ * <p>A service marks the transaction in {@code onTransact}, only for the transactions that ask, and
++ * the asking method takes the mark before it asks anything else: an in-process call, also one that
++ * the same transaction makes later, is answered as before.
++ */
++public final class RemoteUidQuery {
++    /** Never given out: the lowest free id is taken, and every uid of this one fits an int. */
++    @VisibleForTesting
++    static final int NO_USER_ID = UserHandle.MAX_SECONDARY_USER_ID - 1;
++
++    private static final ThreadLocal<Boolean> sAsked = new ThreadLocal<>();
++
++    private RemoteUidQuery() {}
++
++    /** Called by {@code onTransact}; the result goes to {@link #exit}. */
++    public static boolean enter(boolean asks) {
++        if (asks) {
++            sAsked.set(Boolean.TRUE);
++        }
++        return asks;
++    }
++
++    public static void exit(boolean entered) {
++        if (entered) {
++            sAsked.remove();
++        }
++    }
++
++    /** Whether this is a marked transaction; true once. */
++    public static boolean take() {
++        if (sAsked.get() == null) {
++            return false;
++        }
++        sAsked.remove();
++        return true;
++    }
++
++    /** The user to answer about, for a method that takes the mark itself. */
++    public static int askedUserId(int userId) {
++        return take() ? answerUserId(userId) : userId;
++    }
++
++    /** The uid to answer about, for a method that takes the mark itself. */
++    public static int askedUid(int uid) {
++        return take() ? answerUid(uid) : uid;
++    }
++
++    /**
++     * Applies a mark to an attribution chain that the caller sent: the uids that
++     * {@code AttributionSource} reads, the source and the first entry of each next.
++     */
++    public static void askedSource(AttributionSourceState source) {
++        if (!take()) {
++            return;
++        }
++        for (AttributionSourceState state = source; state != null;
++                state = state.next != null && state.next.length > 0 ? state.next[0] : null) {
++            state.uid = answerUid(state.uid);
++        }
++    }
++
++    /** {@code uid}, or the same app of no user when the caller may not know its user. */
++    public static int answerUid(int uid) {
++        if (uid < 0) {
++            return uid;
++        }
++        final int userId = UserHandle.getUserId(uid);
++        final int answered = answerUserId(userId);
++        return answered == userId ? uid : UserHandle.getUid(answered, UserHandle.getAppId(uid));
++    }
++
++    private static int answerUserId(int userId) {
++        final int callingUid = Binder.getCallingUid();
++        // Core services and native daemons, such as audio and camera, ask about any app.
++        if (UserHandle.getAppId(callingUid) < Process.FIRST_APPLICATION_UID
++                || userId == UserHandle.getUserId(callingUid)) {
++            return userId;
++        }
++        final UserManagerInternal um = LocalServices.getService(UserManagerInternal.class);
++        return um != null && !um.hidesProfileFromCaller(callingUid, userId) ? userId : NO_USER_ID;
++    }
++}
+diff --git a/services/core/java/com/android/server/pm/permission/PermissionManagerService.java b/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
+index d5ae520..6526c06 100644
+--- a/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
++++ b/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
+@@ -59,6 +59,7 @@ import android.content.pm.permission.SplitPermissionInfoParcelable;
+ import android.health.connect.HealthConnectManager;
+ import android.os.Binder;
+ import android.os.IBinder;
++import android.os.Parcel;
+ import android.os.Process;
+ import android.os.RemoteException;
+ import android.os.ServiceManager;
+@@ -82,6 +83,7 @@ import com.android.server.LocalServices;
+ import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
+ import com.android.server.pm.PackageManagerService;
+ import com.android.server.pm.PackageMetrics;
++import com.android.server.pm.RemoteUidQuery;
+ import com.android.server.pm.UserManagerService;
+ import com.android.server.pm.permission.PermissionManagerServiceInternal.CheckPermissionDelegate;
+ import com.android.server.pm.permission.PermissionManagerServiceInternal.HotwordDetectionServiceProvider;
+@@ -221,10 +223,27 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+         }
+     }
+ 
++    // ObliviOS (ADR-462): the two questions about a user that the caller names are marked, so that
++    // an app is answered about no user for a hidden profile; see RemoteUidQuery.
++    @Override
++    public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
++            throws RemoteException {
++        final String name = IPermissionManager.Stub.getDefaultTransactionName(code);
++        final boolean asked = RemoteUidQuery.enter(
++                "checkPermission".equals(name) || "checkUidPermission".equals(name));
++        try {
++            return super.onTransact(code, data, reply, flags);
++        } finally {
++            RemoteUidQuery.exit(asked);
++        }
++    }
++
+     @Override
+     @PackageManager.PermissionResult
+     public int checkPermission(String packageName, String permissionName, String persistentDeviceId,
+             @UserIdInt int userId) {
++        // First: the IPackageManager and IActivityManager questions end here too.
++        userId = RemoteUidQuery.askedUserId(userId);
+         // Not using Objects.requireNonNull() here for compatibility reasons.
+         if (packageName == null || permissionName == null) {
+             return PackageManager.PERMISSION_DENIED;
+@@ -246,6 +265,7 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+     @Override
+     @PackageManager.PermissionResult
+     public int checkUidPermission(int uid, String permissionName, int deviceId) {
++        uid = RemoteUidQuery.askedUid(uid);
+         // Not using Objects.requireNonNull() here for compatibility reasons.
+         if (permissionName == null) {
+             return PackageManager.PERMISSION_DENIED;
+@@ -1093,6 +1113,21 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+                     LocalServices.getService(PermissionManagerServiceInternal.class);
+         }
+ 
++        // ObliviOS (ADR-462): an app names the uids of the attribution chain here, so a uid of a
++        // hidden profile is answered about no user. This interface has no transaction names, so
++        // every transaction is marked and every method takes the mark first: a mark that is left
++        // over would be taken by the next permission check, whose answer this process caches.
++        @Override
++        public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
++                throws RemoteException {
++            final boolean asked = RemoteUidQuery.enter(true);
++            try {
++                return super.onTransact(code, data, reply, flags);
++            } finally {
++                RemoteUidQuery.exit(asked);
++            }
++        }
++
+         @Override
+         @PermissionCheckerManager.PermissionResult
+         public int checkPermission(@NonNull String permission,
+@@ -1101,6 +1136,7 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+                 int attributedOp) {
+             Objects.requireNonNull(permission);
+             Objects.requireNonNull(attributionSourceState);
++            RemoteUidQuery.askedSource(attributionSourceState);
+             final AttributionSource attributionSource = new AttributionSource(
+                     attributionSourceState);
+             final int result = checkPermission(mContext, mPermissionManagerServiceInternal,
+@@ -1122,6 +1158,10 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+         @Override
+         public void finishDataDelivery(int op,
+                 @NonNull AttributionSourceState attributionSourceState, boolean fromDataSource) {
++            Objects.requireNonNull(attributionSourceState);
++            // ObliviOS (ADR-462): the uids of the chain are resolved to packages here, so a uid of
++            // a hidden profile is treated as no user, as in the checks.
++            RemoteUidQuery.askedSource(attributionSourceState);
+             finishDataDelivery(mContext, op, attributionSourceState,
+                     fromDataSource);
+         }
+@@ -1204,6 +1244,7 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+         @PermissionCheckerManager.PermissionResult
+         public int checkOp(int op, AttributionSourceState attributionSource,
+                 String message, boolean forDataDelivery, boolean startDataDelivery) {
++            RemoteUidQuery.askedSource(attributionSource);
+             int result = checkOp(mContext, op, mPermissionManagerServiceInternal,
+                     new AttributionSource(attributionSource), message, forDataDelivery,
+                     startDataDelivery);
+-- 
+2.47.3
+

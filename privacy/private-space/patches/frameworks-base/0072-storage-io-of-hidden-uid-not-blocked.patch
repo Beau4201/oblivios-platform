@@ -1,0 +1,34 @@
+From f660a0465a44d7d089efb556c3cd9688ee0da5d0 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:06:58 +0100
+Subject: [PATCH] security: answer a hidden profile uid as not blocked on
+ storage I/O (PS-REV-66)
+
+isAppIoBlocked had no user test and no permission, so it told that an app of
+the space was waiting on a volume. Not run.
+
+Consumers: the Binder entry only; the service's own checks call the private
+method, unchanged.
+Same pattern: getVolumes and the storage listeners are PS-REV-78.
+---
+ .../core/java/com/android/server/StorageManagerService.java   | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/services/core/java/com/android/server/StorageManagerService.java b/services/core/java/com/android/server/StorageManagerService.java
+index 6df81f1..94d9642 100644
+--- a/services/core/java/com/android/server/StorageManagerService.java
++++ b/services/core/java/com/android/server/StorageManagerService.java
+@@ -3615,6 +3615,10 @@ class StorageManagerService extends IStorageManager.Stub
+     @Override
+     public boolean isAppIoBlocked(String volumeUuid, int uid, int tid,
+             @StorageManager.AppIoBlockedReason int reason) {
++        // ObliviOS (ADR-462): a uid of a hidden profile is answered as one of no user.
++        if (!RemoteUidQuery.mayTell(Binder.getCallingUid(), UserHandle.getUserId(uid))) {
++            return false;
++        }
+         return isAppIoBlocked(uid);
+     }
+ 
+-- 
+2.47.3
+

@@ -1,0 +1,257 @@
+From be9a6fa7a3179bee10cfdf4c36e8cd3a810f8b57 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:06:58 +0100
+Subject: [PATCH] security: close the further Private Space existence oracles
+ (PS-REV-74)
+
+Entries that answered for the space otherwise than for an unused id: the client
+caches of getPackagesForUid and getApplicationInfo in this process answer
+without the package manager's check (slices, private compute, game state), a
+published provider was found before any profile test, and the profile owner,
+contextual mode and content URI entries read the user first. Without a URI
+grant a caller that may not know the profile now gets the answer of an unused
+id. Not run.
+
+Consumers: RemoteUidQuery.getPackagesForUid, new, for slices and private
+compute; checkContentUriPermissionFull counts only grants for a hidden user;
+ContentProviderHelper asks before the lock and keeps URI grants; system
+callers may know every profile.
+Same pattern: the unlock cache is PS-REV-73. Other readers of these client
+caches under an app's identity were not swept.
+---
+ .../server/am/ActivityManagerService.java     |  7 ++++++-
+ .../server/am/ContentProviderHelper.java      |  9 +++++++++
+ .../server/app/GameManagerService.java        |  6 ++++++
+ .../modes/ContextualModeManagerService.java   |  6 +++++-
+ .../com/android/server/pm/RemoteUidQuery.java | 19 +++++++++++++++++++
+ .../PccSandboxManagerServiceImpl.java         | 11 ++++++++++-
+ .../server/slice/SliceManagerService.java     |  4 +++-
+ .../DevicePolicyManagerService.java           |  6 ++++++
+ 8 files changed, 64 insertions(+), 4 deletions(-)
+
+diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
+index ec30992..05c838f 100644
+--- a/services/core/java/com/android/server/am/ActivityManagerService.java
++++ b/services/core/java/com/android/server/am/ActivityManagerService.java
+@@ -7597,8 +7597,13 @@ public class ActivityManagerService extends IActivityManager.Stub
+     @Override
+     public int checkContentUriPermissionFull(Uri uri, int pid, int uid,
+             final int modeFlags, int userId) {
++        // ObliviOS (ADR-462): for a hidden profile only a grant that the uid holds counts, not
++        // what its provider allows; without one the answer is that of an unused id.
++        final boolean full = RemoteUidQuery.mayTell(Binder.getCallingUid(), userId)
++                && (uid < 0 || RemoteUidQuery.mayTell(
++                        Binder.getCallingUid(), UserHandle.getUserId(uid)));
+         return checkUriPermission(uri, pid, uid, modeFlags, userId,
+-                /* isFullAccessForContentUri */ true, "checkContentUriPermissionFull");
++                /* isFullAccessForContentUri */ full, "checkContentUriPermissionFull");
+     }
+ 
+     private int checkUriPermission(Uri uri, int pid, int uid,
+diff --git a/services/core/java/com/android/server/am/ContentProviderHelper.java b/services/core/java/com/android/server/am/ContentProviderHelper.java
+index ad12edc..3d38733 100644
+--- a/services/core/java/com/android/server/am/ContentProviderHelper.java
++++ b/services/core/java/com/android/server/am/ContentProviderHelper.java
+@@ -92,6 +92,7 @@ import com.android.internal.util.ArrayUtils;
+ import com.android.internal.util.FrameworkStatsLog;
+ import com.android.server.LocalManagerRegistry;
+ import com.android.server.LocalServices;
++import com.android.server.pm.RemoteUidQuery;
+ import com.android.server.pm.UserManagerInternal;
+ import com.android.server.pm.pkg.AndroidPackage;
+ import com.android.server.sdksandbox.SdkSandboxManagerLocal;
+@@ -178,6 +179,8 @@ public class ContentProviderHelper {
+         ProviderInfo cpi = null;
+         boolean providerRunning = false;
+         final int expectedUserId = userId;
++        // ObliviOS (ADR-462): asked before the lock.
++        final boolean mayTell = RemoteUidQuery.mayTell(callingUid, userId);
+         synchronized (mService) {
+             long startTime = SystemClock.uptimeMillis();
+             long startTimeNs = SystemClock.uptimeNanos();
+@@ -212,6 +215,12 @@ public class ContentProviderHelper {
+             if (!isAuthorityRedirectedForCloneProfileCached(name) || !isMediaSharedWithParent) {
+                 // First check if this content provider has been published...
+                 cpr = mProviderMap.getProviderByName(name, userId);
++                // ObliviOS (ADR-462): a published provider of a hidden profile is not found, as
++                // for an unused id; a URI grant still reaches it.
++                if (cpr != null && !mayTell && !mService.mUgmInternal.checkAuthorityGrants(
++                        callingUid, cpr.mProviderInfo, userId, true)) {
++                    cpr = null;
++                }
+                 // In case we are on media authority and callingUid is cloned app asking to access
+                 // the contentProvider of user 0 by specifying content as
+                 // content://<parent-id>@media/external/file, we skip checkUser.
+diff --git a/services/core/java/com/android/server/app/GameManagerService.java b/services/core/java/com/android/server/app/GameManagerService.java
+index d6ea4d2..f7c5c0a 100644
+--- a/services/core/java/com/android/server/app/GameManagerService.java
++++ b/services/core/java/com/android/server/app/GameManagerService.java
+@@ -98,6 +98,7 @@ import com.android.server.LocalServices;
+ import com.android.server.ServiceThread;
+ import com.android.server.SystemService;
+ import com.android.server.SystemService.TargetUser;
++import com.android.server.pm.RemoteUidQuery;
+ import com.android.server.utils.LazyJniRegistrar;
+ import com.android.server.wm.ActivityTaskManagerInternal;
+ import com.android.server.wm.CompatScaleProvider;
+@@ -482,6 +483,11 @@ public final class GameManagerService extends IGameManagerService.Stub {
+      */
+     public void setGameState(String packageName, @NonNull GameState gameState,
+             @UserIdInt int userId) {
++        // ObliviOS (ADR-462): nothing for a hidden profile, as for an unused id; the cache behind
++        // isPackageGame would answer for it without the check of the package manager.
++        if (!RemoteUidQuery.mayTell(Binder.getCallingUid(), userId)) {
++            return;
++        }
+         if (!isPackageGame(packageName, userId)) {
+             Slog.d(TAG, "No-op for attempt to set game state for non-game app: " + packageName);
+             // Restrict to games only.
+diff --git a/services/core/java/com/android/server/modes/ContextualModeManagerService.java b/services/core/java/com/android/server/modes/ContextualModeManagerService.java
+index 39437db..14dda2a 100644
+--- a/services/core/java/com/android/server/modes/ContextualModeManagerService.java
++++ b/services/core/java/com/android/server/modes/ContextualModeManagerService.java
+@@ -69,6 +69,7 @@ import com.android.server.LocalServices;
+ import com.android.server.SystemService;
+ import com.android.server.notification.NotificationManagerInternal;
+ import com.android.server.notification.ZenModeHelper;
++import com.android.server.pm.RemoteUidQuery;
+ import com.android.server.pm.UserManagerInternal;
+ 
+ import java.io.FileDescriptor;
+@@ -608,7 +609,10 @@ public final class ContextualModeManagerService extends SystemService {
+             }
+             if (UserHandle.CURRENT.equals(userHandle)) {
+                 userHandle = UserHandle.of(mActivityManagerInternal.getCurrentUserId());
+-            } else if (!mUserManagerInternal.exists(userHandle.getIdentifier())) {
++            } else if (!mUserManagerInternal.exists(userHandle.getIdentifier())
++                    // ObliviOS (ADR-462): a hidden profile is answered as an unused id.
++                    || !RemoteUidQuery.mayTell(
++                            Binder.getCallingUid(), userHandle.getIdentifier())) {
+                 throw new IllegalArgumentException("User " + userHandle + " doesn't exist!");
+             }
+             if (!Binder.getCallingUserHandle().equals(userHandle)) {
+diff --git a/services/core/java/com/android/server/pm/RemoteUidQuery.java b/services/core/java/com/android/server/pm/RemoteUidQuery.java
+index 1ae416d..2cb9419 100644
+--- a/services/core/java/com/android/server/pm/RemoteUidQuery.java
++++ b/services/core/java/com/android/server/pm/RemoteUidQuery.java
+@@ -16,9 +16,12 @@
+ 
+ package com.android.server.pm;
+ 
++import android.app.AppGlobals;
+ import android.content.AttributionSourceState;
++import android.content.pm.PackageManager;
+ import android.os.Binder;
+ import android.os.Process;
++import android.os.RemoteException;
+ import android.os.UserHandle;
+ 
+ import com.android.internal.annotations.VisibleForTesting;
+@@ -125,6 +128,22 @@ public final class RemoteUidQuery {
+         return um != null && um.mayKnowHiddenProfiles(uid);
+     }
+ 
++    /**
++     * The packages of {@code uid}. The cache of {@code getPackagesForUid} in this process answers
++     * for a hidden profile without the check that an unused id ends in, so a Binder caller that
++     * may not know the profile is answered by the package manager itself.
++     */
++    public static String[] getPackagesForUid(PackageManager pm, int uid) {
++        if (uid < 0 || mayTell(Binder.getCallingUid(), UserHandle.getUserId(uid))) {
++            return pm.getPackagesForUid(uid);
++        }
++        try {
++            return AppGlobals.getPackageManager().getPackagesForUid(uid);
++        } catch (RemoteException e) {
++            throw e.rethrowAsRuntimeException();
++        }
++    }
++
+     /** {@code userId}, or no user when the Binder caller may not know it. */
+     public static int answerUserId(int userId) {
+         return mayTell(Binder.getCallingUid(), userId) ? userId : NO_USER_ID;
+diff --git a/services/core/java/com/android/server/privatecompute/PccSandboxManagerServiceImpl.java b/services/core/java/com/android/server/privatecompute/PccSandboxManagerServiceImpl.java
+index c0a79f9..a3996dd 100644
+--- a/services/core/java/com/android/server/privatecompute/PccSandboxManagerServiceImpl.java
++++ b/services/core/java/com/android/server/privatecompute/PccSandboxManagerServiceImpl.java
+@@ -66,6 +66,7 @@ import com.android.internal.annotations.GuardedBy;
+ import com.android.internal.annotations.VisibleForTesting;
+ import com.android.internal.os.BackgroundThread;
+ import com.android.server.LocalServices;
++import com.android.server.pm.RemoteUidQuery;
+ import com.android.server.pm.UserManagerInternal;
+ 
+ import java.io.File;
+@@ -245,7 +246,8 @@ public class PccSandboxManagerServiceImpl extends IPccSandboxManager.Stub {
+         }
+ 
+         PackageManager pm = mContext.getPackageManager();
+-        final String[] packagesForUid = pm.getPackagesForUid(uid);
++        // ObliviOS (ADR-462): past the cache for a uid of a hidden profile.
++        final String[] packagesForUid = RemoteUidQuery.getPackagesForUid(pm, uid);
+         if (packagesForUid == null || packagesForUid.length == 0) {
+             return false;
+         }
+@@ -267,6 +269,13 @@ public class PccSandboxManagerServiceImpl extends IPccSandboxManager.Stub {
+         if (mInternal == null) {
+             return false;
+         }
++        // ObliviOS (ADR-462): a uid of a hidden profile is answered as one of an unused id, and
++        // past the cache of the internal check: no package is of it, and the question about the
++        // uid alone ends in the refusal of the package manager.
++        if (!RemoteUidQuery.mayTell(Binder.getCallingUid(), UserHandle.getUserId(uid))) {
++            return mInternal.isPccTrustedSystemComponent(RemoteUidQuery.answerUid(uid), "")
++                    || (packageName == null && isPrivateComputeServicesUid(uid));
++        }
+         return mInternal.isPccTrustedSystemComponent(uid, packageName);
+     }
+ 
+diff --git a/services/core/java/com/android/server/slice/SliceManagerService.java b/services/core/java/com/android/server/slice/SliceManagerService.java
+index 15fd35e..cfd7f0e 100644
+--- a/services/core/java/com/android/server/slice/SliceManagerService.java
++++ b/services/core/java/com/android/server/slice/SliceManagerService.java
+@@ -65,6 +65,7 @@ import com.android.internal.app.AssistUtils;
+ import com.android.server.LocalServices;
+ import com.android.server.ServiceThread;
+ import com.android.server.SystemService;
++import com.android.server.pm.RemoteUidQuery;
+ 
+ import org.xmlpull.v1.XmlPullParser;
+ import org.xmlpull.v1.XmlPullParserException;
+@@ -235,7 +236,8 @@ public class SliceManagerService extends ISliceManager.Stub {
+             int uid, String[] autoGrantPermissions) {
+         int userId = UserHandle.getUserId(uid);
+         if (pkg == null) {
+-            for (String p : mContext.getPackageManager().getPackagesForUid(uid)) {
++            // ObliviOS (ADR-462): past the cache for a uid of a hidden profile.
++            for (String p : RemoteUidQuery.getPackagesForUid(mContext.getPackageManager(), uid)) {
+                 if (checkSlicePermissionInternal(uri, callingPkg, p, pid, uid, autoGrantPermissions)
+                         == PERMISSION_GRANTED) {
+                     return PERMISSION_GRANTED;
+diff --git a/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java b/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java
+index 5bf5074..cf908f6 100644
+--- a/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java
++++ b/services/devicepolicy/java/com/android/server/devicepolicy/DevicePolicyManagerService.java
+@@ -541,6 +541,7 @@ import com.android.server.locksettings.LockSettingsInternal;
+ import com.android.server.pdb.PersistentDataBlockManagerInternal;
+ import com.android.server.pm.DefaultCrossProfileIntentFilter;
+ import com.android.server.pm.DefaultCrossProfileIntentFiltersUtils;
++import com.android.server.pm.RemoteUidQuery;
+ import com.android.server.pm.RestrictionsSet;
+ import com.android.server.pm.UserManagerInternal;
+ import com.android.server.pm.UserManagerInternal.UserRestrictionsListener;
+@@ -9872,6 +9873,11 @@ public class DevicePolicyManagerService extends IDevicePolicyManager.Stub
+         Preconditions.checkArgument(who != null);
+ 
+         final CallerIdentity caller = getCallerIdentity();
++        // ObliviOS (ADR-462): the refusal of an unused id, before anything is read for the user.
++        if (!RemoteUidQuery.mayTell(caller.getUid(), userHandle)) {
++            throw new IllegalArgumentException(
++                    "Attempted to set profile owner for invalid userId: " + userHandle);
++        }
+         // Cannot be called while holding the lock:
+         final boolean hasIncompatibleAccountsOrNonAdb =
+                 hasIncompatibleAccountsOrNonAdbNoLock(caller, userHandle, who);
+-- 
+2.47.3
+

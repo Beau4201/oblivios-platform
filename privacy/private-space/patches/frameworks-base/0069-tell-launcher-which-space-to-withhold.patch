@@ -1,0 +1,214 @@
+From da960fd6af7ecfc48074feabf61a0588adbed8d7 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:06:58 +0100
+Subject: [PATCH] security: tell a launcher which Private Space to withhold
+ from accessibility (PS-REV-79)
+
+Recents and the app drawer are windows of the main user, so the window test
+of the accessibility service does not see that they name apps of a Private
+Space. A launcher may not read the space's switch, so the accessibility
+manager answers one question for it: is this profile closed to the services.
+A caller that may not know a hidden profile gets the answer for an unused id,
+and a change of the switch is announced only to clients that may know it.
+
+This covers the accessibility tree only. A screenshot of a service still shows
+what the launcher draws of a space; that needs an owner decision.
+
+Consumers: the new call has one caller, Launcher3 (its own patch). The switch
+observer keeps its refresh and overlay update and adds the notification.
+Same pattern: SystemUI reads the switch itself (PrivateSpaceA11y) and needs no
+call.
+---
+ .../accessibility/AccessibilityManager.java   | 25 +++++++++++++
+ .../accessibility/IAccessibilityManager.aidl  |  4 ++
+ .../AccessibilityManagerService.java          | 37 +++++++++++++++++++
+ .../AccessibilitySecurityPolicy.java          | 13 +++++++
+ .../AccessibilitySecurityPolicyTest.java      | 30 +++++++++++++++
+ 5 files changed, 109 insertions(+)
+
+diff --git a/core/java/android/view/accessibility/AccessibilityManager.java b/core/java/android/view/accessibility/AccessibilityManager.java
+index 38f0b1b..ab50c22 100644
+--- a/core/java/android/view/accessibility/AccessibilityManager.java
++++ b/core/java/android/view/accessibility/AccessibilityManager.java
+@@ -1100,6 +1100,31 @@ public final class AccessibilityManager {
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): whether {@code userId} is a Private Space that is closed to the
++     * accessibility services of the main user, so that a launcher withholds what it shows of it.
++     * A caller that may not know the profile gets {@code false}, as for an unused id. Answers
++     * {@code true} when the service cannot be asked. A change of the space's switch is announced
++     * to {@link AccessibilityServicesStateChangeListener}.
++     *
++     * @hide
++     */
++    public boolean isProfileWithheldFromAccessibility(@UserIdInt int userId) {
++        final IAccessibilityManager service;
++        synchronized (mLock) {
++            service = getServiceLocked();
++            if (service == null) {
++                return true;
++            }
++        }
++        try {
++            return service.isProfileWithheldFromAccessibility(userId);
++        } catch (RemoteException re) {
++            Log.e(LOG_TAG, "Error while asking about a profile", re);
++            return true;
++        }
++    }
++
+     /**
+      * Registers a {@link AccessibilityServicesStateChangeListener}.
+      *
+diff --git a/core/java/android/view/accessibility/IAccessibilityManager.aidl b/core/java/android/view/accessibility/IAccessibilityManager.aidl
+index 782a10d..9dd3d9f 100644
+--- a/core/java/android/view/accessibility/IAccessibilityManager.aidl
++++ b/core/java/android/view/accessibility/IAccessibilityManager.aidl
+@@ -210,4 +210,8 @@ interface IAccessibilityManager {
+ 
+     @EnforcePermission("MANAGE_ACCESSIBILITY")
+     oneway void enableMagnificationAndZoomIn(int displayId);
++
++    // ObliviOS (ADR-462): a launcher asks what of its own views it must withhold.
++    @RequiresNoPermission
++    boolean isProfileWithheldFromAccessibility(int userId);
+ }
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
+index 3375e3d..7aad47a 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
+@@ -987,6 +987,42 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+         }
+     }
+ 
++    @RequiresNoPermission
++    @Override
++    public boolean isProfileWithheldFromAccessibility(int userId) {
++        return mSecurityPolicy.isProfileWithheldFromServices(Binder.getCallingUid(), userId);
++    }
++
++    /**
++     * ObliviOS (ADR-462): after a change of a space's switch, the clients that may know the space
++     * ask again what to withhold. Others get no signal. Runs on {@code mMainHandler}.
++     */
++    private void notifyClientsOfPrivateSpaceSwitch() {
++        final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++        final int currentUserId;
++        final RemoteCallbackList<IAccessibilityManagerClient> userClients;
++        final long uiTimeout;
++        synchronized (mLock) {
++            currentUserId = mCurrentUserId;
++            final AccessibilityUserState userState = getCurrentUserStateLocked();
++            userClients = userState.mUserClients;
++            uiTimeout = getRecommendedTimeoutMillisLocked(userState);
++        }
++        final int[] spaces = mSecurityPolicy.getPrivateSpaceUserIds(currentUserId);
++        if (umi == null || spaces.length == 0) {
++            return;
++        }
++        final Consumer<Object> notify = ignoreRemoteException(cookie -> {
++            final Client client = (Client) cookie;
++            if (!mProxyManager.isProxyedDeviceId(client.mDeviceId)
++                    && !umi.hidesProfileFromCaller(client.mUid, spaces[0])) {
++                client.mCallback.notifyServicesStateChanged(uiTimeout);
++            }
++        });
++        mGlobalClients.broadcastForEachCookie(notify);
++        userClients.broadcastForEachCookie(notify);
++    }
++
+     @Override
+     @RequiresNoPermission
+     public IAccessibilityManager.WindowTransformationSpec getWindowTransformationSpec(
+@@ -6601,6 +6637,7 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+                     mMainHandler.post(() -> {
+                         mSecurityPolicy.refreshPrivateSpaceAllowMainA11y(UserHandle.USER_ALL);
+                         updatePrivateSpaceOverlayVisibility();
++                        notifyClientsOfPrivateSpaceSwitch();
+                     });
+                 }
+             }
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
+index ab9e9b8..caf431f 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
+@@ -738,6 +738,19 @@ public class AccessibilitySecurityPolicy {
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): the answer for a launcher that asks whether to withhold what it shows of
++     * {@code userId}. A caller that may not know a hidden profile gets the answer for an unused id.
++     * Reads the setting, so it is not called under {@code mLock}.
++     */
++    boolean isProfileWithheldFromServices(int callingUid, int userId) {
++        final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++        if (umi == null || umi.hidesProfileFromCaller(callingUid, userId)) {
++            return false;
++        }
++        return isPrivateSpaceOwnerBlocked(userId);
++    }
++
+     private boolean isPrivateSpaceOwnerBlocked(int ownerUserId) {
+         return PrivateSpaceA11yGate.blocks(mAccessibilityUserManager.getCurrentUserIdLocked(),
+                 ownerUserId, () -> isPrivateSpaceUser(ownerUserId),
+diff --git a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilitySecurityPolicyTest.java b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilitySecurityPolicyTest.java
+index 979ac3d..e4ad7c9 100644
+--- a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilitySecurityPolicyTest.java
++++ b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilitySecurityPolicyTest.java
+@@ -48,6 +48,7 @@ import android.content.pm.UserInfo;
+ import android.os.Process;
+ import android.os.UserHandle;
+ import android.os.UserManager;
++import android.provider.Settings;
+ import android.platform.test.annotations.EnableFlags;
+ import android.platform.test.flag.junit.SetFlagsRule;
+ import android.testing.DexmakerShareClassLoaderRule;
+@@ -57,6 +58,8 @@ import android.view.accessibility.AccessibilityEvent;
+ import android.view.accessibility.AccessibilityWindowInfo;
+ 
+ import com.android.internal.R;
++import com.android.server.LocalServices;
++import com.android.server.pm.UserManagerInternal;
+ 
+ import org.junit.Before;
+ import org.junit.Rule;
+@@ -703,6 +706,33 @@ public class AccessibilitySecurityPolicyTest {
+         verify(mPolicyWarningUIController).enableSendingNonA11yToolNotification(true);
+     }
+ 
++    // ObliviOS (ADR-462): what a launcher withholds follows the switch of the space, and a caller
++    // that may not know the space gets the answer for an unused id.
++    @Test
++    public void isProfileWithheldFromServices_closedSpace_onlyToACallerThatMayKnowIt() {
++        final int space = 11;
++        final UserManagerInternal umi = Mockito.mock(UserManagerInternal.class);
++        LocalServices.removeServiceForTest(UserManagerInternal.class);
++        LocalServices.addService(UserManagerInternal.class, umi);
++        try {
++            when(mMockUserManager.getUserInfo(space)).thenReturn(new UserInfo(space, "space", null,
++                    UserInfo.FLAG_PROFILE, UserManager.USER_TYPE_PROFILE_PRIVATE));
++            assertThat(mA11ySecurityPolicy.isProfileWithheldFromServices(APP_UID, space)).isTrue();
++            assertThat(mA11ySecurityPolicy.isProfileWithheldFromServices(APP_UID, space + 1))
++                    .isFalse();
++
++            when(umi.hidesProfileFromCaller(APP_UID, space)).thenReturn(true);
++            assertThat(mA11ySecurityPolicy.isProfileWithheldFromServices(APP_UID, space)).isFalse();
++            when(umi.hidesProfileFromCaller(APP_UID, space)).thenReturn(false);
++
++            Settings.Secure.putIntForUser(mContext.getContentResolver(),
++                    Settings.Secure.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY, 1, space);
++            assertThat(mA11ySecurityPolicy.isProfileWithheldFromServices(APP_UID, space)).isFalse();
++        } finally {
++            LocalServices.removeServiceForTest(UserManagerInternal.class);
++        }
++    }
++
+     private void initServiceInfoAndConnection(ComponentName componentName,
+             AccessibilityServiceConnection connection,
+             boolean isAccessibilityTool) {
+-- 
+2.47.3
+

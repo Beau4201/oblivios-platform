@@ -1,0 +1,76 @@
+From c882e78106d3ba2f16df59603f115d218dfed2be Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:06:58 +0100
+Subject: [PATCH] security: attach a window overlay through a holder the
+ service has no handle of (PS-REV-64)
+
+The app reparents the overlay on its own thread, so a detach that ran before
+it did not last: the overlay came back under the window of a closed space,
+and the service holds its handle. The app now reparents a layer that only the
+system server has, which stays hidden after the detach. A service's own layer
+order now applies within that holder. Not run.
+
+Consumers: detachOverlaysOfBlockedWindows and detachAllOverlays hold the
+holder instead of the service's surface.
+Same pattern: display overlays are children of layers the system server owns.
+---
+ ...bstractAccessibilityServiceConnection.java | 29 +++++++++++++++----
+ 1 file changed, 24 insertions(+), 5 deletions(-)
+
+diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
+index 6c2808b..7ac8005 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
++++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
+@@ -2923,10 +2923,19 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+             IAccessibilityInteractionConnectionCallback callback)
+             throws RemoteException {
+         final long identity = Binder.clearCallingIdentity();
++        // ObliviOS (ADR-462): the app reparents a holder that only this process has, not the
++        // surface of the service, so that a detach which runs before the app did still hides the
++        // overlay (PS-REV-64).
++        SurfaceControl holder = null;
++        boolean attached = false;
+         try {
+-            SurfaceControl.Transaction t = new SurfaceControl.Transaction();
+-            t.setTrustedOverlay(sc, true).apply();
+-            t.close();
++            holder = new SurfaceControl.Builder()
++                    .setName("accessibility window overlay")
++                    .setContainerLayer()
++                    .build();
++            try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) {
++                t.setTrustedOverlay(sc, true).reparent(sc, holder).show(holder).apply();
++            }
+             synchronized (mLock) {
+                 final int resolvedWindowId =
+                         resolveAccessibilityWindowIdLocked(accessibilityWindowId);
+@@ -2942,14 +2951,24 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+                 }
+                 connection
+                         .getRemote()
+-                        .attachAccessibilityOverlayToWindow(sc, interactionId, callback);
++                        .attachAccessibilityOverlayToWindow(holder, interactionId, callback);
++                mOverlays.add(holder);
++                // the surface of the service keeps upstream's lifetime: detached with the rest
+                 mOverlays.add(sc);
+                 // ObliviOS (ADR-462, PS-REV-62): the window manager detaches it again when the owner
+                 // of a Private Space closes the space to the services of the main user
+-                mA11yWindowManager.addWindowOverlayLocked(resolvedWindowId, sc);
++                mA11yWindowManager.addWindowOverlayLocked(resolvedWindowId, holder);
++                attached = true;
+             }
+ 
+         } finally {
++            if (!attached && holder != null) {
++                // the surface of the service goes back to where it was: without a parent
++                try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) {
++                    t.reparent(sc, null).apply();
++                }
++                holder.release();
++            }
+             Binder.restoreCallingIdentity(identity);
+         }
+     }
+-- 
+2.47.3
+

@@ -1,0 +1,529 @@
+From ad5713166c5436b84f181cb3a6c76d9120ce2074 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:13:25 +0100
+Subject: [PATCH] security: withhold a closed Private Space in the drawer and
+ recents from accessibility (PS-REV-79)
+
+The launcher's windows belong to the main user, so an accessibility service
+reads the names of space apps in the all-apps section and the task cards of
+recents. Each icon, app pair, task card, the space header and its install
+button is withheld from accessibility while it shows a closed space; the
+switch that allows the main user's services keeps them readable. Nothing
+changes on screen.
+
+A view is withheld before space content is put into it and released only
+after other content has replaced it. A label or description that the new
+content does not set is cleared, and a recycled icon drops its label.
+
+A screenshot taken by a service still holds the thumbnails and labels that
+the launcher draws. Not run; type-checked against the module output only.
+
+Consumers: BubbleTextView covers all apps, search, predictions, popups and
+the taskbar; AppPairIcon every split pair; TaskView single, split and desktop
+cards; TaskbarView and KeyboardQuickSwitchTaskView the recent apps of a large
+screen; PrivateProfileManager the header of the section. ApiWrapper only binds
+outside quickstep.
+Same pattern: SystemUI withholds its own views through PrivateSpaceA11y.
+---
+ .../taskbar/KeyboardQuickSwitchTaskView.java  | 21 +++++
+ .../launcher3/taskbar/TaskbarView.java        | 13 ++-
+ .../launcher3/uioverrides/SystemApiWrapper.kt | 81 +++++++++++++++++++
+ .../com/android/quickstep/views/TaskView.kt   | 46 +++++++----
+ src/com/android/launcher3/BubbleTextView.java | 34 ++++++++
+ .../allapps/PrivateProfileManager.java        | 11 ++-
+ .../android/launcher3/apppairs/AppPairIcon.kt | 12 ++-
+ .../PrivateSpaceInstallAppButtonInfo.java     |  6 ++
+ .../android/launcher3/util/ApiWrapper.java    | 16 ++++
+ 9 files changed, 221 insertions(+), 19 deletions(-)
+
+diff --git a/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchTaskView.java b/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchTaskView.java
+index 74cf5a6..6223ef1 100644
+--- a/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchTaskView.java
++++ b/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchTaskView.java
+@@ -25,6 +25,7 @@ import android.graphics.Bitmap;
+ import android.graphics.Canvas;
+ import android.graphics.Color;
+ import android.graphics.drawable.Drawable;
++import android.os.UserHandle;
+ import android.util.AttributeSet;
+ import android.view.MotionEvent;
+ import android.view.View;
+@@ -38,6 +39,7 @@ import androidx.constraintlayout.widget.ConstraintLayout;
+ 
+ import com.android.launcher3.DeviceProfile;
+ import com.android.launcher3.R;
++import com.android.launcher3.util.ApiWrapper;
+ import com.android.launcher3.util.Preconditions;
+ import com.android.launcher3.views.ActivityContext;
+ import com.android.quickstep.util.BorderAnimator;
+@@ -49,6 +51,8 @@ import com.android.wm.shell.shared.split.SplitBounds;
+ 
+ import kotlin.Unit;
+ 
++import java.util.ArrayList;
++import java.util.List;
+ import java.util.function.Consumer;
+ 
+ /**
+@@ -204,6 +208,23 @@ public class KeyboardQuickSwitchTaskView extends ConstraintLayout {
+             @Nullable Task task2,
+             @Nullable ThumbnailUpdateFunction thumbnailUpdateFunction,
+             @Nullable IconUpdateFunction iconUpdateFunction) {
++        // ObliviOS (ADR-462): the quick switch card of a closed Private Space is no node and no
++        // event for a service. Set before the description that names the app.
++        List<UserHandle> users = new ArrayList<>(2);
++        users.add(UserHandle.of(task1.key.userId));
++        if (task2 != null) {
++            users.add(UserHandle.of(task2.key.userId));
++        }
++        ApiWrapper.INSTANCE.get(getContext()).withholdForProfiles(this, users,
++                otherProfile -> bindThumbnails(
++                        task1, task2, thumbnailUpdateFunction, iconUpdateFunction));
++    }
++
++    private void bindThumbnails(
++            @NonNull Task task1,
++            @Nullable Task task2,
++            @Nullable ThumbnailUpdateFunction thumbnailUpdateFunction,
++            @Nullable IconUpdateFunction iconUpdateFunction) {
+         applyThumbnail(mThumbnailView1, task1, thumbnailUpdateFunction);
+         applyThumbnail(mThumbnailView2, task2, thumbnailUpdateFunction);
+ 
+diff --git a/quickstep/src/com/android/launcher3/taskbar/TaskbarView.java b/quickstep/src/com/android/launcher3/taskbar/TaskbarView.java
+index 7862a16..20803ad 100644
+--- a/quickstep/src/com/android/launcher3/taskbar/TaskbarView.java
++++ b/quickstep/src/com/android/launcher3/taskbar/TaskbarView.java
+@@ -41,6 +41,7 @@ import android.graphics.Rect;
+ import android.graphics.drawable.Drawable;
+ import android.util.ArraySet;
+ import android.util.AttributeSet;
++import android.os.UserHandle;
+ import android.view.DisplayCutout;
+ import android.view.InputDevice;
+ import android.view.MotionEvent;
+@@ -86,6 +87,7 @@ import com.android.launcher3.taskbar.customization.containers.TaskbarPinnedAppIc
+ import com.android.launcher3.taskbar.customization.viewfactory.TaskbarPinnedAppsIconsViewFactory;
+ import com.android.launcher3.taskbar.handoff.HandoffSuggestion;
+ import com.android.launcher3.touch.CustomTouchDelegate;
++import com.android.launcher3.util.ApiWrapper;
+ import com.android.launcher3.util.LauncherBindableItemsContainer.ItemOperator;
+ import com.android.launcher3.util.Themes;
+ import com.android.launcher3.views.ActivityContext;
+@@ -1368,8 +1370,15 @@ public class TaskbarView extends FrameLayout implements FolderIcon.FolderIconPar
+                 .map(bi -> bi.newIcon(mActivityContext, creationFlags, iconShape))
+                 .orElse(null);
+ 
+-        btv.applyIconAndLabel(taskIcon, task.title, task.titleDescription);
+-        btv.setTag(singleTask);
++        // ObliviOS (ADR-462): a recent app of a closed Private Space in the taskbar.
++        ApiWrapper.INSTANCE.get(mActivityContext).withholdForProfiles(
++                btv, Collections.singletonList(UserHandle.of(task.key.userId)), otherProfile -> {
++                    if (otherProfile) {
++                        btv.clearLabel();
++                    }
++                    btv.applyIconAndLabel(taskIcon, task.title, task.titleDescription);
++                    btv.setTag(singleTask);
++                });
+         traceEnd(TRACE_TAG_APP);
+     }
+ 
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
+index 2b7da93..aaae50c 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
++++ b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
+@@ -30,10 +30,13 @@ import android.graphics.Bitmap
+ import android.graphics.Rect
+ import android.os.Bundle
+ import android.os.IBinder
++import android.os.Process
+ import android.os.UserHandle
+ import android.view.DragAndDropPermissions
+ import android.view.DragEvent
+ import android.view.SurfaceControlViewHost
++import android.view.View
++import android.view.accessibility.AccessibilityManager
+ import android.widget.Toast
+ import android.window.RemoteTransition
+ import android.window.ScreenCapture.ScreenCaptureParams
+@@ -50,6 +53,10 @@ import com.android.launcher3.util.ApiWrapper
+ import com.android.launcher3.util.Executors
+ import com.android.launcher3.util.StartActivityParams
+ import com.android.quickstep.util.FadeOutRemoteTransition
++import java.util.WeakHashMap
++import java.util.concurrent.ConcurrentHashMap
++import java.util.concurrent.atomic.AtomicInteger
++import java.util.function.Consumer
+ import java.util.function.Supplier
+ import javax.inject.Inject
+ 
+@@ -58,6 +65,80 @@ import javax.inject.Inject
+ open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Context?) :
+     ApiWrapper(context) {
+ 
++    // ObliviOS (ADR-462): the views that show another profile, so that a change of a space's switch
++    // reaches the views already bound. A change of the switch starts a new generation; an answer of
++    // an older one is not used, and a view that was set while one arrived is set again.
++    private val profileViews = WeakHashMap<View, List<UserHandle>>()
++    private val answers = ConcurrentHashMap<UserHandle, Pair<Int, Boolean>>()
++    private val switchGeneration = AtomicInteger()
++    private var switchListenerAdded = false
++
++    override fun withholdForProfiles(
++        view: View,
++        users: List<UserHandle>,
++        bindContent: Consumer<Boolean>,
++    ) {
++        val others = users.filter { it != Process.myUserHandle() }
++        val previous = synchronized(profileViews) { profileViews[view] }
++        // While the content changes the view counts as showing the old and the new profiles, and it
++        // is registered before it is evaluated, so that a change of the switch finds it.
++        val both = (previous.orEmpty() + others).distinct()
++        if (both.isNotEmpty()) listenForSwitch()
++        register(view, both)
++        applyWithheld(view)
++        bindContent.accept(previous != null && previous != others)
++        register(view, others)
++        applyWithheld(view)
++    }
++
++    private fun register(view: View, users: List<UserHandle>) {
++        synchronized(profileViews) {
++            if (users.isEmpty()) profileViews.remove(view) else profileViews[view] = users
++        }
++    }
++
++    private fun applyWithheld(view: View) {
++        do {
++            val generation = switchGeneration.get()
++            val users = synchronized(profileViews) { profileViews[view] }.orEmpty()
++            view.setWithheldFromAccessibility(users.any(::isWithheld))
++        } while (generation != switchGeneration.get())
++    }
++
++    private fun isWithheld(user: UserHandle): Boolean {
++        val generation = switchGeneration.get()
++        answers[user]?.let { (answered, withheld) -> if (answered == generation) return withheld }
++        val withheld =
++            mContext
++                .getSystemService(AccessibilityManager::class.java)!!
++                .isProfileWithheldFromAccessibility(user.identifier)
++        answers[user] = generation to withheld
++        return withheld
++    }
++
++    @Synchronized
++    private fun listenForSwitch() {
++        if (switchListenerAdded) return
++        mContext
++            .getSystemService(AccessibilityManager::class.java)!!
++            .addAccessibilityServicesStateChangeListener(Executors.MAIN_EXECUTOR) {
++                reapplyProfileViews()
++            }
++        switchListenerAdded = true
++    }
++
++    private fun reapplyProfileViews() {
++        switchGeneration.incrementAndGet()
++        val views = synchronized(profileViews) { profileViews.keys.toList() }
++        views.forEach { view ->
++            // A view is changed on the thread of its window (a taskbar may have its own); a view
++            // that is not attached has none and is changed here.
++            val handler = view.handler
++            if (handler == null || handler.looper.isCurrentThread) applyWithheld(view)
++            else handler.post { applyWithheld(view) }
++        }
++    }
++
+     override fun getPersons(si: ShortcutInfo) = si.persons ?: Utilities.EMPTY_PERSON_ARRAY
+ 
+     override fun getActivityOverrides(): Map<String, LauncherActivityInfo> =
+diff --git a/quickstep/src/com/android/quickstep/views/TaskView.kt b/quickstep/src/com/android/quickstep/views/TaskView.kt
+index f530ac8..e9f00b4 100644
+--- a/quickstep/src/com/android/quickstep/views/TaskView.kt
++++ b/quickstep/src/com/android/quickstep/views/TaskView.kt
+@@ -30,6 +30,7 @@ import android.graphics.PointF
+ import android.graphics.Rect
+ import android.graphics.drawable.Drawable
+ import android.os.Bundle
++import android.os.UserHandle
+ import android.util.AttributeSet
+ import android.util.FloatProperty
+ import android.util.Log
+@@ -62,6 +63,7 @@ import com.android.launcher3.logging.StatsLogManager.LauncherEvent
+ import com.android.launcher3.model.data.TaskViewItemInfo
+ import com.android.launcher3.testing.TestLogging
+ import com.android.launcher3.testing.shared.TestProtocol
++import com.android.launcher3.util.ApiWrapper
+ import com.android.launcher3.util.Executors
+ import com.android.launcher3.util.KFloatProperty
+ import com.android.launcher3.util.MultiPropertyDelegate
+@@ -1082,24 +1084,40 @@ constructor(
+             this.orientedState = orientedState // Needed for dependencies
+             this.taskOverlayFactory = taskOverlayFactory
+ 
+-            traceSection("TaskView.onBind.bindViewModel") {
+-                Log.d(TAG, "onBind $context ${orientedState.containerInterface}")
+-                viewModel.bind(type, *taskIds)
+-            }
++            // ObliviOS (ADR-462): the card of a closed Private Space, with its title and its
++            // thumbnail, is no node and no event for a service.
++            ApiWrapper.INSTANCE.get(context).withholdForProfiles(
++                this,
++                taskContainers.map { UserHandle.of(it.task.key.userId) },
++            ) { otherProfile ->
++                // The title and description of another profile go before the card is readable; a
++                // desktop card keeps its own label, set by its bind.
++                if (otherProfile) {
++                    taskContainers.forEach {
++                        if (type != TaskViewType.DESKTOP) it.iconView.setText(null)
++                        it.snapshotView.contentDescription = null
++                    }
++                }
+ 
+-            taskContainers.forEach { container ->
+-                container.bind()
+-                container.taskContentView.apply {
+-                    cornerRadius = thumbnailFullscreenParams.currentCornerRadius
+-                    taskCornerRadius = thumbnailFullscreenParams.taskCornerRadius
+-                    doOnSizeChange { width, height ->
+-                        updateThumbnailValidity(container)
+-                        val thumbnailPosition = updateThumbnailMatrix(container, width, height)
+-                        container.refreshOverlay(thumbnailPosition)
++                traceSection("TaskView.onBind.bindViewModel") {
++                    Log.d(TAG, "onBind $context ${orientedState.containerInterface}")
++                    viewModel.bind(type, *taskIds)
++                }
++
++                taskContainers.forEach { container ->
++                    container.bind()
++                    container.taskContentView.apply {
++                        cornerRadius = thumbnailFullscreenParams.currentCornerRadius
++                        taskCornerRadius = thumbnailFullscreenParams.taskCornerRadius
++                        doOnSizeChange { width, height ->
++                            updateThumbnailValidity(container)
++                            val thumbnailPosition = updateThumbnailMatrix(container, width, height)
++                            container.refreshOverlay(thumbnailPosition)
++                        }
+                     }
+                 }
++                setOrientationState(orientedState)
+             }
+-            setOrientationState(orientedState)
+         }
+ 
+     private fun applyThumbnailSplashAlpha() {
+diff --git a/src/com/android/launcher3/BubbleTextView.java b/src/com/android/launcher3/BubbleTextView.java
+index 6855f49..afafad8 100644
+--- a/src/com/android/launcher3/BubbleTextView.java
++++ b/src/com/android/launcher3/BubbleTextView.java
+@@ -55,6 +55,7 @@ import android.graphics.RectF;
+ import android.graphics.drawable.ColorDrawable;
+ import android.graphics.drawable.Drawable;
+ import android.icu.text.MessageFormat;
++import android.os.UserHandle;
+ import android.text.Spannable;
+ import android.text.SpannableString;
+ import android.text.StaticLayout;
+@@ -100,6 +101,7 @@ import com.android.launcher3.icons.cache.CacheLookupFlag;
+ import com.android.launcher3.model.data.AppInfo;
+ import com.android.launcher3.model.data.ItemInfo;
+ import com.android.launcher3.model.data.ItemInfoWithIcon;
++import com.android.launcher3.model.data.PrivateSpaceInstallAppButtonInfo;
+ import com.android.launcher3.model.data.WorkspaceItemInfo;
+ import com.android.launcher3.popup.IconViewController;
+ import com.android.launcher3.popup.Poppable;
+@@ -110,6 +112,7 @@ import com.android.launcher3.search.StringMatcherUtility;
+ import com.android.launcher3.touch.CustomActionsListener;
+ import com.android.launcher3.touch.CustomEventsTouchHandler;
+ import com.android.launcher3.touch.CustomTouchDelegate;
++import com.android.launcher3.util.ApiWrapper;
+ import com.android.launcher3.util.CancellableTask;
+ import com.android.launcher3.util.IntArray;
+ import com.android.launcher3.util.MultiPropertyFactory;
+@@ -122,6 +125,7 @@ import com.android.launcher3.views.FloatingIconViewCompanion;
+ import com.android.launcher3.views.OptionsPopupView;
+ 
+ import java.text.NumberFormat;
++import java.util.Collections;
+ import java.util.HashMap;
+ import java.util.Locale;
+ 
+@@ -455,6 +459,9 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
+         mLineIndicatorWidth = 0;
+ 
+         setTag(null);
++        // ObliviOS (ADR-462): the label goes before the view is readable again.
++        ApiWrapper.INSTANCE.get(getContext()).withholdForProfiles(
++                this, Collections.emptyList(), otherProfile -> clearLabel());
+         if (mIconLoadRequest != null) {
+             mIconLoadRequest.cancel();
+             mIconLoadRequest = null;
+@@ -591,6 +598,33 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
+     @VisibleForTesting
+     @UiThread
+     public void applyIconAndLabel(ItemInfoWithIcon info) {
++        // ObliviOS (ADR-462): the icon and name of an app of a closed Private Space are no node and
++        // no event for a service.
++        UserHandle shown = info.user;
++        if (info instanceof PrivateSpaceInstallAppButtonInfo button && button.spaceUser != null) {
++            shown = button.spaceUser;
++        }
++        ApiWrapper.INSTANCE.get(getContext()).withholdForProfiles(
++                this, Collections.singletonList(shown), otherProfile -> {
++                    if (otherProfile) {
++                        clearLabel();
++                    }
++                    bindIconAndLabel(info);
++                });
++    }
++
++    /**
++     * ObliviOS (ADR-462): drops the text and description, also the kept title that a measure pass
++     * would put back. A later label is set only when it is not null, so nothing else drops them.
++     */
++    public void clearLabel() {
++        mLastOriginalText = null;
++        mLastModifiedText = null;
++        setText(null);
++        setContentDescription(null);
++    }
++
++    private void bindIconAndLabel(ItemInfoWithIcon info) {
+         FastBitmapDrawable oldIcon = mIcon;
+         boolean isOldIconAutomated = oldIcon != null
+                 && oldIcon.getDelegate() instanceof AutomatedIconDelegate;
+diff --git a/src/com/android/launcher3/allapps/PrivateProfileManager.java b/src/com/android/launcher3/allapps/PrivateProfileManager.java
+index b7f6c58..3debd9d 100644
+--- a/src/com/android/launcher3/allapps/PrivateProfileManager.java
++++ b/src/com/android/launcher3/allapps/PrivateProfileManager.java
+@@ -83,6 +83,7 @@ import com.android.launcher3.views.ActivityContext;
+ import com.android.launcher3.views.RecyclerViewFastScroller;
+ 
+ import java.util.ArrayList;
++import java.util.Collections;
+ import java.util.List;
+ import java.util.Set;
+ import java.util.function.Predicate;
+@@ -206,6 +207,7 @@ public class PrivateProfileManager extends UserProfileManager {
+         itemInfo.contentDescription = context.getResources().getString(
+                 com.android.launcher3.R.string.ps_add_button_content_description);
+         itemInfo.runtimeStatusFlags |= FLAG_NOT_PINNABLE;
++        itemInfo.spaceUser = getProfileUser();
+ 
+         BaseAllAppsAdapter.AdapterItem item = new BaseAllAppsAdapter.AdapterItem(VIEW_TYPE_ICON);
+         item.itemInfo = itemInfo;
+@@ -387,7 +389,14 @@ public class PrivateProfileManager extends UserProfileManager {
+     public void bindPrivateSpaceHeaderViewElements(RelativeLayout parent) {
+         mPSHeader = parent;
+         Log.d(TAG, "bindPrivateSpaceHeaderViewElements: " + "Binding private space.");
+-        updateView();
++        // ObliviOS (ADR-462): the header names the Private Space and its lock state, so it is no
++        // node and no event for a service while the space is closed to the services.
++        final UserHandle profileUser = getProfileUser();
++        ApiWrapper.INSTANCE.get(mAllApps.getContext()).withholdForProfiles(
++                parent,
++                profileUser == null ? Collections.emptyList()
++                        : Collections.singletonList(profileUser),
++                otherProfile -> updateView());
+         if (mOnPSHeaderAdded != null) {
+             mUiExecutor.execute(mOnPSHeaderAdded);
+             mOnPSHeaderAdded = null;
+diff --git a/src/com/android/launcher3/apppairs/AppPairIcon.kt b/src/com/android/launcher3/apppairs/AppPairIcon.kt
+index 0292897..ee7fde5 100644
+--- a/src/com/android/launcher3/apppairs/AppPairIcon.kt
++++ b/src/com/android/launcher3/apppairs/AppPairIcon.kt
+@@ -43,6 +43,7 @@ import com.android.launcher3.touch.CustomActionsListener
+ import com.android.launcher3.touch.CustomEventsTouchHandler
+ import com.android.launcher3.touch.CustomTouchDelegate
+ import com.android.launcher3.touch.WorkspaceItemCustomActionsListener
++import com.android.launcher3.util.ApiWrapper
+ import com.android.launcher3.util.MultiPropertyFactory
+ import com.android.launcher3.util.MultiTranslateDelegate
+ import com.android.launcher3.views.ActivityContext
+@@ -108,8 +109,15 @@ class AppPairIcon :
+      * change, to reflect app name changes or user language changes.
+      */
+     fun updateTitleAndA11yTitle() {
+-        updateTitleAndTextView()
+-        updateAccessibilityTitle()
++        // ObliviOS (ADR-462): a pair with an app of a closed Private Space names it, so the pair
++        // is no node and no event for a service. Every bind and update of the pair comes here.
++        ApiWrapper.INSTANCE.get(context).withholdForProfiles(
++            this,
++            info.getAppContents().map { it.user },
++        ) {
++            updateTitleAndTextView()
++            updateAccessibilityTitle()
++        }
+     }
+ 
+     /** Updates AppPairInfo with a formatted app pair title, and sets it on the BubbleTextView. */
+diff --git a/src/com/android/launcher3/model/data/PrivateSpaceInstallAppButtonInfo.java b/src/com/android/launcher3/model/data/PrivateSpaceInstallAppButtonInfo.java
+index 1e7281d..bcfddb1 100644
+--- a/src/com/android/launcher3/model/data/PrivateSpaceInstallAppButtonInfo.java
++++ b/src/com/android/launcher3/model/data/PrivateSpaceInstallAppButtonInfo.java
+@@ -16,6 +16,8 @@
+ 
+ package com.android.launcher3.model.data;
+ 
++import android.os.UserHandle;
++
+ import com.android.launcher3.LauncherSettings;
+ 
+ /**
+@@ -23,6 +25,10 @@ import com.android.launcher3.LauncherSettings;
+  */
+ public class PrivateSpaceInstallAppButtonInfo extends AppInfo {
+ 
++    // ObliviOS (ADR-462): the space the button installs into. The item itself belongs to the owner,
++    // but its description names the space, so it is withheld from accessibility like its apps.
++    public UserHandle spaceUser;
++
+     public PrivateSpaceInstallAppButtonInfo() {
+         itemType = LauncherSettings.Favorites.ITEM_TYPE_PRIVATE_SPACE_INSTALL_APP_BUTTON;
+     }
+diff --git a/src/com/android/launcher3/util/ApiWrapper.java b/src/com/android/launcher3/util/ApiWrapper.java
+index b80fe12..f64f889 100644
+--- a/src/com/android/launcher3/util/ApiWrapper.java
++++ b/src/com/android/launcher3/util/ApiWrapper.java
+@@ -33,6 +33,7 @@ import android.os.UserHandle;
+ import android.view.DragAndDropPermissions;
+ import android.view.DragEvent;
+ import android.view.SurfaceControlViewHost;
++import android.view.View;
+ 
+ import androidx.annotation.NonNull;
+ import androidx.annotation.Nullable;
+@@ -47,7 +48,9 @@ import com.android.launcher3.dagger.LauncherAppSingleton;
+ import com.android.launcher3.icons.BitmapRenderer;
+ 
+ import java.util.Collections;
++import java.util.List;
+ import java.util.Map;
++import java.util.function.Consumer;
+ import java.util.function.Supplier;
+ 
+ import javax.inject.Inject;
+@@ -108,6 +111,19 @@ public class ApiWrapper {
+                 : getAppMarketActivityIntent(packageName, user);
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): runs {@code bindContent}, which puts content of {@code users} into
++     * {@code view}. While one of them is a Private Space closed to the services, the view is
++     * withheld from accessibility before it runs; otherwise the view is released only after it,
++     * so that neither old nor new space content is ever readable. The argument of
++     * {@code bindContent} says that the view held content of another set of profiles: it clears
++     * what the new content does not overwrite. It takes hidden APIs, so only the quickstep build implements the withholding.
++     */
++    public void withholdForProfiles(
++            View view, List<UserHandle> users, Consumer<Boolean> bindContent) {
++        bindContent.accept(false);
++    }
++
+     private static Intent createMarketIntent(String packageName) {
+         return new Intent(Intent.ACTION_VIEW)
+                 .setData(new Uri.Builder()
+-- 
+2.47.3
+

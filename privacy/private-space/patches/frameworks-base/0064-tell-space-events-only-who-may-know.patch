@@ -1,0 +1,326 @@
+From b4076b9de7a6797eb8ec6f18dbdd2d8ed88bb4c9 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:06:58 +0100
+Subject: [PATCH] security: tell the events of a Private Space only to who may
+ know it
+
+PS-REV-77. The profile available, unavailable, added, removed, accessible and inaccessible broadcasts, USER_STOPPED and USER_INFO_CHANGED had no receiver permission and named the space and each of its unlocks and locks. For a hidden profile they are now sent with a receiver filter: the space itself, core services, holders of MANAGE_USERS, INTERACT_ACROSS_USERS or ACCESS_HIDDEN_PROFILES_FULL and the home of the parent with ACCESS_HIDDEN_PROFILES. UserControllerTest has a case for USER_STOPPED; no run reaches the code yet.
+
+Consumers: getHiddenProfileReceiverFilter, new, used by UserController.broadcastUserEvent; UMS uses the same filter in sendToProfileAudience (availability, info changed, added, removed). Every other user takes the upstream call unchanged. The filter runs under the activity manager lock and only checks permissions; users and the home role are read on the sending thread. The launcher, SystemUI and Settings hold one of the classes.
+Same pattern: USER_ADDED, USER_REMOVED, USER_STOPPING, USER_STARTING and USER_SWITCHED demand a permission of the same classes; USER_STARTED, USER_UNLOCKED, boot and background broadcasts go to the profile itself; the MANAGED_PROFILE broadcasts are never of a private profile.
+---
+ .../com/android/server/am/UserController.java |  44 ++++++--
+ .../server/pm/UserManagerInternal.java        |   9 ++
+ .../android/server/pm/UserManagerService.java | 106 +++++++++++++++++-
+ .../android/server/am/UserControllerTest.java |  26 +++++
+ 4 files changed, 172 insertions(+), 13 deletions(-)
+
+diff --git a/services/core/java/com/android/server/am/UserController.java b/services/core/java/com/android/server/am/UserController.java
+index 6cebb85..1617219 100644
+--- a/services/core/java/com/android/server/am/UserController.java
++++ b/services/core/java/com/android/server/am/UserController.java
+@@ -169,6 +169,7 @@ import java.util.concurrent.TimeUnit;
+ import java.util.concurrent.atomic.AtomicBoolean;
+ import java.util.concurrent.atomic.AtomicInteger;
+ import java.util.function.BiConsumer;
++import java.util.function.BiFunction;
+ 
+ /**
+  * Helper class for {@link ActivityManagerService} responsible for multi-user functionality.
+@@ -2042,10 +2043,7 @@ class UserController implements Handler.Callback {
+         intent.addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY
+                 | Intent.FLAG_RECEIVER_FOREGROUND);
+         intent.putExtra(Intent.EXTRA_USER_HANDLE, userId);
+-        mInjector.broadcastIntent(intent,
+-                null, null, 0, null, null, null, AppOpsManager.OP_NONE,
+-                null, false, MY_PID, SYSTEM_UID, Binder.getCallingUid(),
+-                Binder.getCallingPid(), UserHandle.USER_ALL);
++        broadcastUserEvent(intent, userId, UserHandle.USER_ALL);
+ 
+         // Send PROFILE_INACCESSIBLE broadcast if a profile was stopped
+         final UserInfo userInfo = getUserInfo(userId);
+@@ -3978,11 +3976,26 @@ class UserController implements Handler.Callback {
+         intent.putExtra(Intent.EXTRA_USER, UserHandle.of(userId));
+         intent.addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY
+                 | Intent.FLAG_RECEIVER_FOREGROUND);
+-        mInjector.broadcastIntent(intent, /* resolvedType= */ null, /* resultTo= */
+-                null, /* resultCode= */ 0, /* resultData= */ null, /* resultExtras= */
+-                null, /* requiredPermissions= */ null, AppOpsManager.OP_NONE, /* bOptions= */
+-                null, /* sticky= */ false, MY_PID, SYSTEM_UID,
+-                Binder.getCallingUid(), Binder.getCallingPid(), parentId);
++        broadcastUserEvent(intent, userId, parentId);
++    }
++
++    /**
++     * ObliviOS (ADR-462): an event of {@code aboutUserId} without a receiver permission. Of a hidden
++     * profile only a receiver that may know the profile is told.
++     */
++    private void broadcastUserEvent(Intent intent, @UserIdInt int aboutUserId,
++            @CanBeALL @UserIdInt int toUserId) {
++        final BiFunction<Integer, Bundle, Bundle> filter =
++                mInjector.getUserManagerInternal().getHiddenProfileReceiverFilter(aboutUserId);
++        if (filter != null) {
++            mInjector.broadcastIntentFiltered(intent, toUserId, filter);
++            return;
++        }
++        mInjector.broadcastIntent(intent, /* resolvedType= */ null, /* resultTo= */ null,
++                /* resultCode= */ 0, /* resultData= */ null, /* resultExtras= */ null,
++                /* requiredPermissions= */ null, AppOpsManager.OP_NONE, /* bOptions= */ null,
++                /* sticky= */ false, MY_PID, SYSTEM_UID,
++                Binder.getCallingUid(), Binder.getCallingPid(), toUserId);
+     }
+ 
+     @CanBeALL @UserIdInt int handleIncomingUser(int callingPid, int callingUid,
+@@ -5174,6 +5187,19 @@ class UserController implements Handler.Callback {
+             }
+         }
+ 
++        /** A broadcast of the system with a receiver filter, see broadcastUserEvent. */
++        protected void broadcastIntentFiltered(Intent intent, @CanBeALL @UserIdInt int userId,
++                BiFunction<Integer, Bundle, Bundle> filter) {
++            final long ident = Binder.clearCallingIdentity();
++            try {
++                LocalServices.getService(ActivityManagerInternal.class).broadcastIntentWithCallback(
++                        intent, /* resultTo= */ null, /* requiredPermissions= */ null, userId,
++                        /* appIdAllowList= */ null, filter, /* bOptions= */ null);
++            } finally {
++                Binder.restoreCallingIdentity(ident);
++            }
++        }
++
+         int checkCallingPermission(String permission) {
+             return mService.checkCallingPermission(permission);
+         }
+diff --git a/services/core/java/com/android/server/pm/UserManagerInternal.java b/services/core/java/com/android/server/pm/UserManagerInternal.java
+index 8052bb3..6bf27e9 100644
+--- a/services/core/java/com/android/server/pm/UserManagerInternal.java
++++ b/services/core/java/com/android/server/pm/UserManagerInternal.java
+@@ -40,6 +40,7 @@ import java.lang.annotation.Retention;
+ import java.lang.annotation.RetentionPolicy;
+ import java.util.List;
+ import java.util.Map;
++import java.util.function.BiFunction;
+ 
+ /**
+  * @hide Only for use within the system server.
+@@ -700,6 +701,14 @@ public abstract class UserManagerInternal {
+      */
+     public abstract boolean hidesProfileFromCaller(int callingUid, @UserIdInt int targetUserId);
+ 
++    /**
++     * ObliviOS (ADR-462): for a broadcast that names a hidden profile, the receiver filter that
++     * leaves out who may not know it; null for any other user. Not to be called under the activity
++     * manager lock.
++     */
++    public abstract @Nullable BiFunction<Integer, Bundle, Bundle> getHiddenProfileReceiverFilter(
++            @UserIdInt int userId);
++
+     /**
+      * ObliviOS (PS-REV-29, ADR-274): asynchronously locks and stops any unlocked Private Space of
+      * {@code parentUserId} with immediate CE key eviction on Duress decoy switch.
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index 8d10f1d..b09915f 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -239,6 +239,7 @@ import java.util.Map;
+ import java.util.Objects;
+ import java.util.Optional;
+ import java.util.Set;
++import java.util.function.BiFunction;
+ import java.util.concurrent.ConcurrentHashMap;
+ import java.util.concurrent.CountDownLatch;
+ import java.util.concurrent.LinkedBlockingQueue;
+@@ -2465,8 +2466,95 @@ public class UserManagerService extends IUserManager.Stub {
+                                 : Intent.ACTION_PROFILE_AVAILABLE,
+                         String.valueOf(profileInfo.getUserHandle().getIdentifier()) /* key */)
+                 .toBundle();
+-        mContext.sendBroadcastAsUser(availabilityIntent, parentHandle, /* receiverPermission= */
+-                null, options);
++        if (!sendToProfileAudience(availabilityIntent, parentHandle, profileInfo.id, options)) {
++            mContext.sendBroadcastAsUser(availabilityIntent, parentHandle,
++                    /* receiverPermission= */ null, options);
++        }
++    }
++
++    /**
++     * ObliviOS (ADR-462): a broadcast without a receiver permission that names a hidden profile is
++     * sent with a receiver filter, so that only a caller class that may know the profile gets it.
++     * False, and nothing sent, for any other user: the caller sends it as upstream does.
++     */
++    private boolean sendToProfileAudience(Intent intent, UserHandle to,
++            @UserIdInt int aboutUserId, @Nullable Bundle options) {
++        final BiFunction<Integer, Bundle, Bundle> filter =
++                hiddenProfileReceiverFilter(aboutUserId);
++        if (filter == null) {
++            return false;
++        }
++        final ActivityManagerInternal am = getActivityManagerInternal();
++        if (am == null) {
++            Slog.w(LOG_TAG, "No activity manager, " + intent.getAction() + " is not sent");
++            return true;
++        }
++        final long ident = Binder.clearCallingIdentity();
++        try {
++            am.broadcastIntentWithCallback(intent, /* resultTo= */ null,
++                    /* requiredPermissions= */ null, to.getIdentifier(),
++                    /* appIdAllowList= */ null, filter, options);
++        } finally {
++            Binder.restoreCallingIdentity(ident);
++        }
++        return true;
++    }
++
++    /**
++     * Null when {@code userId} is not a hidden profile. The delivery calls the filter under the
++     * activity manager lock, so the users and the home role are read here, on the sending thread,
++     * and the filter only checks permissions.
++     */
++    private @Nullable BiFunction<Integer, Bundle, Bundle> hiddenProfileReceiverFilter(
++            @UserIdInt int userId) {
++        if (!isHiddenProfileId(userId)) {
++            return null;
++        }
++        final ArraySet<Integer> homeUids = homeRoleUids(getProfileParentIdUnchecked(userId));
++        return (receiverUid, extras) ->
++                UserHandle.getUserId(receiverUid) == userId
++                        || receiverMayKnowHiddenProfiles(receiverUid, homeUids) ? extras : null;
++    }
++
++    private ArraySet<Integer> homeRoleUids(@UserIdInt int userId) {
++        final ArraySet<Integer> uids = new ArraySet<>();
++        final long ident = Binder.clearCallingIdentity();
++        try {
++            final RoleManager roles = mContext.getSystemService(RoleManager.class);
++            if (roles != null) {
++                for (String packageName : roles.getRoleHoldersAsUser(RoleManager.ROLE_HOME,
++                        UserHandle.of(userId))) {
++                    uids.add(getPackageManagerInternal().getPackageUid(packageName, 0, userId));
++                }
++            }
++        } catch (RuntimeException e) {
++            // The launcher then misses the event; nobody learns more than before.
++            Slog.w(LOG_TAG, "No home role holders of user " + userId, e);
++        } finally {
++            Binder.restoreCallingIdentity(ident);
++        }
++        return uids;
++    }
++
++    /** The classes of {@link HiddenProfileGate#mayKnow}, for the receiver of a broadcast. */
++    private boolean receiverMayKnowHiddenProfiles(int uid, ArraySet<Integer> homeUids) {
++        return HiddenProfileGate.mayKnow(new HiddenProfileGate.Caller() {
++            @Override
++            public boolean isSystemOrRoot() {
++                // Also the core services with an id of their own, such as phone and bluetooth.
++                return UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID;
++            }
++
++            @Override
++            public boolean has(String permission) {
++                return hasPermissionGranted(permission, uid);
++            }
++
++            @Override
++            public boolean isHomeRoleHolder() {
++                return homeUids.contains(uid);
++            }
++        });
+     }
+ 
+     @Override
+@@ -4152,7 +4240,9 @@ public class UserManagerService extends IUserManager.Stub {
+         Intent changedIntent = new Intent(Intent.ACTION_USER_INFO_CHANGED);
+         changedIntent.putExtra(Intent.EXTRA_USER_HANDLE, userId);
+         changedIntent.addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY);
+-        mContext.sendBroadcastAsUser(changedIntent, UserHandle.ALL);
++        if (!sendToProfileAudience(changedIntent, UserHandle.ALL, userId, /* options= */ null)) {
++            mContext.sendBroadcastAsUser(changedIntent, UserHandle.ALL);
++        }
+ 
+         // This intent allow system UI apps to refresh the content even if process was freezed.
+         Intent bgIntent = new Intent(Intent.ACTION_USER_INFO_CHANGED_BACKGROUND);
+@@ -8048,7 +8138,9 @@ public class UserManagerService extends IUserManager.Stub {
+         intent.putExtra(Intent.EXTRA_USER, UserHandle.of(userId));
+         intent.addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY
+                 | Intent.FLAG_RECEIVER_FOREGROUND);
+-        mContext.sendBroadcastAsUser(intent, parentHandle, /* receiverPermission= */null);
++        if (!sendToProfileAudience(intent, parentHandle, userId, /* options= */ null)) {
++            mContext.sendBroadcastAsUser(intent, parentHandle, /* receiverPermission= */null);
++        }
+     }
+ 
+     private void sendManagedProfileRemovedBroadcast(@UserIdInt int parentUserId,
+@@ -9794,6 +9886,12 @@ public class UserManagerService extends IUserManager.Stub {
+             }
+         }
+ 
++        @Override
++        public @Nullable BiFunction<Integer, Bundle, Bundle> getHiddenProfileReceiverFilter(
++                @UserIdInt int userId) {
++            return hiddenProfileReceiverFilter(userId);
++        }
++
+         @Override
+         public boolean hidesProfileFromCaller(int callingUid, @UserIdInt int targetUserId) {
+             return HiddenProfileGate.hides(
+diff --git a/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java b/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
+index 5289b24..5be9dd2 100644
+--- a/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
++++ b/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
+@@ -151,6 +151,7 @@ import java.util.LinkedHashSet;
+ import java.util.List;
+ import java.util.Locale;
+ import java.util.Set;
++import java.util.function.BiFunction;
+ import java.util.stream.Collectors;
+ import java.util.stream.Stream;
+ 
+@@ -3137,6 +3138,24 @@ public class UserControllerTest {
+         verify(mInjector).lockDeviceNowAndWaitForKeyguardShown();
+     }
+ 
++    /** ObliviOS (ADR-462): the events of a hidden profile go out with the receiver filter. */
++    @Test
++    public void testStopUser_hiddenProfileEventsCarryReceiverFilter() throws Exception {
++        final BiFunction<Integer, Bundle, Bundle> filter = (uid, extras) -> null;
++        when(mInjector.mUserManagerInternalMock.getHiddenProfileReceiverFilter(TEST_USER_ID1))
++                .thenReturn(filter);
++        setUpAndStartUserInBackground(TEST_USER_ID1);
++        mInjector.mSentIntents.clear();
++
++        assertUserLockedOrUnlockedAfterStopping(TEST_USER_ID1,
++                /* allowDelayedLocking= */ false, /* keyEvictedCallback= */ null,
++                /* expectLocking= */ true);
++
++        assertThat(mInjector.mFilteredActions).contains(Intent.ACTION_USER_STOPPED);
++        assertThat(mInjector.mSentIntents.stream().map(Intent::getAction))
++                .doesNotContain(Intent.ACTION_USER_STOPPED);
++    }
++
+     private void setUpAndStartUserInBackground(int userId) throws Exception {
+         setUpUser(userId, DEFAULT_USER_FLAGS);
+         mUserController.startUser(userId, USER_START_MODE_BACKGROUND);
+@@ -3400,6 +3419,7 @@ public class UserControllerTest {
+         public final HandlerThread mHandlerThread;
+         public final UserManagerService mUserManagerMock;
+         public final List<Intent> mSentIntents = new ArrayList<>();
++        public final List<String> mFilteredActions = new ArrayList<>();
+ 
+         private final TestHandler mUiHandler;
+ 
+@@ -3563,6 +3583,12 @@ public class UserControllerTest {
+             Log.i(TAG, "updateUserConfiguration");
+         }
+ 
++        @Override
++        protected void broadcastIntentFiltered(Intent intent, int userId,
++                BiFunction<Integer, Bundle, Bundle> filter) {
++            mFilteredActions.add(intent.getAction());
++        }
++
+         @Override
+         protected int broadcastIntent(Intent intent, String resolvedType,
+                 IIntentReceiver resultTo, int resultCode, String resultData, Bundle resultExtras,
+-- 
+2.47.3
+

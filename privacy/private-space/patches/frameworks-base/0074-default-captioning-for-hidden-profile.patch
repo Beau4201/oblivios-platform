@@ -1,0 +1,42 @@
+From 71894602b58bcfc571b98c02a32d0afa7738737c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:06:58 +0100
+Subject: [PATCH] security: answer the captioning setting of a hidden profile
+ with the default (PS-REV-68)
+
+isSystemAudioCaptioningUiEnabled read a secure setting of any user under a
+cleared identity, without a permission. Not run.
+
+Consumers: SystemUI's volume dialog, which may know the profile.
+Same pattern: the setter demands SET_SYSTEM_AUDIO_CAPTION.
+---
+ .../android/server/accessibility/CaptioningManagerImpl.java | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/services/accessibility/java/com/android/server/accessibility/CaptioningManagerImpl.java b/services/accessibility/java/com/android/server/accessibility/CaptioningManagerImpl.java
+index 0fc6c8d..031171a 100644
+--- a/services/accessibility/java/com/android/server/accessibility/CaptioningManagerImpl.java
++++ b/services/accessibility/java/com/android/server/accessibility/CaptioningManagerImpl.java
+@@ -21,6 +21,8 @@ import android.os.Binder;
+ import android.provider.Settings;
+ import android.view.accessibility.CaptioningManager;
+ 
++import com.android.server.pm.RemoteUidQuery;
++
+ /**
+  * Implementation class for CaptioningManager's interface that need system server identity.
+  */
+@@ -58,6 +60,10 @@ public class CaptioningManagerImpl implements CaptioningManager.SystemAudioCapti
+      */
+     @Override
+     public boolean isSystemAudioCaptioningUiEnabled(int userId) {
++        // ObliviOS (ADR-462): a hidden profile has the default, as an unused id has.
++        if (!RemoteUidQuery.mayTell(Binder.getCallingUid(), userId)) {
++            return SYSTEM_AUDIO_CAPTIONING_UI_DEFAULT_ENABLED;
++        }
+         final long identity = Binder.clearCallingIdentity();
+         try {
+             return Settings.Secure.getIntForUser(mContext.getContentResolver(),
+-- 
+2.47.3
+

@@ -1,0 +1,49 @@
+From 9089dea7e10e87a724b96d13571ebb3b01961c7b Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:06:58 +0100
+Subject: [PATCH] security: close the drag clipboard policy until it is set
+ (BGT-REV-05)
+
+A drag state answered export and import as allowed until its policy was set.
+The one creation site sets it before use, so nothing changes today. Not run.
+
+Consumers: DragDropController.performDrag, which sets the policy.
+Same pattern: none; the other policy reads of 0054 fail closed.
+---
+ services/core/java/com/android/server/wm/DragState.java | 6 ++----
+ 1 file changed, 2 insertions(+), 4 deletions(-)
+
+diff --git a/services/core/java/com/android/server/wm/DragState.java b/services/core/java/com/android/server/wm/DragState.java
+index 7f1dd15..95b633d 100644
+--- a/services/core/java/com/android/server/wm/DragState.java
++++ b/services/core/java/com/android/server/wm/DragState.java
+@@ -110,8 +110,7 @@ class DragState {
+     int mUid;
+     int mSourceUserId;
+     boolean mCrossProfileCopyAllowed;
+-    private boolean mExportAllowed = true;
+-    private boolean mClipboardPolicyPreloaded;
++    private boolean mExportAllowed;
+     private final android.util.SparseBooleanArray mImportAllowed = new android.util.SparseBooleanArray();
+     ClipData mData;
+     ClipDescription mDataDescription;
+@@ -654,7 +653,6 @@ class DragState {
+                 mImportAllowed.put(importAllowedByUser.keyAt(i), importAllowedByUser.valueAt(i));
+             }
+         }
+-        mClipboardPolicyPreloaded = true;
+     }
+ 
+     // ObliviOS (ADR-462): read preloaded target setting under mGlobalLock with no IPC;
+@@ -664,7 +662,7 @@ class DragState {
+         if (index >= 0) {
+             return mImportAllowed.valueAt(index);
+         }
+-        return !mClipboardPolicyPreloaded;
++        return false;
+     }
+ 
+     private boolean targetWindowSupportsGlobalDrag(WindowState targetWin) {
+-- 
+2.47.3
+

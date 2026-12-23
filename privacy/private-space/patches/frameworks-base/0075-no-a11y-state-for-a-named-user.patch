@@ -1,0 +1,49 @@
+From c4b68ca322987ad5b02f31e3337d5dddca5ea1b2 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:06:58 +0100
+Subject: [PATCH] security: keep no accessibility state for a user id an app
+ names (PS-REV-69)
+
+isAccessibilityServiceTargetAllowed, which needs no permission, created and
+kept a state for every id it was given. It now reads an existing state or a
+passing one, and a hidden profile gets the passing one. Not run; no test added.
+
+Consumers: the method and sendRestrictedDialogIntent, which asks it first. A
+user without a state is permitted, as before.
+Same pattern: every other caller of getUserStateLocked passes a user of the
+system's own or one tested by a permission.
+---
+ .../accessibility/AccessibilityManagerService.java       | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
+index 7aad47a..858b6af 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
+@@ -219,6 +219,7 @@ import com.android.server.accessibility.magnification.MagnificationController;
+ import com.android.server.accessibility.magnification.MagnificationProcessor;
+ import com.android.server.accessibility.magnification.MagnificationScaleProvider;
+ import com.android.server.inputmethod.InputMethodManagerInternal;
++import com.android.server.pm.RemoteUidQuery;
+ import com.android.server.pm.UserManagerInternal;
+ import com.android.server.policy.WindowManagerPolicy;
+ import com.android.server.statusbar.StatusBarManagerInternal;
+@@ -5719,8 +5720,14 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+     @Override
+     @RequiresNoPermission
+     public boolean isAccessibilityServiceTargetAllowed(AccessibilityServiceInfo info, int userId) {
++        // ObliviOS (ADR-462): the caller names any user id. No state is kept for it, and a hidden
++        // profile is answered from an empty one, as an unused id is.
++        final boolean mayTell = RemoteUidQuery.mayTell(Binder.getCallingUid(), userId);
+         synchronized (mLock) {
+-            final AccessibilityUserState userState = getUserStateLocked(userId);
++            AccessibilityUserState userState = mayTell ? mUserStates.get(userId) : null;
++            if (userState == null) {
++                userState = new AccessibilityUserState(userId, mContext, this);
++            }
+             return userState.isAccessibilityFeaturePermittedLocked(
+                     info.getComponentName().flattenToString());
+         }
+-- 
+2.47.3
+

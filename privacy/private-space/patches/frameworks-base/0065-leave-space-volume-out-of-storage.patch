@@ -1,0 +1,171 @@
+From 1e2b6d0d367b4817a3cfb7994ccbc823b09a90b5 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:06:58 +0100
+Subject: [PATCH] security: leave the volume of a Private Space out of the
+ storage answers
+
+PS-REV-78. getVolumes and every storage event listener had no user test, so any app read the emulated volume of the space, with its user id and state. The getter and each listener now answer only about users the caller may know. RemoteUidQuery.mayTell is the shared rule. No run reaches the code.
+
+Consumers: getVolumes is read in process by DynamicSystemService (physical volumes) and StatsPullAtomService (system identity); apps through StorageManager. Listeners registered by system services carry the system uid. MediaProvider, Settings and SystemUI hold a class that may know the profile; the providers of the space run as the space.
+Same pattern: onStorageStateChanged named the path of the space and is filtered too; disk and record events name no user. The volume broadcasts go to the owner of the volume or demand WRITE_MEDIA_STORAGE; getVolumeList demands INTERACT_ACROSS_USERS for another user; isAppIoBlocked is PS-REV-66.
+---
+ .../android/server/StorageManagerService.java | 49 +++++++++++++++----
+ .../com/android/server/pm/RemoteUidQuery.java | 19 ++++---
+ 2 files changed, 52 insertions(+), 16 deletions(-)
+
+diff --git a/services/core/java/com/android/server/StorageManagerService.java b/services/core/java/com/android/server/StorageManagerService.java
+index e180d04..6df81f1 100644
+--- a/services/core/java/com/android/server/StorageManagerService.java
++++ b/services/core/java/com/android/server/StorageManagerService.java
+@@ -161,6 +161,7 @@ import com.android.modules.utils.TypedXmlSerializer;
+ import com.android.server.flags.Flags;
+ import com.android.server.memory.ZramMaintenance;
+ import com.android.server.pm.Installer;
++import com.android.server.pm.RemoteUidQuery;
+ import com.android.server.pm.UserManagerInternal;
+ import com.android.server.storage.AppFuseBridge;
+ import com.android.server.storage.ImmutableVolumeInfo;
+@@ -1316,7 +1317,7 @@ class StorageManagerService extends IStorageManager.Stub
+                     mHandler.obtainMessage(H_VOLUME_BROADCAST, userVol).sendToTarget();
+ 
+                     final String envState = VolumeInfo.getEnvironmentForState(vol.getState());
+-                    mCallbacks.notifyStorageStateChanged(userVol.getPath(), envState, envState);
++                    mCallbacks.notifyStorageStateChanged(userVol, envState, envState);
+                 }
+             }
+             mSystemUnlockedUsers = ArrayUtils.appendInt(mSystemUnlockedUsers, userId);
+@@ -1893,7 +1894,7 @@ class StorageManagerService extends IStorageManager.Stub
+                                 false);
+                         mHandler.obtainMessage(H_VOLUME_BROADCAST, userVol).sendToTarget();
+ 
+-                        mCallbacks.notifyStorageStateChanged(userVol.getPath(), oldStateEnv,
++                        mCallbacks.notifyStorageStateChanged(userVol, oldStateEnv,
+                                 newStateEnv);
+                     }
+                 }
+@@ -2400,7 +2401,7 @@ class StorageManagerService extends IStorageManager.Stub
+ 
+     @Override
+     public void registerListener(IStorageEventListener listener) {
+-        mCallbacks.register(listener);
++        mCallbacks.register(listener, Binder.getCallingUid());
+     }
+ 
+     @Override
+@@ -4136,13 +4137,23 @@ class StorageManagerService extends IStorageManager.Stub
+ 
+     @Override
+     public VolumeInfo[] getVolumes(int flags) {
++        final VolumeInfo[] all;
+         synchronized (mLock) {
+-            final VolumeInfo[] res = new VolumeInfo[mVolumes.size()];
++            all = new VolumeInfo[mVolumes.size()];
+             for (int i = 0; i < mVolumes.size(); i++) {
+-                res[i] = mVolumes.valueAt(i).getVolumeInfo();
++                all[i] = mVolumes.valueAt(i).getVolumeInfo();
+             }
+-            return res;
+         }
++        // ObliviOS (ADR-462): the volume of a hidden profile names the profile, so it is left out
++        // for who may not know it. Outside mLock.
++        final int callingUid = Binder.getCallingUid();
++        final ArrayList<VolumeInfo> res = new ArrayList<>(all.length);
++        for (VolumeInfo vol : all) {
++            if (RemoteUidQuery.mayTell(callingUid, vol.getMountUserId())) {
++                res.add(vol);
++            }
++        }
++        return res.toArray(new VolumeInfo[0]);
+     }
+ 
+     @Override
+@@ -4708,8 +4719,8 @@ class StorageManagerService extends IStorageManager.Stub
+             super(looper);
+         }
+ 
+-        public void register(IStorageEventListener callback) {
+-            mCallbacks.register(callback);
++        public void register(IStorageEventListener callback, int uid) {
++            mCallbacks.register(callback, uid);
+         }
+ 
+         public void unregister(IStorageEventListener callback) {
+@@ -4722,6 +4733,11 @@ class StorageManagerService extends IStorageManager.Stub
+             final int n = mCallbacks.beginBroadcast();
+             for (int i = 0; i < n; i++) {
+                 final IStorageEventListener callback = mCallbacks.getBroadcastItem(i);
++                // ObliviOS (ADR-462): no event of a hidden profile to who may not know it.
++                if (!RemoteUidQuery.mayTell((Integer) mCallbacks.getBroadcastCookie(i),
++                        userIdOf(msg.what, args))) {
++                    continue;
++                }
+                 try {
+                     invokeCallback(callback, msg.what, args);
+                 } catch (RemoteException ignored) {
+@@ -4731,6 +4747,17 @@ class StorageManagerService extends IStorageManager.Stub
+             args.recycle();
+         }
+ 
++        /** The user an event is about; {@link UserHandle#USER_NULL} for an event of no user. */
++        private static int userIdOf(int what, SomeArgs args) {
++            if (what == MSG_STORAGE_STATE_CHANGED) {
++                return args.argi1;
++            }
++            if (what == MSG_VOLUME_STATE_CHANGED) {
++                return ((WatchedVolumeInfo) args.arg1).getMountUserId();
++            }
++            return UserHandle.USER_NULL;
++        }
++
+         private void invokeCallback(IStorageEventListener callback, int what, SomeArgs args)
+                 throws RemoteException {
+             switch (what) {
+@@ -4763,9 +4790,11 @@ class StorageManagerService extends IStorageManager.Stub
+             }
+         }
+ 
+-        private void notifyStorageStateChanged(String path, String oldState, String newState) {
++        private void notifyStorageStateChanged(StorageVolume volume, String oldState,
++                String newState) {
+             final SomeArgs args = SomeArgs.obtain();
+-            args.arg1 = path;
++            args.argi1 = volume.getOwner().getIdentifier();
++            args.arg1 = volume.getPath();
+             args.arg2 = oldState;
+             args.arg3 = newState;
+             obtainMessage(MSG_STORAGE_STATE_CHANGED, args).sendToTarget();
+diff --git a/services/core/java/com/android/server/pm/RemoteUidQuery.java b/services/core/java/com/android/server/pm/RemoteUidQuery.java
+index 92c5f44..4ec71e3 100644
+--- a/services/core/java/com/android/server/pm/RemoteUidQuery.java
++++ b/services/core/java/com/android/server/pm/RemoteUidQuery.java
+@@ -99,14 +99,21 @@ public final class RemoteUidQuery {
+         return answered == userId ? uid : UserHandle.getUid(answered, UserHandle.getAppId(uid));
+     }
+ 
+-    private static int answerUserId(int userId) {
+-        final int callingUid = Binder.getCallingUid();
++    /**
++     * Whether {@code uid} may be told about {@code userId}. Not to be called under a lock: the
++     * answer for a hidden profile asks for permissions and the home role.
++     */
++    public static boolean mayTell(int uid, int userId) {
+         // Core services and native daemons, such as audio and camera, ask about any app.
+-        if (UserHandle.getAppId(callingUid) < Process.FIRST_APPLICATION_UID
+-                || userId == UserHandle.getUserId(callingUid)) {
+-            return userId;
++        if (UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID
++                || userId == UserHandle.getUserId(uid)) {
++            return true;
+         }
+         final UserManagerInternal um = LocalServices.getService(UserManagerInternal.class);
+-        return um != null && !um.hidesProfileFromCaller(callingUid, userId) ? userId : NO_USER_ID;
++        return um != null && !um.hidesProfileFromCaller(uid, userId);
++    }
++
++    private static int answerUserId(int userId) {
++        return mayTell(Binder.getCallingUid(), userId) ? userId : NO_USER_ID;
+     }
+ }
+-- 
+2.47.3
+

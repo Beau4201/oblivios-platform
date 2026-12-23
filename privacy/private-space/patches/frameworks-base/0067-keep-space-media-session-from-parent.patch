@@ -1,0 +1,491 @@
+From c30fabe350a7417775f4a96a07744999395bd442 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:06:58 +0100
+Subject: [PATCH] security: keep the media session of a Private Space out of
+ the parent's answers
+
+PS-REV-82. A profile shares the media record of its parent, so a notification
+listener of user 0 got the package and token of the space's player, and the
+space's media button receiver was written to a secure setting of user 0. A
+caller that may not know the profile is now answered with the last media button
+session it may know, as if the other one did not exist; a listener is told only
+when that answer changes, and its right to know is fixed at registration. The
+receiver of such a session is never stored. A hardware media button still
+reaches the player. No run reaches the code and no host test covers this
+service.
+
+Consumers: the media button session is read by getMediaKeyEventSession,
+getMediaKeyEventSessionPackageName, the session changed listeners and the
+dispatched key listeners, each changed; SystemUI may know the profile.
+mayKnowHiddenProfiles is new in UserManagerInternal and RemoteUidQuery.
+Same pattern: getSessions and the session2 tokens are filtered by user;
+pushSessionsChanged reaches only listeners of that user or of all users; the
+remote volume callback demands STATUS_BAR_SERVICE. MediaRouter2 was not read.
+---
+ .../server/media/MediaSessionService.java     | 192 +++++++++++++++---
+ .../com/android/server/pm/RemoteUidQuery.java |  12 ++
+ .../server/pm/UserManagerInternal.java        |   7 +
+ .../android/server/pm/UserManagerService.java |   6 +
+ 4 files changed, 185 insertions(+), 32 deletions(-)
+
+diff --git a/services/core/java/com/android/server/media/MediaSessionService.java b/services/core/java/com/android/server/media/MediaSessionService.java
+index 7f5903f..4b17766 100644
+--- a/services/core/java/com/android/server/media/MediaSessionService.java
++++ b/services/core/java/com/android/server/media/MediaSessionService.java
+@@ -45,6 +45,7 @@ import android.content.Intent;
+ import android.content.IntentFilter;
+ import android.content.pm.PackageManager;
+ import android.content.pm.PackageManagerInternal;
++import android.content.pm.UserProperties;
+ import android.media.AudioAttributes;
+ import android.media.AudioManager;
+ import android.media.AudioPlaybackConfiguration;
+@@ -87,6 +88,7 @@ import android.service.notification.StatusBarNotification;
+ import android.speech.RecognizerIntent;
+ import android.text.TextUtils;
+ import android.util.Log;
++import android.util.Pair;
+ import android.util.SparseArray;
+ import android.util.SparseIntArray;
+ import android.view.KeyEvent;
+@@ -99,6 +101,8 @@ import com.android.server.LocalServices;
+ import com.android.server.SystemService;
+ import com.android.server.Watchdog;
+ import com.android.server.Watchdog.Monitor;
++import com.android.server.pm.RemoteUidQuery;
++import com.android.server.pm.UserManagerInternal;
+ 
+ import java.io.FileDescriptor;
+ import java.io.PrintWriter;
+@@ -232,6 +236,7 @@ public class MediaSessionService extends SystemService implements Monitor {
+     private MediaSessionPolicyProvider mCustomMediaSessionPolicyProvider;
+     private MediaKeyDispatcher mCustomMediaKeyDispatcher;
+ 
++    private UserManagerInternal mUserManagerInternal;
+     private MediaCommunicationManager mCommunicationManager;
+     private final MediaCommunicationManager.SessionCallback mSession2TokenCallback =
+             new MediaCommunicationManager.SessionCallback() {
+@@ -273,6 +278,8 @@ public class MediaSessionService extends SystemService implements Monitor {
+ 
+     @Override
+     public void onStart() {
++        // Before the binder service and the user records, which read it.
++        mUserManagerInternal = LocalServices.getService(UserManagerInternal.class);
+         publishBinderService(Context.MEDIA_SESSION_SERVICE, mSessionManagerImpl);
+         Watchdog.getInstance().addMonitor(this);
+         mKeyguardManager = (KeyguardManager) mContext.getSystemService(Context.KEYGUARD_SERVICE);
+@@ -429,6 +436,7 @@ public class MediaSessionService extends SystemService implements Monitor {
+                     // because it or other system components might have been the lastly played media
+                     // app.
+                     user.mPriorityStack.removeSession(record);
++                    user.forgetShownButtonSessionLocked(record);
+                 }
+             }
+         }
+@@ -702,6 +710,7 @@ public class MediaSessionService extends SystemService implements Monitor {
+         } else {
+             if (user != null) {
+                 user.mPriorityStack.removeSession(session);
++                user.forgetShownButtonSessionLocked(session);
+             }
+         }
+ 
+@@ -1257,6 +1266,25 @@ public class MediaSessionService extends SystemService implements Monitor {
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): a hidden profile shares the record of its parent. In process, so it may be
++     * asked under mLock.
++     */
++    private boolean isHiddenProfile(int userId) {
++        final UserProperties properties = mUserManagerInternal.getUserProperties(userId);
++        return properties != null && properties.getProfileApiVisibility()
++                == UserProperties.PROFILE_API_VISIBILITY_HIDDEN;
++    }
++
++    /**
++     * Whether the session of {@code sessionUserId} is left out for a listener that was registered by
++     * {@code uid}.
++     */
++    private boolean isWithheldSession(int sessionUserId, int uid, boolean mayKnowHiddenProfiles) {
++        return !mayKnowHiddenProfiles && UserHandle.getUserId(uid) != sessionUserId
++                && isHiddenProfile(sessionUserId);
++    }
++
+     private FullUserRecord getFullUserRecordLocked(int userId) {
+         int fullUserId = mFullUserIds.get(userId, -1);
+         if (fullUserId < 0) {
+@@ -1347,6 +1375,10 @@ public class MediaSessionService extends SystemService implements Monitor {
+ 
+         private MediaButtonReceiverHolder mLastMediaButtonReceiverHolder;
+ 
++        // ObliviOS (ADR-462): the last media button session that is not of a hidden profile, the
++        // answer for who may not know one.
++        private MediaSessionRecordImpl mShownButtonSession;
++
+         private IOnVolumeKeyLongPressListener mOnVolumeKeyLongPressListener;
+         private int mOnVolumeKeyLongPressListenerUid;
+ 
+@@ -1364,6 +1396,14 @@ public class MediaSessionService extends SystemService implements Monitor {
+             mLastMediaButtonReceiverHolder =
+                     MediaButtonReceiverHolder.unflattenFromString(
+                             mContext, mediaButtonReceiverInfo);
++            // ObliviOS (ADR-462): a value of a hidden profile, or of a user that is gone, that an
++            // earlier build stored in the parent's settings is dropped.
++            if (mLastMediaButtonReceiverHolder != null
++                    && (!mUserManagerInternal.exists(mLastMediaButtonReceiverHolder.getUserId())
++                            || isHiddenProfile(mLastMediaButtonReceiverHolder.getUserId()))) {
++                mLastMediaButtonReceiverHolder = null;
++                Settings.Secure.putString(mContentResolver, MEDIA_BUTTON_RECEIVER, "");
++            }
+         }
+ 
+         public void destroySessionsForUserLocked(int userId) {
+@@ -1374,10 +1414,12 @@ public class MediaSessionService extends SystemService implements Monitor {
+         }
+ 
+         public void addOnMediaKeyEventDispatchedListenerLocked(
+-                IOnMediaKeyEventDispatchedListener listener, int uid) {
++                IOnMediaKeyEventDispatchedListener listener, int uid,
++                boolean mayKnowHiddenProfiles) {
+             IBinder cbBinder = listener.asBinder();
+             OnMediaKeyEventDispatchedListenerRecord cr =
+-                    new OnMediaKeyEventDispatchedListenerRecord(listener, uid);
++                    new OnMediaKeyEventDispatchedListenerRecord(listener, uid,
++                            mayKnowHiddenProfiles);
+             mOnMediaKeyEventDispatchedListeners.put(cbBinder, cr);
+             try {
+                 cbBinder.linkToDeath(cr, 0);
+@@ -1396,10 +1438,15 @@ public class MediaSessionService extends SystemService implements Monitor {
+         }
+ 
+         public void addOnMediaKeyEventSessionChangedListenerLocked(
+-                IOnMediaKeyEventSessionChangedListener listener, int uid) {
++                IOnMediaKeyEventSessionChangedListener listener, int uid,
++                boolean mayKnowHiddenProfiles) {
+             IBinder cbBinder = listener.asBinder();
+             OnMediaKeyEventSessionChangedListenerRecord cr =
+-                    new OnMediaKeyEventSessionChangedListenerRecord(listener, uid);
++                    new OnMediaKeyEventSessionChangedListenerRecord(listener, uid,
++                            mayKnowHiddenProfiles);
++            if (!mayKnowHiddenProfiles) {
++                cr.told = getButtonAnswerLocked(uid, false);
++            }
+             mOnMediaKeyEventSessionChangedListeners.put(cbBinder, cr);
+             try {
+                 cbBinder.linkToDeath(cr, 0);
+@@ -1458,6 +1505,15 @@ public class MediaSessionService extends SystemService implements Monitor {
+                 Log.d(TAG, "Media button session is changed to " + newMediaButtonSession);
+             }
+             synchronized (mLock) {
++                // ObliviOS (ADR-462): a session of a hidden profile neither replaces nor, when it
++                // goes, clears the one that is shown to who may not know the profile.
++                if (newMediaButtonSession != null
++                        && !isHiddenProfile(newMediaButtonSession.getUserId())) {
++                    mShownButtonSession = newMediaButtonSession;
++                } else if (newMediaButtonSession == null && (oldMediaButtonSession == null
++                        || !isHiddenProfile(oldMediaButtonSession.getUserId()))) {
++                    mShownButtonSession = null;
++                }
+                 if (oldMediaButtonSession != null) {
+                     mHandler.postSessionsChanged(oldMediaButtonSession);
+                 }
+@@ -1476,6 +1532,11 @@ public class MediaSessionService extends SystemService implements Monitor {
+                 return;
+             }
+             MediaSessionRecord sessionRecord = (MediaSessionRecord) record;
++            // ObliviOS (ADR-462): the receiver names a component and its user, and stays in the
++            // parent's settings after the profile is locked or removed, so it is not kept.
++            if (isHiddenProfile(record.getUserId())) {
++                return;
++            }
+             mLastMediaButtonReceiverHolder = sessionRecord.getMediaButtonReceiver();
+             String mediaButtonReceiverInfo = (mLastMediaButtonReceiverHolder == null)
+                     ? "" : mLastMediaButtonReceiverHolder.flattenToString();
+@@ -1485,24 +1546,24 @@ public class MediaSessionService extends SystemService implements Monitor {
+         }
+ 
+         private void pushAddressedPlayerChangedLocked(
+-                IOnMediaKeyEventSessionChangedListener callback) {
+-            try {
+-                MediaSessionRecordImpl mediaButtonSession = getMediaButtonSessionLocked();
+-                if (mediaButtonSession != null) {
+-                    if (mediaButtonSession instanceof MediaSessionRecord) {
+-                        MediaSessionRecord session1 = (MediaSessionRecord) mediaButtonSession;
+-                        callback.onMediaKeyEventSessionChanged(session1.getPackageName(),
+-                                session1.getSessionToken());
+-                    } else {
+-                        // TODO(jaewan): Implement
+-                    }
+-                } else if (mCurrentFullUserRecord.mLastMediaButtonReceiverHolder != null) {
+-                    String packageName =
+-                            mCurrentFullUserRecord.mLastMediaButtonReceiverHolder.getPackageName();
+-                    callback.onMediaKeyEventSessionChanged(packageName, null);
+-                } else {
+-                    callback.onMediaKeyEventSessionChanged("", null);
++                OnMediaKeyEventSessionChangedListenerRecord listenerRecord) {
++            final IOnMediaKeyEventSessionChangedListener callback = listenerRecord.callback;
++            final Pair<String, MediaSession.Token> answer = getButtonAnswerLocked(
++                    listenerRecord.uid, listenerRecord.mayKnowHiddenProfiles);
++            if (answer == null) {
++                // TODO(jaewan): Implement
++                return;
++            }
++            // ObliviOS (ADR-462): a listener that may not know a hidden profile is called only
++            // when its own answer changes, so that no call marks a change inside the profile.
++            if (!listenerRecord.mayKnowHiddenProfiles) {
++                if (answer.equals(listenerRecord.told)) {
++                    return;
+                 }
++                listenerRecord.told = answer;
++            }
++            try {
++                callback.onMediaKeyEventSessionChanged(answer.first, answer.second);
+             } catch (RemoteException e) {
+                 Log.w(TAG, "Failed to pushAddressedPlayerChangedLocked", e);
+             }
+@@ -1511,7 +1572,41 @@ public class MediaSessionService extends SystemService implements Monitor {
+         private void pushAddressedPlayerChangedLocked() {
+             for (OnMediaKeyEventSessionChangedListenerRecord cr
+                     : mOnMediaKeyEventSessionChangedListeners.values()) {
+-                pushAddressedPlayerChangedLocked(cr.callback);
++                pushAddressedPlayerChangedLocked(cr);
++            }
++        }
++
++        /**
++         * ObliviOS (ADR-462): the package and token of the media button session that a listener
++         * may be told of; null for a session2, of which nothing is told.
++         */
++        private Pair<String, MediaSession.Token> getButtonAnswerLocked(int uid,
++                boolean mayKnowHiddenProfiles) {
++            MediaSessionRecordImpl session = getMediaButtonSessionLocked();
++            if (session != null && isWithheldSession(session.getUserId(), uid,
++                    mayKnowHiddenProfiles)) {
++                session = mShownButtonSession;
++            }
++            if (session instanceof MediaSessionRecord) {
++                final MediaSessionRecord record = (MediaSessionRecord) session;
++                return Pair.create(record.getPackageName(), record.getSessionToken());
++            }
++            if (session != null) {
++                return null;
++            }
++            final MediaButtonReceiverHolder holder =
++                    mCurrentFullUserRecord.mLastMediaButtonReceiverHolder;
++            return Pair.create(holder == null ? "" : holder.getPackageName(), null);
++        }
++
++        /**
++         * ObliviOS (ADR-462): {@code session} left the stack. If it is the one shown while a
++         * session of a hidden profile is the button session, the stack reports no change.
++         */
++        private void forgetShownButtonSessionLocked(MediaSessionRecordImpl session) {
++            if (session == mShownButtonSession && !mPriorityStack.contains(session)) {
++                mShownButtonSession = null;
++                pushAddressedPlayerChangedLocked();
+             }
+         }
+ 
+@@ -1523,11 +1618,13 @@ public class MediaSessionService extends SystemService implements Monitor {
+         final class OnMediaKeyEventDispatchedListenerRecord implements IBinder.DeathRecipient {
+             public final IOnMediaKeyEventDispatchedListener callback;
+             public final int uid;
++            final boolean mayKnowHiddenProfiles;
+ 
+             OnMediaKeyEventDispatchedListenerRecord(IOnMediaKeyEventDispatchedListener callback,
+-                    int uid) {
++                    int uid, boolean mayKnowHiddenProfiles) {
+                 this.callback = callback;
+                 this.uid = uid;
++                this.mayKnowHiddenProfiles = mayKnowHiddenProfiles;
+             }
+ 
+             @Override
+@@ -1541,11 +1638,16 @@ public class MediaSessionService extends SystemService implements Monitor {
+         final class OnMediaKeyEventSessionChangedListenerRecord implements IBinder.DeathRecipient {
+             public final IOnMediaKeyEventSessionChangedListener callback;
+             public final int uid;
++            final boolean mayKnowHiddenProfiles;
++            /** The last answer, kept only for who may not know a hidden profile. */
++            Pair<String, MediaSession.Token> told;
+ 
+             OnMediaKeyEventSessionChangedListenerRecord(
+-                    IOnMediaKeyEventSessionChangedListener callback, int uid) {
++                    IOnMediaKeyEventSessionChangedListener callback, int uid,
++                    boolean mayKnowHiddenProfiles) {
+                 this.callback = callback;
+                 this.uid = uid;
++                this.mayKnowHiddenProfiles = mayKnowHiddenProfiles;
+             }
+ 
+             @Override
+@@ -1744,6 +1846,7 @@ public class MediaSessionService extends SystemService implements Monitor {
+                 enforceMediaPermissions(packageName, pid, uid, userId);
+ 
+                 MediaSessionRecordImpl record;
++                final MediaSessionRecordImpl shown;
+                 synchronized (mLock) {
+                     FullUserRecord user = getFullUserRecordLocked(userId);
+                     if (user == null) {
+@@ -1752,6 +1855,12 @@ public class MediaSessionService extends SystemService implements Monitor {
+                         return null;
+                     }
+                     record = user.getMediaButtonSessionLocked();
++                    shown = user.mShownButtonSession;
++                }
++                // ObliviOS (ADR-462): outside mLock. Who may not know the profile is answered
++                // from the sessions without it.
++                if (record != null && !RemoteUidQuery.mayTell(uid, record.getUserId())) {
++                    record = shown;
+                 }
+                 if (record instanceof MediaSessionRecord) {
+                     return ((MediaSessionRecord) record).getSessionToken();
+@@ -1775,6 +1884,8 @@ public class MediaSessionService extends SystemService implements Monitor {
+                 enforceMediaPermissions(packageName, pid, uid, userId);
+ 
+                 MediaSessionRecordImpl record;
++                final MediaSessionRecordImpl shown;
++                String storedPackageName = "";
+                 synchronized (mLock) {
+                     FullUserRecord user = getFullUserRecordLocked(userId);
+                     if (user == null) {
+@@ -1783,14 +1894,20 @@ public class MediaSessionService extends SystemService implements Monitor {
+                         return "";
+                     }
+                     record = user.getMediaButtonSessionLocked();
+-                    if (record instanceof MediaSessionRecord) {
+-                        return record.getPackageName();
+-                    //TODO: Handle media session 2 case
+-                    } else if (user.mLastMediaButtonReceiverHolder != null) {
+-                        return user.mLastMediaButtonReceiverHolder.getPackageName();
++                    shown = user.mShownButtonSession;
++                    if (user.mLastMediaButtonReceiverHolder != null) {
++                        storedPackageName = user.mLastMediaButtonReceiverHolder.getPackageName();
+                     }
+                 }
+-                return "";
++                // ObliviOS (ADR-462): outside mLock, as for getMediaKeyEventSession.
++                if (record != null && !RemoteUidQuery.mayTell(uid, record.getUserId())) {
++                    record = shown;
++                }
++                if (record instanceof MediaSessionRecord) {
++                    return record.getPackageName();
++                }
++                //TODO: Handle media session 2 case
++                return storedPackageName;
+             } finally {
+                 Binder.restoreCallingIdentity(token);
+             }
+@@ -2093,6 +2210,8 @@ public class MediaSessionService extends SystemService implements Monitor {
+                     throw new SecurityException("MEDIA_CONTENT_CONTROL permission is required to"
+                             + "  add MediaKeyEventDispatchedListener");
+                 }
++                final boolean mayKnowHiddenProfiles =
++                        RemoteUidQuery.mayKnowHiddenProfiles(uid);
+                 synchronized (mLock) {
+                     FullUserRecord user = getFullUserRecordLocked(userId);
+                     if (user == null || user.mFullUserId != userId) {
+@@ -2100,7 +2219,8 @@ public class MediaSessionService extends SystemService implements Monitor {
+                                 + ", userId=" + userId);
+                         return;
+                     }
+-                    user.addOnMediaKeyEventDispatchedListenerLocked(listener, uid);
++                    user.addOnMediaKeyEventDispatchedListenerLocked(listener, uid,
++                            mayKnowHiddenProfiles);
+                     Log.d(TAG, "The MediaKeyEventDispatchedListener (" + listener.asBinder()
+                             + ") is added by " + getCallingPackageName(uid));
+                 }
+@@ -2159,6 +2279,8 @@ public class MediaSessionService extends SystemService implements Monitor {
+                 MediaServerUtils.enforcePackageName(mContext, packageName, uid);
+                 enforceMediaPermissions(packageName, pid, uid, userId);
+ 
++                final boolean mayKnowHiddenProfiles =
++                        RemoteUidQuery.mayKnowHiddenProfiles(uid);
+                 synchronized (mLock) {
+                     FullUserRecord user = getFullUserRecordLocked(userId);
+                     if (user == null || user.mFullUserId != userId) {
+@@ -2166,7 +2288,8 @@ public class MediaSessionService extends SystemService implements Monitor {
+                                 + ", userId=" + userId);
+                         return;
+                     }
+-                    user.addOnMediaKeyEventSessionChangedListenerLocked(listener, uid);
++                    user.addOnMediaKeyEventSessionChangedListenerLocked(listener, uid,
++                            mayKnowHiddenProfiles);
+                     Log.d(TAG, "The MediaKeyEventSessionChangedListener (" + listener.asBinder()
+                             + ") is added by " + packageName);
+                 }
+@@ -2887,6 +3010,11 @@ public class MediaSessionService extends SystemService implements Monitor {
+                 try {
+                     for (FullUserRecord.OnMediaKeyEventDispatchedListenerRecord cr
+                             : mCurrentFullUserRecord.mOnMediaKeyEventDispatchedListeners.values()) {
++                        // ObliviOS (ADR-462): the player of a hidden profile is not named.
++                        if (isWithheldSession(session.getUserId(), cr.uid,
++                                cr.mayKnowHiddenProfiles)) {
++                            continue;
++                        }
+                         cr.callback.onMediaKeyEventDispatched(
+                                 keyEvent, session.getPackageName(), session.getSessionToken());
+                     }
+diff --git a/services/core/java/com/android/server/pm/RemoteUidQuery.java b/services/core/java/com/android/server/pm/RemoteUidQuery.java
+index 4ec71e3..08e78bb 100644
+--- a/services/core/java/com/android/server/pm/RemoteUidQuery.java
++++ b/services/core/java/com/android/server/pm/RemoteUidQuery.java
+@@ -113,6 +113,18 @@ public final class RemoteUidQuery {
+         return um != null && !um.hidesProfileFromCaller(uid, userId);
+     }
+ 
++    /**
++     * Whether {@code uid} is of a class that may know hidden profiles, for a caller that keeps the
++     * answer, such as with a registered listener. Not to be called under a lock.
++     */
++    public static boolean mayKnowHiddenProfiles(int uid) {
++        if (UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {
++            return true;
++        }
++        final UserManagerInternal um = LocalServices.getService(UserManagerInternal.class);
++        return um != null && um.mayKnowHiddenProfiles(uid);
++    }
++
+     private static int answerUserId(int userId) {
+         return mayTell(Binder.getCallingUid(), userId) ? userId : NO_USER_ID;
+     }
+diff --git a/services/core/java/com/android/server/pm/UserManagerInternal.java b/services/core/java/com/android/server/pm/UserManagerInternal.java
+index 6bf27e9..0a81009 100644
+--- a/services/core/java/com/android/server/pm/UserManagerInternal.java
++++ b/services/core/java/com/android/server/pm/UserManagerInternal.java
+@@ -701,6 +701,13 @@ public abstract class UserManagerInternal {
+      */
+     public abstract boolean hidesProfileFromCaller(int callingUid, @UserIdInt int targetUserId);
+ 
++    /**
++     * ObliviOS (ADR-462): whether {@code uid} may know hidden profiles as a core service or by a
++     * permission. The home role does not count, so that the answer can be kept for the life of a
++     * registration.
++     */
++    public abstract boolean mayKnowHiddenProfiles(int uid);
++
+     /**
+      * ObliviOS (ADR-462): for a broadcast that names a hidden profile, the receiver filter that
+      * leaves out who may not know it; null for any other user. Not to be called under the activity
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index b09915f..ce7dcad 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -9892,6 +9892,12 @@ public class UserManagerService extends IUserManager.Stub {
+             return hiddenProfileReceiverFilter(userId);
+         }
+ 
++        @Override
++        public boolean mayKnowHiddenProfiles(int uid) {
++            // No home role holders: that role moves, and this answer is kept.
++            return receiverMayKnowHiddenProfiles(uid, new ArraySet<>());
++        }
++
+         @Override
+         public boolean hidesProfileFromCaller(int callingUid, @UserIdInt int targetUserId) {
+             return HiddenProfileGate.hides(
+-- 
+2.47.3
+

@@ -1,0 +1,335 @@
+From 7e1264386817d61268cdfed232961f03b1e1950a Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 04:06:58 +0100
+Subject: [PATCH] security: withhold Private Space media, bubbles and privacy
+ rows from accessibility (PS-REV-84)
+
+The views of a media card, a bubble, its flyout, menu and overflow row, and a
+row of the privacy dialog belong to SystemUI, so the window test of the
+accessibility service does not see that they name apps and content of a space.
+Each is withheld before the space content is put into it. The bubble bar of a
+large screen and the Compose media player, which the built release does not
+use, are not covered. Not built or run; the Shell sources are not type-checked.
+
+Consumers: PrivateSpaceA11y.apply for the media card and the dialog rows;
+BubblePrivateSpaceA11y, new, for the bubble views, which asks the accessibility
+manager call of PS-REV-79. BadgedImageView.setRenderedBubble keeps its callers.
+Same pattern: notification rows, status bar icons and toasts already use
+PrivateSpaceA11y, which now caches only a user it could read (BGT-REV-06).
+---
+ .../wm/shell/bubbles/BadgedImageView.java     |  7 ++
+ .../com/android/wm/shell/bubbles/Bubble.java  |  5 +
+ .../wm/shell/bubbles/BubbleFlyoutView.java    |  5 +
+ .../bubbles/BubbleOverflowContainerView.java  | 17 ++--
+ .../shell/bubbles/BubblePrivateSpaceA11y.java | 94 +++++++++++++++++++
+ .../wm/shell/bubbles/BubbleStackView.java     |  6 +-
+ .../ui/controller/MediaControlPanel.java      |  4 +
+ .../systemui/privacy/PrivacyDialogDelegate.kt |  4 +
+ .../privacy/PrivacyDialogDelegateV2.kt        |  4 +
+ .../notification/PrivateSpaceA11y.java        |  6 +-
+ 10 files changed, 142 insertions(+), 10 deletions(-)
+ create mode 100644 libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BadgedImageView.java b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BadgedImageView.java
+index ea61b20..c44eac5 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BadgedImageView.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BadgedImageView.java
+@@ -159,6 +159,13 @@ public class BadgedImageView extends ConstraintLayout {
+      * Updates the view with provided info.
+      */
+     public void setRenderedBubble(BubbleViewProvider bubble) {
++        // ObliviOS (ADR-462): the icon and its description are of the bubble's user.
++        BubblePrivateSpaceA11y.bind(this,
++                bubble instanceof Bubble ? ((Bubble) bubble).getUser() : null,
++                () -> renderBubble(bubble));
++    }
++
++    private void renderBubble(BubbleViewProvider bubble) {
+         mBubble = bubble;
+         bubble.getBubbleIcon().setOnImageView(mBubbleIcon);
+         BitmapInfo appBadgeInfo = bubble.getAppBadge();
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/Bubble.java b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/Bubble.java
+index 8057782..7bfe1b7 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/Bubble.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/Bubble.java
+@@ -147,6 +147,8 @@ public class Bubble implements BubbleViewProvider {
+         @Nullable public CharSequence senderName;
+         @Nullable public CharSequence message;
+         @Nullable public boolean isGroupChat;
++        /** ObliviOS (ADR-462): whose message it is. */
++        @Nullable public UserHandle user;
+     }
+ 
+     private FlyoutMessage mFlyoutMessage;
+@@ -1109,6 +1111,9 @@ public class Bubble implements BubbleViewProvider {
+     }
+ 
+     FlyoutMessage getFlyoutMessage() {
++        if (mFlyoutMessage != null) {
++            mFlyoutMessage.user = mUser;
++        }
+         return mFlyoutMessage;
+     }
+ 
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleFlyoutView.java b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleFlyoutView.java
+index 92007a4..68e68b5 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleFlyoutView.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleFlyoutView.java
+@@ -276,6 +276,11 @@ public class BubbleFlyoutView extends FrameLayout {
+     }
+ 
+     private void updateFlyoutMessage(Bubble.FlyoutMessage flyoutMessage) {
++        // ObliviOS (ADR-462): the only place the flyout gets its texts, also after a fade out.
++        BubblePrivateSpaceA11y.bind(this, flyoutMessage.user, () -> setFlyoutTexts(flyoutMessage));
++    }
++
++    private void setFlyoutTexts(Bubble.FlyoutMessage flyoutMessage) {
+         final Drawable senderAvatar = flyoutMessage.senderAvatar;
+         if (senderAvatar != null && flyoutMessage.isGroupChat) {
+             mSenderAvatar.setVisibility(VISIBLE);
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleOverflowContainerView.java b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleOverflowContainerView.java
+index 318aaf6..6b46c0b 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleOverflowContainerView.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleOverflowContainerView.java
+@@ -348,12 +348,8 @@ class BubbleOverflowAdapter extends RecyclerView.Adapter<BubbleOverflowAdapter.V
+             mPromoteBubbleFromOverflow.accept(b);
+         });
+ 
+-        String titleStr = b.getTitle();
+-        if (titleStr == null) {
+-            titleStr = mContext.getResources().getString(R.string.notification_bubble_title);
+-        }
+-        vh.overflowItem.setContentDescription(mContext.getResources().getString(
+-                R.string.bubble_content_description_single, titleStr, b.getAppName()));
++        // ObliviOS (ADR-462): the row names the app of the bubble's user.
++        BubblePrivateSpaceA11y.bind(vh.overflowItem, b.getUser(), () -> bindTexts(vh, b));
+ 
+         vh.overflowItem.setAccessibilityDelegate(
+                 new View.AccessibilityDelegate() {
+@@ -371,6 +367,15 @@ class BubbleOverflowAdapter extends RecyclerView.Adapter<BubbleOverflowAdapter.V
+                     }
+                 });
+ 
++    }
++
++    private void bindTexts(ViewHolder vh, Bubble b) {
++        String titleStr = b.getTitle();
++        if (titleStr == null) {
++            titleStr = mContext.getResources().getString(R.string.notification_bubble_title);
++        }
++        vh.overflowItem.setContentDescription(mContext.getResources().getString(
++                R.string.bubble_content_description_single, titleStr, b.getAppName()));
+         CharSequence label = b.getShortcutInfo() != null
+                 ? b.getShortcutInfo().getLabel()
+                 : b.getAppName();
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java
+new file mode 100644
+index 0000000..4cd777c
+--- /dev/null
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java
+@@ -0,0 +1,94 @@
++/*
++ * Copyright (C) 2026 The ObliviOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.wm.shell.bubbles;
++
++import android.os.Process;
++import android.os.UserHandle;
++import android.view.View;
++import android.view.accessibility.AccessibilityManager;
++
++import androidx.annotation.Nullable;
++
++import java.util.ArrayList;
++import java.util.Map;
++import java.util.WeakHashMap;
++
++/**
++ * ObliviOS (ADR-462): the views of a bubble belong to SystemUI, so the window test of the
++ * accessibility service does not see that they show a Private Space. A view with content of a space
++ * that is closed to the services of the main user is withheld from accessibility.
++ */
++final class BubblePrivateSpaceA11y {
++    private static final Map<View, UserHandle> sViews = new WeakHashMap<>();
++    private static boolean sListening;
++
++    private BubblePrivateSpaceA11y() {
++    }
++
++    /**
++     * Runs {@code content}, which puts a bubble of {@code user} into {@code view}: the view is
++     * withheld before it while the space is closed, and released only after it otherwise. Called on
++     * the thread of the view.
++     */
++    static void bind(View view, @Nullable UserHandle user, Runnable content) {
++        final AccessibilityManager manager =
++                view.getContext().getSystemService(AccessibilityManager.class);
++        listen(manager);
++        // Registered before it is asked: a change of the switch after the answer is posted to the
++        // view's thread and so runs after this method.
++        synchronized (sViews) {
++            if (user == null) {
++                sViews.remove(view);
++            } else {
++                sViews.put(view, user);
++            }
++        }
++        final boolean withheld = isWithheld(manager, user);
++        if (withheld) {
++            view.setWithheldFromAccessibility(true);
++        }
++        content.run();
++        view.setWithheldFromAccessibility(withheld);
++    }
++
++    private static boolean isWithheld(AccessibilityManager manager, @Nullable UserHandle user) {
++        return user != null && !user.equals(Process.myUserHandle())
++                && manager.isProfileWithheldFromAccessibility(user.getIdentifier());
++    }
++
++    private static synchronized void listen(AccessibilityManager manager) {
++        if (sListening) {
++            return;
++        }
++        manager.addAccessibilityServicesStateChangeListener(Runnable::run, changed -> {
++            final ArrayList<View> views;
++            synchronized (sViews) {
++                views = new ArrayList<>(sViews.keySet());
++            }
++            for (View view : views) {
++                view.post(() -> {
++                    final UserHandle user;
++                    synchronized (sViews) {
++                        user = sViews.get(view);
++                    }
++                    view.setWithheldFromAccessibility(isWithheld(changed, user));
++                });
++            }
++        });
++        sListening = true;
++    }
++}
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleStackView.java b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleStackView.java
+index 73ad19f..3c04643 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleStackView.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleStackView.java
+@@ -3875,8 +3875,10 @@ public class BubbleStackView extends FrameLayout
+                 BitmapInfo info = bubble.getRawAppBadge();
+                 mManageSettingsIcon.setImageDrawable(
+                         info == null ? null : info.newIcon(getContext()));
+-                mManageSettingsText.setText(getResources().getString(
+-                        R.string.bubbles_app_settings, bubble.getAppName()));
++                // ObliviOS (ADR-462): the menu row names the app of the bubble.
++                BubblePrivateSpaceA11y.bind(mManageSettingsView, bubble.getUser(),
++                        () -> mManageSettingsText.setText(getResources().getString(
++                                R.string.bubbles_app_settings, bubble.getAppName())));
+                 mManageSettingsView.setVisibility(VISIBLE);
+             } else {
+                 // Not a chat bubble, so don't show conversation / notification settings
+diff --git a/packages/SystemUI/src/com/android/systemui/media/controls/ui/controller/MediaControlPanel.java b/packages/SystemUI/src/com/android/systemui/media/controls/ui/controller/MediaControlPanel.java
+index d7f38bb..c0da63a 100644
+--- a/packages/SystemUI/src/com/android/systemui/media/controls/ui/controller/MediaControlPanel.java
++++ b/packages/SystemUI/src/com/android/systemui/media/controls/ui/controller/MediaControlPanel.java
+@@ -106,6 +106,7 @@ import com.android.systemui.media.dialog.MediaOutputDialogManager;
+ import com.android.systemui.monet.ColorScheme;
+ import com.android.systemui.plugins.ActivityStarter;
+ import com.android.systemui.plugins.FalsingManager;
++import com.android.systemui.statusbar.notification.PrivateSpaceA11y;
+ import com.android.systemui.res.R;
+ import com.android.systemui.scene.shared.flag.SceneContainerFlag;
+ import com.android.systemui.shade.ShadeDisplayAware;
+@@ -501,6 +502,9 @@ public class MediaControlPanel {
+         }
+         mKey = key;
+         mMediaData = data;
++        // ObliviOS (ADR-462): a media card of a closed Private Space is no node and no event for a
++        // service. Before the card gets its texts.
++        PrivateSpaceA11y.apply(mMediaViewHolder.getPlayer(), mContext, data.getUserId());
+         MediaSession.Token token = data.getToken();
+         mPackageName = data.getPackageName();
+         mUid = data.getAppUid();
+diff --git a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogDelegate.kt b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogDelegate.kt
+index e95aa8a..8d6f234 100644
+--- a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogDelegate.kt
++++ b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogDelegate.kt
+@@ -30,6 +30,7 @@ import android.widget.ImageView
+ import android.widget.TextView
+ import com.android.settingslib.Utils
+ import com.android.systemui.res.R
++import com.android.systemui.statusbar.notification.PrivateSpaceA11y
+ import com.android.systemui.statusbar.phone.SystemUIDialog
+ import dagger.assisted.Assisted
+ import dagger.assisted.AssistedFactory
+@@ -132,6 +133,9 @@ constructor(
+         if (element.phoneCall) {
+             newView.requireViewById<View>(R.id.chevron).visibility = View.GONE
+         }
++        // ObliviOS (ADR-462): the row names an app of its user; of a closed Private Space it is no
++        // node and no event for a service.
++        PrivateSpaceA11y.apply(newView, context, element.userId)
+         newView.apply {
+             setTag(element)
+             if (!element.phoneCall) {
+diff --git a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogDelegateV2.kt b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogDelegateV2.kt
+index 03bc959..6600126 100644
+--- a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogDelegateV2.kt
++++ b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogDelegateV2.kt
+@@ -46,6 +46,7 @@ import androidx.core.view.accessibility.AccessibilityViewCommand
+ import com.android.systemui.Flags
+ import com.android.systemui.animation.ViewHierarchyAnimator
+ import com.android.systemui.res.R
++import com.android.systemui.statusbar.notification.PrivateSpaceA11y
+ import com.android.systemui.statusbar.phone.SystemUIDialog
+ import com.android.systemui.util.maybeForceFullscreen
+ import dagger.assisted.Assisted
+@@ -138,6 +139,9 @@ constructor(
+             LayoutInflater.from(context)
+                 .inflate(R.layout.privacy_dialog_item_v2, itemsContainer, false) as ViewGroup
+ 
++        // ObliviOS (ADR-462): the row names an app of its user; of a closed Private Space it is no
++        // node and no event for a service.
++        PrivateSpaceA11y.apply(itemCard, context, element.userId)
+         updateItemHeader(element, itemCard)
+ 
+         if (element.isPhoneCall) {
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
+index 579dc91..cd8c500 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
+@@ -57,8 +57,9 @@ public final class PrivateSpaceA11y {
+             return false;
+         }
+         final boolean closed;
++        final UserInfo info;
+         try {
+-            final UserInfo info = userManager.getUserInfo(userId);
++            info = userManager.getUserInfo(userId);
+             closed = info != null && info.isPrivateProfile()
+                     && !ExtSettings.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY.get(context, userId);
+         } catch (RuntimeException e) {
+@@ -66,7 +67,8 @@ public final class PrivateSpaceA11y {
+             // throws on SystemUI's main thread (PS-REV-55).
+             return true;
+         }
+-        if (sObserver != null) {
++        // ObliviOS (ADR-462): an id that is not readable yet is asked again (BGT-REV-06).
++        if (sObserver != null && info != null) {
+             sClosedCache.put(userId, closed);
+         }
+         return closed;
+-- 
+2.47.3
+
