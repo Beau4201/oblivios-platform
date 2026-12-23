@@ -80,7 +80,8 @@ abstract class SpaceActivity extends PageActivity {
 
     /**
      * ObliviOS (PS-REV-25): when this page runs under user 0 on behalf of a Private Space, hide its
-     * surface from screenshots/recents and withhold its view tree from user-0 accessibility services.
+     * surface from screenshots/recents and withhold its view tree from user-0 accessibility services while the space is
+     * closed to them.
      */
     private void protectWindowForSpace() {
         // Not "another user": an App Profile slot is another user too, and frameworks-base 0029 and 0033 read a secure
@@ -90,7 +91,8 @@ abstract class SpaceActivity extends PageActivity {
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         View decor = getWindow().getDecorView();
-        AndroidPlatform.setWithheldFromAccessibility(decor, true);
+        // ObliviOS (ADR-462): as the platform does, not when the owner opened the space to the services.
+        AndroidPlatform.setWithheldFromAccessibility(decor, AndroidPlatform.isWithheldFromAccessibility(this, userId()));
         decor.setFilterTouchesWhenObscured(true);
     }
 
@@ -107,7 +109,10 @@ abstract class SpaceActivity extends PageActivity {
 
     @Override
     protected void onStart() {
-        registerReceiver(locked, new IntentFilter(Intent.ACTION_PROFILE_UNAVAILABLE), Context.RECEIVER_NOT_EXPORTED);
+        IntentFilter gone = new IntentFilter(Intent.ACTION_PROFILE_UNAVAILABLE);
+        gone.addAction(Intent.ACTION_PROFILE_INACCESSIBLE);
+        gone.addAction(Intent.ACTION_PROFILE_REMOVED);
+        registerReceiver(locked, gone, Context.RECEIVER_NOT_EXPORTED);
         if (!endWhenRefused()) {
             protectWindowForSpace();
         }

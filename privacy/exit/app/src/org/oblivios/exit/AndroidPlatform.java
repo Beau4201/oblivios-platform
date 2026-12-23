@@ -21,6 +21,7 @@ import android.os.UserHandle;
 import android.os.UserManager;
 import android.telephony.TelephonyManager;
 import android.view.View;
+import android.view.accessibility.AccessibilityManager;
 
 import com.android.internal.compartments.CompartmentsAppPolicy;
 import com.android.internal.compartments.CompartmentsPlace;
@@ -342,6 +343,22 @@ final class AndroidPlatform implements PlatformApi {
             View.class.getMethod("setWithheldFromAccessibility", boolean.class).invoke(view, withheld);
         } catch (ReflectiveOperationException e) {
             android.util.Log.w("ExitApp", "setWithheldFromAccessibility unavailable: " + e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * ObliviOS (ADR-462): whether {@code userId} is a Private Space that is closed to the accessibility services of
+     * this user, asked from the platform ({@code AccessibilityManager.isProfileWithheldFromAccessibility}, hidden).
+     * True when it cannot be asked.
+     */
+    static boolean isWithheldFromAccessibility(Context ctx, int userId) {
+        try {
+            AccessibilityManager manager = ctx.getSystemService(AccessibilityManager.class);
+            return (Boolean) AccessibilityManager.class
+                    .getMethod("isProfileWithheldFromAccessibility", int.class).invoke(manager, userId);
+        } catch (ReflectiveOperationException e) {
+            android.util.Log.w("ExitApp", "isProfileWithheldFromAccessibility unavailable: " + e.getClass().getSimpleName());
+            return true;
         }
     }
 
