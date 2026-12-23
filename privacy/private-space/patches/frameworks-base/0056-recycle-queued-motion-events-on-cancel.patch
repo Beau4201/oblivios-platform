@@ -1,0 +1,83 @@
+From a25835466dc4967c392ed4c9e689419eca1b1c8d Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 20 Dec 2026 21:16:18 +0100
+Subject: [PATCH] Recycle queued MotionEvents on gesture cancel in
+ MotionEventInjector (PS-REV-58)
+
+Track queued MESSAGE_SEND_MOTION_EVENT MotionEvents in mQueuedEvents,
+remove each on dequeue, and recycle remaining queued events when
+cancelBlockedInjectedEvents or cancelAnyPendingInjectedEvents drops
+pending messages.
+---
+ .../accessibility/MotionEventInjector.java     | 18 ++++++++++++++++--
+ 1 file changed, 16 insertions(+), 2 deletions(-)
+
+diff --git a/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java b/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java
+index e60d2b2..1529bc3 100644
+--- a/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java
++++ b/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java
+@@ -81,6 +81,9 @@ public class MotionEventInjector extends BaseEventStreamTransformation implement
+     private long mDownTime;
+     private long mLastScheduledEventTime;
+     private SparseIntArray mStrokeIdToPointerId = new SparseIntArray(5);
++    // ObliviOS (ADR-462): track MotionEvents queued in mHandler so cancel paths recycle them
++    // instead of leaking native MotionEvent pool objects (PS-REV-58).
++    private final ArrayList<MotionEvent> mQueuedEvents = new ArrayList<>();
+ 
+     /**
+      * @param looper A looper on the main thread to use for dispatching new events
+@@ -196,6 +199,7 @@ public class MotionEventInjector extends BaseEventStreamTransformation implement
+             return false;
+         }
+         MotionEvent motionEvent = (MotionEvent) message.obj;
++        mQueuedEvents.remove(motionEvent);
+         // ObliviOS (PS-21): re-check visibility at delivery time so a delayed or continuing
+         // gesture queued before Private Space opened cannot inject touches into it.
+         if (mIsClosedPrivateSpaceVisible.getAsBoolean()) {
+@@ -273,6 +277,7 @@ public class MotionEventInjector extends BaseEventStreamTransformation implement
+                     MESSAGE_SEND_MOTION_EVENT, isEndOfSequence,
+                     fromAccessibilityTool ? 1 : 0, event);
+             mLastScheduledEventTime = event.getEventTime();
++            mQueuedEvents.add(event);
+             mHandler.sendMessageDelayed(message, Math.max(0, event.getEventTime() - currentTime));
+         }
+     }
+@@ -381,6 +386,7 @@ public class MotionEventInjector extends BaseEventStreamTransformation implement
+     private void cancelAnyPendingInjectedEvents() {
+         if (mHandler.hasMessages(MESSAGE_SEND_MOTION_EVENT)) {
+             mHandler.removeMessages(MESSAGE_SEND_MOTION_EVENT);
++            recycleQueuedEvents();
+             cancelInjectedGestureInProgress();
+             for (int i = mSequencesInProgress.size() - 1; i >= 0; i--) {
+                 notifyService(mServiceInterfaceForCurrentGesture,
+@@ -396,11 +402,12 @@ public class MotionEventInjector extends BaseEventStreamTransformation implement
+     }
+ 
+     /**
+-     * ObliviOS (PS-21): cancels any queued or in-progress injected gesture when a closed Private
+-     * Space becomes visible, including a sequence whose final event was just dequeued.
++     * ObliviOS (ADR-462): cancels any queued or in-progress injected gesture when a closed Private
++     * Space becomes visible, recycling queued MotionEvents so none leak (PS-REV-58).
+      */
+     private void cancelBlockedInjectedEvents() {
+         mHandler.removeMessages(MESSAGE_SEND_MOTION_EVENT);
++        recycleQueuedEvents();
+         cancelInjectedGestureInProgress();
+         for (int i = mSequencesInProgress.size() - 1; i >= 0; i--) {
+             if (mServiceInterfaceForCurrentGesture != null) {
+@@ -413,6 +420,13 @@ public class MotionEventInjector extends BaseEventStreamTransformation implement
+         mStrokeIdToPointerId.clear();
+     }
+ 
++    private void recycleQueuedEvents() {
++        for (int i = mQueuedEvents.size() - 1; i >= 0; i--) {
++            mQueuedEvents.get(i).recycle();
++        }
++        mQueuedEvents.clear();
++    }
++
+     private void notifyService(IAccessibilityServiceClient service, int sequence, boolean success) {
+         try {
+             service.onPerformGestureResult(sequence, success);
+-- 
+2.47.3

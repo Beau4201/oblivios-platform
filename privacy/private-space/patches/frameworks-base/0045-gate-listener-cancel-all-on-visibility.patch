@@ -1,0 +1,193 @@
+From e604cef6dab2d68e61a59fddae4ec0f9b3d70cd1 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 20 Dec 2026 19:52:12 +0100
+Subject: [PATCH] Gate NotificationListenerService cancelAll on listener
+ visibility (PS-REV-48)
+
+Pass ManagedServiceInfo into cancelAllNotificationsByListLocked, cancelSnoozedForListenerLocked, and maybeNotifySystemUiListenerLifetimeExtendedListLocked so a listener calling cancelAllNotifications() cancels only notifications visible to it under isVisibleToListener (both directions of PrivateSpaceListenerGate). Filter snoozed records under mNotificationLock outside SnoozeHelper.mLock.
+---
+ .../NotificationManagerService.java           | 75 ++++++++++++++++---
+ .../server/notification/SnoozeHelper.java     | 15 ++++
+ 2 files changed, 78 insertions(+), 12 deletions(-)
+
+diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
+index cd1f0b3..5904ae3 100644
+--- a/services/core/java/com/android/server/notification/NotificationManagerService.java
++++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
+@@ -4714,9 +4714,9 @@ public class NotificationManagerService extends SystemService {
+             // to system UI.
+             synchronized (mNotificationLock) {
+                 maybeNotifySystemUiListenerLifetimeExtendedListLocked(mNotificationList,
+-                        packageImportance);
++                        packageImportance, null);
+                 maybeNotifySystemUiListenerLifetimeExtendedListLocked(mEnqueuedNotifications,
+-                        packageImportance);
++                        packageImportance, null);
+             }
+         }
+ 
+@@ -6283,6 +6283,11 @@ public class NotificationManagerService extends SystemService {
+                         }
+                     } else {
+                         for (NotificationRecord notificationRecord : mNotificationList) {
++                            // ObliviOS (ADR-462): ignore notifications hidden from this listener (PS-15)
++                            if (!isVisibleToListener(notificationRecord.getSbn(),
++                                    notificationRecord.getNotificationType(), info)) {
++                                continue;
++                            }
+                             if (isNotificationRecent(notificationRecord.getUpdateTimeMs())) {
+                                 notificationsRapidlyCleared = true;
+                                 break;
+@@ -6295,9 +6300,9 @@ public class NotificationManagerService extends SystemService {
+                         // If cancellation will be prevented due to lifetime extension, we send
+                         // an update to system UI.
+                         maybeNotifySystemUiListenerLifetimeExtendedListLocked(
+-                                mNotificationList, packageImportance);
++                                mNotificationList, packageImportance, info);
+                         maybeNotifySystemUiListenerLifetimeExtendedListLocked(
+-                                mEnqueuedNotifications, packageImportance);
++                                mEnqueuedNotifications, packageImportance, info);
+                     }
+                 }
+                 if (notificationsRapidlyCleared) {
+@@ -12899,12 +12904,12 @@ public class NotificationManagerService extends SystemService {
+                             true /*nullPkgIndicatesUserSwitch*/, channelId, flagChecker,
+                             false /*includeCurrentProfiles*/, userId, false /*sendDelete*/, reason,
+                             null /* listenerName */, true /* wasPosted */,
+-                            cancellationElapsedTimeMs);
++                            cancellationElapsedTimeMs, null /* listener */);
+                     cancelAllNotificationsByListLocked(mEnqueuedNotifications, pkg,
+                             true /*nullPkgIndicatesUserSwitch*/, channelId, flagChecker,
+                             false /*includeCurrentProfiles*/, userId, false /*sendDelete*/, reason,
+                             null /* listenerName */, false /* wasPosted */,
+-                            cancellationElapsedTimeMs);
++                            cancellationElapsedTimeMs, null /* listener */);
+                     List<NotificationRecord> snoozed = mSnoozeHelper.cancel(userId, pkg);
+                     for (NotificationRecord r : snoozed) {
+                         markOffloadedBitmapsForDeletion(r);
+@@ -13015,7 +13020,8 @@ public class NotificationManagerService extends SystemService {
+             @Nullable String pkg, boolean nullPkgIndicatesUserSwitch, @Nullable String channelId,
+             FlagChecker flagChecker, boolean includeCurrentProfiles, int userId, boolean sendDelete,
+             int reason, String listenerName, boolean wasPosted,
+-            @ElapsedRealtimeLong long cancellationElapsedTimeMs) {
++            @ElapsedRealtimeLong long cancellationElapsedTimeMs,
++            @Nullable ManagedServiceInfo listener) {
+         Set<String> childNotifications = null;
+         for (int i = notificationList.size() - 1; i >= 0; --i) {
+             NotificationRecord r = notificationList.get(i);
+@@ -13026,6 +13032,11 @@ public class NotificationManagerService extends SystemService {
+             } else if (!notificationMatchesUserId(r, userId, false)) {
+                 continue;
+             }
++            // ObliviOS (ADR-462): a listener may cancel only notifications visible to it (PS-15)
++            if (listener != null
++                    && !isVisibleToListener(r.getSbn(), r.getNotificationType(), listener)) {
++                continue;
++            }
+             // Don't remove notifications to all, if there's no package name specified
+             if (nullPkgIndicatesUserSwitch && pkg == null && r.getUserId() == USER_ALL) {
+                 continue;
+@@ -13159,13 +13170,19 @@ public class NotificationManagerService extends SystemService {
+                     cancelAllNotificationsByListLocked(mNotificationList,
+                             null, false /*nullPkgIndicatesUserSwitch*/, null, flagChecker,
+                             includeCurrentProfiles, userId, true /*sendDelete*/, reason,
+-                            listenerName, true, cancellationElapsedTimeMs);
++                            listenerName, true, cancellationElapsedTimeMs, listener);
+                     cancelAllNotificationsByListLocked(mEnqueuedNotifications,
+                             null, false /*nullPkgIndicatesUserSwitch*/, null,
+                             flagChecker, includeCurrentProfiles, userId, true /*sendDelete*/,
+-                            reason, listenerName, false, cancellationElapsedTimeMs);
+-                    List<NotificationRecord> snoozed = mSnoozeHelper.cancel(userId,
+-                            includeCurrentProfiles);
++                            reason, listenerName, false, cancellationElapsedTimeMs, listener);
++                    final List<NotificationRecord> snoozed;
++                    if (listener != null) {
++                        // ObliviOS (ADR-462): cancel only snoozed notifications visible to this listener (PS-15)
++                        snoozed = cancelSnoozedForListenerLocked(userId, includeCurrentProfiles,
++                                listener);
++                    } else {
++                        snoozed = mSnoozeHelper.cancel(userId, includeCurrentProfiles);
++                    }
+                     for (NotificationRecord r : snoozed) {
+                         markOffloadedBitmapsForDeletion(r);
+                     }
+@@ -13174,6 +13191,34 @@ public class NotificationManagerService extends SystemService {
+         });
+     }
+ 
++    // ObliviOS (ADR-462): filter snoozed records under mNotificationLock before taking SnoozeHelper.mLock (PS-15)
++    @GuardedBy("mNotificationLock")
++    private List<NotificationRecord> cancelSnoozedForListenerLocked(int userId,
++            boolean includeCurrentProfiles, ManagedServiceInfo listener) {
++        final List<NotificationRecord> candidates = mSnoozeHelper.getSnoozed();
++        if (candidates == null || candidates.isEmpty()) {
++            return new ArrayList<>();
++        }
++        final ArraySet<String> visibleKeys = new ArraySet<>();
++        for (NotificationRecord r : candidates) {
++            final boolean userMatches = includeCurrentProfiles
++                    ? notificationMatchesCurrentProfiles(r, userId)
++                    : notificationMatchesUserId(r, userId, false);
++            if (!userMatches) {
++                continue;
++            }
++            if (!isVisibleToListener(r.getSbn(), r.getNotificationType(), listener)) {
++                continue;
++            }
++            visibleKeys.add(r.getKey());
++        }
++        if (visibleKeys.isEmpty()) {
++            return new ArrayList<>();
++        }
++        final List<NotificationRecord> cancelled = mSnoozeHelper.cancelByKeys(visibleKeys);
++        return cancelled != null ? cancelled : new ArrayList<>();
++    }
++
+     // Warning: The caller is responsible for invoking updateLightsLocked().
+     @GuardedBy("mNotificationLock")
+     private void cancelGroupChildrenLocked(int userId, String pkg, int callingUid, int callingPid,
+@@ -15030,9 +15075,15 @@ public class NotificationManagerService extends SystemService {
+ 
+     @GuardedBy("mNotificationLock")
+     private void maybeNotifySystemUiListenerLifetimeExtendedListLocked(
+-            List<NotificationRecord> notificationList, int packageImportance) {
++            List<NotificationRecord> notificationList, int packageImportance,
++            @Nullable ManagedServiceInfo listener) {
+         for (int i = notificationList.size() - 1; i >= 0; --i) {
+             NotificationRecord record = notificationList.get(i);
++            // ObliviOS (ADR-462): do not mutate lifetime-extended notifications hidden from this listener (PS-15)
++            if (listener != null && !isVisibleToListener(record.getSbn(),
++                    record.getNotificationType(), listener)) {
++                continue;
++            }
+             maybeNotifySystemUiListenerLifetimeExtendedLocked(record,
+                     record.getSbn().getPackageName(), packageImportance);
+         }
+diff --git a/services/core/java/com/android/server/notification/SnoozeHelper.java b/services/core/java/com/android/server/notification/SnoozeHelper.java
+index e14ae55..1c4707d 100644
+--- a/services/core/java/com/android/server/notification/SnoozeHelper.java
++++ b/services/core/java/com/android/server/notification/SnoozeHelper.java
+@@ -285,6 +285,21 @@ public final class SnoozeHelper {
+         return records;
+     }
+ 
++    // ObliviOS (ADR-462): cancel only the snoozed records a listener is permitted to see (PS-15)
++    protected List<NotificationRecord> cancelByKeys(@NonNull Set<String> keys) {
++        List<NotificationRecord> records = new ArrayList<>();
++        synchronized (mLock) {
++            for (String key : keys) {
++                NotificationRecord r = mSnoozedNotifications.get(key);
++                if (r != null) {
++                    r.isCanceled = true;
++                    records.add(r);
++                }
++            }
++        }
++        return records;
++    }
++
+     protected List<NotificationRecord> cancel(int userId, String pkg) {
+         List<NotificationRecord> records = new ArrayList<>();
+         synchronized (mLock) {
+-- 
+2.47.3

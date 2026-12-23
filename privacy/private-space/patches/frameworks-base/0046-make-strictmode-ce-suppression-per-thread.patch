@@ -1,0 +1,102 @@
+From 5ee8152b33161260b35815f393d0434254411a44 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 20 Dec 2026 20:29:57 +0100
+Subject: [PATCH] Scope StrictMode CE-while-locked suppression per thread
+ (PS-REV-49)
+
+Replace the non-nested process-wide sVmPolicy mask toggle in getAndDisableCredentialProtectedWhileLocked/enableCredentialProtectedWhileLocked with a per-thread ThreadLocal<Boolean> suppression flag honored by vmCredentialProtectedWhileLockedEnabled(), preventing concurrent user-removal threads from prematurely re-enabling detection for each other, and update the comment in onCredentialProtectedPathAccess.
+---
+ core/java/android/os/StrictMode.java | 42 ++++++++++++++++++----------
+ 1 file changed, 28 insertions(+), 14 deletions(-)
+
+diff --git a/core/java/android/os/StrictMode.java b/core/java/android/os/StrictMode.java
+index ce2fe4d..e521f98 100644
+--- a/core/java/android/os/StrictMode.java
++++ b/core/java/android/os/StrictMode.java
+@@ -1692,6 +1692,11 @@ public final class StrictMode {
+                         sVmPolicy.mCallbackExecutor);
+     }
+ 
++    // ObliviOS (ADR-462): per-thread suppression so concurrent user-removal threads do not race on
++    // the process-wide sVmPolicy mask (PS-REV-49)
++    private static final ThreadLocal<Boolean> sCredentialProtectedWhileLockedSuppressed =
++            new ThreadLocal<>();
++
+     /**
+      * Disable the detection of the access to filesystem paths stored in credential protected
+      * storage areas while the user is locked. Used by the system server to disable the
+@@ -1701,17 +1706,16 @@ public final class StrictMode {
+      * @hide
+      */
+     public static boolean getAndDisableCredentialProtectedWhileLocked() {
+-        synchronized (StrictMode.class) {
+-            final boolean previouslyEnabled =
+-                    (sVmPolicy.mask & DETECT_VM_CREDENTIAL_PROTECTED_WHILE_LOCKED) != 0;
+-            sVmPolicy =
+-                    new VmPolicy(
+-                            sVmPolicy.mask & ~(DETECT_VM_CREDENTIAL_PROTECTED_WHILE_LOCKED),
+-                            sVmPolicy.classInstanceLimit,
+-                            sVmPolicy.mListener,
+-                            sVmPolicy.mCallbackExecutor);
+-            return previouslyEnabled;
++        // ObliviOS (ADR-462): suppress on the calling thread instead of clearing sVmPolicy
++        // process-wide, so concurrent user-removal threads do not re-enable each other early
++        if ((sVmPolicy.mask & DETECT_VM_CREDENTIAL_PROTECTED_WHILE_LOCKED) == 0) {
++            return false;
++        }
++        if (Boolean.TRUE.equals(sCredentialProtectedWhileLockedSuppressed.get())) {
++            return false;
+         }
++        sCredentialProtectedWhileLockedSuppressed.set(Boolean.TRUE);
++        return true;
+     }
+ 
+     /**
+@@ -1721,6 +1725,12 @@ public final class StrictMode {
+      * @hide
+      */
+     public static void enableCredentialProtectedWhileLocked() {
++        // ObliviOS (ADR-462): clear this thread's suppression if active; otherwise enable the VM
++        // policy bit for callers that turn detection on directly
++        if (Boolean.TRUE.equals(sCredentialProtectedWhileLockedSuppressed.get())) {
++            sCredentialProtectedWhileLockedSuppressed.remove();
++            return;
++        }
+         synchronized (StrictMode.class) {
+             sVmPolicy =
+                     new VmPolicy(
+@@ -2252,6 +2262,8 @@ public final class StrictMode {
+      * @param policy the policy to put into place
+      */
+     public static void setVmPolicy(final VmPolicy policy) {
++        // ObliviOS (ADR-462): clear any thread-local suppression when an explicit VM policy is set
++        sCredentialProtectedWhileLockedSuppressed.remove();
+         synchronized (StrictMode.class) {
+             sVmPolicy = policy;
+             setCloseGuardEnabled(vmClosableObjectLeaksEnabled());
+@@ -2466,7 +2478,9 @@ public final class StrictMode {
+      * @hide
+      */
+     public static boolean vmCredentialProtectedWhileLockedEnabled() {
+-        return (sVmPolicy.mask & DETECT_VM_CREDENTIAL_PROTECTED_WHILE_LOCKED) != 0;
++        // ObliviOS (ADR-462): honor per-thread suppression for locked-user removal cleanup
++        return (sVmPolicy.mask & DETECT_VM_CREDENTIAL_PROTECTED_WHILE_LOCKED) != 0
++                && !Boolean.TRUE.equals(sCredentialProtectedWhileLockedSuppressed.get());
+     }
+ 
+     /**
+@@ -2723,9 +2737,9 @@ public final class StrictMode {
+ 
+     /** @hide */
+     private static void onCredentialProtectedPathAccess(String path, int userId) {
+-        // ObliviOS (ADR-462): getAndDisableCredentialProtectedWhileLocked() only clears the policy mask,
+-        // and the BlockGuard hook stays installed; without this the system server reported its own
+-        // deletion of a removed user's data, naming the user id and the apps of a Private Space
++        // ObliviOS (ADR-462): the BlockGuard hook stays installed while per-thread suppression
++        // (getAndDisableCredentialProtectedWhileLocked) is active; return early so system_server's
++        // deletion of a removed user's CE data does not write dropbox reports naming a Private Space
+         if (!vmCredentialProtectedWhileLockedEnabled()) {
+             return;
+         }
+-- 
+2.47.3

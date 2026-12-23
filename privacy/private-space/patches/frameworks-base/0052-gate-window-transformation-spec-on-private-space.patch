@@ -1,0 +1,60 @@
+From e0bce8e0e09565723dd9a0a1dc8172d6aafe6698 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 20 Dec 2026 20:48:36 +0100
+Subject: [PATCH] Gate getWindowTransformationSpec on Private Space windows
+ (PS-REV-65)
+
+IAccessibilityManager.getWindowTransformationSpec is @RequiresNoPermission
+and returned the real transformation matrix and MagnificationSpec for any
+windowId, including Private Space windows. Check Private Space ownership
+and accessibility block under mLock, check UserManagerInternal.hidesProfileFromCaller
+outside mLock for non-system/root cross-user callers, and return the same
+identity matrix and nop MagnificationSpec as an unknown windowId.
+---
+ .../AccessibilityManagerService.java          | 31 +++++++++++++++++++
+ 1 file changed, 31 insertions(+)
+
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
+index d0be18c..e021e57 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
+@@ -981,6 +981,37 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+     @RequiresNoPermission
+     public IAccessibilityManager.WindowTransformationSpec getWindowTransformationSpec(
+             int windowId) {
++        // ObliviOS (ADR-462): gate @RequiresNoPermission window transform queries for Private Space
++        // windows so non-system cross-user callers get the same identity matrix and nop
++        // MagnificationSpec as an unknown windowId (PS-REV-65).
++        final int callingUid = Binder.getCallingUid();
++        final int ownerUserId;
++        final boolean blocked;
++        synchronized (mLock) {
++            ownerUserId = mA11yWindowManager.getPrivateSpaceOwnerOfWindowLocked(windowId);
++            blocked = ownerUserId != UserHandle.USER_NULL
++                    && mSecurityPolicy.isPrivateSpaceWindowBlockedLocked(windowId);
++        }
++        if (ownerUserId != UserHandle.USER_NULL
++                && callingUid != Process.SYSTEM_UID
++                && callingUid != Process.ROOT_UID
++                && UserHandle.getUserId(callingUid) != ownerUserId) {
++            boolean hide = blocked;
++            if (!hide) {
++                final UserManagerInternal umi =
++                        LocalServices.getService(UserManagerInternal.class);
++                hide = umi == null || umi.hidesProfileFromCaller(callingUid, ownerUserId);
++            }
++            if (hide) {
++                final IAccessibilityManager.WindowTransformationSpec hiddenSpec =
++                        new IAccessibilityManager.WindowTransformationSpec();
++                final float[] identityMatrix = new float[9];
++                new Matrix().getValues(identityMatrix);
++                hiddenSpec.transformationMatrix = identityMatrix;
++                hiddenSpec.magnificationSpec = new MagnificationSpec();
++                return hiddenSpec;
++            }
++        }
+         IAccessibilityManager.WindowTransformationSpec windowTransformationSpec =
+                 new IAccessibilityManager.WindowTransformationSpec();
+         Pair<float[], MagnificationSpec> result =
+-- 
+2.47.3

@@ -1,0 +1,40 @@
+From dce37c7a71e2e97c394fff72996f1b2bb35306b0 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 20 Dec 2026 20:02:48 +0100
+Subject: [PATCH] Flush Private Space DNS cache in onUserStopped (PS-REV-50)
+
+Override UserManagerService.LifeCycle.onUserStopped to flush Private Space DNS entries in netd after UserController.finishUserStopped has terminated user processes on both lock and removal. Recognizes removed spaces via mRecentlyRemovedPrivateIds when UserData is already gone, and performs the Binder IPC outside mUsersLock.
+---
+ .../android/server/pm/UserManagerService.java   | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index 021fce4..d40a6d1 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -1270,6 +1270,23 @@ public class UserManagerService extends IUserManager.Stub {
+             }
+         }
+ 
++        // ObliviOS (ADR-481): flush Private Space DNS entries after user processes have terminated
++        // on both lock and removal; earlier flushes run before process exit (PS-REV-50).
++        @Override
++        public void onUserStopped(@NonNull TargetUser targetUser) {
++            final int userId = targetUser.getUserIdentifier();
++            final boolean isPrivateSpace;
++            synchronized (mUms.mUsersLock) {
++                final UserData user = mUms.getUserDataLU(userId);
++                isPrivateSpace = user != null
++                        ? user.info.isPrivateProfile()
++                        : mUms.mRecentlyRemovedPrivateIds.contains(userId);
++            }
++            if (isPrivateSpace) {
++                mUms.flushPrivateSpaceDnsCache(userId);
++            }
++        }
++
+ 
+         private void maybeSetQuietModeOnProfilesAndStop(@Nullable UserData user, String reason) {
+             if (user != null) {
+-- 
+2.47.3

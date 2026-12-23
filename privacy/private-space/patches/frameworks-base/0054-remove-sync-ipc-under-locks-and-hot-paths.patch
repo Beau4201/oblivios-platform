@@ -1,0 +1,711 @@
+From 9db71e72d7217753f26c92b4c9a707ee53c9c21e Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 20 Dec 2026 21:02:42 +0100
+Subject: [PATCH] Remove sync SettingsProvider/WM/UM IPC from locks and hot
+ paths (PS-REV-54)
+
+Eliminate synchronous IPC under core system_server locks and on the
+input/SystemUI main threads:
+1. DragDropController/DragState: preload CrossProfileClipboardAccessSettings
+   outside mService.mGlobalLock and fail closed on cache miss.
+2. InputMethodManagerService: cache PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY
+   via SecureSettingsChangeCallback outside ImfLock.class with user-removed
+   cleanup and fail-closed async priming.
+3. AccessibilitySecurityPolicy/AccessibilityManagerService/WindowManagerService:
+   cache PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY outside mLock (using
+   UserManagerInternal where available, with onUserRemoved cleanup), track
+   volatile mHasVisiblePrivateSpaceWindow synchronously in WM and volatile
+   mHasClosedPrivateSpace in AMS so PrivateSpaceMotionGate's
+   isClosedPrivateSpaceVisible() is completely lock-free and IPC-free.
+4. PrivateSpaceA11y: fast-path userId <= 0 (skipping UserManager IPC and
+   sViews insertion, removing recycled user-0 views from sViews) and cache
+   per-user closed state cleared on observer change and ACTION_USER_REMOVED.
+---
+ .../notification/PrivateSpaceA11y.java        |  45 ++++++-
+ .../AccessibilityManagerService.java          |  37 ++++--
+ .../AccessibilitySecurityPolicy.java          | 115 ++++++++++++++++--
+ .../InputMethodManagerService.java            |  76 ++++++++++--
+ .../android/server/wm/DragDropController.java |  23 ++++
+ .../java/com/android/server/wm/DragState.java |  26 ++--
+ .../server/wm/WindowManagerInternal.java      |   8 ++
+ .../server/wm/WindowManagerService.java       |   8 ++
+ 8 files changed, 298 insertions(+), 40 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
+index a03a1b0..c1a1386 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
+@@ -1,6 +1,9 @@
+ package com.android.systemui.statusbar.notification;
+ 
++import android.content.BroadcastReceiver;
+ import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
+ import android.content.pm.UserInfo;
+ import android.database.ContentObserver;
+ import android.ext.settings.ExtSettings;
+@@ -9,6 +12,7 @@ import android.os.Looper;
+ import android.os.UserHandle;
+ import android.os.UserManager;
+ import android.provider.Settings;
++import android.util.SparseBooleanArray;
+ import android.view.View;
+ 
+ import java.util.ArrayList;
+@@ -29,6 +33,7 @@ public final class PrivateSpaceA11y {
+     // shortcut: a static registry of views, not injected; replace it with a singleton if more than
+     // views of notifications and toasts ever need it.
+     private static final Map<View, Integer> sViews = new WeakHashMap<>();
++    private static final SparseBooleanArray sClosedCache = new SparseBooleanArray();
+     private static ContentObserver sObserver;
+ 
+     private PrivateSpaceA11y() {
+@@ -36,16 +41,28 @@ public final class PrivateSpaceA11y {
+ 
+     /** Whether {@code userId} is a Private Space that has not opened itself to the services. */
+     public static boolean isClosed(Context context, int userId) {
+-        if (context == null || userId < 0) {
++        // ObliviOS (ADR-462): user 0 (system/owner) is never a Private Space; skip
++        // synchronous UserManager/SettingsProvider Binder IPC on the SystemUI main thread.
++        if (context == null || userId <= UserHandle.USER_SYSTEM) {
+             return false;
+         }
++        if (sObserver != null) {
++            final int idx = sClosedCache.indexOfKey(userId);
++            if (idx >= 0) {
++                return sClosedCache.valueAt(idx);
++            }
++        }
+         final UserManager userManager = context.getSystemService(UserManager.class);
+         if (userManager == null) {
+             return false;
+         }
+         final UserInfo info = userManager.getUserInfo(userId);
+-        return info != null && info.isPrivateProfile()
++        final boolean closed = info != null && info.isPrivateProfile()
+                 && !ExtSettings.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY.get(context, userId);
++        if (sObserver != null) {
++            sClosedCache.put(userId, closed);
++        }
++        return closed;
+     }
+ 
+     /** Withholds {@code view} while it shows something of {@code userId}, a closed space. */
+@@ -53,20 +70,27 @@ public final class PrivateSpaceA11y {
+         if (view == null || context == null) {
+             return;
+         }
+-        view.setWithheldFromAccessibility(isClosed(context, userId));
+-        sViews.put(view, userId);
++        if (userId <= UserHandle.USER_SYSTEM) {
++            view.setWithheldFromAccessibility(false);
++            sViews.remove(view);
++            return;
++        }
+         if (sObserver == null) {
+             final Context appContext = context.getApplicationContext();
+             if (appContext != null) {
+                 observe(appContext);
+             }
+         }
++        view.setWithheldFromAccessibility(isClosed(context, userId));
++        sViews.put(view, userId);
+     }
+ 
+     private static void observe(Context context) {
+-        sObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
++        final Handler mainHandler = new Handler(Looper.getMainLooper());
++        sObserver = new ContentObserver(mainHandler) {
+             @Override
+             public void onChange(boolean selfChange) {
++                sClosedCache.clear();
+                 for (Map.Entry<View, Integer> e : new ArrayList<>(sViews.entrySet())) {
+                     final View view = e.getKey();
+                     final Integer userId = e.getValue();
+@@ -79,5 +103,16 @@ public final class PrivateSpaceA11y {
+         context.getContentResolver().registerContentObserver(
+                 Settings.Secure.getUriFor(Settings.Secure.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY),
+                 false /* notifyForDescendants */, sObserver, UserHandle.USER_ALL);
++        context.registerReceiver(new BroadcastReceiver() {
++            @Override
++            public void onReceive(Context ctx, Intent intent) {
++                final int removedUserId = intent.getIntExtra(
++                        Intent.EXTRA_USER_HANDLE, UserHandle.USER_NULL);
++                if (removedUserId != UserHandle.USER_NULL) {
++                    sClosedCache.delete(removedUserId);
++                }
++            }
++        }, new IntentFilter(Intent.ACTION_USER_REMOVED), null, mainHandler,
++                Context.RECEIVER_NOT_EXPORTED);
+     }
+ }
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
+index 32b9d16..2726bc5 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
+@@ -443,6 +443,8 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+     private SparseArray<SurfaceControl> mA11yOverlayLayers = new SparseArray<>();
+     /** ObliviOS (PS-25): child container for third-party service overlays, hidden over Private Space. */
+     private final SparseArray<SurfaceControl> mServiceA11yOverlayLayers = new SparseArray<>();
++    /** ObliviOS (ADR-462): fail-closed cached flag updated on mMainHandler. */
++    private volatile boolean mHasClosedPrivateSpace = true;
+     private ComponentName mTrustedAccessibilityServiceForTesting = null;
+ 
+     private final FlashNotificationsController mFlashNotificationsController;
+@@ -697,10 +699,18 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+         registerBroadcastReceivers();
+         mAccessibilityContentObserver = new AccessibilityContentObserver(mMainHandler);
+         mAccessibilityContentObserver.register(mContext.getContentResolver());
++        mSecurityPolicy.setPrivateSpaceRefreshRequester(uid -> mMainHandler.post(() -> {
++            mSecurityPolicy.refreshPrivateSpaceAllowMainA11y(uid);
++            updatePrivateSpaceOverlayVisibility();
++        }));
+         if (mWindowManagerService != null) {
+             mWindowManagerService.setPrivateSpaceVisibilityChangedCallback(
+                     () -> mMainHandler.post(this::updatePrivateSpaceOverlayVisibility));
+         }
++        mMainHandler.post(() -> {
++            mSecurityPolicy.refreshPrivateSpaceAllowMainA11y(UserHandle.USER_ALL);
++            updatePrivateSpaceOverlayVisibility();
++        });
+ 
+         List<Integer> supportedGestures = new ArrayList<>();
+         if (enableColorInversionKeyGestures()) {
+@@ -2407,11 +2417,11 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+      */
+     @Override
+     public boolean isClosedPrivateSpaceVisible() {
+-        final int[] blocked;
+-        synchronized (mLock) {
+-            blocked = mSecurityPolicy.getBlockedPrivateSpaceUserIdsLocked();
+-        }
+-        return blocked.length > 0 && mWindowManagerService.hasVisibleWindowOfUsers(blocked);
++        // ObliviOS (ADR-462): lock-free hot-path check (called on input thread in
++        // PrivateSpaceMotionGate) using cached toggle state and WM's synchronous volatile flag.
++        return mHasClosedPrivateSpace
++                && mWindowManagerService != null
++                && mWindowManagerService.hasVisiblePrivateSpaceWindow();
+     }
+ 
+     /**
+@@ -2629,6 +2639,10 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+                 }
+             }
+         }
++        mMainHandler.post(() -> {
++            mSecurityPolicy.refreshPrivateSpaceAllowMainA11y(UserHandle.USER_ALL);
++            updatePrivateSpaceOverlayVisibility();
++        });
+     }
+ 
+     private void unlockUser(int userId) {
+@@ -2639,12 +2653,18 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+                 onUserStateChangedLocked(userState);
+             }
+         }
++        mMainHandler.post(() -> {
++            mSecurityPolicy.refreshPrivateSpaceAllowMainA11y(userId);
++            updatePrivateSpaceOverlayVisibility();
++        });
+     }
+ 
+     private void removeUser(int userId) {
+         synchronized (mLock) {
+             mUserStates.remove(userId);
+         }
++        mSecurityPolicy.onUserRemoved(userId);
++        mMainHandler.post(this::updatePrivateSpaceOverlayVisibility);
+         getMagnificationController().onUserRemoved(userId);
+     }
+ 
+@@ -6578,8 +6598,10 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+                         || mRepeatKeysTimeoutMsUri.equals(uri)) {
+                     readRepeatKeysSettingsLocked(userState);
+                 } else if (mPrivateSpaceAllowMainA11yUri.equals(uri)) {
+-                    mMainHandler.post(
+-                            AccessibilityManagerService.this::updatePrivateSpaceOverlayVisibility);
++                    mMainHandler.post(() -> {
++                        mSecurityPolicy.refreshPrivateSpaceAllowMainA11y(UserHandle.USER_ALL);
++                        updatePrivateSpaceOverlayVisibility();
++                    });
+                 }
+             }
+         }
+@@ -7495,6 +7517,7 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+             blocked = mSecurityPolicy.getBlockedPrivateSpaceUserIdsLocked();
+         }
+         final boolean closed = blocked.length > 0;
++        mHasClosedPrivateSpace = closed;
+         if (mWindowManagerService != null) {
+             mWindowManagerService.setPrivateSpaceAccessibilityClosed(closed);
+         }
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
+index 07bb5e9..6e40d01 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
+@@ -51,12 +51,16 @@ import com.android.internal.util.ArrayUtils;
+ import com.android.server.LocalServices;
+ import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
+ import com.android.server.inputmethod.InputMethodManagerInternal;
++import com.android.server.pm.UserManagerInternal;
+ 
+ import libcore.util.EmptyArray;
+ 
+ import java.util.ArrayList;
++import java.util.HashSet;
+ import java.util.List;
+ import java.util.Set;
++import java.util.concurrent.ConcurrentHashMap;
++import java.util.function.IntConsumer;
+ 
+ /**
+  * This class provides APIs of accessibility security policies for accessibility manager
+@@ -107,6 +111,12 @@ public class AccessibilitySecurityPolicy {
+     private final PackageManager mPackageManager;
+     private final PackageManagerInternal mPackageManagerInternal;
+     private final UserManager mUserManager;
++    // ObliviOS (ADR-462): cached PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY per Private Space
++    // user, refreshed outside AccessibilityManagerService.mLock so hot checks never do IPC under mLock.
++    private final ConcurrentHashMap<Integer, Boolean> mPrivateSpaceAllowMainA11y =
++            new ConcurrentHashMap<>();
++    private final Set<Integer> mPendingPrivateSpaceRefreshes = ConcurrentHashMap.newKeySet();
++    private volatile IntConsumer mPrivateSpaceRefreshRequester;
+     private final AppOpsManager mAppOpsManager;
+     private final AccessibilityUserManager mAccessibilityUserManager;
+     private final PolicyWarningUIController mPolicyWarningUIController;
+@@ -592,16 +602,94 @@ public class AccessibilitySecurityPolicy {
+                 && isPrivateSpaceOwnerBlocked(UserHandle.getCallingUserId());
+     }
+ 
+-    /** ObliviOS (PS-16): the users whose windows a service of the current user must not see. */
++    /**
++     * ObliviOS (ADR-462): registers the async refresh callback invoked outside
++     * {@code mLock} on a cache miss for {@code PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY}.
++     */
++    void setPrivateSpaceRefreshRequester(@Nullable IntConsumer requester) {
++        mPrivateSpaceRefreshRequester = requester;
++    }
++
++    /**
++     * ObliviOS (ADR-462): refreshes cached {@code PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY}
++     * outside {@code mLock}. Pass {@link UserHandle#USER_ALL} to sync all private profiles.
++     */
++    void refreshPrivateSpaceAllowMainA11y(int userId) {
++        final long identity = Binder.clearCallingIdentity();
++        try {
++            if (userId == UserHandle.USER_ALL) {
++                mPendingPrivateSpaceRefreshes.clear();
++                final UserManagerInternal umi =
++                        LocalServices.getService(UserManagerInternal.class);
++                final List<UserInfo> users = umi != null
++                        ? umi.getUsers(/* excludeDying= */ true)
++                        : mUserManager.getUsers();
++                final HashSet<Integer> livePrivateIds = new HashSet<>();
++                for (UserInfo u : users) {
++                    if (u != null && u.isPrivateProfile()) {
++                        livePrivateIds.add(u.id);
++                        mPrivateSpaceAllowMainA11y.put(u.id,
++                                ExtSettings.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY
++                                        .get(mContext, u.id));
++                    }
++                }
++                mPrivateSpaceAllowMainA11y.keySet().retainAll(livePrivateIds);
++            } else if (userId > UserHandle.USER_SYSTEM) {
++                mPendingPrivateSpaceRefreshes.remove(userId);
++                if (isPrivateSpaceUser(userId)) {
++                    mPrivateSpaceAllowMainA11y.put(userId,
++                            ExtSettings.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY
++                                    .get(mContext, userId));
++                } else {
++                    mPrivateSpaceAllowMainA11y.remove(userId);
++                }
++            }
++        } finally {
++            Binder.restoreCallingIdentity(identity);
++        }
++    }
++
++    /** ObliviOS (ADR-462): drop cached state when a user is removed. */
++    void onUserRemoved(int userId) {
++        mPrivateSpaceAllowMainA11y.remove(userId);
++        mPendingPrivateSpaceRefreshes.remove(userId);
++    }
++
++    private boolean isPrivateSpaceAllowedForMainA11yCached(int userId) {
++        final Boolean allowed = mPrivateSpaceAllowMainA11y.get(userId);
++        if (allowed != null) {
++            return allowed;
++        }
++        final IntConsumer requester = mPrivateSpaceRefreshRequester;
++        if (requester != null && mPendingPrivateSpaceRefreshes.add(userId)) {
++            requester.accept(userId);
++        }
++        return false;
++    }
++
++    /** ObliviOS (ADR-462): the users whose windows a service of the current user must not see. */
+     int[] getBlockedPrivateSpaceUserIdsLocked() {
++        final int current = mAccessibilityUserManager.getCurrentUserIdLocked();
++        final ArrayList<Integer> blocked = new ArrayList<>();
++        final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++        if (umi != null) {
++            for (int profileId : umi.getProfileIds(current, /* enabledOnly= */ false)) {
++                if (profileId != current) {
++                    final UserInfo profile = umi.getUserInfo(profileId);
++                    if (profile != null && profile.isPrivateProfile()
++                            && !isPrivateSpaceAllowedForMainA11yCached(profileId)) {
++                        blocked.add(profileId);
++                    }
++                }
++            }
++            return ArrayUtils.convertToIntArray(blocked);
++        }
+         final long identity = Binder.clearCallingIdentity();
+         try {
+-            final int current = mAccessibilityUserManager.getCurrentUserIdLocked();
+             final List<UserInfo> profiles = mUserManager.getProfiles(current);
+-            final ArrayList<Integer> blocked = new ArrayList<>();
+             for (UserInfo profile : profiles) {
+                 if (profile.id != current && profile.isPrivateProfile()
+-                        && !ExtSettings.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY.get(mContext, profile.id)) {
++                        && !isPrivateSpaceAllowedForMainA11yCached(profile.id)) {
+                     blocked.add(profile.id);
+                 }
+             }
+@@ -633,6 +721,14 @@ public class AccessibilitySecurityPolicy {
+     }
+ 
+     boolean isPrivateSpaceUser(int userId) {
++        if (userId <= UserHandle.USER_SYSTEM) {
++            return false;
++        }
++        final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++        if (umi != null) {
++            final UserInfo info = umi.getUserInfo(userId);
++            return info != null && info.isPrivateProfile();
++        }
+         final long identity = Binder.clearCallingIdentity();
+         try {
+             final UserInfo info = mUserManager.getUserInfo(userId);
+@@ -644,15 +740,8 @@ public class AccessibilitySecurityPolicy {
+ 
+     private boolean isPrivateSpaceOwnerBlocked(int ownerUserId) {
+         return PrivateSpaceA11yGate.blocks(mAccessibilityUserManager.getCurrentUserIdLocked(),
+-                ownerUserId, () -> isPrivateSpaceUser(ownerUserId), () -> {
+-                    final long identity = Binder.clearCallingIdentity();
+-                    try {
+-                        return ExtSettings.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY.get(
+-                                mContext, ownerUserId);
+-                    } finally {
+-                        Binder.restoreCallingIdentity(identity);
+-                    }
+-                });
++                ownerUserId, () -> isPrivateSpaceUser(ownerUserId),
++                () -> isPrivateSpaceAllowedForMainA11yCached(ownerUserId));
+     }
+ 
+     private boolean isShellAllowedToRetrieveWindowLocked(int userId, int windowId) {
+diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+index 764084f..d03bb62 100644
+--- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
++++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+@@ -209,6 +209,7 @@ import java.util.Objects;
+ import java.util.OptionalInt;
+ import java.util.Set;
+ import java.util.WeakHashMap;
++import java.util.concurrent.ConcurrentHashMap;
+ import java.util.concurrent.CopyOnWriteArrayList;
+ import java.util.concurrent.TimeUnit;
+ import java.util.function.Consumer;
+@@ -774,6 +775,14 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+     @NonNull
+     private final ImeTrackerService mImeTrackerService;
+ 
++    // ObliviOS (ADR-462): cached PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY per Private Space
++    // user, populated and refreshed outside ImfLock.class so isClientOfClosedPrivateSpaceLocked
++    // never performs synchronous SettingsProvider IPC under ImfLock.class.
++    private final ConcurrentHashMap<Integer, Boolean> mPrivateSpaceAllowMainA11y =
++            new ConcurrentHashMap<>();
++    private final Set<Integer> mPendingPrivateSpaceA11yRefreshes =
++            ConcurrentHashMap.newKeySet();
++
+     @GuardedBy("ImfLock.class")
+     private void onSecureSettingsChangedLocked(@NonNull String key, @UserIdInt int userId) {
+         switch (key) {
+@@ -1218,12 +1227,17 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+             final int userId = user.id;
+             AdditionalSubtypeMapRepository.onUserCreated(userId);
+             initializeUsersAsync(new int[]{ userId });
++            if (user.isPrivateProfile()) {
++                mService.mIoHandler.post(() -> mService.refreshPrivateSpaceAllowMainA11y(userId));
++            }
+         }
+ 
+         @Override
+         public void onUserRemoved(UserInfo user) {
+             // Called directly from UserManagerService. Do not block the calling thread.
+             final int userId = user.id;
++            mService.mPrivateSpaceAllowMainA11y.remove(userId);
++            mService.mPendingPrivateSpaceA11yRefreshes.remove(userId);
+             SecureSettingsWrapper.onUserRemoved(userId);
+             AdditionalSubtypeMapRepository.remove(userId);
+             InputMethodSettingsRepository.remove(userId);
+@@ -1687,7 +1701,14 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+                                 Settings.Secure.SELECTED_INPUT_METHOD_SUBTYPE,
+                                 Settings.Secure.STYLUS_HANDWRITING_ENABLED,
+                                 Settings.Secure.IME_SWITCHER_BUTTON_IN_NAVBAR_ENABLED,
++                                Settings.Secure.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY,
+                         }, (key, flags, userId) -> {
++                            if (Settings.Secure.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY
++                                    .equals(key)) {
++                                // ObliviOS (ADR-462): refresh outside ImfLock.class.
++                                refreshPrivateSpaceAllowMainA11y(userId);
++                                return;
++                            }
+                             synchronized (ImfLock.class) {
+                                 onSecureSettingsChangedLocked(key, userId);
+                             }
+@@ -1704,6 +1725,14 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+                 for (int userId : mUserManagerInternal.getUserIds()) {
+                     onUserReadyLocked(userId);
+                 }
++                mIoHandler.post(() -> {
++                    for (int uid : mUserManagerInternal.getUserIds()) {
++                        final UserInfo info = mUserManagerInternal.getUserInfo(uid);
++                        if (info != null && info.isPrivateProfile()) {
++                            refreshPrivateSpaceAllowMainA11y(uid);
++                        }
++                    }
++                });
+             }
+         }
+     }
+@@ -2662,22 +2691,53 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+     }
+ 
+     /**
+-     * ObliviOS (PS-23): whether the client runs in a Private Space that is closed to the
+-     * accessibility services of the main user (the switch of PS-16).
++     * ObliviOS (ADR-462): refreshes {@code PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY} for
++     * {@code userId} outside {@code ImfLock.class}.
+      */
+-    @GuardedBy("ImfLock.class")
+-    private boolean isClientOfClosedPrivateSpaceLocked(@NonNull ClientState cs) {
+-        final int userId = UserHandle.getUserId(cs.mUid);
++    private void refreshPrivateSpaceAllowMainA11y(@UserIdInt int userId) {
++        if (userId <= UserHandle.USER_SYSTEM) {
++            return;
++        }
++        mPendingPrivateSpaceA11yRefreshes.remove(userId);
++        final UserInfo info = mUserManagerInternal.getUserInfo(userId);
++        if (info == null || !info.isPrivateProfile()) {
++            mPrivateSpaceAllowMainA11y.remove(userId);
++            return;
++        }
+         final long identity = Binder.clearCallingIdentity();
+         try {
+-            final UserInfo info = mUserManagerInternal.getUserInfo(userId);
+-            return info != null && info.isPrivateProfile()
+-                    && !ExtSettings.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY.get(mContext, userId);
++            mPrivateSpaceAllowMainA11y.put(userId,
++                    ExtSettings.PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY.get(mContext, userId));
+         } finally {
+             Binder.restoreCallingIdentity(identity);
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): whether the client runs in a Private Space that is closed to
++     * the accessibility services of the main user (the switch of PS-16). Reads the cached value
++     * without SettingsProvider IPC under {@code ImfLock.class} and fails closed while priming.
++     */
++    @GuardedBy("ImfLock.class")
++    private boolean isClientOfClosedPrivateSpaceLocked(@NonNull ClientState cs) {
++        final int userId = UserHandle.getUserId(cs.mUid);
++        if (userId <= UserHandle.USER_SYSTEM) {
++            return false;
++        }
++        final UserInfo info = mUserManagerInternal.getUserInfo(userId);
++        if (info == null || !info.isPrivateProfile()) {
++            return false;
++        }
++        final Boolean allowed = mPrivateSpaceAllowMainA11y.get(userId);
++        if (allowed == null) {
++            if (mPendingPrivateSpaceA11yRefreshes.add(userId)) {
++                mIoHandler.post(() -> refreshPrivateSpaceAllowMainA11y(userId));
++            }
++            return true;
++        }
++        return !allowed;
++    }
++
+     /**
+      * Finishes and clears the current IME session of the given IME client.
+      *
+diff --git a/services/core/java/com/android/server/wm/DragDropController.java b/services/core/java/com/android/server/wm/DragDropController.java
+index 3b38403..642764c 100644
+--- a/services/core/java/com/android/server/wm/DragDropController.java
++++ b/services/core/java/com/android/server/wm/DragDropController.java
+@@ -38,7 +38,9 @@ import android.os.Looper;
+ import android.os.Message;
+ import android.os.RemoteException;
+ import android.os.Trace;
++import android.os.UserHandle;
+ import android.util.Slog;
++import android.util.SparseBooleanArray;
+ import android.view.Display;
+ import android.view.DragEvent;
+ import android.view.IWindow;
+@@ -51,6 +53,8 @@ import android.window.IGlobalDragListener;
+ import android.window.IUnhandledDragCallback;
+ 
+ import com.android.internal.annotations.VisibleForTesting;
++import com.android.server.LocalServices;
++import com.android.server.pm.UserManagerInternal;
+ import com.android.server.wm.WindowManagerInternal.IDragDropCallback;
+ 
+ import java.util.Objects;
+@@ -171,6 +175,23 @@ class DragDropController {
+         final IBinder dragToken = new Binder();
+         final boolean callbackResult = mCallback.get().prePerformDrag(window, dragToken,
+                 touchSource, touchX, touchY, thumbCenterX, thumbCenterY, data);
++        // ObliviOS (ADR-462): preload cross-profile clipboard settings outside
++        // mService.mGlobalLock so DragState never performs synchronous SettingsProvider IPC under
++        // the window manager global lock.
++        final int sourceUserId = UserHandle.getUserId(callerUid);
++        final boolean sourceExportAllowed =
++                android.ext.settings.CrossProfileClipboardAccessSettings
++                        .isExportAccessAllowed(mService.mContext, sourceUserId);
++        final SparseBooleanArray importAllowedByUser = new SparseBooleanArray();
++        final UserManagerInternal userManagerInternal =
++                LocalServices.getService(UserManagerInternal.class);
++        if (userManagerInternal != null) {
++            for (int uid : userManagerInternal.getUserIds()) {
++                importAllowedByUser.put(uid,
++                        android.ext.settings.CrossProfileClipboardAccessSettings
++                                .isImportAccessAllowed(mService.mContext, uid));
++            }
++        }
+         try {
+             DisplayContent displayContent = null;
+             CompletableFuture<Boolean> touchFocusTransferredFuture = null;
+@@ -225,6 +246,8 @@ class DragDropController {
+                     mDragState.mStartDragDisplayContent = displayContent;
+                     mDragState.mCurrentDisplayContent = displayContent;
+                     mDragState.mData = data;
++                    mDragState.setCrossProfileClipboardPolicy(
++                            sourceExportAllowed, importAllowedByUser);
+                     mDragState.mCallingTaskIdToHide = shouldMoveCallingTaskToBack(callingWin,
+                             flags);
+                     if (DEBUG_DRAG) {
+diff --git a/services/core/java/com/android/server/wm/DragState.java b/services/core/java/com/android/server/wm/DragState.java
+index a4329b8..c0cbce3 100644
+--- a/services/core/java/com/android/server/wm/DragState.java
++++ b/services/core/java/com/android/server/wm/DragState.java
+@@ -110,6 +110,8 @@ class DragState {
+     int mUid;
+     int mSourceUserId;
+     boolean mCrossProfileCopyAllowed;
++    private boolean mExportAllowed = true;
++    private boolean mClipboardPolicyPreloaded;
+     private final android.util.SparseBooleanArray mImportAllowed = new android.util.SparseBooleanArray();
+     ClipData mData;
+     ClipDescription mDataDescription;
+@@ -515,8 +517,7 @@ class DragState {
+         final UserManagerInternal userManager = LocalServices.getService(UserManagerInternal.class);
+         mCrossProfileCopyAllowed = !userManager.getUserRestriction(
+                 mSourceUserId, UserManager.DISALLOW_CROSS_PROFILE_COPY_PASTE);
+-        if (!android.ext.settings.CrossProfileClipboardAccessSettings
+-                .isExportAccessAllowed(mCurrentDisplayContent.mAtmService.mContext, mSourceUserId)) {
++        if (!mExportAllowed) {
+             mCrossProfileCopyAllowed = false;
+         }
+ 
+@@ -643,16 +644,27 @@ class DragState {
+                         mCrossProfileCopyAllowed, this::isImportAllowed);
+     }
+ 
+-    // ObliviOS (PS-14): the setting of the target's side, read once per user and drag: every window asks at DRAG_STARTED
++    // ObliviOS (ADR-462): populated by DragDropController.performDrag outside mGlobalLock.
++    void setCrossProfileClipboardPolicy(boolean exportAllowed,
++            android.util.SparseBooleanArray importAllowedByUser) {
++        mExportAllowed = exportAllowed;
++        mImportAllowed.clear();
++        if (importAllowedByUser != null) {
++            for (int i = 0; i < importAllowedByUser.size(); i++) {
++                mImportAllowed.put(importAllowedByUser.keyAt(i), importAllowedByUser.valueAt(i));
++            }
++        }
++        mClipboardPolicyPreloaded = true;
++    }
++
++    // ObliviOS (ADR-462): read preloaded target setting under mGlobalLock with no IPC;
++    // fail closed if a user was not in the preloaded snapshot.
+     private boolean isImportAllowed(int userId) {
+         final int index = mImportAllowed.indexOfKey(userId);
+         if (index >= 0) {
+             return mImportAllowed.valueAt(index);
+         }
+-        final boolean allowed = android.ext.settings.CrossProfileClipboardAccessSettings
+-                .isImportAccessAllowed(mCurrentDisplayContent.mAtmService.mContext, userId);
+-        mImportAllowed.put(userId, allowed);
+-        return allowed;
++        return !mClipboardPolicyPreloaded;
+     }
+ 
+     private boolean targetWindowSupportsGlobalDrag(WindowState targetWin) {
+diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
+index 37b06fb..e5e941f 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
++++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
+@@ -1196,6 +1196,14 @@ public abstract class WindowManagerInternal {
+     public void setPrivateSpaceVisibilityChangedCallback(@Nullable Runnable callback) {
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): lock-free snapshot of whether any Private Space (or secure
++     * SpaceActivity) window is currently visible, updated synchronously with window visibility.
++     */
++    public boolean hasVisiblePrivateSpaceWindow() {
++        return false;
++    }
++
+     /**
+      * Device has a software navigation bar (separate from the status bar) on specific display.
+      *
+diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
+index 1e2c040..48693de 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerService.java
++++ b/services/core/java/com/android/server/wm/WindowManagerService.java
+@@ -698,6 +698,8 @@ public class WindowManagerService extends IWindowManager.Stub
+ 
+     /** ObliviOS (PS-25): visible Private Space / SpaceActivity windows hiding cross-user overlays. */
+     private final ArraySet<WindowState> mVisiblePrivateSpaceWindows = new ArraySet<>();
++    /** ObliviOS (ADR-462): lock-free mirror of !mVisiblePrivateSpaceWindows.isEmpty(). */
++    private volatile boolean mHasVisiblePrivateSpaceWindow;
+     /** ObliviOS (PS-25): fail-closed until AccessibilityManagerService reports toggle state. */
+     private boolean mPrivateSpaceAccessibilityClosed = true;
+     private volatile Runnable mPrivateSpaceVisibilityChangedCallback;
+@@ -9643,6 +9645,11 @@ public class WindowManagerService extends IWindowManager.Stub
+             mPrivateSpaceVisibilityChangedCallback = callback;
+         }
+ 
++        @Override
++        public boolean hasVisiblePrivateSpaceWindow() {
++            return mHasVisiblePrivateSpaceWindow;
++        }
++
+         // A window belongs to a user by whom it is shown, by its app and by its task:
+         // a starting window or a dialog of the system inside a space task counts too.
+         // ObliviOS (PS-REV-25): Private Space's Compartments pages run in org.oblivios.exit under
+@@ -9890,6 +9897,7 @@ public class WindowManagerService extends IWindowManager.Stub
+                 ? mVisiblePrivateSpaceWindows.add(win)
+                 : mVisiblePrivateSpaceWindows.remove(win);
+         final boolean isPrivateSpaceVisible = !mVisiblePrivateSpaceWindows.isEmpty();
++        mHasVisiblePrivateSpaceWindow = isPrivateSpaceVisible;
+         if (wasPrivateSpaceVisible != isPrivateSpaceVisible) {
+             final Runnable callback = mPrivateSpaceVisibilityChangedCallback;
+             if (callback != null) {
+-- 
+2.47.3
