@@ -1,0 +1,100 @@
+From 27ccced684e932db81ccda8cf82a6e829daad5a7 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 20:34:39 +0100
+Subject: [PATCH] tripwire: close three gaps of the merged update entry
+
+With nothing recorded before the first update a later one found nothing:
+the comparison now starts at the later one. A merged entry kept channels
+that history had pruned: the file holds only channels history holds at the
+write. A helper app could declare android.* names: they count only when a
+platform-signed package declares them. The cap is above the 79 permissions
+the platform lets the user grant.
+
+Consumers: snapshot has one caller, flushHistoryForUserLocked; add and
+isAskable have refreshBaseline; MAX_PERMISSIONS is read by the encoder,
+the decoder and capped.
+Same pattern: the history file is pruned by the store before the flush.
+---
+ .../server/tripwire/TripwireService.java      |  4 ++-
+ .../android/server/tripwire/UpdateLog.java    | 29 +++++++++++++++----
+ 2 files changed, 26 insertions(+), 7 deletions(-)
+
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index 3fcd2d1..0ce87f4 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -1146,7 +1146,7 @@ public final class TripwireService extends ITripwireService.Stub {
+         }
+         Map<String, List<TripwireStore.ChannelCounters>> deltas = mStore.persistableDeltas(userId, nowMs);
+         mUpdates.prune(userId, nowMs / 1000L - mPolicy.retentionDays() * 86_400L);
+-        Map<String, UpdateLog.Entry> updates = mUpdates.snapshot(userId);
++        Map<String, UpdateLog.Entry> updates = mUpdates.snapshot(userId, deltas);
+         writeOrDeleteLocked(userId, "history.v1",
+                 deltas.isEmpty() ? null : HistoryCodec.encodeHistory(deltas));
+         writeOrDeleteLocked(userId, "update.v1",
+@@ -1293,7 +1293,9 @@ public final class TripwireService extends ITripwireService.Stub {
+     private boolean isAskable(String packageName, String permission) {
+         try {
+             PermissionInfo info = mContext.getPackageManager().getPermissionInfo(permission, 0);
++            // a name that claims to be the platform's and is not declared by it is no real one
+             return !packageName.equals(info.packageName)
++                    && (!permission.startsWith("android.") || isPlatformSigned(info.packageName))
+                     && (info.getProtection() == PermissionInfo.PROTECTION_DANGEROUS
+                     || (info.getProtectionFlags() & PermissionInfo.PROTECTION_FLAG_APPOP) != 0);
+         } catch (PackageManager.NameNotFoundException e) {
+diff --git a/services/core/java/com/android/server/tripwire/UpdateLog.java b/services/core/java/com/android/server/tripwire/UpdateLog.java
+index 5a63a8f..77e5f80 100644
+--- a/services/core/java/com/android/server/tripwire/UpdateLog.java
++++ b/services/core/java/com/android/server/tripwire/UpdateLog.java
+@@ -16,7 +16,8 @@ import java.util.TreeSet;
+  * asks (design 5.6, ADR-449). The difference is computed from the live counters when read.
+  */
+ public final class UpdateLog {
+-    public static final int MAX_PERMISSIONS = 64;
++    /** Above the number of permissions the platform lets the user grant, so none of those is cut. */
++    public static final int MAX_PERMISSIONS = 256;
+     public static final int MAX_PERMISSION_BYTES = 255;
+ 
+     /**
+@@ -104,8 +105,10 @@ public final class UpdateLog {
+         TreeSet<String> added = new TreeSet<>(old.newPermissions);
+         added.retainAll(requested);
+         added.addAll(next.newPermissions);
++        // with nothing recorded before the first of them, the comparison starts at this one
++        Entry from = (old.seenFg | old.seenBg) == 0 ? next : old;
+         put(userId, packageName, new Entry(old.oldVersion, next.newVersion, next.updatedSec,
+-                capped(added), old.seenFg, old.seenBg, old.storedFg, old.storedBg,
++                capped(added), from.seenFg, from.seenBg, from.storedFg, from.storedBg,
+                 old.persistable && next.persistable));
+     }
+ 
+@@ -132,11 +135,25 @@ public final class UpdateLog {
+         mByUser.remove(userId);
+     }
+ 
+-    /** The entries the file may hold. */
+-    public synchronized Map<String, Entry> snapshot(int userId) {
++    /**
++     * The entries the file may hold, each with no channel that the history file does not hold
++     * now ({@code held}): a channel that history has pruned or cleared is not written again.
++     */
++    public synchronized Map<String, Entry> snapshot(int userId,
++            Map<String, List<TripwireStore.ChannelCounters>> held) {
++        Map<String, Entry> out = new HashMap<>();
+         Map<String, Entry> apps = mByUser.get(userId);
+-        Map<String, Entry> out = apps == null ? new HashMap<>() : new HashMap<>(apps);
+-        out.values().removeIf(e -> !e.persistable);
++        if (apps != null) {
++            apps.forEach((pkg, e) -> {
++                if (e.persistable) {
++                    List<TripwireStore.ChannelCounters> kept =
++                            held.getOrDefault(pkg, Collections.emptyList());
++                    out.put(pkg, new Entry(e.oldVersion, e.newVersion, e.updatedSec,
++                            e.newPermissions, e.seenFg, e.seenBg,
++                            e.storedFg & mask(kept, true), e.storedBg & mask(kept, false), true));
++                }
++            });
++        }
+         return out;
+     }
+ 

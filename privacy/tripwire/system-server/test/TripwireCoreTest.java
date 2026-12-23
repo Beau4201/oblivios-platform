@@ -101,7 +101,15 @@ public final class TripwireCoreTest {
         UpdateLog.Entry kept = log.get(0, "a.b");
         check(kept.seenBg == 1 << 4 && kept.storedFg == 0 && kept.storedBg == 0,
                 "history off: nothing of the entry may be written later");
-        check(log.snapshot(0).isEmpty(), "history off: the entry itself is never written");
+        check(log.snapshot(0, Map.of()).isEmpty(),
+                "history off: the entry itself is never written");
+        log.put(0, "c.d", e);
+        UpdateLog.Entry gone = log.snapshot(0, Map.of()).get("c.d");
+        check(gone.storedFg == 0 && gone.storedBg == 0,
+                "a channel history no longer holds is not written");
+        UpdateLog.Entry held =
+                log.snapshot(0, Map.of("c.d", List.of(counted(0, 1, 0)))).get("c.d");
+        check(held.storedFg == 1 && held.storedBg == 0, "one it holds is");
         passed++;
     }
 
@@ -123,10 +131,17 @@ public final class TripwireCoreTest {
         off.add(0, "a.b", UpdateLog.entry(1, 2, 100, Set.of(), then, first, first), then);
         off.forgetStored(0);
         off.add(0, "a.b", UpdateLog.entry(2, 3, 200, then, now, second, second), now);
-        check(off.snapshot(0).isEmpty(), "what was kept with history off is not written later");
+        check(off.snapshot(0, Map.of()).isEmpty(),
+                "what was kept with history off is not written later");
         log.remove(0, "a.b");
         log.add(0, "a.b", UpdateLog.entry(2, 3, 200, then, now, second, second), now);
         check(log.get(0, "a.b").oldVersion == 2, "a dismissed update is not brought back");
+        UpdateLog blank = new UpdateLog();
+        blank.add(0, "a.b",
+                UpdateLog.entry(1, 2, 100, Set.of(), then, List.of(), List.of()), then);
+        blank.add(0, "a.b", UpdateLog.entry(2, 3, 200, then, now, first, first), now);
+        check(Arrays.equals(blank.get(0, "a.b").newChannels(second), new int[] {4}),
+                "with nothing before the first update, the second is compared with its own start");
         passed++;
     }
 

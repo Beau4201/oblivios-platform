@@ -16,7 +16,8 @@ import java.util.TreeSet;
  * asks (design 5.6, ADR-449). The difference is computed from the live counters when read.
  */
 public final class UpdateLog {
-    public static final int MAX_PERMISSIONS = 64;
+    /** Above the number of permissions the platform lets the user grant, so none of those is cut. */
+    public static final int MAX_PERMISSIONS = 256;
     public static final int MAX_PERMISSION_BYTES = 255;
 
     /**
@@ -104,8 +105,10 @@ public final class UpdateLog {
         TreeSet<String> added = new TreeSet<>(old.newPermissions);
         added.retainAll(requested);
         added.addAll(next.newPermissions);
+        // with nothing recorded before the first of them, the comparison starts at this one
+        Entry from = (old.seenFg | old.seenBg) == 0 ? next : old;
         put(userId, packageName, new Entry(old.oldVersion, next.newVersion, next.updatedSec,
-                capped(added), old.seenFg, old.seenBg, old.storedFg, old.storedBg,
+                capped(added), from.seenFg, from.seenBg, from.storedFg, from.storedBg,
                 old.persistable && next.persistable));
     }
 
@@ -132,11 +135,25 @@ public final class UpdateLog {
         mByUser.remove(userId);
     }
 
-    /** The entries the file may hold. */
-    public synchronized Map<String, Entry> snapshot(int userId) {
+    /**
+     * The entries the file may hold, each with no channel that the history file does not hold
+     * now ({@code held}): a channel that history has pruned or cleared is not written again.
+     */
+    public synchronized Map<String, Entry> snapshot(int userId,
+            Map<String, List<TripwireStore.ChannelCounters>> held) {
+        Map<String, Entry> out = new HashMap<>();
         Map<String, Entry> apps = mByUser.get(userId);
-        Map<String, Entry> out = apps == null ? new HashMap<>() : new HashMap<>(apps);
-        out.values().removeIf(e -> !e.persistable);
+        if (apps != null) {
+            apps.forEach((pkg, e) -> {
+                if (e.persistable) {
+                    List<TripwireStore.ChannelCounters> kept =
+                            held.getOrDefault(pkg, Collections.emptyList());
+                    out.put(pkg, new Entry(e.oldVersion, e.newVersion, e.updatedSec,
+                            e.newPermissions, e.seenFg, e.seenBg,
+                            e.storedFg & mask(kept, true), e.storedBg & mask(kept, false), true));
+                }
+            });
+        }
         return out;
     }
 
