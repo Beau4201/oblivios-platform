@@ -623,6 +623,8 @@ Checked on 2026-12-23:
   name the new accessibility call.
 - Not compiled: the added cases in `UserControllerTest`, `AccessibilitySecurityPolicyTest`,
   `AccessibilityWindowManagerTest` and `DisplayContentTests`.
+- The host test of `RemoteUidQuery` that the message of `0063` names is not in this package; it was run on the draft of
+  the class only.
 - Nothing is landed, built or run, so no finding is `Fixed`. The delta review of the round is open.
 
 `PS-REV-59` stays open: hook comments of the older `ObliviOS (PS-nn):` form remain, one of them moved in `0070`.
