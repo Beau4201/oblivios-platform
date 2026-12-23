@@ -1,8 +1,8 @@
 #!/bin/bash
-# Wiring check of the fixes of the Private Space audit of 2026-12-20 (patches 0040 to 0054): it applies the one patch
+# Wiring check of the fixes of the Private Space audit of 2026-12-20 (patches 0040 to 0056): it applies the one patch
 # of the finding to the files it touches and asserts, per method, that the fix is in the right place. It reads text; it
 # does not run the services (the type-check and the emulator rows do that).
-# usage: PS_REV=<44|45|46|47|62|48|49|50|51|52|53|63|65|61|54> run-audit-2-wiring.sh <frameworks/base directory without these patches>
+# usage: PS_REV=<44|45|46|47|62|48|49|50|51|52|53|63|65|61|54|55|58> run-audit-2-wiring.sh <frameworks/base directory without these patches>
 # PS_REV 44: PS-25 overlay of a service with a null callback        (0040, AccessibilityManagerService)
 # PS_REV 45: PS-18 oracle and INTERACT_ACROSS_PROFILES               (0041, ComputerEngine)
 # PS_REV 46: PS-22 focus search hands out a withheld view            (0042, AccessibilityInteractionController)
@@ -18,13 +18,15 @@
 # PS_REV 65: gate AccessibilityManagerService.getWindowTransformationSpec (0052, AccessibilityManagerService)
 # PS_REV 61: hide Private Space before PM permission checks          (0053, ComputerEngine, PackageManagerService, ResolveIntentHelper)
 # PS_REV 54: remove sync IPC under core locks and on hot paths       (0054, DragDropController, DragState, WM, IMMS, ASP, AMS, PrivateSpaceA11y)
+# PS_REV 55: null IME client and fail-closed PrivateSpaceA11y       (0055, the files of 0054)
+# PS_REV 58: recycle queued motion events on a cancelled gesture     (0056, MotionEventInjector)
 # With PATCH=none the patch is not applied (the check then fails: that is the control; a missing patch file is the same).
 # With MUTANT=<n> the patched files are changed by one deliberate defect (see the case below); the check must fail.
 set -euo pipefail
 T=$(cd "$(dirname "$0")" && pwd)
-SRC=${1:?usage: PS_REV=<44|45|46|47|62|48|49|50|51|52|53|63|65|61|54> run-audit-2-wiring.sh <frameworks/base directory without these patches>}
+SRC=${1:?usage: PS_REV=<44|45|46|47|62|48|49|50|51|52|53|63|65|61|54|55|58> run-audit-2-wiring.sh <frameworks/base directory without these patches>}
 A=services/accessibility/java/com/android/server/accessibility
-case "${PS_REV:?set PS_REV to 44, 45, 46, 47, 62, 48..54, 61, 63 or 65}" in
+case "${PS_REV:?set PS_REV to 44, 45, 46, 47, 62, 48..55, 58, 61, 63 or 65}" in
   44) NUM=0040; FILES="$A/AccessibilityManagerService.java" ;;
   45) NUM=0041; FILES="services/core/java/com/android/server/pm/ComputerEngine.java" ;;
   46) NUM=0042; FILES="core/java/android/view/AccessibilityInteractionController.java" ;;
