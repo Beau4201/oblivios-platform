@@ -669,6 +669,21 @@ Checked on 2026-12-23:
 Limits: with cast playback in a space, a volume key pressed over an app of the main user changes the local stream.
 An app in front does not receive a real media key while the space's player takes the keys.
 
+## No service capture while a space is unlocked (2026-12-23, `frameworks-base/0094`)
+
+| Patch | Finding | Change |
+| --- | --- | --- |
+| `0094-refuse-service-captures-of-an-open-space` | `PS-REV-90` | Both screenshot calls of an accessibility service fail while a closed space is unlocked; the launcher exclusion of `0083` is removed (owner, ADR-498) |
+
+Checked on 2026-12-23: the patch applies to `frameworks/base` `b1aa45c41e52`; the `javac` type-check of its three
+production files ends `errors in base: 1, in head: 1`, `typecheck: OK`, and with `TC_PROBE_ALL=1` `typecheck: FAILED`.
+The test cases added to `AbstractAccessibilityServiceConnectionTest` were not compiled or run. Not landed, not built.
+
+Limits: a space whose owner turned off the end of its session on lock keeps its storage unlocked, so service
+screenshots fail while it is locked too. A failing screenshot tells an enabled service that a closed space is unlocked,
+as the refused screenshot action does already. Assist and contextual search screenshots and screen recording are not
+calls of a service and were not read.
+
 ## Apply
 
 With no build running and clean build trees:

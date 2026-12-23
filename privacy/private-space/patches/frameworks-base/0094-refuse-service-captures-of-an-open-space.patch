@@ -1,0 +1,270 @@
+From 86a9f9ba3c41e0eeddc3f9c2b2726ed034533fd5 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 17:31:24 +0100
+Subject: [PATCH] security: refuse service captures of an open Private Space
+ (PS-REV-90)
+
+A service screenshot left out the space's windows, home, recents and the
+keyboard, and no window of SystemUI, so the image held what the shade, the
+status bar and toasts showed of an unlocked space. Both capture calls now fail
+while a space that is closed to services is unlocked, as the screenshot action
+already does (ADR-497). The launcher exclusion has no case left and is removed.
+No test has run.
+
+Consumers: takeScreenshot and takeScreenshotOfWindow are the only capture calls
+of a service connection; ProxyAccessibilityServiceConnection refuses the first
+upstream and UiAutomationManager is the shell. copyWindowSurfacesOfUsers keeps
+its one caller, takeScreenshot, for a locked space and its Exit page.
+getLauncherUidsLocked, isStorageOfAnyUserOpen and isLauncherWindowOfOpenSpace
+have no caller left. checkAccessibilityAccess is not changed.
+Same pattern: the global screenshot action already asks isClosedSpaceOpen.
+getBlockedPrivateSpaceUserIdsLocked is read there only. Assist and contextual
+search screenshots and screen recording are not service calls and are not read.
+States: a stopping space counts until its storage is locked; after that its
+windows are gone and the exclusion stays. A failing storage query fails the
+capture. No user stop path is changed.
+---
+ ...bstractAccessibilityServiceConnection.java | 23 ++++---
+ .../server/wm/WindowManagerInternal.java      |  7 ---
+ .../server/wm/WindowManagerService.java       | 48 +-------------
+ ...actAccessibilityServiceConnectionTest.java | 62 +++++++++++++++++++
+ 4 files changed, 77 insertions(+), 63 deletions(-)
+
+diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
+index 665f3c8..c46fa1a 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
++++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
+@@ -1487,21 +1487,19 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+ 
+         final long identity = Binder.clearCallingIdentity();
+         try {
++            // ObliviOS (ADR-497): see takeScreenshot
++            if (isClosedSpaceOpen()) {
++                callback.sendTakeScreenshotOfWindowError(
++                        AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR, interactionId);
++                return;
++            }
+             final int resolvedWindowId = resolveAccessibilityWindowIdLocked(accessibilityWindowId);
+             // ObliviOS (ADR-462): a window of a Private Space is an invalid window for a service
+             final boolean privateSpaceBlocked;
+-            final int[] blockedUsers;
+-            final IBinder windowToken;
+             synchronized (mLock) {
+                 privateSpaceBlocked = mSecurityPolicy.isPrivateSpaceWindowBlockedLocked(resolvedWindowId);
+-                blockedUsers = mSecurityPolicy.getBlockedPrivateSpaceUserIdsLocked();
+-                windowToken = mA11yWindowManager.getWindowTokenForUserAndWindowIdLocked(
+-                        mSystemSupport.getCurrentUserIdLocked(), resolvedWindowId);
+             }
+-            // ObliviOS (ADR-497): so is a window of home or recents while it draws an open space
+-            final boolean drawsSpace = blockedUsers.length > 0 && mWindowManagerService
+-                    .isLauncherWindowOfOpenSpace(windowToken, blockedUsers);
+-            RemoteAccessibilityConnection connection = privateSpaceBlocked || drawsSpace ? null
++            RemoteAccessibilityConnection connection = privateSpaceBlocked ? null
+                     : mA11yWindowManager.getConnectionLocked(
+                             mSystemSupport.getCurrentUserIdLocked(), resolvedWindowId);
+             if (connection == null) {
+@@ -1625,6 +1623,13 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+         }
+         final long identity = Binder.clearCallingIdentity();
+         try {
++            // ObliviOS (ADR-497): no service capture while a closed space is unlocked. SystemUI,
++            // home and recents draw what is in it, in windows of user 0 (PS-REV-90).
++            if (isClosedSpaceOpen()) {
++                sendScreenshotFailure(
++                        AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR, callback);
++                return;
++            }
+             ScreenCaptureInternal.ScreenCaptureListener screenCaptureListener =
+                     new ScreenCaptureInternal.ScreenCaptureListener(
+                             (screenshotBuffer, result) -> {
+diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
+index ee0ee76..de6f352 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
++++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
+@@ -1182,13 +1182,6 @@ public abstract class WindowManagerInternal {
+      */
+     public abstract boolean isWindowOfUsers(IBinder token, int[] userIds);
+ 
+-    /**
+-     * ObliviOS (ADR-497): whether the window for {@code token} is one of home or recents while the
+-     * storage of one of {@code userIds} is open: it then draws that user's app names, icons and task
+-     * pictures. {@link #copyWindowSurfacesOfUsers} leaves such windows out too.
+-     */
+-    public abstract boolean isLauncherWindowOfOpenSpace(IBinder token, int[] userIds);
+-
+     /**
+      * ObliviOS (ADR-462): sets whether third-party accessibility overlays must be hidden while a
+      * Private Space window is visible.
+diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
+index a21e539..1454aab 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerService.java
++++ b/services/core/java/com/android/server/wm/WindowManagerService.java
+@@ -9603,21 +9603,16 @@ public class WindowManagerService extends IWindowManager.Stub
+         @Override
+         public SurfaceControl[] copyWindowSurfacesOfUsers(int displayId, int[] userIds) {
+             final ArrayList<SurfaceControl> copies = new ArrayList<>();
+-            final boolean spaceOpen = isStorageOfAnyUserOpen(userIds);
+             synchronized (mGlobalLock) {
+                 final DisplayContent displayContent = mRoot.getDisplayContent(displayId);
+                 if (displayContent == null) {
+                     throw new IllegalArgumentException("Unknown display: " + displayId);
+                 }
+-                // ObliviOS (ADR-497): home and recents draw an open space (PS-REV-79)
+-                final ArraySet<Integer> launcherUids =
+-                        spaceOpen ? getLauncherUidsLocked() : new ArraySet<>();
+                 displayContent.forAllWindows(w -> {
+                     final SurfaceControl surface = w.getSurfaceControl();
+                     // ObliviOS (ADR-462): the keyboard shows what is typed, so it is left out
+                     // while one of these users has its input
+                     if (surface != null && surface.isValid() && (isWindowOfUsers(w, userIds)
+-                            || launcherUids.contains(w.getOwningUid())
+                             || (isKeyboardWindow(w) && isImeInputTargetOfUsers(userIds)))) {
+                         copies.add(new SurfaceControl(surface, "PrivateSpaceA11yExclude"));
+                     }
+@@ -9628,8 +9623,7 @@ public class WindowManagerService extends IWindowManager.Stub
+                 displayContent.forAllActivities(activity -> {
+                     final SurfaceControl surface = activity.getSurfaceControl();
+                     if (surface != null && surface.isValid()
+-                            && (ArrayUtils.contains(userIds, activity.mUserId)
+-                                    || launcherUids.contains(activity.getUid()))) {
++                            && ArrayUtils.contains(userIds, activity.mUserId)) {
+                         copies.add(new SurfaceControl(surface, "PrivateSpaceA11yExclude"));
+                     }
+                 });
+@@ -9643,46 +9637,6 @@ public class WindowManagerService extends IWindowManager.Stub
+             return copies.toArray(new SurfaceControl[0]);
+         }
+ 
+-        @Override
+-        public boolean isLauncherWindowOfOpenSpace(IBinder token, int[] userIds) {
+-            if (token == null || !isStorageOfAnyUserOpen(userIds)) {
+-                return false;
+-            }
+-            synchronized (mGlobalLock) {
+-                final WindowState window = mWindowMap.get(token);
+-                return window != null && getLauncherUidsLocked().contains(window.getOwningUid());
+-            }
+-        }
+-
+-        // ObliviOS (ADR-497): a space whose storage is open has apps that home and recents draw. One
+-        // that is stopping still counts.
+-        private boolean isStorageOfAnyUserOpen(int[] userIds) {
+-            if (userIds == null) {
+-                return false;
+-            }
+-            for (int userId : userIds) {
+-                if (android.os.storage.StorageManager.isCeStorageUnlocked(userId)) {
+-                    return true;
+-                }
+-            }
+-            return false;
+-        }
+-
+-        // ObliviOS (ADR-497): the uids of the home and recents screens, taskbar included. A home
+-        // screen of the system itself draws no space, and its uid draws much of the system.
+-        @GuardedBy("mGlobalLock")
+-        private ArraySet<Integer> getLauncherUidsLocked() {
+-            final ArraySet<Integer> uids = new ArraySet<>();
+-            uids.add(mAtmService.getRecentTasks().getRecentsComponentUid());
+-            mRoot.forAllActivities(activity -> {
+-                if (activity.isActivityTypeHomeOrRecents()) {
+-                    uids.add(activity.getUid());
+-                }
+-            });
+-            uids.removeIf(uid -> UserHandle.getAppId(uid) < android.os.Process.FIRST_APPLICATION_UID);
+-            return uids;
+-        }
+-
+         @Override
+         public boolean hasVisibleWindowOfUsers(int[] userIds) {
+             synchronized (mGlobalLock) {
+diff --git a/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java b/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java
+index 49efdb3..74e3b23 100644
+--- a/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java
++++ b/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java
+@@ -91,6 +91,7 @@ import android.os.PowerManager;
+ import android.os.Process;
+ import android.os.RemoteCallback;
+ import android.os.RemoteException;
++import android.os.storage.StorageManager;
+ import android.os.test.FakePermissionEnforcer;
+ import android.platform.test.annotations.EnableFlags;
+ import android.platform.test.flag.junit.SetFlagsRule;
+@@ -108,6 +109,8 @@ import android.view.accessibility.IAccessibilityInteractionConnectionCallback;
+ import android.view.accessibility.IWindowSurfaceInfoCallback;
+ import android.window.ScreenCaptureInternal;
+ 
++import com.android.dx.mockito.inline.extended.ExtendedMockito;
++import com.android.dx.mockito.inline.extended.StaticMockitoSession;
+ import com.android.server.accessibility.AccessibilityWindowManager.RemoteAccessibilityConnection;
+ import com.android.server.accessibility.magnification.MagnificationProcessor;
+ import com.android.server.accessibility.test.MessageCapturingHandler;
+@@ -849,6 +852,65 @@ public class AbstractAccessibilityServiceConnectionTest {
+                 new RemoteCallback(mMockListener));
+     }
+ 
++    // ObliviOS (ADR-497): no service capture while a closed space is unlocked (PS-REV-90)
++    @Test
++    public void takeScreenshot_closedSpaceUnlocked_returnErrorCode() {
++        final StaticMockitoSession session = closedSpace(/*unlocked=*/true);
++        try {
++            takeScreenshotOfDisplay();
++            mHandler.sendLastMessage();
++
++            verify(mMockWindowManagerInternal, never()).captureDisplay(anyInt(), any(), any());
++            verify(mMockListener).onResult(Mockito.argThat(
++                    bundle -> AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR
++                            == bundle.getInt(KEY_ACCESSIBILITY_SCREENSHOT_STATUS)));
++        } finally {
++            session.finishMocking();
++        }
++    }
++
++    @Test
++    public void takeScreenshot_closedSpaceLocked_captures() {
++        final StaticMockitoSession session = closedSpace(/*unlocked=*/false);
++        try {
++            takeScreenshotOfDisplay();
++
++            verify(mMockWindowManagerInternal).captureDisplay(anyInt(), any(), any());
++        } finally {
++            session.finishMocking();
++        }
++    }
++
++    @Test
++    public void takeScreenshotOfWindow_closedSpaceUnlocked_sendsCallbackError() throws Exception {
++        final StaticMockitoSession session = closedSpace(/*unlocked=*/true);
++        try {
++            when(mMockSecurityPolicy.canTakeScreenshotLocked(mServiceConnection)).thenReturn(true);
++            when(mMockSecurityPolicy.checkAccessibilityAccess(mServiceConnection)).thenReturn(true);
++
++            mServiceConnection.takeScreenshotOfWindow(
++                    WINDOWID, INTERACTION_ID, /*listener=*/null, mMockCallback);
++
++            verify(mMockIA11yInteractionConnection, never()).getWindowSurfaceInfo(any());
++            verify(mMockCallback).sendTakeScreenshotOfWindowError(
++                    AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR, INTERACTION_ID);
++        } finally {
++            session.finishMocking();
++        }
++    }
++
++    private StaticMockitoSession closedSpace(boolean unlocked) {
++        final int spaceUserId = 12;
++        when(mMockSecurityPolicy.getBlockedPrivateSpaceUserIdsLocked())
++                .thenReturn(new int[] {spaceUserId});
++        final StaticMockitoSession session = ExtendedMockito.mockitoSession()
++                .mockStatic(StorageManager.class)
++                .startMocking();
++        ExtendedMockito.doReturn(unlocked)
++                .when(() -> StorageManager.isCeStorageUnlocked(spaceUserId));
++        return session;
++    }
++
+     @Test
+     public void takeScreenshotOfWindow_standardWindow_standardService_cannotCaptureSecureLayers()
+             throws Exception {
+-- 
+2.47.3
+
