@@ -54,6 +54,14 @@ checked by the compiler: the module build is their first compile. Not built, not
 files carry 179 errors at the base already (unresolved `R` and module symbols), so the check shows only that no error is added
 there; with a planted error in every changed file it fails for all five files of the two series.
 
+## Pages of ADR-507: written, not exported (2026-12-23)
+
+The pages that replace the setup-style screens are not a patch of this series yet. They are a commit on branch `base` of the
+draft repository `.worktrees/app-profiles-pages` (made with `git init`, base `packages/apps/Settings` `b1610113ffc` of the
+emulator tree): never type-checked, compiled, landed or seen on a screen. Their one class without framework code,
+`ProfilePageModel`, has its host copy and test in `privacy/app-profiles/settings/` (`run.sh` passes, `mutate.py` 9 of 9
+mutants killed, 2026-12-23).
+
 ## Apply
 
 ```bash
