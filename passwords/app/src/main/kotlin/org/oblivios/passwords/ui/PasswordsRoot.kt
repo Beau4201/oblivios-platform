@@ -55,7 +55,7 @@ fun PasswordsRoot(c: AppController) {
 /** How deep a route sits: the three tabs, then what opens from them, then the detail, then its edit form. */
 private fun depth(r: Route): Int = when (r) {
     Route.Passwords, Route.Checkup, Route.Settings, Route.Create -> 0
-    Route.Search, Route.Export -> 1
+    Route.Search, Route.Export, Route.Decoys -> 1
     is Route.Detail -> 2
     is Route.Edit -> 3
 }
@@ -142,6 +142,7 @@ private fun UnlockedHost(c: AppController) {
                 Route.Checkup -> CheckupScreen(c)
                 Route.Settings -> SettingsScreen(c)
                 Route.Export -> ExportScreen(c)
+                Route.Decoys -> DecoysScreen(c)
                 Route.Create -> PasswordsScreen(c)
             }
         }

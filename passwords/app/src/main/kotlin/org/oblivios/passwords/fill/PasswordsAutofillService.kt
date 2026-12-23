@@ -3,6 +3,7 @@ package org.oblivios.passwords.fill
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.Uri
 import android.os.CancellationSignal
 import android.service.autofill.AutofillService
 import android.service.autofill.Dataset
@@ -25,6 +26,8 @@ import org.oblivios.passwords.data.SaveResult
 import org.oblivios.passwords.data.VaultRepository
 import org.oblivios.passwords.lock.LockState
 import org.oblivios.passwords.lock.SessionManager
+import org.oblivios.passwords.tripwire.DecoyLogin
+import org.oblivios.passwords.tripwire.TripwireReport
 
 /**
  * Fills login fields from the vault. Locked, it answers with one generic entry that asks for authentication (and only
@@ -68,6 +71,19 @@ class PasswordsAutofillService : AutofillService() {
                     datasetFor(item, screen, if (i < withChip) chips?.presentation(item.label, i) else null)?.let { response.addDataset(it); any = true }
                 }
             }
+        }
+        // A chosen app is also offered its decoy login (ADR-473); it follows the switch of the suggestions.
+        val decoy = if (screen.webDomain == null && (manual || chipSettings.suggestionsOn)) app.decoys.of(screen.packageName) else null
+        if (decoy != null && screen.fields.any { it.role != FieldRole.Other }) {
+            val shown = when (plan) {
+                FillPlan.None -> 0
+                is FillPlan.Authenticate -> 1
+                is FillPlan.Datasets -> plan.items.size
+            }
+            val chip = chips?.takeIf { shown < it.maxCount }?.presentation(getString(R.string.pm_decoy_label, decoy.username), shown)
+            response.addDataset(decoyDataset(screen, decoy, chip))
+            TripwireReport.send(this, decoy.packageName, filled = false)
+            any = true
         }
         // A submitted login is offered for saving on a login form, locked or open, when the vault has no account for the
         // site or app yet (the domain index answers that while locked too). Locked, the save waits for the unlock
@@ -113,6 +129,22 @@ class PasswordsAutofillService : AutofillService() {
         }
     }
 
+    /** The decoy login of this app; a tap runs [DecoyFillActivity], which fills it and counts the fill. */
+    private fun decoyDataset(screen: ParsedScreen, decoy: DecoyLogin, inline: InlinePresentation?): Dataset {
+        val users = screen.idsOf(screen.fields.filter { it.role == FieldRole.Username }.map { it.key })
+        val passwords = screen.idsOf(screen.fields.filter { it.role == FieldRole.Password }.map { it.key })
+        val intent = Intent(this, DecoyFillActivity::class.java)
+            .setData(Uri.fromParts(DecoyFillActivity.SCHEME, decoy.packageName, null))
+            .putParcelableArrayListExtra(FillAuthActivity.EXTRA_USERNAME_IDS, ArrayList(users))
+            .putParcelableArrayListExtra(FillAuthActivity.EXTRA_PASSWORD_IDS, ArrayList(passwords))
+        // Mutable for the same reason as above; the app is named by the data of the intent, which a fill-in cannot replace.
+        val sender = PendingIntent.getActivity(this, 2, intent, PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_CANCEL_CURRENT).intentSender
+        val builder = Dataset.Builder()
+        val label = presentation(getString(R.string.pm_decoy_label, decoy.username))
+        (users + passwords).forEach { DatasetFactory.setField(builder, it, null, label, inline) }
+        return builder.setAuthentication(sender).build()
+    }
+
     /** The system tells the service which dataset the user picked; the vault notes the fill. */
     private fun recordFills() {
         val events = fillEventHistory?.events ?: return
@@ -131,6 +163,11 @@ class PasswordsAutofillService : AutofillService() {
         if (!offersSave(screen.fields, screen.webDomain, hasAccount = false)) return callback.onSuccess()
         val candidate = SaveCandidate.of(screen.fields.mapIndexedNotNull { i, f -> screen.values[i]?.let { f.role to it } })
             ?: return callback.onSuccess()
+        // A decoy login is never saved as a real one.
+        if (screen.webDomain == null && app.decoys.of(screen.packageName)?.password == String(candidate.password)) {
+            candidate.wipe()
+            return callback.onSuccess()
+        }
         if (!session.isOpenNow()) {
             // Locked: the login waits in memory and the framework starts the unlock as the continuation of the save.
             // The pending intent is explicit and immutable and carries nothing.

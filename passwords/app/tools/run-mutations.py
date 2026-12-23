@@ -37,9 +37,18 @@ OR = K + "fill/Origin.kt"
 S = "src/main/kotlin/org/oblivios/passwords/lock/LockState.kt"
 C = K + "fill/ChipPolicy.kt"
 CG = K + "core/ClipGuard.kt"
+DL = K + "tripwire/DecoyLogins.kt"
 
 # (name, file, old, new)
 MUTATIONS = [
+    # DecoyLogins (ADR-473)
+    ("tripwire decoy: a password of 8", DL, "PASSWORD_LENGTH = 16", "PASSWORD_LENGTH = 8"),
+    ("tripwire decoy: an address that can resolve", DL, '.invalid",', '.com",'),
+    ("tripwire decoy: the list has no bound", DL, "logins.size >= MAX_APPS", "false"),
+    ("tripwire decoy: a damaged line is taken", DL, "cells.size == 3 && PACKAGE.matches(cells[0])", "cells.size >= 2 && PACKAGE.matches(cells[0])"),
+    ("tripwire decoy: any name is a package", DL, "if (!PACKAGE.matches(packageName) || ", "if ("),
+    ("tripwire decoy: not written", DL, "next.renameTo(file)", "true"),
+    ("tripwire decoy: removal is not written", DL, "logins.remove(packageName) != null && write(logins.values)", "logins.remove(packageName) != null"),
     # PWM-014: the repeated notification of our own copy must not stop the clear
     ("clip: the window is shortened to nothing", CG, "const val OWN_WINDOW_MS = 1_000L", "const val OWN_WINDOW_MS = 0L"),
     ("clip: the window is far too long", CG, "const val OWN_WINDOW_MS = 1_000L", "const val OWN_WINDOW_MS = 60_000L"),

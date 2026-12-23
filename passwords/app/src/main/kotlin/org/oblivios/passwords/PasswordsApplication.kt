@@ -11,7 +11,10 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import java.io.File
+import java.security.SecureRandom
 import org.oblivios.passwords.data.DomainIndexStore
+import org.oblivios.passwords.tripwire.DecoyLogins
 import org.oblivios.passwords.fill.AndroidPackageFacts
 import org.oblivios.passwords.fill.OriginPolicy
 import org.oblivios.passwords.fill.PendingSaveSlot
@@ -39,6 +42,11 @@ class PasswordsApplication : Application() {
     lateinit var repository: VaultRepository
         private set
     val logos: LogoSource by lazy { LogoSource(this) }
+    /** The decoy logins of the apps the user chose (ADR-473). */
+    val decoys: DecoyLogins by lazy {
+        val random = SecureRandom()
+        DecoyLogins(File(filesDir, "tripwire-decoys")) { random.nextInt(it) }
+    }
 
     /** Which package may report a website (fill/Origin.kt): Vanadium of the image and the browsers the user trusts. */
     val packageFacts: AndroidPackageFacts by lazy { AndroidPackageFacts(this) }

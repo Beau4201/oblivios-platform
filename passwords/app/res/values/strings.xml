@@ -106,6 +106,12 @@
 
     <!-- Settings -->
     <string name="pm_settings_title">Settings</string>
+    <string name="pm_settings_tripwire">Tripwire</string>
+    <string name="pm_settings_decoys_sub">A login that opens nothing, for apps you choose</string>
+    <string name="pm_decoys_title">Decoy logins</string>
+    <string name="pm_decoys_note">A chosen app is offered a made-up login next to your own ones. It works nowhere, and Tripwire counts when it is offered or filled. Turn an app off and on again for a new one.</string>
+    <string name="pm_decoys_failed">The decoy login could not be saved.</string>
+    <string name="pm_decoy_label">%1$s (decoy)</string>
     <string name="pm_settings_security">Security</string>
     <string name="pm_settings_biometrics">Unlock with biometrics</string>
     <string name="pm_settings_biometrics_sub">Passphrase is always the fallback</string>

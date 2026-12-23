@@ -43,6 +43,7 @@ sealed interface Route {
     data object Checkup : Route
     data object Settings : Route
     data object Export : Route
+    data object Decoys : Route
     data object Create : Route
     data class Detail(val id: String) : Route
     data class Edit(val id: String?) : Route
@@ -56,6 +57,9 @@ fun unhexId(s: String): ByteArray = ByteArray(16) { s.substring(2 * it, 2 * it +
  * is wiped when the screen goes; nothing is saved to the instance state (the activity handles its own configuration
  * changes and the screens use no rememberSaveable).
  */
+/** An app in the list of the decoy logins; [username] is null while it has none. */
+class DecoyRow(val pkg: String, val label: String, val username: String?)
+
 /** A browser in the list of the settings. */
 class BrowserRow(val pkg: String, val label: String, val trusted: Boolean)
 
@@ -384,6 +388,29 @@ class AppController(val activity: SecureActivity) {
     var suggestionsOn: Boolean
         get() = chips.suggestionsOn
         set(v) { chips.suggestionsOn = v }
+
+    // --- decoy logins of Tripwire (ADR-473) ---
+
+    /**
+     * The apps a decoy login can be kept for: the launchable apps of the user's own, no browser (a browser answers for
+     * its sites), and every app that has one, also an uninstalled one, so that it can be removed.
+     */
+    fun decoyRows(): List<DecoyRow> {
+        val decoys = app.decoys.all().associateBy { it.packageName }
+        val facts = app.packageFacts
+        val choosable = facts.launchable().filter { it != activity.packageName && !facts.isSystemApp(it) && !facts.isBrowser(it) }
+        return (choosable + decoys.keys).distinct()
+            .map { DecoyRow(it, facts.label(it), decoys[it]?.username) }
+            .sortedWith(compareBy({ it.username == null }, { it.label.lowercase() }, { it.pkg }))
+    }
+
+    fun setDecoy(pkg: String, on: Boolean) {
+        if (!on) {
+            app.decoys.remove(pkg)
+        } else if (app.decoys.make(pkg) == null) {
+            say(activity.getString(R.string.pm_decoys_failed))
+        }
+    }
 
     // --- settings, export and import ---
 

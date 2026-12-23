@@ -40,6 +40,13 @@ class AndroidPackageFacts(private val context: Context) : PackageFacts {
             .map { it.activityInfo.packageName }.toSet()
     }
 
+    /** The apps with a launcher entry, the ones the manifest queries. */
+    fun launchable(): Set<String> {
+        val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return pm.queryIntentActivities(main, PackageManager.ResolveInfoFlags.of(0L))
+            .map { it.activityInfo.packageName }.toSet()
+    }
+
     fun label(pkg: String): String =
         runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
 

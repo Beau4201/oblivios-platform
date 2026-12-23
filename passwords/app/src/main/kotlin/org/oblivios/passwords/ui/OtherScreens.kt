@@ -150,6 +150,12 @@ fun SettingsScreen(c: AppController) {
                 }
             }
             SectionText(stringResource(if (browsers.isEmpty()) R.string.pm_settings_browsers_none else R.string.pm_settings_browsers_note))
+            GroupHeader(stringResource(R.string.pm_settings_tripwire))
+            Group {
+                item {
+                    PrefRow(stringResource(R.string.pm_decoys_title), summary = stringResource(R.string.pm_settings_decoys_sub), onClick = { c.go(Route.Decoys) })
+                }
+            }
             GroupHeader(stringResource(R.string.pm_settings_data))
             Group {
                 item {
@@ -164,6 +170,27 @@ fun SettingsScreen(c: AppController) {
             Spacer(Modifier.height(24.dp))
         }
         PwNavBarSpace()
+    }
+}
+
+@Composable
+fun DecoysScreen(c: AppController) {
+    var rows by remember { mutableStateOf(c.decoyRows()) }
+    Column(Modifier.fillMaxSize().background(pw.bg)) {
+        PwTopBar(stringResource(R.string.pm_decoys_title), onBack = { c.back() })
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            SectionText(stringResource(R.string.pm_decoys_note))
+            Group {
+                rows.forEach { r ->
+                    item {
+                        PrefRow(r.label, summary = r.username ?: r.pkg, trailing = {
+                            PwSwitch(r.username != null) { on -> c.setDecoy(r.pkg, on); rows = c.decoyRows() }
+                        })
+                    }
+                }
+            }
+            Spacer(Modifier.height(24.dp).navigationBarPadding())
+        }
     }
 }
 

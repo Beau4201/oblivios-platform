@@ -12,5 +12,7 @@ org/oblivios/passwords/fill/FillPlanner.kt
 org/oblivios/passwords/fill/ChipPolicy.kt
 org/oblivios/passwords/fill/Origin.kt
 org/oblivios/passwords/fill/PendingSave.kt
+org/oblivios/passwords/tripwire/DecoyNames.kt
+org/oblivios/passwords/tripwire/DecoyLogins.kt
 org/oblivios/passwords/ui/Pattern.kt
 org/oblivios/passwords/ui/LogoPack.kt

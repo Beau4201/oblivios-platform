@@ -3,6 +3,7 @@ package org.oblivios.passwords.fill
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.Uri
 import android.os.CancellationSignal
 import android.os.OutcomeReceiver
 import androidx.credentials.exceptions.ClearCredentialException
@@ -21,6 +22,7 @@ import androidx.credentials.provider.ProviderClearCredentialStateRequest
 import org.oblivios.passwords.PasswordsApplication
 import org.oblivios.passwords.R
 import org.oblivios.passwords.lock.LockState
+import org.oblivios.passwords.tripwire.TripwireReport
 
 /**
  * The Credential Manager side of the app: password credentials only, for native apps that ask by their package name.
@@ -47,6 +49,12 @@ class PasswordsCredentialProviderService : CredentialProviderService() {
             } else if (app.indexStore.hasAccount(null, origin.packageName)) {
                 response.addAuthenticationAction(AuthenticationAction(getString(R.string.pm_chip_generic), pendingIntent(null)))
             }
+            // A chosen app is also offered its decoy login (ADR-473).
+            app.decoys.of(origin.packageName)?.let {
+                val label = getString(R.string.pm_decoy_label, it.username)
+                response.addCredentialEntry(PasswordCredentialEntry.Builder(this, label, decoyIntent(it.packageName), option).build())
+                TripwireReport.send(this, it.packageName, filled = false)
+            }
         }
         callback.onResult(response.build())
     }
@@ -60,6 +68,11 @@ class PasswordsCredentialProviderService : CredentialProviderService() {
         entryId?.let { intent.putExtra(CredentialAuthActivity.EXTRA_ENTRY, it.joinToString("") { b -> "%02x".format(b) }) }
         val code = entryId?.contentHashCode() ?: 0
         return PendingIntent.getActivity(this, code, intent, PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    private fun decoyIntent(packageName: String): PendingIntent {
+        val intent = Intent(this, CredentialAuthActivity::class.java).setData(Uri.fromParts(DecoyFillActivity.SCHEME, packageName, null))
+        return PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
     // Creating credentials (saving through the Credential Manager) and clearing state are out of version 1.

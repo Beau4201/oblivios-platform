@@ -13,6 +13,7 @@ import androidx.credentials.provider.PasswordCredentialEntry
 import androidx.credentials.provider.PendingIntentHandler
 import org.oblivios.passwords.PasswordsApplication
 import org.oblivios.passwords.SecureActivity
+import org.oblivios.passwords.tripwire.TripwireReport
 
 /**
  * The step of the Credential Manager between a tap and the answer. Without an entry id it only opens the vault and
@@ -23,7 +24,20 @@ class CredentialAuthActivity : SecureActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A decoy login opens nothing, so it is answered without an unlock (ADR-473).
+        if (intent.data?.scheme == DecoyFillActivity.SCHEME) return answerDecoy()
         UnlockFlow.run(this, app.session, forFill = true, onOpened = ::answer, onCancel = ::cancel)
+    }
+
+    /** The decoy of the app that asks, as the system names it, never of the one the intent names. */
+    private fun answerDecoy() {
+        val caller = PendingIntentHandler.retrieveProviderGetCredentialRequest(intent)?.callingAppInfo?.packageName
+        val decoy = caller?.let { app.decoys.of(it) } ?: return cancel()
+        val result = Intent()
+        PendingIntentHandler.setGetCredentialResponse(result, GetCredentialResponse(PasswordCredential(decoy.username, decoy.password)))
+        TripwireReport.send(this, decoy.packageName, filled = true)
+        setResult(Activity.RESULT_OK, result)
+        finish()
     }
 
     private fun answer() {

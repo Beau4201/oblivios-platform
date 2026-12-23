@@ -59,6 +59,12 @@
             android:theme="@style/Theme.Passwords.Transparent" />
 
         <activity
+            android:name="org.oblivios.passwords.fill.DecoyFillActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@style/Theme.Passwords.Transparent" />
+
+        <activity
             android:name="org.oblivios.passwords.fill.SaveAuthActivity"
             android:excludeFromRecents="true"
             android:exported="false"
