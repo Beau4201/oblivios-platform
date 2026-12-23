@@ -36,7 +36,7 @@ of the modified upstream files.
 | frameworks/native                | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 2 of 2 modified files |
 | frameworks/opt/telephony         | Apache-2.0               | no licence file in the project root; header on 3 of 3 modified files |
 | packages/apps/DeskClock          | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 1 of 1 modified files |
-| packages/apps/Launcher3          | Apache-2.0               | no licence file in the project root; header on 22 of 24 modified files |
+| packages/apps/Launcher3          | Apache-2.0               | no licence file in the project root; header on 22 of 25 modified files |
 | packages/apps/Multiuser          | Apache-2.0               | NOTICE in the project root; header on 2 of 2 modified files |
 | packages/apps/Settings           | Apache-2.0               | NOTICE in the project root; header on 29 of 32 modified files |
 | packages/apps/Updater            | MIT                      | LICENSE in the project root; header on 0 of 1 modified files |
