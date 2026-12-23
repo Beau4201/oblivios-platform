@@ -715,6 +715,23 @@ Checked on 2026-12-23:
 - Not landed, not built, not run (ADR-500: no module build for this round). The repairs are not read by a second
   reader.
 
+Callers that `selfcheck.py --verify` lists beyond the commit message:
+
+- The reset paths of the selected keyboard (`chooseNewDefaultIMELocked`, `chooseNewIMELocked`,
+  `onFinishPackageChangesInternal`, `onHandleForceStop`, `postInputMethodSettingUpdatedLocked`,
+  `resetInputMethodsInternal`, `setInputMethodEnabledLocked`, `onActionLocaleChanged`, `switchUserOnHandlerLocked`) end
+  a stand-in and bind nothing.
+- The switch paths (`enforceDevicePolicyLocked`, `setInputMethodWithSubtypeIndexLocked`, `switchKeyboardLayoutLocked`,
+  `switchToInputMethodLocked`, `updateInputMethodsFromSettingsLocked`) go through `setInputMethodLocked`, which unbinds,
+  so the start of input asks the gate again.
+- `postWindowRemoveCleanupLocked`, `relayoutWindow` and `setShown` reach `updateImeInputTargetUsersLocked`, which posts
+  its callback and calls nothing back.
+- `checkAccess`, `checkSlicePermission`, `isOutgoingTransactionsAuditable`, `isPccTrustedSystemComponent`,
+  `isPrivateSpaceOwnerBlocked` and `refreshPrivateSpaceAllowMainA11y` get the same answer as before.
+- `onInitializeAccessibilityNodeInfoForItem` subtracts `getRowsNotForAccessibility`, which counts over the whole
+  reported list whatever the position, as upstream.
+- The other names (`View`, `RecyclerView`, `IncidentService` and the like) are methods of the same name in other classes.
+
 ## Apply
 
 With no build running and clean build trees:
