@@ -71,6 +71,19 @@ seeding then answered `FAILED`. Vendored into the build tree and the emulator tr
 `96df44d63bff`, from `880d7e19aae1`, tree clean); the file equals this package. Type-checked against the built classes
 with a planted-error control; not built.
 
+## Decoy logins of Tripwire (2026-12-23, ADR-473)
+
+Written, not landed, not module-built, not on a device. A new screen under Settings lists the launchable apps of the
+user (no browser, no app of the system image); a chosen app gets a made-up login (`tripwire/DecoyLogins`, kept in the file
+`tripwire-decoys` beside the vault, so that it is offered without an unlock). The autofill service and the credential
+provider offer it to that app only, `fill/DecoyFillActivity` and `CredentialAuthActivity` answer the pick, a save request
+with its password is ignored, and `tripwire/TripwireReport` sends each offer and fill to Tripwire by a broadcast to the
+system with the identity of the sender. No permission and no exported component is added. The names are a generated copy
+of the Dutch table of `freeholdos-services/decoy-content-core` (`tools/gen-decoy-names.py`, `--check` compares).
+
+Checked: 14 host check classes, 7 of 7 `tripwire decoy` mutants (run locally), `check-static.sh`, `check-resources.py`, the
+type check (50 Kotlin files). No check runs the services or the screen.
+
 ## Not shipped
 
 `app/tests/` (host checks, guard tests) and `app/tools/` (the checks, the type check, the mutation run) stay in this repository.
