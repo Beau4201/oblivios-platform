@@ -711,7 +711,8 @@ Checked on 2026-12-23:
 - Launcher3: `AllAppsGridAdapter` compiles with `launcher-drawer-typecheck` (foundation); `RecentsView` and `TaskView`
   were compiled against the module output of the `lynx` build, base against head: no new error, and a planted one was
   reported.
-- Exit app: `run-host-checks.sh` passes, `typecheck-remote.sh` compiles 62 files and fails on a planted error.
+- Exit app: `run-host-checks.sh` passes, `run-mutations.py` kills 428 of 428 (the new one of `PS-REV-97` with them),
+  `typecheck-remote.sh` compiles 62 files and fails on a planted error.
 - Not landed, not built, not run (ADR-500: no module build for this round). The repairs are not read by a second
   reader.
 
