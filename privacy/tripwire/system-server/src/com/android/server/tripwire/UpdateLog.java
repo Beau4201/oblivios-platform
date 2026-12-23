@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.android.server.tripwire;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+
+/**
+ * What each app had been recorded doing before its last update, and what the new version newly
+ * asks (design 5.6, ADR-449). The difference is computed from the live counters when read.
+ */
+public final class UpdateLog {
+    public static final int MAX_PERMISSIONS = 64;
+    public static final int MAX_PERMISSION_BYTES = 255;
+
+    /**
+     * One update of one app. The masks hold one bit per channel: the seen ones for the page, the
+     * stored ones for the file, which may hold no more than the history file does.
+     */
+    public static final class Entry {
+        public final long oldVersion;
+        public final long newVersion;
+        public final long updatedSec;
+        public final List<String> newPermissions;
+        public final int seenFg;
+        public final int seenBg;
+        public final int storedFg;
+        public final int storedBg;
+
+        public Entry(long oldVersion, long newVersion, long updatedSec, List<String> newPermissions,
+                int seenFg, int seenBg, int storedFg, int storedBg) {
+            this.oldVersion = oldVersion;
+            this.newVersion = newVersion;
+            this.updatedSec = updatedSec;
+            this.newPermissions = Collections.unmodifiableList(new ArrayList<>(newPermissions));
+            this.seenFg = seenFg;
+            this.seenBg = seenBg;
+            this.storedFg = storedFg;
+            this.storedBg = storedBg;
+        }
+
+        /** Channels touched now and never recorded before the update. */
+        public int[] newChannels(List<TripwireStore.ChannelCounters> now) {
+            int before = seenFg | seenBg;
+            // nothing recorded before the update: there is nothing to compare with
+            if (before == 0) {
+                return new int[0];
+            }
+            return channels(mask(now, true) | mask(now, false), ~before);
+        }
+
+        /** Channels recorded only in the foreground before the update and now in the background. */
+        public int[] newBackgroundChannels(List<TripwireStore.ChannelCounters> now) {
+            return channels(mask(now, false), seenFg & ~seenBg);
+        }
+    }
+
+    private final Map<Integer, Map<String, Entry>> mByUser = new HashMap<>();
+
+    /** {@code persisted} is the part of {@code before} that the history file holds. */
+    public static Entry entry(long oldVersion, long newVersion, long nowSec,
+            Set<String> oldPermissions, Set<String> newPermissions,
+            List<TripwireStore.ChannelCounters> before,
+            List<TripwireStore.ChannelCounters> persisted) {
+        TreeSet<String> added = new TreeSet<>(newPermissions);
+        added.removeAll(oldPermissions);
+        // a name the decoder refuses would make the whole file unreadable
+        added.removeIf(name -> name.isEmpty()
+                || name.getBytes(StandardCharsets.UTF_8).length > MAX_PERMISSION_BYTES);
+        List<String> kept = new ArrayList<>(added);
+        if (kept.size() > MAX_PERMISSIONS) {
+            kept = kept.subList(0, MAX_PERMISSIONS);
+        }
+        return new Entry(oldVersion, newVersion, nowSec, kept, mask(before, true),
+                mask(before, false), mask(persisted, true), mask(persisted, false));
+    }
+
+    /** History turned off: what an entry holds stays in memory and is never written again. */
+    public synchronized void forgetStored(int userId) {
+        Map<String, Entry> apps = mByUser.get(userId);
+        if (apps != null) {
+            apps.replaceAll((pkg, e) -> new Entry(e.oldVersion, e.newVersion, e.updatedSec,
+                    e.newPermissions, e.seenFg, e.seenBg, 0, 0));
+        }
+    }
+
+    public synchronized void put(int userId, String packageName, Entry entry) {
+        Map<String, Entry> apps = mByUser.computeIfAbsent(userId, u -> new HashMap<>());
+        if (apps.containsKey(packageName) || apps.size() < TripwireStore.MAX_PACKAGES_PER_USER) {
+            apps.put(packageName, entry);
+        }
+    }
+
+    public synchronized Entry get(int userId, String packageName) {
+        Map<String, Entry> apps = mByUser.get(userId);
+        return apps == null ? null : apps.get(packageName);
+    }
+
+    public synchronized void remove(int userId, String packageName) {
+        Map<String, Entry> apps = mByUser.get(userId);
+        if (apps != null) {
+            apps.remove(packageName);
+        }
+    }
+
+    public synchronized void removeUser(int userId) {
+        mByUser.remove(userId);
+    }
+
+    public synchronized Map<String, Entry> snapshot(int userId) {
+        Map<String, Entry> apps = mByUser.get(userId);
+        return apps == null ? new HashMap<>() : new HashMap<>(apps);
+    }
+
+    /** Adds stored entries; one made since the boot is newer and stays. */
+    public synchronized void restore(int userId, Map<String, Entry> stored) {
+        for (Map.Entry<String, Entry> e : stored.entrySet()) {
+            if (get(userId, e.getKey()) == null) {
+                put(userId, e.getKey(), e.getValue());
+            }
+        }
+    }
+
+    public synchronized void prune(int userId, long oldestSec) {
+        Map<String, Entry> apps = mByUser.get(userId);
+        if (apps != null) {
+            apps.values().removeIf(e -> e.updatedSec < oldestSec);
+        }
+    }
+
+    private static int mask(List<TripwireStore.ChannelCounters> counters, boolean foreground) {
+        int mask = 0;
+        for (TripwireStore.ChannelCounters c : counters) {
+            if ((foreground ? c.fgSessions : c.bgSessions) > 0) {
+                mask |= 1 << c.channel;
+            }
+        }
+        return mask;
+    }
+
+    private static int[] channels(int mask, int allowed) {
+        int bits = mask & allowed;
+        int[] out = new int[Integer.bitCount(bits)];
+        for (int ch = 0, i = 0; ch < SurfaceCatalog.CHANNEL_COUNT; ch++) {
+            if ((bits & (1 << ch)) != 0) {
+                out[i++] = ch;
+            }
+        }
+        return out;
+    }
+}

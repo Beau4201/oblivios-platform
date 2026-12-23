@@ -261,6 +261,11 @@ public final class TripwireAppActivity extends PageActivity {
                 }
             }
 
+            if (!platformSigned && l.detail != null && TripwirePresenter.hasUpdateFindings(
+                    l.detail.newPermissions, l.detail.newChannels, l.detail.newBackgroundChannels)) {
+                updateRows(ctx, screen, l.detail);
+            }
+
             if (platformSigned) {
                 PreferenceCategory system = group(ctx);
                 screen.addPreference(system);
@@ -299,6 +304,42 @@ public final class TripwireAppActivity extends PageActivity {
                 screen.addPreference(footer(ctx, getString(R.string.tripwire_limits_footer,
                         getString(R.string.tripwire_clipboard_limits_title), getString(R.string.tripwire_clipboard_limits_text))));
             }
+        }
+
+        /** What the last update newly asks or touches, each with how it is known (design 5.6). */
+        private void updateRows(Context ctx, PreferenceScreen screen, TripwireAppDetail d) {
+            PreferenceCategory cat = group(ctx, R.string.tripwire_update_title);
+            screen.addPreference(cat);
+            PackageManager pm = ctx.getPackageManager();
+            for (String permission : d.newPermissions) {
+                CharSequence name = permission;
+                try {
+                    name = pm.getPermissionInfo(permission, 0).loadLabel(pm);
+                } catch (PackageManager.NameNotFoundException ignored) {
+                    // The permission is defined by an app of another user: its name stays.
+                }
+                cat.addPreference(ExitSettingsActivity.note(ctx,
+                        R.drawable.ic_shield_24, name,
+                        getString(R.string.tripwire_update_asks)));
+            }
+            for (int channel : d.newChannels) {
+                cat.addPreference(updateRow(ctx, channel, R.string.tripwire_update_new_access));
+            }
+            for (int channel : d.newBackgroundChannels) {
+                cat.addPreference(updateRow(ctx, channel, R.string.tripwire_update_background));
+            }
+            Preference dismiss = row(ctx, R.drawable.ic_check_24, R.string.tripwire_update_dismiss);
+            dismiss.setOnPreferenceClickListener(x -> {
+                ProfileClient.write(() -> tripwire.dismissUpdate(userId, pkg), ok -> reader.run());
+                return true;
+            });
+            cat.addPreference(dismiss);
+        }
+
+        private Preference updateRow(Context ctx, int channel, int summary) {
+            return ExitSettingsActivity.note(ctx,
+                    ChannelIcons.drawable(TripwirePresenter.channelIcon(channel)),
+                    getString(channelTitleRes(channel)), getString(summary));
         }
 
         /** "2 sessions, 2 in background", or the empty line, under the name of the app. */

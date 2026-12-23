@@ -52,4 +52,6 @@ interface ITripwireService {
 
     /** Turns the clipboard decoy on or off for every app that has no override of its own (ADR-471). */
     void setClipboardDecoyGlobal(boolean enabled);
+
+    void dismissUpdate(int userId, String packageName);
 }

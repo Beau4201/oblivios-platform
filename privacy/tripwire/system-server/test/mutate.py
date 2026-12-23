@@ -12,6 +12,36 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 MUTANTS = [
+    # UpdateLog
+    ("UpdateLog.java", "claims new access with no earlier record",
+     "if (before == 0) {", "if (before < 0) {"),
+    ("UpdateLog.java", "a background-only channel of before counts as new",
+     "return channels(mask(now, true) | mask(now, false), ~before);",
+     "return channels(mask(now, true) | mask(now, false), ~seenFg);"),
+    ("UpdateLog.java", "moved to background ignores the earlier background use",
+     "seenFg & ~seenBg);", "seenFg);"),
+    ("UpdateLog.java", "old permissions reported as new",
+     "added.removeAll(oldPermissions);", ""),
+    ("UpdateLog.java", "retention does not prune",
+     "e.updatedSec < oldestSec", "e.updatedSec < 0"),
+    ("UpdateLog.java", "user removal keeps entries",
+     "mByUser.remove(userId);", ""),
+    ("UpdateLog.java", "app removal keeps the entry",
+     "apps.remove(packageName);", ""),
+    ("UpdateLog.java", "a name the decoder refuses is kept",
+     "|| name.getBytes(StandardCharsets.UTF_8).length > MAX_PERMISSION_BYTES);", ");"),
+    ("UpdateLog.java", "history off keeps the stored masks",
+     "e.newPermissions, e.seenFg, e.seenBg, 0, 0));",
+     "e.newPermissions, e.seenFg, e.seenBg, e.storedFg, e.storedBg));"),
+    ("UpdateLog.java", "the file takes the masks of memory",
+     "mask(before, false), mask(persisted, true), mask(persisted, false));",
+     "mask(before, false), mask(before, true), mask(before, false));"),
+    ("HistoryCodec.java", "an oversize update log is not cut",
+     "if (body.size() + one.length + UPDATE_FRAME_BYTES > MAX_BYTES) {",
+     "if (false) {"),
+    ("UpdateLog.java", "a stored entry replaces a newer one",
+     "if (get(userId, e.getKey()) == null) {", "if (true) {"),
+
     # SurfaceCatalog
     ("SurfaceCatalog.java", "accepts channel 17",
      "return channel >= 0 && channel < CHANNEL_COUNT;",

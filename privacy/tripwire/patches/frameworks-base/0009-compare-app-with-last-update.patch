@@ -1,0 +1,593 @@
+From 2d6349924a5b8091312b720ab2a0526a37e7480f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 20:16:46 +0100
+Subject: [PATCH] tripwire: show what an app update newly asks or touches
+
+The service keeps the version and requested permissions of each package in
+memory and, on a changed version code, stores what had been recorded per
+channel before the update (design 5.6, ADR-449). The app page compares
+that with the live records. update.v1 is written and deleted with
+history.v1, only while history is on.
+
+Consumers: ITripwireService gains dismissUpdate at the end, so the
+transaction numbers the providers use stay; the exit app is the one caller.
+TripwireAppDetail is read by TripwireAppActivity only.
+deleteHistoryFileLocked (user removal, history off, clear all, unlock with
+a pending wipe) now deletes both files.
+Same pattern: every state keyed by user or app (records, overrides, update
+entries, baselines, pending wipes) goes on uninstall, user removal and clear.
+---
+ .../internal/tripwire/ITripwireService.aidl   |   2 +
+ .../internal/tripwire/TripwireAppDetail.aidl  |   4 +
+ .../android/server/tripwire/HistoryCodec.java |  74 ++++++++
+ .../server/tripwire/TripwireService.java      | 175 ++++++++++++++++--
+ .../android/server/tripwire/UpdateLog.java    | 133 +++++++++++++
+ 5 files changed, 373 insertions(+), 15 deletions(-)
+ create mode 100644 services/core/java/com/android/server/tripwire/UpdateLog.java
+
+diff --git a/core/java/com/android/internal/tripwire/ITripwireService.aidl b/core/java/com/android/internal/tripwire/ITripwireService.aidl
+index 72d82e2..5bd1810 100644
+--- a/core/java/com/android/internal/tripwire/ITripwireService.aidl
++++ b/core/java/com/android/internal/tripwire/ITripwireService.aidl
+@@ -52,4 +52,6 @@ interface ITripwireService {
+ 
+     /** Turns the clipboard decoy on or off for every app that has no override of its own (ADR-471). */
+     void setClipboardDecoyGlobal(boolean enabled);
++
++    void dismissUpdate(int userId, String packageName);
+ }
+diff --git a/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl b/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl
+index ee2bb94..51b1483 100644
+--- a/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl
++++ b/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl
+@@ -19,4 +19,8 @@ parcelable TripwireAppDetail {
+     int[] decoyModes;
+     /** AppProfilesService badge label for APP_SLOT profiles; empty or null for User 0. */
+     String profileLabel;
++    long updatedSec;
++    String[] newPermissions;
++    int[] newChannels;
++    int[] newBackgroundChannels;
+ }
+diff --git a/services/core/java/com/android/server/tripwire/HistoryCodec.java b/services/core/java/com/android/server/tripwire/HistoryCodec.java
+index 52cd248..da18e7a 100644
+--- a/services/core/java/com/android/server/tripwire/HistoryCodec.java
++++ b/services/core/java/com/android/server/tripwire/HistoryCodec.java
+@@ -22,7 +22,9 @@ import java.util.zip.CRC32C;
+ public final class HistoryCodec {
+     public static final int HISTORY_MAGIC = 0x54574831; // "TWH1"
+     public static final int CONFIG_MAGIC = 0x54574331;  // "TWC1"
++    public static final int UPDATE_MAGIC = 0x54575531;  // "TWU1"
+     public static final int VERSION = 1;
++    private static final int MAX_PERMISSION_CHARS = 255;
+     public static final int MAX_BYTES = 2 * 1024 * 1024;
+ 
+     private HistoryCodec() {}
+@@ -123,6 +125,78 @@ public final class HistoryCodec {
+         }
+     }
+ 
++    public static byte[] encodeUpdates(Map<String, UpdateLog.Entry> byPackage) {
++        TreeMap<String, UpdateLog.Entry> sorted = new TreeMap<>(byPackage);
++        sorted.keySet().removeIf(pkg -> !SurfaceCatalog.validPackage(pkg));
++        if (sorted.size() > TripwireStore.MAX_PACKAGES_PER_USER) {
++            throw new IllegalStateException("too many packages: " + sorted.size());
++        }
++        try {
++            ByteArrayOutputStream baos = new ByteArrayOutputStream();
++            DataOutputStream dos = new DataOutputStream(baos);
++            dos.writeInt(UPDATE_MAGIC);
++            dos.writeByte(VERSION);
++            dos.writeInt(sorted.size());
++            for (Map.Entry<String, UpdateLog.Entry> e : sorted.entrySet()) {
++                UpdateLog.Entry entry = e.getValue();
++                writeString(dos, e.getKey());
++                dos.writeLong(entry.oldVersion);
++                dos.writeLong(entry.newVersion);
++                dos.writeLong(entry.updatedSec);
++                dos.writeInt(entry.seenFg);
++                dos.writeInt(entry.seenBg);
++                dos.writeInt(entry.newPermissions.size());
++                for (String permission : entry.newPermissions) {
++                    writeString(dos, permission);
++                }
++            }
++            dos.flush();
++            return appendCrc(baos.toByteArray());
++        } catch (IOException e) {
++            throw new IllegalStateException("encodeUpdates failed", e);
++        }
++    }
++
++    public static Map<String, UpdateLog.Entry> decodeUpdates(byte[] raw) {
++        byte[] payload = verifyFrame(raw, UPDATE_MAGIC);
++        if (payload == null) {
++            return Collections.emptyMap();
++        }
++        try {
++            ByteArrayInputStream bais = new ByteArrayInputStream(payload);
++            DataInputStream dis = new DataInputStream(bais);
++            dis.skipBytes(5); // magic (4) + version (1)
++            int count = dis.readInt();
++            if (count < 0 || count > TripwireStore.MAX_PACKAGES_PER_USER) {
++                return Collections.emptyMap();
++            }
++            Map<String, UpdateLog.Entry> out = new TreeMap<>();
++            for (int i = 0; i < count; i++) {
++                String pkg = readString(dis, SurfaceCatalog.MAX_PACKAGE_CHARS);
++                long oldVersion = dis.readLong();
++                long newVersion = dis.readLong();
++                long updatedSec = dis.readLong();
++                int seenFg = dis.readInt();
++                int seenBg = dis.readInt();
++                int permissions = dis.readInt();
++                if (!SurfaceCatalog.validPackage(pkg) || out.containsKey(pkg) || updatedSec < 0L
++                        || ((seenFg | seenBg) >>> SurfaceCatalog.CHANNEL_COUNT) != 0
++                        || permissions < 0 || permissions > UpdateLog.MAX_PERMISSIONS) {
++                    return Collections.emptyMap();
++                }
++                List<String> names = new ArrayList<>(permissions);
++                for (int j = 0; j < permissions; j++) {
++                    names.add(readString(dis, MAX_PERMISSION_CHARS));
++                }
++                out.put(pkg, new UpdateLog.Entry(oldVersion, newVersion, updatedSec, names,
++                        seenFg, seenBg));
++            }
++            return bais.available() == 0 ? out : Collections.emptyMap();
++        } catch (IOException e) {
++            return Collections.emptyMap();
++        }
++    }
++
+     public static byte[] encodeConfig(DecoyPolicy config) {
+         DecoyPolicy safe = config == null ? DecoyPolicy.DEFAULT : config;
+         try {
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index fc3bad3..583a5ae 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -12,7 +12,9 @@ import android.content.BroadcastReceiver;
+ import android.content.Context;
+ import android.content.Intent;
+ import android.content.IntentFilter;
++import android.content.pm.PackageInfo;
+ import android.content.pm.PackageManager;
++import android.content.pm.PermissionInfo;
+ import android.content.pm.UserInfo;
+ import android.net.Uri;
+ import android.os.Binder;
+@@ -47,6 +49,7 @@ import java.io.IOException;
+ import java.nio.ByteBuffer;
+ import java.security.SecureRandom;
+ import java.util.ArrayList;
++import java.util.Arrays;
+ import java.util.Collections;
+ import java.util.HashMap;
+ import java.util.HashSet;
+@@ -83,6 +86,8 @@ public final class TripwireService extends ITripwireService.Stub {
+ 
+     private static final int MAX_QUEUE_DEPTH = 256;
+     private static final long HISTORY_FLUSH_INTERVAL_MS = 5 * 60_000L;
++    private static final int BASELINE_FLAGS = PackageManager.GET_PERMISSIONS
++            | PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE;
+ 
+     // 13 discrete noted ops (clipboard reads are hooked directly in ClipboardService).
+     private static final int[] WATCHED_NOTED_OPS = {
+@@ -120,6 +125,10 @@ public final class TripwireService extends ITripwireService.Stub {
+     private final Context mContext;
+     private final Handler mHandler;
+     private final TripwireStore mStore = new TripwireStore();
++    // ObliviOS (ADR-449): what each app was recorded doing before its last update (design 5.6)
++    private final UpdateLog mUpdates = new UpdateLog();
++    // Worker thread only: version and requested permissions of each package as last seen.
++    private final Map<Integer, Map<String, Baseline>> mBaselines = new HashMap<>();
+     private final AtomicInteger mQueued = new AtomicInteger(0);
+     private final ConcurrentHashMap<Integer, Boolean> mDecoyUserCache = new ConcurrentHashMap<>();
+     private final ConcurrentHashMap<Integer, Boolean> mPrivateProfileCache = new ConcurrentHashMap<>();
+@@ -235,14 +244,17 @@ public final class TripwireService extends ITripwireService.Stub {
+                 mPackageOfUid.clear();
+                 mPlatformSignedCache.clear();
+                 mPlatformSignedUidCache.clear();
++                Uri data = intent.getData();
++                String pkg = data != null ? data.getSchemeSpecificPart() : null;
++                int uid = intent.getIntExtra(Intent.EXTRA_UID, -1);
++                if (uid < 0 || !SurfaceCatalog.validPackage(pkg)) {
++                    return;
++                }
++                int userId = UserHandle.getUserId(uid);
+                 if (Intent.ACTION_PACKAGE_FULLY_REMOVED.equals(intent.getAction())) {
+-                    Uri data = intent.getData();
+-                    String pkg = data != null ? data.getSchemeSpecificPart() : null;
+-                    int uid = intent.getIntExtra(Intent.EXTRA_UID, -1);
+-                    if (uid >= 0 && SurfaceCatalog.validPackage(pkg)) {
+-                        int userId = UserHandle.getUserId(uid);
+-                        mHandler.post(() -> removeAppOnWorker(userId, pkg));
+-                    }
++                    mHandler.post(() -> removeAppOnWorker(userId, pkg));
++                } else if (Intent.ACTION_PACKAGE_ADDED.equals(intent.getAction())) {
++                    mHandler.post(() -> refreshBaselineOnWorker(userId, pkg));
+                 }
+             }
+         }, pkgFilter, null, mHandler);
+@@ -317,7 +329,10 @@ public final class TripwireService extends ITripwireService.Stub {
+         if (userId < 0 || isExcludedUser(userId)) {
+             return;
+         }
+-        mHandler.post(() -> loadUserOnUnlock(userId));
++        mHandler.post(() -> {
++            loadUserOnUnlock(userId);
++            refreshBaselinesOnWorker(userId);
++        });
+     }
+ 
+     void onUserStopped(int userId) {
+@@ -373,6 +388,10 @@ public final class TripwireService extends ITripwireService.Stub {
+                 if (!userWiped) {
+                     hist = new HashMap<>(readHistoryFileLocked(userId));
+                     hist.keySet().removeAll(wipedApps);
++                    Map<String, UpdateLog.Entry> updates =
++                            new HashMap<>(readUpdatesFileLocked(userId));
++                    updates.keySet().removeAll(wipedApps);
++                    mUpdates.restore(userId, updates);
+                 }
+             }
+             // Delete before rewriting, so a failed write cannot leave cleared records behind.
+@@ -508,6 +527,15 @@ public final class TripwireService extends ITripwireService.Stub {
+             } else {
+                 detail.channels = new TripwireChannelRecord[0];
+             }
++            UpdateLog.Entry update = mUpdates.get(userId, packageName);
++            List<TripwireStore.ChannelCounters> now =
++                    snap != null ? snap.channels : Collections.emptyList();
++            detail.updatedSec = update != null ? update.updatedSec : 0L;
++            detail.newPermissions = update != null
++                    ? update.newPermissions.toArray(new String[0]) : new String[0];
++            detail.newChannels = update != null ? update.newChannels(now) : new int[0];
++            detail.newBackgroundChannels =
++                    update != null ? update.newBackgroundChannels(now) : new int[0];
+             DecoyPolicy policy = mPolicy;
+             int[] modes = new int[SurfaceCatalog.SURFACE_COUNT];
+             boolean platformSigned = isPlatformSigned(packageName);
+@@ -639,6 +667,7 @@ public final class TripwireService extends ITripwireService.Stub {
+                 Set<Integer> users = ownerAndSlotUserIds();
+                 for (int u : users) {
+                     mStore.clearUser(u);
++                    mUpdates.removeUser(u);
+                     wipeHistoryLocked(u);
+                 }
+             }
+@@ -664,6 +693,22 @@ public final class TripwireService extends ITripwireService.Stub {
+         }
+     }
+ 
++    @Override
++    public void dismissUpdate(int userId, String packageName) {
++        enforceManage();
++        requireValidPackage(packageName);
++        long token = Binder.clearCallingIdentity();
++        try {
++            requireOwnerOrSlotUser(userId);
++            synchronized (mStorageLock) {
++                mUpdates.remove(userId, packageName);
++                flushHistoryForUserLocked(userId, System.currentTimeMillis());
++            }
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
+     @Override
+     public void reportExternalTouch(int targetUid, String targetPackage, int channel,
+             boolean wasDenied, boolean isDecoyHit, boolean usedSubstitute) {
+@@ -988,6 +1033,10 @@ public final class TripwireService extends ITripwireService.Stub {
+     }
+ 
+     private void removeAppOnWorker(int userId, String packageName) {
++        Map<String, Baseline> baselines = mBaselines.get(userId);
++        if (baselines != null) {
++            baselines.remove(packageName);
++        }
+         synchronized (mStorageLock) {
+             clearAppRecordsLocked(userId, packageName);
+             DecoyPolicy next = mPolicy.withoutApp(userId, packageName);
+@@ -1001,8 +1050,10 @@ public final class TripwireService extends ITripwireService.Stub {
+     private void removeUserOnWorker(int userId) {
+         mDecoyUserCache.remove(userId);
+         mPrivateProfileCache.remove(userId);
++        mBaselines.remove(userId);
+         synchronized (mStorageLock) {
+             mStore.clearUser(userId);
++            mUpdates.removeUser(userId);
+             mUnlockedUsers.remove(userId);
+             mLoadedUsers.remove(userId);
+             PendingWipes wipes = pendingWipesLocked();
+@@ -1043,6 +1094,7 @@ public final class TripwireService extends ITripwireService.Stub {
+ 
+     private void clearAppRecordsLocked(int userId, String packageName) {
+         mStore.clearApp(userId, packageName);
++        mUpdates.remove(userId, packageName);
+         if (!mPolicy.historyEnabled()) {
+             return;
+         }
+@@ -1092,16 +1144,23 @@ public final class TripwireService extends ITripwireService.Stub {
+             return;
+         }
+         Map<String, List<TripwireStore.ChannelCounters>> deltas = mStore.persistableDeltas(userId, nowMs);
+-        if (deltas.isEmpty()) {
+-            deleteHistoryFileLocked(userId);
++        mUpdates.prune(userId, nowMs / 1000L - mPolicy.retentionDays() * 86_400L);
++        Map<String, UpdateLog.Entry> updates = mUpdates.snapshot(userId);
++        writeOrDeleteLocked(userId, "history.v1",
++                deltas.isEmpty() ? null : HistoryCodec.encodeHistory(deltas));
++        writeOrDeleteLocked(userId, "update.v1",
++                updates.isEmpty() ? null : HistoryCodec.encodeUpdates(updates));
++    }
++
++    private void writeOrDeleteLocked(int userId, String name, @Nullable byte[] data) {
++        if (data == null) {
++            deleteFileLocked(userId, name);
+             return;
+         }
+         File dir = userCeDir(userId);
+-        if (dir == null) {
+-            return;
++        if (dir != null) {
++            writeAtomic(new AtomicFile(new File(dir, name)), data);
+         }
+-        AtomicFile af = new AtomicFile(new File(dir, "history.v1"));
+-        writeAtomic(af, HistoryCodec.encodeHistory(deltas));
+     }
+ 
+     private Map<String, List<TripwireStore.ChannelCounters>> readHistoryFileLocked(int userId) {
+@@ -1119,7 +1178,28 @@ public final class TripwireService extends ITripwireService.Stub {
+         }
+     }
+ 
++    private Map<String, UpdateLog.Entry> readUpdatesFileLocked(int userId) {
++        File dir = new File(Environment.getDataSystemCeDirectory(userId), "tripwire");
++        File f = new File(dir, "update.v1");
++        AtomicFile af = new AtomicFile(f);
++        if (!af.exists() || (f.isFile() && f.length() > HistoryCodec.MAX_BYTES)) {
++            return Collections.emptyMap();
++        }
++        try {
++            return HistoryCodec.decodeUpdates(af.readFully());
++        } catch (IOException e) {
++            Slog.w(TAG, "update.v1 unreadable for user " + userId + ", starting empty");
++            return Collections.emptyMap();
++        }
++    }
++
++    /** Both files of the history: the records and what an update is compared with. */
+     private void deleteHistoryFileLocked(int userId) {
++        deleteFileLocked(userId, "history.v1");
++        deleteFileLocked(userId, "update.v1");
++    }
++
++    private void deleteFileLocked(int userId, String name) {
+         File dir = new File(Environment.getDataSystemCeDirectory(userId), "tripwire");
+         // ObliviOS (ADR-462): removeUserOnWorker runs while the CE storage of the removed user is locked;
+         // this delete is not an access to report, and a report would name the user id
+@@ -1130,7 +1210,7 @@ public final class TripwireService extends ITripwireService.Stub {
+                 return;
+             }
+             // AtomicFile.delete() removes base, .new, and legacy .bak so an interrupted write cannot resurrect.
+-            new AtomicFile(new File(dir, "history.v1")).delete();
++            new AtomicFile(new File(dir, name)).delete();
+         } finally {
+             if (wasCredentialProtectionWhileLockedEnabled) {
+                 StrictMode.enableCredentialProtectedWhileLocked();
+@@ -1138,6 +1218,71 @@ public final class TripwireService extends ITripwireService.Stub {
+         }
+     }
+ 
++    // ---------------------------------------------------------------- update comparison
++
++    private static final class Baseline {
++        final long version;
++        final Set<String> permissions;
++
++        Baseline(long version, Set<String> permissions) {
++            this.version = version;
++            this.permissions = permissions;
++        }
++    }
++
++    /** Catches an update that happened while the user was stopped and got no broadcast. */
++    private void refreshBaselinesOnWorker(int userId) {
++        for (PackageInfo info : mContext.getPackageManager().getInstalledPackagesAsUser(
++                BASELINE_FLAGS, userId)) {
++            refreshBaseline(userId, info);
++        }
++    }
++
++    private void refreshBaselineOnWorker(int userId, String packageName) {
++        if (isExcludedUser(userId)) {
++            return;
++        }
++        try {
++            refreshBaseline(userId, mContext.getPackageManager()
++                    .getPackageInfoAsUser(packageName, BASELINE_FLAGS, userId));
++        } catch (PackageManager.NameNotFoundException e) {
++            // removed again before the worker ran: the removal drops the baseline
++        }
++    }
++
++    private void refreshBaseline(int userId, PackageInfo info) {
++        String packageName = info.packageName;
++        if (!SurfaceCatalog.validPackage(packageName) || isPlatformSigned(packageName)) {
++            return;
++        }
++        Set<String> requested = info.requestedPermissions == null
++                ? new HashSet<>() : new HashSet<>(Arrays.asList(info.requestedPermissions));
++        Baseline now = new Baseline(info.getLongVersionCode(), requested);
++        Baseline old = mBaselines.computeIfAbsent(userId, u -> new HashMap<>())
++                .put(packageName, now);
++        if (old == null || old.version == now.version) {
++            return;
++        }
++        Set<String> asked = new HashSet<>(now.permissions);
++        asked.removeIf(permission -> !isAskable(permission));
++        TripwireStore.AppSnapshot snap = mStore.snapshotApp(userId, packageName);
++        List<TripwireStore.ChannelCounters> before =
++                snap != null ? snap.channels : Collections.emptyList();
++        mUpdates.put(userId, packageName, UpdateLog.entry(old.version, now.version,
++                System.currentTimeMillis() / 1000L, old.permissions, asked, before));
++    }
++
++    /** A permission the user grants or a special access; a normal permission is not listed. */
++    private boolean isAskable(String permission) {
++        try {
++            PermissionInfo info = mContext.getPackageManager().getPermissionInfo(permission, 0);
++            return info.getProtection() == PermissionInfo.PROTECTION_DANGEROUS
++                    || (info.getProtectionFlags() & PermissionInfo.PROTECTION_FLAG_APPOP) != 0;
++        } catch (PackageManager.NameNotFoundException e) {
++            return false;
++        }
++    }
++
+     private DecoyPolicy readConfigLocked() {
+         File dir = new File(Environment.getDataSystemCeDirectory(UserHandle.USER_SYSTEM), "tripwire");
+         File f = new File(dir, "config.v1");
+diff --git a/services/core/java/com/android/server/tripwire/UpdateLog.java b/services/core/java/com/android/server/tripwire/UpdateLog.java
+new file mode 100644
+index 0000000..731605c
+--- /dev/null
++++ b/services/core/java/com/android/server/tripwire/UpdateLog.java
+@@ -0,0 +1,133 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.server.tripwire;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++import java.util.TreeSet;
++
++/**
++ * What each app had been recorded doing before its last update, and what the new version newly
++ * asks (design 5.6, ADR-449). The difference is computed from the live counters when read.
++ */
++public final class UpdateLog {
++    public static final int MAX_PERMISSIONS = 64;
++
++    /** One update of one app. The masks hold one bit per channel. */
++    public static final class Entry {
++        public final long oldVersion;
++        public final long newVersion;
++        public final long updatedSec;
++        public final List<String> newPermissions;
++        public final int seenFg;
++        public final int seenBg;
++
++        public Entry(long oldVersion, long newVersion, long updatedSec, List<String> newPermissions,
++                int seenFg, int seenBg) {
++            this.oldVersion = oldVersion;
++            this.newVersion = newVersion;
++            this.updatedSec = updatedSec;
++            this.newPermissions = Collections.unmodifiableList(new ArrayList<>(newPermissions));
++            this.seenFg = seenFg;
++            this.seenBg = seenBg;
++        }
++
++        /** Channels touched now and never recorded before the update. */
++        public int[] newChannels(List<TripwireStore.ChannelCounters> now) {
++            int before = seenFg | seenBg;
++            // nothing recorded before the update: there is nothing to compare with
++            if (before == 0) {
++                return new int[0];
++            }
++            return channels(mask(now, true) | mask(now, false), ~before);
++        }
++
++        /** Channels recorded only in the foreground before the update and now in the background. */
++        public int[] newBackgroundChannels(List<TripwireStore.ChannelCounters> now) {
++            return channels(mask(now, false), seenFg & ~seenBg);
++        }
++    }
++
++    private final Map<Integer, Map<String, Entry>> mByUser = new HashMap<>();
++
++    public static Entry entry(long oldVersion, long newVersion, long nowSec,
++            Set<String> oldPermissions, Set<String> newPermissions,
++            List<TripwireStore.ChannelCounters> before) {
++        TreeSet<String> added = new TreeSet<>(newPermissions);
++        added.removeAll(oldPermissions);
++        List<String> kept = new ArrayList<>(added);
++        if (kept.size() > MAX_PERMISSIONS) {
++            kept = kept.subList(0, MAX_PERMISSIONS);
++        }
++        return new Entry(oldVersion, newVersion, nowSec, kept, mask(before, true),
++                mask(before, false));
++    }
++
++    public synchronized void put(int userId, String packageName, Entry entry) {
++        Map<String, Entry> apps = mByUser.computeIfAbsent(userId, u -> new HashMap<>());
++        if (apps.containsKey(packageName) || apps.size() < TripwireStore.MAX_PACKAGES_PER_USER) {
++            apps.put(packageName, entry);
++        }
++    }
++
++    public synchronized Entry get(int userId, String packageName) {
++        Map<String, Entry> apps = mByUser.get(userId);
++        return apps == null ? null : apps.get(packageName);
++    }
++
++    public synchronized void remove(int userId, String packageName) {
++        Map<String, Entry> apps = mByUser.get(userId);
++        if (apps != null) {
++            apps.remove(packageName);
++        }
++    }
++
++    public synchronized void removeUser(int userId) {
++        mByUser.remove(userId);
++    }
++
++    public synchronized Map<String, Entry> snapshot(int userId) {
++        Map<String, Entry> apps = mByUser.get(userId);
++        return apps == null ? new HashMap<>() : new HashMap<>(apps);
++    }
++
++    /** Adds stored entries; one made since the boot is newer and stays. */
++    public synchronized void restore(int userId, Map<String, Entry> stored) {
++        for (Map.Entry<String, Entry> e : stored.entrySet()) {
++            if (get(userId, e.getKey()) == null) {
++                put(userId, e.getKey(), e.getValue());
++            }
++        }
++    }
++
++    public synchronized void prune(int userId, long oldestSec) {
++        Map<String, Entry> apps = mByUser.get(userId);
++        if (apps != null) {
++            apps.values().removeIf(e -> e.updatedSec < oldestSec);
++        }
++    }
++
++    private static int mask(List<TripwireStore.ChannelCounters> counters, boolean foreground) {
++        int mask = 0;
++        for (TripwireStore.ChannelCounters c : counters) {
++            if ((foreground ? c.fgSessions : c.bgSessions) > 0) {
++                mask |= 1 << c.channel;
++            }
++        }
++        return mask;
++    }
++
++    private static int[] channels(int mask, int allowed) {
++        int bits = mask & allowed;
++        int[] out = new int[Integer.bitCount(bits)];
++        for (int ch = 0, i = 0; ch < SurfaceCatalog.CHANNEL_COUNT; ch++) {
++            if ((bits & (1 << ch)) != 0) {
++                out[i++] = ch;
++            }
++        }
++        return out;
++    }
++}
+-- 
+2.47.3
+

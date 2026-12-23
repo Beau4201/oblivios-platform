@@ -169,6 +169,20 @@ final class TripwireClient {
         }
     }
 
+    /** Takes away the findings of the last update of one app. */
+    boolean dismissUpdate(int userId, String packageName) {
+        ITripwireService s = service();
+        if (s == null || packageName == null) {
+            return false;
+        }
+        try {
+            s.dismissUpdate(userId, packageName);
+            return true;
+        } catch (RemoteException | RuntimeException e) {
+            return false;
+        }
+    }
+
     boolean clearApp(int userId, String packageName) {
         ITripwireService s = service();
         if (s == null || packageName == null) {

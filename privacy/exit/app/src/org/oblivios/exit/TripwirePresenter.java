@@ -444,4 +444,11 @@ public final class TripwirePresenter {
     public static boolean shouldOfferSubstituteAction(int currentIdentity, boolean isPlatformSigned) {
         return !isPlatformSigned && currentIdentity != ProfileRows.PROFILE_ISOLATED;
     }
+
+    /** Whether the page shows the section "After the last update" (design 5.6). */
+    public static boolean hasUpdateFindings(String[] permissions, int[] channels, int[] background) {
+        return permissions != null && permissions.length > 0
+                || channels != null && channels.length > 0
+                || background != null && background.length > 0;
+    }
 }

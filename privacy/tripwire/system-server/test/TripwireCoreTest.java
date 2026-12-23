@@ -5,6 +5,8 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +48,14 @@ public final class TripwireCoreTest {
         clipDecoyCountryPrefersTheSimThenTheLocale();
         clipDecoyTextIsOneSourcedPlaceOrNothing();
         clipDecoyPlacesCannotLookLikeASecret();
+        updateReportsAChannelUnseenBeforeIt();
+        updateClaimsNoNewAccessWithoutAnEarlierRecord();
+        updateReportsAChannelThatMovedToTheBackground();
+        updateReportsOnlyNewlyRequestedPermissions();
+        updateLogDropsWithAppUserAndRetention();
+        updateCodecRoundTripsAndFailsEmpty();
+        updateWritesOnlyWhatHistoryHolds();
+        updateFileStaysReadableAndBounded();
         System.out.println("TripwireCoreTest: " + passed + " tests PASSED");
     }
 
@@ -66,6 +76,124 @@ public final class TripwireCoreTest {
                     + ", got " + t.getClass().getSimpleName() + ": " + t.getMessage(), t);
         }
         throw new AssertionError("FAIL (" + msg + "): expected " + expected.getSimpleName() + " but nothing thrown");
+    }
+
+    private static TripwireStore.ChannelCounters counted(int channel, int fg, int bg) {
+        return new TripwireStore.ChannelCounters(channel, fg, bg, 0, 0, 0, 10, 20,
+                SurfaceCatalog.LABEL_OBSERVED);
+    }
+
+    private static UpdateLog.Entry updateAfter(List<TripwireStore.ChannelCounters> before) {
+        return UpdateLog.entry(1, 2, 100, Set.of(), Set.of(), before, before);
+    }
+
+    private static void updateWritesOnlyWhatHistoryHolds() {
+        UpdateLog.Entry e = UpdateLog.entry(1, 2, 100, Set.of(), Set.of(),
+                List.of(counted(0, 1, 0), counted(4, 0, 1)), List.of(counted(0, 1, 0)));
+        check(e.seenFg == 1 && e.seenBg == 1 << 4, "the page compares with all of memory");
+        UpdateLog.Entry read = HistoryCodec.decodeUpdates(
+                HistoryCodec.encodeUpdates(Map.of("a.b", e))).get("a.b");
+        check(read.seenFg == 1 && read.seenBg == 0, "the file holds only what history holds");
+        UpdateLog log = new UpdateLog();
+        log.put(0, "a.b", e);
+        log.forgetStored(0);
+        UpdateLog.Entry kept = log.get(0, "a.b");
+        check(kept.seenBg == 1 << 4 && kept.storedFg == 0 && kept.storedBg == 0,
+                "history off: nothing of the entry may be written later");
+        passed++;
+    }
+
+    private static void updateFileStaysReadableAndBounded() {
+        Set<String> names = new HashSet<>();
+        names.add("p." + "x".repeat(300));
+        names.add("");
+        names.add("a.MIC");
+        UpdateLog.Entry e = UpdateLog.entry(1, 2, 100, Set.of(), names, List.of(), List.of());
+        check(e.newPermissions.equals(List.of("a.MIC")), "a name the decoder refuses is not kept");
+        Set<String> many = new HashSet<>();
+        for (int i = 0; i < UpdateLog.MAX_PERMISSIONS; i++) {
+            many.add("p." + i + "x".repeat(240));
+        }
+        Map<String, UpdateLog.Entry> big = new LinkedHashMap<>();
+        for (int i = 0; i < TripwireStore.MAX_PACKAGES_PER_USER; i++) {
+            big.put("a.b" + i, UpdateLog.entry(1, 2, 100, Set.of(), many, List.of(), List.of()));
+        }
+        byte[] raw = HistoryCodec.encodeUpdates(big);
+        int read = HistoryCodec.decodeUpdates(raw).size();
+        check(raw.length <= HistoryCodec.MAX_BYTES && read > 0 && read < big.size(),
+                "an oversize log is cut, not thrown, and reads back: " + read);
+        passed++;
+    }
+
+    private static void updateReportsAChannelUnseenBeforeIt() {
+        UpdateLog.Entry e = updateAfter(List.of(counted(0, 3, 0)));
+        List<TripwireStore.ChannelCounters> now = List.of(counted(0, 4, 0), counted(16, 0, 1));
+        check(Arrays.equals(e.newChannels(now), new int[] {16}), "channel 16 is new");
+        check(e.newBackgroundChannels(now).length == 0, "a new channel is not also a move");
+        passed++;
+    }
+
+    private static void updateClaimsNoNewAccessWithoutAnEarlierRecord() {
+        UpdateLog.Entry e = updateAfter(List.of());
+        List<TripwireStore.ChannelCounters> now = List.of(counted(0, 1, 1));
+        check(e.newChannels(now).length == 0, "nothing was observed before, so nothing is new");
+        check(e.newBackgroundChannels(now).length == 0, "and nothing moved");
+        passed++;
+    }
+
+    private static void updateReportsAChannelThatMovedToTheBackground() {
+        UpdateLog.Entry e = updateAfter(List.of(counted(0, 2, 0), counted(1, 1, 1),
+                counted(2, 0, 1)));
+        List<TripwireStore.ChannelCounters> now = List.of(counted(0, 2, 1), counted(1, 1, 2),
+                counted(2, 0, 3));
+        check(Arrays.equals(e.newBackgroundChannels(now), new int[] {0}), "only channel 0 moved");
+        check(e.newChannels(now).length == 0, "none is new");
+        passed++;
+    }
+
+    private static void updateReportsOnlyNewlyRequestedPermissions() {
+        UpdateLog.Entry e = UpdateLog.entry(1, 2, 100, Set.of("a.CAMERA"),
+                Set.of("a.CAMERA", "a.MIC", "a.LOCATION"), List.of(), List.of());
+        check(e.newPermissions.equals(List.of("a.LOCATION", "a.MIC")), "sorted new permissions");
+        check(e.oldVersion == 1 && e.newVersion == 2 && e.updatedSec == 100, "versions kept");
+        passed++;
+    }
+
+    private static void updateLogDropsWithAppUserAndRetention() {
+        UpdateLog log = new UpdateLog();
+        log.put(0, "a.b", updateAfter(List.of()));
+        log.put(0, "c.d",
+                UpdateLog.entry(1, 2, 500, Set.of(), Set.of(), List.of(), List.of()));
+        log.put(10, "a.b", updateAfter(List.of()));
+        log.remove(0, "a.b");
+        check(log.get(0, "a.b") == null && log.get(10, "a.b") != null, "one user's app removed");
+        log.put(0, "a.b", updateAfter(List.of()));
+        log.prune(0, 200);
+        check(log.get(0, "a.b") == null && log.get(0, "c.d") != null, "older than retention");
+        log.removeUser(10);
+        check(log.get(10, "a.b") == null, "user removed");
+        log.restore(0, Map.of("c.d", updateAfter(List.of()), "e.f", updateAfter(List.of())));
+        check(log.get(0, "c.d").updatedSec == 500 && log.get(0, "e.f") != null,
+                "a stored entry never replaces one made since the boot");
+        passed++;
+    }
+
+    private static void updateCodecRoundTripsAndFailsEmpty() {
+        Map<String, UpdateLog.Entry> in = new LinkedHashMap<>();
+        List<TripwireStore.ChannelCounters> used = List.of(counted(0, 1, 0), counted(16, 0, 2));
+        in.put("a.b", UpdateLog.entry(7, 8, 100, Set.of(), Set.of("a.MIC"), used, used));
+        byte[] raw = HistoryCodec.encodeUpdates(in);
+        UpdateLog.Entry out = HistoryCodec.decodeUpdates(raw).get("a.b");
+        check(out != null && out.oldVersion == 7 && out.newVersion == 8 && out.updatedSec == 100,
+                "versions round-trip");
+        check(out.newPermissions.equals(List.of("a.MIC")), "permissions round-trip");
+        check(out.seenFg == 1 && out.seenBg == 1 << 16, "masks round-trip");
+        byte[] bad = raw.clone();
+        bad[bad.length / 2] ^= 1;
+        check(HistoryCodec.decodeUpdates(bad).isEmpty(), "a flipped byte reads as empty");
+        check(HistoryCodec.decodeUpdates(HistoryCodec.encodeHistory(Map.of())).isEmpty(),
+                "another file kind reads as empty");
+        passed++;
     }
 
     private static void surfaceCatalogMapsAll17ChannelsAndLabelsBackgroundMicCameraInferred() {

@@ -22,7 +22,9 @@ import java.util.zip.CRC32C;
 public final class HistoryCodec {
     public static final int HISTORY_MAGIC = 0x54574831; // "TWH1"
     public static final int CONFIG_MAGIC = 0x54574331;  // "TWC1"
+    public static final int UPDATE_MAGIC = 0x54575531;  // "TWU1"
     public static final int VERSION = 1;
+    private static final int UPDATE_FRAME_BYTES = 4 + 1 + 4 + 4; // magic, version, count, CRC
     public static final int MAX_BYTES = 2 * 1024 * 1024;
 
     private HistoryCodec() {}
@@ -119,6 +121,95 @@ public final class HistoryCodec {
             }
             return out;
         } catch (IOException | IllegalArgumentException e) {
+            return Collections.emptyMap();
+        }
+    }
+
+    public static byte[] encodeUpdates(Map<String, UpdateLog.Entry> byPackage) {
+        TreeMap<String, UpdateLog.Entry> sorted = new TreeMap<>(byPackage);
+        sorted.keySet().removeIf(pkg -> !SurfaceCatalog.validPackage(pkg));
+        if (sorted.size() > TripwireStore.MAX_PACKAGES_PER_USER) {
+            throw new IllegalStateException("too many packages: " + sorted.size());
+        }
+        try {
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            DataOutputStream dos = new DataOutputStream(baos);
+            // Whole entries only, as many as fit: a full file is cut, never a crash of system_server.
+            ByteArrayOutputStream body = new ByteArrayOutputStream();
+            int count = 0;
+            for (Map.Entry<String, UpdateLog.Entry> e : sorted.entrySet()) {
+                byte[] one = encodeUpdate(e.getKey(), e.getValue());
+                if (body.size() + one.length + UPDATE_FRAME_BYTES > MAX_BYTES) {
+                    break;
+                }
+                body.write(one);
+                count++;
+            }
+            dos.writeInt(UPDATE_MAGIC);
+            dos.writeByte(VERSION);
+            dos.writeInt(count);
+            body.writeTo(dos);
+            dos.flush();
+            return appendCrc(baos.toByteArray());
+        } catch (IOException e) {
+            throw new IllegalStateException("encodeUpdates failed", e);
+        }
+    }
+
+    private static byte[] encodeUpdate(String packageName, UpdateLog.Entry entry)
+            throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        DataOutputStream dos = new DataOutputStream(baos);
+        writeString(dos, packageName);
+        dos.writeLong(entry.oldVersion);
+        dos.writeLong(entry.newVersion);
+        dos.writeLong(entry.updatedSec);
+        dos.writeInt(entry.storedFg);
+        dos.writeInt(entry.storedBg);
+        dos.writeInt(entry.newPermissions.size());
+        for (String permission : entry.newPermissions) {
+            writeString(dos, permission);
+        }
+        dos.flush();
+        return baos.toByteArray();
+    }
+
+    public static Map<String, UpdateLog.Entry> decodeUpdates(byte[] raw) {
+        byte[] payload = verifyFrame(raw, UPDATE_MAGIC);
+        if (payload == null) {
+            return Collections.emptyMap();
+        }
+        try {
+            ByteArrayInputStream bais = new ByteArrayInputStream(payload);
+            DataInputStream dis = new DataInputStream(bais);
+            dis.skipBytes(5); // magic (4) + version (1)
+            int count = dis.readInt();
+            if (count < 0 || count > TripwireStore.MAX_PACKAGES_PER_USER) {
+                return Collections.emptyMap();
+            }
+            Map<String, UpdateLog.Entry> out = new TreeMap<>();
+            for (int i = 0; i < count; i++) {
+                String pkg = readString(dis, SurfaceCatalog.MAX_PACKAGE_CHARS);
+                long oldVersion = dis.readLong();
+                long newVersion = dis.readLong();
+                long updatedSec = dis.readLong();
+                int seenFg = dis.readInt();
+                int seenBg = dis.readInt();
+                int permissions = dis.readInt();
+                if (!SurfaceCatalog.validPackage(pkg) || out.containsKey(pkg) || updatedSec < 0L
+                        || ((seenFg | seenBg) >>> SurfaceCatalog.CHANNEL_COUNT) != 0
+                        || permissions < 0 || permissions > UpdateLog.MAX_PERMISSIONS) {
+                    return Collections.emptyMap();
+                }
+                List<String> names = new ArrayList<>(permissions);
+                for (int j = 0; j < permissions; j++) {
+                    names.add(readString(dis, UpdateLog.MAX_PERMISSION_BYTES));
+                }
+                out.put(pkg, new UpdateLog.Entry(oldVersion, newVersion, updatedSec, names,
+                        seenFg, seenBg, seenFg, seenBg));
+            }
+            return bais.available() == 0 ? out : Collections.emptyMap();
+        } catch (IOException e) {
             return Collections.emptyMap();
         }
     }

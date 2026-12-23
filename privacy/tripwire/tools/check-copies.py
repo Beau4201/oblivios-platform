@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """Verify byte-for-byte parity for Tripwire duplicated sources:
-1. The 8 pure core Java files in system-server/src/ vs patches 0002 to 0006 applied.
-2. The 6 AIDL files in privacy/exit/app/src/com/android/internal/tripwire/ vs patches 0001 and 0007 applied.
+1. The pure core Java files in system-server/src/ vs patches 0002 to 0010 applied.
+2. The 6 AIDL files in privacy/exit/app/src/com/android/internal/tripwire/ vs patches 0001, 0007 and 0009 applied.
 """
 import pathlib
 import subprocess
@@ -15,9 +15,10 @@ EXIT_AIDL = ROOT.parent / "exit" / "app" / "src" / "com" / "android" / "internal
 PATCH_0001 = ROOT / "patches" / "frameworks-base" / "0001-binder-interface-permissions-event-log.patch"
 PATCH_0002 = ROOT / "patches" / "frameworks-base" / "0002-service-internal-and-registration.patch"
 PATCH_0004 = ROOT / "patches" / "frameworks-base" / "0004-decoy-mode-people-clipboard.patch"
-PATCH_0005 = ROOT / "patches" / "frameworks-base" / "0005-keep-own-apps-out-of-substituted.patch"
 PATCH_0006 = ROOT / "patches" / "frameworks-base" / "0006-return-a-decoy-clip-on-a-silent-denied-read.patch"
 PATCH_0007 = ROOT / "patches" / "frameworks-base" / "0007-clipboard-decoy-switch-for-all-apps.patch"
+PATCH_0009 = ROOT / "patches" / "frameworks-base" / "0009-compare-app-with-last-update.patch"
+PATCH_0010 = ROOT / "patches" / "frameworks-base" / "0010-keep-update-file-within-history.patch"
 CORE_REL = "services/core/java/com/android/server/tripwire"
 AIDL_REL = "core/java/com/android/internal/tripwire"
 
@@ -30,6 +31,7 @@ CORE_FILES = (
     "PendingWipes.java",
     "ClipDecoy.java",
     "ClipDecoyPlaces.java",
+    "UpdateLog.java",
 )
 
 AIDL_FILES = (
@@ -45,11 +47,12 @@ AIDL_FILES = (
 def main():
     mismatches = []
 
-    # 0002 adds the core files, 0004 changes them and 0006 adds two more; 0005 changes TripwireService, which 0006
-    # changes after it, so the copy to compare is the result of applying them in order
+    # 0002 adds the core files, 0004, 0009 and 0010 change them and 0006 and 0009 add more: the copy to compare is the
+    # result of applying them in order. Only the core files: patches of other packages change TripwireService too.
+    includes = [f"--include={CORE_REL}/{name}" for name in CORE_FILES]
     with tempfile.TemporaryDirectory(prefix="tripwire-copies-") as td:
-        for patch in (PATCH_0002, PATCH_0004, PATCH_0005, PATCH_0006):
-            subprocess.run(["git", "apply", f"--include={CORE_REL}/*", str(patch)], cwd=td, check=True)
+        for patch in (PATCH_0002, PATCH_0004, PATCH_0006, PATCH_0009, PATCH_0010):
+            subprocess.run(["git", "apply", *includes, str(patch)], cwd=td, check=True)
         for name in CORE_FILES:
             patched = pathlib.Path(td) / CORE_REL / name
             if not patched.is_file():
@@ -59,7 +62,7 @@ def main():
 
     # 0001 adds the AIDL files and 0007 appends the clipboard switch to two of them
     with tempfile.TemporaryDirectory(prefix="tripwire-copies-aidl-") as td:
-        for patch in (PATCH_0001, PATCH_0007):
+        for patch in (PATCH_0001, PATCH_0007, PATCH_0009):
             subprocess.run(["git", "apply", f"--include={AIDL_REL}/*", str(patch)], cwd=td, check=True)
         for name in AIDL_FILES:
             patched = pathlib.Path(td) / AIDL_REL / name

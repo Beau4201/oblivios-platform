@@ -213,6 +213,11 @@
     <!-- The row of an observation says how it is known, then what happened (ADR-484, spec section 4.4). -->
     <string name="tripwire_observed_summary">Observed: %1$s</string>
     <string name="tripwire_inferred_summary">Inferred: %1$s</string>
+    <string name="tripwire_update_title">After the last update</string>
+    <string name="tripwire_update_asks">Observed: the new version asks for this</string>
+    <string name="tripwire_update_new_access">Inferred: newly accessed after the update</string>
+    <string name="tripwire_update_background">Inferred: now also used in the background</string>
+    <string name="tripwire_update_dismiss">Dismiss</string>
     <string name="tripwire_known_footer">How this is known: the system saw it itself. Tripwire never claims data left this phone.</string>
     <string name="tripwire_known_inferred_footer">How this is known: the system saw it itself, except where a row says Inferred, a pattern across several observations. Tripwire never claims data left this phone.</string>
     <string name="tripwire_actions_title">What you can do</string>

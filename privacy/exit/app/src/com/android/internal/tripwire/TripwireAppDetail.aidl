@@ -19,4 +19,8 @@ parcelable TripwireAppDetail {
     int[] decoyModes;
     /** AppProfilesService badge label for APP_SLOT profiles; empty or null for User 0. */
     String profileLabel;
+    long updatedSec;
+    String[] newPermissions;
+    int[] newChannels;
+    int[] newBackgroundChannels;
 }

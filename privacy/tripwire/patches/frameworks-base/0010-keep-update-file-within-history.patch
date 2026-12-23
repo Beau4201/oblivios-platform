@@ -1,0 +1,232 @@
+From b400172dc545b297ab9c2ff01e32ad31cf8ec068 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Wed, 23 Dec 2026 20:20:00 +0100
+Subject: [PATCH] tripwire: keep what the update file holds within what history
+ holds
+
+Activity from before history was turned on stays in memory. A full log is
+cut to the file limit instead of throwing on the worker thread, and a
+permission name the decoder refuses is not kept. A reinstall of the same
+version that asks for more counts as an update.
+
+Consumers: read UpdateLog.entry and Entry (service, codec, tests);
+persistableDeltas gives an empty map while history is off; setHistory,
+flushHistoryForUserLocked, onUserStopped, flushAllHistoryLockedSafe,
+loadUserOnUnlock, finishUserUnlockLocked, readConfigLocked,
+removeAppRecords, clearApp, wipeHistoryLocked and the MANAGE_TRIPWIRE
+methods getOverview, getSettings, setDefaultBaitEnabled,
+setClipboardDecoyGlobal and setAppDecoyMode read and unchanged in use.
+Same pattern: history.v1 has the same frame limit and its encoder throws
+above it; 1024 packages of 17 channels of 41 bytes stay under 2 MiB.
+---
+ .../android/server/tripwire/HistoryCodec.java | 49 +++++++++++++------
+ .../server/tripwire/TripwireService.java      | 10 +++-
+ .../android/server/tripwire/UpdateLog.java    | 31 ++++++++++--
+ 3 files changed, 68 insertions(+), 22 deletions(-)
+
+diff --git a/services/core/java/com/android/server/tripwire/HistoryCodec.java b/services/core/java/com/android/server/tripwire/HistoryCodec.java
+index da18e7a..d6348a3 100644
+--- a/services/core/java/com/android/server/tripwire/HistoryCodec.java
++++ b/services/core/java/com/android/server/tripwire/HistoryCodec.java
+@@ -24,7 +24,7 @@ public final class HistoryCodec {
+     public static final int CONFIG_MAGIC = 0x54574331;  // "TWC1"
+     public static final int UPDATE_MAGIC = 0x54575531;  // "TWU1"
+     public static final int VERSION = 1;
+-    private static final int MAX_PERMISSION_CHARS = 255;
++    private static final int UPDATE_FRAME_BYTES = 4 + 1 + 4 + 4; // magic, version, count, CRC
+     public static final int MAX_BYTES = 2 * 1024 * 1024;
+ 
+     private HistoryCodec() {}
+@@ -134,22 +134,21 @@ public final class HistoryCodec {
+         try {
+             ByteArrayOutputStream baos = new ByteArrayOutputStream();
+             DataOutputStream dos = new DataOutputStream(baos);
+-            dos.writeInt(UPDATE_MAGIC);
+-            dos.writeByte(VERSION);
+-            dos.writeInt(sorted.size());
++            // Whole entries only, as many as fit: a full file is cut, never a crash of system_server.
++            ByteArrayOutputStream body = new ByteArrayOutputStream();
++            int count = 0;
+             for (Map.Entry<String, UpdateLog.Entry> e : sorted.entrySet()) {
+-                UpdateLog.Entry entry = e.getValue();
+-                writeString(dos, e.getKey());
+-                dos.writeLong(entry.oldVersion);
+-                dos.writeLong(entry.newVersion);
+-                dos.writeLong(entry.updatedSec);
+-                dos.writeInt(entry.seenFg);
+-                dos.writeInt(entry.seenBg);
+-                dos.writeInt(entry.newPermissions.size());
+-                for (String permission : entry.newPermissions) {
+-                    writeString(dos, permission);
++                byte[] one = encodeUpdate(e.getKey(), e.getValue());
++                if (body.size() + one.length + UPDATE_FRAME_BYTES > MAX_BYTES) {
++                    break;
+                 }
++                body.write(one);
++                count++;
+             }
++            dos.writeInt(UPDATE_MAGIC);
++            dos.writeByte(VERSION);
++            dos.writeInt(count);
++            body.writeTo(dos);
+             dos.flush();
+             return appendCrc(baos.toByteArray());
+         } catch (IOException e) {
+@@ -157,6 +156,24 @@ public final class HistoryCodec {
+         }
+     }
+ 
++    private static byte[] encodeUpdate(String packageName, UpdateLog.Entry entry)
++            throws IOException {
++        ByteArrayOutputStream baos = new ByteArrayOutputStream();
++        DataOutputStream dos = new DataOutputStream(baos);
++        writeString(dos, packageName);
++        dos.writeLong(entry.oldVersion);
++        dos.writeLong(entry.newVersion);
++        dos.writeLong(entry.updatedSec);
++        dos.writeInt(entry.storedFg);
++        dos.writeInt(entry.storedBg);
++        dos.writeInt(entry.newPermissions.size());
++        for (String permission : entry.newPermissions) {
++            writeString(dos, permission);
++        }
++        dos.flush();
++        return baos.toByteArray();
++    }
++
+     public static Map<String, UpdateLog.Entry> decodeUpdates(byte[] raw) {
+         byte[] payload = verifyFrame(raw, UPDATE_MAGIC);
+         if (payload == null) {
+@@ -186,10 +203,10 @@ public final class HistoryCodec {
+                 }
+                 List<String> names = new ArrayList<>(permissions);
+                 for (int j = 0; j < permissions; j++) {
+-                    names.add(readString(dis, MAX_PERMISSION_CHARS));
++                    names.add(readString(dis, UpdateLog.MAX_PERMISSION_BYTES));
+                 }
+                 out.put(pkg, new UpdateLog.Entry(oldVersion, newVersion, updatedSec, names,
+-                        seenFg, seenBg));
++                        seenFg, seenBg, seenFg, seenBg));
+             }
+             return bais.available() == 0 ? out : Collections.emptyMap();
+         } catch (IOException e) {
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index 583a5ae..b2ba806 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -585,6 +585,7 @@ public final class TripwireService extends ITripwireService.Stub {
+                         mStore.setHistoryEnabled(u, enabled, retentionDays, nowMs);
+                     }
+                     if (!enabled) {
++                        mUpdates.forgetStored(u);
+                         wipeHistoryLocked(u);
+                     } else {
+                         flushHistoryForUserLocked(u, nowMs);
+@@ -1260,7 +1261,9 @@ public final class TripwireService extends ITripwireService.Stub {
+         Baseline now = new Baseline(info.getLongVersionCode(), requested);
+         Baseline old = mBaselines.computeIfAbsent(userId, u -> new HashMap<>())
+                 .put(packageName, now);
+-        if (old == null || old.version == now.version) {
++        // a reinstall of the same version can ask for more
++        if (old == null
++                || old.version == now.version && old.permissions.equals(now.permissions)) {
+             return;
+         }
+         Set<String> asked = new HashSet<>(now.permissions);
+@@ -1268,8 +1271,11 @@ public final class TripwireService extends ITripwireService.Stub {
+         TripwireStore.AppSnapshot snap = mStore.snapshotApp(userId, packageName);
+         List<TripwireStore.ChannelCounters> before =
+                 snap != null ? snap.channels : Collections.emptyList();
++        long nowMs = System.currentTimeMillis();
++        List<TripwireStore.ChannelCounters> persisted = mStore.persistableDeltas(userId, nowMs)
++                .getOrDefault(packageName, Collections.emptyList());
+         mUpdates.put(userId, packageName, UpdateLog.entry(old.version, now.version,
+-                System.currentTimeMillis() / 1000L, old.permissions, asked, before));
++                nowMs / 1000L, old.permissions, asked, before, persisted));
+     }
+ 
+     /** A permission the user grants or a special access; a normal permission is not listed. */
+diff --git a/services/core/java/com/android/server/tripwire/UpdateLog.java b/services/core/java/com/android/server/tripwire/UpdateLog.java
+index 731605c..a70cb27 100644
+--- a/services/core/java/com/android/server/tripwire/UpdateLog.java
++++ b/services/core/java/com/android/server/tripwire/UpdateLog.java
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: Apache-2.0
+ package com.android.server.tripwire;
+ 
++import java.nio.charset.StandardCharsets;
+ import java.util.ArrayList;
+ import java.util.Collections;
+ import java.util.HashMap;
+@@ -15,8 +16,12 @@ import java.util.TreeSet;
+  */
+ public final class UpdateLog {
+     public static final int MAX_PERMISSIONS = 64;
++    public static final int MAX_PERMISSION_BYTES = 255;
+ 
+-    /** One update of one app. The masks hold one bit per channel. */
++    /**
++     * One update of one app. The masks hold one bit per channel: the seen ones for the page, the
++     * stored ones for the file, which may hold no more than the history file does.
++     */
+     public static final class Entry {
+         public final long oldVersion;
+         public final long newVersion;
+@@ -24,15 +29,19 @@ public final class UpdateLog {
+         public final List<String> newPermissions;
+         public final int seenFg;
+         public final int seenBg;
++        public final int storedFg;
++        public final int storedBg;
+ 
+         public Entry(long oldVersion, long newVersion, long updatedSec, List<String> newPermissions,
+-                int seenFg, int seenBg) {
++                int seenFg, int seenBg, int storedFg, int storedBg) {
+             this.oldVersion = oldVersion;
+             this.newVersion = newVersion;
+             this.updatedSec = updatedSec;
+             this.newPermissions = Collections.unmodifiableList(new ArrayList<>(newPermissions));
+             this.seenFg = seenFg;
+             this.seenBg = seenBg;
++            this.storedFg = storedFg;
++            this.storedBg = storedBg;
+         }
+ 
+         /** Channels touched now and never recorded before the update. */
+@@ -53,17 +62,31 @@ public final class UpdateLog {
+ 
+     private final Map<Integer, Map<String, Entry>> mByUser = new HashMap<>();
+ 
++    /** {@code persisted} is the part of {@code before} that the history file holds. */
+     public static Entry entry(long oldVersion, long newVersion, long nowSec,
+             Set<String> oldPermissions, Set<String> newPermissions,
+-            List<TripwireStore.ChannelCounters> before) {
++            List<TripwireStore.ChannelCounters> before,
++            List<TripwireStore.ChannelCounters> persisted) {
+         TreeSet<String> added = new TreeSet<>(newPermissions);
+         added.removeAll(oldPermissions);
++        // a name the decoder refuses would make the whole file unreadable
++        added.removeIf(name -> name.isEmpty()
++                || name.getBytes(StandardCharsets.UTF_8).length > MAX_PERMISSION_BYTES);
+         List<String> kept = new ArrayList<>(added);
+         if (kept.size() > MAX_PERMISSIONS) {
+             kept = kept.subList(0, MAX_PERMISSIONS);
+         }
+         return new Entry(oldVersion, newVersion, nowSec, kept, mask(before, true),
+-                mask(before, false));
++                mask(before, false), mask(persisted, true), mask(persisted, false));
++    }
++
++    /** History turned off: what an entry holds stays in memory and is never written again. */
++    public synchronized void forgetStored(int userId) {
++        Map<String, Entry> apps = mByUser.get(userId);
++        if (apps != null) {
++            apps.replaceAll((pkg, e) -> new Entry(e.oldVersion, e.newVersion, e.updatedSec,
++                    e.newPermissions, e.seenFg, e.seenBg, 0, 0));
++        }
+     }
+ 
+     public synchronized void put(int userId, String packageName, Entry entry) {
+-- 
+2.47.3
+

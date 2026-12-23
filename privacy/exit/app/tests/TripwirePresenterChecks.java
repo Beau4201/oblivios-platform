@@ -21,6 +21,7 @@ public final class TripwirePresenterChecks {
         decoyCountryPrefersTheSimThenTheLocale();
         peopleRowShowsUnavailableWithoutPack();
         clipboardRowOffByDefault();
+        updateSectionShowsOnlyWithAFinding();
         decoyRowWritesOnlyOffOrSubstitute();
         System.out.println("TripwirePresenterChecks: " + passed + " tests PASSED");
     }
@@ -29,6 +30,16 @@ public final class TripwirePresenterChecks {
         if (!cond) {
             throw new AssertionError("FAIL: " + msg);
         }
+    }
+
+    private static void updateSectionShowsOnlyWithAFinding() {
+        String[] none = new String[0];
+        int[] empty = new int[0];
+        check(!TripwirePresenter.hasUpdateFindings(none, empty, empty), "no finding, no section");
+        check(!TripwirePresenter.hasUpdateFindings(null, null, null), "an old service gives no arrays");
+        check(TripwirePresenter.hasUpdateFindings(new String[] {"a.P"}, empty, empty), "permission");
+        check(TripwirePresenter.hasUpdateFindings(none, new int[] {5}, empty), "new access");
+        check(TripwirePresenter.hasUpdateFindings(none, empty, new int[] {4}), "background");
     }
 
     private static void undoRestoresExactPriorCustomPolicy() {
