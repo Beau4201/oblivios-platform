@@ -33,7 +33,7 @@ def check(files):
                  "validateSql(getCallingPackage(), sortOrder)"):
         need(before(decoy, call, "TripwireDecoy.query("), "served query: " + call)
     need("DecoyRoutes.contacts(uri.getPathSegments())" in decoy, "served query routes the URI")
-    need("Cursor empty = createEmptyCursor(uri, projection, false);\\n"
+    need("Cursor empty = createEmptyCursor(uri, projection, false);\n"
          "            return empty != null ? empty : new MatrixCursor(new String[0]);" in decoy,
          "a URI without a route is an empty cursor")
     need("queryInternal(" not in decoy and "queryLocal(" not in decoy, "a served query never reads the real tables")
