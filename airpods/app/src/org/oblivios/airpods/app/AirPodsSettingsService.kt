@@ -33,7 +33,13 @@ class AirPodsSettingsService : Service() {
     // page never shows a value that is no longer true (AIR-194, AIR-156). Ignore battery-only ticks.
     private val storeListener = AirPodsStateStore.Listener { old, new ->
         if (!NativePageLayout.settingsChanged(old, new)) return@Listener
-        if (new.isConnected) push(new) else old.address?.let { pushTo(it, emptyList()) }
+        // The push is a Binder call to Settings: off the caller's thread, which is the main thread when a
+        // session ends. One thread, so the pushes stay in order.
+        try {
+            io.execute { if (new.isConnected) push(new) else old.address?.let { pushTo(it, emptyList()) } }
+        } catch (e: RejectedExecutionException) {
+            // service shutting down
+        }
     }
 
     override fun onCreate() {
@@ -53,7 +59,8 @@ class AirPodsSettingsService : Service() {
     private val binder = object : IDeviceSettingsProviderService.Stub() {
         override fun getServiceStatus(): DeviceSettingsProviderServiceStatus {
             Callers.enforceSettings()
-            return DeviceSettingsProviderServiceStatus(true)
+            // The AirPods belong to the owner: Settings of any other user gets no provider.
+            return DeviceSettingsProviderServiceStatus(runsInThisUser())
         }
 
         override fun registerDeviceSettingsListener(device: DeviceInfo, callback: IDeviceSettingsListener) {
@@ -109,7 +116,11 @@ class AirPodsSettingsService : Service() {
                         }
                     }
                     val after = AirPodsStateStore.state
-                    if (after.isConnected) push(after) else requestedAddress?.let { pushTo(it, emptyList()) }
+                    if (after.isConnected && after.address.equals(requestedAddress, ignoreCase = true)) {
+                        push(after)
+                    } else {
+                        requestedAddress?.let { pushTo(it, emptyList()) }
+                    }
                 }
             } catch (e: RejectedExecutionException) {
                 // service shutting down

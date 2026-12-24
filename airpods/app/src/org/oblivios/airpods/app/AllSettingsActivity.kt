@@ -13,6 +13,10 @@ import org.oblivios.airpods.R
 class AllSettingsActivity : CollapsingToolbarBaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!runsInThisUser()) {
+            finish()
+            return
+        }
         title = getString(R.string.airpods_page_title)
         if (savedInstanceState == null) {
             supportFragmentManager.beginTransaction()
