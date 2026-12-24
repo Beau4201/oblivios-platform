@@ -69,6 +69,10 @@ def check(files):
         need(before(body, WRITE, real) and (WRITE + ".isPresent()) {\n            " + answer) in body,
              f"{name} of a served app writes nothing")
 
+    # a batch queries under the provider's own identity: a served reader must not get that far (TW2-REV-07)
+    batched = method(provider, "public ContentProviderResult[] applyBatch(ArrayList<ContentProviderOperation> operations)")
+    need(before(batched, READ, "super.applyBatch("), "applyBatch of a served reader runs nothing")
+
     need("private static final HashMap<String, String> sInstancesProjectionMap" not in provider,
          "the instances projection map is readable by the decoy")
     need(files[BP].count('"oblivios-tripwire-decoy",') == 1, "the provider app links the decoy library")
@@ -98,6 +102,8 @@ MUTANTS = (
      "if (false) {\n            return 1;\n        }\n        if (!applyingBatch()) {\n            mCallingUid.set(Binder.getCallingUid());\n        }\n\n        return super.delete("),
     (PROVIDER, "    static final HashMap<String, String> sInstancesProjectionMap;",
      "    private static final HashMap<String, String> sInstancesProjectionMap;"),
+    (PROVIDER, "if (TripwireCalendar.served(this, Manifest.permission.READ_CALENDAR).isPresent()\n                ||",
+     "if (false\n                ||"),
     (BP, '"oblivios-tripwire-decoy",', ""),
 )
 

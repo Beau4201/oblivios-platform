@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 16:04:38 +0100
+Subject: [PATCH 2/2] fix: run no batch of a served calendar reader
+ (TW2-REV-07)
+
+applyBatch clears the Binder identity before its operations, so an assert
+operation queries as the provider and is answered from the real tables. The
+batch asked the decoy for write access only; an app with read access alone
+got through.
+
+Consumers: CalendarProvider2.applyBatch. A batch of an app that is not served
+runs as before; a served app is told it worked, whichever access it holds.
+Same pattern: the contacts, call log and messages batches keep the caller's
+identity, so their queries are answered by the decoy.
+---
+ src/com/android/providers/calendar/CalendarProvider2.java | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/src/com/android/providers/calendar/CalendarProvider2.java b/src/com/android/providers/calendar/CalendarProvider2.java
+index 7428cc6..2f206c9 100644
+--- a/src/com/android/providers/calendar/CalendarProvider2.java
++++ b/src/com/android/providers/calendar/CalendarProvider2.java
+@@ -2321,8 +2321,10 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+     public ContentProviderResult[] applyBatch(ArrayList<ContentProviderOperation> operations)
+             throws OperationApplicationException {
+         // ObliviOS Tripwire (ADR-474): the operations of a served app are not applied, so none of
+-        // them reaches insert, update or delete below
+-        if (TripwireCalendar.served(this, Manifest.permission.WRITE_CALENDAR).isPresent()) {
++        // them reaches insert, update or delete below. Read access counts too: the batch below
++        // queries under the provider's own identity, so an assert would test the real rows
++        if (TripwireCalendar.served(this, Manifest.permission.READ_CALENDAR).isPresent()
++                || TripwireCalendar.served(this, Manifest.permission.WRITE_CALENDAR).isPresent()) {
+             return TripwireCalendar.applied(operations);
+         }
+         final int callingUid = Binder.getCallingUid();

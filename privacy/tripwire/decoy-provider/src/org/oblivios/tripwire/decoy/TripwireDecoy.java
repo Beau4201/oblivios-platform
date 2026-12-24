@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.oblivios.tripwire.decoy;
 
+import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.pm.PackageManager;
@@ -88,6 +89,15 @@ public final class TripwireDecoy {
 
     public static boolean serves(TripwireDecoyConfig config) {
         return config.mode == DECOY_SUBSTITUTE;
+    }
+
+    /**
+     * The package that asks {@code provider}, or null when nobody is to be served: also for the provider's own calls. A
+     * provider that queries itself does so under its own identity, where {@code getCallingPackage} throws because the
+     * package of the outer caller is not of this uid (TW2-REV-07). Ask this, never {@code getCallingPackage}.
+     */
+    public static String callingPackage(ContentProvider provider) {
+        return Binder.getCallingUid() == Process.myUid() ? null : provider.getCallingPackage();
     }
 
     /**

@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 16:02:18 +0100
+Subject: [PATCH] fix: serve no decoy to the provider's own calls in messages
+ (TW2-REV-07)
+
+getCallingPackage throws when the provider asks under its own identity.
+TripwireDecoy.callingPackage answers that case before it is asked.
+
+Consumers: the callers of TripwireMessages.served are unchanged and a call from
+another uid gets the same answer.
+Same pattern: the calendar, contacts and call log wrappers, each committed in
+its provider.
+---
+ src/com/android/providers/telephony/TripwireMessages.java | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/providers/telephony/TripwireMessages.java b/src/com/android/providers/telephony/TripwireMessages.java
+index c957fc0..4011f6d 100644
+--- a/src/com/android/providers/telephony/TripwireMessages.java
++++ b/src/com/android/providers/telephony/TripwireMessages.java
+@@ -49,7 +49,8 @@ final class TripwireMessages {
+      * providers has no write permission, and an app that may write a message may read it.
+      */
+     static Optional<SQLiteDatabase> served(ContentProvider provider) {
+-        String caller = provider.getCallingPackage();
++        // ObliviOS (ADR-470): the provider also queries itself under its own identity (TW2-REV-07)
++        String caller = TripwireDecoy.callingPackage(provider);
+         if (caller == null) {
+             return Optional.empty();
+         }
