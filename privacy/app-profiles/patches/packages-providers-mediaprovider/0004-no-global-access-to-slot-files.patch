@@ -1,0 +1,132 @@
+From a5bd662b612fe66298d104d1f88dd3b71b57ff76 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:44:32 +0100
+Subject: [PATCH 4/8] security: no global permission opens a separated user's
+ item (AP-REV-28)
+
+A manager of all files, or the owner of a row, passed enforceCallingPermission before the user
+separation was asked, so openFile and the other callers reached an app profile slot's file from
+the owner and the reverse. The thumbnail check asks it too, before the upstream choice to skip
+audio artwork, and the album branch takes its art only from a track the caller may reach: an
+album names no file, and a grant on it says nothing about its tracks.
+
+Consumers: enforceCallingPermission is called by checkAccess (openFile), the playlist member and
+thumbnail inserts, the item branches of deleteInternal and updateInternal, placement,
+getResultForGetDocumentUri, the redacted URI calls and the FUSE insert check;
+isItemOfSeparatedUser by enforceCallingPermissionInternal and checkAccessForThumbnail;
+ensureThumbnail by openFileCommon and openTypedAssetFileCommon. The caller's own items and URI
+grants on an item pass as before. getResultForScanFile only names enforceCallingPermission in a
+comment.
+Same pattern: checkUriPermission and queryInternal go through the query builder, where
+appendUserSeparationQuery adds the clause; isUriPermissionGranted, checkCallingPermissionGlobal
+and getPermissionGrantedUri keep honouring an item grant, the user's own act.
+Checked: javac of MediaProvider.java against the emulator module jar, with all patches of this
+set applied. No run of the behavior.
+---
+ .../providers/media/MediaProvider.java        | 57 +++++++++++++++++--
+ 1 file changed, 53 insertions(+), 4 deletions(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 9610665..1c58c69 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -7327,6 +7327,36 @@ public class MediaProvider extends ContentProvider {
+         appendWhereStandalone(qb, idColumn + " IN (SELECT _id FROM files WHERE " + rows + ")");
+     }
+ 
++    /**
++     * ObliviOS (ADR-442): whether the item behind the URI is a file of a user that the caller may
++     * not reach. An explicit URI grant, the user's own act, still opens it. A URI without one item
++     * behind it holds nothing to guard: its queries carry the separation clause themselves.
++     */
++    private boolean isItemOfSeparatedUser(@NonNull Uri uri, boolean forWrite) {
++        if (isCallingPackageSelf() || isCallingPackageShell()
++                || mUserCache.getSeparatedUserIds().isEmpty()
++                || MediaStore.VOLUME_INTERNAL.equals(MediaStore.getVolumeName(uri))
++                // An album is a view with no file column; ensureThumbnail asks per track.
++                || matchUri(uri, /* allowHidden= */ true) == AUDIO_ALBUMS_ID
++                || isUriPermissionGranted(uri, forWrite)) {
++            return false;
++        }
++        final int callerUserId = uidToUserId(mCallingIdentity.get().uid);
++        final String path;
++        final LocalCallingIdentity token = clearLocalCallingIdentity();
++        try (Cursor c = queryForSingleItem(uri, new String[] { MediaColumns.DATA },
++                null, null, null)) {
++            path = c.getString(0);
++        } catch (FileNotFoundException e) {
++            return false;
++        } finally {
++            restoreLocalCallingIdentity(token);
++        }
++        final int pathUserId = FileUtils.extractUserId(path);
++        return pathUserId != -1 && UserSeparation.isSeparated(
++                callerUserId, pathUserId, mUserCache::isSeparatedUser);
++    }
++
+     /** ObliviOS (PRF-004): no insert or move reaches into a separated user's storage. */
+     private void assertPathUserNotSeparated(@Nullable String path) {
+         if (path == null || isCallingPackageSelf() || isCallingPackageShell()) {
+@@ -11388,6 +11418,11 @@ public class MediaProvider extends ContentProvider {
+         if (match == IMAGES_MEDIA_ID || match == FILES_ID) {
+             mTripwireBait.noteRow(ContentUris.parseId(uri), Binder.getCallingUid());
+         }
++        // ObliviOS (ADR-442): the album branch picks a track as self; -1 where no separation applies.
++        // A grant on an album names no file, so it does not lift this.
++        final int callerUserId = isCallingPackageSelf() || isCallingPackageShell()
++                ? -1 : uidToUserId(mCallingIdentity.get().uid);
++
+         final LocalCallingIdentity token = clearLocalCallingIdentity();
+         try {
+             switch (match) {
+@@ -11395,15 +11430,20 @@ public class MediaProvider extends ContentProvider {
+                     final String volumeName = MediaStore.getVolumeName(uri);
+                     final Uri baseUri = MediaStore.Audio.Media.getContentUri(volumeName);
+                     final long albumId = ContentUris.parseId(uri);
+-                    try (Cursor c = query(baseUri, new String[] { MediaStore.Audio.Media._ID },
++                    try (Cursor c = query(baseUri,
++                            new String[] { MediaStore.Audio.Media._ID, MediaColumns.DATA },
+                             MediaStore.Audio.Media.ALBUM_ID + "=" + albumId, null, null, signal)) {
+-                        if (c.moveToFirst()) {
++                        while (c.moveToNext()) {
++                            final int pathUserId = FileUtils.extractUserId(c.getString(1));
++                            if (callerUserId != -1 && pathUserId != -1 && UserSeparation.isSeparated(
++                                    callerUserId, pathUserId, mUserCache::isSeparatedUser)) {
++                                continue;
++                            }
+                             final long audioId = c.getLong(0);
+                             final Uri targetUri = ContentUris.withAppendedId(baseUri, audioId);
+                             return mAudioThumbnailer.ensureThumbnail(targetUri, signal);
+-                        } else {
+-                            throw new FileNotFoundException("No media for album " + uri);
+                         }
++                        throw new FileNotFoundException("No media for album " + uri);
+                     }
+                 }
+                 case AUDIO_MEDIA_ID:
+@@ -11441,6 +11481,11 @@ public class MediaProvider extends ContentProvider {
+ 
+     private void checkAccessForThumbnail(Uri uri, int match, CancellationSignal signal)
+             throws FileNotFoundException {
++        // ObliviOS (ADR-442): before the upstream choice to skip the check for audio artwork.
++        if (isItemOfSeparatedUser(uri, false)) {
++            throw new SecurityException(getCallingPackageOrSelf() + " has no access to " + uri);
++        }
++
+         int mediaType = -1;
+         if (match == DOWNLOADS_ID || match == FILES_ID) {
+             mediaType = MimeUtils.resolveMediaType(queryForTypeAsSelf(uri));
+@@ -13313,6 +13358,10 @@ public class MediaProvider extends ContentProvider {
+         // Try a simple global check first before falling back to performing a
+         // simple query to probe for access.
+         if (checkCallingPermissionGlobal(uri, forWrite)) {
++            // ObliviOS (ADR-442): no global permission or ownership opens a separated user's item.
++            if (isItemOfSeparatedUser(uri, forWrite)) {
++                throw new SecurityException(getCallingPackageOrSelf() + " has no access to " + uri);
++            }
+             // Access allowed, yay!
+             return;
+         }
+-- 
+2.47.3
+
