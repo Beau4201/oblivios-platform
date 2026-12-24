@@ -73,6 +73,11 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `packages-providers-mediaprovider/0012-answer-the-arm-call-after-a-removal.patch` | fix: answer the arm call only when a picture to remove is gone (`TW3-REV-32`) | The removal runs on the call. Base: the tree with `0011`. Not landed. |
 | `packages-providers-mediaprovider/0013-plant-only-with-the-hidden-apps-stored.patch` | fix: plant the decoy photo only when the hidden apps are stored (`TW3-REV-33`) | Base: the tree with `0012`. Not landed. |
 | `packages-providers-mediaprovider/0014-find-a-missing-row-id-again.patch` | fix: find the row id of the decoy photo again when it is missing (`TW3-REV-34`) | Base: the tree with `0013`. Not landed. |
+| `packages-providers-mediaprovider/0015-drop-a-plant-of-an-overtaken-word.patch` | tripwire: drop a plant that a later arm or removal overtook (`TW3-REV-41`) | A counter of words; a posted plant runs only with the newest one. Base: the tree with `0014`. Not landed. |
+| `packages-providers-mediaprovider/0016-find-the-decoy-photo-as-a-file.patch` | tripwire: find the decoy photo as a file (ADR-520) | `DecoyFile`, the copy of `media-bait/`: file number, size and SHA-256. Base: the tree with `0015`. Not landed. |
+| `packages-providers-mediaprovider/0017-follow-a-moved-decoy-photo.patch` | tripwire: follow a renamed or moved decoy photo (`TW3-REV-37`) | `TripwireBait` keeps the identity, finds the file before an arm or a removal and stores the new path. Base: the tree with `0016`. Not landed. |
+| `packages-providers-mediaprovider/0018-hide-and-count-the-decoy-by-row-and-number.patch` | tripwire: hide and count the decoy photo at any path (`TW3-REV-37`) | Queries also leave out its row id, downloads included; an open is counted by number and size. Base: the tree with `0017`. Not landed. |
+| `frameworks-base/0047-hide-the-decoy-photo-by-file-number.patch` | fix: hide the decoy photo in Files by its file number (`TW3-REV-37`) | `ExternalStorageProvider` compares the number and size where the path differs. Base: the tree with `0046`. Not landed. |
 | `packages-providers-contactsprovider/0007-give-an-empty-cursor-for-every-uri.patch` | tripwire: an empty cursor for every URI of a served app (`TW2-REV-14`) | Base: the tree with `0006` of this project. Not landed. |
 | `packages-providers-contactsprovider/0008-answer-the-account-attributes-query.patch` | tripwire: answer the account attributes query of a served app (`TW2-REV-22`) | Base: the tree with `0007` of this project. Not landed. |
 | `packages-providers-mediaprovider/0006-answer-the-arm-call.patch` | tripwire: answer the arm call of system_server (`TW3-REV-12`) | The other half of `0028`. |
@@ -229,8 +234,7 @@ is checked before the service is asked) are fixed in `decoy-provider/`, `TW2-REV
 `SQLiteDatabase` holds its open databases weakly (`SQLiteDatabase.java:106`) and `finalize` closes one (`:526-551`); closing at
 eviction would break a cursor that still reads. `TW2-REV-05` (`priv_app` may find the service) is accepted by the owner (ADR-512).
 
-Limits, not fixed: a gallery of another maker can rename or trash the decoy photo, and the switch then removes only the path
-Tripwire planted; records of a new version that arrive before the update broadcast count as old; an Identified app that holds
+Limits, not fixed (a renamed, moved or trashed decoy photo is followed since ADR-520, see the last section): records of a new version that arrive before the update broadcast count as old; an Identified app that holds
 all-files or legacy storage access can still find the photo in the directory listing of shared storage (ADR-509 does not cover the
 listing). By the owner's decision of 2026-12-24 (ADR-512): a finding of an update expires with history, so after a restart an
 access older than the history can be listed as new (`TW3-REV-09`); the baseline of an update is kept in memory only, so an update
@@ -289,6 +293,28 @@ landing, image, any device or emulator run.
 
 `TW2-REV-12` (`frameworks/base` `0032`): see the clipboard section. Checked: `check-clipboard-decoy.py` failed on the old
 `ClipboardService` (8 failures), passes with the patch and kills 20 of 20 mutants. No run of the code: it needs a module build.
+
+## A renamed or moved decoy photo (ADR-520, 2026-12-24)
+
+`TW3-REV-37` and `-41`: MediaProvider `0015` to `0018`, `frameworks/base` `0047`, `media-bait/`. The photo is known by its
+file number, size and SHA-256. A file away from the stored path is taken for it only with all three the same, so a copy, and
+a move to another volume, is not the photo.
+
+Checked: `media-bait/test/run.sh` `DecoyFileTest: 16 cases passed` and `media-bait/test/mutate.py` 7 of 7 mutants killed;
+`tools/check-copies.py` OK (9 core files, 6 Exit app AIDL files and `DecoyFile`); `tools/typecheck-bait-local.sh mp` and `esp`:
+`typecheck: OK`, and with `--probe` `typecheck: FAILED`; `check-defects.py` OK on both patch series; MediaProvider `0010` to
+`0018` apply in order on `167fd3a0f` and `frameworks-base` `0031` to `0047` on `9c67514112ce` in throw-away indexes. No test
+reaches `TripwireBait`, `MediaProvider` or `ExternalStorageProvider`. Not run: module build, landing, emulator, hardware.
+
+Limits and assumptions:
+
+- Assumption, not measured: MediaProvider and `ExternalStorageProvider` see the same file number for the photo.
+- An app that takes the group rights off a folder of its own makes the walk fail there. While the photo is found at its
+  stored path or elsewhere this changes nothing; when it is not (the owner deleted it), no new photo is planted and the
+  removal is not confirmed, so `system_server` keeps asking.
+- The walk runs under the lock of `TripwireBait`, and a removal runs on the calling thread. Its duration is not measured.
+- An open of another app costs one extra `lstat`; a file that cannot be examined is not counted by number.
+- A later file that gets the freed number with the same size would be hidden and counted as the photo.
 
 `TW2-REV-16` and `-17` (`frameworks/base` `0033`, `0034`): see the clipboard section. Checked: `check-clipboard-decoy.py` passes
 on the tree files with the patches and kills 27 of 27 mutants; type-check of the four changed Java files against the last
