@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.os.SystemClock
 import android.util.Log
@@ -218,10 +219,14 @@ internal class EarDetectionController(
         return true
     }
 
-    /** The pause key is asynchronous; give it up to 0.5 s so no sound slips out of the speaker. */
+    /**
+     * The pause key is asynchronous; give it up to 0.5 s so no sound slips out of the speaker. The players are asked,
+     * not isMusicActive: that stays true for about 12 s after a pause. An app without MODIFY_AUDIO_ROUTING is given
+     * the active players only.
+     */
     private fun waitUntilSilent() {
         repeat(SILENCE_POLLS) {
-            if (!audio.isMusicActive) return
+            if (audio.activePlaybackConfigurations.none { it.audioAttributes.usage in MUSIC_USAGES }) return
             try {
                 Thread.sleep(SILENCE_POLL_MS)
             } catch (e: InterruptedException) {
@@ -261,6 +266,7 @@ internal class EarDetectionController(
         const val TAG = "AirPodsEars"
         const val NONE = -1
         const val MIN_GAP_MS = 100L
+        val MUSIC_USAGES = setOf(AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_GAME, AudioAttributes.USAGE_UNKNOWN)
         const val SILENCE_POLLS = 20
         const val SILENCE_POLL_MS = 25L
         const val PLAY_SETTLE_MS = 3000L
