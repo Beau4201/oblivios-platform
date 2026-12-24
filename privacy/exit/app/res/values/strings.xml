@@ -218,6 +218,7 @@
     <string name="tripwire_update_new_access">Inferred: newly accessed after the update</string>
     <string name="tripwire_update_background">Inferred: now also used in the background</string>
     <string name="tripwire_update_dismiss">Dismiss</string>
+    <string name="tripwire_update_kept">These are kept only as long as your history, and without history they are gone after a restart. After a restart, an access older than your history can be listed as new.</string>
     <string name="tripwire_known_footer">How this is known: the system saw it itself. Tripwire never claims data left this phone.</string>
     <string name="tripwire_known_inferred_footer">How this is known: the system saw it itself, except where a row says Inferred, a pattern across several observations. Tripwire never claims data left this phone.</string>
     <string name="tripwire_actions_title">What you can do</string>
