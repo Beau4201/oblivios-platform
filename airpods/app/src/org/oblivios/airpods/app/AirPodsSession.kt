@@ -147,12 +147,13 @@ internal class AirPodsSession(
         } finally {
             refreshThread?.interrupt()
             watchdogThread?.interrupt()
-            synchronized(writeLock) { output = null }
+            // Close first: a write that is stuck on the peer holds writeLock and only the close ends it.
             try {
                 socket?.close()
             } catch (e: IOException) {
                 // already closed
             }
+            synchronized(writeLock) { output = null }
             if (silent && !closed && reason != Reason.UNSUPPORTED) reason = Reason.NO_FRAME
             if (closed && reason != Reason.UNSUPPORTED) reason = Reason.CLOSED_BY_US
             Log.i(TAG, "session closed: " + reason + " after " + elapsedMs() + " ms")
