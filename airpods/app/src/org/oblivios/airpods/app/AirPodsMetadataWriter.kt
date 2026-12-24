@@ -56,6 +56,11 @@ internal class AirPodsMetadataWriter(private val context: Context) : AirPodsStat
         }
     }
 
+    /** Takes back Settings' icon grant when no recognised pair is bonded. */
+    fun revokeWithoutPair() {
+        io.execute { if (!hasRecognisedBondedAirPods()) revokeIconAccess() }
+    }
+
     /** A restart that kept this pair's battery values will not come. */
     fun dropBattery(address: String) {
         io.execute { clearBattery(address) }

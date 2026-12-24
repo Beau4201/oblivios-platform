@@ -70,6 +70,8 @@ object AirPodsRuntime {
         for (address in stored - bonded) {
             if (BluetoothAdapter.checkBluetoothAddress(address)) onUnbonded(app, address)
         }
+        // Settings' icon grant can exist for a pair that never had a stored value.
+        synchronized(this) { writer?.revokeWithoutPair() }
     }
 
     @Synchronized
@@ -106,13 +108,22 @@ object AirPodsRuntime {
     private fun registerBondReceiver(app: Context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
+                // The process may have started with Bluetooth off, when the bonds were not known.
+                if (intent.action == BluetoothAdapter.ACTION_STATE_CHANGED) {
+                    if (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR) == BluetoothAdapter.STATE_ON) {
+                        forgetUnbonded(app)
+                    }
+                    return
+                }
                 val device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
                 if (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR) == BluetoothDevice.BOND_NONE) {
                     onUnbonded(app, device.address)
                 }
             }
         }
-        app.registerReceiver(receiver, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED), Context.RECEIVER_EXPORTED)
+        val filter = IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+        filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+        app.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
     }
 }
 
