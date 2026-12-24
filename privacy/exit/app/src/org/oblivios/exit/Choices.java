@@ -180,7 +180,7 @@ public final class Choices {
         return Collections.unmodifiableSet(out);
     }
 
-    /** ObliviOS (PS-24): the choices of a removed user go with it; true when there was one. Never for user 0. */
+    /** ObliviOS (ADR-462): the choices of a removed user go with it; true when there was one. Never for user 0. */
     public boolean forgetUser(int userId) {
         if (userId <= 0) {
             throw new IllegalArgumentException("only a removed user is forgotten");
@@ -191,7 +191,7 @@ public final class Choices {
     }
 
     /**
-     * ObliviOS (AP-07): forgets Tor/Open/override choices for one uninstalled {@code (userId, pkg)} copy. Never for user 0
+     * ObliviOS (ADR-371): forgets Tor/Open/override choices for one uninstalled {@code (userId, pkg)} copy. Never for user 0
      * (AP-REV-16): a recycled user id exists only above 0, and the choice of an owner app must survive an uninstall and a
      * reinstall, or an app set to Tor would take the default exit without a notice.
      */

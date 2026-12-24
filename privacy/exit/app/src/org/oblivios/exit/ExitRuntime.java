@@ -233,7 +233,7 @@ final class ExitRuntime {
         });
     }
 
-    /** ObliviOS (PS-24): a removed user (a deleted Private Space) leaves no choice behind. */
+    /** ObliviOS (ADR-462): a removed user (a deleted Private Space) leaves no choice behind. */
     private void forgetUser(int userId) {
         if (userId <= 0) {
             return;
@@ -245,7 +245,7 @@ final class ExitRuntime {
         });
     }
 
-    /** ObliviOS (AP-07): an uninstalled app copy of a slot user leaves no choice behind; the choices of user 0 stay (AP-REV-16). */
+    /** ObliviOS (ADR-371): an uninstalled app copy of a slot user leaves no choice behind; the choices of user 0 stay (AP-REV-16). */
     private void forgetApp(int userId, String pkg) {
         if (userId < 0 || pkg == null) {
             return;

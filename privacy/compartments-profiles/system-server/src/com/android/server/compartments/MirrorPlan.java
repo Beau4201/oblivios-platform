@@ -176,7 +176,7 @@ final class MirrorPlan {
             }
         }
         Collection<AppKey> system = r.platformApps();
-        // ObliviOS (PS-11): an app of a space without an entry has the sensors of its space, not those of the "d" line
+        // ObliviOS (ADR-462): an app of a space without an entry has the sensors of its space, not those of the "d" line
         Set<AppKey> platform = new TreeSet<>(system);
         for (AppKey k : r.installedApps()) {
             if (s.isSpace(k.userId) && !platform.contains(k)) {

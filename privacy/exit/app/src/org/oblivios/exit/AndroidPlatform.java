@@ -295,7 +295,7 @@ final class AndroidPlatform implements PlatformApi {
         }
     }
 
-    /** ObliviOS (PS-24): user 0 is told nothing about an app of a Private Space (ADR-466). */
+    /** ObliviOS (ADR-462): user 0 is told nothing about an app of a Private Space (ADR-466). */
     private boolean inPrivateSpace(int userId) {
         return userId > 0 && contextAsUser(ctx, UserHandle.of(userId))
                 .getSystemService(UserManager.class).isPrivateProfile();
@@ -314,7 +314,7 @@ final class AndroidPlatform implements PlatformApi {
     }
 
     /**
-     * ObliviOS (PS-22, PS-REV-25): withholds a view tree from accessibility services via the hidden
+     * ObliviOS (ADR-462, ADR-482): withholds a view tree from accessibility services via the hidden
      * {@code View.setWithheldFromAccessibility(boolean)} API (ExitApp is hidden-API whitelisted).
      */
     static void setWithheldFromAccessibility(View view, boolean withheld) {

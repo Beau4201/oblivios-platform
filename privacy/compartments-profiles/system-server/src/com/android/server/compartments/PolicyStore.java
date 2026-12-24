@@ -140,7 +140,7 @@ final class PolicyStore {
         }
     }
 
-    /** ObliviOS (PS-11): what an app of a Private Space follows without an entry of its own (ADR-466). */
+    /** ObliviOS (ADR-462): what an app of a Private Space follows without an entry of its own (ADR-466). */
     private static final AppPolicy SPACE_DEFAULTS = new AppPolicy(Profile.ISOLATED, new Value[Cls.values().length], 0);
     private static final IntPredicate NO_SPACE = userId -> false;
 
@@ -148,7 +148,7 @@ final class PolicyStore {
 
     final AppPolicy defaults;
     private final TreeMap<AppKey, AppPolicy> apps;
-    /** ObliviOS (PS-11): the users that are a Private Space; the service says which, the file never holds it. */
+    /** ObliviOS (ADR-462): the users that are a Private Space; the service says which, the file never holds it. */
     private final IntPredicate isSpace;
 
     private PolicyStore(AppPolicy defaults, TreeMap<AppKey, AppPolicy> apps, IntPredicate isSpace) {
