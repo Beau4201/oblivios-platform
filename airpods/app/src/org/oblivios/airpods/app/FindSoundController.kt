@@ -3,7 +3,9 @@ package org.oblivios.airpods.app
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
@@ -23,7 +25,8 @@ import org.oblivios.airpods.ui.FindSoundPolicy
  * is gone. It is not Find My: it needs the connection to this phone. One controller per session.
  */
 internal class FindSoundController(
-    @Suppress("unused") private val context: Context,
+    private val context: Context,
+    private val address: String,
     private val ears: EarDetectionController?,
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -70,8 +73,12 @@ internal class FindSoundController(
             SystemClock.sleep(ROUTE_SETTLE_MS)
             // A pod may have gone into an ear or the session may have ended while the route was changing.
             if (!available()) return false
+            // Only the active pair is an audio output. Without it (the route was refused, or another device
+            // holds the slot) the tone would leave through the phone speaker or another headset.
+            val pods = podsOutput() ?: return false
             val t = buildTrack()
             unstartedTrack = t
+            if (!t.setPreferredDevice(pods)) return false
             synchronized(lock) {
                 if (!availableLocked()) return false
                 track = t
@@ -144,6 +151,12 @@ internal class FindSoundController(
             main.postDelayed(this, TICK_MS)
         }
     }
+
+    /** The pair as an audio output. The audio service may hide all but the last two octets of the address. */
+    private fun podsOutput(): AudioDeviceInfo? =
+        context.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && it.address.takeLast(5).equals(address.takeLast(5), true)
+        }
 
     private fun buildTrack(): AudioTrack {
         val pcm = tone()

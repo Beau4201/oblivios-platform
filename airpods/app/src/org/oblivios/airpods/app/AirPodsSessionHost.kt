@@ -324,7 +324,7 @@ internal object AirPodsSessionHost {
                 // The conversation awareness switch value arrives with the AirPods' first reports; the controller
                 // follows the state store from then on, so it starts with the switch off.
                 duck = ConversationDuckController(appCtx, device, false)
-                find = FindSoundController(appCtx, ears)
+                find = FindSoundController(appCtx, device.address, ears)
                 s.start()
             }
         }
