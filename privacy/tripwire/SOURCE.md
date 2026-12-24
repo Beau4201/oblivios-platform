@@ -325,6 +325,8 @@ Limits and assumptions:
 - The walk runs under the lock of `TripwireBait`, and a removal runs on the calling thread. Its duration is not measured.
 - An open of another app costs one extra `lstat`; a file that cannot be examined is not counted by number.
 - A later file that gets the freed number with the same size would be hidden and counted as the photo.
+- Accepted by the owner (ADR-520, `TW3-REV-38`): an app with write access to the folder of the photo can learn that its
+  name is taken, because a create under that name gets a suffix and a move answers that it exists.
 
 `TW2-REV-16` and `-17` (`frameworks/base` `0033`, `0034`): see the clipboard section. Checked: `check-clipboard-decoy.py` passes
 on the tree files with the patches and kills 27 of 27 mutants; type-check of the four changed Java files against the last
