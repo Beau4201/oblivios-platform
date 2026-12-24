@@ -13,7 +13,7 @@ and the internal record "airpods settings ui design" (not published). Domain log
   Settings page provider (config and per-item settings), the ear detection and
   conversation awareness controllers, the stores (ear detection, volume choice,
   last case battery), and the pure UI logic under `app/src/.../ui/` that the host
-  checks run (`tools/run-host-checks.sh`). Own pages and the connection sheet are Plan 7B.
+  checks run (`tools/run-host-checks.sh`). Own pages are Plan 7B.
 - `probe/` — debug-only capture tool (`org.oblivios.airpods.probe`), see `SOURCE.md`.
 - `tools/check-no-hardcoded-text.sh` — fails on user-visible text that is not a string resource.
 - `tools/check-devicesettings-vendoring.sh` — fails when the vendored DeviceSettings contract (`app/src/.../devicesettings/`) differs from the build tree.
@@ -43,4 +43,5 @@ with the image each row ran on, is in the internal record "validation matrix" (n
 to `AIR-192`; the open rows are tracked in the internal project status record (not published).
 An app-only change cannot be installed with `adb install` (a system app update needs an
 fs-verity signature), so every change is an image build. Plan 9 is the last plan of this
-package: the control rows, Play sound, the alias call (Bluetooth patch `0005`) and the connection sheet.
+package: the control rows, Play sound and the alias call (Bluetooth patch `0005`). The connection sheet
+is removed (ADR-277).

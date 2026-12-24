@@ -13,8 +13,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- POST_NOTIFICATIONS is deliberately absent: the app shows no notification, not even the one the
          foreground service below must carry (the owner wants none; a service without the grant keeps
-         running and its notification is not shown). The connection sheet uses no notification and no
-         full-screen intent (ADR-137). -->
+         running and its notification is not shown). -->
     <!-- The session runs in a foreground service of type connectedDevice so the process is not
          frozen as a cached app (a cached app does not run). The service is started from the
          broadcast receiver and at process start, both in the background, which needs the privileged

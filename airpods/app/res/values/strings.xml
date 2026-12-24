@@ -57,9 +57,6 @@
     <string name="airpods_model_title">Model number</string>
     <string name="airpods_firmware_title">Firmware</string>
     <string name="airpods_unknown">Unknown</string>
-    <!-- Connection sheet (Plan 7B). -->
-    <!-- A ring label in the sheet with its battery level, for example "Left 62%". -->
-    <string name="airpods_ring_label">%1$s %2$d%%</string>
 
     <!-- Plan 9: the control rows of the own page (ControlTexts). -->
     <string name="airpods_group_stems">Stem controls</string>
