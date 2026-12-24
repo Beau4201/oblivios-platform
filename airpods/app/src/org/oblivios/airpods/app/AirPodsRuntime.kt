@@ -72,6 +72,11 @@ object AirPodsRuntime {
         }
     }
 
+    @Synchronized
+    fun onRestartAbandoned(address: String) {
+        writer?.dropBattery(address)
+    }
+
     /** A connection or bond event: repeat any metadata write that did not succeed before. */
     @Synchronized
     fun onConnectionEvent() {
