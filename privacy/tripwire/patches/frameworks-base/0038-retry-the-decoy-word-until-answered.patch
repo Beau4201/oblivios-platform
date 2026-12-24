@@ -1,0 +1,48 @@
+From 12edc2560728100ecd00fabf0683f7ec54c854f3 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 20:35:20 +0100
+Subject: [PATCH] fix: keep telling MediaProvider about the decoy until it
+ answers (TW3-REV-21)
+
+Consumers: pushDecoyFile is called by onCompartmentsPolicyChanged, onUserUnlocking, getOverview, setDefaultBaitEnabled and armDecoyPhoto, and by the retry; it removes the pending retry before it posts one, so there is one chain.
+Same pattern: no other call of this kind gives up.
+Doors: the oblivios_tripwire_arm call. Kept: a pending arm and the failure count live in memory; a restart pushes again on unlock. Failures: a minute longer each time, at most an hour apart.
+Tests: none, no test reaches the service.
+---
+ .../com/android/server/tripwire/TripwireService.java | 12 ++++++------
+ 1 file changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index 6d777e4..82f724d 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -92,7 +92,7 @@ public final class TripwireService extends ITripwireService.Stub {
+     private static final int MAX_QUEUE_DEPTH = 256;
+     private static final long HISTORY_FLUSH_INTERVAL_MS = 5 * 60_000L;
+     private static final long DECOY_RETRY_MS = 60_000L;
+-    private static final int DECOY_TRIES = 5;
++    private static final int DECOY_RETRY_MAX_MINUTES = 60;
+     private static final String PASSWORDS_PACKAGE = "org.oblivios.passwords";
+     private static final String ACTION_PASSWORDS_DECOY =
+             "org.oblivios.action.TRIPWIRE_PASSWORDS_DECOY";
+@@ -1216,12 +1216,12 @@ public final class TripwireService extends ITripwireService.Stub {
+         if (answer != null) {
+             mDecoyArmPending = false;
+             mDecoyFailures = 0;
+-        } else if (++mDecoyFailures < DECOY_TRIES) {
+-            // MediaProvider may be restarting: it would keep its older list of hidden apps.
+-            mDecoyArmPending |= arm;
+-            mHandler.postDelayed(mDecoyRetry, DECOY_RETRY_MS);
+         } else {
+-            mDecoyFailures = 0;
++            // MediaProvider may be restarting: it would keep its older list of hidden apps. Said again until it answers,
++            // a minute later each time and at most an hour apart.
++            mDecoyArmPending |= arm;
++            mDecoyFailures = Math.min(mDecoyFailures + 1, DECOY_RETRY_MAX_MINUTES);
++            mHandler.postDelayed(mDecoyRetry, mDecoyFailures * DECOY_RETRY_MS);
+         }
+     }
+ 
+-- 
+2.47.3
+
