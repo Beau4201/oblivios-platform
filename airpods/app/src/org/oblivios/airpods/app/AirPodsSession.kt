@@ -249,6 +249,9 @@ internal class AirPodsSession(
                 }
                 continue
             }
+            // A frame without the protocol's header does not clear the count: a peer could alternate it with
+            // bad frames for ever.
+            if (message is UnrecognisedMessage && message.opcode() < 0) continue
             malformedInARow = 0
             if (isDebuggableBuild()) Log.d(TAG, "frame " + message.javaClass.simpleName + (if (message is ListeningModeState) " " + message.mode() else ""))
             if (message is UnrecognisedMessage) continue
