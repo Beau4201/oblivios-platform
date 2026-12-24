@@ -228,7 +228,7 @@ public final class Choices {
         return s != null && s.contains(company);
     }
 
-    /** False when the choice was not taken (bad user/package, company below 1, or the table is full). */
+    /** False when the choice was not taken (bad user/package, company below 1, or the app or the table is full). */
     public boolean setShowsAddress(int userId, String pkg, int company, boolean show) {
         String key = keyOf(userId, pkg);
         if (key == null) {
@@ -256,6 +256,11 @@ public final class Choices {
             return true;
         }
         if (!showsAddressKey(key, company) && shownCount() >= MAX_SHOWN) {
+            return false;
+        }
+        // ObliviOS (ADR-188): the wire takes this many for one app; a longer list cannot be sent and would stop the exit.
+        Set<Integer> mine = shown.get(key);
+        if (mine != null && !mine.contains(company) && mine.size() >= ControlCodec.MAX_OVERRIDES) {
             return false;
         }
         shown.computeIfAbsent(key, k -> new TreeSet<>()).add(company);

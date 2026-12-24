@@ -132,9 +132,24 @@ public final class HostChecks {
         check(!full.set("org.app.extra", Choices.Choice.TOR), "the 49th Tor app is refused");
         check(full.set("org.app.p0", Choices.Choice.TOR), "an app already on Tor can be set again");
         check(full.set("org.app.extra", Choices.Choice.DIRECT), "Direct is always taken");
+        // CMP-AUD-12: the daemon takes 32 companies for one app; a longer list cannot be sent and stops the whole exit.
+        Choices one = new Choices();
+        for (int i = 1; i <= 32; i++) {
+            check(one.setShowsAddress("org.app.one", i, true), "show " + i + " of one app");
+        }
+        check(!one.setShowsAddress("org.app.one", 33, true), "the 33rd company of one app is refused");
+        check(one.setShowsAddress("org.app.one", 32, true), "a company already shown can be set again");
+        check(one.setShowsAddress(11, "org.app.one", 33, true), "the copy of another user has its own 32");
+        check(ControlCodec.setOverrides(1, 1, one.shownCompanies("org.app.one")).length > 0, "the list of one app always fits the wire");
+        StringBuilder over = new StringBuilder(Choices.HEADER).append('\n');
+        for (int i = 1; i <= 33; i++) {
+            over.append("show\torg.app.one\t").append(i).append('\n');
+        }
+        Choices cut = Choices.parse(over.toString());
+        check(cut.damaged() && cut.shownCompanies("org.app.one").length == 32, "a stored list of 33 is cut to 32 and reported");
         Choices shown = new Choices();
         for (int i = 0; i < Choices.MAX_SHOWN; i++) {
-            check(shown.setShowsAddress("org.app.p" + (i / 200), 1 + i % 200, true), "show " + i);
+            check(shown.setShowsAddress("org.app.p" + (i / 32), 1 + i % 32, true), "show " + i);
         }
         check(!shown.setShowsAddress("org.app.other", 1, true), "the table of shown addresses is bounded");
         check(shown.setShowsAddress("org.app.p0", 1, true), "an existing entry can be set again");

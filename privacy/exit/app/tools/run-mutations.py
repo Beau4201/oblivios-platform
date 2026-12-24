@@ -49,6 +49,9 @@ MUTATIONS = [
     # Choices
     ("choices: an existing shown address counts against the limit", C, "if (!showsAddressKey(key, company) && shownCount() >= MAX_SHOWN) {", "if (shownCount() >= MAX_SHOWN) {"),
     ("choices: no limit on shown addresses", C, "if (!showsAddressKey(key, company) && shownCount() >= MAX_SHOWN) {", "if (false) {"),
+    ("choices: no limit for one app", C, "mine.size() >= ControlCodec.MAX_OVERRIDES", "false"),
+    ("choices: one app may show 33", C, "mine.size() >= ControlCodec.MAX_OVERRIDES", "mine.size() > ControlCodec.MAX_OVERRIDES"),
+    ("choices: an app at its limit cannot set a shown one again", C, "mine != null && !mine.contains(company) && ", "mine != null && "),
     ("choices: company 0", C, "company < 1) {", "company < 0) {"),
     ("choices: company -1", C, "company < 1) {", "company < -1) {"),
     ("choices: package length 256", C, "name.length() <= 255", "name.length() <= 256"),
