@@ -1,0 +1,39 @@
+From 115f391ff2ccf5a6de65196bbc256fef35ddd952 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:16:26 +0100
+Subject: [PATCH] loopback: read the device switch by its current name
+ (CMP-AUD-02)
+
+The rename left the old key, so oblivios_loopback_open=1 did nothing.
+
+Consumers: isLoopbackOpenSetting has one caller, BpfNetMaps initialisation at boot; the BPF map value it sets is unchanged when the key is unset.
+Same pattern: the other old name read at run time was the mask list path of the resolver (CMP-AUD-01); the remaining old name in this project is comment text only.
+---
+ service/src/com/android/server/BpfNetMaps.java | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/service/src/com/android/server/BpfNetMaps.java b/service/src/com/android/server/BpfNetMaps.java
+index 2ac530e..df1ad82 100644
+--- a/service/src/com/android/server/BpfNetMaps.java
++++ b/service/src/com/android/server/BpfNetMaps.java
+@@ -817,14 +817,14 @@ public class BpfNetMaps {
+     }
+ 
+     /**
+-     * FreeholdOS: the loopback check now judges two apps of one user. The global setting
+-     * freeholdos_loopback_open = 1 switches the check off for the whole device (read once, at
++     * ObliviOS (ADR-174): the loopback check now judges two apps of one user. The global setting
++     * oblivios_loopback_open = 1 switches the check off for the whole device (read once, at
+      * boot). Unset or unreadable means the check stays on.
+      */
+     private static boolean isLoopbackOpenSetting(final Context context) {
+         try {
+             return Settings.Global.getInt(context.getContentResolver(),
+-                    "freeholdos_loopback_open", 0) != 0;
++                    "oblivios_loopback_open", 0) != 0;
+         } catch (RuntimeException e) {
+             return false;
+         }
+-- 
+2.47.3
+
