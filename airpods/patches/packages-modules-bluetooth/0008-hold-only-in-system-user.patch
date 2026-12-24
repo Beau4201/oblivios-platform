@@ -1,0 +1,38 @@
+From 4d272832c8c394009e1175fbf664025f9d4ba41f Mon Sep 17 00:00:00 2001
+From: ObliviOS Build <build@oblivios.local>
+Date: Thu, 24 Dec 2026 04:25:47 +0100
+Subject: [PATCH] airpods: hold a connect only in the system user's Bluetooth
+ service (AIR-AUD-03)
+
+The service is bound as the active user, so isUserForeground() is true in
+every user. In a secondary user the pods were held for four seconds on
+each connect while no AirPodsApp runs there.
+
+Consumers: handleA2dpConnected and handleHfpConnected ask
+shouldGateAirPodsConnect and pass the answer to
+maybeGateAirPodsConnectLocked; with false they take the upstream path.
+Same pattern: the other AirPods entry points need the identity permission,
+which only AirPodsApp of the system user holds.
+No run: AdapterService needs the module test on the build server.
+
+diff --git a/android/app/src/com/android/bluetooth/btservice/AdapterService.java b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
+index 15b0643..b786a61 100644
+--- a/android/app/src/com/android/bluetooth/btservice/AdapterService.java
++++ b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
+@@ -2526,11 +2526,13 @@ public class AdapterService extends Service {
+ 
+     /**
+      * ObliviOS AIR-205/AIR-206: true when an incoming A2DP/HFP connection should be held at
+-     * connect until AirPodsApp reports ear state or the fallback timer expires. Gated strictly on
+-     * USER_SYSTEM being foreground so the Duress decoy user is never affected.
++     * connect until AirPodsApp reports ear state or the fallback timer expires. AirPodsApp runs for
++     * the system user only, so no other user's Bluetooth service holds anything.
+      */
+     boolean shouldGateAirPodsConnect(BluetoothDevice device) {
+-        if (mUserManager == null || !mUserManager.isUserForeground()) {
++        // ObliviOS (ADR-372): the service runs as the active user, and every user is "foreground" to itself.
++        if (!android.os.Process.myUserHandle().isSystem()
++                || mUserManager == null || !mUserManager.isUserForeground()) {
+             return false;
+         }
+         if (getBondState(device) != BOND_BONDED) {
