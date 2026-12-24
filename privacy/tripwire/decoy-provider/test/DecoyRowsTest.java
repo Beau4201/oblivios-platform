@@ -178,7 +178,8 @@ public final class DecoyRowsTest {
                 Map.entry("is_omtp_voicemail", 0L), Map.entry("transcription_state", 0L),
                 Map.entry("post_dial_digits", ""), Map.entry("via_number", ""), Map.entry("block_reason", 0L),
                 Map.entry("missed_reason", 0L), Map.entry("priority", 0L), Map.entry("phone_account_hidden", 0L),
-                Map.entry("photo_id", 0L), Map.entry("add_for_all_users", 1L), Map.entry("is_business_call", 0L)));
+                Map.entry("photo_id", 0L), Map.entry("add_for_all_users", 1L), Map.entry("is_business_call", 0L),
+                Map.entry("is_phone_account_migration_pending", 0L)));
         Map<String, Object> event = Map.ofEntries(Map.entry("selfAttendeeStatus", 0L), Map.entry("accessLevel", 0L),
                 Map.entry("availability", 0L), Map.entry("hasExtendedProperties", 0L),
                 Map.entry("hasAttendeeData", 0L), Map.entry("guestsCanModify", 0L),
@@ -194,8 +195,12 @@ public final class DecoyRowsTest {
         always(DecoyRows.contacts(p), "raw_contacts", person);
         always(DecoyRows.contacts(p), "raw_contacts", Map.of("deleted", 0L, "dirty", 0L, "version", 1L,
                 "aggregation_mode", 0L, "raw_contact_is_read_only", 0L));
+        // 40 is DisplayNameSources.STRUCTURED_NAME: the decoy names come from a structured name row
+        always(DecoyRows.contacts(p), "raw_contacts", Map.of("metadata_dirty", 0L, "display_name_source", 40L));
+        always(DecoyRows.contacts(p), "contacts", Map.of("display_name_source", 40L));
         always(DecoyRows.contacts(p), "data", person);
-        always(DecoyRows.contacts(p), "data", Map.of("is_read_only", 0L, "data_version", 0L));
+        always(DecoyRows.contacts(p), "data", Map.of("is_read_only", 0L, "data_version", 0L,
+                "carrier_presence", 0L, "is_phone_account_migration_pending", 0L));
         passed++;
     }
 
