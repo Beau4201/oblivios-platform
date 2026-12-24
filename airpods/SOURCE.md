@@ -157,6 +157,8 @@ of "patch 00NN" use the landed numbers, mapped here:
 | `packages/modules/Bluetooth` | `0015` a manual selection is recorded only for connected pods (`AIR-AUD-23`) | not landed |
 | `packages/modules/Bluetooth` | `0016` the Apple vendor id comes from the device-ID record only (`AIR-AUD-24`) | not landed |
 | `packages/modules/Bluetooth` | `0017` an alias that draws nothing is refused (`AIR-AUD-21`) | not landed |
+| `packages/modules/Bluetooth` | `0018` the A2DP and hands-free fallbacks leave gated pods out before they choose (`AIR-REV-01`, `AIR-REV-02`, `AIR-REV-05`) | not landed |
+| `packages/modules/Bluetooth` | `0019` and `0020` the classic calls of a manual selection and an ear-gate route change do not interleave, and a selection that activated nothing is no override (`AIR-REV-03`, `AIR-REV-04`). Not covered: an LE audio selection that meets a route-back | not landed |
 | `vendor/adevtool` | `0001` | `0001`, `0002` |
 | `frameworks/base` | `0001` | `0001` to `0003` |
 | `frameworks/base` | `0003` a recycled segmented-button row gets its own button styling back (`AIR-AUD-26`), authored on `frameworks/base` `b1aa45c41e52` | not landed |
@@ -265,7 +267,7 @@ Authored in a disposable local worktree seeded read-only from `packages/modules/
 
 ### What exported patch `0007` does (ADR-372, AIR-205/AIR-206)
 
-Exported patches `0008` to `0017` (2026-12-24 audit round, table above, not landed) change parts of
+Exported patches `0008` to `0020` (2026-12-24 audit round, table above, not landed) change parts of
 this: the connect gate holds only in the system user's Bluetooth service, the route change runs on the
 handler thread, and held pods get no audio through the fallback or the sync timeout.
 

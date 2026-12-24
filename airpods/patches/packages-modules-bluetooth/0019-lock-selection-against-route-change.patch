@@ -1,0 +1,76 @@
+From 40b7fc5d4b664cb1ce87bd74829e3f2dfe67c8d5 Mon Sep 17 00:00:00 2001
+From: ObliviOS Build <build@oblivios.local>
+Date: Thu, 24 Dec 2026 05:16:07 +0100
+Subject: [PATCH] airpods: keep a manual selection out of an ear-gate route
+ change (AIR-REV-03)
+
+setActiveDevice runs on a binder thread and the ear gate changes the
+route on the handler. A speaker selected between the check and the change
+of a route-away was removed again. Both now take one lock of their own.
+
+Consumers: AdapterService.setActiveDevice is the one caller of
+setActiveDevice; routeAirPodsAway and routeAirPodsBack keep their callers
+and results. The lock is taken before mLock and never while a profile
+service holds its own lock. The profile calls under it can call into the
+audio service; only another selection or route change waits for it.
+Same pattern: the automatic switches run on the handler, where the route
+changes run too.
+States: route-away, route-back, manual selection, handler gone.
+---
+ .../btservice/ActiveDeviceManager.java        | 19 +++++++++++++++++--
+ 1 file changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
+index bccf955..930decb 100644
+--- a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
++++ b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
+@@ -126,6 +126,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+     private static final long AIRPODS_FADE_STEP_MS = 40;
+     private final AirPodsDuckTracker mAirPodsDuck = new AirPodsDuckTracker();
+     private final Object mAirPodsDuckLock = new Object();
++    // ObliviOS (ADR-372): a manual selection and an ear-gate route change do not interleave. Taken by
++    // these two only, always before mLock.
++    private final Object mAirPodsRouteChangeLock = new Object();
+     // Restores waiting for mAirPodsDuckLock: a fade down in progress stops for them.
+     private final java.util.concurrent.atomic.AtomicInteger mAirPodsRestoreWaiting =
+             new java.util.concurrent.atomic.AtomicInteger();
+@@ -208,6 +211,12 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+      *     {@link BluetoothAdapter#ACTIVE_DEVICE_ALL}
+      */
+     public boolean setActiveDevice(BluetoothDevice device, int profiles) {
++        synchronized (mAirPodsRouteChangeLock) {
++            return setActiveDeviceLocked(device, profiles);
++        }
++    }
++
++    private boolean setActiveDeviceLocked(BluetoothDevice device, int profiles) {
+         mEventLogger.logi(
+                 TAG,
+                 ("[API call] setActiveDevice: " + device + ", profiles=")
+@@ -2066,15 +2075,21 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+         if (handler == null) {
+             return false;
+         }
++        final java.util.function.BooleanSupplier locked =
++                () -> {
++                    synchronized (mAirPodsRouteChangeLock) {
++                        return change.getAsBoolean();
++                    }
++                };
+         if (handler.getLooper().isCurrentThread()) {
+-            return change.getAsBoolean();
++            return locked.getAsBoolean();
+         }
+         final var done = new java.util.concurrent.CompletableFuture<Boolean>();
+         final var taken = new java.util.concurrent.atomic.AtomicBoolean();
+         final Runnable posted =
+                 () -> {
+                     if (!taken.getAndSet(true)) {
+-                        done.complete(change.getAsBoolean());
++                        done.complete(locked.getAsBoolean());
+                     }
+                 };
+         if (!handler.post(posted)) {
+-- 
+2.47.3
+
