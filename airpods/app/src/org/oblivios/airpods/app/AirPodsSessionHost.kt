@@ -44,6 +44,8 @@ internal object AirPodsSessionHost {
     private var audioRestartDone = false
     private var restartingForThin = false
     private var pendingRoutedAway = false
+    /** The current session was started with a route-away taken over from the one before it. */
+    private var carriedRoute = false
     private var sinkBeforeSession: AirPodsCommandSink? = null
     private var ears: EarDetectionController? = null
     private var duck: ConversationDuckController? = null
@@ -320,6 +322,7 @@ internal object AirPodsSessionHost {
                 session = s
                 val carryRoute = pendingRoutedAway
                 pendingRoutedAway = false
+                carriedRoute = carryRoute
                 ears = EarDetectionController(appCtx, device, earDetection, carryRoute)
                 // The conversation awareness switch value arrives with the AirPods' first reports; the controller
                 // follows the state store from then on, so it starts with the switch off.
@@ -370,8 +373,15 @@ internal object AirPodsSessionHost {
         main.removeCallbacks(retry)
         if (live && SystemClock.elapsedRealtime() - publishedAt >= STABLE_SESSION_MS) attempt = 0
         val device = target
-        val preserveRoute = restartingForThin && reason == AirPodsSession.Reason.CLOSED_BY_US && device != null
+        val thinRestart = restartingForThin && reason == AirPodsSession.Reason.CLOSED_BY_US
+        // A restart that failed before its first report: the pods may still lie in the case, so the route-away
+        // stays while another try follows. The last try gives the route back.
+        val failedRestart = carriedRoute && !live && device != null && safeIsConnected(device) &&
+            Backoff.canRetry(attempt) && reason != AirPodsSession.Reason.CLOSED_BY_US &&
+            reason != AirPodsSession.Reason.UNSUPPORTED && reason != AirPodsSession.Reason.PEER_MISBEHAVED
+        val preserveRoute = device != null && (thinRestart || failedRestart)
         restartingForThin = false
+        carriedRoute = false
         if (preserveRoute) {
             pendingRoutedAway = ears?.endForRestart() ?: false
         } else {

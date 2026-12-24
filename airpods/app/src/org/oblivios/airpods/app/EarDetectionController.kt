@@ -137,9 +137,15 @@ internal class EarDetectionController(
         } catch (e: IllegalArgumentException) {
             // already unregistered
         }
+        worker.shutdownNow()
+        // A route call in flight decides whether the stack holds a route-away: let it answer first.
+        try {
+            worker.awaitTermination(RESTART_WAIT_MS, TimeUnit.MILLISECONDS)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
         val wasRouted = policy.isRoutedAway()
         policy.endForRestart()
-        worker.shutdownNow()
         return wasRouted
     }
 
@@ -261,5 +267,6 @@ internal class EarDetectionController(
         // The audio profiles disconnected 37 to 39 ms after the AAP stream ended (two captures); one second is generous.
         const val LINK_SETTLE_MS = 1000L
         const val FIND_WAIT_S = 3L
+        const val RESTART_WAIT_MS = 1000L
     }
 }
