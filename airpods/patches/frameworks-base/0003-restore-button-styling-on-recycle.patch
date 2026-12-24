@@ -1,6 +1,6 @@
-From 7d7f938a38fd003a84d4e40f15f0d40cc5d49790 Mon Sep 17 00:00:00 2001
+From bd41be7e6b402f5eb14831aa79cc37dad0b0128e Mon Sep 17 00:00:00 2001
 From: ObliviOS Build <build@oblivios.local>
-Date: Thu, 24 Dec 2026 04:49:05 +0100
+Date: Thu, 24 Dec 2026 04:53:52 +0100
 Subject: [PATCH] SegmentedButtonPreference: restore a button when labels move
  out again (AIR-AUD-26)
 
@@ -15,14 +15,14 @@ Same pattern: the label row's visibility is already set on every bind.
  1 file changed, 26 insertions(+)
 
 diff --git a/packages/SettingsLib/SegmentedButtonPreference/src/com/android/settingslib/widget/SegmentedButtonPreference.kt b/packages/SettingsLib/SegmentedButtonPreference/src/com/android/settingslib/widget/SegmentedButtonPreference.kt
-index 933fe52..d7b9fd3 100644
+index 933fe52..14e8d48 100644
 --- a/packages/SettingsLib/SegmentedButtonPreference/src/com/android/settingslib/widget/SegmentedButtonPreference.kt
 +++ b/packages/SettingsLib/SegmentedButtonPreference/src/com/android/settingslib/widget/SegmentedButtonPreference.kt
 @@ -56,6 +56,15 @@ class SegmentedButtonPreference @JvmOverloads constructor(
      // buttons.
      private var labelInsideButton: Boolean = false
  
-+    // ObliviOS: what a button had before [labelInsideButton] restyled it.
++    // ObliviOS (ADR-121): what a button had before [labelInsideButton] restyled it.
 +    private class LayoutStyle(
 +        val paddingStart: Int,
 +        val paddingEnd: Int,
@@ -54,7 +54,7 @@ index 933fe52..d7b9fd3 100644
                  it.layoutParams = it.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }
              }
          } else {
-+            // ObliviOS: a recycled row can come from the other mode; give back what the layout set.
++            // ObliviOS (ADR-121): a recycled row can come from the other mode; give back what the layout set.
 +            (button?.tag as? LayoutStyle)?.let { style ->
 +                button.setPaddingRelative(style.paddingStart, button.paddingTop, style.paddingEnd, button.paddingBottom)
 +                button.isSingleLine = style.maxLines == 1
