@@ -490,21 +490,40 @@ final class MirrorPlan {
     }
 
     /**
-     * The substituted ordinary apps that {@code table} does not cover: all of them without a table. Never a system uid: its
-     * permissions are not an app's to lose.
+     * The substituted ordinary apps that {@code table} gives no place: all of them without a table. A line without a place
+     * does not count: such an app gets no position and so loses the permission, as in an apply (ADR-371). Never a system uid:
+     * its permissions are not an app's to lose.
      */
     static Set<AppKey> uncoveredApps(PolicyStore s, UidResolver r, PersonaFile table) {
         Set<AppKey> apps = locationSubstitutedApps(s, r);
         apps.removeIf(k -> {
             int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));
-            return uid < 0 || table != null && table.hasPersona(uid);
+            return uid < 0 || table != null && table.placeOf(uid) > 0;
         });
         return apps;
     }
 
-    /** The persona file that holds the substituted apps until an apply writes their table; not made yet (CMP-REV-37). */
+    /**
+     * The persona file that holds the substituted apps until an apply writes their table: the text {@code written}, or an empty
+     * table without one, and a line without a place for each ordinary app uid that is substituted and that it lacks. Null when
+     * it lacks none. It needs no place data or country. Throws when the readers would refuse the result: they keep the file
+     * that they have then.
+     */
     static String holdingFile(PolicyStore s, UidResolver r, String written) {
-        return null;
+        PersonaFile table = written == null ? null : PersonaFile.parse(written);
+        Set<Integer> lacking = uidsOf(locationSubstitutedApps(s, r), r);
+        lacking.removeIf(uid -> table != null && table.hasPersona(uid));
+        if (lacking.isEmpty()) {
+            return null;
+        }
+        StringBuilder file = new StringBuilder(
+                written != null ? written : PersonaFile.format(0L, Collections.emptyMap()));
+        for (int uid : lacking) {
+            file.append("n ").append(uid).append('\n');
+        }
+        String made = file.toString();
+        PersonaFile.parse(made);
+        return made;
     }
 
     /** User-0 packages whose location is substituted but that have no place. */

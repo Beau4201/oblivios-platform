@@ -153,7 +153,7 @@ public final class ProfilesTest {
         check(first != null && PersonaFile.parse(first).hasPersona(10101), "without a file one is made");
         check(MirrorPlan.holdingFile(s, r, PersonaFile.format(salt, Map.of(10101, 1), java.util.Set.of())) == null,
                 "nothing to add for a placed app");
-        check(MirrorPlan.holdingFile(s, r, made) == null, "nor for a held one, so a retry writes nothing new");
+        check(MirrorPlan.holdingFile(s, r, made) == null, "nor for one that already has a line without a place");
         check(PersonaFile.parse(MirrorPlan.holdingFile(PolicyStore.EMPTY.withDefaults(ISO), withSystem, null))
                 .hasPersona(10101), "a system uid gets no line, which the readers would refuse with the whole file");
         Map<Integer, Integer> full = new java.util.HashMap<>();
