@@ -28,6 +28,7 @@ PATCH_0025 = ROOT / "patches" / "frameworks-base" / "0025-skip-a-name-without-an
 PATCH_0026 = ROOT / "patches" / "frameworks-base" / "0026-keep-what-history-off-added-out-of-the-file.patch"
 PATCH_0027 = ROOT / "patches" / "frameworks-base" / "0027-keep-a-dismiss-of-a-closed-profile.patch"
 PATCH_0029 = ROOT / "patches" / "frameworks-base" / "0029-plant-the-decoy-photo-from-its-own-call.patch"
+PATCH_0031 = ROOT / "patches" / "frameworks-base" / "0031-tell-the-app-page-about-contact-scopes.patch"
 CORE_REL = "services/core/java/com/android/server/tripwire"
 AIDL_REL = "core/java/com/android/internal/tripwire"
 
@@ -73,7 +74,7 @@ def main():
 
     # 0001 adds the AIDL files and 0007 appends the clipboard switch to two of them
     with tempfile.TemporaryDirectory(prefix="tripwire-copies-aidl-") as td:
-        for patch in (PATCH_0001, PATCH_0007, PATCH_0009, PATCH_0029):
+        for patch in (PATCH_0001, PATCH_0007, PATCH_0009, PATCH_0029, PATCH_0031):
             subprocess.run(["git", "apply", f"--include={AIDL_REL}/*", str(patch)], cwd=td, check=True)
         for name in AIDL_FILES:
             patched = pathlib.Path(td) / AIDL_REL / name
