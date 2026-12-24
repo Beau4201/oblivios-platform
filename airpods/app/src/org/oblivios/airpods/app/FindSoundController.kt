@@ -143,7 +143,9 @@ internal class FindSoundController(
             synchronized(lock) {
                 if (!playing || ended) return
                 val elapsed = SystemClock.elapsedRealtime() - startedAt
-                if (!FindSoundPolicy.mustStop(AirPodsStateStore.state.isConnected, inEar, elapsed)) {
+                // The routing listener says nothing about a move made before it could stop anything.
+                val moved = track?.routedDevice?.let { !isPods(it) } == true
+                if (!moved && !FindSoundPolicy.mustStop(AirPodsStateStore.state.isConnected, inEar, elapsed)) {
                     track?.setVolume(FindSoundPolicy.gainAt(elapsed))
                     main.postDelayed(this, TICK_MS)
                     return
