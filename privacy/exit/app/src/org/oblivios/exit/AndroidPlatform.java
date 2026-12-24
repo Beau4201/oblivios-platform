@@ -119,6 +119,9 @@ final class AndroidPlatform implements PlatformApi {
                 return null; // unreadable now: the controller keeps what it sent, a failed read must not remove every country
             }
             String country = id == 0 ? "" : countryOfPlace(id);
+            if (country == null) {
+                return null; // as above: the country of a place that the persona has could not be read
+            }
             if (ControlCodec.validCountry(country)) {
                 out.put(userId + "/" + pkg, country);
             }
@@ -126,14 +129,17 @@ final class AndroidPlatform implements PlatformApi {
         return out;
     }
 
-    /** The country of a place in capitals, "" when unknown. A place never changes, so it is asked once (X3). */
+    /** The country of a place in capitals, "" when it has none, null when the place could not be read. Asked once (X3). */
     private String countryOfPlace(int id) {
         String known = placeCountry.get(id);
         if (known != null) {
             return known;
         }
         CompartmentsPlace place = profiles.getPlace(id);
-        if (place == null || place.country == null) {
+        if (place == null) {
+            return null;
+        }
+        if (place.country == null) {
             return "";
         }
         String country = place.country.toUpperCase(Locale.ROOT);
