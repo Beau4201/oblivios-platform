@@ -1,0 +1,32 @@
+From 56a95122d96c66aeb4b5ae1a38d7e700c9111939 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 20:30:50 +0100
+Subject: [PATCH] sensorservice: name what enable() sends under the lock
+ (CMP-REV-33)
+
+The comment said flush events. What enable() sends there is the last value
+of an on-change sensor that is already active.
+
+Consumers: none, a comment.
+Same pattern: the comments at the two other refreshes name no flush event.
+---
+ services/sensorservice/SensorService.cpp | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/services/sensorservice/SensorService.cpp b/services/sensorservice/SensorService.cpp
+index baed9d2..8c1cfd9 100644
+--- a/services/sensorservice/SensorService.cpp
++++ b/services/sensorservice/SensorService.cpp
+@@ -2256,7 +2256,8 @@ status_t SensorService::enable(const sp<SensorEventConnection>& connection,
+         return BAD_VALUE;
+     }
+ 
+-    // ObliviOS (ADR-208): the flush events sent below read the mode table, which is read before mLock
++    // ObliviOS (ADR-208): the last value of an on-change sensor is sent below under mLock; the mode file is read
++    // here, before the lock
+     sensorModeSource().table();
+     ConnectionSafeAutolock connLock = mConnectionHolder.lock(mLock);
+     if (mCurrentOperatingMode != NORMAL &&
+-- 
+2.47.3
+
