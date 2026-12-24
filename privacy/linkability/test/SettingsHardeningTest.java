@@ -89,27 +89,19 @@ public final class SettingsHardeningTest {
                 "an entry with an empty package never matches an empty package name");
 
         // a change of a list is news for the package whose entries changed, and for no other (CMP-AUD-25)
-        SettingsHardening.Announced first = SettingsHardening.Announced.next(null, "a.b/.X", 5000);
+        SettingsHardening.Announced first = SettingsHardening.Announced.next(null, "a.b/.X");
         check(first.changedFor("a.b"), "the first change since boot, to a package in the list");
         check(!first.changedFor("c.d"), "the first change since boot, to another package");
         SettingsHardening.Announced seen = SettingsHardening.Announced.seen("a.b/.X");
-        SettingsHardening.Announced added = SettingsHardening.Announced.next(seen, "a.b/.X:c.d/.Y", 100);
+        check(!seen.changedFor("a.b"), "a list not changed since boot is no news");
+        SettingsHardening.Announced added = SettingsHardening.Announced.next(seen, "a.b/.X:c.d/.Y");
         check(added.changedFor("c.d"), "its entry was added");
         check(!added.changedFor("a.b"), "another entry was added");
-        SettingsHardening.Announced removed = SettingsHardening.Announced.next(added, "c.d/.Y", 5000);
+        SettingsHardening.Announced removed = SettingsHardening.Announced.next(added, "c.d/.Y");
         check(removed.changedFor("a.b"), "its entry was removed");
-        check(!removed.changedFor("c.d"), "another entry was removed");
-        SettingsHardening.Announced soon = SettingsHardening.Announced.next(removed, "c.d/.Y:e.f/.Z", 5999);
-        check(soon.changedFor("a.b") && soon.changedFor("e.f") && !soon.changedFor("c.d"),
-                "two changes within a second are compared as one");
-        SettingsHardening.Announced later =
-                SettingsHardening.Announced.next(soon, "c.d/.Y:e.f/.Z:g.h/.V", 6999);
-        check(later.changedFor("g.h") && !later.changedFor("a.b"), "a second apart, they are two");
-        check(SettingsHardening.Announced.next(seen, null, 100).changedFor("a.b"), "the list was emptied");
-        SettingsHardening.Announced on = SettingsHardening.Announced.next(seen, "a.b/.X:c.d/.Y", 10000);
-        SettingsHardening.Announced off = SettingsHardening.Announced.next(on, "a.b/.X", 10500);
-        check(off.changedFor("c.d"), "an entry added and removed within a second is still news");
-        check(!off.changedFor("a.b"), "an entry that stayed is no news");
+        check(!removed.changedFor("c.d"), "a neighbour's change just after its own is no news");
+        check(added.changedFor("c.d"), "a change keeps its answer after the next one");
+        check(SettingsHardening.Announced.next(seen, null).changedFor("a.b"), "the list was emptied");
 
         check(SettingsHardening.listContains("a.b,c.d", "c.d"), "second entry");
         check(SettingsHardening.listContains(" a.b , c.d ", "a.b"), "entries are trimmed");
