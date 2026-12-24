@@ -1,5 +1,15 @@
 # Source record: network exit (ADR-178)
 
+## Written 2026-12-24: fixes of the Compartments audit (`CMP-AUD-*`)
+
+Nothing below is landed, built or run on a device.
+
+- `CMP-AUD-01`, `packages-modules-DnsResolver/0004`: both trees still read `/system/etc/freeholdos/exit-mask-list.tsv`, so the
+  resolver loaded no list. The rename of 2026-11 had rewritten the text of `0001` and `0002` in place; both hold the landed text
+  again and `0004` renames the path. `resolver/test/run.sh` now compares `ExitMaskList::kPath` with the install path of
+  `daemon/Android.bp`: it failed on the file of the tree before `0004` and passes after it. `0001` to `0004` apply to the base of
+  `0001`.
+
 ## Written 2026-12-19: the Compartments and Tripwire pages as Settings pages (ADR-483, ADR-484; `CMP-024` to `CMP-031`, `TRP-013`)
 
 Every page of `app/` runs under `PageActivity` (`CollapsingToolbarBaseActivity`) and `SettingsPageFragment` (a `PreferenceFragment`

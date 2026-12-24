@@ -254,6 +254,8 @@ static std::vector<std::string> lines(const char* path) {
 
 int main(int argc, char** argv) {
     if (argc == 1) {
+        // CMP-AUD-01: a path that the image does not install leaves the list empty, so nothing is ever masked.
+        CHECK(std::string(ExitMaskList::kPath) == INSTALLED_LIST_PATH);
         names();
         lists();
         queries();
