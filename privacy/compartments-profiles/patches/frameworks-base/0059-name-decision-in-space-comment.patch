@@ -1,0 +1,27 @@
+From 371d6bad4eb9014285304e6a5685cdb7059e30a5 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 18:01:27 +0100
+Subject: [PATCH] compartments: name the ADR in the space sensor comment again
+ (CMP-REV-03)
+
+No run: a comment only. Consumers: none. Same pattern: none.
+---
+ .../core/java/com/android/server/compartments/MirrorPlan.java   | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
+index 6a53ce1..d96ae6e 100644
+--- a/services/core/java/com/android/server/compartments/MirrorPlan.java
++++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
+@@ -176,7 +176,7 @@ final class MirrorPlan {
+             }
+         }
+         Collection<AppKey> system = r.platformApps();
+-        // ObliviOS (PS-11): an app of a space without an entry has the sensors of its space, not those of the "d" line
++        // ObliviOS (ADR-462): an app of a space without an entry has the sensors of its space, not those of the "d" line
+         Set<AppKey> platform = new TreeSet<>(system);
+         for (AppKey k : r.installedApps()) {
+             if (s.isSpace(k.userId) && !platform.contains(k)) {
+-- 
+2.47.3
+
