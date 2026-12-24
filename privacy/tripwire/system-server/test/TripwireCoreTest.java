@@ -910,11 +910,14 @@ public final class TripwireCoreTest {
             wipes.done(10);
             wipes.markUser(1);
             wipes.markApp(1, "com.example.one");
+            wipes.markDismissed(1, "com.example.one");
+            check(wipes.markedApps(1).isEmpty() && wipes.dismissedApps(1).isEmpty(),
+                    "a user marked for a wipe takes no package name again");
             wipes.markApp(10, "com.example.ten");
             // A new instance reads the same files: the marks survive a reboot (TW-03).
             PendingWipes reread = new PendingWipes(dir);
             check(reread.isUserMarked(1) && !reread.isUserMarked(10), "user mark is per user");
-            check(reread.markedApps(1).equals(Set.of("com.example.one")), "user 1 must not see user 10's app");
+            check(reread.markedApps(1).isEmpty(), "user 1 must not see user 10's app");
             check(reread.markedApps(10).equals(Set.of("com.example.ten")), "app mark kept for user 10");
             boolean rejected = false;
             try {

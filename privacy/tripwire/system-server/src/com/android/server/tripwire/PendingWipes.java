@@ -31,6 +31,10 @@ public final class PendingWipes {
         if (!SurfaceCatalog.validPackage(packageName)) {
             throw new IllegalArgumentException("invalid package name");
         }
+        // the whole history of this user goes at the next load: no mark has to name an app
+        if (isUserMarked(userId)) {
+            return;
+        }
         new File(mDir, name(userId) + "-" + packageName).createNewFile();
     }
 
@@ -38,6 +42,9 @@ public final class PendingWipes {
     public void markDismissed(int userId, String packageName) throws IOException {
         if (!SurfaceCatalog.validPackage(packageName)) {
             throw new IllegalArgumentException("invalid package name");
+        }
+        if (isUserMarked(userId)) {
+            return;
         }
         new File(mDir, dismissed(userId) + packageName).createNewFile();
     }
