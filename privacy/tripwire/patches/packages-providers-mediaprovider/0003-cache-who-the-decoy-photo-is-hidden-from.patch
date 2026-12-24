@@ -1,0 +1,88 @@
+From d49ae7ca1df661b7c9b09e937618f38b984c0530 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 04:41:25 +0100
+Subject: [PATCH] tripwire: cache who the decoy photo is hidden from
+
+The answer is asked on every query of the images and files. It is kept per
+uid until the next word of system_server. A nested platform view restores
+the outer one, and the storage provider may learn the path by its package
+alone.
+---
+ .../android/providers/media/TripwireBait.java | 25 +++++++++++++++++--
+ 1 file changed, 23 insertions(+), 2 deletions(-)
+
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+index 08a60bd..c1b6fc5 100644
+--- a/src/com/android/providers/media/TripwireBait.java
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -37,6 +37,7 @@ import android.os.SystemClock;
+ import android.os.UserHandle;
+ import android.util.ArraySet;
+ import android.util.Log;
++import android.util.SparseBooleanArray;
+ import android.util.SparseLongArray;
+ 
+ import com.android.modules.utils.build.SdkLevel;
+@@ -85,6 +86,7 @@ public final class TripwireBait {
+     private final Function<File, Uri> mScan;
+     private final SharedPreferences mPrefs;
+     private final SparseLongArray mReported = new SparseLongArray();
++    private final SparseBooleanArray mHiddenUids = new SparseBooleanArray();
+     private volatile long mId;
+     private volatile Set<String> mHidden;
+ 
+@@ -106,8 +108,9 @@ public final class TripwireBait {
+ 
+     /** While it is open, the queries of this thread are those of a platform screen, which never shows the picture. */
+     static AutoScope platformView() {
++        Boolean before = sPlatformView.get();
+         sPlatformView.set(Boolean.TRUE);
+-        return () -> sPlatformView.remove();
++        return () -> sPlatformView.set(before);
+     }
+ 
+     interface AutoScope extends AutoCloseable {
+@@ -124,6 +127,21 @@ public final class TripwireBait {
+         if (uid == Process.myUid() || UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {
+             return false;
+         }
++        // Asked on every query of the images and files: the answer per uid is kept until the next word of the system.
++        synchronized (mHiddenUids) {
++            int known = mHiddenUids.indexOfKey(uid);
++            if (known >= 0) {
++                return mHiddenUids.valueAt(known);
++            }
++        }
++        boolean hidden = isSystemOrNamed(uid);
++        synchronized (mHiddenUids) {
++            mHiddenUids.put(uid, hidden);
++        }
++        return hidden;
++    }
++
++    private boolean isSystemOrNamed(int uid) {
+         PackageManager pm = mContext.getPackageManager();
+         final long token = Binder.clearCallingIdentity();
+         try {
+@@ -155,7 +173,7 @@ public final class TripwireBait {
+             return true;
+         }
+         String[] packages = mContext.getPackageManager().getPackagesForUid(uid);
+-        return packages != null && Arrays.asList(packages).contains(STORAGE_PROVIDER) && isHiddenFrom(uid);
++        return packages != null && Arrays.asList(packages).contains(STORAGE_PROVIDER);
+     }
+ 
+     /**
+@@ -164,6 +182,9 @@ public final class TripwireBait {
+      */
+     synchronized void configure(boolean arm, @NonNull String[] hidden) {
+         mHidden = new ArraySet<>(hidden);
++        synchronized (mHiddenUids) {
++            mHiddenUids.clear();
++        }
+         mPrefs.edit().putStringSet(KEY_HIDDEN, mHidden).apply();
+         String current = sPath;
+         if (current == null && !arm) {
+-- 
+2.47.3
+

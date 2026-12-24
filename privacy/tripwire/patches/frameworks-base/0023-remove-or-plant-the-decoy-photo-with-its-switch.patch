@@ -1,0 +1,72 @@
+From 324b332971996970908d3a1798e0a53568aa49d0 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 04:44:16 +0100
+Subject: [PATCH] tripwire: remove or plant the decoy photo with its switch
+ (ADR-510)
+
+The switch is the default-bait setting of config.v1, which was stored and
+never reached the photo. Off sends remove with every word to MediaProvider and
+never arm; turning it sends the word at once. Nothing is sent before the
+owner's settings are read.
+
+No test reaches it: service code is type-checked only.
+
+Consumers: setDefaultBaitEnabled is called by the Tripwire settings page;
+pushDecoyFile is called by the unlock of the owner, by getOverview, by the
+switch and by onCompartmentsPolicyChanged. defaultBaitEnabled is also read by
+modeFor, which already shows the bait mode as off. Read for the commit before
+this one: setDefaultProfile, setDefaultSensors, setProfileForUser,
+setClassValueForUser, clearAppForUser, setPlaceForUser, onPackageRemoved,
+onUserRemoved, pruneAbsent, setAppProfile and removeAppPolicy all write
+through change.
+Same pattern: the clipboard switch is read where the decoy is served.
+---
+ .../android/server/tripwire/TripwireService.java | 16 +++++++++++++---
+ 1 file changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index 0b37a8e..18d91d7 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -652,6 +652,8 @@ public final class TripwireService extends ITripwireService.Stub {
+                 mPolicy = mPolicy.withDefaultBait(enabled);
+                 writeConfigLocked(mPolicy);
+             }
++            // The switch plants or removes the decoy photo at once
++            mHandler.post(() -> pushDecoyFile(enabled));
+             EventLog.writeEvent(EVENT_TRIPWIRE_DECOY_CHANGED, SurfaceCatalog.SURFACE_FILES_MEDIA,
+                     enabled ? DecoyPolicy.DECOY_BAIT : DecoyPolicy.DECOY_OFF);
+         } finally {
+@@ -1133,10 +1135,16 @@ public final class TripwireService extends ITripwireService.Stub {
+ 
+     /**
+      * ObliviOS (ADR-472): tells MediaProvider of the owner which apps the decoy photo is kept
+-     * from. With arm the photo is planted: only the owner opening Tripwire does that, whose page
+-     * states what it is. Call on the worker thread.
++     * from. With arm the photo is planted: the owner opening Tripwire does that, whose page
++     * states what it is, and turning the switch on in the settings. With the switch off the
++     * photo is removed (ADR-510). Call on the worker thread.
+      */
+     private void pushDecoyFile(boolean arm) {
++        if (!mOwnerUnlocked) {
++            // The switch of the owner is not read yet: nothing is planted on a guess.
++            return;
++        }
++        final boolean enabled = mPolicy.defaultBaitEnabled();
+         List<String> hidden = new ArrayList<>();
+         for (ApplicationInfo app : mContext.getPackageManager()
+                 .getInstalledApplicationsAsUser(0, UserHandle.USER_SYSTEM)) {
+@@ -1145,7 +1153,9 @@ public final class TripwireService extends ITripwireService.Stub {
+             }
+         }
+         Bundle extras = new Bundle();
+-        extras.putBoolean("arm", arm);
++        extras.putBoolean("arm", arm && enabled);
++        // ADR-510: the switch is off, so the photo is to be gone
++        extras.putBoolean("remove", !enabled);
+         extras.putStringArray("hidden", hidden.toArray(new String[0]));
+         try {
+             mContext.getContentResolver()
+-- 
+2.47.3
+

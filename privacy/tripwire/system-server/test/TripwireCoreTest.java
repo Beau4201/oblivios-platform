@@ -40,6 +40,7 @@ public final class TripwireCoreTest {
         maxOverridesConfigEncodesAndRoundTrips();
         peopleDecoyFollowsOverrideAndSubstituted();
         clipboardDecoyFollowsOverrideAndGlobalSwitchOnly();
+        sharedUidIsServedTheStrongestModeOfItsPackages();
         configKeepsClipboardDecoySwitch();
         retentionShorteningAndPersistableDeltasPruneExpired();
         identifiedAppsNeverReceiveDecoyBait();
@@ -719,6 +720,21 @@ public final class TripwireCoreTest {
                 == DecoyPolicy.DECOY_OFF, "there is no bait for people");
         check(served(p, SurfaceCatalog.SURFACE_SURROUNDINGS, true) == DecoyPolicy.DECOY_OFF,
                 "Substituted turns on no other surface");
+        passed++;
+    }
+
+    private static void sharedUidIsServedTheStrongestModeOfItsPackages() {
+        int people = SurfaceCatalog.SURFACE_PEOPLE;
+        String[] uid = {"com.a.b", "com.a.c"};
+        DecoyPolicy p = DecoyPolicy.DEFAULT.withAppOverride(0, "com.a.c", people, DecoyPolicy.DECOY_SUBSTITUTE);
+        check(p.modeForUid(0, uid, people, false, false) == DecoyPolicy.DECOY_SUBSTITUTE,
+                "an override on the second package of a uid serves the uid");
+        check(p.modeForUid(0, new String[] {"com.a.c", "com.a.b"}, people, false, false)
+                == DecoyPolicy.DECOY_SUBSTITUTE, "the order of the packages does not matter");
+        check(DecoyPolicy.DEFAULT.modeForUid(0, uid, people, false, false) == DecoyPolicy.DECOY_OFF,
+                "no override and not Substituted stays off");
+        check(DecoyPolicy.DEFAULT.modeForUid(0, new String[0], people, false, true) == DecoyPolicy.DECOY_OFF,
+                "a uid without packages is served nothing");
         passed++;
     }
 

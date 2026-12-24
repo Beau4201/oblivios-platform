@@ -1,0 +1,52 @@
+From 9c9e82280621e90ea2e3ef6f2cb555fca858839b Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 04:42:44 +0100
+Subject: [PATCH] tripwire: ask for the decoy path without holding a lock
+ (TW3-REV-06)
+
+decoyPath was synchronized and called into MediaProvider under the monitor of
+the provider, which every listing thread then waited for.
+
+No test reaches it: the provider is type-checked only.
+
+Consumers: decoyPath is read by isTripwireDecoy only.
+Same pattern: the other synchronized sections hold mRootsLock over upstream
+calls and are left as upstream has them.
+---
+ .../externalstorage/ExternalStorageProvider.java       | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index ea9b6cf..cd022ef 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -377,13 +377,13 @@ public class ExternalStorageProvider extends FileSystemProvider {
+     }
+ 
+     // ObliviOS (ADR-472): Files never lists the decoy photo of Tripwire; MediaProvider knows it.
+-    private String mDecoyPath;
+-    private long mDecoyPathAskedAt;
++    private volatile String mDecoyPath;
++    private volatile long mDecoyPathAskedAt;
+ 
+-    private synchronized String decoyPath() {
++    // No lock: it would be held over a call into MediaProvider. Two threads may both ask.
++    private String decoyPath() {
+         final long now = SystemClock.elapsedRealtime();
+         if (mDecoyPathAskedAt == 0 || now - mDecoyPathAskedAt > DECOY_PATH_TTL_MS) {
+-            mDecoyPathAskedAt = now;
+             try {
+                 final Bundle answer = getContext().getContentResolver()
+                         .call(MediaStore.AUTHORITY, "oblivios_tripwire_path", null, null);
+@@ -391,6 +391,8 @@ public class ExternalStorageProvider extends FileSystemProvider {
+             } catch (RuntimeException e) {
+                 Log.w(TAG, "no answer on the decoy path", e);
+             }
++            // Set after the answer, so that no thread reads an old path as current.
++            mDecoyPathAskedAt = now;
+         }
+         return mDecoyPath;
+     }
+-- 
+2.47.3
+

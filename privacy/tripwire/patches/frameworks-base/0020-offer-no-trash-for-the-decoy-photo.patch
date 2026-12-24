@@ -1,0 +1,34 @@
+From 723777ffd4c7403cd2436ab35f6c0d5e2529c27d Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 04:42:43 +0100
+Subject: [PATCH] tripwire: offer no trash for the decoy photo (TW3-REV-02)
+
+A caller that knew the document id was told the photo could be trashed:
+isTrashSupported asked the restricted paths only.
+
+No test reaches it: the provider is type-checked only.
+
+Consumers: isTrashSupported decides the trash flag of a document and the
+trash call of the documents provider base class.
+Same pattern: shouldHideDocument already asks both checks.
+---
+ .../com/android/externalstorage/ExternalStorageProvider.java   | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index bc57736..ea9b6cf 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -785,7 +785,8 @@ public class ExternalStorageProvider extends FileSystemProvider {
+             }
+ 
+             final String canonicalPath = getPathFromDocId(documentId);
+-            return !isRestrictedPath(root.rootId, canonicalPath);
++            return !isRestrictedPath(root.rootId, canonicalPath)
++                    && !isTripwireDecoy(root.rootId, canonicalPath);
+         } catch (Exception e) {
+             Log.e(TAG, "Failed to determine isTrashSupported for file " + file, e);
+             return false;
+-- 
+2.47.3
+

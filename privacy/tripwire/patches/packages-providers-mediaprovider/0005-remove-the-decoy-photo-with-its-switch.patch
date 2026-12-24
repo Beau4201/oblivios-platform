@@ -1,0 +1,106 @@
+From 48d5ed52af68e78c36a6338602c85dc2a8f22a4d Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 04:42:10 +0100
+Subject: [PATCH] tripwire: remove the decoy photo when its switch is off
+ (ADR-510)
+
+The word of system_server gains remove: the picture is deleted and its row
+dropped by a scan. While the storage is not mounted, or the delete fails, the
+picture stays known and the next word tries again. Only the word to arm
+plants: an unlock no longer does, because the storage may not be mounted
+yet and the file then reads as missing (TW3-REV-03).
+
+No test reaches it: MediaProvider code is type-checked only.
+
+Consumers: configure is called by callInternal only; its METHOD_ARM branch is
+taken for the system uid only. scanFile of a path that is gone reconciles
+that path and drops the row (ModernMediaScanner runInternal).
+Same pattern: report and the query filters read the path, which is null after
+a removal.
+---
+ .../providers/media/MediaProvider.java        |  3 +-
+ .../android/providers/media/TripwireBait.java | 33 +++++++++++++++----
+ 2 files changed, 29 insertions(+), 7 deletions(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index f6903af..e899179 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -7876,9 +7876,10 @@ public class MediaProvider extends ContentProvider {
+                     throw new SecurityException("only the system arms the decoy");
+                 }
+                 final boolean arm = extras.getBoolean(TripwireBait.EXTRA_ARM);
++                final boolean remove = extras.getBoolean(TripwireBait.EXTRA_REMOVE);
+                 final String[] hidden = extras.getStringArray(TripwireBait.EXTRA_HIDDEN);
+                 if (hidden != null) {
+-                    BackgroundThread.getHandler().post(() -> mTripwireBait.configure(arm, hidden));
++                    BackgroundThread.getHandler().post(() -> mTripwireBait.configure(arm, remove, hidden));
+                 }
+                 return null;
+             }
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+index 5417710..9dc9a68 100644
+--- a/src/com/android/providers/media/TripwireBait.java
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -67,6 +67,7 @@ public final class TripwireBait {
+     static final String METHOD_ARM = "oblivios_tripwire_arm";
+     static final String METHOD_PATH = "oblivios_tripwire_path";
+     static final String EXTRA_ARM = "arm";
++    static final String EXTRA_REMOVE = "remove";
+     static final String EXTRA_HIDDEN = "hidden";
+     static final String EXTRA_PATH = "path";
+ 
+@@ -178,24 +179,44 @@ public final class TripwireBait {
+     }
+ 
+     /**
+-     * The word of system_server: the apps the picture is kept from, and with arm that it is to be there. Without arm a
+-     * device that never had it stays without it. Call on a background thread.
++     * The word of system_server: the apps the picture is kept from, with arm that it is to be there, and with remove that
++     * it is to be gone. Only arm plants: at an unlock the storage may not be there yet. Call on a background thread.
+      */
+-    synchronized void configure(boolean arm, @NonNull String[] hidden) {
++    synchronized void configure(boolean arm, boolean remove, @NonNull String[] hidden) {
+         mHidden = new ArraySet<>(hidden);
+         synchronized (mHiddenUids) {
+             mHiddenUids.clear();
+         }
+         mPrefs.edit().putStringSet(KEY_HIDDEN, mHidden).apply();
+-        String current = sPath;
+-        if (current == null && !arm) {
++        if (remove) {
++            remove();
+             return;
+         }
+-        if (current == null || !new File(current).isFile()) {
++        String current = sPath;
++        if (arm && (current == null || !new File(current).isFile())) {
+             plant();
+         }
+     }
+ 
++    /** The switch of the Tripwire settings is off. What cannot be deleted now stays known and is tried again. */
++    private void remove() {
++        String current = sPath;
++        if (current == null) {
++            return;
++        }
++        File file = new File(current);
++        if (!Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState(file))
++                || (file.exists() && !file.delete())) {
++            Log.w(TAG, "decoy picture not removed");
++            return;
++        }
++        // The scan of a file that is gone drops its row.
++        mScan.apply(file);
++        sPath = null;
++        mId = -1;
++        mPrefs.edit().remove(KEY_PATH).remove(KEY_ID).apply();
++    }
++
+     private void plant() {
+         Random random = new SecureRandom();
+         File directory = new File(Environment.getExternalStorageDirectory(), "DCIM/Camera");
+-- 
+2.47.3
+

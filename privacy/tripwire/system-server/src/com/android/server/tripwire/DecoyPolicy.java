@@ -170,6 +170,15 @@ public final class DecoyPolicy {
         return DECOY_OFF;
     }
 
+    /** The strongest mode of the packages of one uid: they share a sandbox, so what one is served the others can read. */
+    public int modeForUid(int userId, String[] packageNames, int surface, boolean isIdentified, boolean isSubstituted) {
+        int mode = DECOY_OFF;
+        for (String packageName : packageNames) {
+            mode = Math.max(mode, modeFor(userId, packageName, surface, isIdentified, isSubstituted));
+        }
+        return mode;
+    }
+
     public DecoyPolicy withHistory(boolean enabled, int retentionDays) {
         return new DecoyPolicy(enabled, retentionDays, mDefaultBaitEnabled, mOverrides, mClipboardDecoyGlobal);
     }

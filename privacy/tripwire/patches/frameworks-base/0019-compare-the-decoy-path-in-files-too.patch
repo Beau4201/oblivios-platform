@@ -1,0 +1,38 @@
+From 3ca3517bf464f3e540ca059a95b2771a71e4a13e Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 04:42:29 +0100
+Subject: [PATCH] tripwire: hide the decoy photo under a name with invisible
+ code points (TW3-REV-01)
+
+The casefolded file system ignores default-ignorable code points, so a
+document id with them named the photo and was not hidden. The comparison uses
+the helper the class has for this.
+
+No test reaches it: the provider is type-checked only.
+
+Consumers: isTripwireDecoy is asked by shouldHideDocument only.
+Same pattern: noteOpen of the MediaProvider part, fixed in its own commit.
+---
+ .../com/android/externalstorage/ExternalStorageProvider.java | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index fbc9dfd..bc57736 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -400,9 +400,10 @@ public class ExternalStorageProvider extends FileSystemProvider {
+             return false;
+         }
+         final String decoy = decoyPath();
+-        return decoy != null && decoy.equalsIgnoreCase(
++        // The casefolded file system ignores invisible code points, so a name with them is the same file.
++        return decoy != null && decoy.equalsIgnoreCase(normalizeAndFilterDefaultIgnorableCodepoints(
+                 Paths.get(PRIMARY_EMULATED_STORAGE_PATH + UserHandle.myUserId(), canonicalPath)
+-                        .toString());
++                        .toString()));
+     }
+ 
+     /**
+-- 
+2.47.3
+

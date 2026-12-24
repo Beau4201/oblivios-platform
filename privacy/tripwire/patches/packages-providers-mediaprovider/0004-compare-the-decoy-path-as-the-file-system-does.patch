@@ -1,0 +1,51 @@
+From 23bbdd7f2e6dd7be24d0882d17019a911117cfd6 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 04:42:10 +0100
+Subject: [PATCH] tripwire: compare an opened path without invisible code
+ points (TW3-REV-01)
+
+The casefolded file system ignores default-ignorable code points, so a path
+with them opened the decoy photo without being counted. The comparison uses
+the helper the provider has for this.
+
+No test reaches it: MediaProvider code is type-checked only.
+
+Consumers: noteOpen is called by onFileOpenForFuse with the FUSE path and by
+openFileAndEnforcePathPermissionsHelper with the path of the opened file,
+both raw; report behind it is unchanged. Read for the commit before this one:
+isHiddenFrom is asked by the query builder of MediaProvider and by report;
+mayKnowPath by callInternal; platformView is opened by queryDocument,
+queryChildDocuments, queryRecentDocuments and querySearchDocuments of
+MediaDocumentsProvider.
+Same pattern: isTripwireDecoy of ExternalStorageProvider compares the same
+way and is fixed there; the query filters compare stored paths.
+---
+ src/com/android/providers/media/TripwireBait.java | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+index c1b6fc5..5417710 100644
+--- a/src/com/android/providers/media/TripwireBait.java
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -41,6 +41,7 @@ import android.util.SparseBooleanArray;
+ import android.util.SparseLongArray;
+ 
+ import com.android.modules.utils.build.SdkLevel;
++import com.android.providers.media.util.FileUtils;
+ 
+ import java.io.File;
+ import java.io.FileOutputStream;
+@@ -243,7 +244,9 @@ public final class TripwireBait {
+     /** An app opened a file; when it is the picture, Tripwire hears of it. */
+     void noteOpen(@Nullable String opened, int uid) {
+         String current = sPath;
+-        if (current != null && current.equalsIgnoreCase(opened)) {
++        // The casefolded file system ignores invisible code points, so a name with them opens the same file.
++        if (current != null && opened != null
++                && current.equalsIgnoreCase(FileUtils.normalizeAndFilterDefaultIgnorableCodepoints(opened))) {
+             report(uid);
+         }
+     }
+-- 
+2.47.3
+

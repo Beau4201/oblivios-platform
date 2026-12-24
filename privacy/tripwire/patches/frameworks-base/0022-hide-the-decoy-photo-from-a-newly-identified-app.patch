@@ -1,0 +1,82 @@
+From c4000a9cb51a2f2eb19e6a02013661955cb7ca7b Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 04:44:07 +0100
+Subject: [PATCH] tripwire: keep the decoy photo from an app as soon as it is
+ Identified (TW3-REV-04)
+
+The apps the photo is kept from were sent at an unlock and when Tripwire was
+opened, so an app marked Identified saw it until then. Every change of the
+Compartments policy now sends them again.
+
+No test reaches it: service code is type-checked only.
+
+Consumers: every policy write passes CompartmentsPolicyService.change, which
+calls the hook after its lock is released; onCompartmentsPolicyChanged posts
+to the Tripwire worker and returns.
+Same pattern: the retry of a failed mirror writes no new policy.
+---
+ .../server/compartments/CompartmentsPolicyService.java      | 6 ++++++
+ .../java/com/android/server/tripwire/TripwireInternal.java  | 6 ++++++
+ .../java/com/android/server/tripwire/TripwireService.java   | 5 +++++
+ 3 files changed, 17 insertions(+)
+
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+index 2011216..199c097 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+@@ -42,6 +42,7 @@ import com.android.server.compartments.PolicyStore.AppPolicy;
+ import com.android.server.compartments.Profiles.Cls;
+ import com.android.server.compartments.Profiles.Profile;
+ import com.android.server.compartments.Profiles.Value;
++import com.android.server.tripwire.TripwireInternal;
+ import com.android.server.pm.UserManagerInternal;
+ 
+ import java.io.File;
+@@ -438,6 +439,11 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+                 }
+             }
+             stopLater(restart);
++            // ObliviOS (ADR-472): Tripwire keeps its decoy photo from the Identified apps, which may be others now
++            TripwireInternal tripwire = LocalServices.getService(TripwireInternal.class);
++            if (tripwire != null) {
++                tripwire.onCompartmentsPolicyChanged();
++            }
+         } finally {
+             Binder.restoreCallingIdentity(token);
+         }
+diff --git a/services/core/java/com/android/server/tripwire/TripwireInternal.java b/services/core/java/com/android/server/tripwire/TripwireInternal.java
+index e4a7896..207ef31 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireInternal.java
++++ b/services/core/java/com/android/server/tripwire/TripwireInternal.java
+@@ -23,6 +23,12 @@ public interface TripwireInternal {
+      */
+     void removeAppRecords(int userId, String packageName);
+ 
++    /**
++     * A policy of Compartments changed, so other apps may be Identified now. The decoy photo is kept from those
++     * (ADR-472). Returns at once.
++     */
++    void onCompartmentsPolicyChanged();
++
+     /**
+      * Returns the effective decoy mode ({@link DecoyPolicy#DECOY_OFF},
+      * {@link DecoyPolicy#DECOY_BAIT}, or {@link DecoyPolicy#DECOY_SUBSTITUTE})
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index eac0555..0b37a8e 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -178,6 +178,11 @@ public final class TripwireService extends ITripwireService.Stub {
+             mHandler.post(() -> removeAppOnWorker(userId, packageName));
+         }
+ 
++        @Override
++        public void onCompartmentsPolicyChanged() {
++            mHandler.post(() -> pushDecoyFile(false));
++        }
++
+         @Override
+         public int getDecoyMode(int uid, int surface) {
+             return resolveDecoyMode(uid, surface);
+-- 
+2.47.3
+

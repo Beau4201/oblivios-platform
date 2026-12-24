@@ -1,0 +1,108 @@
+From 423787d199f7fe289bf82d27bcb6dfff1d576dab Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 04:56:30 +0100
+Subject: [PATCH] tripwire: serve one decoy answer to all packages of a shared
+ uid (TW2-REV-04)
+
+The providers ask per uid, but the override and the own-app rule were read for
+one package of it: an override on another package served the real data, and a
+system app next to a Substituted one could be shown invented contacts. The
+strongest mode of the packages counts now, Substituted is followed only when
+every package may follow it, and the app page shows what is served.
+
+Consumers: resolveDecoyMode is read by getDecoyModeForUid (the clipboard),
+getDecoyConfigForUid (the providers) and getAppDetail (the app page); modeForUid
+is called by resolveDecoyMode only; modeFor keeps its callers getAppDetail (a
+package that is not installed) and modeForUid.
+Same pattern: resolveDecoySeed takes the smallest package of the uid, one seed
+for the whole uid, which is what is wanted; isSubstitutedApp stays per package
+and only feeds the package that is not installed.
+Tests: the core test of modeForUid failed with the one-package rule first; no
+test reaches the service.
+---
+ .../android/server/tripwire/DecoyPolicy.java  |  9 ++++++
+ .../server/tripwire/TripwireService.java      | 30 ++++++++++++++++---
+ 2 files changed, 35 insertions(+), 4 deletions(-)
+
+diff --git a/services/core/java/com/android/server/tripwire/DecoyPolicy.java b/services/core/java/com/android/server/tripwire/DecoyPolicy.java
+index aac555f..2ed0648 100644
+--- a/services/core/java/com/android/server/tripwire/DecoyPolicy.java
++++ b/services/core/java/com/android/server/tripwire/DecoyPolicy.java
+@@ -170,6 +170,15 @@ public final class DecoyPolicy {
+         return DECOY_OFF;
+     }
+ 
++    /** The strongest mode of the packages of one uid: they share a sandbox, so what one is served the others can read. */
++    public int modeForUid(int userId, String[] packageNames, int surface, boolean isIdentified, boolean isSubstituted) {
++        int mode = DECOY_OFF;
++        for (String packageName : packageNames) {
++            mode = Math.max(mode, modeFor(userId, packageName, surface, isIdentified, isSubstituted));
++        }
++        return mode;
++    }
++
+     public DecoyPolicy withHistory(boolean enabled, int retentionDays) {
+         return new DecoyPolicy(enabled, retentionDays, mDefaultBaitEnabled, mOverrides, mClipboardDecoyGlobal);
+     }
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index 18d91d7..ad0e972 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -586,10 +586,18 @@ public final class TripwireService extends ITripwireService.Stub {
+             boolean platformSigned = isPlatformSigned(packageName);
+             boolean identified = !platformSigned && isIdentifiedApp(userId, packageName);
+             boolean substituted = !platformSigned && isSubstitutedApp(userId, packageName);
++            // what the providers serve is decided per uid; a package that is not installed has only its own entry
++            int uid;
++            try {
++                uid = mContext.getPackageManager().getPackageUidAsUser(packageName, userId);
++            } catch (PackageManager.NameNotFoundException e) {
++                uid = -1;
++            }
+             for (int s = 0; s < SurfaceCatalog.SURFACE_COUNT; s++) {
+                 modes[s] = platformSigned
+                         ? DecoyPolicy.DECOY_OFF
+-                        : policy.modeFor(userId, packageName, s, identified, substituted);
++                        : uid >= 0 ? resolveDecoyMode(uid, s)
++                                : policy.modeFor(userId, packageName, s, identified, substituted);
+             }
+             detail.decoyModes = modes;
+             return detail;
+@@ -820,10 +828,14 @@ public final class TripwireService extends ITripwireService.Stub {
+         if (!SurfaceCatalog.validPackage(pkg) || isPlatformSigned(pkg)) {
+             return DecoyPolicy.DECOY_OFF;
+         }
+-        // only People reads it: the clipboard asks under its lock, where the package and role reads must not run
++        String[] pkgs = mContext.getPackageManager().getPackagesForUid(uid);
++        if (pkgs == null) {
++            return DecoyPolicy.DECOY_OFF;
++        }
++        // only People reads it: the clipboard asks under its lock, where the app and role reads must not run
+         boolean substituted = surface == SurfaceCatalog.SURFACE_PEOPLE && isSubstitutedUid(uid)
+-                && followsSubstituted(userId, pkg);
+-        return mPolicy.modeFor(userId, pkg, surface, isIdentifiedUid(uid), substituted);
++                && allFollowSubstituted(userId, pkgs);
++        return mPolicy.modeForUid(userId, pkgs, surface, isIdentifiedUid(uid), substituted);
+     }
+ 
+     private long resolveDecoySeed(int uid) {
+@@ -978,6 +990,16 @@ public final class TripwireService extends ITripwireService.Stub {
+         }
+     }
+ 
++    /** A system app, dialer or SMS app anywhere in the uid keeps the whole uid on real contacts unless an override says so. */
++    private boolean allFollowSubstituted(int userId, String[] packageNames) {
++        for (String packageName : packageNames) {
++            if (!followsSubstituted(userId, packageName)) {
++                return false;
++            }
++        }
++        return true;
++    }
++
+     @Nullable
+     private String resolveProfileLabel(int userId, String packageName) {
+         if (userId <= UserHandle.USER_SYSTEM || packageName == null) {
+-- 
+2.47.3
+
