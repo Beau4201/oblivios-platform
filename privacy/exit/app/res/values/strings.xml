@@ -263,7 +263,7 @@
     <string name="tripwire_ch_photos">Photos and media</string>
     <string name="tripwire_ch_documents">Documents</string>
     <string name="tripwire_ch_storage_bait">Decoy file</string>
-    <string name="tripwire_decoy_file_footer">Your camera folder holds one made-up photo. Your own system apps do not show it. Another gallery or file app lists it, and opening it counts here. An Identified app does not count.</string>
+    <string name="tripwire_decoy_file_footer">Your camera folder holds one made-up photo. Your own system apps do not show it. A gallery or file app you installed can list it, and opening it counts here. Opening by a system app or an Identified app does not count.</string>
     <string name="tripwire_media_title">Hide your photos and files</string>
     <string name="tripwire_media_summary">In App info, turn on Storage Scopes: the app then sees only the files it made</string>
 
@@ -286,7 +286,7 @@
     <string name="tripwire_clipboard_global_unavailable_summary">Not available for this region. A denied read gets nothing.</string>
     <string name="tripwire_decoys_settings_title">Decoys</string>
     <string name="tripwire_decoy_photo_title">Decoy photo</string>
-    <string name="tripwire_decoy_photo_summary">One made-up photo in your camera folder. An app that opens it is counted. Turning this off deletes it.</string>
+    <string name="tripwire_decoy_photo_summary">One made-up photo in your camera folder. An app you installed that opens it is counted, unless it is Identified. Turning this off deletes it.</string>
 
     <plurals name="tripwire_sessions">
         <item quantity="one">%1$d session</item>
