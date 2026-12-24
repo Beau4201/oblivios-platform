@@ -43,6 +43,8 @@ public final class ControllerChecks {
         /** The country of the place of each Isolated app, and the country of the user. */
         final Map<String, String> places = new TreeMap<>();
         boolean placesUnreadable;
+        /** The apps the platform was asked about last. */
+        java.util.Set<String> placesAsked;
         String own = "NL";
         long netId = 101;
         /** Whether the platform still holds the Tor network; a registration sets it again unless {@link #registerLeavesDead}. */
@@ -171,7 +173,8 @@ public final class ControllerChecks {
             }
 
             @Override
-            public Map<String, String> placeCountries() {
+            public Map<String, String> placeCountries(java.util.Set<String> torApps) {
+                placesAsked = new java.util.TreeSet<>(torApps);
                 return placesUnreadable ? null : places;
             }
 
@@ -546,6 +549,8 @@ public final class ControllerChecks {
         w.controller.tick(0);
         inOrder(w, 0, "daemon.setPolicy", "daemon.setCountry:10100/ES", "net.register");
         check(w.count("daemon.setCountry") == 1, "only the place abroad is sent: " + w.log);
+        // CMP-AUD-10: every app on Tor is asked for, with an entry in the policy service or not.
+        check(w.placesAsked.equals(w.choices.torApps()) && w.placesAsked.size() == 2, "the apps on Tor are asked: " + w.placesAsked);
         // Nothing changed: nothing is sent, on a change or on a poll.
         int mark = w.log.size();
         w.controller.changed(1000);

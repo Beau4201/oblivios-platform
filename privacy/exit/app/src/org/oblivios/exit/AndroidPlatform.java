@@ -23,7 +23,6 @@ import android.telephony.TelephonyManager;
 import android.view.View;
 import android.view.accessibility.AccessibilityManager;
 
-import com.android.internal.compartments.CompartmentsAppPolicy;
 import com.android.internal.compartments.CompartmentsPlace;
 
 import java.io.IOException;
@@ -33,6 +32,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -100,41 +100,23 @@ final class AndroidPlatform implements PlatformApi {
     }
 
     @Override
-    public Map<String, String> placeCountries() {
+    public Map<String, String> placeCountries(Set<String> torApps) {
         Map<String, String> out = new HashMap<>();
+        if (torApps.isEmpty()) {
+            return out;
+        }
         if (profiles == null || !profiles.available()) {
             profiles = ProfileClient.find();
         }
-        String[] configured = profiles.getConfiguredApps();
-        if (configured == null) {
-            return null; // unreadable now: the controller keeps what it sent, a failed read must not remove every country
-        }
-        for (String entry : configured) {
-            int slash = entry.indexOf('/');
-            int userId;
-            String pkg;
-            if (slash > 0 && slash + 1 < entry.length()) {
-                try {
-                    userId = Integer.parseInt(entry.substring(0, slash));
-                } catch (NumberFormatException e) {
-                    continue;
-                }
-                pkg = entry.substring(slash + 1);
-            } else {
-                userId = 0;
-                pkg = entry;
-            }
-            CompartmentsAppPolicy app = profiles.getAppForUser(userId, pkg);
-            if (app == null) {
-                return null;
-            }
-            if (app.location != ProfileRows.VALUE_SUBSTITUTE) {
-                continue;
-            }
+        // ObliviOS (ADR-208): asked for each app on Tor, not for the apps with an entry: an app without one has a persona too
+        // under an Isolated default or in a Private Space.
+        for (String key : torApps) {
+            int userId = Choices.userIdOfKey(key);
+            String pkg = Choices.packageOfKey(key);
             // the place the persona has now, also for an Automatic app (X5): the exit must follow the position it is given
             int id = profiles.getPersonaPlaceIdForUser(userId, pkg);
             if (id < 0) {
-                return null;
+                return null; // unreadable now: the controller keeps what it sent, a failed read must not remove every country
             }
             String country = id == 0 ? "" : countryOfPlace(id);
             if (ControlCodec.validCountry(country)) {

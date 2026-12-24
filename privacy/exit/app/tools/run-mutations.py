@@ -159,6 +159,7 @@ MUTATIONS = [
     ("controller: a run is not remembered", X, "            ranBefore = true;\n", ""),
     ("controller: the rules are not sent", X, "if (rulesChanged) {", "if (false) {"),
     ("controller: the table is not sent", X, "if (tableChanged) {", "if (false) {"),
+    ("controller: the platform is not asked for the apps on Tor", X, "platform.placeCountries(choices.torApps())", "platform.placeCountries(java.util.Collections.emptySet())"),
     ("controller: the overrides are not sent", X, "        sendOverrides(choices);\n", ""),
     # the exit follows the place (ADR-208)
     ("codec: a country of three letters is valid", D, "country.length() == 2 &&", "country.length() >= 2 &&"),

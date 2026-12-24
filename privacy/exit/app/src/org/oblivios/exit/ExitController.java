@@ -418,7 +418,7 @@ public final class ExitController {
      * removes it for a uid that had one and has none now. The place is the service's, so this runs on every poll too.
      */
     private boolean sendCountries(Choices choices) throws IOException {
-        Map<String, String> places = platform.placeCountries();
+        Map<String, String> places = platform.placeCountries(choices.torApps());
         if (places == null) {
             return false; // the service could not be read: keep every country already sent, hold new TorNet registration (H5)
         }
