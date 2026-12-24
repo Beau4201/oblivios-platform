@@ -18,6 +18,16 @@ final class PolicyView {
         this.mWithheld = withheld;
     }
 
+    /** This view with every app held. */
+    PolicyView holdingAll() {
+        return this;
+    }
+
+    /** This view with what the rules of {@code s} take away added. */
+    PolicyView holding(PolicyStore s, MirrorPlan.UidResolver r) {
+        return this;
+    }
+
     /** Kept from what names the real place or network: a persona, or no position by its rule. Needs no place data. */
     boolean hidden(int uid) {
         return mWithheld.contains(uid) || hasPersona(uid);

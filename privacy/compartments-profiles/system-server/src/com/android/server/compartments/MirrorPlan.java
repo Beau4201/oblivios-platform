@@ -479,6 +479,23 @@ final class MirrorPlan {
         return apps;
     }
 
+    /**
+     * The {@code (userId, pkg)} apps whose rule substitutes the location, as far as that is known without place data: the apps
+     * with an entry, and those without one under an Isolated default.
+     */
+    static Set<AppKey> locationSubstitutedApps(PolicyStore s, UidResolver r) {
+        Set<AppKey> apps = personaLessApps(s, r, 0L, null, "", Double.NaN, Double.NaN, null, null);
+        apps.removeIf(k -> s.value(k.userId, k.pkg, Cls.LOCATION) != Value.SUBSTITUTE);
+        return apps;
+    }
+
+    /** The substituted apps that {@code table} does not cover: all of them without a table. */
+    static Set<AppKey> uncoveredApps(PolicyStore s, UidResolver r, PersonaFile table) {
+        Set<AppKey> apps = locationSubstitutedApps(s, r);
+        apps.removeIf(k -> table != null && table.hasPersona(r.uidOf(k.userId, k.pkg)));
+        return apps;
+    }
+
     /** User-0 packages whose location is substituted but that have no place. */
     static Set<String> personaLessPackages(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
             double lon, PolicyStore before, PersonaFile table) {

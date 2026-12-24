@@ -51,7 +51,83 @@ public final class ProfilesTest {
         codecVersion3AndPerUid();
         privateSpaceDefaults();
         policyViews();
+        heldBeforeApply();
         System.out.println("ok " + checks + " checks");
+    }
+
+    /** CMP-REV-35: what a rule takes away is held from the store and the installed apps alone, before the table is made. */
+    private static void heldBeforeApply() {
+        Places places = Places.parse(PLACES);
+        long salt = 0xABCDEF0123456789L;
+        PolicyStore.AppKey blockedApp = new PolicyStore.AppKey(0, "a.blocked");
+        PolicyStore.AppKey subApp = new PolicyStore.AppKey(0, "a.sub");
+        PolicyStore.AppKey plainApp = new PolicyStore.AppKey(0, "a.plain");
+        PolicyStore.AppKey platApp = new PolicyStore.AppKey(0, "com.plat.sys");
+        Map<PolicyStore.AppKey, Integer> uids = Map.of(blockedApp, 10100, subApp, 10101, plainApp, 10102, platApp, 10103);
+        MirrorPlan.UidResolver r = new MirrorPlan.UidResolver() {
+            @Override
+            public int uidOf(String pkg) {
+                return uidOf(0, pkg);
+            }
+
+            @Override
+            public int uidOf(int userId, String pkg) {
+                return uids.getOrDefault(new PolicyStore.AppKey(userId, pkg), -1);
+            }
+
+            @Override
+            public java.util.Collection<PolicyStore.AppKey> installedApps() {
+                return uids.keySet();
+            }
+
+            @Override
+            public java.util.Collection<PolicyStore.AppKey> platformApps() {
+                return java.util.List.of(platApp);
+            }
+        };
+        AppPolicy blocks = AppPolicy.PROTECTED.withValue(Cls.LOCATION, Value.BLOCKED);
+        PolicyStore s = PolicyStore.EMPTY.withApp(0, "a.blocked", blocks)
+                .withApp(0, "a.sub", AppPolicy.PROTECTED.withValue(Cls.LOCATION, Value.SUBSTITUTE));
+        PolicyView nothing = new PolicyView(null, java.util.Set.of());
+
+        PolicyView held = nothing.holding(s, r);
+        check(held.positionWithheld(10100, places) && held.hidden(10100), "a blocked app is withheld before the table is made");
+        check(!held.hasPersona(10100), "a blocked app has no persona");
+        check(held.hasPersona(10101) && held.hidden(10101) && held.positionWithheld(10101, places),
+                "a substituted app has a persona without a place until the table is made");
+        check(!held.hidden(10102) && !held.positionWithheld(10102, places), "an app that no rule restricts is not held");
+
+        PolicyView unread = nothing.holdingAll();
+        check(unread.hidden(10102) && unread.positionWithheld(10102, places) && unread.hasPersona(10102),
+                "while the rules are not read every app is held");
+        check(!unread.holding(s, r).hidden(10102), "once they are read only what they restrict is held");
+
+        PersonaFile table = PersonaFile.parse(PersonaFile.format(salt, Map.of(10100, 1, 10101, 1), java.util.Set.of()));
+        PolicyView stale = new PolicyView(table, java.util.Set.of()).holding(s, r);
+        check(stale.place(10101, places).id == 1 && !stale.positionWithheld(10101, places),
+                "a substituted app that the last table covers keeps its place");
+        check(stale.positionWithheld(10100, places), "a blocking rule beats the line of the last table");
+        check(stale.holdingAll().positionWithheld(10101, places), "with every app held not even a covered one has a position");
+
+        // what the other processes do not learn from the file: the substituted apps that it does not cover
+        check(MirrorPlan.uncoveredApps(s, r, null).equals(java.util.Set.of(subApp)), "without a file every substituted app");
+        check(MirrorPlan.uncoveredApps(s, r, table).isEmpty(), "none that the file covers");
+        check(MirrorPlan.uncoveredApps(s, r, PersonaFile.parse(PersonaFile.format(salt, Map.of(10102, 1), java.util.Set.of())))
+                .equals(java.util.Set.of(subApp)), "an app the file leaves out");
+
+        // a second change while the first is not applied adds to what is held and gives nothing back
+        PolicyStore next = s.without(0, "a.blocked").without(0, "a.sub").withApp(0, "a.plain", blocks);
+        PolicyView twice = held.holding(next, r);
+        check(twice.positionWithheld(10102, places), "the second rule is held");
+        check(twice.positionWithheld(10100, places) && twice.hasPersona(10101), "what the first one took stays taken");
+
+        // an Isolated default reaches the apps without an entry, never a platform app
+        PolicyView isolated = nothing.holding(PolicyStore.EMPTY.withDefaults(ISO), r);
+        check(isolated.hasPersona(10102) && isolated.positionWithheld(10102, places), "an app under the Isolated default is held");
+        check(!isolated.hidden(10103), "a platform app is not");
+        PolicyView isolatedBlocked = nothing.holding(PolicyStore.EMPTY.withDefaults(ISO.withValue(Cls.LOCATION, Value.BLOCKED)), r);
+        check(isolatedBlocked.positionWithheld(10102, places) && !isolatedBlocked.hasPersona(10102),
+                "a blocking default withholds and makes no persona");
     }
 
     /** CMP-REV-27: one view answers for one state, so an app that both rules protect is protected in every view. */
