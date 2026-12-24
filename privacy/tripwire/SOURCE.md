@@ -78,6 +78,11 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `packages-providers-mediaprovider/0017-follow-a-moved-decoy-photo.patch` | tripwire: follow a renamed or moved decoy photo (`TW3-REV-37`) | `TripwireBait` keeps the identity, finds the file before an arm or a removal and stores the new path. Base: the tree with `0016`. Not landed. |
 | `packages-providers-mediaprovider/0018-hide-and-count-the-decoy-by-row-and-number.patch` | tripwire: hide and count the decoy photo at any path (`TW3-REV-37`) | Queries also leave out its row id, downloads included; an open is counted by number and size. Base: the tree with `0017`. Not landed. |
 | `frameworks-base/0047-hide-the-decoy-photo-by-file-number.patch` | fix: hide the decoy photo in Files by its file number (`TW3-REV-37`) | `ExternalStorageProvider` compares the number and size where the path differs. Base: the tree with `0046`. Not landed. |
+| `frameworks-base/0048-set-the-ask-time-only-with-an-answer.patch` | fix: ask for the decoy photo again after a call without an answer (`TW3-REV-39`) | While MediaProvider gives no answer, each check asks again. Base: the tree with `0047`. Not landed. |
+| `frameworks-base/0049-keep-the-newer-answer-on-the-decoy-photo.patch` | fix: keep the newer answer on the decoy photo (`TW3-REV-40`) | The answer is stored under a short lock that is not held over the call. Base: the tree with `0048`. Not landed. |
+| `frameworks-base/0050-mark-no-app-of-a-user-marked-for-a-wipe.patch` | fix: mark no app of a user marked for a wipe (`TW3-REV-36`) | `PendingWipes`. Base: the tree with `0049`. Not landed. |
+| `frameworks-base/0051-say-what-status-the-clipboard-decoy-gets.patch` | fix: say what status the clipboard decoy gets (`TW2-REV-27`) | A comment of `ClipboardService`. Not landed. |
+| `frameworks-base/0052-say-what-is-written-when-no-channel-was-there.patch` | fix: say what is written when the old start had no channel (`TW3-REV-35`) | A comment of `UpdateLog`. Not landed. |
 | `packages-providers-contactsprovider/0007-give-an-empty-cursor-for-every-uri.patch` | tripwire: an empty cursor for every URI of a served app (`TW2-REV-14`) | Base: the tree with `0006` of this project. Not landed. |
 | `packages-providers-contactsprovider/0008-answer-the-account-attributes-query.patch` | tripwire: answer the account attributes query of a served app (`TW2-REV-22`) | Base: the tree with `0007` of this project. Not landed. |
 | `packages-providers-mediaprovider/0006-answer-the-arm-call.patch` | tripwire: answer the arm call of system_server (`TW3-REV-12`) | The other half of `0028`. |
@@ -303,8 +308,13 @@ a move to another volume, is not the photo.
 Checked: `media-bait/test/run.sh` `DecoyFileTest: 16 cases passed` and `media-bait/test/mutate.py` 7 of 7 mutants killed;
 `tools/check-copies.py` OK (9 core files, 6 Exit app AIDL files and `DecoyFile`); `tools/typecheck-bait-local.sh mp` and `esp`:
 `typecheck: OK`, and with `--probe` `typecheck: FAILED`; `check-defects.py` OK on both patch series; MediaProvider `0010` to
-`0018` apply in order on `167fd3a0f` and `frameworks-base` `0031` to `0047` on `9c67514112ce` in throw-away indexes. No test
+`0018` apply in order on `167fd3a0f` and `frameworks-base` `0031` to `0052` on `9c67514112ce` in throw-away indexes. No test
 reaches `TripwireBait`, `MediaProvider` or `ExternalStorageProvider`. Not run: module build, landing, emulator, hardware.
+
+The same day, in `decoy-provider/`: the contacts, data and `phone_lookup` rows carry the columns that the real contacts view
+fills (`TW2-REV-29`, `-30`), checked with `DecoyRowsTest: 17 tests PASSED` compiled against the local `android.jar`, the new
+checks failing without the change. `TripwireCoreTest: 37 tests PASSED` and `mutate.py PendingWipes.java` 10 of 10 killed
+(`TW3-REV-36`).
 
 Limits and assumptions:
 
