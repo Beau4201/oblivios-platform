@@ -178,7 +178,8 @@ public final class ProbeActivity extends Activity {
             i = j + 1;
         }
         // A name with a non-ASCII character is several runs: count from the vendor field, never from the start.
-        int vendor = fields.indexOf("Apple Inc.");
+        // The last one: a pair may be named like the vendor, and the serial would then count as a version.
+        int vendor = fields.lastIndexOf("Apple Inc.");
         StringBuilder sb = new StringBuilder();
         for (int idx = 0; idx < fields.size(); idx++) {
             String s = fields.get(idx);
