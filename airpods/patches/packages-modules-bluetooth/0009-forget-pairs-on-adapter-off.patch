@@ -1,0 +1,36 @@
+From fd887f7de0244e66a02f9d6148c4f168a655bf39 Mon Sep 17 00:00:00 2001
+From: ObliviOS Build <build@oblivios.local>
+Date: Thu, 24 Dec 2026 04:26:45 +0100
+Subject: [PATCH] airpods: forget the registered pairs when the adapter goes
+ off (AIR-AUD-07)
+
+airpods_identity_clear() had no caller outside its test, so a pair stayed
+registered in native code across an off and on inside one process while
+the Java tracker started empty.
+
+Consumers: airpods_identity_applies, read by the SDP responses and the
+L2CAP mode check, answers false until AirPodsApp registers the pair again,
+which it does at the next session.
+Same pattern: the Java registry belongs to the AdapterService instance and
+goes with it.
+No run: bluetooth.cc needs the native build.
+---
+ system/btif/src/bluetooth.cc | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/system/btif/src/bluetooth.cc b/system/btif/src/bluetooth.cc
+index 243a9ad..ae6927f 100644
+--- a/system/btif/src/bluetooth.cc
++++ b/system/btif/src/bluetooth.cc
+@@ -498,6 +498,8 @@ void bluetooth_enable(const std::string local_name) {
+ void bluetooth_disable(void) {
+   log::assert_that(interface_ready(), "interface not ready");
+ 
++  // ObliviOS (ADR-115): the registry lasts only as long as the adapter is on; AirPodsApp registers again.
++  airpods_identity_clear();
+   stack_disable(&stop_profiles);
+ }
+ 
+-- 
+2.47.3
+

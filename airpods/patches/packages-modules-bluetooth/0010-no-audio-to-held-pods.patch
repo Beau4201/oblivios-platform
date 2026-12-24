@@ -1,0 +1,79 @@
+From 0ef519408da2943e1d7452a4e2d411436ba50688 Mon Sep 17 00:00:00 2001
+From: ObliviOS Build <build@oblivios.local>
+Date: Thu, 24 Dec 2026 04:27:39 +0100
+Subject: [PATCH] airpods: give held pods no audio through fallback or the sync
+ timeout (AIR-AUD-04)
+
+When a speaker disconnected, or a profile sync timed out, pods that lay
+in the case became the active device again: the fallback search and the
+two timeout runnables did not ask the ear gate.
+
+Consumers: the callers of setFallbackDeviceActiveLocked
+(handleA2dpDisconnected, handleHfpDisconnected, handleHearingAidDisconnected,
+handleLeAudioDisconnected, handleHfpActiveDeviceChanged,
+handleLeAudioActiveDeviceChanged) take false as "no fallback" and clear the
+slot, as before. profileConnectionStateChanged posts handleA2dpConnected and
+handleHfpConnected, which schedule the two runnables; setA2dpActiveDevice and
+setHfpActiveDevice are only skipped. isAirPodsGated is new and read by
+setFallbackDeviceActiveLocked.
+Same pattern: the connect handlers go through maybeGateAirPodsConnectLocked
+and the active-device handlers already test isHeldOrAway.
+No run: ActiveDeviceManagerTest needs the module build.
+---
+ .../btservice/ActiveDeviceManager.java        | 19 +++++++++++++++++--
+ 1 file changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
+index d02d261..2557aa2 100644
+--- a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
++++ b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
+@@ -544,7 +544,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+                     mHandler.postDelayed(
+                             () -> {
+                                 Log.w(TAG, "HFP connection timeout. Activate A2DP for " + device);
+-                                setA2dpActiveDevice(device, /* stopAudio= */ true);
++                                if (!mAirPodsRoute.isHeldOrAway(device.getAddress())) {
++                                    setA2dpActiveDevice(device, /* stopAudio= */ true);
++                                }
+                             },
+                             mPendingClassicActiveDevice,
+                             A2DP_HFP_SYNC_CONNECTION_TIMEOUT_MS);
+@@ -625,7 +627,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+                     mHandler.postDelayed(
+                             () -> {
+                                 Log.w(TAG, "A2DP connection timeout. Activate HFP for " + device);
+-                                setHfpActiveDevice(device);
++                                if (!mAirPodsRoute.isHeldOrAway(device.getAddress())) {
++                                    setHfpActiveDevice(device);
++                                }
+                             },
+                             mPendingClassicActiveDevice,
+                             A2DP_HFP_SYNC_CONNECTION_TIMEOUT_MS);
+@@ -1750,6 +1754,13 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+             headsetFallbackDevice = headset.get().getFallbackDevice();
+             Log.d(TAG, "headsetFallbackDevice: " + headsetFallbackDevice);
+         }
++        // ObliviOS (ADR-372): pods that are held or routed away because they are not worn are no fallback.
++        if (isAirPodsGated(a2dpFallbackDevice)) {
++            a2dpFallbackDevice = null;
++        }
++        if (isAirPodsGated(headsetFallbackDevice)) {
++            headsetFallbackDevice = null;
++        }
+ 
+         List<BluetoothDevice> connectedDevices = new ArrayList<>();
+         if (leAudio.isPresent()) {
+@@ -1946,6 +1957,10 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+      *
+      * @return true when everything that had to be removed was removed (also when nothing had to be)
+      */
++    private boolean isAirPodsGated(BluetoothDevice device) {
++        return device != null && mAirPodsRoute.isHeldOrAway(device.getAddress());
++    }
++
+     @GuardedBy("mLock")
+     private boolean maybeGateAirPodsConnectLocked(
+             BluetoothDevice device, boolean a2dp, boolean airPodsCandidate) {
+-- 
+2.47.3
+

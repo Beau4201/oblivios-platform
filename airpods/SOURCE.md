@@ -152,6 +152,10 @@ of "patch 00NN" use the landed numbers, mapped here:
 | `packages/modules/Bluetooth` | `0005` `setAirPodsAlias` | `0012`, `0013` |
 | `packages/modules/Bluetooth` | `0006` route, duck, watch and lock discipline fixes (2026-11-30 audit) | `0e5b4d6766`, landed 2026-12-12 |
 | `packages/modules/Bluetooth` | `0007` stack-side ear gate, 4 s fallback and manual Output Switcher override (ADR-372) | `e5b95392d8`, landed 2026-12-12 |
+| `packages/modules/Bluetooth` | `0008` the connect gate holds only in the system user's Bluetooth service (`AIR-AUD-03`) | not landed |
+| `packages/modules/Bluetooth` | `0009` the registered pairs are forgotten when the adapter goes off (`AIR-AUD-07`) | not landed |
+| `packages/modules/Bluetooth` | `0010` held or routed-away pods get no audio through the fallback or the sync timeout (`AIR-AUD-04`) | not landed |
+| `packages/modules/Bluetooth` | `0011` and `0012` the ear-gate route changes on the handler thread, and a route-away that did not start in time is dropped (`AIR-AUD-05`, `AIR-AUD-06`) | not landed |
 | `vendor/adevtool` | `0001` | `0001`, `0002` |
 | `frameworks/base` | `0001` | `0001` to `0003` |
 | `packages/apps/Settings` | `0001` | `0001` |

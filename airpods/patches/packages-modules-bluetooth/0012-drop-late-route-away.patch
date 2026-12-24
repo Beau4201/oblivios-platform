@@ -1,0 +1,96 @@
+From 6dc0a15a9d1fa769818ac985395386ec5ef45a7d Mon Sep 17 00:00:00 2001
+From: ObliviOS Build <build@oblivios.local>
+Date: Thu, 24 Dec 2026 04:29:30 +0100
+Subject: [PATCH] airpods: drop a route-away that the handler did not start in
+ time (AIR-AUD-05, AIR-AUD-06)
+
+A binder caller that gave up after two seconds got false, set no death
+watch, and the posted route-away still ran later: the audio could stay
+away with nobody to give it back. A route-away that has not started is now
+dropped, one that is running is waited for, and a late route-back still
+runs; the handler queue keeps it ahead of a newer route-away.
+
+Consumers: runAirPodsRouteChange has two callers, routeAirPodsAway (drops
+when late) and routeAirPodsBack (does not); routeAirPodsBackOnHandler
+plans from the tracker state at the time it runs; setAirPodsAudioRoute
+reads the returned value and isAirPodsRouted;
+scheduleAirPodsConnectGateTimeoutLocked posts its timeout on mHandler, so
+its routeAirPodsBack runs directly.
+Same pattern: none; no other binder path posts an AirPods change and waits.
+No run: ActiveDeviceManagerTest needs the module build.
+---
+ .../btservice/ActiveDeviceManager.java        | 27 ++++++++++++++-----
+ 1 file changed, 20 insertions(+), 7 deletions(-)
+
+diff --git a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
+index 3ecefed..c43a220 100644
+--- a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
++++ b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
+@@ -2054,15 +2054,18 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+     }
+ 
+     boolean routeAirPodsAway(BluetoothDevice device) {
+-        return runAirPodsRouteChange(() -> routeAirPodsAwayOnHandler(device));
++        return runAirPodsRouteChange(() -> routeAirPodsAwayOnHandler(device), true);
+     }
+ 
+     /**
+      * ObliviOS (ADR-372): the automatic switches run on mHandler. The ear gate changes the route
+      * there too, so no connect, disconnect or connect-gate timeout falls between its check of the
+-     * active device and its change.
++     * active device and its change. A change that has not started in time is dropped when
++     * {@code dropIfLate}: a late route-away would run with nobody watching its caller, while a
++     * late route-back only returns the audio.
+      */
+-    private boolean runAirPodsRouteChange(java.util.function.BooleanSupplier change) {
++    private boolean runAirPodsRouteChange(
++            java.util.function.BooleanSupplier change, boolean dropIfLate) {
+         final Handler handler = mHandler;
+         if (handler == null) {
+             return false;
+@@ -2071,7 +2074,14 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+             return change.getAsBoolean();
+         }
+         final var done = new java.util.concurrent.CompletableFuture<Boolean>();
+-        if (!handler.post(() -> done.complete(change.getAsBoolean()))) {
++        final var taken = new java.util.concurrent.atomic.AtomicBoolean();
++        final Runnable posted =
++                () -> {
++                    if (!taken.getAndSet(true)) {
++                        done.complete(change.getAsBoolean());
++                    }
++                };
++        if (!handler.post(posted)) {
+             return false;
+         }
+         try {
+@@ -2079,12 +2089,15 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+                     AIRPODS_ROUTE_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+         } catch (InterruptedException e) {
+             Thread.currentThread().interrupt();
+-            return false;
+         } catch (java.util.concurrent.ExecutionException
+                 | java.util.concurrent.TimeoutException e) {
+             Log.w(TAG, "AirPods: route change did not finish: " + e.getClass().getSimpleName());
+-            return false;
+         }
++        // A change that is already running is waited for: the answer then matches the route.
++        if (dropIfLate && !taken.compareAndSet(false, true)) {
++            return done.join();
++        }
++        return false;
+     }
+ 
+     private boolean routeAirPodsAwayOnHandler(BluetoothDevice device) {
+@@ -2136,7 +2149,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+      * as in {@link #setActiveDevice}. Failed profile restores remain tracked for retry.
+      */
+     boolean routeAirPodsBack(BluetoothDevice device) {
+-        return runAirPodsRouteChange(() -> routeAirPodsBackOnHandler(device));
++        return runAirPodsRouteChange(() -> routeAirPodsBackOnHandler(device), false);
+     }
+ 
+     private boolean routeAirPodsBackOnHandler(BluetoothDevice device) {
+-- 
+2.47.3
+
