@@ -1,0 +1,130 @@
+From 5f80011c574af1e1f2c01b219655db5f95d104f9 Mon Sep 17 00:00:00 2001
+From: ObliviOS Build <build@oblivios.local>
+Date: Thu, 24 Dec 2026 04:31:40 +0100
+Subject: [PATCH] airpods: take back a route or duck that an unbond passed
+ (AIR-AUD-09)
+
+The route and duck calls check the registration, run without the lock and
+fade for up to a second, then install a death watch and keep records. An
+unbond or unregister in between left both behind. Both calls now check the
+registration again after their last write. A route-away the manual
+selection refuses no longer undoes the duck first, and the calls and the
+unbond path no longer assume an ActiveDeviceManager.
+
+Consumers: setAirPodsAudioRoute and setAirPodsMusicDuck are called by
+AdapterServiceBinder only and keep their return meaning; keepAirPodsHold
+has those two callers; isAirPodsManuallySelected has one caller and reads
+the route tracker under its own lock; unwatchAirPodsAll,
+restoreAirPodsMusic and forgetAirPodsRoute are each safe to run twice.
+Same pattern: setAirPodsMetadata already runs under the identity lock;
+setAirPodsAlias uses runIfRegistered, the same lock.
+No run: AdapterService needs the module build.
+---
+ .../btservice/ActiveDeviceManager.java        |  4 ++
+ .../bluetooth/btservice/AdapterService.java   | 39 ++++++++++++++++---
+ 2 files changed, 37 insertions(+), 6 deletions(-)
+
+diff --git a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
+index c43a220..02be60e 100644
+--- a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
++++ b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
+@@ -2206,6 +2206,10 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+         }
+     }
+ 
++    boolean isAirPodsManuallySelected(String address) {
++        return mAirPodsRoute.isManualOverride(address);
++    }
++
+     boolean isAirPodsDucked(String address) {
+         return mAirPodsDuck.isDucked(address);
+     }
+diff --git a/android/app/src/com/android/bluetooth/btservice/AdapterService.java b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
+index b786a61..4bb03b9 100644
+--- a/android/app/src/com/android/bluetooth/btservice/AdapterService.java
++++ b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
+@@ -2436,10 +2436,16 @@ public class AdapterService extends Service {
+         final String address = device.getAddress();
+         // Release AirPodsIdentityTracker.mLock before ActiveDeviceManager, AudioManager IPC, or
+         // fade sleeps so unbond and metadata calls are never blocked.
+-        if (!mAirPodsIdentity.isRegistered(address, () -> getBondState(device) == BOND_BONDED)) {
++        if (mActiveDeviceManager == null
++                || !mAirPodsIdentity.isRegistered(
++                        address, () -> getBondState(device) == BOND_BONDED)) {
+             return false;
+         }
+         if (away) {
++            // A selection of the owner refuses the route-away, so the duck stays as it is.
++            if (mActiveDeviceManager.isAirPodsManuallySelected(address)) {
++                return false;
++            }
+             // A lowered music volume is given back while the AirPods are still active.
+             unwatchAirPodsDuck(address);
+             mActiveDeviceManager.restoreAirPodsMusic(device);
+@@ -2458,13 +2464,30 @@ public class AdapterService extends Service {
+             } else {
+                 unwatchAirPodsRoute(address);
+             }
+-            return ok;
++            return keepAirPodsHold(device) && ok;
+         }
+         boolean ok = mActiveDeviceManager.routeAirPodsBack(device);
+         if (!mActiveDeviceManager.isAirPodsRouted(address)) {
+             unwatchAirPodsRoute(address);
+         }
+-        return ok;
++        return keepAirPodsHold(device) && ok;
++    }
++
++    /**
++     * ObliviOS (ADR-117): the route and duck calls run without the identity lock, so an unbond or
++     * an unregister can pass while they do. Each of those drops the registration first and the
++     * watches and records after, so this check after our last write either sees it, and takes
++     * back what we left, or comes before it, and they take it.
++     */
++    private boolean keepAirPodsHold(BluetoothDevice device) {
++        final String address = device.getAddress();
++        if (mAirPodsIdentity.isRegistered(address, () -> getBondState(device) == BOND_BONDED)) {
++            return true;
++        }
++        unwatchAirPodsAll(address);
++        mActiveDeviceManager.restoreAirPodsMusic(device);
++        mActiveDeviceManager.forgetAirPodsRoute(address);
++        return false;
+     }
+ 
+     /**
+@@ -2479,7 +2502,9 @@ public class AdapterService extends Service {
+     public boolean setAirPodsMusicDuck(
+             BluetoothDevice device, boolean duck, int percent, IBinder token) {
+         final String address = device.getAddress();
+-        if (!mAirPodsIdentity.isRegistered(address, () -> getBondState(device) == BOND_BONDED)) {
++        if (mActiveDeviceManager == null
++                || !mAirPodsIdentity.isRegistered(
++                        address, () -> getBondState(device) == BOND_BONDED)) {
+             return false;
+         }
+         if (duck) {
+@@ -2501,7 +2526,7 @@ public class AdapterService extends Service {
+             } else {
+                 unwatchAirPodsDuck(address);
+             }
+-            return ok;
++            return keepAirPodsHold(device) && ok;
+         }
+         unwatchAirPodsDuck(address);
+         return mActiveDeviceManager.restoreAirPodsMusic(device);
+@@ -4791,7 +4816,9 @@ public class AdapterService extends Service {
+             mAirPodsIdentity.onUnbond(
+                     address, () -> mNativeInterface.setAirPodsIdentity(address, false));
+             unwatchAirPodsAll(address);
+-            mActiveDeviceManager.forgetAirPodsRoute(address);
++            if (mActiveDeviceManager != null) {
++                mActiveDeviceManager.forgetAirPodsRoute(address);
++            }
+         }
+ 
+         // Remove the bond caller info when bonding is concluded
+-- 
+2.47.3
+

@@ -28,6 +28,9 @@ public final class AirPodsAliasPolicyCheck {
         check(!AirPodsAliasPolicy.isAllowed("a\u3164b"), "a filler inside");
         check(AirPodsAliasPolicy.isAllowed("a b"), "inner space");
         check(AirPodsAliasPolicy.isAllowed("日本語のイヤホン"), "non-latin visible text");
+        check(!AirPodsAliasPolicy.isAllowed("\u034f"), "only a combining grapheme joiner");
+        check(!AirPodsAliasPolicy.isAllowed("\uFE0F \uFE00"), "only variation selectors");
+        check(AirPodsAliasPolicy.isAllowed("a \u2764\uFE0F"), "an emoji with its variation selector");
         System.out.println("AirPodsAliasPolicyCheck passed");
     }
 }

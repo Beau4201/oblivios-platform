@@ -1,0 +1,41 @@
+From c7fb82b8bde24c6290629f2417fe169ddee3cfdf Mon Sep 17 00:00:00 2001
+From: ObliviOS Build <build@oblivios.local>
+Date: Thu, 24 Dec 2026 04:33:30 +0100
+Subject: [PATCH] airpods: record a manual selection only for connected pods
+ (AIR-AUD-23)
+
+Every selected device was entered in the ear gate's records, LE Audio and
+hearing aids included, and nothing removed them again. Only an address
+with A2DP or a headset profile connected is entered now; those
+disconnects forget it.
+
+Consumers: setActiveDevice keeps its return value; isManualOverride is
+read by the connect gate and routeAirPodsAway, both for connected pods.
+The override still precedes the activation: a failed one leaves no active
+pods to route.
+Same pattern: none; onManualSelect has this one caller.
+No run: ActiveDeviceManagerTest needs the module build.
+---
+ .../android/bluetooth/btservice/ActiveDeviceManager.java    | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
+index 7b8d1ef..dbdf19d 100644
+--- a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
++++ b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
+@@ -262,7 +262,11 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+                 String address = device.getAddress();
+                 cancelAirPodsConnectGateTimeoutLocked(address);
+                 mAirPodsRoute.clearManualOverrideExcept(address);
+-                mAirPodsRoute.onManualSelect(address);
++                // Only A2DP and headset disconnects forget an address again.
++                if (mA2dpConnectedDevices.contains(device)
++                        || mHfpConnectedDevices.contains(device)) {
++                    mAirPodsRoute.onManualSelect(address);
++                }
+             } else {
+                 mAirPodsRoute.clearManualOverrideExcept(null);
+             }
+-- 
+2.47.3
+

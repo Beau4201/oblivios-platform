@@ -8,8 +8,9 @@
   lists only test dependencies). Output `airpods-core-0.1.0-SNAPSHOT.jar`,
   vendored under the name `airpods-core.jar`.
 - Tests at that commit: 57 tests, 0 failures (`AapCodecControlsTest` added: the frames of `AIR-180` and `AIR-182`, the ranges, the identifiers, an out-of-range report that stays unrecognised); three mutations of the new code each failed the suite (Task 3 step 5 of the Plan 9 plan).
-- SHA-256 (current, ADR-372, re-vendored 2026-11-30): `738260e8a73aab29a855a58b911d0add3ee55aba048dde15268f58f2ef2a3b63`,
-  built at `oblivios-services` `12a18b0` (`AapCodec.decodeEarState` returns `UnrecognisedMessage` for placement bytes outside `0..2`)
+- SHA-256 (current, re-vendored 2026-12-24): `049c0802a5feb0009dab6711f1043fec9cb9ef6e4c579574318afd1c17021e6f`,
+  built twice with equal hashes at `oblivios-services` `ea576f6` (`AapCodec.decodeEarState` reports a pod in an ear when the
+  other placement is unknown, `AIR-AUD-01`; `isValidName` refuses a name of only marks and spaces, `AIR-AUD-21`)
   with the command above, twice with the same hash; 57 tests, 0 failures.
 - SHA-256 (superseded 2026-11-30, after the `org.freeholdos` -> `org.oblivios` package rename, ADR-224, re-vendored
   2026-11-10): `8658fb35e5c03f4c8741704886a1446e661a2b5abb253b02945aa59e4002f2f8`, built at
@@ -156,6 +157,11 @@ of "patch 00NN" use the landed numbers, mapped here:
 | `packages/modules/Bluetooth` | `0009` the registered pairs are forgotten when the adapter goes off (`AIR-AUD-07`) | not landed |
 | `packages/modules/Bluetooth` | `0010` held or routed-away pods get no audio through the fallback or the sync timeout (`AIR-AUD-04`) | not landed |
 | `packages/modules/Bluetooth` | `0011` and `0012` the ear-gate route changes on the handler thread, and a route-away that did not start in time is dropped (`AIR-AUD-05`, `AIR-AUD-06`) | not landed |
+| `packages/modules/Bluetooth` | `0013` a route or duck call that an unbond passed takes back its watch and records (`AIR-AUD-09`) | not landed |
+| `packages/modules/Bluetooth` | `0014` a restore cuts off a fade down and keeps the saved volume (`AIR-AUD-10`) | not landed |
+| `packages/modules/Bluetooth` | `0015` a manual selection is recorded only for connected pods (`AIR-AUD-23`) | not landed |
+| `packages/modules/Bluetooth` | `0016` the Apple vendor id comes from the device-ID record only (`AIR-AUD-24`) | not landed |
+| `packages/modules/Bluetooth` | `0017` an alias that draws nothing is refused (`AIR-AUD-21`) | not landed |
 | `vendor/adevtool` | `0001` | `0001`, `0002` |
 | `frameworks/base` | `0001` | `0001` to `0003` |
 | `packages/apps/Settings` | `0001` | `0001` |

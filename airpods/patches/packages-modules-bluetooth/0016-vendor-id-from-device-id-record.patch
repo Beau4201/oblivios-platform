@@ -1,0 +1,110 @@
+From 3f53b90e1178cad7260752d2bfb95b10e7207061 Mon Sep 17 00:00:00 2001
+From: ObliviOS Build <build@oblivios.local>
+Date: Thu, 24 Dec 2026 04:33:30 +0100
+Subject: [PATCH] airpods: serve the Apple vendor id from the device-ID record
+ only (AIR-AUD-24)
+
+Attribute 0x0201 was rewritten for a registered pair in any local record
+that holds a 16-bit number there; in a HID record that id is another
+field. Both response builders now ask for a PnP Information record first.
+
+Consumers: sdpu_airpods_vendor_view has its two callers in
+process_service_attr_req and process_service_search_attr_req, which
+sdp_server_handle_client_req calls; both already held the record's service
+class list; sdpu_is_service_id_pnp is new with those two callers and one
+test.
+Same pattern: none; no other site rewrites the vendor id.
+No run: the stack test needs the module build.
+---
+ system/stack/sdp/sdp_server.cc                |  9 ++++++---
+ system/stack/sdp/sdp_utils.cc                 |  8 ++++++++
+ system/stack/sdp/sdpint.h                     |  1 +
+ system/stack/test/sdp/stack_sdp_utils_test.cc | 14 ++++++++++++++
+ 4 files changed, 29 insertions(+), 3 deletions(-)
+
+diff --git a/system/stack/sdp/sdp_server.cc b/system/stack/sdp/sdp_server.cc
+index 26dacc2..6c122fa 100644
+--- a/system/stack/sdp/sdp_server.cc
++++ b/system/stack/sdp/sdp_server.cc
+@@ -432,7 +432,9 @@ static void process_service_attr_req(tCONN_CB* p_ccb, uint16_t trans_num, uint16
+           sdpu_set_avrc_target_features(p_attr, p_ccb->device_address, avrc_sdp_version);
+         }
+       }
+-      p_attr = sdpu_airpods_vendor_view(p_attr, airpods_peer, &airpods_view, airpods_view_value);
++      p_attr = sdpu_airpods_vendor_view(p_attr,
++                                        airpods_peer && sdpu_is_service_id_pnp(p_attr_service_id),
++                                        &airpods_view, airpods_view_value);
+       is_hfp_fallback = sdp_dynamic_change_hfp_version(p_attr, p_ccb->device_address);
+       /* Check if attribute fits. Assume 3-byte value type/length */
+       rem_len = max_list_len - (int16_t)(p_rsp - &p_ccb->rsp_list[0]);
+@@ -724,8 +726,9 @@ static void process_service_search_attr_req(tCONN_CB* p_ccb, uint16_t trans_num,
+             sdpu_set_avrc_target_features(p_attr, p_ccb->device_address, avrc_sdp_version);
+           }
+         }
+-        p_attr = sdpu_airpods_vendor_view(p_attr, airpods_peer, &airpods_view,
+-                                          airpods_view_value);
++        p_attr = sdpu_airpods_vendor_view(
++                p_attr, airpods_peer && sdpu_is_service_id_pnp(p_attr_service_id), &airpods_view,
++                airpods_view_value);
+         is_hfp_fallback = sdp_dynamic_change_hfp_version(p_attr, p_ccb->device_address);
+         /* Check if attribute fits. Assume 3-byte value type/length */
+         rem_len = max_list_len - (int16_t)(p_rsp - &p_ccb->rsp_list[0]);
+diff --git a/system/stack/sdp/sdp_utils.cc b/system/stack/sdp/sdp_utils.cc
+index 7267587..681ab70 100644
+--- a/system/stack/sdp/sdp_utils.cc
++++ b/system/stack/sdp/sdp_utils.cc
+@@ -1748,6 +1748,14 @@ size_t sdp_get_num_attributes(const tSDP_DISC_REC& sdp_disc_rec) {
+   return num_sdp_attributes;
+ }
+ 
++/* ObliviOS ADR-115: true for a Device ID (PnP Information) record. Attribute 0x0201 means
++ * something else in other records, so the vendor view is for this one only. */
++bool sdpu_is_service_id_pnp(const tSDP_ATTRIBUTE* p_attr) {
++  return p_attr != nullptr && p_attr->id == ATTR_ID_SERVICE_CLASS_ID_LIST && p_attr->len == 3 &&
++         p_attr->value_ptr[1] == (UUID_SERVCLASS_PNP_INFORMATION >> 8) &&
++         p_attr->value_ptr[2] == (UUID_SERVCLASS_PNP_INFORMATION & 0xFF);
++}
++
+ /*******************************************************************************
+  *
+  * Function         sdpu_airpods_vendor_view
+diff --git a/system/stack/sdp/sdpint.h b/system/stack/sdp/sdpint.h
+index e445d58..df46207 100644
+--- a/system/stack/sdp/sdpint.h
++++ b/system/stack/sdp/sdpint.h
+@@ -282,6 +282,7 @@ uint8_t* sdpu_build_partial_attrib_entry(uint8_t* p_out, const tSDP_ATTRIBUTE* p
+                                          uint16_t* offset);
+ uint16_t sdpu_is_avrcp_profile_description_list(const tSDP_ATTRIBUTE* p_attr);
+ bool sdpu_is_service_id_avrc_target(const tSDP_ATTRIBUTE* p_attr);
++bool sdpu_is_service_id_pnp(const tSDP_ATTRIBUTE* p_attr);
+ bool spdu_is_avrcp_version_valid(const uint16_t version);
+ void sdpu_set_avrc_target_version(const tSDP_ATTRIBUTE* p_attr, RawAddress bdaddr);
+ void sdpu_set_avrc_target_features(const tSDP_ATTRIBUTE* p_attr, RawAddress bdaddr,
+diff --git a/system/stack/test/sdp/stack_sdp_utils_test.cc b/system/stack/test/sdp/stack_sdp_utils_test.cc
+index ed021e1..1a1d2ad 100644
+--- a/system/stack/test/sdp/stack_sdp_utils_test.cc
++++ b/system/stack/test/sdp/stack_sdp_utils_test.cc
+@@ -729,6 +729,20 @@ TEST_F(StackSdpUtilsTest, sdpu_airpods_vendor_view_other_attributes_are_untouche
+   ASSERT_EQ(0x34, value[1]);
+ }
+ 
++TEST_F(StackSdpUtilsTest, sdpu_is_service_id_pnp_only_for_a_device_id_record) {
++  uint8_t pnp[3] = {0x19, 0x12, 0x00};
++  uint8_t hid[3] = {0x19, 0x11, 0x24};
++  tSDP_ATTRIBUTE attr = {};
++  attr.id = ATTR_ID_SERVICE_CLASS_ID_LIST;
++  attr.len = 3;
++  attr.value_ptr = pnp;
++
++  ASSERT_TRUE(sdpu_is_service_id_pnp(&attr));
++  attr.value_ptr = hid;
++  ASSERT_FALSE(sdpu_is_service_id_pnp(&attr));
++  ASSERT_FALSE(sdpu_is_service_id_pnp(nullptr));
++}
++
+ TEST_F(StackSdpUtilsTest, sdpu_airpods_vendor_view_wrong_length_or_type_is_untouched) {
+   uint8_t value[4] = {0x00, 0xE0, 0x00, 0x00};
+   tSDP_ATTRIBUTE attr = {};
+-- 
+2.47.3
+

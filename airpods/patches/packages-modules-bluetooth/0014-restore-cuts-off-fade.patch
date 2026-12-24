@@ -1,0 +1,114 @@
+From 46fa2c7092b6322544265810fac31a75711b7005 Mon Sep 17 00:00:00 2001
+From: ObliviOS Build <build@oblivios.local>
+Date: Thu, 24 Dec 2026 04:32:38 +0100
+Subject: [PATCH] airpods: let a restore cut off a fade and keep the saved
+ volume (AIR-AUD-10)
+
+A restore waited behind a fade down of up to 900 ms, so pods going in the
+case stalled and faded back up. When A2DP dropped first, the restore only
+forgot its record, or had removed it before its fade was cut off, and the
+lowered value stayed the saved volume of the pods. A waiting restore now
+stops the fade down, and both cases write the original volume back.
+
+Consumers: restoreAirPodsMusic is called by setAirPodsAudioRoute,
+setAirPodsMusicDuck, keepAirPodsHold and the duck death watch and keeps its
+return; fadeDownAirPodsMusic has one caller and keeps the reached step in
+the tracker; fadeUpAirPodsMusic has one caller, which now reads the result;
+AvrcpVolumeManager.storeVolumeForDevice writes the saved value on each
+volume change, which is what the two writes correct.
+Same pattern: handleA2dpDisconnected already restores the saved value.
+No run: ActiveDeviceManagerTest needs the module build.
+---
+ .../btservice/ActiveDeviceManager.java        | 37 +++++++++++++++----
+ 1 file changed, 29 insertions(+), 8 deletions(-)
+
+diff --git a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
+index 02be60e..7b8d1ef 100644
+--- a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
++++ b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
+@@ -126,6 +126,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+     private static final long AIRPODS_FADE_STEP_MS = 40;
+     private final AirPodsDuckTracker mAirPodsDuck = new AirPodsDuckTracker();
+     private final Object mAirPodsDuckLock = new Object();
++    // Restores waiting for mAirPodsDuckLock: a fade down in progress stops for them.
++    private final java.util.concurrent.atomic.AtomicInteger mAirPodsRestoreWaiting =
++            new java.util.concurrent.atomic.AtomicInteger();
+ 
+     @GuardedBy("mLock")
+     private final List<BluetoothDevice> mA2dpConnectedDevices = new ArrayList<>();
+@@ -2256,15 +2259,27 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+      * stream volume of another output is none of ours).
+      */
+     boolean restoreAirPodsMusic(BluetoothDevice device) {
++        mAirPodsRestoreWaiting.incrementAndGet();
+         synchronized (mAirPodsDuckLock) {
++            mAirPodsRestoreWaiting.decrementAndGet();
+             if (!isAirPodsA2dpActive(device)) {
+-                mAirPodsDuck.forget(device.getAddress());
++                // The link went first: the lowered value must not stay the saved one.
++                AirPodsDuckTracker.Ducked ducked = mAirPodsDuck.pop(device.getAddress());
++                if (ducked != null
++                        && mStorage.getAvrcpVolume(device, -1) == ducked.lowered) {
++                    mStorage.setAvrcpVolume(device, ducked.original);
++                }
+                 return true;
+             }
+             int current = mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+             int original = mAirPodsDuck.restore(device.getAddress(), current);
+-            if (original != AirPodsDuckTracker.NONE) {
+-                fadeUpAirPodsMusic(device, current, original);
++            if (original != AirPodsDuckTracker.NONE
++                    && !fadeUpAirPodsMusic(device, current, original)) {
++                // Cut off by the link: the record is gone, so a step of this fade is saved.
++                int saved = mStorage.getAvrcpVolume(device, -1);
++                if (saved >= current && saved < original) {
++                    mStorage.setAvrcpVolume(device, original);
++                }
+             }
+             return true;
+         }
+@@ -2278,7 +2293,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+     private void fadeDownAirPodsMusic(
+             BluetoothDevice device, String address, long token, int from, int to) {
+         int expected = from;
+-        while (expected > to) {
++        while (expected > to && mAirPodsRestoreWaiting.get() == 0) {
+             if (!isAirPodsA2dpActive(device)) {
+                 mAirPodsDuck.abortFade(address, token);
+                 return;
+@@ -2313,15 +2328,20 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+         mAirPodsDuck.finishFade(address, token);
+     }
+ 
+-    /** One index at a time upward; stops if the owner changed the volume or A2DP is no longer active. */
+-    private void fadeUpAirPodsMusic(BluetoothDevice device, int from, int to) {
++    /**
++     * One index at a time upward; stops if the owner changed the volume or A2DP is no longer
++     * active.
++     *
++     * @return false when the fade stopped because A2DP is no longer active
++     */
++    private boolean fadeUpAirPodsMusic(BluetoothDevice device, int from, int to) {
+         int expected = from;
+         while (expected < to) {
+             if (!isAirPodsA2dpActive(device)) {
+-                return;
++                return false;
+             }
+             if (mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC) != expected) {
+-                return;
++                return true;
+             }
+             expected++;
+             mAudioManager.setStreamVolume(AudioManager.STREAM_MUSIC, expected, 0);
+@@ -2329,6 +2349,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+                 SystemClock.sleep(AIRPODS_FADE_STEP_MS);
+             }
+         }
++        return true;
+     }
+ 
+     @VisibleForTesting
+-- 
+2.47.3
+

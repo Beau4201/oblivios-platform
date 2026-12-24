@@ -1,0 +1,70 @@
+From ccf3bde52087c0dab8ff09d49e8c1da2b9e82268 Mon Sep 17 00:00:00 2001
+From: ObliviOS Build <build@oblivios.local>
+Date: Thu, 24 Dec 2026 04:34:14 +0100
+Subject: [PATCH] airpods: refuse an alias that draws nothing (AIR-AUD-21)
+
+A name of only combining marks or variation selectors passed the policy
+and showed as blank. A name now needs one character that is neither a
+non-spacing mark nor a space; a mark after a visible character stays.
+
+Consumers: isAllowed has one caller, AdapterService.setAirPodsAlias, which
+returns false to the app.
+Same pattern: AapCodec.isValidName in the app library has the same rule
+and is fixed under the same finding.
+---
+ .../android/bluetooth/btservice/AirPodsAliasPolicy.java  | 9 ++++++---
+ .../bluetooth/btservice/AirPodsAliasPolicyTest.java      | 3 +++
+ 2 files changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/android/app/src/com/android/bluetooth/btservice/AirPodsAliasPolicy.java b/android/app/src/com/android/bluetooth/btservice/AirPodsAliasPolicy.java
+index 5904398..2520149 100644
+--- a/android/app/src/com/android/bluetooth/btservice/AirPodsAliasPolicy.java
++++ b/android/app/src/com/android/bluetooth/btservice/AirPodsAliasPolicy.java
+@@ -24,7 +24,7 @@ import java.nio.charset.StandardCharsets;
+  * no leading or trailing white space, and none of the control, format, private-use, surrogate,
+  * unassigned, line-separator or paragraph-separator characters. Also refused: a name that starts or ends in
+  * a space separator (String#strip leaves a no-break space) and the code points that draw nothing (Hangul
+- * fillers, Khmer inherent vowels, the Braille blank).
++ * fillers, Khmer inherent vowels, the Braille blank), and a name of only combining marks and spaces.
+  */
+ final class AirPodsAliasPolicy {
+     static final int MAX_BYTES = 32;
+@@ -44,6 +44,8 @@ final class AirPodsAliasPolicy {
+                         == Character.SPACE_SEPARATOR) {
+             return false;
+         }
++        // A combining mark or a variation selector draws nothing on its own.
++        boolean draws = false;
+         for (int i = 0; i < alias.length(); i += Character.charCount(alias.codePointAt(i))) {
+             if (isBlankLooking(alias.codePointAt(i))) {
+                 return false;
+@@ -58,10 +60,11 @@ final class AirPodsAliasPolicy {
+                         Character.PARAGRAPH_SEPARATOR -> {
+                     return false;
+                 }
+-                default -> {}
++                case Character.NON_SPACING_MARK, Character.SPACE_SEPARATOR -> {}
++                default -> draws = true;
+             }
+         }
+-        return true;
++        return draws;
+     }
+ 
+     private static boolean isBlankLooking(int cp) {
+diff --git a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsAliasPolicyTest.java b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsAliasPolicyTest.java
+index d6265b1..10e621e 100644
+--- a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsAliasPolicyTest.java
++++ b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsAliasPolicyTest.java
+@@ -58,5 +58,8 @@ public class AirPodsAliasPolicyTest {
+         assertFalse(AirPodsAliasPolicy.isAllowed("\u3164"));
+         assertFalse(AirPodsAliasPolicy.isAllowed("\u2800"));
+         assertFalse(AirPodsAliasPolicy.isAllowed("a\u3164b"));
++        assertFalse(AirPodsAliasPolicy.isAllowed("\u034f"));
++        assertFalse(AirPodsAliasPolicy.isAllowed("\ufe0f \ufe00"));
++        assertTrue(AirPodsAliasPolicy.isAllowed("a \u2764\ufe0f"));
+     }
+ }
+-- 
+2.47.3
+
