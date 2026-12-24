@@ -81,17 +81,22 @@ static void names() {
     CHECK(l.masksName("ADS.Example.COM"));
     CHECK(l.masksName("ads.example.com."));
     CHECK(!l.masksName("ads.example.com.."));
-    // names that cannot be host names of the list are never masked
+    // an empty name or one over 253 bytes is no query name; inside it every segment counts, also an empty one or one
+    // over 63 bytes: a wire label can hold a dot, and its length is the wire reader's business (CMP-AUD-23)
     CHECK(!l.masksName(""));
     CHECK(!l.masksName("."));
-    CHECK(!l.masksName("a..ads.example.com"));
-    CHECK(!l.masksName(".ads.example.com"));
+    CHECK(l.masksName("a..ads.example.com"));
+    CHECK(l.masksName(".ads.example.com"));
+    // no row of the sample holds these: a longer label is another domain
     CHECK(!l.masksName("-ads.example.com"));
     CHECK(!l.masksName("ads_.example.com"));
     CHECK(!l.masksName(std::string("ads.example.com\0x", 16)));
-    CHECK(!l.masksName("\xc3\xa9.ads.example.com"));
-    CHECK(!l.masksName(std::string(64, 'a') + ".ads.example.com"));
-    CHECK(l.masksName(std::string(63, 'a') + ".ads.example.com"));
+    // a DNS label holds any byte: an odd one below a masked row does not take the name out of the list (CMP-AUD-23)
+    for (const char* odd : {"-x", "x-", "a b", "*", "x/y", "\xc3\xa9", "\x01"}) {
+        CHECK(l.masksName(std::string(odd) + ".ads.example.com"));
+    }
+    CHECK(l.masksName(std::string("a\0b.ads.example.com", 19)));
+    CHECK(l.masksName(std::string(64, 'a') + ".ads.example.com"));
     // 253 bytes is the longest name; a masked suffix does not rescue a longer one
     std::string longest = std::string(60, 'a') + "." + std::string(60, 'b') + "." + std::string(60, 'c') + "." +
                           std::string(60, 'd') + ".ads.example.com";  // 60*4 + 4 + 15 = 259
@@ -139,12 +144,20 @@ static void lists() {
     // the characters of a label, at both ends of each range, as a row and as a name
     CHECK(l.parse("exit-mask-list\t1\naz-09.zz-z.com\t5\tx\n"));
     CHECK(l.masksName("az-09.zz-z.com") && l.masksName("AZ-09.ZZ-Z.COM") && l.masksName("x.Az-09.zZ-z.com"));
-    for (const char* bad : {"`z.", "{z.", "/9.", ":9.", "[z.", "@z.", "x-.", "-x.", "."}) {
-        CHECK(!l.masksName(std::string(bad) + "az-09.zz-z.com"));
+    for (const char* odd : {"`z.", "{z.", "/9.", ":9.", "[z.", "@z.", "x-.", "-x."}) {
+        CHECK(l.masksName(std::string(odd) + "az-09.zz-z.com"));
+    }
+    CHECK(l.masksName(".az-09.zz-z.com"));
+    for (const char* bad : {"`", "{", "/", ":", "[", "@", "_", " "}) {  // a row stays a host name
+        ExitMaskList row;
+        CHECK(!row.parse(std::string("exit-mask-list\t1\n") + bad + "a.com\t1\tx\n"));
     }
     // Audit H3: valid DNS query names containing underscores are masked; list-file rows stay strict.
     CHECK(l.masksName("_z.az-09.zz-z.com") && l.masksName("z_.az-09.zz-z.com") && l.masksName("_443._https.az-09.zz-z.com"));
     CHECK(!l.parse("exit-mask-list\t1\n_a.com\t1\tA\n"));
+    // a label of 63 bytes is a row, one of 64 is not
+    CHECK(l.parse("exit-mask-list\t1\n" + std::string(63, 'a') + ".com\t1\tx\n"));
+    CHECK(!l.parse("exit-mask-list\t1\n" + std::string(64, 'a') + ".com\t1\tx\n"));
     // a domain of 253 bytes is a row, one of 254 is not
     const std::string d253 = std::string(63, 'a') + "." + std::string(63, 'b') + "." + std::string(63, 'c') + "." + std::string(61, 'd');
     CHECK(d253.size() == 253);
@@ -229,8 +242,12 @@ static void queries() {
     const std::string skipped = std::string(63, 'x') + "." + std::string(63, 'x') + "." + std::string(63, 'x') + "." +
                                 std::string(63, 'y') + ".ads.example.com";
     CHECK(skipped.size() > 253 && !l.masksQuery(query(skipped)) && !l.masksName(skipped));
-    // a label with a dot byte or an upper-case letter in it is read as written
+    // an upper-case letter is read as written
     CHECK(l.masksQuery(query("ADS.EXAMPLE.COM")));
+    // a dot byte inside a wire label: the labels of the listed name still match (CMP-AUD-23)
+    std::vector<uint8_t> dotted = query("aa.ads.example.com");
+    dotted[14] = '.';  // the first label is "a."
+    CHECK(l.masksQuery(dotted));
     // an empty list masks nothing and costs nothing
     ExitMaskList empty;
     CHECK(!empty.masksQuery(query("ads.example.com")));

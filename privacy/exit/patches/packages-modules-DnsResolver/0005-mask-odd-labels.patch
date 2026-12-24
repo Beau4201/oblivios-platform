@@ -1,0 +1,47 @@
+From 2ee15be5306d4df31f64e22cf79d70406bc132fb Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 16:30:29 +0100
+Subject: [PATCH] resolver: hold a query name to the lengths only (CMP-AUD-23)
+
+---
+ ExitMaskList.cpp | 11 +++--------
+ 1 file changed, 3 insertions(+), 8 deletions(-)
+
+diff --git a/ExitMaskList.cpp b/ExitMaskList.cpp
+index a148345..8418480 100644
+--- a/ExitMaskList.cpp
++++ b/ExitMaskList.cpp
+@@ -21,10 +21,6 @@ bool isLabelChar(char c) {
+     return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
+ }
+ 
+-bool isQueryLabelChar(char c) {
+-    return isLabelChar(c) || c == '_';
+-}
+-
+ // Lower-case letters, digits and hyphens in labels of 1 to 63 bytes without a hyphen at either end, joined by dots.
+ bool isValidDomain(std::string_view d) {
+     if (d.empty() || d.size() > kMaxDomain) return false;
+@@ -39,16 +35,15 @@ bool isValidDomain(std::string_view d) {
+     }
+ }
+ 
+-// Query-name validation (audit H3): permits underscores ('_') in DNS labels so valid DNS names like
+-// `_443._https.tracker.com` or `pixel_v2.doubleclick.net` cannot bypass masking; list-file rows stay strict.
++// ObliviOS (ADR-181): a query name is held to the lengths only. A DNS label holds any byte, and a name that is not
++// looked up goes direct, so no byte of it may take it out of the list; list-file rows stay strict.
+ bool isValidQueryDomain(std::string_view d) {
+     if (d.empty() || d.size() > kMaxDomain) return false;
+     size_t start = 0;
+     for (;;) {
+         const size_t dot = d.find('.', start);
+         const std::string_view label = d.substr(start, dot == std::string_view::npos ? dot : dot - start);
+-        if (label.empty() || label.size() > kMaxLabel || label.front() == '-' || label.back() == '-') return false;
+-        if (!std::all_of(label.begin(), label.end(), isQueryLabelChar)) return false;
++        if (label.empty() || label.size() > kMaxLabel) return false;
+         if (dot == std::string_view::npos) return true;
+         start = dot + 1;
+     }
+-- 
+2.47.3
+
