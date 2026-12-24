@@ -21,6 +21,7 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`), ADR-456 (`2026-12-15-setup-s
 | `0011-delete-the-profiles-before-the-owner-copy.patch` | Third-review fix (`AP-REV-21`, owner choice "profiles first") | `AppUninstallButton.uninstallNow` deletes the profiles first and the owner's copy after them (still the same 15 s wait, one-run guard and `app_profile_error_change` toast). When a profile cannot be deleted, the owner's copy stays and the run can be repeated; before, the owner's copy was gone and a profile stayed behind with no row to retry from. A profile that was deleted does not come back when the removal of the owner's copy fails. Kotlin: no compile gate for this module here, so the change is read, not compiled; no host test reaches it. Applies after `0010`. Not landed, not built. |
 | `0012-read-the-slot-package-on-the-notification-page.patch` | Delta-review fix (`AP-REV-26`) | `frameworks-base/0025` opens the notification page of a slot app in the owner's Settings, and `findPackageInfo` read the owner's copy there (`hsu_app_management` is off), so every switch wrote the owner's app. The package is now read for the user of the uid when that is not the current user, and the app's own "more settings" link is queried and started as that user (`AppLinkPreferenceController`). Type-checked: `javac` of the changed files against the emulator build's `Settings-core`, base and head clean, a planted error fails. No host test reaches it. Landed on the emulator tree 2026-12-17 (`packages/apps/Settings` `f2d4ea24f0c5` to `7c8e48145e03`); not built. |
 | `0013-keep-the-sub-pages-of-a-slot-app-out-of-the-slot.patch` | Delta-review fix (`AP-REV-27`) | `SubSettingLauncher` started a sub-page as the user of the app; in a slot every Settings component is disabled (ADR-479), so a tap on a slot app's conversation crashed Settings. `AppSlotPageRouting`: the app, channel and conversation notification pages open in the current user (they read the uid of their arguments); every other sub-page asked for a slot does not open, because it reads the current user's package. Host copy and test in `privacy/app-profiles/settings/` (`7 checks passed`, `7 of 7 mutants killed`); `javac` as for `0012`. The wiring in `SubSettingLauncher` has no host test and `SubSettingLauncherTest` was not run. Landed on the emulator tree 2026-12-17 (`packages/apps/Settings` `f2d4ea24f0c5` to `7c8e48145e03`); not built. |
+| `0014-app-profiles-pages-as-settings-pages.patch` | Design ADR-507 | The setup-style screens become Settings pages: overview, choice of an app, add page, profile page, delete dialog and two explanation pages (`AppProfilesPageActivity`, `AppProfilesPageFragment`). The exported activities keep their names, permission and extras; the new ones are not exported. The delete dialog no longer says that the files are erased. Applies after `0013`. Landed on the emulator tree 2026-12-24; not built. |
 
 The uninstall choice is in `AppUninstallButton` of Settings, not in `PackageInstaller` as `packages-modules-permission/SOURCE.md`
 planned: Settings starts the uninstall and knows the profiles, and `PackageInstaller` has no reason to call the service.
@@ -54,13 +55,16 @@ checked by the compiler: the module build is their first compile. Not built, not
 files carry 179 errors at the base already (unresolved `R` and module symbols), so the check shows only that no error is added
 there; with a planted error in every changed file it fails for all five files of the two series.
 
-## Pages of ADR-507: written, not exported (2026-12-23)
+## Pages of ADR-507: patch `0014` (2026-12-24)
 
-The pages that replace the setup-style screens are not a patch of this series yet. They are a commit on branch `base` of the
-draft repository `.worktrees/app-profiles-pages` (made with `git init`, base `packages/apps/Settings` `b1610113ffc` of the
-emulator tree): never type-checked, compiled, landed or seen on a screen. Their one class without framework code,
-`ProfilePageModel`, has its host copy and test in `privacy/app-profiles/settings/` (`run.sh` passes, `mutate.py` 9 of 9
-mutants killed, 2026-12-23).
+`0014` replaces the setup-style screens with Settings pages: one collapsing-toolbar page base and preference fragments.
+Landed on the emulator tree 2026-12-24 (`packages/apps/Settings` `b1610113ffc` to `a10a3dace7b`); not on the build server's
+tree, not built, not seen on a screen. Checks of 2026-12-24 `[measured]`: `javac` of 14 Java files and `kotlinc` of 3 Kotlin
+files against the module jar of the emulator build with its old `appprofiles` classes removed, both failing on a planted
+error; `aapt2 compile` of the 13 changed resource files; no reference left to the 40 removed resource names. The first run
+found `@drawable/ic_smartphone`, which does not exist, in one class and two XML files: the module build would have failed.
+`ProfilePageModel` has its host copy and test in `privacy/app-profiles/settings/` (`run.sh` passes, `mutate.py` 9 of 9
+mutants killed). No test reaches the pages. The review of this patch is the owner's.
 
 ## Apply
 
