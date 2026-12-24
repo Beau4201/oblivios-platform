@@ -2,7 +2,7 @@
 
 `packages-modules-connectivity/0003` (written 2026-12-24, `CMP-AUD-02`): `BpfNetMaps` read the pre-rename key, so
 `oblivios_loopback_open=1` did nothing. Checked: `git apply --check` on `Connectivity@ee8b6d717a`. No host test reaches the
-read; not built, not run.
+read; on the emulator tree since 2026-12-24, not built, not run.
 
 Design: `docs/superpowers/specs/2026-10-18-linkability-kills-design.md` in `freeholdos-foundation`. Patches 0001 to 0005 of `frameworks-base`, `packages-modules-connectivity/0001` and `system-sepolicy/0001` were authored 2026-10-18 in the disposable repositories under `.worktrees/linkability-2`; `frameworks-base/0006`, `0007` and `packages-providers-mediaprovider/0001` after the whole-branch review, under `.worktrees/linkability-3` and `linkability-3-mp`. All ten are landed on the build server (branch `freeholdos-2026100600` in each project) and module-built (`LNK-011`); no image carries them.
 
