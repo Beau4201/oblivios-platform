@@ -88,20 +88,15 @@ internal class FindSoundController(
                 },
                 main,
             )
+            // Played before it is published: nothing else holds the track yet, and no lock is held.
+            t.setVolume(FindSoundPolicy.gainAt(0))
+            t.play()
             synchronized(lock) {
+                // A pod in an ear or the end of the session: the finally block releases the track.
                 if (!availableLocked()) return false
                 track = t
                 startedAt = SystemClock.elapsedRealtime()
                 playing = true
-                try {
-                    t.setVolume(FindSoundPolicy.gainAt(0))
-                    t.play()
-                } catch (e: RuntimeException) {
-                    // Not playing: leave no "playing" state and no track behind.
-                    playing = false
-                    track = null
-                    throw e
-                }
                 unstartedTrack = null
             }
             main.postDelayed(tick, TICK_MS)
