@@ -1,0 +1,127 @@
+From f3b203ea7a40e4dd22a305d5c763da103d57530b Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 19:29:58 +0100
+Subject: [PATCH] fix: give the clipboard decoy a time and a classification
+ (TW2-REV-16)
+
+The decoy clip had timestamp 0 and no classification status, which no
+copied clip has. An app now gets one clip per uid, stamped 1 to 20
+minutes back and never before the boot, made anew after the auto-clear
+hour, and classified by the code that classifies a copied clip. It lives
+in the user's clipboard object, so it goes where that goes.
+
+Consumers: tripwireDeniedRead now instance method, its 5 sites are in
+ClipboardImpl (getPrimaryClip twice, getPrimaryClipDescription,
+hasPrimaryClip, hasClipboardText), all return as before. doClassification
+is posted only by startClassificationLocked; a decoy is never primaryClip,
+so it takes its own branch and no listener is told. tripwireDecoyLocked
+has one caller. getClipboardLocked answers null for a user that does not
+run, else makes the object.
+Same pattern: no other place makes a ClipData for an app that did not set
+one.
+Kept: Clipboard.tripwireDecoys is memory only; empty after a restart;
+removed with the Clipboard on user stop and device removal; read and
+written under mLock.
+Failures: user not running gives no clip; until classification ends the
+status is not complete, as for a fresh copy.
+Not run: the tree has no clipboard unit test and no build was asked for.
+---
+ .../server/clipboard/ClipboardService.java    | 47 ++++++++++++++++++-
+ 1 file changed, 45 insertions(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/clipboard/ClipboardService.java b/services/core/java/com/android/server/clipboard/ClipboardService.java
+index d8a70a9..75936a5 100644
+--- a/services/core/java/com/android/server/clipboard/ClipboardService.java
++++ b/services/core/java/com/android/server/clipboard/ClipboardService.java
+@@ -97,6 +97,7 @@ import android.util.IntArray;
+ import android.util.Pair;
+ import android.util.SafetyProtectionUtils;
+ import android.util.Slog;
++import android.util.SparseArray;
+ import android.util.SparseArrayMap;
+ import android.util.SparseBooleanArray;
+ import android.util.SparseLongArray;
+@@ -124,6 +125,7 @@ import com.android.server.wm.WindowManagerInternal;
+ 
+ import java.util.HashSet;
+ import java.util.List;
++import java.util.concurrent.ThreadLocalRandom;
+ import java.util.concurrent.TimeUnit;
+ import java.util.function.Consumer;
+ 
+@@ -356,6 +358,9 @@ public class ClipboardService extends SystemService {
+         /** The text classifier session that is used to annotate the text in the primary clip. */
+         TextClassifier mTextClassifier;
+ 
++        /** ObliviOS (ADR-471): per uid the decoy clip that app was given; gone with this user's clipboard. */
++        final SparseArray<ClipData> tripwireDecoys = new SparseArray<>();
++
+         Clipboard(int userId, int deviceId) {
+             this.userId = userId;
+             this.deviceId = deviceId;
+@@ -1282,6 +1287,14 @@ public class ClipboardService extends SystemService {
+             if (clipboard == null) {
+                 return;
+             }
++            // ObliviOS (ADR-471): a decoy clip gets the scores and links of a copied one; nobody is told.
++            if (clipboard.tripwireDecoys.indexOfValue(clip) >= 0) {
++                clip.getDescription().setConfidenceScores(confidences);
++                if (!links.getLinks().isEmpty()) {
++                    clip.getItemAt(0).setTextLinks(links);
++                }
++                return;
++            }
+             if (clipboard.primaryClip == clip) {
+                 applyClassificationAndSendBroadcastLocked(
+                         clipboard, confidences, links, classifier);
+@@ -1959,7 +1972,7 @@ public class ClipboardService extends SystemService {
+      * ObliviOS (ADR-449, ADR-471): counts one silent denied read and returns the decoy clip of an app that is served
+      * one, else null. A real paste never comes here, and nothing here writes the clipboard.
+      */
+-    private static ClipData tripwireDeniedRead(int uid, String pkg) {
++    private ClipData tripwireDeniedRead(int uid, String pkg) {
+         if (UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {
+             return null;
+         }
+@@ -1974,7 +1987,37 @@ public class ClipboardService extends SystemService {
+                 == com.android.server.tripwire.DecoyPolicy.DECOY_SUBSTITUTE ? tw.decoyClipText(uid) : null;
+         tw.recordTouch(uid, pkg, com.android.server.tripwire.SurfaceCatalog.CHANNEL_CLIPBOARD_SILENT,
+                 true, text != null, text != null);
+-        return text == null ? null : ClipData.newPlainText(null, text);
++        if (text == null) {
++            return null;
++        }
++        synchronized (mLock) {
++            return tripwireDecoyLocked(uid, text);
++        }
++    }
++
++    /**
++     * ObliviOS (ADR-471): the decoy is stamped and classified as a copied clip is, and stays one clip while its
++     * text is the same, so neither its time nor its status tells it apart.
++     */
++    @GuardedBy("mLock")
++    private ClipData tripwireDecoyLocked(int uid, String text) {
++        final int userId = UserHandle.getUserId(uid);
++        final Clipboard clipboard = getClipboardLocked(userId, DEVICE_ID_DEFAULT);
++        if (clipboard == null) {
++            return null;
++        }
++        final long now = System.currentTimeMillis();
++        ClipData clip = clipboard.tripwireDecoys.get(uid);
++        if (clip == null || !text.contentEquals(clip.getItemAt(0).getText())
++                || now - clip.getDescription().getTimestamp() >= DEFAULT_CLIPBOARD_TIMEOUT_MILLIS) {
++            clip = ClipData.newPlainText(null, text);
++            // Copied 1 to 20 minutes ago, never before the boot: a clipboard does not outlive it.
++            final long age = ThreadLocalRandom.current().nextLong(60_000L, 1_200_000L);
++            clip.getDescription().setTimestamp(now - Math.min(age, SystemClock.elapsedRealtime()));
++            startClassificationLocked(clip, userId, DEVICE_ID_DEFAULT);
++            clipboard.tripwireDecoys.put(uid, clip);
++        }
++        return clip;
+     }
+ 
+     /** ObliviOS (ADR-449): write-only Tripwire notification for a read that returns the clip. */
+-- 
+2.47.3
+
