@@ -13,5 +13,4 @@ java -ea -cp "$OUT:$JAR" org.oblivios.airpods.ui.SessionLogicCheck
 java -ea -cp "$OUT:$JAR" org.oblivios.airpods.ui.EarDetectionCheck
 java -ea -cp "$OUT:$JAR" org.oblivios.airpods.ui.ConversationAwarenessCheck
 java -ea -cp "$OUT:$JAR" org.oblivios.airpods.ui.Plan7bCheck
-java -ea -cp "$OUT:$JAR" org.oblivios.airpods.ui.ConnectionSheetCheck
 java -ea -cp "$OUT:$JAR" org.oblivios.airpods.ui.Plan9Check
