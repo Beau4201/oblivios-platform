@@ -1,0 +1,171 @@
+From 7c5903719d0c055bd394f22e32b99c8830b1aa3c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 16:04:01 +0100
+Subject: [PATCH] app-profiles: profile actions in the taskbar and Recents
+ menus
+
+Consumers: APP_PROFILE_ADD, _EDIT and _DELETE are still listed by QuickstepLauncher.getSupportedShortcuts and behave as before for application icons; they also admit ITEM_TYPE_TASK. getSystemShortcuts of the taskbar and the per-task factory list get the three actions.
+Same pattern: pinned deep shortcuts, folders and widgets still get no profile action.
+---
+ .../com/android/launcher3/dagger/Modules.kt   |  1 +
+ .../taskbar/TaskbarPopupController.java       |  4 ++
+ .../quickstep/TaskShortcutFactory.java        | 33 ++++++++++++++++
+ .../launcher3/popup/SystemShortcut.java       | 39 ++++++++++++++-----
+ 4 files changed, 67 insertions(+), 10 deletions(-)
+
+diff --git a/quickstep/src/com/android/launcher3/dagger/Modules.kt b/quickstep/src/com/android/launcher3/dagger/Modules.kt
+index 2d8c318..82f7f4c 100644
+--- a/quickstep/src/com/android/launcher3/dagger/Modules.kt
++++ b/quickstep/src/com/android/launcher3/dagger/Modules.kt
+@@ -336,6 +336,7 @@ object TaskOverlayModule {
+     ): List<TaskShortcutFactory> =
+         listOf(
+             TaskShortcutFactory.APP_INFO,
++            TaskShortcutFactory.APP_PROFILES,
+             TaskShortcutFactory.SPLIT_SELECT,
+             TaskShortcutFactory.PIN,
+             TaskShortcutFactory.INSTALL,
+diff --git a/quickstep/src/com/android/launcher3/taskbar/TaskbarPopupController.java b/quickstep/src/com/android/launcher3/taskbar/TaskbarPopupController.java
+index facc782..39840c4 100644
+--- a/quickstep/src/com/android/launcher3/taskbar/TaskbarPopupController.java
++++ b/quickstep/src/com/android/launcher3/taskbar/TaskbarPopupController.java
+@@ -141,6 +141,10 @@ public class TaskbarPopupController implements TaskbarControllers.LoggableTaskba
+         // here will reflect in the popup
+         ArrayList<SystemShortcut.Factory<BaseTaskbarContext>> shortcuts = new ArrayList<>();
+         shortcuts.add(APP_INFO);
++        // ObliviOS (ADR-456): the App Profiles actions of the home screen, also on a taskbar icon.
++        shortcuts.add(SystemShortcut::appProfileAdd);
++        shortcuts.add(SystemShortcut::appProfileEdit);
++        shortcuts.add(SystemShortcut::appProfileDelete);
+         if (mControllers.taskbarStashController.isInOverview()
+             ||!mControllers.taskbarDesktopModeController
+                 .shouldShowDesktopTasksInTaskbar(mContext.getDisplayId())) {
+diff --git a/quickstep/src/com/android/quickstep/TaskShortcutFactory.java b/quickstep/src/com/android/quickstep/TaskShortcutFactory.java
+index 1f7db18..8e05ca6 100644
+--- a/quickstep/src/com/android/quickstep/TaskShortcutFactory.java
++++ b/quickstep/src/com/android/quickstep/TaskShortcutFactory.java
+@@ -60,6 +60,7 @@ import com.android.systemui.shared.recents.view.RecentsTransition;
+ import com.android.systemui.shared.system.ActivityManagerWrapper;
+ import com.android.wm.shell.shared.desktopmode.DesktopModeStatus;
+ 
++import java.util.ArrayList;
+ import java.util.Collections;
+ import java.util.List;
+ import java.util.function.Function;
+@@ -124,6 +125,38 @@ public interface TaskShortcutFactory {
+         }
+     };
+ 
++    // ObliviOS (ADR-456): the App Profiles actions of the home screen, also in the menu of a Recents card.
++    TaskShortcutFactory APP_PROFILES = new TaskShortcutFactory() {
++        @Override
++        public List<SystemShortcut> getShortcuts(RecentsViewContainer container,
++                TaskContainer taskContainer) {
++            TaskView taskView = taskContainer.getTaskView();
++            var item = taskContainer.getItemInfo();
++            List<SystemShortcut> actions = new ArrayList<>(2);
++            SystemShortcut<RecentsViewContainer> add =
++                    SystemShortcut.appProfileAdd(container, item, taskView);
++            SystemShortcut<RecentsViewContainer> edit =
++                    SystemShortcut.appProfileEdit(container, item, taskView);
++            SystemShortcut<RecentsViewContainer> delete =
++                    SystemShortcut.appProfileDelete(container, item, taskView);
++            if (add != null) {
++                actions.add(add);
++            }
++            if (edit != null) {
++                actions.add(edit);
++            }
++            if (delete != null) {
++                actions.add(delete);
++            }
++            return actions;
++        }
++
++        @Override
++        public boolean showForGroupedTask() {
++            return true;
++        }
++    };
++
+     TaskShortcutFactory STORAGE_SCOPES = new TaskShortcutFactory() {
+         @Nullable
+         @Override
+diff --git a/src/com/android/launcher3/popup/SystemShortcut.java b/src/com/android/launcher3/popup/SystemShortcut.java
+index fc9576b..e5a2899 100644
+--- a/src/com/android/launcher3/popup/SystemShortcut.java
++++ b/src/com/android/launcher3/popup/SystemShortcut.java
+@@ -354,14 +354,27 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
+     /**
+      * oblivios: the App Profiles actions of the long-press menu (ADR-371, ADR-456). An app of the owner can get a
+      * profile; the icon of a profile can be edited or deleted. The pages are in Settings, which holders of
+-     * READ_APP_PROFILES (this app) may start (AP-12). Only application icons (never pinned deep shortcuts, AP-17).
++     * READ_APP_PROFILES (this app) may start (AP-12). Only application icons and Recents tasks (never pinned deep
++     * shortcuts, AP-17). The methods are generic so that the home screen, the taskbar and Recents use the same three.
+      */
+-    public static final Factory<ActivityContext> APP_PROFILE_ADD = (context, itemInfo, view) -> {
++    public static final Factory<ActivityContext> APP_PROFILE_ADD = SystemShortcut::appProfileAdd;
++    public static final Factory<ActivityContext> APP_PROFILE_EDIT = SystemShortcut::appProfileEdit;
++    public static final Factory<ActivityContext> APP_PROFILE_DELETE = SystemShortcut::appProfileDelete;
++
++    private static boolean isAppOrTask(ItemInfo itemInfo) {
++        return itemInfo.itemType == com.android.launcher3.LauncherSettings.Favorites.ITEM_TYPE_APPLICATION
++                || itemInfo.itemType == com.android.launcher3.LauncherSettings.Favorites.ITEM_TYPE_TASK;
++    }
++
++    /** "Add profile…" for an app of the owner that can have one and is no profile itself. */
++    @Nullable
++    public static <T extends ActivityContext> SystemShortcut<T> appProfileAdd(T context, ItemInfo itemInfo,
++            View view) {
+         final String pkg = itemInfo.getTargetPackage();
+         final Context c = context.asContext();
+         final boolean system = itemInfo instanceof ItemInfoWithIcon icon
+                 && (icon.runtimeStatusFlags & ItemInfoWithIcon.FLAG_SYSTEM_YES) != 0;
+-        if (itemInfo.itemType != com.android.launcher3.LauncherSettings.Favorites.ITEM_TYPE_APPLICATION
++        if (!isAppOrTask(itemInfo)
+                 || AppProfiles.profileOf(c, pkg, itemInfo.user) != null
+                 || !AppProfiles.canAddFor(c, pkg, itemInfo.user, system)) {
+             return null;
+@@ -369,10 +382,13 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
+         return new AppProfileShortcut<>(R.drawable.ic_app_profile_add,
+                 R.string.app_profile_shortcut_add, context, itemInfo, view,
+                 AppProfiles.addIntent(pkg));
+-    };
++    }
+ 
+-    public static final Factory<ActivityContext> APP_PROFILE_EDIT = (context, itemInfo, view) -> {
+-        if (itemInfo.itemType != com.android.launcher3.LauncherSettings.Favorites.ITEM_TYPE_APPLICATION) {
++    /** "Edit profile" for the icon or task of a profile. */
++    @Nullable
++    public static <T extends ActivityContext> SystemShortcut<T> appProfileEdit(T context, ItemInfo itemInfo,
++            View view) {
++        if (!isAppOrTask(itemInfo)) {
+             return null;
+         }
+         final AppProfileInfo profile = AppProfiles.profileOf(
+@@ -380,10 +396,13 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
+         return profile == null ? null : new AppProfileShortcut<>(R.drawable.ic_app_profile_edit,
+                 R.string.app_profile_shortcut_edit, context, itemInfo, view,
+                 AppProfiles.editIntent(profile));
+-    };
++    }
+ 
+-    public static final Factory<ActivityContext> APP_PROFILE_DELETE = (context, itemInfo, view) -> {
+-        if (itemInfo.itemType != com.android.launcher3.LauncherSettings.Favorites.ITEM_TYPE_APPLICATION) {
++    /** "Delete profile" for the icon or task of a profile; the page it opens asks first. */
++    @Nullable
++    public static <T extends ActivityContext> SystemShortcut<T> appProfileDelete(T context, ItemInfo itemInfo,
++            View view) {
++        if (!isAppOrTask(itemInfo)) {
+             return null;
+         }
+         final AppProfileInfo profile = AppProfiles.profileOf(
+@@ -391,7 +410,7 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
+         return profile == null ? null : new AppProfileShortcut<>(R.drawable.ic_app_profile_delete,
+                 R.string.app_profile_shortcut_delete, context, itemInfo, view,
+                 AppProfiles.deleteIntent(profile));
+-    };
++    }
+ 
+     public static class AppProfileShortcut<T extends ActivityContext> extends SystemShortcut<T> {
+         private final Intent mIntent;

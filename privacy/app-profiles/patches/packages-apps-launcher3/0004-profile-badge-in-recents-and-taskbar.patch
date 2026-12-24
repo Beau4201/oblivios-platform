@@ -1,0 +1,164 @@
+From a39caaa998ce0996ebb7e6da9237b50c94f7bb00 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 16:04:01 +0100
+Subject: [PATCH] app-profiles: badge and name a profile in Recents, taskbar
+ and split
+
+Running-app icons of Recents, the taskbar and the switcher all come from TaskIconCache, which set no profile badge; the spoken label named the badge of the user type instead of the profile.
+
+Consumers: TaskIconCache.getIcon, getIconInBackground and getBitmapInfoInBackground (TasksRepository, TaskbarRecentAppsController, KeyboardQuickSwitchController, SplitWithKeyboardShortcutController) get the badged entry; getBadgedContentDescription has one caller, TaskIconCache.
+Same pattern: notification bubbles draw their own badge and are not changed.
+---
+ .../com/android/quickstep/TaskIconCache.kt    | 29 ++++++++++++++++---
+ .../split/SplitToWorkspaceController.java     |  5 ++--
+ .../android/quickstep/util/IconLabelUtil.kt   | 18 ++++++++----
+ 3 files changed, 41 insertions(+), 11 deletions(-)
+
+diff --git a/quickstep/src/com/android/quickstep/TaskIconCache.kt b/quickstep/src/com/android/quickstep/TaskIconCache.kt
+index fa1bd8e..3513286 100644
+--- a/quickstep/src/com/android/quickstep/TaskIconCache.kt
++++ b/quickstep/src/com/android/quickstep/TaskIconCache.kt
+@@ -26,6 +26,7 @@ import androidx.annotation.WorkerThread
+ import androidx.core.graphics.drawable.toDrawable
+ import com.android.launcher3.R
+ import com.android.launcher3.Utilities
++import com.android.launcher3.appprofiles.AppProfiles
+ import com.android.launcher3.concurrent.annotations.Ui
+ import com.android.launcher3.dagger.ApplicationContext
+ import com.android.launcher3.display.DisplayController
+@@ -110,7 +111,7 @@ constructor(
+         }
+ 
+         // Return from cache if present
+-        bitmapInfoCache.getAndInvalidateIfModified(task.key)?.let {
++        cachedEntry(task.key)?.let {
+             return it.toTaskCacheEntry(context)
+         }
+ 
+@@ -169,7 +170,7 @@ constructor(
+         callbackExecutor: Executor,
+         callback: GetTaskBitmapInfoCallback,
+     ): CancellableTask<*>? {
+-        bitmapInfoCache.getAndInvalidateIfModified(task.key)?.let {
++        cachedEntry(task.key)?.let {
+             task.titleDescription = it.contentDescription
+             task.title = it.title
+             callbackExecutor.execute {
+@@ -217,16 +218,31 @@ constructor(
+         }
+     }
+ 
++    // ObliviOS (ADR-371): the owner can rename a profile or change its badge, and the list of profiles can arrive after an
++    // icon was made: an entry of another name or badge is not used.
++    private fun cachedEntry(key: TaskKey): TaskBitmapInfoCacheEntry? =
++        bitmapInfoCache.getAndInvalidateIfModified(key)?.takeIf { it.profile == profileMark(key) }
++
++    private fun profileMark(key: TaskKey): ProfileMark {
++        val user = UserHandle.of(key.userId)
++        return ProfileMark(
++            AppProfiles.badgeOf(context, key.packageName, user),
++            AppProfiles.labelOf(context, key.packageName, user),
++        )
++    }
++
+     @WorkerThread
+     private fun getBitmapInfoCacheEntry(task: Task): TaskBitmapInfoCacheEntry {
+         val key = task.key
+         val activityInfo =
+             PackageManagerWrapper.getInstance().getActivityInfo(key.component, key.userId)
+-        val bitmapInfo = getBitmapInfo(task)
++        // ObliviOS (ADR-456): a task of a profile slot carries the profile's badge.
++        val profile = profileMark(key)
++        val bitmapInfo = getBitmapInfo(task).withProfileBadge(profile.badge)
+ 
+         return (if (activityInfo == null) {
+                 // Skip loading the content description if the activity no longer exists
+-                TaskBitmapInfoCacheEntry(bitmapInfo)
++                TaskBitmapInfoCacheEntry(bitmapInfo, profile = profile)
+             } else {
+                 TaskBitmapInfoCacheEntry(
+                     bitmapInfo,
+@@ -237,6 +253,7 @@ constructor(
+                         task.taskDescription,
+                     ),
+                     Utilities.trim(activityInfo.loadLabel(context.packageManager)),
++                    profile,
+                 )
+             })
+             .also { bitmapInfoCache.put(task.key, it) }
+@@ -299,10 +316,14 @@ constructor(
+         val title: String = "",
+     )
+ 
++    /** What of the App Profile of a task is in its cache entry. */
++    private data class ProfileMark(val badge: Int, val label: String?)
++
+     private data class TaskBitmapInfoCacheEntry(
+         val bitmapInfo: BitmapInfo,
+         val contentDescription: String = "",
+         val title: String = "",
++        val profile: ProfileMark,
+     ) {
+         fun toTaskCacheEntry(context: Context): TaskCacheEntry {
+             return TaskCacheEntry(bitmapInfo.newIcon(context), contentDescription, title)
+diff --git a/quickstep/src/com/android/quickstep/split/SplitToWorkspaceController.java b/quickstep/src/com/android/quickstep/split/SplitToWorkspaceController.java
+index 11e3df3..cf20355 100644
+--- a/quickstep/src/com/android/quickstep/split/SplitToWorkspaceController.java
++++ b/quickstep/src/com/android/quickstep/split/SplitToWorkspaceController.java
+@@ -121,7 +121,8 @@ public class SplitToWorkspaceController {
+             final WorkspaceItemInfo workspaceItemInfo = (WorkspaceItemInfo) tag;
+             intent = workspaceItemInfo.intent;
+             user = workspaceItemInfo.user;
+-            bitmapInfo = workspaceItemInfo.bitmap;
++            // ObliviOS (ADR-456): the icon that flies into split screen keeps the badge of its profile.
++            bitmapInfo = workspaceItemInfo.withAppProfileBadge(mLauncher);
+             if (workspaceItemInfo.hasStatusFlag(WorkspaceItemInfo.FLAG_AUTOINSTALL_ICON)) {
+                 // If the app is still in the middle of installation, prompt the user to select
+                 // something else by wiggling the instructions view
+@@ -133,7 +134,7 @@ public class SplitToWorkspaceController {
+                     (com.android.launcher3.model.data.AppInfo) tag;
+             intent = appInfo.intent;
+             user = appInfo.user;
+-            bitmapInfo = appInfo.bitmap;
++            bitmapInfo = appInfo.withAppProfileBadge(mLauncher);
+         } else if (tag instanceof AppPairInfo) {
+             // Prompt the user to select something else by wiggling the instructions view
+             mController.getSplitInstructionsView().goBoing();
+diff --git a/quickstep/src/com/android/quickstep/util/IconLabelUtil.kt b/quickstep/src/com/android/quickstep/util/IconLabelUtil.kt
+index a876bca..01f5d07 100644
+--- a/quickstep/src/com/android/quickstep/util/IconLabelUtil.kt
++++ b/quickstep/src/com/android/quickstep/util/IconLabelUtil.kt
+@@ -20,7 +20,9 @@ import android.app.ActivityManager
+ import android.content.Context
+ import android.content.pm.ActivityInfo
+ import android.os.UserHandle
++import com.android.launcher3.R
+ import com.android.launcher3.Utilities
++import com.android.launcher3.appprofiles.AppProfiles
+ 
+ object IconLabelUtil {
+     @JvmStatic
+@@ -38,12 +40,18 @@ object IconLabelUtil {
+         }
+ 
+         val applicationLabel = Utilities.trim(info.applicationInfo.loadLabel(packageManager))
++        // ObliviOS (ADR-456): a profile is spoken by its own name first ("Work Messenger"), not by the badge of its user type.
++        val profile = AppProfiles.labelOf(context, info.packageName, UserHandle.of(userId))
+         val badgedApplicationLabel =
+-            if (userId != UserHandle.myUserId())
+-                packageManager
+-                    .getUserBadgedLabel(applicationLabel, UserHandle.of(userId))
+-                    .toString()
+-            else applicationLabel
++            when {
++                profile != null ->
++                    context.getString(R.string.app_profile_label_format, applicationLabel, profile)
++                userId != UserHandle.myUserId() ->
++                    packageManager
++                        .getUserBadgedLabel(applicationLabel, UserHandle.of(userId))
++                        .toString()
++                else -> applicationLabel
++            }
+         return if (applicationLabel == taskLabel) badgedApplicationLabel
+         else "$badgedApplicationLabel $taskLabel"
+     }
