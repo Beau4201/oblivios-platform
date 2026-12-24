@@ -207,6 +207,8 @@ public final class DecoyRowsTest {
         always(DecoyRows.contacts(p), "data", person);
         always(DecoyRows.contacts(p), "data", Map.of("is_read_only", 0L, "data_version", 0L,
                 "carrier_presence", 0L));
+        // a data query gives these from the raw contact of the row, never NULL
+        always(DecoyRows.contacts(p), "data", Map.of("display_name_source", 40L, "version", 1L, "dirty", 0L));
         passed++;
     }
 

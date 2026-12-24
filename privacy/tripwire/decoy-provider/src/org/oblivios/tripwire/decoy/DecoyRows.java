@@ -135,7 +135,10 @@ public final class DecoyRows {
         row.put(Data.IS_SUPER_PRIMARY, 0L);
         row.put(Data.IN_VISIBLE_GROUP, 1L);
         zero(row, PERSON_ZEROS);
-        zero(row, "is_read_only", "data_version", "carrier_presence");
+        zero(row, "is_read_only", "data_version", "carrier_presence", "dirty");
+        // the data view joins the raw contact, so a real data row always has these two
+        row.put("display_name_source", STRUCTURED_NAME_SOURCE);
+        row.put("version", 1L);
         return row;
     }
 
