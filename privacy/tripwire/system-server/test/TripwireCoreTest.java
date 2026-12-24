@@ -141,7 +141,8 @@ public final class TripwireCoreTest {
         check(written != null, "an update after history is on again is written");
         check(written.newPermissions.equals(List.of("a.SMS")),
                 "what was kept with history off is not written later: " + written.newPermissions);
-        // the start of the comparison is what history holds again and the old start had, so findings survive a reboot
+        // the start of the comparison is what history holds again and the old start had, so findings survive a reboot.
+        // It tells which of the held channels the old start had too
         check(written.storedFg == 1 && written.storedBg == 0, "a start is written again: " + written.storedFg);
         check(Arrays.equals(HistoryCodec.decodeUpdates(HistoryCodec.encodeUpdates(Map.of("a.b", written)))
                         .get("a.b").newChannels(second), new int[] {4}),
