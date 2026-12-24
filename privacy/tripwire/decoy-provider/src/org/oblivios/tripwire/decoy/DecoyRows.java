@@ -135,7 +135,7 @@ public final class DecoyRows {
         row.put(Data.IS_SUPER_PRIMARY, 0L);
         row.put(Data.IN_VISIBLE_GROUP, 1L);
         zero(row, PERSON_ZEROS);
-        zero(row, "is_read_only", "data_version", "carrier_presence", "is_phone_account_migration_pending");
+        zero(row, "is_read_only", "data_version", "carrier_presence");
         return row;
     }
 
@@ -172,7 +172,7 @@ public final class DecoyRows {
             // the call table is the voicemail table too: the phone app asks for rows that are not deleted
             zero(row, "deleted", "dirty", "backed_up", "restored", "archived", "is_omtp_voicemail",
                     "transcription_state", "block_reason", "missed_reason", "priority", "phone_account_hidden",
-                    "photo_id", "is_business_call", "is_phone_account_migration_pending");
+                    "photo_id", "is_business_call", "is_call_log_phone_account_migration_pending");
             row.put("post_dial_digits", "");
             row.put("via_number", "");
             row.put("add_for_all_users", 1L);
