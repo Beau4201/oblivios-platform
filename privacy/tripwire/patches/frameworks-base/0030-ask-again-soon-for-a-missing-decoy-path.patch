@@ -1,0 +1,53 @@
+From d6b04700ea83af86952bd4b3afc8f32523a142ef Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:26:47 +0100
+Subject: [PATCH] tripwire: ask again soon when there is no decoy path
+ (TW3-REV-13)
+
+An answer without a path, and a call that failed, were kept as long as a
+path: for five seconds after the photo was planted Files could list it.
+
+Consumers: decoyPath is called by isTripwireDecoy alone, which the listing
+and search of the external storage provider use.
+Same pattern: MediaProvider holds the path itself and needs no cache. No
+test reaches it: it needs a running ExternalStorageProvider.
+---
+ .../android/externalstorage/ExternalStorageProvider.java  | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index cd022ef..62d9608 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -104,6 +104,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+ 
+     private static final String PRIMARY_EMULATED_STORAGE_PATH = "/storage/emulated/";
+     private static final long DECOY_PATH_TTL_MS = 5_000L;
++    private static final long DECOY_NONE_TTL_MS = 1_000L;
+ 
+     private static final String STORAGE_PATH = "/storage/";
+ 
+@@ -384,15 +385,18 @@ public class ExternalStorageProvider extends FileSystemProvider {
+     private String decoyPath() {
+         final long now = SystemClock.elapsedRealtime();
+         if (mDecoyPathAskedAt == 0 || now - mDecoyPathAskedAt > DECOY_PATH_TTL_MS) {
++            boolean known = false;
+             try {
+                 final Bundle answer = getContext().getContentResolver()
+                         .call(MediaStore.AUTHORITY, "oblivios_tripwire_path", null, null);
+                 mDecoyPath = answer == null ? null : answer.getString("path");
++                known = mDecoyPath != null;
+             } catch (RuntimeException e) {
+                 Log.w(TAG, "no answer on the decoy path", e);
+             }
+-            // Set after the answer, so that no thread reads an old path as current.
+-            mDecoyPathAskedAt = now;
++            // Set after the answer, so that no thread reads an old path as current. No path is kept only briefly: the
++            // photo may be planted, and MediaProvider may be up again, a moment later.
++            mDecoyPathAskedAt = known ? now : now - DECOY_PATH_TTL_MS + DECOY_NONE_TTL_MS;
+         }
+         return mDecoyPath;
+     }
+-- 
+2.47.3
+

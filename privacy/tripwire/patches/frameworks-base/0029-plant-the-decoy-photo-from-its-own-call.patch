@@ -1,0 +1,67 @@
+From 99a52f8ac85433395128ef943fa0f739d811708f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:27:52 +0100
+Subject: [PATCH] tripwire: plant the decoy photo from its own call, not from
+ any overview (TW3-REV-17)
+
+getOverview planted the photo, and the Settings summary and the app lists
+of Exit call it too: the photo appeared before any page had said what it
+is. ADR-509 has it planted on the first opening of that page.
+
+Consumers: armDecoyPhoto is new and appended to the interface; Exit's
+Tripwire overview is its caller. getOverview is still called by that page,
+ExitSettingsActivity and TripwireAppsActivity, which now plant nothing;
+it still hands MediaProvider the list of hidden apps through pushDecoyFile.
+Same pattern: the settings switch arms through setDefaultBaitEnabled, on
+the owner's own tap. No test reaches it: it needs the running service.
+---
+ .../android/internal/tripwire/ITripwireService.aidl |  3 +++
+ .../android/server/tripwire/TripwireService.java    | 13 ++++++++++++-
+ 2 files changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/core/java/com/android/internal/tripwire/ITripwireService.aidl b/core/java/com/android/internal/tripwire/ITripwireService.aidl
+index 5bd1810..da696f1 100644
+--- a/core/java/com/android/internal/tripwire/ITripwireService.aidl
++++ b/core/java/com/android/internal/tripwire/ITripwireService.aidl
+@@ -54,4 +54,7 @@ interface ITripwireService {
+     void setClipboardDecoyGlobal(boolean enabled);
+ 
+     void dismissUpdate(int userId, String packageName);
++
++    /** The owner opened the Tripwire page that states the decoy photo: it is planted (ADR-509). */
++    void armDecoyPhoto();
+ }
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index 15060b7..6d777e4 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -518,7 +518,7 @@ public final class TripwireService extends ITripwireService.Stub {
+         enforceManage();
+         long token = Binder.clearCallingIdentity();
+         try {
+-            mHandler.post(() -> pushDecoyFile(true));
++            mHandler.post(() -> pushDecoyFile(false));
+             Set<Integer> users = ownerAndSlotUserIds();
+             List<TripwireStore.AppSnapshot> snaps = mStore.snapshotForUsers(users);
+             TripwireAppSummary[] out = new TripwireAppSummary[snaps.size()];
+@@ -679,6 +679,17 @@ public final class TripwireService extends ITripwireService.Stub {
+         }
+     }
+ 
++    @Override
++    public void armDecoyPhoto() {
++        enforceManage();
++        long token = Binder.clearCallingIdentity();
++        try {
++            mHandler.post(() -> pushDecoyFile(true));
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
+     @Override
+     public void setClipboardDecoyGlobal(boolean enabled) {
+         enforceManage();
+-- 
+2.47.3
+

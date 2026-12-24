@@ -25,6 +25,9 @@ PATCH_0013 = ROOT / "patches" / "frameworks-base" / "0013-keep-findings-until-di
 PATCH_0014 = ROOT / "patches" / "frameworks-base" / "0014-close-three-gaps-of-the-merged-update-entry.patch"
 PATCH_0024 = ROOT / "patches" / "frameworks-base" / "0024-serve-one-decoy-answer-per-shared-uid.patch"
 PATCH_0025 = ROOT / "patches" / "frameworks-base" / "0025-skip-a-name-without-an-override-key.patch"
+PATCH_0026 = ROOT / "patches" / "frameworks-base" / "0026-keep-what-history-off-added-out-of-the-file.patch"
+PATCH_0027 = ROOT / "patches" / "frameworks-base" / "0027-keep-a-dismiss-of-a-closed-profile.patch"
+PATCH_0029 = ROOT / "patches" / "frameworks-base" / "0029-plant-the-decoy-photo-from-its-own-call.patch"
 CORE_REL = "services/core/java/com/android/server/tripwire"
 AIDL_REL = "core/java/com/android/internal/tripwire"
 
@@ -59,7 +62,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="tripwire-copies-") as td:
         for patch in (PATCH_0002, PATCH_0004, PATCH_0006, PATCH_0009, PATCH_0010,
                       PATCH_0011, PATCH_0012, PATCH_0013,
-                      PATCH_0014, PATCH_0024, PATCH_0025):
+                      PATCH_0014, PATCH_0024, PATCH_0025, PATCH_0026, PATCH_0027):
             subprocess.run(["git", "apply", *includes, str(patch)], cwd=td, check=True)
         for name in CORE_FILES:
             patched = pathlib.Path(td) / CORE_REL / name
@@ -70,7 +73,7 @@ def main():
 
     # 0001 adds the AIDL files and 0007 appends the clipboard switch to two of them
     with tempfile.TemporaryDirectory(prefix="tripwire-copies-aidl-") as td:
-        for patch in (PATCH_0001, PATCH_0007, PATCH_0009):
+        for patch in (PATCH_0001, PATCH_0007, PATCH_0009, PATCH_0029):
             subprocess.run(["git", "apply", f"--include={AIDL_REL}/*", str(patch)], cwd=td, check=True)
         for name in AIDL_FILES:
             patched = pathlib.Path(td) / AIDL_REL / name

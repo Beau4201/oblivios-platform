@@ -47,6 +47,15 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `frameworks-base/0023-remove-or-plant-the-decoy-photo-with-its-switch.patch` | tripwire: remove or plant the decoy photo with its switch (ADR-510) | `setDefaultBaitEnabled` sends the new state to MediaProvider; off removes the photo and no later unlock or opening plants it. Base: the tree with `0022`. Not landed. |
 | `frameworks-base/0024-serve-one-decoy-answer-per-shared-uid.patch` | tripwire: serve one decoy answer to all packages of a shared uid (`TW2-REV-04`) | The strongest mode of the packages of a uid counts, Substituted is followed only when every package may follow it, and the app page shows the same. Base: the tree with `0023`. Not landed. |
 | `frameworks-base/0025-skip-a-name-without-an-override-key.patch` | tripwire: keep an unusual package name from ending the shared-uid decision (`TW3-REV-07`) | A name of a shared uid that no override can be keyed on is skipped instead of throwing, which made the providers serve the real data. Base: the tree with `0024`. Not landed. |
+| `frameworks-base/0026-keep-what-history-off-added-out-of-the-file.patch` | tripwire: keep what history off added out of the update file (`TW3-REV-08`) | An entry keeps the permissions the file may hold apart from those the page lists: an update made with history off adds only to the second. Base: the tree with `0025`. Not landed. |
+| `frameworks-base/0027-keep-a-dismiss-of-a-closed-profile.patch` | tripwire: keep a dismiss of a finding whose profile is closed (`TW3-REV-10`) | A dismiss that cannot reach the profile's file leaves a mark in the owner's storage and is applied when the profile is loaded. Base: the tree with `0026`. Not landed. |
+| `frameworks-base/0028-say-the-decoy-word-again.patch` | tripwire: say the word to MediaProvider again when it got no answer (`TW3-REV-12`) | Said again after a minute, five tries; a new arm stays asked for until one call is answered. Base: the tree with `0027`. Not landed. |
+| `frameworks-base/0029-plant-the-decoy-photo-from-its-own-call.patch` | tripwire: plant the decoy photo from its own call, not from any overview (`TW3-REV-17`) | `armDecoyPhoto` is appended to the interface; Exit calls it from the Tripwire overview, whose foot states the photo. `getOverview` no longer plants. Base: the tree with `0028`. Not landed. |
+| `frameworks-base/0030-ask-again-soon-for-a-missing-decoy-path.patch` | tripwire: ask again soon when there is no decoy path (`TW3-REV-13`) | Files keeps "no path" for one second, a path for five. Base: the tree with `0029`. Not landed. |
+| `packages-providers-mediaprovider/0006-answer-the-arm-call.patch` | tripwire: answer the arm call of system_server (`TW3-REV-12`) | The other half of `0028`. Not landed. |
+| `packages-providers-mediaprovider/0007-keep-the-decoy-photo-out-of-thumbnails.patch` | tripwire: keep the decoy photo out of document thumbnails (`TW3-REV-14`) | `openDocumentThumbnail` opens the platform view, as the documents queries do. Not landed. |
+| `packages-providers-mediaprovider/0008-drop-an-answer-of-an-older-list.patch` | tripwire: do not keep an answer made with an older list of hidden apps (`TW3-REV-15`) | Not landed. |
+| `packages-providers-mediaprovider/0009-record-the-decoy-path-first.patch` | tripwire: record the path of the decoy photo before it is written (`TW3-REV-16`) | A process death while planting leaves no picture that is not known as the decoy. Not landed. |
 
 `decoy-provider/` is not a patch: the library `oblivios-tripwire-decoy` that the three data providers take as a static library (`TripwireDecoy` asks the service, builds the decoy tables in memory and counts the read; `DecoyRows` maps the persona to the contract columns; `DecoyRoutes` says which table and rows answer a URI). It is copied to `vendor/oblivios/tripwire-decoy` at landing and needs a `decoy-content-core.jar` with `TripwirePersona` in `vendor/oblivios/decoy-content`. Copied (see "Landing of Slice 2"); the contacts, call log, messages and calendar hooks use it (`0002`, `0003`, telephony `0002`, calendar `0002`). Its host scripts take that jar as `DECOY_JAR`; `./gradlew :decoy-content-core:jar --offline` in `oblivios-services` builds it.
 
@@ -177,8 +186,9 @@ is checked before the service is asked) are fixed in `decoy-provider/`, `TW2-REV
 eviction would break a cursor that still reads. `TW2-REV-05` (`priv_app` may find the service) waits for the owner.
 
 Limits, not fixed: a gallery of another maker can rename or trash the decoy photo, and the switch then removes only the path
-Tripwire planted; records of a new version that arrive before the update broadcast count as old; a dismissed entry of a stopped
-profile returns if the phone restarts before the profile starts.
+Tripwire planted; records of a new version that arrive before the update broadcast count as old; an Identified app that holds
+all-files or legacy storage access can still find the photo in the directory listing of shared storage (ADR-509 does not cover the
+listing).
 
 Checked on 2026-12-24: `TripwireCoreTest: 37 tests PASSED`, the new test failed first with the one-package rule, `mutate.py
 DecoyPolicy.java` 15 of 15 killed; `check-copies`, `check-decoy-provider` and `check-sepolicy` OK; `typecheck-frameworks-remote.sh`
@@ -186,3 +196,10 @@ of `0009` to `0017` with `0022` to `0024` against a base of the upstream files: 
 and MediaProvider compile against the emulator jars and a control error is reported; `decoy-provider/test/run-remote.sh`:
 `DecoyRowsTest: 16 tests PASSED`, type-check OK with the planted error. All patches apply in order in throw-away indexes. No test
 reaches the service, provider or Files code. Not run: module build, landing, emulator, hardware.
+
+With `0026` to `0030` and MediaProvider `0006` to `0009` (the delta review of 2026-12-24): `TripwireCoreTest: 37 tests PASSED`,
+`mutate.py` of `UpdateLog.java` 21 of 21 and of `PendingWipes.java` 8 of 8 killed, `check-copies` OK;
+`typecheck-frameworks-remote.sh`: `typecheck: OK`, probe 7 of 7; `ExternalStorageProvider` and MediaProvider compile against the
+emulator jars with a control error caught (two files of MediaProvider that need classes these jars lack are taken from its jar);
+Exit app host, static, resource and type checks pass (62 files). `0009` to `0030` apply in order on `b1aa45c41e52` and MediaProvider
+`0002` to `0009` on `bde1a0acf` in throw-away indexes. Not run: module build, landing, emulator, hardware.

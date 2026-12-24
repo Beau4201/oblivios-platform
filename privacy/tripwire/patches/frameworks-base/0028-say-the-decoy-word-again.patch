@@ -1,0 +1,83 @@
+From 5ce86acde119107382e42d67f4195c25977137e9 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:25:19 +0100
+Subject: [PATCH] tripwire: say the word to MediaProvider again when it got no
+ answer (TW3-REV-12)
+
+A call that threw or got no answer was only logged, so a restarting
+MediaProvider kept its older list of hidden apps and a new arm was lost.
+The word is now said again after a minute, five times, and a pending arm
+stays asked for until one call is answered.
+
+Consumers: pushDecoyFile is called by onCompartmentsPolicyChanged, the
+owner's unlock, getOverview, setDefaultBaitEnabled and mDecoyRetry, all on
+the worker thread; none reads a result.
+Same pattern: the Passwords and storage decoy words are broadcasts, which
+the system queues for a restarting receiver.
+---
+ .../server/tripwire/TripwireService.java      | 23 ++++++++++++++++++-
+ 1 file changed, 22 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index 94d6571..15060b7 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -91,6 +91,8 @@ public final class TripwireService extends ITripwireService.Stub {
+ 
+     private static final int MAX_QUEUE_DEPTH = 256;
+     private static final long HISTORY_FLUSH_INTERVAL_MS = 5 * 60_000L;
++    private static final long DECOY_RETRY_MS = 60_000L;
++    private static final int DECOY_TRIES = 5;
+     private static final String PASSWORDS_PACKAGE = "org.oblivios.passwords";
+     private static final String ACTION_PASSWORDS_DECOY =
+             "org.oblivios.action.TRIPWIRE_PASSWORDS_DECOY";
+@@ -202,6 +204,11 @@ public final class TripwireService extends ITripwireService.Stub {
+         }
+     };
+ 
++    // Worker thread only: a word to MediaProvider that got no answer is said again.
++    private boolean mDecoyArmPending;
++    private int mDecoyFailures;
++    private final Runnable mDecoyRetry = () -> pushDecoyFile(mDecoyArmPending);
++
+     private final Runnable mFlushRunnable = () -> {
+         flushAllHistoryLockedSafe();
+         scheduleHistoryFlush();
+@@ -1172,6 +1179,8 @@ public final class TripwireService extends ITripwireService.Stub {
+             // The switch of the owner is not read yet: nothing is planted on a guess.
+             return;
+         }
++        // an arm that got no answer stays asked for until one does
++        arm |= mDecoyArmPending;
+         final boolean enabled = mPolicy.defaultBaitEnabled();
+         List<String> hidden = new ArrayList<>();
+         for (ApplicationInfo app : mContext.getPackageManager()
+@@ -1185,12 +1194,24 @@ public final class TripwireService extends ITripwireService.Stub {
+         // ADR-510: the switch is off, so the photo is to be gone
+         extras.putBoolean("remove", !enabled);
+         extras.putStringArray("hidden", hidden.toArray(new String[0]));
++        Bundle answer = null;
+         try {
+-            mContext.getContentResolver()
++            answer = mContext.getContentResolver()
+                     .call(MediaStore.AUTHORITY, "oblivios_tripwire_arm", null, extras);
+         } catch (RuntimeException e) {
+             Slog.w(TAG, "decoy photo not set", e);
+         }
++        mHandler.removeCallbacks(mDecoyRetry);
++        if (answer != null) {
++            mDecoyArmPending = false;
++            mDecoyFailures = 0;
++        } else if (++mDecoyFailures < DECOY_TRIES) {
++            // MediaProvider may be restarting: it would keep its older list of hidden apps.
++            mDecoyArmPending |= arm;
++            mHandler.postDelayed(mDecoyRetry, DECOY_RETRY_MS);
++        } else {
++            mDecoyFailures = 0;
++        }
+     }
+ 
+     private void removeAppOnWorker(int userId, String packageName) {
+-- 
+2.47.3
+

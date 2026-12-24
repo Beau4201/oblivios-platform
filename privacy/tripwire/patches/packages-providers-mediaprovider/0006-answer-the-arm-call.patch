@@ -1,0 +1,34 @@
+From 77b85221238f7eccf0adc9333fc0a2261312b24f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:25:44 +0100
+Subject: [PATCH] tripwire: answer the arm call of system_server (TW3-REV-12)
+
+system_server says the word again until it is answered; the call answered
+null whether it was taken or not.
+
+Consumers: the only caller of METHOD_ARM is TripwireService.pushDecoyFile,
+which reads only whether the answer is null; any other uid gets the
+SecurityException as before.
+Same pattern: METHOD_PATH already answers with a bundle. No test reaches
+the call: it needs a running MediaProvider.
+---
+ src/com/android/providers/media/MediaProvider.java | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index e899179..9610665 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -7881,7 +7881,8 @@ public class MediaProvider extends ContentProvider {
+                 if (hidden != null) {
+                     BackgroundThread.getHandler().post(() -> mTripwireBait.configure(arm, remove, hidden));
+                 }
+-                return null;
++                // ObliviOS (ADR-472): an answer, so that system_server does not say the word again
++                return new Bundle();
+             }
+             case TripwireBait.METHOD_PATH: {
+                 if (!mTripwireBait.mayKnowPath(Binder.getCallingUid())) {
+-- 
+2.47.3
+

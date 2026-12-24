@@ -1,0 +1,125 @@
+From b78328fcb438ab7ebad18db136665b3dd9fb2648 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:23:54 +0100
+Subject: [PATCH] tripwire: keep a dismiss of a finding whose profile is closed
+ (TW3-REV-10)
+
+A dismiss while an app slot was stopped wrote nothing, and a reboot brought the
+finding back. The dismiss is kept as a mark and applied at the next unlock.
+
+Consumers: dismissUpdate is called by the Exit app; finishUserUnlockLocked by
+onUserUnlocked paths; markDismissed by markDismissedLocked; dismissedApps by
+finishUserUnlockLocked and done; markedApps and done as before, by
+finishUserUnlockLocked and removeUserOnWorker.
+Same pattern: clearAppRecordsLocked and wipeHistoryLocked already leave a mark.
+The "guard exists" sites of the base commit before this one are the upstream
+file import and unchanged.
+---
+ .../android/server/tripwire/PendingWipes.java | 24 ++++++++++++++++++-
+ .../server/tripwire/TripwireService.java      | 22 ++++++++++++++++-
+ 2 files changed, 44 insertions(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/tripwire/PendingWipes.java b/services/core/java/com/android/server/tripwire/PendingWipes.java
+index 268ac35..e9396f7 100644
+--- a/services/core/java/com/android/server/tripwire/PendingWipes.java
++++ b/services/core/java/com/android/server/tripwire/PendingWipes.java
+@@ -31,12 +31,27 @@ public final class PendingWipes {
+         new File(mDir, name(userId) + "-" + packageName).createNewFile();
+     }
+ 
++    /** A finding the owner dismissed while the file of {@code userId} could not be written. */
++    public void markDismissed(int userId, String packageName) throws IOException {
++        if (!SurfaceCatalog.validPackage(packageName)) {
++            throw new IllegalArgumentException("invalid package name");
++        }
++        new File(mDir, dismissed(userId) + packageName).createNewFile();
++    }
++
++    public Set<String> dismissedApps(int userId) {
++        return marked(dismissed(userId));
++    }
++
+     public boolean isUserMarked(int userId) {
+         return new File(mDir, name(userId)).exists();
+     }
+ 
+     public Set<String> markedApps(int userId) {
+-        String prefix = name(userId) + "-";
++        return marked(name(userId) + "-");
++    }
++
++    private Set<String> marked(String prefix) {
+         Set<String> apps = new HashSet<>();
+         for (String file : list()) {
+             if (file.startsWith(prefix)) {
+@@ -52,6 +67,13 @@ public final class PendingWipes {
+             new File(mDir, name(userId) + "-" + app).delete();
+         }
+         new File(mDir, name(userId)).delete();
++        for (String app : dismissedApps(userId)) {
++            new File(mDir, dismissed(userId) + app).delete();
++        }
++    }
++
++    private static String dismissed(int userId) {
++        return "seen-" + name(userId).substring(PREFIX.length()) + "-";
+     }
+ 
+     private String[] list() {
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index ad0e972..94d6571 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -420,7 +420,9 @@ public final class TripwireService extends ITripwireService.Stub {
+         PendingWipes wipes = pendingWipesLocked();
+         boolean userWiped = wipes != null && wipes.isUserMarked(userId);
+         Set<String> wipedApps = wipes != null ? wipes.markedApps(userId) : Collections.emptySet();
+-        boolean wiped = userWiped || !wipedApps.isEmpty();
++        Set<String> dismissed =
++                wipes != null ? wipes.dismissedApps(userId) : Collections.emptySet();
++        boolean wiped = userWiped || !wipedApps.isEmpty() || !dismissed.isEmpty();
+         if (!current.historyEnabled()) {
+             deleteHistoryFileLocked(userId);
+         } else {
+@@ -433,6 +435,7 @@ public final class TripwireService extends ITripwireService.Stub {
+                     Map<String, UpdateLog.Entry> updates =
+                             new HashMap<>(readUpdatesFileLocked(userId));
+                     updates.keySet().removeAll(wipedApps);
++                    updates.keySet().removeAll(dismissed);
+                     mUpdates.restore(userId, updates);
+                 }
+             }
+@@ -758,6 +761,9 @@ public final class TripwireService extends ITripwireService.Stub {
+             requireOwnerOrSlotUser(userId);
+             synchronized (mStorageLock) {
+                 mUpdates.remove(userId, packageName);
++                if (mPolicy.historyEnabled() && !isHistoryReachableLocked(userId)) {
++                    markDismissedLocked(userId, packageName);
++                }
+                 flushHistoryForUserLocked(userId, System.currentTimeMillis());
+             }
+         } finally {
+@@ -1269,6 +1275,20 @@ public final class TripwireService extends ITripwireService.Stub {
+         }
+     }
+ 
++    /** The file of this profile is closed: without a mark a reboot would bring the finding back. */
++    private void markDismissedLocked(int userId, String packageName) {
++        PendingWipes wipes = pendingWipesLocked();
++        if (wipes == null) {
++            Slog.w(TAG, "cannot defer a dismiss of user " + userId);
++            return;
++        }
++        try {
++            wipes.markDismissed(userId, packageName);
++        } catch (IOException e) {
++            Slog.w(TAG, "cannot defer a dismiss of user " + userId, e);
++        }
++    }
++
+     /** Markers live in the owner's CE directory, which is open whenever the owner can clear. */
+     @Nullable
+     private PendingWipes pendingWipesLocked() {
+-- 
+2.47.3
+
