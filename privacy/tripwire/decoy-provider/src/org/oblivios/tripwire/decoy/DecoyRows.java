@@ -113,6 +113,14 @@ public final class DecoyRows {
             found.put(PhoneLookup.NUMBER, number.stored());
             found.put(PhoneLookup.NORMALIZED_NUMBER, number.e164());
             found.put(PhoneLookup.TYPE, (long) Phone.TYPE_HOME);
+            // PhoneLookup maps these from the contacts view (ContactsProvider2)
+            found.put("display_name_source", STRUCTURED_NAME_SOURCE);
+            found.put("display_name_alt", contact.label());
+            found.put("sort_key", contact.label());
+            found.put("sort_key_alt", contact.label());
+            found.put("in_default_directory", 1L);
+            found.put("in_visible_group", 1L);
+            found.put("starred", 0L);
             lookup.add(found);
         }
         // a contacts app hides its list until the provider says it is ready; the second column is the hidden one of

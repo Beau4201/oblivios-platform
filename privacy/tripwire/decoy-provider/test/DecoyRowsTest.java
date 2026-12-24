@@ -90,6 +90,13 @@ public final class DecoyRowsTest {
             check(t.get("phone_lookup").get(i).get(PhoneLookup.NUMBER).equals(c.numbers().get(0).stored())
                     && t.get("phone_lookup").get(i).get(PhoneLookup.NORMALIZED_NUMBER).equals(c.numbers().get(0).e164())
                     && t.get("phone_lookup").get(i).get(PhoneLookup.DISPLAY_NAME).equals(c.label()), "lookup row");
+            Map<String, Object> found = t.get("phone_lookup").get(i);
+            check(Long.valueOf(40).equals(found.get("display_name_source"))
+                    && c.label().equals(found.get("display_name_alt")) && c.label().equals(found.get("sort_key"))
+                    && c.label().equals(found.get("sort_key_alt"))
+                    && Long.valueOf(1).equals(found.get("in_default_directory"))
+                    && Long.valueOf(1).equals(found.get("in_visible_group"))
+                    && Long.valueOf(0).equals(found.get("starred")), "lookup columns of the contacts view");
         }
         check(t.get("data").stream().map(r -> r.get(Data._ID)).distinct().count() == t.get("data").size(), "data ids differ");
         passed++;
