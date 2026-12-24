@@ -22,7 +22,8 @@ public final class PendingWipes {
 
     public void markUser(int userId) throws IOException {
         new File(mDir, name(userId)).createNewFile();
-        // ObliviOS (ADR-449): a wiped history takes the dismisses with it, and the package names they hold
+        // ObliviOS (ADR-449): a wiped history takes the clears and dismisses with it, and the package names they hold
+        forgetApps(userId);
         forgetDismisses(userId);
     }
 
@@ -65,11 +66,15 @@ public final class PendingWipes {
 
     /** Drops every marker of {@code userId} once its history file reflects the clears. */
     public void done(int userId) {
+        forgetApps(userId);
+        new File(mDir, name(userId)).delete();
+        forgetDismisses(userId);
+    }
+
+    private void forgetApps(int userId) {
         for (String app : markedApps(userId)) {
             new File(mDir, name(userId) + "-" + app).delete();
         }
-        new File(mDir, name(userId)).delete();
-        forgetDismisses(userId);
     }
 
     private void forgetDismisses(int userId) {

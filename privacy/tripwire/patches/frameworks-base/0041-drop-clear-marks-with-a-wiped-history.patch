@@ -1,0 +1,47 @@
+From 0488c5ed27b0a5aba76ced0481804b130a976b2c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 21:11:10 +0100
+Subject: [PATCH] tripwire: drop the clear marks with a wiped history
+ (TW3-REV-27)
+
+Consumers: markUser is called by wipeHistoryLocked only; done is called by finishUserUnlockLocked and removeUserOnWorker; markedApps is read by finishUserUnlockLocked, which restores nothing for a user that is marked whole.
+Same pattern: the three marker kinds are wipe-u, wipe-u-package and seen-u-package; all are now dropped by markUser and done.
+---
+ .../com/android/server/tripwire/PendingWipes.java     | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/services/core/java/com/android/server/tripwire/PendingWipes.java b/services/core/java/com/android/server/tripwire/PendingWipes.java
+index ad2e266..4adc438 100644
+--- a/services/core/java/com/android/server/tripwire/PendingWipes.java
++++ b/services/core/java/com/android/server/tripwire/PendingWipes.java
+@@ -22,7 +22,8 @@ public final class PendingWipes {
+ 
+     public void markUser(int userId) throws IOException {
+         new File(mDir, name(userId)).createNewFile();
+-        // ObliviOS (ADR-449): a wiped history takes the dismisses with it, and the package names they hold
++        // ObliviOS (ADR-449): a wiped history takes the clears and dismisses with it, and the package names they hold
++        forgetApps(userId);
+         forgetDismisses(userId);
+     }
+ 
+@@ -65,11 +66,15 @@ public final class PendingWipes {
+ 
+     /** Drops every marker of {@code userId} once its history file reflects the clears. */
+     public void done(int userId) {
++        forgetApps(userId);
++        new File(mDir, name(userId)).delete();
++        forgetDismisses(userId);
++    }
++
++    private void forgetApps(int userId) {
+         for (String app : markedApps(userId)) {
+             new File(mDir, name(userId) + "-" + app).delete();
+         }
+-        new File(mDir, name(userId)).delete();
+-        forgetDismisses(userId);
+     }
+ 
+     private void forgetDismisses(int userId) {
+-- 
+2.47.3
+

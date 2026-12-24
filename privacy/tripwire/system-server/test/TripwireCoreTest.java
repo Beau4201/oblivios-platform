@@ -900,6 +900,12 @@ public final class TripwireCoreTest {
             wipes.markDismissed(10, "com.example.seen");
             wipes.markUser(10);
             check(wipes.dismissedApps(10).isEmpty(), "history off or clear all drops the package names of dismisses");
+            wipes.markApp(10, "com.example.cleared");
+            wipes.markApp(1, "com.example.other");
+            wipes.markUser(10);
+            check(wipes.markedApps(10).isEmpty(), "history off or clear all drops the package names of clears");
+            check(wipes.markedApps(1).equals(Set.of("com.example.other")), "and keeps those of another user");
+            wipes.done(1);
             wipes.done(10);
             wipes.markUser(1);
             wipes.markApp(1, "com.example.one");
