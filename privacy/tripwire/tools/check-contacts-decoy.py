@@ -33,7 +33,8 @@ def check(files):
                  "validateSql(getCallingPackage(), sortOrder)"):
         need(before(decoy, call, "TripwireDecoy.query("), "served query: " + call)
     need("DecoyRoutes.contacts(uri.getPathSegments())" in decoy, "served query routes the URI")
-    need("if (route == null) {\n            return createEmptyCursor(uri, projection, false);" in decoy,
+    need("Cursor empty = createEmptyCursor(uri, projection, false);\\n"
+         "            return empty != null ? empty : new MatrixCursor(new String[0]);" in decoy,
          "a URI without a route is an empty cursor")
     need("queryInternal(" not in decoy and "queryLocal(" not in decoy, "a served query never reads the real tables")
 
@@ -91,8 +92,9 @@ MUTANTS = (
     (CP2, "if (caller == null) {\n            return Optional.empty();", "if (false) {\n            return Optional.empty();"),
     (CP2, "validateSql(getCallingPackage(), selection);\n        mContactsHelper.validateSql(getCallingPackage(), sortOrder);\n        DecoyRoutes",
      "validateSql(getCallingPackage(), sortOrder);\n        DecoyRoutes"),
-    (CP2, "if (route == null) {\n            return createEmptyCursor(uri, projection, false);",
-     "if (route == null) {\n            return queryInternal(uri, projection, selection, selectionArgs, sortOrder, null);"),
+    (CP2, "return empty != null ? empty : new MatrixCursor(new String[0]);", "return empty;"),
+    (CP2, "Cursor empty = createEmptyCursor(uri, projection, false);",
+     "Cursor empty = queryInternal(uri, projection, selection, selectionArgs, sortOrder, null);"),
     (CP2, "hasFlag(GosPackageStateFlag.CONTACT_SCOPES_ENABLED)", "hasFlag(GosPackageStateFlag.STORAGE_SCOPES_ENABLED)"),
     (CP2, "TripwireDecoy.CHANNEL_CONTACTS", "TripwireDecoy.CHANNEL_CALL_LOG"),
     (CP2, '"data", Arrays.asList(sDataProjectionMap', '"data", Arrays.asList(sContactsProjectionMap'),
