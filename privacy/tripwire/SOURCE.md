@@ -323,6 +323,7 @@ core mutants 95 of 95 killed, `DecoyRowsTest: 17 tests PASSED`, `check-clipboard
 `ExternalStorageProvider` with `FileSystemProvider`, and MediaProvider with `TripwireBait` compile against the emulator jars,
 each with a failing control; the `frameworks-base` patches from `0031` and the MediaProvider patches from `0010` apply in
 order on the heads of the emulator tree in a throw-away index. Not run: module build, landing, emulator, hardware; no test
-reaches the service, the providers or the clipboard code. Limits of `-30`: a delete, rename or move of a folder that holds
-the photo takes it along; before MediaProvider has answered once, the storage provider knows no path and the photo answers by
+reaches the service, the providers or the clipboard code. Open after the reading of these repairs: `TW2-REV-27` to `-30` and
+`TW3-REV-35` to `-41`, none with a fix. Limits of `-30`: a delete of a folder that holds the photo deletes it, and after a
+rename or move of that folder the photo is listed and the switch does not remove it (`TW3-REV-37`); before MediaProvider has answered once, the storage provider knows no path and the photo answers by
 its id. Limit of `-31`: two threads may finish out of order, until the next ask.
