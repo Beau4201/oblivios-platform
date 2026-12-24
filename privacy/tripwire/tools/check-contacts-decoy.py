@@ -72,6 +72,8 @@ def check(files):
          and "return Bundle.EMPTY;" in call, "call of a served app does nothing")
     need(before(call, "DEFAULT_ACCOUNT_STATE_NOT_SET);", "return Bundle.EMPTY;"),
          "the default account query of a served app is answered: the framework throws on an empty bundle")
+    need(before(call, "attributes.putLong(Settings.KEY_ACCOUNT_ATTRIBUTES, 0L);", "return Bundle.EMPTY;"),
+         "the account attributes query of a served app is answered: the framework throws on an empty bundle")
     asset = method(cp2, "public AssetFileDescriptor openAssetFile(Uri uri, String mode)")
     need(before(asset, 'tripwireDecoy(mode.contains("w") ? WRITE_PERMISSION : READ_PERMISSION)', "openAssetFileLocal(")
          and before(asset, "openTripwireDecoyFile(", "openAssetFileThroughParentProvider("),
@@ -88,6 +90,7 @@ def check(files):
 MUTANTS = (
     (CP2, "account.putInt(DefaultAccount.KEY_DEFAULT_ACCOUNT_STATE,\n                        DefaultAccountAndState.DEFAULT_ACCOUNT_STATE_NOT_SET);",
      "account.clear();"),
+    (CP2, "attributes.putLong(Settings.KEY_ACCOUNT_ATTRIBUTES, 0L);", "attributes.clear();"),
     (CP2, "? queryTripwireDecoy(", "? queryInternal("),
     (CP2, "if (caller == null) {\n            return Optional.empty();", "if (false) {\n            return Optional.empty();"),
     (CP2, "validateSql(getCallingPackage(), selection);\n        mContactsHelper.validateSql(getCallingPackage(), sortOrder);\n        DecoyRoutes",
