@@ -22,8 +22,9 @@ import org.oblivios.airpods.validation.UnrecognisedMessage
  * One L2CAP session with one AirPods: opens the channel, sends the opening frames, decodes every
  * frame with AapCodec and feeds the result into AirPodsStateStore through SessionReducer. The state
  * becomes "connected" only when the first frame of a kind we act on has been decoded, so a peer that
- * merely accepts the channel shows nothing. A single thread reads; writes are serialised. Logs
- * carry reasons only, never an address or a frame (production builds log nothing about the peer).
+ * merely accepts the channel shows nothing. A single thread reads; writes are serialised. The logs of
+ * this class carry reasons only, never an address or a frame. [EarDetectionController] also logs, in
+ * every build, how many pods are in the ears and what it does about it.
  */
 internal class AirPodsSession(
     private val device: BluetoothDevice,
