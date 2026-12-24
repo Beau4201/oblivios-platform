@@ -32,8 +32,8 @@ CASES = [
     (STRINGS, '<string name="owner_only">', '<string name="x">Surroundings — Location</string>\n    <string name="owner_only">', "string x joins two facts"),
     (ACT, "R.string.status_idle_summary", 'R.string.status_idle_summary + " · "', "ExitSettingsActivity.java: a string literal joins two facts"),
     # The rule of the review of 2026-10-22 (B1) had no case of its own: a call with too few arguments, and a qualified call.
-    (NOTIFIER, "R.string.notif_promo_text, label(pkg), host", "R.string.notif_promo_text, host", "passes 1 arguments and the string has 2 placeholders"),
-    (NOTIFIER, "ctx.getString(R.string.notif_promo_text, label(pkg), host)", "ctx.getString(R.string.notif_promo_text, label(pkg), host, host)", "passes 3 arguments"),
+    (NOTIFIER, "R.string.notif_promo_text, app, host", "R.string.notif_promo_text, host", "passes 1 arguments and the string has 2 placeholders"),
+    (NOTIFIER, "ctx.getString(R.string.notif_promo_text, app, host)", "ctx.getString(R.string.notif_promo_text, app, host, host)", "passes 3 arguments"),
     # C2-02: a notification that is not secret shows an app and a company on the lock screen.
     (NOTIFIER, "VISIBILITY_SECRET) // names", "VISIBILITY_PRIVATE) // names", "VISIBILITY_PRIVATE or VISIBILITY_PUBLIC is used"),
     (NOTIFIER, "VISIBILITY_SECRET) // names", "VISIBILITY_PUBLIC) // names", "VISIBILITY_PRIVATE or VISIBILITY_PUBLIC is used"),
