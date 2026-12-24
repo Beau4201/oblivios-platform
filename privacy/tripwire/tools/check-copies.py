@@ -3,6 +3,7 @@
 """Verify byte-for-byte parity for Tripwire duplicated sources:
 1. The pure core Java files in system-server/src/ vs patches 0002 to 0010 applied.
 2. The 6 AIDL files in privacy/exit/app/src/com/android/internal/tripwire/ vs patches 0001, 0007 and 0009 applied.
+3. DecoyFile.java in media-bait/src/ vs the MediaProvider patches that hold it.
 """
 import pathlib
 import subprocess
@@ -33,6 +34,9 @@ PATCH_0041 = ROOT / "patches" / "frameworks-base" / "0041-drop-clear-marks-with-
 PATCH_0043 = ROOT / "patches" / "frameworks-base" / "0043-say-what-is-written-of-a-forgotten-start.patch"
 PATCH_0029 = ROOT / "patches" / "frameworks-base" / "0029-plant-the-decoy-photo-from-its-own-call.patch"
 PATCH_0031 = ROOT / "patches" / "frameworks-base" / "0031-tell-the-app-page-about-contact-scopes.patch"
+DECOY_REL = "src/com/android/providers/media/DecoyFile.java"
+DECOY_SRC = ROOT / "media-bait" / DECOY_REL
+PATCH_MP_0016 = ROOT / "patches" / "packages-providers-mediaprovider" / "0016-find-the-decoy-photo-as-a-file.patch"
 CORE_REL = "services/core/java/com/android/server/tripwire"
 AIDL_REL = "core/java/com/android/internal/tripwire"
 
@@ -88,11 +92,20 @@ def main():
             elif patched.read_bytes() != (EXIT_AIDL / name).read_bytes():
                 mismatches.append(f"{name}: differs between the frameworks-base patches and privacy/exit/app/src")
 
+    # 0016 adds the finding method
+    with tempfile.TemporaryDirectory(prefix="tripwire-copies-media-") as td:
+        subprocess.run(["git", "apply", f"--include={DECOY_REL}", str(PATCH_MP_0016)], cwd=td, check=True)
+        patched = pathlib.Path(td) / DECOY_REL
+        if not patched.is_file():
+            mismatches.append(f"DecoyFile.java: missing from {PATCH_MP_0016.name}")
+        elif patched.read_bytes() != DECOY_SRC.read_bytes():
+            mismatches.append("DecoyFile.java: differs between the MediaProvider patches and media-bait/src")
+
     if mismatches:
         for m in mismatches:
             print("FAIL:", m)
         sys.exit(1)
-    print(f"check-copies: OK ({len(CORE_FILES)} core files + {len(AIDL_FILES)} ExitApp AIDL files match byte-for-byte)")
+    print(f"check-copies: OK ({len(CORE_FILES)} core files + {len(AIDL_FILES)} ExitApp AIDL files + DecoyFile match byte-for-byte)")
 
 
 if __name__ == "__main__":

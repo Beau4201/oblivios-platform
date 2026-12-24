@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Mutation check for DecoyFile: every mutant must make DecoyFileTest fail."""
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SOURCE = "src/com/android/providers/media/DecoyFile.java"
+
+MUTANTS = [
+    ("no mounted check", "if (!disk.mounted()) {", "if (false) {"),
+    ("number not compared", "stat.number == mIdentity.number && ", ""),
+    ("size not compared", "&& stat.size == mIdentity.size", ""),
+    ("digest not compared", "&& mIdentity.sha256.equals(mDisk.sha256(path))", ""),
+    ("an unreadable candidate counts as absent", "unread = e;", ""),
+    ("walk before hints", "for (String path : hints) {",
+     "for (String path : disk.ofSize(identity.size)) {"),
+]
+
+
+def main():
+    survived = []
+    with tempfile.TemporaryDirectory(prefix="decoyfile-mutants-") as td:
+        for name, old, new in MUTANTS:
+            work = pathlib.Path(td) / str(len(survived)) / name.replace(" ", "-")
+            shutil.copytree(ROOT, work)
+            source = work / SOURCE
+            text = source.read_text(encoding="utf-8")
+            if text.count(old) != 1:
+                print(f"ERROR {name}: expected 1 match, found {text.count(old)}")
+                sys.exit(2)
+            source.write_text(text.replace(old, new, 1), encoding="utf-8")
+            run = subprocess.run(["bash", str(work / "test" / "run.sh")], capture_output=True, text=True, timeout=120)
+            if run.returncode == 0:
+                survived.append(name)
+                print(f"SURVIVED: {name}")
+    print(f"DecoyFile mutation check: {len(MUTANTS) - len(survived)}/{len(MUTANTS)} mutants killed")
+    if survived:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
