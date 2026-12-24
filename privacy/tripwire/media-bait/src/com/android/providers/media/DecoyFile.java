@@ -17,6 +17,7 @@
 package com.android.providers.media;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -54,8 +55,11 @@ final class DecoyFile {
 
         String sha256(String path) throws IOException;
 
-        /** Every regular file of this size on the primary volume. */
-        List<String> ofSize(long size) throws IOException;
+        /**
+         * Puts every regular file of this size on the primary volume into the list. Throws when a part of the volume
+         * could not be listed, after the rest is in the list.
+         */
+        void ofSize(long size, List<String> into) throws IOException;
     }
 
     private DecoyFile() {}
@@ -78,7 +82,14 @@ final class DecoyFile {
                 return path;
             }
         }
-        for (String path : disk.ofSize(identity.size)) {
+        List<String> walked = new ArrayList<>();
+        try {
+            disk.ofSize(identity.size, walked);
+        } catch (IOException e) {
+            // A match elsewhere is certain whatever the unlisted part holds; without one the photo is not said gone.
+            search.unread = e;
+        }
+        for (String path : walked) {
             if (search.isPhoto(path)) {
                 return path;
             }

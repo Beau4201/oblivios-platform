@@ -14,9 +14,10 @@ MUTANTS = [
     ("number not compared", "stat.number == mIdentity.number && ", ""),
     ("size not compared", "&& stat.size == mIdentity.size", ""),
     ("digest not compared", "&& mIdentity.sha256.equals(mDisk.sha256(path))", ""),
-    ("an unreadable candidate counts as absent", "unread = e;", ""),
+    ("an unreadable candidate counts as absent", "unread = e;\n                return false;", "return false;"),
+    ("an unlisted part of the volume counts as empty", "search.unread = e;", ""),
     ("walk before hints", "for (String path : hints) {",
-     "for (String path : disk.ofSize(identity.size)) {"),
+     "disk.ofSize(identity.size, new ArrayList<>());\n        for (String path : hints) {"),
 ]
 
 

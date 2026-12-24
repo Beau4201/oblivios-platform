@@ -52,18 +52,17 @@ public final class DecoyFileTest {
         }
 
         @Override
-        public List<String> ofSize(long size) throws IOException {
+        public void ofSize(long size, List<String> into) throws IOException {
             walks++;
+            files.forEach((path, held) -> {
+                if (held.size() == size) {
+                    into.add(path);
+                }
+            });
+            // A folder that cannot be listed: what was found elsewhere is already in the list.
             if (failWalk) {
                 throw new IOException("walk");
             }
-            List<String> paths = new ArrayList<>();
-            files.forEach((path, held) -> {
-                if (held.size() == size) {
-                    paths.add(path);
-                }
-            });
-            return paths;
         }
     }
 
@@ -81,6 +80,7 @@ public final class DecoyFileTest {
         unreadableAndAMatchAnswers();
         storedUnreadableThrows();
         failedWalkThrows();
+        failedWalkWithAMatchAnswers();
         System.out.println("DecoyFileTest: " + sRun + " cases passed");
     }
 
@@ -148,6 +148,12 @@ public final class DecoyFileTest {
         FakeDisk disk = new FakeDisk();
         disk.failWalk = true;
         fails("failedWalkThrows", disk);
+    }
+
+    private static void failedWalkWithAMatchAnswers() throws IOException {
+        FakeDisk disk = new FakeDisk().with("/w", 7, 100, "aa");
+        disk.failWalk = true;
+        is("failedWalkWithAMatchAnswers", "/w", find(disk, PHOTO));
     }
 
     private static String find(FakeDisk disk, DecoyFile.Identity identity, String... hints) throws IOException {

@@ -1,0 +1,439 @@
+From 77c3a17a3ada431f05bc00f5d789935306c64bda Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 22:09:51 +0100
+Subject: [PATCH] tripwire: follow a renamed or moved decoy photo (TW3-REV-37)
+
+The photo was known by its path only, so a rename of the file or of its folder
+made the switch report it removed while it stayed, and the next arming planted
+a second one. Its file number, size and digest are now kept, arming and
+removing look for the file by them first, and only a photo that is nowhere is
+planted anew or forgotten (ADR-520). When that cannot be told, nothing is
+planted or forgotten. A walk that cannot list a folder still takes a match
+elsewhere, which is certain.
+
+Consumers: find is called by configure, follow and remove; follow has no caller
+until the next commit; moveTo is called by configure and follow; record by
+configure and plant; storedIdentity and the TripwireBait constructor by
+onCreate; pathOfRow is handed to the constructor there; stat, sha256, ofSize
+and mounted are called by DecoyFile and record; visitFile, visitFileFailed and
+postVisitDirectory by walkFileTree. remove is private and called by configure
+only; the other sites a self-check names are other methods of that name.
+plant is called by configure.
+Same pattern: noteOpen still compares paths; the next commit changes it.
+Doors: the oblivios_tripwire_arm call, system_server only; the queries and
+opens change in the next commit.
+Kept: number, size and sha256 in the device-protected preferences, written with
+commit under the object lock, loaded at start, removed with the path. mDisk and
+mRowPath are set once; mRoot is the primary volume. mId, mIdentity and sPath
+are volatile and written under the object lock.
+Failures: the catches answer closed: an unreadable file or folder plants and
+removes nothing and system_server says the word again; a row that cannot be
+read gives no hint and the walk covers it.
+Tests: DecoyFile has a host test; TripwireBait and MediaProvider have none.
+---
+ .../android/providers/media/DecoyFile.java    |  17 +-
+ .../providers/media/MediaProvider.java        |  15 +-
+ .../android/providers/media/TripwireBait.java | 233 ++++++++++++++++--
+ 3 files changed, 245 insertions(+), 20 deletions(-)
+
+diff --git a/src/com/android/providers/media/DecoyFile.java b/src/com/android/providers/media/DecoyFile.java
+index 1beb4bb..f892fd9 100644
+--- a/src/com/android/providers/media/DecoyFile.java
++++ b/src/com/android/providers/media/DecoyFile.java
+@@ -17,6 +17,7 @@
+ package com.android.providers.media;
+ 
+ import java.io.IOException;
++import java.util.ArrayList;
+ import java.util.List;
+ 
+ /**
+@@ -54,8 +55,11 @@ final class DecoyFile {
+ 
+         String sha256(String path) throws IOException;
+ 
+-        /** Every regular file of this size on the primary volume. */
+-        List<String> ofSize(long size) throws IOException;
++        /**
++         * Puts every regular file of this size on the primary volume into the list. Throws when a part of the volume
++         * could not be listed, after the rest is in the list.
++         */
++        void ofSize(long size, List<String> into) throws IOException;
+     }
+ 
+     private DecoyFile() {}
+@@ -78,7 +82,14 @@ final class DecoyFile {
+                 return path;
+             }
+         }
+-        for (String path : disk.ofSize(identity.size)) {
++        List<String> walked = new ArrayList<>();
++        try {
++            disk.ofSize(identity.size, walked);
++        } catch (IOException e) {
++            // A match elsewhere is certain whatever the unlisted part holds; without one the photo is not said gone.
++            search.unread = e;
++        }
++        for (String path : walked) {
+             if (search.isPhoto(path)) {
+                 return path;
+             }
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index a66cf71..f74844b 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -1723,7 +1723,7 @@ public class MediaProvider extends ContentProvider {
+             mTranscodeHelper = new TranscodeHelperNoOp();
+         }
+         // ObliviOS (ADR-472): the decoy photo of Tripwire
+-        mTripwireBait = new TripwireBait(context, this::scanFileAsMediaProvider);
++        mTripwireBait = new TripwireBait(context, this::scanFileAsMediaProvider, this::pathOfRow);
+ 
+         final IntentFilter packageFilter = new IntentFilter();
+         packageFilter.setPriority(10);
+@@ -2546,6 +2546,19 @@ public class MediaProvider extends ContentProvider {
+         return mMediaScanner.scanFile(file, reason);
+     }
+ 
++    /** ObliviOS (ADR-520): the path that the media database has for a row, or null. */
++    private String pathOfRow(long id) {
++        final LocalCallingIdentity token = clearLocalCallingIdentity();
++        try {
++            return queryForDataFile(MediaStore.Files.getContentUri(
++                    MediaStore.VOLUME_EXTERNAL_PRIMARY, id), null).getPath();
++        } catch (FileNotFoundException | RuntimeException e) {
++            return null;
++        } finally {
++            restoreLocalCallingIdentity(token);
++        }
++    }
++
+     private Uri scanFileAsMediaProvider(File file) {
+         final LocalCallingIdentity tokenInner = clearLocalCallingIdentity();
+         try {
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+index aa9d155..9993d58 100644
+--- a/src/com/android/providers/media/TripwireBait.java
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -35,6 +35,10 @@ import android.os.Environment;
+ import android.os.Process;
+ import android.os.SystemClock;
+ import android.os.UserHandle;
++import android.system.ErrnoException;
++import android.system.Os;
++import android.system.OsConstants;
++import android.system.StructStat;
+ import android.util.ArraySet;
+ import android.util.Log;
+ import android.util.SparseBooleanArray;
+@@ -47,16 +51,30 @@ import com.android.providers.media.util.FileUtils;
+ import java.io.File;
+ import java.io.FileOutputStream;
+ import java.io.IOException;
++import java.io.InputStream;
+ import java.io.OutputStream;
++import java.math.BigInteger;
++import java.nio.file.FileVisitResult;
++import java.nio.file.Files;
++import java.nio.file.NoSuchFileException;
++import java.nio.file.Path;
++import java.nio.file.Paths;
++import java.nio.file.SimpleFileVisitor;
++import java.nio.file.attribute.BasicFileAttributes;
++import java.security.MessageDigest;
++import java.security.NoSuchAlgorithmException;
+ import java.security.SecureRandom;
+ import java.text.SimpleDateFormat;
++import java.util.ArrayList;
+ import java.util.Arrays;
+ import java.util.Date;
++import java.util.List;
+ import java.util.Locale;
+ import java.util.Random;
+ import java.util.Set;
+ import java.util.concurrent.atomic.AtomicLong;
+ import java.util.function.Function;
++import java.util.function.LongFunction;
+ 
+ /**
+  * ObliviOS (ADR-472): the decoy photo of Tripwire. A made-up picture with the name of a camera file lies in DCIM/Camera
+@@ -80,6 +98,9 @@ public final class TripwireBait {
+     private static final String KEY_PATH = "path";
+     private static final String KEY_ID = "id";
+     private static final String KEY_HIDDEN = "hidden";
++    private static final String KEY_NUMBER = "number";
++    private static final String KEY_SIZE = "size";
++    private static final String KEY_SHA256 = "sha256";
+     private static final long REPORT_INTERVAL_MS = 60_000L;
+ 
+     private static final ThreadLocal<Boolean> sPlatformView = new ThreadLocal<>();
+@@ -93,16 +114,23 @@ public final class TripwireBait {
+     private final SparseBooleanArray mHiddenUids = new SparseBooleanArray();
+     private final Object mHiddenStore = new Object();
+     private final AtomicLong mWords = new AtomicLong();
++    private final LongFunction<String> mRowPath;
++    private final DecoyFile.Disk mDisk = new DeviceDisk();
+     private volatile long mId;
++    @Nullable
++    private volatile DecoyFile.Identity mIdentity;
+     private volatile Set<String> mHidden;
+ 
+-    TripwireBait(@NonNull Context context, @NonNull Function<File, Uri> scan) {
++    TripwireBait(@NonNull Context context, @NonNull Function<File, Uri> scan,
++            @NonNull LongFunction<String> rowPath) {
+         mContext = context;
+         mScan = scan;
++        mRowPath = rowPath;
+         mPrefs = context.createDeviceProtectedStorageContext()
+                 .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+         sPath = mPrefs.getString(KEY_PATH, null);
+         mId = mPrefs.getLong(KEY_ID, -1);
++        mIdentity = storedIdentity();
+         mHidden = new ArraySet<>(mPrefs.getStringSet(KEY_HIDDEN, Set.of()));
+     }
+ 
+@@ -225,16 +253,172 @@ public final class TripwireBait {
+         if (remove) {
+             return remove();
+         }
++        if (arm && word == mWords.get()) {
++            String found;
++            try {
++                found = find(null);
++            } catch (IOException e) {
++                // Where the photo is cannot be told: nothing is planted, and the next opening of the page asks again.
++                Log.w(TAG, "decoy picture not looked up", e);
++                return true;
++            }
++            if (found == null) {
++                plant();
++                return true;
++            }
++            moveTo(found);
++        }
+         String current = sPath;
+-        if (arm && word == mWords.get() && (current == null || !new File(current).isFile())) {
+-            plant();
+-        } else if (current != null && mId < 0 && new File(current).isFile()) {
+-            // A death between the write and the scan: without its row id a thumbnail asked for by row is not counted.
+-            scan(new File(current));
++        if (current != null && new File(current).isFile()) {
++            // A death between the write and the record, or the scan: without them the photo is not followed, or a
++            // thumbnail asked for by row is not counted.
++            if (mIdentity == null) {
++                record(new File(current));
++            }
++            if (mId < 0) {
++                scan(new File(current));
++            }
+         }
+         return true;
+     }
+ 
++    /**
++     * The photo may have been renamed or moved: its new path is kept. Nothing changes when it is nowhere or cannot be
++     * looked up. Call on a background thread.
++     */
++    synchronized void follow(@Nullable String hint) {
++        try {
++            String found = find(hint);
++            if (found != null) {
++                moveTo(found);
++            }
++        } catch (IOException e) {
++            Log.w(TAG, "decoy picture not followed", e);
++        }
++    }
++
++    /** Where the photo is now; null when it is nowhere or none was planted. */
++    @Nullable
++    private String find(@Nullable String hint) throws IOException {
++        String stored = sPath;
++        if (stored == null) {
++            return null;
++        }
++        List<String> hints = new ArrayList<>(2);
++        if (hint != null) {
++            hints.add(hint);
++        }
++        String row = mId < 0 ? null : mRowPath.apply(mId);
++        if (row != null) {
++            hints.add(row);
++        }
++        return DecoyFile.find(mDisk, mIdentity, stored, hints);
++    }
++
++    /** The photo is at another path than the stored one: that path is the decoy now, and gets its row. */
++    private void moveTo(String found) {
++        if (found.equals(sPath)) {
++            return;
++        }
++        sPath = found;
++        mId = -1;
++        mPrefs.edit().putString(KEY_PATH, found).remove(KEY_ID).commit();
++        scan(new File(found));
++    }
++
++    /** What is kept of the written file, so that it is found again under another name. */
++    private void record(File file) {
++        String path = file.getAbsolutePath();
++        try {
++            DecoyFile.Stat stat = mDisk.stat(path);
++            if (stat == null) {
++                return;
++            }
++            DecoyFile.Identity identity = new DecoyFile.Identity(stat.number, stat.size, mDisk.sha256(path));
++            mPrefs.edit().putLong(KEY_NUMBER, identity.number).putLong(KEY_SIZE, identity.size)
++                    .putString(KEY_SHA256, identity.sha256).commit();
++            mIdentity = identity;
++        } catch (IOException e) {
++            // The path still names it; the next word records it.
++            Log.w(TAG, "decoy picture not identified", e);
++        }
++    }
++
++    @Nullable
++    private DecoyFile.Identity storedIdentity() {
++        String sha256 = mPrefs.getString(KEY_SHA256, null);
++        return sha256 == null ? null : new DecoyFile.Identity(
++                mPrefs.getLong(KEY_NUMBER, -1), mPrefs.getLong(KEY_SIZE, -1), sha256);
++    }
++
++    /** The disk as this process sees it: MediaProvider reads the lower file system, so a walk leaves no app out. */
++    private static final class DeviceDisk implements DecoyFile.Disk {
++        private final File mRoot = Environment.getExternalStorageDirectory();
++
++        @Override
++        public boolean mounted() {
++            return Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState(mRoot));
++        }
++
++        @Override
++        public DecoyFile.Stat stat(String path) throws IOException {
++            try {
++                StructStat stat = Os.lstat(path);
++                return OsConstants.S_ISREG(stat.st_mode) ? new DecoyFile.Stat(stat.st_ino, stat.st_size) : null;
++            } catch (ErrnoException e) {
++                if (e.errno == OsConstants.ENOENT || e.errno == OsConstants.ENOTDIR) {
++                    return null;
++                }
++                throw new IOException(e);
++            }
++        }
++
++        @Override
++        public String sha256(String path) throws IOException {
++            try (InputStream in = Files.newInputStream(Paths.get(path))) {
++                MessageDigest digest = MessageDigest.getInstance("SHA-256");
++                byte[] buffer = new byte[8192];
++                for (int read = in.read(buffer); read != -1; read = in.read(buffer)) {
++                    digest.update(buffer, 0, read);
++                }
++                return new BigInteger(1, digest.digest()).toString(16);
++            } catch (NoSuchAlgorithmException e) {
++                throw new IOException(e);
++            }
++        }
++
++        @Override
++        public void ofSize(long size, List<String> into) throws IOException {
++            IOException[] unlisted = new IOException[1];
++            Files.walkFileTree(mRoot.toPath(), new SimpleFileVisitor<Path>() {
++                @Override
++                public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
++                    if (attributes.isRegularFile() && attributes.size() == size) {
++                        into.add(file.toString());
++                    }
++                    return FileVisitResult.CONTINUE;
++                }
++
++                @Override
++                public FileVisitResult visitFileFailed(Path file, IOException e) {
++                    // An entry that vanished during the walk is no unlisted part of the volume.
++                    if (!(e instanceof NoSuchFileException)) {
++                        unlisted[0] = e;
++                    }
++                    return FileVisitResult.CONTINUE;
++                }
++
++                @Override
++                public FileVisitResult postVisitDirectory(Path directory, IOException e) {
++                    return e == null ? FileVisitResult.CONTINUE : visitFileFailed(directory, e);
++                }
++            });
++            if (unlisted[0] != null) {
++                throw unlisted[0];
++            }
++        }
++    }
++
+     /** The picture gets its row, and the id of that row is kept. */
+     private void scan(File file) {
+         Uri uri = mScan.apply(file);
+@@ -247,21 +431,35 @@ public final class TripwireBait {
+      * not answered, so that system_server says it again.
+      */
+     private boolean remove() {
+-        String current = sPath;
+-        if (current == null) {
++        String stored = sPath;
++        if (stored == null) {
+             return true;
+         }
+-        File file = new File(current);
+-        if (!Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState(file))
+-                || (file.exists() && !file.delete())) {
+-            Log.w(TAG, "decoy picture not removed");
++        String found;
++        try {
++            found = find(null);
++        } catch (IOException e) {
++            Log.w(TAG, "decoy picture not removed", e);
+             return false;
+         }
+-        // The scan of a file that is gone drops its row.
+-        mScan.apply(file);
++        if (found != null) {
++            File file = new File(found);
++            if (!file.delete() && file.exists()) {
++                Log.w(TAG, "decoy picture not removed");
++                return false;
++            }
++            // The scan of a file that is gone drops its row.
++            mScan.apply(file);
++        }
++        if (!stored.equals(found)) {
++            // A move that skipped the database left a row at the stored path.
++            mScan.apply(new File(stored));
++        }
+         sPath = null;
+         mId = -1;
+-        return mPrefs.edit().remove(KEY_PATH).remove(KEY_ID).commit();
++        mIdentity = null;
++        return mPrefs.edit().remove(KEY_PATH).remove(KEY_ID).remove(KEY_NUMBER).remove(KEY_SIZE).remove(KEY_SHA256)
++                .commit();
+     }
+ 
+     private void plant() {
+@@ -280,7 +478,9 @@ public final class TripwireBait {
+         // is: a picture that this process cannot name after it dies would stay in the gallery as one of the owner's.
+         sPath = file.getAbsolutePath();
+         mId = -1;
+-        if (!mPrefs.edit().putString(KEY_PATH, sPath).remove(KEY_ID).commit()) {
++        mIdentity = null;
++        if (!mPrefs.edit().putString(KEY_PATH, sPath).remove(KEY_ID)
++                .remove(KEY_NUMBER).remove(KEY_SIZE).remove(KEY_SHA256).commit()) {
+             Log.w(TAG, "decoy picture not recorded");
+             sPath = null;
+             return;
+@@ -305,6 +505,7 @@ public final class TripwireBait {
+         } finally {
+             bitmap.recycle();
+         }
++        record(file);
+         scan(file);
+     }
+ 
+-- 
+2.47.3
+
