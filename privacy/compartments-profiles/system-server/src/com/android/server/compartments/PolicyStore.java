@@ -280,6 +280,17 @@ final class PolicyStore {
         return withApp(0, pkg, p);
     }
 
+    /**
+     * ObliviOS (ADR-208): the place of an app whose location is substituted in this store. Checked here, on the store that is
+     * changed, so that a profile changed in between cannot be left with a place.
+     */
+    PolicyStore withPlaceOf(int userId, String pkg, int placeId) {
+        if (value(userId, pkg, Cls.LOCATION) != Value.SUBSTITUTE) {
+            throw new IllegalStateException("the location of this app is not substituted");
+        }
+        return withApp(userId, pkg, policyOf(userId, pkg).withPlace(placeId));
+    }
+
     /** The app in {@code userId} follows the defaults again. */
     PolicyStore without(int userId, String pkg) {
         if (!hasEntry(userId, pkg)) {

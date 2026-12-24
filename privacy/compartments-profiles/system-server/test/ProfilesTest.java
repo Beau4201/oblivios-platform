@@ -465,6 +465,11 @@ public final class ProfilesTest {
 
     private static void placeBehaviour() {
         check(ISO.place == 0, "a policy starts Automatic");
+        PolicyStore set = PolicyStore.EMPTY.withApp("com.a.app", ISO);
+        check(set.withPlaceOf(0, "com.a.app", 7).policyOf("com.a.app").place == 7, "a substituted app takes a place");
+        check(throwsIllegal(() -> set.withApp("com.a.app", AppPolicy.PROTECTED).withPlaceOf(0, "com.a.app", 7)),
+                "an app whose location is no longer substituted takes no place");
+        check(throwsIllegal(() -> PolicyStore.EMPTY.withPlaceOf(0, "com.b.app", 7)), "nor does an app under Protected defaults");
         check(ISO.withPlace(7).place == 7, "a place is kept");
         check(throwsIllegal(() -> ISO.withPlace(-1)), "a negative place is refused");
         check(ISO.withPlace(7).withPlace(0).place == 0, "back to Automatic");

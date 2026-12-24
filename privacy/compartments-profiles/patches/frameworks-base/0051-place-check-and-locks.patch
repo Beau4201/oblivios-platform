@@ -1,0 +1,137 @@
+From a6de00d506de978d5460c28f954ad37e04f1e2be Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 16:00:18 +0100
+Subject: [PATCH 4/4] compartments: check and set the place in one step, ask
+ before the locks (CMP-AUD-17)
+
+setPlaceForUser checked that the location is substituted before the policy
+lock, so a profile changed in between kept a place; the check is now in the
+edit, in PolicyStore. personaFor read the cell data inside the bin lock of
+compute. getAllGlobalSettings, getAllSecureSettings and getAllSystemSettings
+asked the package manager under the settings lock.
+
+The writes under mLock in change() stay: store and mirrors change together.
+
+PolicyStore has a host test with a mutant; the service and SettingsProvider
+have no host run: read only.
+
+Consumers: withPlaceOf is called by setPlaceForUser alone; personaFor returns the same view to the callers of the interface; hardenedCaller is read by the loop of the same method, which query and call reach with the calling identity of the request.
+Same pattern: the single-key reads call isHiddenFromCaller outside the settings lock already.
+---
+ .../providers/settings/SettingsProvider.java      | 12 +++++++++---
+ .../compartments/CompartmentsPolicyService.java   | 15 +++++++--------
+ .../android/server/compartments/PolicyStore.java  | 11 +++++++++++
+ 3 files changed, 27 insertions(+), 11 deletions(-)
+
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+index 480cfb1..4aab113 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+@@ -1548,6 +1548,9 @@ public class SettingsProvider extends ContentProvider {
+             Slog.v(LOG_TAG, "getAllGlobalSettings()");
+         }
+ 
++        // ObliviOS (ADR-173): asked before the lock, it asks the package manager
++        final boolean hardenedCaller = isHardenedCaller();
++
+         synchronized (mLock) {
+             // Get the settings.
+             // Note that global settings are applicable only for the default device, hence pass
+@@ -1559,7 +1562,6 @@ public class SettingsProvider extends ContentProvider {
+                     UserHandle.USER_SYSTEM, Context.DEVICE_ID_DEFAULT);
+ 
+             final int nameCount = names.size();
+-            final boolean hardenedCaller = isHardenedCaller();
+ 
+             String[] normalizedProjection = normalizeProjection(projection);
+             MatrixCursor result = new MatrixCursor(normalizedProjection, nameCount);
+@@ -1752,12 +1754,14 @@ public class SettingsProvider extends ContentProvider {
+                 Settings.Secure.ANDROID_ID);
+         final PackageInfo ssaidCallingPkg = getCallingPackageInfo(ssaidUserId);
+ 
++        // ObliviOS (ADR-173): asked before the lock, it asks the package manager
++        final boolean hardenedCaller = isHardenedCaller();
++
+         synchronized (mLock) {
+             List<String> names = getSettingsNamesLocked(SETTINGS_TYPE_SECURE, callingUserId,
+                     deviceId);
+ 
+             final int nameCount = names.size();
+-            final boolean hardenedCaller = isHardenedCaller();
+ 
+             String[] normalizedProjection = normalizeProjection(projection);
+             MatrixCursor result = new MatrixCursor(normalizedProjection, nameCount);
+@@ -2094,12 +2098,14 @@ public class SettingsProvider extends ContentProvider {
+         // Resolve the userId on whose behalf the call is made.
+         final int callingUserId = resolveCallingUserIdEnforcingPermissions(userId);
+ 
++        // ObliviOS (ADR-173): asked before the lock, it asks the package manager
++        final boolean hardenedCaller = isHardenedCaller();
++
+         synchronized (mLock) {
+             List<String> names = getSettingsNamesLocked(SETTINGS_TYPE_SYSTEM, callingUserId,
+                     deviceId);
+ 
+             final int nameCount = names.size();
+-            final boolean hardenedCaller = isHardenedCaller();
+ 
+             String[] normalizedProjection = normalizeProjection(projection);
+             MatrixCursor result = new MatrixCursor(normalizedProjection, nameCount);
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+index aabd06e..9d7f652 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+@@ -376,11 +376,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         if (placeId < 0 || (placeId != 0 && (places == null || places.byId(placeId) == null))) {
+             throw new IllegalArgumentException("not a place");
+         }
+-        if (mStore.value(userId, packageName, Cls.LOCATION) != Value.SUBSTITUTE) {
+-            throw new IllegalStateException("the location of this app is not substituted");
+-        }
+-        change(Cls.LOCATION.ordinal(), Value.SUBSTITUTE.ordinal(),
+-                s -> s.withApp(userId, packageName, s.policyOf(userId, packageName).withPlace(placeId)));
++        change(Cls.LOCATION.ordinal(), Value.SUBSTITUTE.ordinal(), s -> s.withPlaceOf(userId, packageName, placeId));
+     }
+ 
+     @Override
+@@ -1229,9 +1225,12 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+             if (place == null) {
+                 return null;
+             }
+-            Track t = mTracks.compute(uid,
+-                    (keyUid, old) -> old != null && old.placeId == placeId ? old
+-                            : new Track(placeId, new PersonaTrack(place.lat, place.lon), operatorOf(placeId)));
++            Track t = mTracks.get(uid);
++            if (t == null || t.placeId != placeId) {
++                // ObliviOS (ADR-208): the cell data is read outside the lock that compute holds on the map
++                Track made = new Track(placeId, new PersonaTrack(place.lat, place.lon), operatorOf(placeId));
++                t = mTracks.compute(uid, (keyUid, old) -> old != null && old.placeId == placeId ? old : made);
++            }
+             return new PersonaView(placeId, place.lat, place.lon, place.timeZone, place.country, place.mcc, t.operator, t.track);
+         }
+ 
+diff --git a/services/core/java/com/android/server/compartments/PolicyStore.java b/services/core/java/com/android/server/compartments/PolicyStore.java
+index dae874c..650c8c7 100644
+--- a/services/core/java/com/android/server/compartments/PolicyStore.java
++++ b/services/core/java/com/android/server/compartments/PolicyStore.java
+@@ -280,6 +280,17 @@ final class PolicyStore {
+         return withApp(0, pkg, p);
+     }
+ 
++    /**
++     * ObliviOS (ADR-208): the place of an app whose location is substituted in this store. Checked here, on the store that is
++     * changed, so that a profile changed in between cannot be left with a place.
++     */
++    PolicyStore withPlaceOf(int userId, String pkg, int placeId) {
++        if (value(userId, pkg, Cls.LOCATION) != Value.SUBSTITUTE) {
++            throw new IllegalStateException("the location of this app is not substituted");
++        }
++        return withApp(userId, pkg, policyOf(userId, pkg).withPlace(placeId));
++    }
++
+     /** The app in {@code userId} follows the defaults again. */
+     PolicyStore without(int userId, String pkg) {
+         if (!hasEntry(userId, pkg)) {
+-- 
+2.47.3
+

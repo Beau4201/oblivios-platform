@@ -212,6 +212,7 @@ MUTANTS = [
     ("PolicyStore.java", "entering Isolated keeps the place", "profile == Profile.ISOLATED && p == Profile.ISOLATED ? place : 0);", "p == Profile.ISOLATED ? place : 0);"),
     ("PolicyStore.java", "a class value resets the place", "return new AppPolicy(profile, next, place);", "return new AppPolicy(profile, next, 0);"),
     ("PolicyStore.java", "a negative place is accepted", "if (place < 0) {\n                throw new IllegalArgumentException(\"a place is positive, or 0 for Automatic\");", "if (place < -1000) {\n                throw new IllegalArgumentException(\"a place is positive, or 0 for Automatic\");"),
+    ("PolicyStore.java", "a place is set on an app whose location is not substituted", "if (value(userId, pkg, Cls.LOCATION) != Value.SUBSTITUTE) {", "if (false) {"),
     ("PolicyStore.java", "withPlace sets another place", "return new AppPolicy(profile, overrides, id);", "return new AppPolicy(profile, overrides, id + 1);"),
     ("PolicyStore.java", "the defaults may have a place", "\n                && d.place == 0", ""),
     ("PolicyStore.java", "an app without an entry has a real motion sensor", "c == Cls.LOCATION && d.profile != Profile.ISOLATED ? Value.REAL : d.value(c);", "Value.REAL;"),
