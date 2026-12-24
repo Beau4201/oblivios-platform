@@ -51,6 +51,7 @@
              from the "All AirPods settings" row of its device page. -->
         <activity
             android:name=".app.AllSettingsActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:exported="false"
             android:label="@string/airpods_page_title"
             android:theme="@style/Theme.SubSettingsBase.Expressive" />

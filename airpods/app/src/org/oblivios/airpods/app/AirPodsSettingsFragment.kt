@@ -17,6 +17,7 @@ import android.text.InputFilter
 import android.text.InputType
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.preference.ListPreference
@@ -98,6 +99,13 @@ class AirPodsSettingsFragment : SettingsBasePreferenceFragment() {
     }
 
     private var rendering = false
+    /** The phone's name for the pair, read off the main thread; null until read or when it has none. */
+    private var phoneName: String? = null
+    private var openDialog: AlertDialog? = null
+    private val blankIcon by lazy {
+        val px = (ICON_DP * resources.displayMetrics.density).toInt()
+        Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+    }
     private val io: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "AirPodsPage").apply { isDaemon = true } }
     private val storeListener = AirPodsStateStore.Listener { _, new -> activity?.runOnUiThread { render(new) } }
 
@@ -268,6 +276,8 @@ class AirPodsSettingsFragment : SettingsBasePreferenceFragment() {
     }
 
     override fun onDestroy() {
+        openDialog?.dismiss() // a dialog does not outlive its activity
+        openDialog = null
         io.shutdown()
         super.onDestroy()
     }
@@ -363,7 +373,8 @@ class AirPodsSettingsFragment : SettingsBasePreferenceFragment() {
 
             aboutGroup.isVisible = connected
             name.isVisible = Feature.RENAME in state.supported
-            name.summary = currentName(state)
+            name.summary = phoneName ?: getString(R.string.airpods_unknown)
+            readName(state.address)
             model.summary = state.modelNumber ?: getString(R.string.airpods_unknown)
             firmware.summary = state.firmware ?: getString(R.string.airpods_unknown)
         } finally {
@@ -516,13 +527,14 @@ class AirPodsSettingsFragment : SettingsBasePreferenceFragment() {
             }
             .setPositiveButton(R.string.airpods_done, null)
             .show()
+            .also { openDialog = it }
     }
 
     private fun showNameDialog() {
         val input = EditText(requireContext()).apply {
             inputType = InputType.TYPE_CLASS_TEXT
             filters = arrayOf(InputFilter.LengthFilter(NAME_INPUT_CHARS))
-            setText(currentName(AirPodsStateStore.state))
+            setText(phoneName.orEmpty())
             setSelection(text.length)
         }
         // A custom view of an AlertDialog gets no side inset of its own, while the title sits 24 dp from the edge: wrap
@@ -545,25 +557,43 @@ class AirPodsSettingsFragment : SettingsBasePreferenceFragment() {
                     input.error = getString(R.string.airpods_name_invalid)
                 } else {
                     dialog.dismiss()
-                    command { AirPodsCommands.sink.rename(text) }
+                    command {
+                        if (!AirPodsCommands.sink.rename(text)) {
+                            activity?.let { page ->
+                                page.runOnUiThread {
+                                    Toast.makeText(page, R.string.airpods_name_failed, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
         dialog.show()
+        openDialog = dialog
     }
 
     /** The phone's name for the pair (the alias, else the name): the page shows what Settings shows. */
-    private fun currentName(state: AirPodsUiState): String {
-        val address = state.address ?: return getString(R.string.airpods_unknown)
-        val adapter = requireContext().getSystemService(BluetoothManager::class.java)?.adapter
-            ?: return getString(R.string.airpods_unknown)
-        return try {
-            val device = adapter.getRemoteDevice(address)
-            device.alias ?: device.name ?: getString(R.string.airpods_unknown)
-        } catch (e: IllegalArgumentException) {
-            getString(R.string.airpods_unknown)
-        } catch (e: SecurityException) {
-            getString(R.string.airpods_unknown)
+    private fun readName(address: String?) {
+        val adapter = context?.getSystemService(BluetoothManager::class.java)?.adapter ?: return
+        if (address == null) return
+        try {
+            io.execute {
+                val read = try {
+                    val device = adapter.getRemoteDevice(address)
+                    device.alias ?: device.name
+                } catch (e: IllegalArgumentException) {
+                    null
+                } catch (e: SecurityException) {
+                    null
+                }
+                activity?.runOnUiThread {
+                    phoneName = read
+                    if (isAdded) name.summary = read ?: getString(R.string.airpods_unknown)
+                }
+            }
+        } catch (e: RejectedExecutionException) {
+            // the page is gone
         }
     }
 
@@ -592,10 +622,7 @@ class AirPodsSettingsFragment : SettingsBasePreferenceFragment() {
     }
 
     /** The segmented button wants an icon; with the label inside the button it is not drawn. */
-    private fun transparentIcon(): Drawable {
-        val px = (ICON_DP * resources.displayMetrics.density).toInt()
-        return BitmapDrawable(resources, Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888))
-    }
+    private fun transparentIcon(): Drawable = BitmapDrawable(resources, blankIcon)
 
     private companion object {
         const val BUTTONS = 4

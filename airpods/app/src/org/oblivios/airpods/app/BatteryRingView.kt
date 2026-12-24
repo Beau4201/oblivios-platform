@@ -147,7 +147,8 @@ class BatteryRingView @JvmOverloads constructor(context: Context, attrs: Attribu
         fillPaint.color = on
         oval.set(cx - 1.6f * d, by - 8.2f * d, cx + 1.6f * d, by - 6.4f * d)
         canvas.drawRoundRect(oval, 0.9f * d, 0.9f * d, fillPaint)
-        val fill = maxOf(2f, 13f * percent / 100f)
+        // 10.4 dp at 100 percent leaves the same gap under the top of the outline as above its bottom.
+        val fill = maxOf(2f, 10.4f * percent / 100f)
         oval.set(cx - 2.2f * d, by + (5.6f - fill) * d, cx + 2.2f * d, by + 5.6f * d)
         canvas.drawRoundRect(oval, d, d, fillPaint)
     }

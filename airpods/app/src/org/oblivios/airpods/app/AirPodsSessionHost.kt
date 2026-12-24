@@ -124,6 +124,8 @@ internal object AirPodsSessionHost {
                 // (a page laid out between the mode and the conversation awareness frame lacks a row).
                 Thread.sleep(SETTLE_MS)
             }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
         } finally {
             AirPodsStateStore.removeListener(listener)
         }

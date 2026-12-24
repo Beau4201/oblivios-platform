@@ -53,6 +53,7 @@
     <string name="airpods_name_dialog_positive">Rename</string>
     <string name="airpods_name_dialog_negative">Cancel</string>
     <string name="airpods_name_invalid">Use 1 to 32 bytes of ordinary text, without spaces at the start or the end.</string>
+    <string name="airpods_name_failed">The name could not be changed.</string>
     <string name="airpods_model_title">Model number</string>
     <string name="airpods_firmware_title">Firmware</string>
     <string name="airpods_unknown">Unknown</string>
