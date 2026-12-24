@@ -70,11 +70,11 @@ def check(files):
     need(before(call, "tripwireDecoy(READ_PERMISSION, WRITE_PERMISSION)", "switchToContactMode()")
          and "return Bundle.EMPTY;" in call, "call of a served app does nothing")
     asset = method(cp2, "public AssetFileDescriptor openAssetFile(Uri uri, String mode)")
-    need(before(asset, 'tripwireDecoy(mode.equals("r") ? READ_PERMISSION : WRITE_PERMISSION)', "openAssetFileLocal(")
+    need(before(asset, 'tripwireDecoy(mode.contains("w") ? WRITE_PERMISSION : READ_PERMISSION)', "openAssetFileLocal(")
          and before(asset, "openTripwireDecoyFile(", "openAssetFileThroughParentProvider("),
          "openAssetFile of a served app reads no real file")
     file_body = method(cp2, DECOY_FILE)
-    need('if (mode.equals("r")) {\n            throw new FileNotFoundException(' in file_body
+    need('if (!mode.contains("w")) {\n            throw new FileNotFoundException(' in file_body
          and '"/dev/null"' in file_body, "a served read has no file, a served write goes nowhere")
 
     need("Tripwire" not in files[SCOPED], "Contact Scopes keeps its own path")
@@ -99,6 +99,8 @@ MUTANTS = (
     (CP2, "tripwireDecoy(READ_PERMISSION, WRITE_PERMISSION)", "tripwireDecoy(WRITE_PERMISSION)"),
     (CP2, 'throw new FileNotFoundException(', 'Log.w(TAG, '),
     (SCOPED, "class ScopedContactsProvider", "class ScopedContactsProvider /* Tripwire */"),
+    (CP2, 'mode.contains("w") ? WRITE_PERMISSION : READ_PERMISSION', 'mode.equals("r") ? READ_PERMISSION : WRITE_PERMISSION'),
+    (CP2, 'if (!mode.contains("w")) {\n            throw', 'if (mode.equals("r")) {\n            throw'),
     (BP, '"oblivios-tripwire-decoy",', ""),
 )
 

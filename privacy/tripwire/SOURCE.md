@@ -225,3 +225,16 @@ With `0026` to `0030` and MediaProvider `0006` to `0009` (the delta review of 20
 emulator jars with a control error caught (two files of MediaProvider that need classes these jars lack are taken from its jar);
 Exit app host, static, resource and type checks pass (62 files). `0009` to `0030` apply in order on `b1aa45c41e52` and MediaProvider
 `0002` to `0009` on `bde1a0acf` in throw-away indexes. Not run: module build, landing, emulator, hardware.
+
+## Two Slice 2 defects of 2026-12-24
+
+`TW2-REV-07`: a provider that queries itself under its own identity, as the calendar does on every insert, asked
+`getCallingPackage`, which threw, so no app could write an event. `TripwireDecoy.callingPackage` answers null for the own uid
+(all four wrappers), and the calendar's `applyBatch` asks the decoy for read access too, because its operations query as the
+provider (CalendarProvider `0003`, `0004`, ContactsProvider `0004`, TelephonyProvider `0003`). `TW2-REV-08`: a served app with
+read access alone opened a raw contact's real display photo with mode `r+` (ContactsProvider `0005`).
+
+Checked: the four provider checks with every mutant killed, `check-decoy-provider` OK, type-check of each provider against the
+emulator tree with the planted error caught, and the patches apply on CalendarProvider `c3272d1`, ContactsProvider `74801dd0`
+and TelephonyProvider `35198a61`. Both defects were measured on emulator 2026121801 without these patches. Not run: module
+build, landing, any run with the patches, hardware.
