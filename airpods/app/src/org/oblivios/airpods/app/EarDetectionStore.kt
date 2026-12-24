@@ -9,7 +9,7 @@ import android.content.Context
  * network). The first value is the AirPods' own default, on.
  */
 internal object EarDetectionStore {
-    private const val FILE = "airpods_ear_detection"
+    const val FILE = "airpods_ear_detection"
 
     fun read(context: Context, address: String): Boolean =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(address.uppercase(), true)

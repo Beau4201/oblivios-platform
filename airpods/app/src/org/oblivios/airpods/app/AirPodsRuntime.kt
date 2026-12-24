@@ -3,8 +3,10 @@ package org.oblivios.airpods.app
 
 import android.app.Application
 import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHeadset
+import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -29,6 +31,7 @@ internal fun runsInThisUser(): Boolean = Process.myUserHandle().isSystem
 
 /** Wires the process once: the metadata writer, and the debug input in debuggable builds only. */
 object AirPodsRuntime {
+    private const val ADDRESS_CHARS = 17
     private var writer: AirPodsMetadataWriter? = null
 
     @Synchronized
@@ -43,7 +46,31 @@ object AirPodsRuntime {
         if (isDebuggableBuild()) DebugStateObserver(app).start()
         // A process that starts while the AirPods are connected (it was killed, or Settings bound us)
         // has to find the link itself: no connection event will come for a link that is already up.
-        Handler(Looper.getMainLooper()).post { AirPodsSessionHost.resume(app) }
+        Handler(Looper.getMainLooper()).post {
+            forgetUnbonded(app)
+            AirPodsSessionHost.resume(app)
+        }
+    }
+
+    /**
+     * A bond removed while this process was not running sent its broadcast to nobody: forget every stored address
+     * that is no longer bonded. Only with Bluetooth on, which is when the list of bonds is complete.
+     */
+    private fun forgetUnbonded(app: Context) {
+        val adapter = app.getSystemService(BluetoothManager::class.java)?.adapter ?: return
+        val bonded = try {
+            if (adapter.state != BluetoothAdapter.STATE_ON) return
+            adapter.bondedDevices.mapTo(HashSet()) { it.address.uppercase() }
+        } catch (e: SecurityException) {
+            return
+        }
+        // Every per-device key starts with the address.
+        val stored = listOf(CaseBatteryStore.FILE, ControlStore.FILE, EarDetectionStore.FILE, PressAndHoldStore.FILE)
+            .flatMap { app.getSharedPreferences(it, Context.MODE_PRIVATE).all.keys }
+            .mapTo(HashSet()) { it.take(ADDRESS_CHARS) }
+        for (address in stored - bonded) {
+            if (BluetoothAdapter.checkBluetoothAddress(address)) onUnbonded(app, address)
+        }
     }
 
     /** A connection or bond event: repeat any metadata write that did not succeed before. */

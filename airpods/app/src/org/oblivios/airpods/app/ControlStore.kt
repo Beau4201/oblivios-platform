@@ -12,7 +12,7 @@ import org.oblivios.airpods.validation.AirPodsControl
  * with the bond.
  */
 internal object ControlStore {
-    private const val FILE = "airpods_controls"
+    const val FILE = "airpods_controls"
     private const val NONE = Int.MIN_VALUE
 
     /** Every stored value that is still inside the range of its control. */

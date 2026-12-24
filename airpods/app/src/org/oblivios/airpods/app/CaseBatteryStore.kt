@@ -10,7 +10,7 @@ import android.content.Context
  * (ADR-125, decision 13). Removed when the bond is removed. Packed as percent * 2 + charging.
  */
 internal object CaseBatteryStore {
-    private const val FILE = "airpods_case_battery"
+    const val FILE = "airpods_case_battery"
 
     /** The stored percent (or -1 when none or unreadable) and the charging flag. */
     fun read(context: Context, address: String): Pair<Int, Boolean> {

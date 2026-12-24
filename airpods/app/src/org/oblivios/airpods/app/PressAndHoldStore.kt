@@ -10,7 +10,7 @@ import org.oblivios.airpods.ui.PressAndHoldChoices
  * thing the page can show; 0 means nothing was written yet. Removed with the bond.
  */
 internal object PressAndHoldStore {
-    private const val FILE = "airpods_press_hold"
+    const val FILE = "airpods_press_hold"
 
     /** The stored mask, or 0 when none or not a complete selection. */
     fun read(context: Context, address: String): Int {
