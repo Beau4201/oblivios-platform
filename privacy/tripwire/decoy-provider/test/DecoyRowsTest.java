@@ -79,6 +79,14 @@ public final class DecoyRowsTest {
             check(phone.get(Data.DATA4).equals(c.numbers().get(0).e164()), "normalized number");
             check(phone.get(Data.CONTACT_ID).equals(id) && phone.get(Data.RAW_CONTACT_ID).equals(id), "data points back");
             check(phone.get(Data.LOOKUP_KEY).equals(row.get(Contacts.LOOKUP_KEY)), "one lookup key per contact");
+            for (Map<String, Object> joined : List.of(row, name, phone)) {
+                check(Long.valueOf(id).equals(joined.get("name_raw_contact_id"))
+                        && c.label().equals(joined.get("display_name_alt")) && c.label().equals(joined.get("sort_key"))
+                        && c.label().equals(joined.get("sort_key_alt"))
+                        && Long.valueOf(1).equals(joined.get("in_default_directory"))
+                        && Long.valueOf(c.changed().toEpochMilli()).equals(joined.get("contact_last_updated_timestamp")),
+                        "columns of the contacts view");
+            }
             check(t.get("phone_lookup").get(i).get(PhoneLookup.NUMBER).equals(c.numbers().get(0).stored())
                     && t.get("phone_lookup").get(i).get(PhoneLookup.NORMALIZED_NUMBER).equals(c.numbers().get(0).e164())
                     && t.get("phone_lookup").get(i).get(PhoneLookup.DISPLAY_NAME).equals(c.label()), "lookup row");

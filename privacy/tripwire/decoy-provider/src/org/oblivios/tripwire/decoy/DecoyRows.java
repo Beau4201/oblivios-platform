@@ -77,6 +77,7 @@ public final class DecoyRows {
             row.put(Contacts.CONTACT_LAST_UPDATED_TIMESTAMP, contact.changed().toEpochMilli());
             zero(row, PERSON_ZEROS);
             row.put("display_name_source", STRUCTURED_NAME_SOURCE);
+            viewColumns(row, id, contact);
             contacts.add(row);
 
             Map<String, Object> rawRow = new LinkedHashMap<>();
@@ -93,6 +94,7 @@ public final class DecoyRows {
             Map<String, Object> name = dataRow(id, key, contact.label(), StructuredName.CONTENT_ITEM_TYPE);
             name.put(Data._ID, 2 * id - 1);
             name.put(Data.DATA1, contact.label());
+            viewColumns(name, id, contact);
             data.add(name);
 
             Map<String, Object> phone = dataRow(id, key, contact.label(), Phone.CONTENT_ITEM_TYPE);
@@ -100,6 +102,7 @@ public final class DecoyRows {
             phone.put(Data.DATA1, number.stored());
             phone.put(Data.DATA2, (long) Phone.TYPE_HOME);
             phone.put(Data.DATA4, number.e164());
+            viewColumns(phone, id, contact);
             data.add(phone);
 
             Map<String, Object> found = new LinkedHashMap<>();
@@ -120,6 +123,17 @@ public final class DecoyRows {
                 persona.contacts().stream().mapToLong(c -> c.changed().toEpochMilli()).min().orElse(0L));
         return Map.of("contacts", contacts, "raw_contacts", raw, "data", data, "phone_lookup", lookup,
                 "provider_status", List.of(status));
+    }
+
+    // Columns that the contacts view fills for every person and the data view joins (ContactsDatabaseHelper): a row
+    // without them is not a real one. The raw contact that gives the name has the contact's id.
+    private static void viewColumns(Map<String, Object> row, long id, Contact contact) {
+        row.put("name_raw_contact_id", id);
+        row.put("display_name_alt", contact.label());
+        row.put("sort_key", contact.label());
+        row.put("sort_key_alt", contact.label());
+        row.put("in_default_directory", 1L);
+        row.put("contact_last_updated_timestamp", contact.changed().toEpochMilli());
     }
 
     private static Map<String, Object> dataRow(long contactId, String key, String label, String mimeType) {
