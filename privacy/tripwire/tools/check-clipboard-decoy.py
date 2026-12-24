@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Text and structure check of the clipboard decoy hooks (ADR-471, ADR-474).
 
-Usage: check-clipboard-decoy.py <frameworks/base checkout with 0004 to 0006 and 0032 applied> [--mutate]
+Usage: check-clipboard-decoy.py <frameworks/base checkout with 0004 to 0006 and 0032 to 0034 applied> [--mutate]
 """
 import sys
 
@@ -10,6 +10,7 @@ from provider_check import before, run
 CS = "services/core/java/com/android/server/clipboard/ClipboardService.java"
 TS = "services/core/java/com/android/server/tripwire/TripwireService.java"
 TI = "services/core/java/com/android/server/tripwire/TripwireInternal.java"
+SPA = "services/accessibility/java/com/android/server/accessibility/SecurePasteAccessibility.java"
 
 
 def method(text, head):
@@ -22,7 +23,12 @@ def method(text, head):
 
 
 def helper(text):
-    start = text.find("private static ClipData tripwireDeniedRead(int uid, String pkg) {")
+    return member(text, "private ClipData tripwireDeniedRead(int uid, String pkg) {")
+
+
+def member(text, head):
+    """The body of a method of the service itself (4 spaces of indent)."""
+    start = text.find(head)
     end = text.find("\n    }\n", start)
     return text[start:end] if start >= 0 and end >= 0 else ""
 
@@ -89,10 +95,28 @@ def check(files):
     need(h.count("tw.recordTouch(") == 1 and "true, text != null, text != null);" in h
          and "CHANNEL_CLIPBOARD_SILENT" in h and before(h, "tw.getDecoyMode(", "tw.recordTouch("),
          "one count per read, a decoy hit only when a clip is returned")
-    need("return text == null ? null : ClipData.newPlainText(null, text);" in h,
+    need("if (text == null) {\n            return null;\n        }" in h and "return tripwireDecoyLocked(uid, text);" in h,
+         "no text, no decoy clip")
+    # TW2-REV-17: a read under a paste from outside the app gets nothing and is not counted
+    need("if (SystemClock.elapsedRealtime() < mTripwirePasteHolds.get(uid)) {\n                return null;" in h
+         and before(h, "mTripwirePasteHolds.get(uid)", "tw.getDecoyMode("), "a held uid is not served and not counted")
+    need("mTripwirePasteHolds.put(uid,\n                        SystemClock.elapsedRealtime() + "
+         "ClipboardAccess.PASTE_GRANT_DISPATCH_TIMEOUT_MILLIS);" in cs, "a hold lasts as a paste grant may wait")
+    paste = files[SPA]
+    need(before(paste, "cmi.holdDecoyForPaste(targetConnection.getUid());", "mBoundServices"),
+         "every accessibility paste holds the target's decoy, also one that gets no grant")
+    # TW2-REV-16: the decoy is stamped and classified as a copied clip is, and stays one clip
+    made = member(cs, "private ClipData tripwireDecoyLocked(int uid, String text) {")
+    need("ClipData.newPlainText(null, text)" in made,
          "the decoy is plain text without a label, a URI or an Intent")
-    need("setPrimaryClip" not in h and "mPrimaryClip" not in h and "primaryClip =" not in h,
-         "the helper never writes the clipboard")
+    need("setTimestamp(now - Math.min(age, SystemClock.elapsedRealtime()));" in made, "a time, after the boot")
+    need("startClassificationLocked(clip, userId, DEVICE_ID_DEFAULT);" in made, "classified as a copied clip")
+    need("clipboard.tripwireDecoys.put(uid, clip);" in made, "one clip per uid")
+    need("if (clipboard.tripwireDecoys.indexOfValue(clip) >= 0) {\n"
+         "                clip.getDescription().setConfidenceScores(confidences);" in cs,
+         "the classification ends on the decoy too")
+    need("setPrimaryClip" not in h + made and "mPrimaryClip" not in h + made and "primaryClip =" not in h + made,
+         "the helpers never write the clipboard")
 
     need("String decoyClipText(int uid);" in ti and "@Nullable" in ti[ti.find("decoyClipText") - 120:ti.find("decoyClipText")],
          "TripwireInternal declares decoyClipText as nullable")
@@ -128,8 +152,16 @@ MUTANTS = (
     (CS, "if (UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {\n            return null;\n        }\n"
          "        final com.android.server.tripwire.TripwireInternal tw",
      "final com.android.server.tripwire.TripwireInternal tw"),
-    (CS, "if (tw == null) {\n            return null;\n        }\n        final String text",
-     "final String text"),
+    (CS, "if (tw == null) {\n            return null;\n        }\n        synchronized (mLock) {",
+     "synchronized (mLock) {"),
+    (CS, "if (SystemClock.elapsedRealtime() < mTripwirePasteHolds.get(uid)) {", "if (false) {"),
+    (CS, "SystemClock.elapsedRealtime() + ClipboardAccess.PASTE_GRANT_DISPATCH_TIMEOUT_MILLIS",
+     "SystemClock.elapsedRealtime()"),
+    (SPA, "cmi.holdDecoyForPaste(targetConnection.getUid());", ""),
+    (CS, "clip.getDescription().setTimestamp(now - Math.min(age, SystemClock.elapsedRealtime()));", ""),
+    (CS, "startClassificationLocked(clip, userId, DEVICE_ID_DEFAULT);", ""),
+    (CS, "clipboard.tripwireDecoys.put(uid, clip);", ""),
+    (CS, "clipboard.tripwireDecoys.indexOfValue(clip) >= 0", "false"),
     (CS, "return tripwireDecoy == null ? null : tripwireDecoy.getDescription();", "return null;"),
     (CS, "final ClipData tripwireDecoy = intendingDeviceId != DEVICE_ID_INVALID\n"
          "                        ? tripwireDeniedRead(intendingUid, callingPackage) : null;",
@@ -150,4 +182,4 @@ MUTANTS = (
 
 
 if __name__ == "__main__":
-    run("check-clipboard-decoy", __doc__, check, (CS, TS, TI), MUTANTS)
+    run("check-clipboard-decoy", __doc__, check, (CS, TS, TI, SPA), MUTANTS)
