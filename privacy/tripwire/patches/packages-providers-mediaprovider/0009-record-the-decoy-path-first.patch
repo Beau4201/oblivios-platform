@@ -1,0 +1,57 @@
+From b56489567e2d9364424f51143ef374840ba32c8c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:26:26 +0100
+Subject: [PATCH] tripwire: record the path of the decoy photo before it is
+ written (TW3-REV-16)
+
+The path reached the preferences after the file and its scan, with apply().
+A process death in between left a picture in DCIM/Camera that nothing knew
+as the decoy: shown to everyone and not removed by the switch.
+
+Consumers: plant is called by configure alone; the path is read by the
+constructor, path(), configure, remove() and the two note methods, and a
+recorded path without a file plants again.
+Same pattern: remove() deletes the file before it forgets the path. No test
+reaches it: it needs a process death inside MediaProvider.
+---
+ src/com/android/providers/media/TripwireBait.java | 15 ++++++++++++---
+ 1 file changed, 12 insertions(+), 3 deletions(-)
+
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+index 1713507..a195f2a 100644
+--- a/src/com/android/providers/media/TripwireBait.java
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -233,9 +233,15 @@ public final class TripwireBait {
+         if (file.exists()) {
+             return;
+         }
+-        // Known as the decoy before it exists, so that no hidden caller sees it in between.
++        // Known as the decoy before it exists, so that no hidden caller sees it in between. It is on disk before the file
++        // is: a picture that this process cannot name after it dies would stay in the gallery as one of the owner's.
+         sPath = file.getAbsolutePath();
+         mId = -1;
++        if (!mPrefs.edit().putString(KEY_PATH, sPath).remove(KEY_ID).commit()) {
++            Log.w(TAG, "decoy picture not recorded");
++            sPath = null;
++            return;
++        }
+         Bitmap bitmap = Bitmap.createBitmap(1024, 768, Bitmap.Config.ARGB_8888);
+         Paint paint = new Paint();
+         paint.setShader(new LinearGradient(0, 0, random.nextInt(1024), 768,
+@@ -247,8 +253,11 @@ public final class TripwireBait {
+             bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out);
+         } catch (IOException e) {
+             Log.w(TAG, "decoy picture not written", e);
+-            file.delete();
+-            sPath = null;
++            // A half file that stays is still the decoy: it keeps its name, and remove() finds it.
++            if (file.delete() || !file.exists()) {
++                sPath = null;
++                mPrefs.edit().remove(KEY_PATH).apply();
++            }
+             return;
+         } finally {
+             bitmap.recycle();
+-- 
+2.47.3
+

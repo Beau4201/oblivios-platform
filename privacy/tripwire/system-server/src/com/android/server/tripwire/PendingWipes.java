@@ -31,12 +31,27 @@ public final class PendingWipes {
         new File(mDir, name(userId) + "-" + packageName).createNewFile();
     }
 
+    /** A finding the owner dismissed while the file of {@code userId} could not be written. */
+    public void markDismissed(int userId, String packageName) throws IOException {
+        if (!SurfaceCatalog.validPackage(packageName)) {
+            throw new IllegalArgumentException("invalid package name");
+        }
+        new File(mDir, dismissed(userId) + packageName).createNewFile();
+    }
+
+    public Set<String> dismissedApps(int userId) {
+        return marked(dismissed(userId));
+    }
+
     public boolean isUserMarked(int userId) {
         return new File(mDir, name(userId)).exists();
     }
 
     public Set<String> markedApps(int userId) {
-        String prefix = name(userId) + "-";
+        return marked(name(userId) + "-");
+    }
+
+    private Set<String> marked(String prefix) {
         Set<String> apps = new HashSet<>();
         for (String file : list()) {
             if (file.startsWith(prefix)) {
@@ -52,6 +67,13 @@ public final class PendingWipes {
             new File(mDir, name(userId) + "-" + app).delete();
         }
         new File(mDir, name(userId)).delete();
+        for (String app : dismissedApps(userId)) {
+            new File(mDir, dismissed(userId) + app).delete();
+        }
+    }
+
+    private static String dismissed(int userId) {
+        return "seen-" + name(userId).substring(PREFIX.length()) + "-";
     }
 
     private String[] list() {

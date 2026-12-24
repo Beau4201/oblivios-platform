@@ -1,0 +1,37 @@
+From 6f9448da6278ad45e3c12b1fe392b75f405f4cd7 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:26:18 +0100
+Subject: [PATCH] tripwire: keep the decoy photo out of document thumbnails
+ (TW3-REV-14)
+
+openDocumentThumbnail was the one documents call without the platform view,
+so the cover of an image bucket in Files could be the decoy photo and the
+app that asked for it was not counted.
+
+Consumers: openDocumentThumbnail is called by DocumentsProvider for a
+documents client; getIdentForDocId only parses the id, and the thumbnail
+helpers run on the same thread.
+Same pattern: the query calls for documents, children, recents and search
+already open the platform view. No test reaches it: it needs a running
+MediaProvider.
+---
+ src/com/android/providers/media/MediaDocumentsProvider.java | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/providers/media/MediaDocumentsProvider.java b/src/com/android/providers/media/MediaDocumentsProvider.java
+index 5d3e6b3..48398a1 100644
+--- a/src/com/android/providers/media/MediaDocumentsProvider.java
++++ b/src/com/android/providers/media/MediaDocumentsProvider.java
+@@ -1243,7 +1243,8 @@ public class MediaDocumentsProvider extends DocumentsProvider {
+         final Ident ident = getIdentForDocId(docId);
+ 
+         final long token = Binder.clearCallingIdentity();
+-        try {
++        // ObliviOS (ADR-472): the cover of a bucket is the picker's own pick, never the decoy photo
++        try (TripwireBait.AutoScope scope = TripwireBait.platformView()) {
+             if (TYPE_IMAGES_BUCKET.equals(ident.type)) {
+                 final long id = getImageForBucketCleared(ident.id);
+                 return openOrCreateImageThumbnailCleared(id, sizeHint, signal);
+-- 
+2.47.3
+

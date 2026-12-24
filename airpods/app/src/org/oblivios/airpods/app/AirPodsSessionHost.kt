@@ -40,12 +40,14 @@ internal object AirPodsSessionHost {
     private var connecting: BluetoothDevice? = null
     private var session: AirPodsSession? = null
     private var attempt = 0
-    private var publishedAt = 0L
+    @Volatile private var publishedAt = 0L
     private var audioRestartDone = false
     private var restartingForThin = false
     private var pendingRoutedAway = false
     /** The current session was started with a route-away taken over from the one before it. */
     private var carriedRoute = false
+    /** The pair whose battery values and route-away are kept for a restart that is still to report. */
+    private var restarting: BluetoothDevice? = null
     private var sinkBeforeSession: AirPodsCommandSink? = null
     private var ears: EarDetectionController? = null
     private var duck: ConversationDuckController? = null
@@ -97,6 +99,8 @@ internal object AirPodsSessionHost {
      */
     fun awaitFirstControls(context: Context, address: String, timeoutMs: Long) {
         if (AirPodsUiState.Feature.LISTENING_MODE in AirPodsStateStore.state.supported) return
+        // A session that has reported for this long and still has no listening mode has none to report.
+        if (live && SystemClock.elapsedRealtime() - publishedAt >= THIN_CHECK_MS) return
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
         val device = try {
             adapter.getRemoteDevice(address)
@@ -145,6 +149,7 @@ internal object AirPodsSessionHost {
         Log.i(TAG, "link up, session " + (if (session != null) "exists" else "none"))
         val previous = target
         target = device
+        if (restarting != null && !keepsValuesFor(device.address)) abandonRestart()
         attempt = 0
         if (resetRestart) audioRestartDone = false
         if (!startForegroundHost(context.applicationContext) && session == null && connecting == null) {
@@ -204,7 +209,7 @@ internal object AirPodsSessionHost {
         target = null
         connecting = null
         restartingForThin = false
-        pendingRoutedAway = false
+        abandonRestart()
         main.removeCallbacks(retry)
         main.removeCallbacks(thinCheck)
         val s = session
@@ -239,7 +244,7 @@ internal object AirPodsSessionHost {
         if (session == null && connecting == null) {
             target = null
             restartingForThin = false
-            pendingRoutedAway = false
+            abandonRestart()
             main.removeCallbacks(retry)
             main.removeCallbacks(thinCheck)
         }
@@ -266,7 +271,7 @@ internal object AirPodsSessionHost {
             val ctx = appContext
             if (ctx == null || !startForegroundHost(ctx)) {
                 target = null
-                pendingRoutedAway = false
+                abandonRestart()
             }
             return
         }
@@ -283,7 +288,7 @@ internal object AirPodsSessionHost {
                     if (isTarget(device)) {
                         Log.w(TAG, "identity registration not allowed")
                         target = null
-                        pendingRoutedAway = false
+                        abandonRestart()
                         stopService()
                     }
                 }
@@ -314,7 +319,7 @@ internal object AirPodsSessionHost {
                 if (liveSvc == null) {
                     if (!startForegroundHost(ctx)) {
                         target = null
-                        pendingRoutedAway = false
+                        abandonRestart()
                     }
                     return@post
                 }
@@ -343,6 +348,7 @@ internal object AirPodsSessionHost {
                 // for as long as the link is up. ended() resets it after a session that lasted (STABLE_SESSION_MS).
                 publishedAt = SystemClock.elapsedRealtime()
                 live = true
+                restarting = null
                 sinkBeforeSession = AirPodsCommands.sink
                 AirPodsCommands.sink = SessionCommandSink(session, appContext, find)
             }
@@ -385,9 +391,10 @@ internal object AirPodsSessionHost {
         restartingForThin = false
         carriedRoute = false
         if (preserveRoute) {
+            restarting = device
             pendingRoutedAway = ears?.endForRestart() ?: false
         } else {
-            pendingRoutedAway = false
+            abandonRestart()
             ears?.end()
         }
         ears = null
@@ -426,18 +433,37 @@ internal object AirPodsSessionHost {
         }
         if (!connected) {
             target = null
-            pendingRoutedAway = false
+            abandonRestart()
             stopService()
             return
         }
         if (!Backoff.canRetry(attempt)) {
             Log.w(TAG, "giving up retries on this link after $attempt attempts")
             target = null
-            pendingRoutedAway = false
+            abandonRestart()
             stopService()
             return
         }
         main.postDelayed(retry, Backoff.delayMs(attempt++))
+    }
+
+    /** True while a restart of this pair's session is pending: its battery values stay on show. */
+    fun keepsValuesFor(address: String): Boolean = restarting?.address?.equals(address, ignoreCase = true) == true
+
+    /** The restart will not come: clear the kept values and give the pods their route back. */
+    private fun abandonRestart() {
+        val device = restarting ?: return
+        restarting = null
+        AirPodsRuntime.onRestartAbandoned(device.address)
+        if (!pendingRoutedAway) return
+        pendingRoutedAway = false
+        seedIo.execute {
+            try {
+                device.setAirPodsAudioRoute(false)
+            } catch (e: SecurityException) {
+                Log.w(TAG, "the route could not be given back")
+            }
+        }
     }
 
     private fun stopService() {

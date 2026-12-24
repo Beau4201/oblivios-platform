@@ -1,0 +1,40 @@
+From e084436926fc1b478d3d46ab995f2a20f774454b Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:46:07 +0100
+Subject: [PATCH 8/8] security: no write, trash, favorite or delete request for
+ a separated user's item (AP-REV-33)
+
+The request's activity applies the operation as MediaProvider and skips its dialog for a caller
+with MANAGE_MEDIA, so an app could change or delete a profile's media, or take a write grant on
+it. createRequest refuses such an item unless the caller holds a write grant on it; a read grant
+does not lift it.
+
+Consumers: createRequest is reached by getResultForCreateOperationsRequest only, for the write,
+trash, favorite and delete requests; PermissionActivity runs only what such a request carries.
+Same pattern: markMediaAsFavorite asks the same per item (AP-REV-31).
+Checked: javac of MediaProvider.java against the emulator module jar, with all patches of this
+set applied. No run of the behavior.
+---
+ src/com/android/providers/media/MediaProvider.java | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 1453a74..82a3da6 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -9714,6 +9714,12 @@ public class MediaProvider extends ContentProvider {
+                     throw new IllegalArgumentException(
+                             "All requested items must be referenced by specific ID");
+             }
++            // ObliviOS (ADR-442): the request is carried out as MediaProvider, without a dialog for
++            // a holder of MANAGE_MEDIA; no request names a separated user's item without a write
++            // grant on it.
++            if (isItemOfSeparatedUser(uri, /* forWrite= */ true)) {
++                throw new SecurityException(getCallingPackageOrSelf() + " has no access to " + uri);
++            }
+         }
+ 
+         // Enforce that limited set of columns can be mutated
+-- 
+2.47.3
+

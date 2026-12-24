@@ -148,18 +148,20 @@ of "patch 00NN" use the landed numbers, mapped here:
 | `packages/modules/Bluetooth` | `0005` `setAirPodsAlias` | `0012`, `0013` |
 | `packages/modules/Bluetooth` | `0006` route, duck, watch and lock discipline fixes (2026-11-30 audit) | `0e5b4d6766`, landed 2026-12-12 |
 | `packages/modules/Bluetooth` | `0007` stack-side ear gate, 4 s fallback and manual Output Switcher override (ADR-372) | `e5b95392d8`, landed 2026-12-12 |
-| `packages/modules/Bluetooth` | `0008` the connect gate holds only in the system user's Bluetooth service (`AIR-AUD-03`) | not landed |
-| `packages/modules/Bluetooth` | `0009` the registered pairs are forgotten when the adapter goes off (`AIR-AUD-07`) | not landed |
-| `packages/modules/Bluetooth` | `0010` held or routed-away pods get no audio through the fallback or the sync timeout (`AIR-AUD-04`) | not landed |
-| `packages/modules/Bluetooth` | `0011` and `0012` the ear-gate route changes on the handler thread, and a route-away that did not start in time is dropped (`AIR-AUD-05`, `AIR-AUD-06`) | not landed |
-| `packages/modules/Bluetooth` | `0013` a route or duck call that an unbond passed takes back its watch and records (`AIR-AUD-09`) | not landed |
-| `packages/modules/Bluetooth` | `0014` a restore cuts off a fade down and keeps the saved volume (`AIR-AUD-10`) | not landed |
-| `packages/modules/Bluetooth` | `0015` a manual selection is recorded only for connected pods (`AIR-AUD-23`) | not landed |
-| `packages/modules/Bluetooth` | `0016` the Apple vendor id comes from the device-ID record only (`AIR-AUD-24`) | not landed |
-| `packages/modules/Bluetooth` | `0017` an alias that draws nothing is refused (`AIR-AUD-21`) | not landed |
+| `packages/modules/Bluetooth` | `0008` the connect gate holds only in the system user's Bluetooth service (`AIR-AUD-03`) | `0a6a44a789`, landed 2026-12-24 |
+| `packages/modules/Bluetooth` | `0009` the registered pairs are forgotten when the adapter goes off (`AIR-AUD-07`) | `88d006124a`, landed 2026-12-24 |
+| `packages/modules/Bluetooth` | `0010` held or routed-away pods get no audio through the fallback or the sync timeout (`AIR-AUD-04`) | `db68167a2f`, landed 2026-12-24 |
+| `packages/modules/Bluetooth` | `0011` and `0012` the ear-gate route changes on the handler thread, and a route-away that did not start in time is dropped (`AIR-AUD-05`, `AIR-AUD-06`) | `48b58477cd`, `90c8c59c0c`, landed 2026-12-24 |
+| `packages/modules/Bluetooth` | `0013` a route or duck call that an unbond passed takes back its watch and records (`AIR-AUD-09`) | `da9de77422`, landed 2026-12-24 |
+| `packages/modules/Bluetooth` | `0014` a restore cuts off a fade down and keeps the saved volume (`AIR-AUD-10`) | `9aa75c9844`, landed 2026-12-24 |
+| `packages/modules/Bluetooth` | `0015` a manual selection is recorded only for connected pods (`AIR-AUD-23`) | `d46f010632`, landed 2026-12-24 |
+| `packages/modules/Bluetooth` | `0016` the Apple vendor id comes from the device-ID record only (`AIR-AUD-24`) | `fe5c4b68b8`, landed 2026-12-24 |
+| `packages/modules/Bluetooth` | `0017` an alias that draws nothing is refused (`AIR-AUD-21`) | `60869f0b4c`, landed 2026-12-24 |
+| `packages/modules/Bluetooth` | `0018` the A2DP and hands-free fallbacks leave gated pods out before they choose (`AIR-REV-01`, `AIR-REV-02`, `AIR-REV-05`) | `2664ae9af9`, landed 2026-12-24 |
+| `packages/modules/Bluetooth` | `0019` and `0020` the classic calls of a manual selection and an ear-gate route change do not interleave, and a selection that activated nothing is no override (`AIR-REV-03`, `AIR-REV-04`). Not covered: an LE audio selection that meets a route-back | `01f2d9b7d2`, `418ad220e7`, landed 2026-12-24 |
 | `vendor/adevtool` | `0001` | `0001`, `0002` |
 | `frameworks/base` | `0001` | `0001` to `0003` |
-| `frameworks/base` | `0003` a recycled segmented-button row gets its own button styling back (`AIR-AUD-26`), authored on `frameworks/base` `b1aa45c41e52` | not landed |
+| `frameworks/base` | `0003` a recycled segmented-button row gets its own button styling back (`AIR-AUD-26`), authored on `frameworks/base` `b1aa45c41e52` | `3f2bbb0fdb`, landed 2026-12-24 |
 | `packages/apps/Settings` | `0001` | `0001` |
 
 The squashed `0001` of `packages/modules/Bluetooth` does not contain the interop feature and the
@@ -265,11 +267,12 @@ Authored in a disposable local worktree seeded read-only from `packages/modules/
 
 ### What exported patch `0007` does (ADR-372, AIR-205/AIR-206)
 
-Exported patches `0008` to `0017` (2026-12-24 audit round, table above, not landed) change parts of
+Exported patches `0008` to `0020` (2026-12-24 audit round, table above, landed 2026-12-24 with `git am` on branch `oblivios-2026110200`, patch-ids equal; no
+module build and no device run yet) change parts of
 this: the connect gate holds only in the system user's Bluetooth service, the route change runs on the
 handler thread, and held pods get no audio through the fallback or the sync timeout.
 
-Authored on top of patch `0006` in the same disposable worktree seeded from `packages/modules/Bluetooth@8830c44438` (`git am` of `0006` + `0007` verified cleanly onto `8830c44438`; awaiting owner `git am`, not built or run on hardware). No new permissions, capabilities, exported services, or IPC endpoints; `IBluetooth.aidl` is unchanged.
+Authored on top of patch `0006` in the same disposable worktree seeded from `packages/modules/Bluetooth@8830c44438` (`git am` of `0006` + `0007` verified cleanly onto `8830c44438`). Landed 2026-12-12 (`e5b95392d8`) and module-built; `AIR-205` and `AIR-206` await a device run. No new permissions, capabilities, exported services, or IPC endpoints; `IBluetooth.aidl` is unchanged.
 
 - Adds `AdapterService.shouldGateAirPodsConnect(device)`: true only when `mUserManager.isUserForeground()` (`USER_SYSTEM` foreground, never Duress decoy user), the device is bonded, and it is registered or lists the AAP UUID `74ec2172-0bad-4d01-8f77-997b2be0722a`.
 - Holds incoming A2DP/HFP auto-connects in `ActiveDeviceManager` (`AirPodsRouteTracker.holdConnectA2dp`/`holdConnectHfp`) with a 4000 ms fallback timeout (`AIRPODS_CONNECT_GATE_TIMEOUT_MS`) that releases the hold via `routeAirPodsBack` if `AirPodsApp` fails to respond. Suppresses cross-profile auto-activation while held or routed away.

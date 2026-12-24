@@ -54,4 +54,7 @@ interface ITripwireService {
     void setClipboardDecoyGlobal(boolean enabled);
 
     void dismissUpdate(int userId, String packageName);
+
+    /** The owner opened the Tripwire page that states the decoy photo: it is planted (ADR-509). */
+    void armDecoyPhoto();
 }

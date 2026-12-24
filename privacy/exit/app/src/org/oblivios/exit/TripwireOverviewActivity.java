@@ -82,6 +82,8 @@ public final class TripwireOverviewActivity extends PageActivity {
         /** Runs on the worker thread. */
         private Loaded read() {
             Loaded l = new Loaded();
+            // This page states the decoy photo at its foot, so it alone plants it (ADR-509).
+            tripwire.armDecoyPhoto();
             l.items = tripwire.getOverview();
             l.settings = tripwire.getSettings();
             Context ctx = getContext();

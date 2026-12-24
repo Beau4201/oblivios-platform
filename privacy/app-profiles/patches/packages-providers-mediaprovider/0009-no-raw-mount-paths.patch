@@ -1,0 +1,54 @@
+From a7eb3f09051fa94877c37c98a5feaa2d789ca48b Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:47:29 +0100
+Subject: [PATCH] security: no app passes a raw mount of user storage
+ (AP-REV-29)
+
+A path outside /storage carries no user that the separation reads, and the scanner takes it as
+the internal volume, so /data/media/<id> or a path under /mnt reached another user's files
+through the scan call. canonicalPathOrDeny refuses both for an app.
+
+Consumers: canonicalPathOrDeny is called by getResultForScanFile, getResultForFileTrash,
+getResultForFileRestore and renameForTrashCall. Trash and restore already refused such a path
+through their relative and volume path patterns.
+Same pattern: none; the other path checks sit on insert, update and FUSE, which take /storage.
+Checked: javac of MediaProvider.java against the emulator module jar. No run of the behavior.
+---
+ .../android/providers/media/MediaProvider.java    | 15 ++++++++++++---
+ 1 file changed, 12 insertions(+), 3 deletions(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 82a3da6..ab77458 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -7357,15 +7357,24 @@ public class MediaProvider extends ContentProvider {
+                 callerUserId, pathUserId, mUserCache::isSeparatedUser);
+     }
+ 
+-    /** ObliviOS (ADR-442): the path resolved, so that ".." cannot name another user's storage. */
++    /**
++     * ObliviOS (ADR-442): the path resolved, so that ".." cannot name another user's storage. The
++     * raw mounts of the same files name no user that the separation reads, so no app passes one.
++     */
+     @Nullable
+-    private static String canonicalPathOrDeny(@Nullable String path) {
++    private String canonicalPathOrDeny(@Nullable String path) {
+         if (path == null) return null;
++        final String canonical;
+         try {
+-            return new File(path).getCanonicalPath();
++            canonical = new File(path).getCanonicalPath();
+         } catch (IOException e) {
+             throw new SecurityException("No access to " + path);
+         }
++        if (!isCallingPackageSelf() && !isCallingPackageShell()
++                && (canonical.startsWith("/data/media") || canonical.startsWith("/mnt/"))) {
++            throw new SecurityException("No access to " + path);
++        }
++        return canonical;
+     }
+ 
+     /** ObliviOS (ADR-442): the rename of a trash or restore call; no end in a separated user. */
+-- 
+2.47.3
+

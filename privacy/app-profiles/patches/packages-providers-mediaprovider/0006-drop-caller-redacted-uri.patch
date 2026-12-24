@@ -1,0 +1,37 @@
+From 32260f10401d5496ec5e1ab8b3d7f9782abf0005 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:44:41 +0100
+Subject: [PATCH 6/8] security: drop a caller's redacted URI extra from every
+ call (AP-REV-30)
+
+getDocumentUri passed the caller's extras to the permission check, which trusts a redacted URI in
+them: a caller could name a URI of its own and skip the access filter for another app's item. The
+separation clause was added regardless. The key is removed where a call enters.
+
+Consumers: callInternal is reached by call alone. The key is set in two places, queryInternal and
+openFileCommon, each on its own bundle. The other sites that the self-check lists for the name
+call were not read.
+Same pattern: query and openFile already drop a caller's key.
+Checked: javac of MediaProvider.java against the emulator module jar, with all patches of this
+set applied. No run of the behavior.
+---
+ src/com/android/providers/media/MediaProvider.java | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index b1543ad..0788dde 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -7910,6 +7910,9 @@ public class MediaProvider extends ContentProvider {
+     public Bundle call(String method, String arg, Bundle extras) {
+         Trace.beginSection("MP.call [" + method + ']');
+         try {
++            // ObliviOS (ADR-442): only MediaProvider sets this key; a caller's would skip the
++            // access filter of a permission check made with these extras.
++            if (extras != null) extras.remove(QUERY_ARG_REDACTED_URI);
+             return callInternal(method, arg, extras);
+         } finally {
+             Trace.endSection();
+-- 
+2.47.3
+

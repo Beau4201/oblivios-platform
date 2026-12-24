@@ -1,0 +1,109 @@
+From 235cda4be7cbf16ea7431201a02c012521149b12 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:44:40 +0100
+Subject: [PATCH 5/8] security: no caller-given path reaches a separated user
+ (AP-REV-29)
+
+The trash, restore and scan calls took a path from the app and acted on it without asking the
+user separation. The resolved path is asked about and then used, both ends of each rename of a
+trash or restore are checked, and so is the folder that restore makes: its name comes from the
+target with trash prefixes removed, which can turn a segment into "..".
+
+Consumers: getResultForFileTrash, getResultForFileRestore and getResultForScanFile are reached by
+MARK_FILE_AS_TRASHED, MARK_FILE_AS_RESTORED and SCAN_FILE_CALL of callInternal;
+renameForTrashCall by FileTrashManager and FileRestoreManager as their rename callback;
+canonicalPathOrDeny by those four. A caller of the trash calls now gets the resolved form of its
+path.
+Same pattern: insert and update already ask assertPathUserNotSeparated. renameUncheckedForFuse,
+renameForFuse and renameDirectoryUncheckedForFuse are the FUSE side, which has its own question,
+isSeparatedFromUserForFuse. A path outside /storage cannot be trashed or restored: the relative
+and volume path patterns refuse it.
+Checked: javac of MediaProvider.java against the emulator module jar, with all patches of this
+set applied. No run of the behavior.
+---
+ .../providers/media/MediaProvider.java        | 44 +++++++++++++++----
+ 1 file changed, 36 insertions(+), 8 deletions(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 1c58c69..b1543ad 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -7357,6 +7357,24 @@ public class MediaProvider extends ContentProvider {
+                 callerUserId, pathUserId, mUserCache::isSeparatedUser);
+     }
+ 
++    /** ObliviOS (ADR-442): the path resolved, so that ".." cannot name another user's storage. */
++    @Nullable
++    private static String canonicalPathOrDeny(@Nullable String path) {
++        if (path == null) return null;
++        try {
++            return new File(path).getCanonicalPath();
++        } catch (IOException e) {
++            throw new SecurityException("No access to " + path);
++        }
++    }
++
++    /** ObliviOS (ADR-442): the rename of a trash or restore call; no end in a separated user. */
++    private int renameForTrashCall(String oldPath, String newPath) {
++        assertPathUserNotSeparated(canonicalPathOrDeny(oldPath));
++        assertPathUserNotSeparated(canonicalPathOrDeny(newPath));
++        return renameUncheckedForFuse(oldPath, newPath);
++    }
++
+     /** ObliviOS (PRF-004): no insert or move reaches into a separated user's storage. */
+     private void assertPathUserNotSeparated(@Nullable String path) {
+         if (path == null || isCallingPackageSelf() || isCallingPackageShell()) {
+@@ -8175,11 +8193,13 @@ public class MediaProvider extends ContentProvider {
+ 
+         Bundle result = new Bundle();
+ 
+-        String path = null;
++        // ObliviOS (ADR-442): the path is the caller's; no trash call reaches a separated user,
++        // and the path that was asked about is the one acted on.
++        final String path = canonicalPathOrDeny(extras.getString(MediaStore.FILE_PATH));
++        assertPathUserNotSeparated(path);
+         try {
+-            path = extras.getString(MediaStore.FILE_PATH);
+             String trashedPath = FileTrashManager.trashFile(path,
+-                    this::renameUncheckedForFuse);
++                    this::renameForTrashCall);
+ 
+             // Since the trash operation involves low-level file rename and move operations,
+             // need to invalidate the dentry cache for the affected paths.
+@@ -8203,13 +8223,19 @@ public class MediaProvider extends ContentProvider {
+         verifyCallerHasManageExternalStoragePermission();
+ 
+         Bundle result = new Bundle();
+-        String trashedPath;
+-        String targetPath;
++        // ObliviOS (ADR-442): both paths are the caller's; checked before a folder is made.
++        final String trashedPath = canonicalPathOrDeny(extras.getString(MediaStore.FILE_PATH));
++        final String targetPath = canonicalPathOrDeny(
++                extras.getString(MediaStore.PARENT_FILE_PATH)); // This can be null
++        assertPathUserNotSeparated(trashedPath);
++        // The restore makes its folder after removing trash prefixes, which can spell "..".
++        final String folder = targetPath != null || trashedPath == null
++                ? targetPath : FileRestoreManager.getTargetPath(new File(trashedPath));
++        assertPathUserNotSeparated(
++                canonicalPathOrDeny(FileRestoreManager.getValidTargetPath(folder)));
+         try {
+-            trashedPath = extras.getString(MediaStore.FILE_PATH);
+-            targetPath = extras.getString(MediaStore.PARENT_FILE_PATH); // This can be null
+             String restoredPath = FileRestoreManager.restoreFile(trashedPath,
+-                    Optional.ofNullable(targetPath), this::renameUncheckedForFuse,
++                    Optional.ofNullable(targetPath), this::renameForTrashCall,
+                     this::scanFileAsMediaProvider);
+ 
+             // Since the restore operation involves low-level file rename and move operations,
+@@ -8477,6 +8503,8 @@ public class MediaProvider extends ContentProvider {
+ 
+     @NotNull
+     private Bundle getResultForScanFile(String arg) {
++        // ObliviOS (ADR-442): asked as the caller, before the identity is cleared.
++        assertPathUserNotSeparated(canonicalPathOrDeny(arg));
+         final LocalCallingIdentity token = clearLocalCallingIdentity();
+         final CallingIdentity providerToken = clearCallingIdentity();
+ 
+-- 
+2.47.3
+

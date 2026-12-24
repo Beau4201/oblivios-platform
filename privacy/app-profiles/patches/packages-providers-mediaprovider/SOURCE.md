@@ -10,7 +10,24 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | --- | --- | --- |
 | `0001-recognize-media-bind-mount.patch` | Task 5 | Add `/Android/media` to `FuseUtils::containsMount()` and `FuseUtilsTest` so `FuseDaemon` preserves kernel dentry mounts over per-slot `Android/media` bind mounts (`LocalCallingIdentity.java:144,184,896` already resolves `UserHandle.getUserHandleForUid(uid)` for Storage Scopes). |
 | `0002-slot-and-user-share-no-file.patch` | Fix (`PRF-004`, `PRF-025`, ADR-442) | A slot and any other user reach no file of each other: refused at every path operation of the FUSE daemon, rows of the other side left out of every MediaStore query unless a URI grant names them, no insert or move into the other side's storage. A media-sharing user that is no clone profile counts as a slot; a real clone keeps the stock sharing. Decisions in `media-provider/src/` (host test and mutants in `media-provider/test/`). Base `d097a9efa`. Compile-checked with the emulator build's commands and planted-error controls. Landed and built on 2026-12-12; `PRF-004` and `PRF-025` pass on the emulator image. Known limits: cached attributes of a name another user looked up, and the artist, album and genre names of a slot in the other user's audio views. |
-| `0003-refresh-usercache-guard-update-null-userid.patch` | Audit fix (`AP-09`, `AP-24`) | `UserCache.getSeparatedUserIds()` reads `UserManager.getEnabledProfiles()` on every call, so a slot that was added since is separated at once (no broadcast, no cached list, one Binder call per query); `updateInternal()` calls `assertPathUserNotSeparated` so a slot cannot overwrite another user's MediaStore rows; the query filter is `ifnull(_user_id, 0) NOT IN (...)`, so a row whose `_user_id` is SQL `NULL` counts as user 0's (`AP-09`, `AP-24`). Host test `UserSeparationTest` 10 checks passed; `media-provider/test/mutate.py` 10 of 10 mutants killed. Type-checked 3 Java files against `out-emulator` (`head=0`, planted-error probe `24`); `git apply --check` clean; not landed, not built. |
+| `0003-refresh-usercache-guard-update-null-userid.patch` | Audit fix (`AP-09`, `AP-24`) | `UserCache.getSeparatedUserIds()` reads `UserManager.getEnabledProfiles()` on every call, so a slot that was added since is separated at once (no broadcast, no cached list, one Binder call per query); `updateInternal()` calls `assertPathUserNotSeparated` so a slot cannot overwrite another user's MediaStore rows; the query filter is `ifnull(_user_id, 0) NOT IN (...)`, so a row whose `_user_id` is SQL `NULL` counts as user 0's (`AP-09`, `AP-24`). Host test `UserSeparationTest` 10 checks passed; `media-provider/test/mutate.py` 10 of 10 mutants killed. Type-checked 3 Java files against `out-emulator` (`head=0`, planted-error probe `24`); `git apply --check` clean; landed on the emulator tree (`bde1a0acf`) and held by emulator image 2026121801. |
+| `0004-no-global-access-to-slot-files.patch` | Fix (`AP-REV-28`, ADR-442) | A manager of all files, or the owner of a row, passed `enforceCallingPermission` before the separation was asked. The item's path is asked about for them too, before a thumbnail, and per track for album art, where a grant on the album no longer counts. |
+| `0005-caller-paths-ask-separation.patch` | Fix (`AP-REV-29`) | The trash, restore and scan calls took a path from the app without asking. The resolved path is asked about and used, both ends of each trash or restore rename, and the folder that restore makes. |
+| `0006-drop-caller-redacted-uri.patch` | Fix (`AP-REV-30`) | A caller's `QUERY_ARG_REDACTED_URI` is removed where a call enters; `getDocumentUri` passed it to the permission check, which trusts it. |
+| `0007-favorite-single-items.patch` | Fix (`AP-REV-31`) | `markIsFavorite` updated every URI as MediaProvider. Each URI has to name one item, not of a separated user without a write grant. |
+| `0008-requests-ask-separation.patch` | Fix (`AP-REV-33`) | The write, trash, favorite and delete requests are applied as MediaProvider, without a dialog for a holder of `MANAGE_MEDIA`. A separated user's item is refused without a write grant. |
+| `0009-no-raw-mount-paths.patch` | Fix (`AP-REV-29`) | A path under `/data/media` or `/mnt` names no user that the separation reads, and the scanner takes it as the internal volume: no app passes one to the scan, trash or restore calls. |
+
+`0004` to `0009` are written and not landed. They were made on the emulator tree at `167fd3a0f`, after
+the Tripwire patches: on a tree without them the `ensureThumbnail` hunk of `0004` needs a manual merge.
+Checked: `javac` of `MediaProvider.java` against the emulator module jar, with a planted-error control.
+No run of any of the six behaviours.
+
+Open: a refusal (`SecurityException`) differs from the answer for an id that holds nothing, so a
+caller that names ids can learn that an id belongs to another user's item, not what it holds.
+
+Not read: whether the query parameters of a URI given to `markIsFavorite` widen the update that
+MediaProvider runs under its own identity (named by the automated security review).
 
 ## Apply
 

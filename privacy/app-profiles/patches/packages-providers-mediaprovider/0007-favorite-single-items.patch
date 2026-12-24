@@ -1,0 +1,55 @@
+From 636b334ccaff815a6b133238c39afa176e582d30 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:45:38 +0100
+Subject: [PATCH 7/8] security: a favorite call writes only single items the
+ caller may reach (AP-REV-31)
+
+markIsFavorite checked only the collection and then updated every URI as MediaProvider, so it
+wrote the favorite flag on an app profile slot's media from the owner and the reverse. Each URI
+now has to name one media item, playlist or file, of a user the caller may reach.
+
+Consumers: markMediaAsFavorite is reached by MARK_MEDIA_AS_FAVORITE of callInternal. A caller
+that passed a collection is now refused.
+Same pattern: createRequest takes single items only and asks the same (AP-REV-33). The other
+readers of isCallingPackageAllowedHidden are unchanged: bulkInsert, checkUriPermission,
+deleteInternal, deleteWithOtherUriGrants, enforceCallingPermissionInternal, ensureThumbnail,
+getQueryBuilderForUpsert, getWhereClauseForMatchableVisibleFromFilePath,
+getWritableFilesForRenameDirectory, insertInternal, isPickerUri,
+maybeRemoveOwnerPackageForFuseRename, openFileCommon, queryInternal, updateAllowingReplace,
+updateDatabaseForFuseRename, updateInternal.
+Checked: javac of MediaProvider.java against the emulator module jar, with all patches of this
+set applied. No run of the behavior.
+---
+ .../android/providers/media/MediaProvider.java   | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 0788dde..1453a74 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -8844,6 +8844,22 @@ public class MediaProvider extends ContentProvider {
+             }
+         }
+ 
++        // ObliviOS (ADR-442): the update below runs as MediaProvider, so each URI names one item, of
++        // a user that the caller may reach: a collection would take the rows of every user.
++        for (Uri uri : uris) {
++            switch (matchUri(uri, isCallingPackageAllowedHidden())) {
++                case IMAGES_MEDIA_ID:
++                case AUDIO_MEDIA_ID:
++                case VIDEO_MEDIA_ID:
++                case AUDIO_PLAYLISTS_ID:
++                case FILES_ID:
++                case DOWNLOADS_ID:
++                    // A write: a read grant does not lift it.
++                    if (!isItemOfSeparatedUser(uri, /* forWrite= */ true)) continue;
++            }
++            throw new SecurityException(getCallingPackageOrSelf() + " has no access to " + uri);
++        }
++
+         final ContentValues values = new ContentValues();
+         if (areFavorites) {
+             values.put(MediaColumns.IS_FAVORITE, 1);
+-- 
+2.47.3
+

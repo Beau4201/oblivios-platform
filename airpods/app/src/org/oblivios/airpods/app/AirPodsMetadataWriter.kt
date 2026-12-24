@@ -46,11 +46,24 @@ internal class AirPodsMetadataWriter(private val context: Context) : AirPodsStat
 
     override fun onStateChanged(old: AirPodsUiState, new: AirPodsUiState) {
         // Also when a second pair took over before this runs: the first one keeps no stale battery.
-        val gone = old.address?.takeIf { !new.isConnected || !it.equals(new.address, ignoreCase = true) }
+        // A pair whose session is about to restart keeps them; the host clears them if it gives up.
+        val gone = old.address?.takeIf {
+            (!new.isConnected || !it.equals(new.address, ignoreCase = true)) && !AirPodsSessionHost.keepsValuesFor(it)
+        }
         io.execute {
             if (gone != null) clearBattery(gone)
             sync(AirPodsStateStore.state)
         }
+    }
+
+    /** Takes back Settings' icon grant when no recognised pair is bonded. */
+    fun revokeWithoutPair() {
+        io.execute { if (!hasRecognisedBondedAirPods()) revokeIconAccess() }
+    }
+
+    /** A restart that kept this pair's battery values will not come. */
+    fun dropBattery(address: String) {
+        io.execute { clearBattery(address) }
     }
 
     /**

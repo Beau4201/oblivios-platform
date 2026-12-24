@@ -128,12 +128,20 @@ public final class TripwireCoreTest {
                 "what an earlier update added and the app still asks stays: " + e.newPermissions);
         check(e.seenFg == 1 && e.seenBg == 0 && e.storedFg == 1 && e.storedBg == 0,
                 "compared with what was recorded before the first of them");
+        UpdateLog shrunk = new UpdateLog();
+        shrunk.add(0, "a.b", UpdateLog.entry(1, 2, 100, Set.of(), then, first, first), then);
+        shrunk.add(0, "a.b", UpdateLog.entry(2, 3, 200, then, now, second, second), now);
+        check(shrunk.snapshot(0, Map.of()).get("a.b").newPermissions.equals(List.of("a.MIC", "a.SMS")),
+                "a permission the app no longer asks is not written either");
         UpdateLog off = new UpdateLog();
         off.add(0, "a.b", UpdateLog.entry(1, 2, 100, Set.of(), then, first, first), then);
         off.forgetStored(0);
         off.add(0, "a.b", UpdateLog.entry(2, 3, 200, then, now, second, second), now);
-        check(off.snapshot(0, Map.of()).isEmpty(),
-                "what was kept with history off is not written later");
+        UpdateLog.Entry written = off.snapshot(0, Map.of()).get("a.b");
+        check(written != null, "an update after history is on again is written");
+        check(written.newPermissions.equals(List.of("a.SMS")) && written.storedFg == 0 && written.storedBg == 0,
+                "what was kept with history off is not written later: " + written.newPermissions);
+        check(off.get(0, "a.b").newPermissions.equals(List.of("a.MIC", "a.SMS")), "the page still lists both");
         log.remove(0, "a.b");
         log.add(0, "a.b", UpdateLog.entry(2, 3, 200, then, now, second, second), now);
         check(log.get(0, "a.b").oldVersion == 2, "a dismissed update is not brought back");
@@ -870,6 +878,13 @@ public final class TripwireCoreTest {
         try {
             File dir = Files.createTempDirectory("tripwire-wipes").toFile();
             PendingWipes wipes = new PendingWipes(dir);
+            wipes.markDismissed(10, "com.example.seen");
+            check(new PendingWipes(dir).dismissedApps(10).equals(Set.of("com.example.seen"))
+                    && new PendingWipes(dir).markedApps(10).isEmpty()
+                    && new PendingWipes(dir).dismissedApps(1).isEmpty(),
+                    "a dismiss survives a reboot and clears no history");
+            wipes.done(10);
+            check(wipes.dismissedApps(10).isEmpty(), "done drops the dismiss marks");
             wipes.markUser(1);
             wipes.markApp(1, "com.example.one");
             wipes.markApp(10, "com.example.ten");
@@ -885,6 +900,13 @@ public final class TripwireCoreTest {
                 rejected = true;
             }
             check(rejected, "a mark never names a path");
+            rejected = false;
+            try {
+                reread.markDismissed(1, "../config.v1");
+            } catch (IllegalArgumentException expected) {
+                rejected = true;
+            }
+            check(rejected, "a dismiss mark never names a path");
             reread.done(1);
             check(!reread.isUserMarked(1) && reread.markedApps(1).isEmpty(), "done drops user 1's marks");
             check(reread.markedApps(10).size() == 1, "done leaves user 10's marks");

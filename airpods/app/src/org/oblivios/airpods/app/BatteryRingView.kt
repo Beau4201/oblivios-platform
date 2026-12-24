@@ -33,7 +33,7 @@ class BatteryRingView @JvmOverloads constructor(context: Context, attrs: Attribu
     private var percent = -1
     private var charging = false
     private var artwork: Bitmap? = null
-    private var gapColor = context.getColor(ThemeR.color.settingslib_materialColorSurfaceContainer)
+    private val gapColor = context.getColor(ThemeR.color.settingslib_materialColorSurfaceContainer)
 
     private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -59,12 +59,6 @@ class BatteryRingView @JvmOverloads constructor(context: Context, attrs: Attribu
         this.percent = percent
         this.charging = charging
         contentDescription = description()
-        invalidate()
-    }
-
-    /** The colour of the page behind the ring (the sheet uses a higher surface than the page). */
-    fun setGapColor(color: Int) {
-        gapColor = color
         invalidate()
     }
 

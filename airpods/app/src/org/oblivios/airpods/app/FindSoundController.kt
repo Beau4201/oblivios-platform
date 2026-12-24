@@ -88,20 +88,15 @@ internal class FindSoundController(
                 },
                 main,
             )
+            // Played before it is published: nothing else holds the track yet, and no lock is held.
+            t.setVolume(FindSoundPolicy.gainAt(0))
+            t.play()
             synchronized(lock) {
+                // A pod in an ear or the end of the session: the finally block releases the track.
                 if (!availableLocked()) return false
                 track = t
                 startedAt = SystemClock.elapsedRealtime()
                 playing = true
-                try {
-                    t.setVolume(FindSoundPolicy.gainAt(0))
-                    t.play()
-                } catch (e: RuntimeException) {
-                    // Not playing: leave no "playing" state and no track behind.
-                    playing = false
-                    track = null
-                    throw e
-                }
                 unstartedTrack = null
             }
             main.postDelayed(tick, TICK_MS)
@@ -148,7 +143,9 @@ internal class FindSoundController(
             synchronized(lock) {
                 if (!playing || ended) return
                 val elapsed = SystemClock.elapsedRealtime() - startedAt
-                if (!FindSoundPolicy.mustStop(AirPodsStateStore.state.isConnected, inEar, elapsed)) {
+                // The routing listener says nothing about a move made before it could stop anything.
+                val moved = track?.routedDevice?.let { !isPods(it) } == true
+                if (!moved && !FindSoundPolicy.mustStop(AirPodsStateStore.state.isConnected, inEar, elapsed)) {
                     track?.setVolume(FindSoundPolicy.gainAt(elapsed))
                     main.postDelayed(this, TICK_MS)
                     return

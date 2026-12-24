@@ -1,0 +1,57 @@
+From cb434a2f693c2c0ca7f875203378a4ba8d7812ed Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:26:18 +0100
+Subject: [PATCH] tripwire: do not keep an answer made with an older list of
+ hidden apps (TW3-REV-15)
+
+A query that was still asking the package manager when a new list came
+could put its old answer in the cache after the clear, and it stayed until
+the next word of the system.
+
+Consumers: isSystemOrNamed has the one caller, isHiddenFrom, which the
+queries, the path filter and report() use with the same meaning.
+Same pattern: configure is the one writer of mHidden and clears the cache
+after it assigns. No test reaches the race: it needs two threads inside
+MediaProvider.
+---
+ src/com/android/providers/media/TripwireBait.java | 12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+index 9dc9a68..1713507 100644
+--- a/src/com/android/providers/media/TripwireBait.java
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -136,14 +136,18 @@ public final class TripwireBait {
+                 return mHiddenUids.valueAt(known);
+             }
+         }
+-        boolean hidden = isSystemOrNamed(uid);
++        final Set<String> named = mHidden;
++        boolean hidden = isSystemOrNamed(uid, named);
+         synchronized (mHiddenUids) {
+-            mHiddenUids.put(uid, hidden);
++            // A newer word of the system came while this was asked: the answer is used once and not kept.
++            if (named == mHidden) {
++                mHiddenUids.put(uid, hidden);
++            }
+         }
+         return hidden;
+     }
+ 
+-    private boolean isSystemOrNamed(int uid) {
++    private boolean isSystemOrNamed(int uid, Set<String> named) {
+         PackageManager pm = mContext.getPackageManager();
+         final long token = Binder.clearCallingIdentity();
+         try {
+@@ -152,7 +156,7 @@ public final class TripwireBait {
+                 return false;
+             }
+             for (String name : packages) {
+-                if (mHidden.contains(name)) {
++                if (named.contains(name)) {
+                     return true;
+                 }
+                 try {
+-- 
+2.47.3
+

@@ -35,9 +35,20 @@ public final class UpdateLog {
         public final int storedBg;
         /** False for an entry made or kept while history is off: it is never written. */
         public final boolean persistable;
+        /** What the file may hold of {@link #newPermissions}: those of updates made with history on. */
+        public final List<String> storedPermissions;
 
         public Entry(long oldVersion, long newVersion, long updatedSec, List<String> newPermissions,
                 int seenFg, int seenBg, int storedFg, int storedBg, boolean persistable) {
+            this(oldVersion, newVersion, updatedSec, newPermissions, seenFg, seenBg, storedFg,
+                    storedBg, persistable, persistable ? newPermissions : Collections.emptyList());
+        }
+
+        Entry(long oldVersion, long newVersion, long updatedSec, List<String> newPermissions,
+                int seenFg, int seenBg, int storedFg, int storedBg, boolean persistable,
+                List<String> storedPermissions) {
+            this.storedPermissions =
+                    Collections.unmodifiableList(new ArrayList<>(storedPermissions));
             this.oldVersion = oldVersion;
             this.newVersion = newVersion;
             this.updatedSec = updatedSec;
@@ -107,9 +118,14 @@ public final class UpdateLog {
         added.addAll(next.newPermissions);
         // with nothing recorded before the first of them, the comparison starts at this one
         Entry from = (old.seenFg | old.seenBg) == 0 ? next : old;
+        // whether the entry is written follows this update; what of it may be written does not
+        // take back what an update with history off added
+        TreeSet<String> stored = new TreeSet<>(old.storedPermissions);
+        stored.retainAll(requested);
+        stored.addAll(next.storedPermissions);
         put(userId, packageName, new Entry(old.oldVersion, next.newVersion, next.updatedSec,
                 capped(added), from.seenFg, from.seenBg, from.storedFg, from.storedBg,
-                old.persistable && next.persistable));
+                next.persistable, capped(stored)));
     }
 
     public synchronized void put(int userId, String packageName, Entry entry) {
@@ -149,7 +165,7 @@ public final class UpdateLog {
                     List<TripwireStore.ChannelCounters> kept =
                             held.getOrDefault(pkg, Collections.emptyList());
                     out.put(pkg, new Entry(e.oldVersion, e.newVersion, e.updatedSec,
-                            e.newPermissions, e.seenFg, e.seenBg,
+                            e.storedPermissions, e.seenFg, e.seenBg,
                             e.storedFg & mask(kept, true), e.storedBg & mask(kept, false), true));
                 }
             });

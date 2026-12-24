@@ -169,6 +169,19 @@ final class TripwireClient {
         }
     }
 
+    /** Says that the page which states the decoy photo is open (ADR-509). */
+    void armDecoyPhoto() {
+        ITripwireService s = service();
+        if (s == null) {
+            return;
+        }
+        try {
+            s.armDecoyPhoto();
+        } catch (RemoteException | RuntimeException e) {
+            // Not planted: the next opening of the page asks again.
+        }
+    }
+
     /** Takes away the findings of the last update of one app. */
     boolean dismissUpdate(int userId, String packageName) {
         ITripwireService s = service();

@@ -349,6 +349,8 @@ public final class TripwireAppActivity extends PageActivity {
                 return true;
             });
             cat.addPreference(dismiss);
+            // ADR-512: a finding expires with the history it was compared with, and the page says so
+            cat.addPreference(footer(ctx, getText(R.string.tripwire_update_kept)));
         }
 
         private Preference updateRow(Context ctx, int channel, int summary) {
