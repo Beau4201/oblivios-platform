@@ -49,6 +49,7 @@ public final class TripwireDecoy {
     private static final String TAG = "TripwireDecoy";
     private static final int MAX_DATABASES = 32;
     private static final Map<String, SQLiteDatabase> sDatabases = new HashMap<>();
+    private static volatile boolean sWarned;
 
     /** The tables a provider serves. */
     public enum Kind {
@@ -78,7 +79,7 @@ public final class TripwireDecoy {
                 return config;
             }
         } catch (RemoteException | RuntimeException e) {
-            Log.w(TAG, "no decoy config", e);
+            warnOnce("no decoy config", e);
         }
         TripwireDecoyConfig off = new TripwireDecoyConfig();
         off.mode = DECOY_OFF;
@@ -120,7 +121,15 @@ public final class TripwireDecoy {
                 service.reportExternalTouch(callingUid, packageName, channel, false, true, true);
             }
         } catch (RemoteException | RuntimeException e) {
-            Log.w(TAG, "decoy hit not counted", e);
+            warnOnce("decoy hit not counted", e);
+        }
+    }
+
+    /** One trace per process: a missing service or permission would otherwise log on every query of every app. */
+    private static void warnOnce(String what, Exception e) {
+        if (!sWarned) {
+            sWarned = true;
+            Log.w(TAG, what, e);
         }
     }
 
