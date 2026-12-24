@@ -160,6 +160,9 @@ MUTATIONS = [
     ("controller: the rules are not sent", X, "if (rulesChanged) {", "if (false) {"),
     ("controller: the table is not sent", X, "if (tableChanged) {", "if (false) {"),
     ("controller: the platform is not asked for the apps on Tor", X, "platform.placeCountries(choices.torApps())", "platform.placeCountries(java.util.Collections.emptySet())"),
+    ("controller: a sandbox failure is told under the sandbox", X, "long uid = UidRanges.hostOf(f.uid);", "long uid = f.uid;"),
+    ("controller: a sandbox promotion is listed under the sandbox", X, "long uid = UidRanges.hostOf(q.uid);", "long uid = q.uid;"),
+    ("uid: the first sandbox uid has no app", U, "appId >= FIRST_SANDBOX && appId <= LAST_SANDBOX ?", "appId > FIRST_SANDBOX && appId <= LAST_SANDBOX ?"),
     ("controller: the overrides are not sent", X, "        sendOverrides(choices);\n", ""),
     # the exit follows the place (ADR-208)
     ("codec: a country of three letters is valid", D, "country.length() == 2 &&", "country.length() >= 2 &&"),

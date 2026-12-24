@@ -928,6 +928,22 @@ public final class ControllerChecks {
         check(ExitController.PROMOTION_STALE_MS == 10000, "two polls");
     }
 
+    /** CMP-AUD-11: what the daemon reports for an app's SDK sandbox is told and listed as the app's. */
+    private static void sandboxReports() {
+        World w = world();
+        w.choices.set("org.a.one", Choices.Choice.TOR);
+        w.controller.start(0);
+        w.controller.tick(0);
+        w.nextFailures.add(new DaemonApi.Failure(20100, 7, 3));
+        w.nextPromotions.add(new DaemonApi.Promotion(20101, 9, true));
+        w.nextPromotions.add(new DaemonApi.Promotion(1120100, 4, true));
+        w.controller.tick(5000);
+        check(w.count("notify:10100/7") == 1 && w.count("notify:20100") == 0, "a sandbox failure is the app's: " + w.log);
+        check(w.count("promoted:10101/9") == 1 && w.count("promoted:1110100/4") == 1 && w.count("promoted:20101") == 0,
+                "a sandbox promotion is the app's, in its own user: " + w.log);
+        check(w.last.promotions.toString().equals("[10101/9, 1110100/4]"), "listed under the app: " + w.last.promotions);
+    }
+
     private static void refusedRequests() {
         World w = world();
         w.choices.set("org.a.one", Choices.Choice.TOR);
@@ -1436,6 +1452,7 @@ public final class ControllerChecks {
         listFailureFailsClosed();
         failuresAndLadder();
         promotions();
+        sandboxReports();
         refusedRequests();
         warnings();
         daemonClient();

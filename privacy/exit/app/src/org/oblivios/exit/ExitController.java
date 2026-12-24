@@ -156,14 +156,17 @@ public final class ExitController {
                     for (DaemonApi.Failure f : p.failures) {
                         // While Tor is still starting every hidden host fails, whatever the host is: not a reason to ask.
                         // If Tor does not come up the daemon reports again in its next window.
-                        if (daemonState != ControlCodec.STATE_BOOTSTRAPPING && ladder.shouldNotify((int) f.uid, f.company, nowMs)) {
-                            platform.notifyFailure(f.uid, f.company);
+                        // ObliviOS (ADR-188): what a sandbox did is told as its app's; no package has the sandbox uid
+                        long uid = UidRanges.hostOf(f.uid);
+                        if (daemonState != ControlCodec.STATE_BOOTSTRAPPING && ladder.shouldNotify((int) uid, f.company, nowMs)) {
+                            platform.notifyFailure(uid, f.company);
                         }
                     }
                     for (DaemonApi.Promotion q : p.promotions) {
-                        promoted.put(new Status.Promoted(q.uid, q.company), nowMs);
+                        long uid = UidRanges.hostOf(q.uid);
+                        promoted.put(new Status.Promoted(uid, q.company), nowMs);
                         if (q.fresh) {
-                            platform.notifyPromotion(q.uid, q.company);
+                            platform.notifyPromotion(uid, q.company);
                         }
                     }
                     promoted.values().removeIf(seen -> nowMs - seen >= PROMOTION_STALE_MS);
