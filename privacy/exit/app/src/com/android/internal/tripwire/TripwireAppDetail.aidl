@@ -23,4 +23,6 @@ parcelable TripwireAppDetail {
     String[] newPermissions;
     int[] newChannels;
     int[] newBackgroundChannels;
+    /** The app has Contact Scopes on, which wins over the People decoy for contacts (design 5.3). */
+    boolean contactScopes;
 }

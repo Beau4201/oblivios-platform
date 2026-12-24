@@ -1,0 +1,47 @@
+From a5d5904664611be8ad48c4b33af9c50053bc896e Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 17:14:38 +0100
+Subject: [PATCH] fix: tell the app page when Contact Scopes decide the
+ contacts (TW2-REV-15)
+
+The People row said the app reads invented data, while an app with
+Contact Scopes reads the contacts picked there (design 5.3). The app
+detail now carries that flag.
+
+Consumers: TripwireAppDetail of getAppDetail; the new field is the last
+one, read by the app page; the other callers of getAppDetail ignore it.
+Same pattern: the flag is the one the contacts provider asks; no other
+surface yields to a scope here.
+---
+ core/java/com/android/internal/tripwire/TripwireAppDetail.aidl | 2 ++
+ .../core/java/com/android/server/tripwire/TripwireService.java | 3 +++
+ 2 files changed, 5 insertions(+)
+
+diff --git a/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl b/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl
+index 51b1483..e8f4c8f 100644
+--- a/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl
++++ b/core/java/com/android/internal/tripwire/TripwireAppDetail.aidl
+@@ -23,4 +23,6 @@ parcelable TripwireAppDetail {
+     String[] newPermissions;
+     int[] newChannels;
+     int[] newBackgroundChannels;
++    /** The app has Contact Scopes on, which wins over the People decoy for contacts (design 5.3). */
++    boolean contactScopes;
+ }
+diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
+index 6d777e4..3e2d058 100644
+--- a/services/core/java/com/android/server/tripwire/TripwireService.java
++++ b/services/core/java/com/android/server/tripwire/TripwireService.java
+@@ -610,6 +610,9 @@ public final class TripwireService extends ITripwireService.Stub {
+                                 : policy.modeFor(userId, packageName, s, identified, substituted);
+             }
+             detail.decoyModes = modes;
++            // ObliviOS (ADR-470): the contacts provider asks the same flag and then serves no decoy contacts
++            detail.contactScopes = GosPackageState.get(packageName, userId)
++                    .hasFlag(GosPackageStateFlag.CONTACT_SCOPES_ENABLED);
+             return detail;
+         } finally {
+             Binder.restoreCallingIdentity(token);
+-- 
+2.47.3
+

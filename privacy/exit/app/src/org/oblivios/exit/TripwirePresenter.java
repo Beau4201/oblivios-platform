@@ -431,6 +431,11 @@ public final class TripwirePresenter {
         return effectiveMode == DECOY_SUBSTITUTE ? ROW_ON : ROW_OFF;
     }
 
+    /** An app with Contact Scopes of its own keeps the contacts picked there, also with the People row on (design 5.3). */
+    public static boolean contactScopesDecide(int rowState, boolean contactScopes) {
+        return rowState == ROW_ON && contactScopes;
+    }
+
     /** The state of the switch of the clipboard decoy for all apps. */
     public static int globalClipboardRowState(boolean regionAvailable, boolean switchedOn) {
         return decoyRowState(regionAvailable, switchedOn ? DECOY_SUBSTITUTE : DECOY_OFF);

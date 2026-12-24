@@ -20,6 +20,7 @@ public final class TripwirePresenterChecks {
         everyChannelHasAnIcon();
         decoyCountryPrefersTheSimThenTheLocale();
         peopleRowShowsUnavailableWithoutPack();
+        peopleRowNamesContactScopes();
         clipboardRowOffByDefault();
         updateSectionShowsOnlyWithAFinding();
         decoyRowWritesOnlyOffOrSubstitute();
@@ -167,6 +168,15 @@ public final class TripwirePresenterChecks {
                 "off with a pack is off");
         check(TripwirePresenter.decoyRowState(true, TripwirePresenter.DECOY_BAIT) == TripwirePresenter.ROW_OFF,
                 "there is no bait for people or the clipboard");
+        passed++;
+    }
+
+    /** Contact Scopes wins over the People decoy, and the row then may not claim invented contacts (design 5.3). */
+    private static void peopleRowNamesContactScopes() {
+        check(TripwirePresenter.contactScopesDecide(TripwirePresenter.ROW_ON, true), "on with scopes: scopes decide");
+        check(!TripwirePresenter.contactScopesDecide(TripwirePresenter.ROW_ON, false), "on without scopes: decoy");
+        check(!TripwirePresenter.contactScopesDecide(TripwirePresenter.ROW_OFF, true), "off: the row already says real");
+        check(!TripwirePresenter.contactScopesDecide(TripwirePresenter.ROW_UNAVAILABLE, true), "no pack: no decoy");
         passed++;
     }
 
