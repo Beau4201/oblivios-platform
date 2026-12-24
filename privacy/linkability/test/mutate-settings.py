@@ -41,11 +41,12 @@ mutants = {
     "change: any mobile_data name": ('name.matches("mobile_data[0-9]*")', 'name.startsWith("mobile_data")'),
     "change: drop zen_mode": ('"screen_brightness_mode", "zen_mode", "location_mode");', '"screen_brightness_mode", "location_mode");'),
     "change: own entries told to all": ("isAllowedForApps(name) || FOLLOWED", "isAllowedForApps(name) || isOwnEntryKey(name) || FOLLOWED"),
-    "announced: never merged": ("at - last.at < MERGE_MS ? last.before : last.now", "last.now"),
-    "announced: always merged": ("at - last.at < MERGE_MS ? last.before : last.now", "last.before"),
+    "announced: never merged": ("at - last.at < MERGE_MS ? last.values.length : 1", "1"),
+    "announced: always merged": ("at - last.at < MERGE_MS ? last.values.length : 1", "last.values.length"),
     "announced: merge one later": ("at - last.at < MERGE_MS ?", "at - last.at <= MERGE_MS ?"),
-    "announced: seen forgets the value": ("new Announced(value, value, 0)", "new Announced(null, null, 0)"),
-    "announced: compares values": ("!Objects.equals(ownEntries(before, packageName), ownEntries(now, packageName))", "!Objects.equals(before, now)"),
+    "announced: seen forgets the value": ("return new Announced(0, value);", "return new Announced(0, (String) null);"),
+    "announced: first pair only": ("i < values.length", "i < 2"),
+    "announced: compares values": ("!Objects.equals(ownEntries(values[i - 1], packageName),\n                        ownEntries(values[i], packageName))", "!Objects.equals(values[i - 1], values[i])"),
 }
 survived = []
 for name, (old, new) in mutants.items():

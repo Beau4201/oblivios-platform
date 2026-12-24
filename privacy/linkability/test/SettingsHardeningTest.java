@@ -106,6 +106,10 @@ public final class SettingsHardeningTest {
                 SettingsHardening.Announced.next(soon, "c.d/.Y:e.f/.Z:g.h/.V", 6999);
         check(later.changedFor("g.h") && !later.changedFor("a.b"), "a second apart, they are two");
         check(SettingsHardening.Announced.next(seen, null, 100).changedFor("a.b"), "the list was emptied");
+        SettingsHardening.Announced on = SettingsHardening.Announced.next(seen, "a.b/.X:c.d/.Y", 10000);
+        SettingsHardening.Announced off = SettingsHardening.Announced.next(on, "a.b/.X", 10500);
+        check(off.changedFor("c.d"), "an entry added and removed within a second is still news");
+        check(!off.changedFor("a.b"), "an entry that stayed is no news");
 
         check(SettingsHardening.listContains("a.b,c.d", "c.d"), "second entry");
         check(SettingsHardening.listContains(" a.b , c.d ", "a.b"), "entries are trimmed");
