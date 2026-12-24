@@ -50,7 +50,41 @@ public final class ProfilesTest {
         largestStore();
         codecVersion3AndPerUid();
         privateSpaceDefaults();
+        policyViews();
         System.out.println("ok " + checks + " checks");
+    }
+
+    /** CMP-REV-27: one view answers for one state, so an app that both rules protect is protected in every view. */
+    private static void policyViews() {
+        Places places = Places.parse(PLACES);
+        long salt = 0xABCDEF0123456789L;
+        PersonaFile placed = PersonaFile.parse(PersonaFile.format(salt, Map.of(10100, 1), java.util.Set.of()));
+        PersonaFile placeless = PersonaFile.parse(PersonaFile.format(salt, Map.of(), java.util.Set.of(10100)));
+        PersonaFile gone = PersonaFile.parse(PersonaFile.format(salt, Map.of(10100, 99), java.util.Set.of()));
+
+        PolicyView before = new PolicyView(null, java.util.Set.of());
+        check(!before.hasPersona(10100) && !before.positionWithheld(10100, places), "no table: no persona, not withheld");
+
+        PolicyView withPlace = new PolicyView(placed, java.util.Set.of());
+        check(withPlace.place(10100, places).id == 1 && !withPlace.positionWithheld(10100, places),
+                "a persona with a place is served from it");
+        check(withPlace.place(10100, null) == null && withPlace.positionWithheld(10100, null),
+                "while the place data is not read the persona is given no position");
+        check(withPlace.hasPersona(10100), "and it keeps its persona");
+        check(withPlace.place(10101, places) == null && !withPlace.positionWithheld(10101, places), "another app");
+
+        PolicyView none = new PolicyView(placeless, java.util.Set.of());
+        check(none.hasPersona(10100) && none.positionWithheld(10100, places), "a placeless persona is given no position");
+        check(new PolicyView(gone, java.util.Set.of()).positionWithheld(10100, places), "nor is a place the data lacks");
+
+        PolicyView blocked = new PolicyView(null, java.util.Set.of(10100));
+        check(blocked.positionWithheld(10100, places) && blocked.positionWithheld(10100, null), "withheld by its rule");
+
+        // hidden: what two calls (withheld, then persona) could miss across a change is one answer of one view
+        for (PolicyView v : new PolicyView[] {withPlace, none, blocked}) {
+            check(v.hidden(10100), "hidden by a persona or by the rule");
+        }
+        check(!before.hidden(10100) && !withPlace.hidden(10101), "not hidden without either");
     }
 
     /** PS-11, ADR-466: an app of a Private Space without an entry is Isolated, whatever the default of the main user. */

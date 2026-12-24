@@ -5,6 +5,12 @@ import pathlib, shutil, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MUTANTS = [
+    # CMP-REV-27: one view of the persona table and the withheld set
+    ("PolicyView.java", "a blocked app is not hidden", "return mWithheld.contains(uid) || hasPersona(uid);", "return hasPersona(uid);"),
+    ("PolicyView.java", "a persona is not hidden", "return mWithheld.contains(uid) || hasPersona(uid);", "return mWithheld.contains(uid);"),
+    ("PolicyView.java", "an unread place data gives a position", "return mWithheld.contains(uid) || hasPersona(uid) && place(uid, places) == null;", "return mWithheld.contains(uid) || places != null && hasPersona(uid) && place(uid, places) == null;"),
+    ("PolicyView.java", "the rule's set is not asked", "return mWithheld.contains(uid) || hasPersona(uid) && place(uid, places) == null;", "return hasPersona(uid) && place(uid, places) == null;"),
+    ("PolicyView.java", "a persona without a place keeps the position", "return mWithheld.contains(uid) || hasPersona(uid) && place(uid, places) == null;", "return mWithheld.contains(uid);"),
     # PS-11: a Private Space has Substituted as its own default
     ("PolicyStore.java", "a space has the default of the main user", "return isSpace(userId) ? SPACE_DEFAULTS : defaults;", "return defaults;"),
     ("PolicyStore.java", "every user is a space", "return isSpace(userId) ? SPACE_DEFAULTS : defaults;", "return SPACE_DEFAULTS;"),
