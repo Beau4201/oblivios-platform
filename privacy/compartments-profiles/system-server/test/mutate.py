@@ -6,11 +6,23 @@ import pathlib, shutil, subprocess, sys, tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MUTANTS = [
     # CMP-REV-27: one view of the persona table and the withheld set
-    ("PolicyView.java", "a blocked app is not hidden", "return mWithheld.contains(uid) || hasPersona(uid);", "return hasPersona(uid);"),
-    ("PolicyView.java", "a persona is not hidden", "return mWithheld.contains(uid) || hasPersona(uid);", "return mWithheld.contains(uid);"),
-    ("PolicyView.java", "an unread place data gives a position", "return mWithheld.contains(uid) || hasPersona(uid) && place(uid, places) == null;", "return mWithheld.contains(uid) || places != null && hasPersona(uid) && place(uid, places) == null;"),
-    ("PolicyView.java", "the rule's set is not asked", "return mWithheld.contains(uid) || hasPersona(uid) && place(uid, places) == null;", "return hasPersona(uid) && place(uid, places) == null;"),
-    ("PolicyView.java", "a persona without a place keeps the position", "return mWithheld.contains(uid) || hasPersona(uid) && place(uid, places) == null;", "return mWithheld.contains(uid);"),
+    ("PolicyView.java", "a blocked app is not hidden", "return withheld(uid) || hasPersona(uid);", "return hasPersona(uid);"),
+    ("PolicyView.java", "a persona is not hidden", "return withheld(uid) || hasPersona(uid);", "return withheld(uid);"),
+    ("PolicyView.java", "an unread place data gives a position", "return withheld(uid) || hasPersona(uid) && place(uid, places) == null;", "return withheld(uid) || places != null && hasPersona(uid) && place(uid, places) == null;"),
+    ("PolicyView.java", "the rule's set is not asked", "return withheld(uid) || hasPersona(uid) && place(uid, places) == null;", "return hasPersona(uid) && place(uid, places) == null;"),
+    ("PolicyView.java", "a persona without a place keeps the position", "return withheld(uid) || hasPersona(uid) && place(uid, places) == null;", "return withheld(uid);"),
+    # CMP-REV-35: what a rule takes away is held before the apply that makes the table
+    ("PolicyView.java", "holding all holds nothing", "return new PolicyView(persona, mWithheld, mPending, true);", "return this;"),
+    ("PolicyView.java", "a blocked app waits for the apply", "withheld.addAll(MirrorPlan.uidsOf(MirrorPlan.locationBlockedApps(s, r), r));", ""),
+    ("PolicyView.java", "a substituted app waits for the apply", "pending.addAll(MirrorPlan.uidsOf(MirrorPlan.locationSubstitutedApps(s, r), r));", ""),
+    ("PolicyView.java", "a second change gives back the blocked", "new HashSet<>(mWithheld)", "new HashSet<>()"),
+    ("PolicyView.java", "a second change gives back the substituted", "new HashSet<>(mPending)", "new HashSet<>()"),
+    ("PolicyView.java", "every app stays held once the rules are read", "return new PolicyView(persona, withheld, pending, false);", "return new PolicyView(persona, withheld, pending, mHoldsAll);"),
+    ("PolicyView.java", "a held process keeps the real zone", "return mHoldsAll || mPending.contains(uid)", "return mPending.contains(uid)"),
+    ("PolicyView.java", "every app held but a covered one keeps a position", "return mHoldsAll || mWithheld.contains(uid);", "return mWithheld.contains(uid);"),
+    ("MirrorPlan.java", "a blocked default makes a persona", "apps.removeIf(k -> s.value(k.userId, k.pkg, Cls.LOCATION) != Value.SUBSTITUTE);", ""),
+    ("MirrorPlan.java", "a covered app loses its permission", "apps.removeIf(k -> table != null && table.hasPersona(r.uidOf(k.userId, k.pkg)));", ""),
+    ("MirrorPlan.java", "no file covers everything", "table != null && table.hasPersona(r.uidOf(k.userId, k.pkg))", "table == null || table.hasPersona(r.uidOf(k.userId, k.pkg))"),
     # PS-11: a Private Space has Substituted as its own default
     ("PolicyStore.java", "a space has the default of the main user", "return isSpace(userId) ? SPACE_DEFAULTS : defaults;", "return defaults;"),
     ("PolicyStore.java", "every user is a space", "return isSpace(userId) ? SPACE_DEFAULTS : defaults;", "return SPACE_DEFAULTS;"),
