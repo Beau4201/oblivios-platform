@@ -60,6 +60,10 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `frameworks-base/0036-write-a-start-again-after-history-was-off.patch` | fix: write a start of comparison again after history was off (`TW3-REV-19`) | `UpdateLog`. Not landed. |
 | `frameworks-base/0037-drop-dismiss-marks-with-a-wiped-history.patch` | fix: drop the dismiss marks with a wiped history (`TW3-REV-22`) | `PendingWipes`. Not landed. |
 | `frameworks-base/0038-retry-the-decoy-word-until-answered.patch` | fix: tell MediaProvider about the decoy until it answers (`TW3-REV-21`) | `TripwireService.pushDecoyFile`: a minute longer each time, at most an hour apart. Not landed. |
+| `frameworks-base/0039-hide-the-decoy-photo-in-manage-mode.patch` | tripwire: hide the decoy photo in the manage mode of Files too (`TW3-REV-23`) | `FileSystemProvider.shouldHideInEveryListing`, a new hook for the manage mode and the folder count, overridden by `ExternalStorageProvider`. Base: the tree with `0030`. Not landed. |
+| `frameworks-base/0040-ask-for-the-decoy-path-again-after-a-second.patch` | tripwire: ask for the decoy path again after a second (`TW3-REV-24`) | One cache time of 1 s instead of the 5 s of `0030`. Base: the tree with `0039`. Not landed. |
+| `packages-providers-mediaprovider/0010-store-the-hidden-apps-before-answering.patch` | tripwire: store the hidden apps before system_server is answered (`TW3-REV-25`) | `TripwireBait.setHidden` commits on the call; no answer when that fails. Base: the tree with `0009`. Not landed. |
+| `packages-providers-mediaprovider/0011-scan-a-decoy-photo-without-a-row.patch` | tripwire: scan a decoy photo that has no row (`TW3-REV-26`) | Base: the tree with `0010`. Not landed. |
 | `packages-providers-contactsprovider/0007-give-an-empty-cursor-for-every-uri.patch` | tripwire: an empty cursor for every URI of a served app (`TW2-REV-14`) | Base: the tree with `0006` of this project. Not landed. |
 | `packages-providers-contactsprovider/0008-answer-the-account-attributes-query.patch` | tripwire: answer the account attributes query of a served app (`TW2-REV-22`) | Base: the tree with `0007` of this project. Not landed. |
 | `packages-providers-mediaprovider/0006-answer-the-arm-call.patch` | tripwire: answer the arm call of system_server (`TW3-REV-12`) | The other half of `0028`. |
@@ -170,6 +174,7 @@ stopped on the owner's word before it compiled anything.
 - `ComputerEngine.java`, `AbstractAccessibilityServiceConnection.java`, `ClipboardService.java`: write-only hook calls after caller identity/permission checks; in `ClipboardService.java` the access check of three methods is moved into a local so a denial can be recorded, and the two denial returns of `getPrimaryClip` call `tripwireDeniedRead` (`0006`), as do the access refusals of `getPrimaryClipDescription`, `hasPrimaryClip` and `hasClipboardText` (`0032`).
 - `core/java/com/android/internal/tripwire/ITripwireService.aidl` and `TripwireSettings.aidl`: one method and one field appended after the existing ones (`0007`); a binder method added at the end keeps the transaction codes of the older ones, and the Exit app is built from the same tree.
 - `CompartmentsInternal.java`, `CompartmentsPolicyService.java`, `AppProfilesService.java` (files of `privacy/compartments-profiles` and `privacy/app-profiles`, which must be applied first): two `isIdentified` methods and one `removeAppRecords` call.
+- `core/java/com/android/internal/content/storage/FileSystemProvider.java` (`0039`): one added hook method and two lines that ask it, in the manage listing and the folder count.
 - `system/sepolicy/private/{service.te,service_contexts,shell.te,traceur_app.te,system_app.te}` and `build/soong/service_fuzzer_bindings.go`: additive type, exclusions, and fuzzer exemption entry.
 
 ## Verification (2026-12-13)
@@ -286,4 +291,12 @@ Repairs after the delta reviews of 2026-12-24: `TW2-REV-19`, `-21` (`frameworks/
 `0036` to `0038`). Checked: `TripwireCoreTest: 37 tests PASSED`, core mutants 32 of 32 killed, `DecoyRowsTest: 17 tests
 PASSED` (failed on the old rows), `check-contacts-decoy --mutate` 20 of 20, `check-clipboard-decoy --mutate` 28 of 28,
 `check-copies`, type-check of `ClipboardService` OK. Not run: type-check of the `TripwireService` change,
-`fails-before.py`, module build, emulator, hardware. Open without a written fix: `TW2-REV-20`, `TW3-REV-23` to `-26`.
+`fails-before.py`, module build, emulator, hardware. Open without a written fix: `TW2-REV-20`.
+
+`TW3-REV-23` to `-26` (`frameworks-base` `0039`, `0040`, MediaProvider `0010`, `0011`): the Files app no longer lists or counts
+the decoy photo in manage mode, the path is kept 1 s, the hidden apps are on disk before the arm call is answered, and a photo
+without a row is scanned. Checked: `ExternalStorageProvider` with `FileSystemProvider`, and MediaProvider with `TripwireBait`,
+compile against the emulator jars; each fails against the old base class (`-23`) and the old `TripwireBait` (`-25`); the four
+patches pass `git apply --check` on the emulator tree. No test reaches this code. Not run: module build, landing, emulator,
+hardware. Limits: the 1 s cache of `-24` narrows the window and does not close it; a caller that knows the document id of the
+photo can still ask, open and change it; MTP and the FUSE listing are not covered (ADR-509).
