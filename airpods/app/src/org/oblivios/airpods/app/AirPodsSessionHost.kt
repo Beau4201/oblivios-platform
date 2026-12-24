@@ -40,7 +40,7 @@ internal object AirPodsSessionHost {
     private var connecting: BluetoothDevice? = null
     private var session: AirPodsSession? = null
     private var attempt = 0
-    private var publishedAt = 0L
+    @Volatile private var publishedAt = 0L
     private var audioRestartDone = false
     private var restartingForThin = false
     private var pendingRoutedAway = false
@@ -99,6 +99,8 @@ internal object AirPodsSessionHost {
      */
     fun awaitFirstControls(context: Context, address: String, timeoutMs: Long) {
         if (AirPodsUiState.Feature.LISTENING_MODE in AirPodsStateStore.state.supported) return
+        // A session that has reported for this long and still has no listening mode has none to report.
+        if (live && SystemClock.elapsedRealtime() - publishedAt >= THIN_CHECK_MS) return
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
         val device = try {
             adapter.getRemoteDevice(address)
