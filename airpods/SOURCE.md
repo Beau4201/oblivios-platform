@@ -21,41 +21,36 @@
   jar below with the prefix mapped; the tests of `./gradlew test --offline` pass.
 - SHA-256 of the jar of 2026-10-07 (`org.sovereignos` prefix, superseded): `edd9a799ba7fcf86a9800bf92add1dab17819b0668d09954e3dec9907b08739b` (2026-10-07; the jar of `f1dee3f` was `64f391a2...`).
   Rebuilt from clean a second time with the same command: same hash. 57 tests, 0 failures; the old `AapCodec` fails the new assertions of `AapCodecPlan7bTest.acceptsOnlyReasonableNames`.
-- 31 classes in `org/sovereignos/airpods/{contracts,platform,state,validation}`;
+- 31 classes in `org/oblivios/airpods/{contracts,platform,state,validation}`;
   class-file major version 65.
 - Replaces the jar of 2026-09-29 (`324091f9...`), whose parser decoded an invented format that no AirPods sends.
   Vendored 2026-10-02. Re-vendor whenever `airpods-core` changes, and record the new commit and hash here.
 
 ## AirPodsApp (`app/`)
 
-Scaffold only (Plan 3 Task 5, ADR-118). Nothing here has been compiled: the
-single AOSP rebuild follows all planned AirPods work.
+The product app, built by Soong into the images since `2026100102` (the sections below record each
+part). It started as an empty scaffold (Plan 3 Task 5, ADR-118).
 
-- `Android.bp`: `android_app` `AirPodsApp`, `privileged`, `sdk_version:
-  "system_current"`, no `certificate:` line (release key at signing, never the
-  platform key), no `platform_apis`, `dex_preopt.enabled: false` (temporary: the
-  scaffold declares no components, so R8 removes all code, no `classes.dex` exists
-  and dex2oat fails; remove it with the first manifest component in Plan 6). Two `prebuilt_etc` modules:
-  `privapp-permissions-org.sovereignos.airpods.xml` (into `permissions`) and
-  `hidden-api-whitelisted-app-org.sovereignos.airpods.xml` (into `sysconfig`).
-- `AndroidManifest.xml`: `BLUETOOTH_CONNECT` and
-  `org.sovereignos.permission.MANAGE_AIRPODS_IDENTITY` only.
-- Privapp allow-list: `MANAGE_AIRPODS_IDENTITY` only (`BLUETOOTH_CONNECT` is a
-  runtime permission and needs no allow-list entry).
-- Sysconfig: `<hidden-api-whitelisted-app package="org.sovereignos.airpods"/>`,
-  one package, read from `/system/etc/sysconfig`.
-- Open before it can work on a device: the runtime grant of `BLUETOOTH_CONNECT`
-  (no default-grant policy exists for it yet).
-- `PRODUCT_PACKAGES` wiring is `patches/vendor-adevtool/0001` (table below). The
-  build resolves `AirPodsApp` only if this package is present on the build
-  server at `vendor/sovereignos/airpods` (its own git repo). Deployed 2026-09-29 (commit `c61330f` there):
-  a byte-for-byte copy of `app/`, `core/`, `README.md`, `SOURCE.md`, 9 of 9
-  files verified by sha256. Any later change here must be copied over the same
-  way and re-verified before a build.
+- `Android.bp`: `android_app` `AirPodsApp`, `privileged`, `sdk_version: "system_current"`, no
+  `certificate:` line (release key at signing, never the platform key), no `platform_apis`.
+- Permissions of `AndroidManifest.xml`: `BLUETOOTH_CONNECT`,
+  `org.oblivios.permission.MANAGE_AIRPODS_IDENTITY`, `RECEIVE_BOOT_COMPLETED`, `FOREGROUND_SERVICE`,
+  `FOREGROUND_SERVICE_CONNECTED_DEVICE` and `START_FOREGROUND_SERVICES_FROM_BACKGROUND`. No network,
+  no `BLUETOOTH_PRIVILEGED`, no `START_ACTIVITIES_FROM_BACKGROUND` (removed with the unregistered
+  connection sheet of ADR-277, `AIR-AUD-18`).
+- Privapp allow-list: `MANAGE_AIRPODS_IDENTITY` and `START_FOREGROUND_SERVICES_FROM_BACKGROUND`.
+  `default-permissions-org.oblivios.airpods.xml` grants `BLUETOOTH_CONNECT` (not fixed).
+  `hidden-api-whitelisted-app-org.oblivios.airpods.xml` lists this one package.
+- Components: only `ConnectionReceiver` is exported; the services, the page activity and the icon
+  provider are not. The two services also check the caller (`Callers.enforceSettings`: the system uid
+  or the app itself).
+- `PRODUCT_PACKAGES` wiring is `patches/vendor-adevtool/0001` (table below). The build resolves
+  `AirPodsApp` only when this package is present on the build server under `vendor/`; a change here
+  has to be copied there and verified by sha256 before a build.
 
 ## AirPodsApp real session (Plan 7A, ADR-124)
 
-`app/src/org/sovereignos/airpods/app/`: `AirPodsSocketOpener` (reflection on the hidden `BluetoothDevice#createL2capSocket(int)`, PSM `0x1001`, under the single-package
+`app/src/org/oblivios/airpods/app/`: `AirPodsSocketOpener` (reflection on the hidden `BluetoothDevice#createL2capSocket(int)`, PSM `0x1001`, under the single-package
 hidden-API allow-list), `AirPodsSession` (one reader thread, opening frames 200 ms apart, the notification request repeated until battery and listening mode arrived, nine malformed
 frames in a row end it), `AirPodsSessionHost` (main-thread owner of the session, retry with backoff, the wait for the page request), `AirPodsSessionService` (foreground service of type
 `connectedDevice`), `SessionCommandSink` (typed commands; Off first enables the AirPods' "Allow Off" option; the comfort settings show the written value), `EarDetectionStore` (the value the
@@ -73,9 +68,9 @@ and `raw:<hex>` (a frame as hex without spaces). Used on 2026-10-02 for `AIR-121
 
 ## AirPodsApp native device page provider (Plan 6B, ADR-122)
 
-`app/src/org/sovereignos/airpods/ui/` (pure Java, host-tested with `app/test/.../UiLogicCheck.java`: `AirPodsUiState`,
+`app/src/org/oblivios/airpods/ui/` (pure Java, host-tested with `app/test/.../UiLogicCheck.java`: `AirPodsUiState`,
 `MetadataEncoder`, `ListeningModeToggles`, `NativePageLayout`, `DebugStateParser`) and
-`app/src/org/sovereignos/airpods/app/` (Kotlin: state store, command sink, runtime and receiver, debug observer,
+`app/src/org/oblivios/airpods/app/` (Kotlin: state store, command sink, runtime and receiver, debug observer,
 metadata writer, icon provider, settings factory, the two bound services). Resources: strings, 12 row icons
 generated from the approved design (the project's `tools/design/svg-icons-to-vector-drawables.py`, not published), three
 ring artwork PNGs rendered once (`render-airpods-artwork.sh`, `assets/icons/`). Checks: `UiLogicCheck` (ten
@@ -203,7 +198,7 @@ cd packages/modules/Bluetooth && git am ../../airpods/patches/packages-modules-b
 
 Adds `BluetoothDevice#setAirPodsMetadata(int key, byte[] value)` (`@SystemApi`),
 backed by `IBluetooth#setAirPodsMetadata`. `AdapterServiceBinder` enforces
-`org.sovereignos.permission.MANAGE_AIRPODS_IDENTITY` (never
+`org.oblivios.permission.MANAGE_AIRPODS_IDENTITY` (never
 `BLUETOOTH_PRIVILEGED`). `AdapterService#setAirPodsMetadata` then:
 
 - accepts only 18 keys (`AirPodsMetadataPolicy`): the untethered and main icon,
@@ -232,7 +227,7 @@ active A2DP/HFP slots while both pods are out of the ears, without `MODIFY_AUDIO
 Three guarantees:
 
 - only a registered device: `AdapterServiceBinder` enforces
-  `org.sovereignos.permission.MANAGE_AIRPODS_IDENTITY`, and `AdapterService` runs the change
+  `org.oblivios.permission.MANAGE_AIRPODS_IDENTITY`, and `AdapterService` runs the change
   only for a bonded device registered through `setAirPodsIdentity`
   (`AirPodsIdentityTracker.runIfRegistered`);
 - only what it removed: `AirPodsRouteTracker` records the slots (A2DP, HFP) on which the
@@ -256,7 +251,7 @@ the route was never restored when the AirPods app died. The watch entry now keep
 from it. Found on the device (`AIR-137`), not by a host check: the death semantics need a real binder.
 Not compiled until the next module build.
 
-### What patch 0006 does (2026-11-30 source audit fixes)
+### What exported patch `0006` does (2026-11-30 source audit fixes)
 
 Authored in a disposable local worktree seeded read-only from `packages/modules/Bluetooth@8830c44438` (`git apply --check` passes cleanly against `8830c44438`; landed on the build tree on 2026-12-12, not run on hardware). No new permissions, capabilities, exported services, or IPC endpoints; `IBluetooth.aidl` is unchanged.
 
@@ -267,7 +262,11 @@ Authored in a disposable local worktree seeded read-only from `packages/modules/
 - Adds `AirPodsRouteTracker.forgetA2dp`/`forgetHfp`/`planBack`/`finishBack`: partial A2DP/HFP disconnect preserves the surviving profile bit; `routeAirPodsAway` and `routeAirPodsBack` release `mLock` around `setA2dpActiveDevice`/`setHfpActiveDevice`, record/drop bits only according to actual success, and check `mA2dpConnectedDevices`/`mHfpConnectedDevices`/`mPendingActiveDevice`.
 - Verification (host-only): 54 JUnit tests pass (`AirPodsIdentityTrackerTest`, `AirPodsRouteTrackerTest`, `AirPodsDuckTrackerTest`, `AirPodsDeathWatchTest`), 4 of 4 targeted mutations killed, `javac` type-check against `BluetoothLib` intermediates passes and its planted-error control fails as expected.
 
-### What patch 0007 does (ADR-372, AIR-205/AIR-206)
+### What exported patch `0007` does (ADR-372, AIR-205/AIR-206)
+
+Exported patches `0008` to `0017` (2026-12-24 audit round, table above, not landed) change parts of
+this: the connect gate holds only in the system user's Bluetooth service, the route change runs on the
+handler thread, and held pods get no audio through the fallback or the sync timeout.
 
 Authored on top of patch `0006` in the same disposable worktree seeded from `packages/modules/Bluetooth@8830c44438` (`git am` of `0006` + `0007` verified cleanly onto `8830c44438`; awaiting owner `git am`, not built or run on hardware). No new permissions, capabilities, exported services, or IPC endpoints; `IBluetooth.aidl` is unchanged.
 
@@ -297,7 +296,7 @@ the internal record "airpods compatibility and finding design" (not published), 
 was authored — the original design named the wrong hook point for the
 Device-ID half):
 
-- A new `org.sovereignos.permission.MANAGE_AIRPODS_IDENTITY` `signature|privileged`
+- A new `org.oblivios.permission.MANAGE_AIRPODS_IDENTITY` `signature|privileged`
   permission (`android/app/AndroidManifest.xml`) and AIDL method
   `IBluetooth#setAirPodsIdentity` (`AdapterServiceBinder` enforces the
   permission at the binder boundary via `enforceCallingOrSelfPermission`,
