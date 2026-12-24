@@ -33,6 +33,7 @@ public final class DecoyRoutes {
             case "contacts" -> contact(path.subList(1, path.size()));
             case "raw_contacts" -> byId("raw_contacts", path.subList(1, path.size()));
             case "data" -> data(path.subList(1, path.size()));
+            case "provider_status" -> path.size() == 1 ? new Route("provider_status", null, List.of()) : null;
             case "phone_lookup" -> path.size() == 2
                     ? byNumber("phone_lookup", "normalized_number", "number", path.get(1)) : null;
             default -> null;

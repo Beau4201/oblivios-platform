@@ -66,6 +66,8 @@ import pathlib
 import sys
 
 MUTANTS = (
+    ("status of a longer path served", "case \"provider_status\" -> path.size() == 1", "case \"provider_status\" -> path.size() >= 1"),
+    ("provider says it has nothing", "(long) ProviderStatus.STATUS_NORMAL", "(long) ProviderStatus.STATUS_EMPTY"),
     ("contact id from zero", "long id = i + 1L;\n            String key", "long id = i;\n            String key"),
     ("no number flag", "row.put(Contacts.HAS_PHONE_NUMBER, 1L);", "row.put(Contacts.HAS_PHONE_NUMBER, 0L);"),
     ("normalized number is the stored one", "phone.put(Data.DATA4, number.e164());", "phone.put(Data.DATA4, number.stored());"),

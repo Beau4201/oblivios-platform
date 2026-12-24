@@ -238,6 +238,12 @@ public final class DecoyRowsTest {
         route(p, "phone_lookup/+31 20 123 4567", "phone_lookup", "substr(normalized_number, -9) = ?", "201234567");
         route(p, "phone_lookup/020-1234567", "phone_lookup", "substr(normalized_number, -9) = ?", "201234567");
         route(p, "phone_lookup/112", "phone_lookup", "number = ?", "112");
+        // a contacts app shows its list only when the provider says it is ready
+        route(p, "provider_status", "provider_status", null);
+        always(DecoyRows.contacts(p), "provider_status", Map.of("status", 0L));
+        check(DecoyRows.contacts(p).get("provider_status").size() == 1
+                && DecoyRows.contacts(p).get("provider_status").get(0).containsKey("database_creation_timestamp"),
+                "one status row with the columns of the real one");
         passed++;
     }
 
@@ -245,7 +251,7 @@ public final class DecoyRowsTest {
         for (String path : List.of("contacts/filter/a", "contacts/strequent", "contacts/frequent", "contacts/7/photo",
                 "contacts/lookup/x/photo", "contacts/x", "contacts/lookup", "raw_contacts/x", "raw_contacts/2/data",
                 "data/phones/filter/a", "data/callables", "profile", "groups", "settings", "directories",
-                "deleted_contacts", "phone_lookup", "")) {
+                "deleted_contacts", "phone_lookup", "provider_status/1", "")) {
             check(DecoyRoutes.contacts(List.of(path.split("/"))) == null, path + " is not served");
         }
         check(DecoyRoutes.contacts(List.of()) == null, "no path is not served");

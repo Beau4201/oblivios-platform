@@ -11,6 +11,7 @@ import android.provider.ContactsContract.CommonDataKinds.StructuredName;
 import android.provider.ContactsContract.Contacts;
 import android.provider.ContactsContract.Data;
 import android.provider.ContactsContract.PhoneLookup;
+import android.provider.ContactsContract.ProviderStatus;
 import android.provider.ContactsContract.RawContacts;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -107,7 +108,14 @@ public final class DecoyRows {
             found.put(PhoneLookup.TYPE, (long) Phone.TYPE_HOME);
             lookup.add(found);
         }
-        return Map.of("contacts", contacts, "raw_contacts", raw, "data", data, "phone_lookup", lookup);
+        // a contacts app hides its list until the provider says it is ready; the second column is the hidden one of
+        // the real status row
+        Map<String, Object> status = new LinkedHashMap<>();
+        status.put(ProviderStatus.STATUS, (long) ProviderStatus.STATUS_NORMAL);
+        status.put("database_creation_timestamp",
+                persona.contacts().stream().mapToLong(c -> c.changed().toEpochMilli()).min().orElse(0L));
+        return Map.of("contacts", contacts, "raw_contacts", raw, "data", data, "phone_lookup", lookup,
+                "provider_status", List.of(status));
     }
 
     private static Map<String, Object> dataRow(long contactId, String key, String label, String mimeType) {
