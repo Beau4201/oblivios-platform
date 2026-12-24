@@ -168,6 +168,11 @@ public final class DecoyRowsTest {
     // Columns the real tables declare NOT NULL with a default (CallLogDatabaseHelper, CalendarDatabaseHelper,
     // ContactsDatabaseHelper). Apps filter on them, so a NULL or missing one drops every row or fails the query.
     private static void rowsHoldTheColumnsOfTheRealTables(TripwirePersona p) {
+        // the phone app syncs its log by "last_modified > ?": a NULL there drops every call
+        for (Map<String, Object> call : DecoyRows.calls(p).get("calls")) {
+            check(call.get(Calls.DATE).equals(call.get(Calls.LAST_MODIFIED)),
+                    "calls.last_modified is " + call.get(Calls.LAST_MODIFIED) + ", not the time of the call");
+        }
         always(DecoyRows.calls(p), "calls", Map.ofEntries(Map.entry("deleted", 0L), Map.entry("dirty", 0L),
                 Map.entry("backed_up", 0L), Map.entry("restored", 0L), Map.entry("archived", 0L),
                 Map.entry("is_omtp_voicemail", 0L), Map.entry("transcription_state", 0L),

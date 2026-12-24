@@ -155,6 +155,7 @@ public final class DecoyRows {
                 case VOICEMAIL -> Calls.VOICEMAIL_TYPE;
             });
             row.put(Calls.DATE, call.at().toEpochMilli());
+            row.put(Calls.LAST_MODIFIED, call.at().toEpochMilli());
             row.put(Calls.DURATION, (long) call.durationSeconds());
             row.put(Calls.NUMBER_PRESENTATION, (long) Calls.PRESENTATION_ALLOWED);
             if (names.containsKey(call.number())) {
