@@ -9,7 +9,7 @@ ROOT = os.environ["AOSP_ROOT"]
 INCLUDES = [f"-I{ROOT}/hardware/libhardware/include", f"-I{ROOT}/system/core/libcutils/include",
             f"-I{ROOT}/system/core/include", f"-I{ROOT}/system/logging/liblog/include"]
 M, S, SRCH = "SensorModes.h", "SubstituteStream.h", "SensorModeSource.h"
-# The size guard of SensorModeSource bounds the allocation, not the outcome (the 8192-line limit of the parser refuses a larger file
+# The size guard of SensorModeSource bounds the allocation, not the outcome (the line limit of the parser refuses a larger file
 # anyway), so it has no mutant.
 MUTANTS = [
     (M, "platform uids get the default", "if (!shouldFoldFor(uid)) return SensorMode::RAW;", ""),

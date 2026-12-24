@@ -221,7 +221,9 @@ public:
     }
 
 private:
-    static constexpr size_t kMaxLines = 8192;
+    // ObliviOS (ADR-208): no lower than what SensorModeSource's 256 KiB allows at 8 bytes a line; platform and space apps have
+    // lines beside the store's entries, so the entry limit of the store does not bound the file
+    static constexpr size_t kMaxLines = 32768;
 
     void reset() {
         mSalt = 0;
