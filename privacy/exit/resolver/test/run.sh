@@ -10,8 +10,12 @@ unit_only=0
 [ "${1:-}" = "--unit-only" ] && { unit_only=1; shift; }
 out=${1:-$(mktemp -d)}
 mkdir -p "$out"
+# Where the image installs the list (daemon/Android.bp, a prebuilt_etc of /system): the path the resolver must read.
+sub=$(sed -n '/name: "exit-mask-list.tsv",/,/^}/s/.*sub_dir: "\([^"]*\)".*/\1/p' "$here/../../daemon/Android.bp")
+[ -n "$sub" ] || { echo "no sub_dir of exit-mask-list.tsv in daemon/Android.bp" >&2; exit 1; }
 # The resolver builds as C++20 with -Wall -Wextra -Werror (netd_defaults); the host compiler must accept it the same way.
 ${CXX:-g++} -std=gnu++20 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -fno-sanitize-recover=all \
+  -DINSTALLED_LIST_PATH="\"/system/etc/$sub/exit-mask-list.tsv\"" \
   -I "$src" "$here/ExitMaskList_test.cpp" "$src/ExitMaskList.cpp" -o "$out/ExitMaskList_test"
 "$out/ExitMaskList_test"
 [ "$unit_only" = 1 ] && exit 0

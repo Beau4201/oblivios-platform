@@ -10,11 +10,15 @@
 # changed file) must add errors in every file, or the check proves nothing.
 set -u
 R=${1:?repo}; JARREL=${2:?jar}; H=${3:-oblivios-build}
-FILES=$(git -C "$R" diff --name-only HEAD~1 HEAD | grep -E '\.java$' | grep -E "${FILTER:-.}")
+B=${TC_BASE:-HEAD~1}  # TC_BASE: the base when the change is more than the last commit
+FILES=$(git -C "$R" diff --name-only "$B" HEAD | grep -E '\.java$' | grep -E "${FILTER:-.}")
 [ -n "$FILES" ] || { echo "typecheck: FAILED (no java files)"; exit 1; }
+# TC_CONTEXT="<path> ...": unchanged files, present at both commits, compiled in both runs because the module's old jar
+# predates an earlier commit that changed them.
+FILES="$FILES ${TC_CONTEXT:-}"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 for set in base head; do
-  ref=HEAD; [ $set = base ] && ref=HEAD~1
+  ref=HEAD; [ $set = base ] && ref=$B
   for f in $FILES; do
     mkdir -p "$T/$set/$(dirname "$f")"
     git -C "$R" show "$ref:$f" > "$T/$set/$f" 2>/dev/null || rm -f "$T/$set/$f"

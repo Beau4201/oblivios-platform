@@ -1,0 +1,39 @@
+From 6aa3854c653616c259ab0a834d50d1c22aa19d2b Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:29:45 +0100
+Subject: [PATCH] persona: hand on no periodic sync for an app with a persona
+ (CMP-AUD-07)
+
+---
+ .../app/src/com/android/bluetooth/le_scan/ScanBinder.kt   | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
+index f3663bb..9810264 100644
+--- a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
++++ b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
+@@ -203,6 +203,10 @@ class ScanBinder(
+         syncHandle: Int,
+         source: AttributionSource,
+     ) {
++        // ObliviOS (ADR-208): a sync carries the real surroundings; an app with a persona holds none to hand on.
++        if (isPersonaCaller(source)) {
++            return
++        }
+         withControllerRunOnScanThread(source, "transferSync") {
+             transferSync(device, serviceData, syncHandle)
+         }
+@@ -215,6 +219,10 @@ class ScanBinder(
+         callback: IPeriodicAdvertisingCallback,
+         source: AttributionSource,
+     ) {
++        if (isPersonaCaller(source)) {
++            runCatching { callback.onSyncTransferred(device, SYNC_NO_RESOURCES) }
++            return
++        }
+         withControllerRunOnScanThread(source, "transferSetInfo") {
+             transferSetInfo(device, serviceData, advHandle, callback)
+         }
+-- 
+2.47.3
+

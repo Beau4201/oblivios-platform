@@ -58,6 +58,12 @@ public final class UidRanges {
         return appUid + SANDBOX_OFFSET;
     }
 
+    /** The app uid behind an SDK sandbox uid; any other uid is itself. The daemon counts a sandbox under its own uid. */
+    public static long hostOf(long uid) {
+        long appId = uid % PER_USER;
+        return appId >= FIRST_SANDBOX && appId <= LAST_SANDBOX ? uid - SANDBOX_OFFSET : uid;
+    }
+
     /** Sorted, disjoint ranges that cover exactly the given uids; adjacent uids join. Duplicates are one. */
     public static List<int[]> coalesce(int[] uids) {
         int[] sorted = uids.clone();

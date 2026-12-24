@@ -1,0 +1,194 @@
+From fe591e3f7b7cf8d01f71038915bff8b8a9e1e02c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:27:13 +0100
+Subject: [PATCH] telephony: give an app with a persona the persona copy of the
+ service state broadcast (CMP-AUD-05)
+
+---
+ .../android/app/ActivityManagerInternal.java  |  8 ++++
+ .../com/android/server/TelephonyRegistry.java | 43 +++++++++++++++----
+ .../server/am/ActivityManagerService.java     | 29 +++++++++++++
+ 3 files changed, 72 insertions(+), 8 deletions(-)
+
+diff --git a/core/java/android/app/ActivityManagerInternal.java b/core/java/android/app/ActivityManagerInternal.java
+index ca7c889..91fc9ae 100644
+--- a/core/java/android/app/ActivityManagerInternal.java
++++ b/core/java/android/app/ActivityManagerInternal.java
+@@ -962,6 +962,14 @@ public abstract class ActivityManagerInternal {
+             @Nullable BiFunction<Integer, Bundle, Bundle> filterExtrasForReceiver,
+             @Nullable Bundle bOptions);
+ 
++    /**
++     * ObliviOS (ADR-208): {@link #broadcastIntentWithCallback} for a sender that also leaves permissions and packages out.
++     */
++    public abstract int broadcastIntentExcluding(Intent intent, String[] requiredPermissions,
++            @Nullable String[] excludedPermissions, @Nullable String[] excludedPackages,
++            @CanBeALL @CanBeCURRENT @UserIdInt int userId,
++            @Nullable BiFunction<Integer, Bundle, Bundle> filterExtrasForReceiver, @Nullable Bundle bOptions);
++
+     /**
+      * Add uid to the ActivityManagerService PendingStartActivityUids list.
+      * @param uid uid
+diff --git a/services/core/java/com/android/server/TelephonyRegistry.java b/services/core/java/com/android/server/TelephonyRegistry.java
+index b6375fc..8ce6f8f 100644
+--- a/services/core/java/com/android/server/TelephonyRegistry.java
++++ b/services/core/java/com/android/server/TelephonyRegistry.java
+@@ -28,6 +28,7 @@ import android.Manifest;
+ import android.annotation.NonNull;
+ import android.annotation.Nullable;
+ import android.app.ActivityManager;
++import android.app.ActivityManagerInternal;
+ import android.app.AppOpsManager;
+ import android.app.BroadcastOptions;
+ import android.app.compat.CompatChanges;
+@@ -131,6 +132,7 @@ import java.util.List;
+ import java.util.Map;
+ import java.util.NoSuchElementException;
+ import java.util.Objects;
++import java.util.function.BiFunction;
+ import java.util.Set;
+ import java.util.concurrent.atomic.AtomicBoolean;
+ import java.util.stream.Collectors;
+@@ -4377,6 +4379,11 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+             // Can't do much
+         }
+ 
++        // ObliviOS (ADR-208): the broadcast reaches every holder of the permissions, so a receiver with a persona, or without
++        // any position, is handed the extras of the persona copy in place of the real ones.
++        BiFunction<Integer, Bundle, Bundle> personaFilter = personaExtrasFilter(
++                createServiceStateIntent(state.createPersonaCopy(), subId, phoneId, false).getExtras());
++
+         // Send the broadcast exactly once to all possible disjoint sets of apps.
+         // If the location master switch is on, broadcast the ServiceState 4 times:
+         // - Full ServiceState sent to apps with ACCESS_FINE_LOCATION and READ_PHONE_STATE
+@@ -4402,12 +4409,12 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+         // location-bypass-packages.
+         if (LocationAccessPolicy.isLocationModeEnabled(mContext, mContext.getUserId())) {
+             Intent fullIntent = createServiceStateIntent(state, subId, phoneId, false);
+-            mContext.createContextAsUser(UserHandle.ALL, 0).sendBroadcastMultiplePermissions(
++            sendServiceState(personaFilter,
+                     fullIntent,
+                     new String[]{Manifest.permission.READ_PHONE_STATE,
+                             Manifest.permission.ACCESS_FINE_LOCATION},
+                     createServiceStateBroadcastOptions(subId, phoneId, "I:RA"));
+-            mContext.createContextAsUser(UserHandle.ALL, 0).sendBroadcastMultiplePermissions(
++            sendServiceState(personaFilter,
+                     fullIntent,
+                     new String[]{Manifest.permission.READ_PRIVILEGED_PHONE_STATE,
+                             Manifest.permission.ACCESS_FINE_LOCATION},
+@@ -4416,13 +4423,13 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+                     createServiceStateBroadcastOptions(subId, phoneId, "I:RPA,E:R"));
+ 
+             Intent sanitizedIntent = createServiceStateIntent(state, subId, phoneId, true);
+-            mContext.createContextAsUser(UserHandle.ALL, 0).sendBroadcastMultiplePermissions(
++            sendServiceState(personaFilter,
+                     sanitizedIntent,
+                     new String[]{Manifest.permission.READ_PHONE_STATE},
+                     new String[]{Manifest.permission.ACCESS_FINE_LOCATION},
+                     null,
+                     createServiceStateBroadcastOptions(subId, phoneId, "I:R,E:A"));
+-            mContext.createContextAsUser(UserHandle.ALL, 0).sendBroadcastMultiplePermissions(
++            sendServiceState(personaFilter,
+                     sanitizedIntent,
+                     new String[]{Manifest.permission.READ_PRIVILEGED_PHONE_STATE},
+                     new String[]{Manifest.permission.READ_PHONE_STATE,
+@@ -4435,11 +4442,11 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+             for (String locationBypassPackage : locationBypassPackages) {
+                 Intent fullIntent = createServiceStateIntent(state, subId, phoneId, false);
+                 fullIntent.setPackage(locationBypassPackage);
+-                mContext.createContextAsUser(UserHandle.ALL, 0).sendBroadcastMultiplePermissions(
++                sendServiceState(personaFilter,
+                         fullIntent,
+                         new String[]{Manifest.permission.READ_PHONE_STATE},
+                         createServiceStateBroadcastOptions(subId, phoneId, "I:R"));
+-                mContext.createContextAsUser(UserHandle.ALL, 0).sendBroadcastMultiplePermissions(
++                sendServiceState(personaFilter,
+                         fullIntent,
+                         new String[]{Manifest.permission.READ_PRIVILEGED_PHONE_STATE},
+                         new String[]{Manifest.permission.READ_PHONE_STATE},
+@@ -4448,13 +4455,13 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+             }
+ 
+             Intent sanitizedIntent = createServiceStateIntent(state, subId, phoneId, true);
+-            mContext.createContextAsUser(UserHandle.ALL, 0).sendBroadcastMultiplePermissions(
++            sendServiceState(personaFilter,
+                     sanitizedIntent,
+                     new String[]{Manifest.permission.READ_PHONE_STATE},
+                     new String[]{/* no excluded permissions */},
+                     locationBypassPackages,
+                     createServiceStateBroadcastOptions(subId, phoneId, "I:R,lbp"));
+-            mContext.createContextAsUser(UserHandle.ALL, 0).sendBroadcastMultiplePermissions(
++            sendServiceState(personaFilter,
+                     sanitizedIntent,
+                     new String[]{Manifest.permission.READ_PRIVILEGED_PHONE_STATE},
+                     new String[]{Manifest.permission.READ_PHONE_STATE},
+@@ -4463,6 +4470,26 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+         }
+     }
+ 
++    private static BiFunction<Integer, Bundle, Bundle> personaExtrasFilter(Bundle personaExtras) {
++        CompartmentsInternal compartments = LocalServices.getService(CompartmentsInternal.class);
++        if (compartments == null) {
++            return null;
++        }
++        // Runs under the ActivityManager lock: only the two reads that load nothing of the place data.
++        return (uid, extras) -> compartments.locationWithheld(uid) || compartments.hasPersona(uid) ? personaExtras : extras;
++    }
++
++    private static void sendServiceState(BiFunction<Integer, Bundle, Bundle> filter, Intent intent, String[] required,
++            BroadcastOptions options) {
++        sendServiceState(filter, intent, required, null, null, options);
++    }
++
++    private static void sendServiceState(BiFunction<Integer, Bundle, Bundle> filter, Intent intent, String[] required,
++            String[] excluded, String[] excludedPackages, BroadcastOptions options) {
++        LocalServices.getService(ActivityManagerInternal.class).broadcastIntentExcluding(intent, required, excluded,
++                excludedPackages, UserHandle.USER_ALL, filter, options.toBundle());
++    }
++
+     private Intent createServiceStateIntent(ServiceState state, int subId, int phoneId,
+             boolean sanitizeLocation) {
+         Intent intent = new Intent(Intent.ACTION_SERVICE_STATE);
+diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
+index 0c0b6a0..c3a9fa8 100644
+--- a/services/core/java/com/android/server/am/ActivityManagerService.java
++++ b/services/core/java/com/android/server/am/ActivityManagerService.java
+@@ -18572,6 +18572,35 @@ public class ActivityManagerService extends IActivityManager.Stub
+             }
+         }
+ 
++        @Override
++        public int broadcastIntentExcluding(Intent intent, String[] requiredPermissions,
++                String[] excludedPermissions, String[] excludedPackages,
++                @CanBeALL @CanBeCURRENT @UserIdInt int userId,
++                @Nullable BiFunction<Integer, Bundle, Bundle> filterExtrasForReceiver,
++                @Nullable Bundle bOptions) {
++            synchronized (mGlobalLock) {
++                intent = mBroadcastController.verifyBroadcastLocked(intent);
++
++                final int callingPid = Binder.getCallingPid();
++                final int callingUid = Binder.getCallingUid();
++                final long origId = Binder.clearCallingIdentity();
++                try {
++                    return mBroadcastController.broadcastIntentLocked(null /*callerApp*/,
++                            null /*callerPackage*/, null /*callingFeatureId*/, intent,
++                            null /* resolvedType */, null /* resultToApp */, null /* resultTo */,
++                            0 /* resultCode */, null /* resultData */,
++                            null /* resultExtras */, requiredPermissions,
++                            excludedPermissions, excludedPackages,
++                            AppOpsManager.OP_NONE, bOptions /*options*/, false /*serialized*/,
++                            false /*sticky*/, callingPid, callingUid, callingUid, callingPid,
++                            userId, BackgroundStartPrivileges.NONE,
++                            null /*broadcastAllowList*/, filterExtrasForReceiver);
++                } finally {
++                    Binder.restoreCallingIdentity(origId);
++                }
++            }
++        }
++
+         @Override
+         public int broadcastIntentWithCallback(Intent intent,
+                 IIntentReceiver resultTo,
+-- 
+2.47.3
+

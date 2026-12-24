@@ -9,7 +9,7 @@ ROOT = os.environ["AOSP_ROOT"]
 INCLUDES = [f"-I{ROOT}/hardware/libhardware/include", f"-I{ROOT}/system/core/libcutils/include",
             f"-I{ROOT}/system/core/include", f"-I{ROOT}/system/logging/liblog/include"]
 M, S, SRCH = "SensorModes.h", "SubstituteStream.h", "SensorModeSource.h"
-# The size guard of SensorModeSource bounds the allocation, not the outcome (the 8192-line limit of the parser refuses a larger file
+# The size guard of SensorModeSource bounds the allocation, not the outcome (the line limit of the parser refuses a larger file
 # anyway), so it has no mutant.
 MUTANTS = [
     (M, "platform uids get the default", "if (!shouldFoldFor(uid)) return SensorMode::RAW;", ""),
@@ -46,13 +46,14 @@ MUTANTS = [
     # Removed as equivalent (SN5): the atomic fast path of table() and the re-check under the lock only save the lock; with one
     # thread the reload condition is the same with or without them, and the signature check makes a second reload a no-op.
     (SRCH, "the file is never read again", "mNextCheckTicks.store((now + std::chrono::seconds(1)).time_since_epoch().count(), std::memory_order_release);", "mNextCheckTicks.store((now + std::chrono::hours(100000)).time_since_epoch().count(), std::memory_order_release);"),
+    (SRCH, "cached() looks at the file", "cached() const { return std::atomic_load(&mTable); }", "cached() { return table(); }"),
     (SRCH, "the owner is not checked", "st.st_uid != mOwner ||", ""),
     (SRCH, "a group-writable file is read", "(st.st_mode & (S_IWGRP | S_IWOTH)) != 0 ||", "(st.st_mode & S_IWOTH) != 0 ||"),
     (SRCH, "a world-writable file is read", "(st.st_mode & (S_IWGRP | S_IWOTH)) != 0 ||", "(st.st_mode & S_IWGRP) != 0 ||"),
     (SRCH, "a symbolic link is followed", "O_RDONLY | O_CLOEXEC | O_NOFOLLOW", "O_RDONLY | O_CLOEXEC"),
-    (SRCH, "a refused file puts every app back on the folded events", "if (got != st.st_size || !next->parse(text)) {\n            return;", "if (got != st.st_size || !next->parse(text)) {\n            std::atomic_store(&mTable, std::make_shared<const SensorModeTable>());\n            return;"),
+    (SRCH, "a refused file puts every app back on the folded events", "if (!next->parse(text)) {\n            return;", "if (!next->parse(text)) {\n            std::atomic_store(&mTable, std::make_shared<const SensorModeTable>());\n            return;"),
     (SRCH, "an unusable file puts every app back on the folded events", "if (fd >= 0) close(fd);\n            return;  // the table of the last good read stays", "if (fd >= 0) close(fd);\n            std::atomic_store(&mTable, std::make_shared<const SensorModeTable>());\n            return;"),
-    (SRCH, "an unchanged file is parsed again", "if (mHaveSignature && st.st_mtim.tv_sec == mSec && st.st_mtim.tv_nsec == mNsec && st.st_size == mSize) {", "if (false) {"),
+    (SRCH, "an unchanged file is parsed again", "if (mHaveSignature && st.st_ino == mIno && st.st_mtim.tv_sec == mSec && st.st_mtim.tv_nsec == mNsec &&\n            st.st_size == mSize) {", "if (false) {"),
     (S, "gravity is wrong", "constexpr float kGravity = 9.80665f;", "constexpr float kGravity = 9.0f;"),
     (S, "the bias of an invented event is not zeroed", "e->data[3] = e->data[4] = e->data[5] = 0.0f;", "(void)0;"),
     (S, "a non-motion type is overwritten", "if (!substitutes(e->type)) return false;", ""),
@@ -113,7 +114,10 @@ for name, what, old, new in MUTANTS:
         for h in (M, S, SRCH, "SensorBiasFold.h"):
             shutil.copy(SRC / h, d / h)
         text = (d / name).read_text()
-        assert text.count(old) == 1, f"{name}: {what!r}: pattern found {text.count(old)} times"
+        if text.count(old) != 1:  # a mutant that no longer matches fails the run, and the others still run
+            print(f"STALE: {name}: {what!r}: pattern found {text.count(old)} times")
+            survived += 1
+            continue
         (d / name).write_text(text.replace(old, new))
         c = subprocess.run(["g++", "-std=c++17", "-Wall", f"-I{d}"] + INCLUDES + [str(HERE / "SensorProfile_test.cpp"), "-o", str(d / "t")],
                            capture_output=True, text=True)

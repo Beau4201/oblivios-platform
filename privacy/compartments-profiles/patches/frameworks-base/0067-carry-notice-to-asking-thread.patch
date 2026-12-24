@@ -1,0 +1,160 @@
+From b5b5f35cc2d053b3d7310cff0659bacae841bded Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 20:39:12 +0100
+Subject: [PATCH] settings: carry a notice to the thread that asks about it
+ (CMP-REV-30)
+
+The job scheduler's observer asks the settings filter on its own thread,
+where the notice of the provider was gone, and got the latest change of
+the list. A second change before it asked dropped the wake-up of the first
+app's job. The observer now takes an executor that carries the notice of
+the notifying thread. The fallback to the latest change is gone: a notify
+that is not the provider's tells no entry of a list.
+
+Consumers: the filter has two askers. ContentService.ObserverCollector
+dispatch asks on the sending thread and is unchanged.
+ContentObserverController.ObserverInstance onChange now runs through
+onHandler, on the same handler and in the same order. isWithheld keeps its
+meaning; carry is new, with a default that changes nothing.
+isNotificationWithheld is reached through isWithheld alone.
+Same pattern: no other asker of the filter hands a task to another thread.
+Doors: a direct observer is asked on the sending thread; a job trigger is
+asked on the scheduler's thread with the carried notice; a virtual device
+and a foreign notify carry no list and tell no entry.
+Kept: mSending is set for one task and removed in finally; mAnnounced now
+serves the next change only.
+Failures: before the provider registers the filter the task is posted as it
+is, and every app uid is told nothing, as before.
+Tests: none, no host test reaches the provider or the scheduler.
+---
+ .../ContentObserverController.java            |  4 ++-
+ .../SettingsNotificationFilter.java           | 20 +++++++++++
+ .../providers/settings/SettingsProvider.java  | 35 ++++++++++++++-----
+ 3 files changed, 49 insertions(+), 10 deletions(-)
+
+diff --git a/apex/jobscheduler/service/java/com/android/server/job/controllers/ContentObserverController.java b/apex/jobscheduler/service/java/com/android/server/job/controllers/ContentObserverController.java
+index d9718ef..7ba3da1 100644
+--- a/apex/jobscheduler/service/java/com/android/server/job/controllers/ContentObserverController.java
++++ b/apex/jobscheduler/service/java/com/android/server/job/controllers/ContentObserverController.java
+@@ -219,7 +219,9 @@ public final class ContentObserverController extends StateController {
+ 
+         public ObserverInstance(Handler handler, JobInfo.TriggerContentUri uri,
+                 @UserIdInt int userId) {
+-            super(handler);
++            // ObliviOS (ADR-173): onChange asks the settings filter on the handler's thread, so the
++            // executor carries the notifying thread's change to it
++            super(SettingsNotificationFilter.onHandler(handler), 0);
+             mUri = uri;
+             mUserId = userId;
+         }
+diff --git a/core/java/com/android/internal/compartments/SettingsNotificationFilter.java b/core/java/com/android/internal/compartments/SettingsNotificationFilter.java
+index 202a8ee..3ffc8a4 100644
+--- a/core/java/com/android/internal/compartments/SettingsNotificationFilter.java
++++ b/core/java/com/android/internal/compartments/SettingsNotificationFilter.java
+@@ -17,11 +17,14 @@
+ package com.android.internal.compartments;
+ 
+ import android.net.Uri;
++import android.os.Handler;
+ import android.os.Process;
+ import android.os.UserHandle;
+ 
+ import com.android.server.LocalServices;
+ 
++import java.util.concurrent.Executor;
++
+ /**
+  * ObliviOS (ADR-173): whether a change of a setting is announced to a uid. The settings provider
+  * registers the answer in LocalServices; whatever passes a change on to an app asks here.
+@@ -32,6 +35,23 @@ public interface SettingsNotificationFilter {
+     /** True if the change of this settings URI is kept from the uid. */
+     boolean isWithheld(int uid, Uri uri);
+ 
++    /**
++     * The task, made to be answered for the change that the calling thread is notifying now. Who asks on another thread than the
++     * one that was notified wraps its task here, or is told of no change of a list setting.
++     */
++    default Runnable carry(Runnable task) {
++        return task;
++    }
++
++    /** An executor on the handler whose tasks carry the change of the thread that hands them in. */
++    static Executor onHandler(Handler handler) {
++        return task -> {
++            final SettingsNotificationFilter filter =
++                    LocalServices.getService(SettingsNotificationFilter.class);
++            handler.post(filter == null ? task : filter.carry(task));
++        };
++    }
++
+     /** The same for any URI. Before the provider answers, no app is told of a setting. */
+     static boolean withholds(int uid, Uri uri) {
+         if (!"settings".equals(uri.getAuthority())) {
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+index ac7b288..26a6023 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+@@ -403,13 +403,13 @@ public class SettingsProvider extends ContentProvider {
+ 
+     /**
+      * ObliviOS (ADR-173): per owning user and list setting, what its last change turned into
+-     * what. Written under mLock, read by the notice filter without it.
++     * what, from which the next change is computed. Written under mLock.
+      */
+     private final Map<String, SettingsHardening.Announced> mAnnounced = new ConcurrentHashMap<>();
+ 
+     /**
+-     * ObliviOS (ADR-173): the notice that the running thread is sending. The content service asks
+-     * the filter on that thread, so the answer is about this change and not about a later one.
++     * ObliviOS (ADR-173): the notice that the running thread is sending, or whose task it runs
++     * (the job scheduler's), so the answer is about this change and not about a later one.
+      */
+     private final ThreadLocal<Notice> mSending = new ThreadLocal<>();
+ 
+@@ -472,7 +472,25 @@ public class SettingsProvider extends ContentProvider {
+             handler = new Handler(mHandlerThread.getLooper());
+             mSettingsRegistry = new SettingsRegistry(mHandlerThread.getLooper());
+         }
+-        LocalServices.addService(SettingsNotificationFilter.class, this::isNotificationWithheld);
++        LocalServices.addService(SettingsNotificationFilter.class, new SettingsNotificationFilter() {
++            @Override
++            public boolean isWithheld(int uid, Uri uri) {
++                return isNotificationWithheld(uid, uri);
++            }
++
++            @Override
++            public Runnable carry(Runnable task) {
++                final Notice notice = mSending.get();
++                return notice == null ? task : () -> {
++                    mSending.set(notice);
++                    try {
++                        task.run();
++                    } finally {
++                        mSending.remove();
++                    }
++                };
++            }
++        });
+         SettingsState.cacheSystemPackageNamesAndSystemSignature(getContext());
+         synchronized (mLock) {
+             mSettingsRegistry.migrateAllLegacySettingsIfNeededLocked();
+@@ -2642,12 +2660,11 @@ public class SettingsProvider extends ContentProvider {
+         final String id = path.size() == 2 && "secure".equals(path.get(0))
+                 ? resolveOwningUserIdForSecureSetting(userId, path.get(1)) + "/" + path.get(1)
+                 : null;
+-        // A caller on another thread (the job scheduler) is answered from the latest change. On the sending thread a notice that
+-        // is not about this list (a virtual device's) tells no entry, rather than the latest change of the default device.
++        // The answer is about the notice that this thread sends or carries. Without one of this list (a virtual device's
++        // change, a notify that is not the provider's) no entry is told.
+         final Notice sending = mSending.get();
+-        final SettingsHardening.Announced list = id == null ? null
+-                : sending == null ? mAnnounced.get(id)
+-                        : id.equals(sending.list()) ? sending.change() : null;
++        final SettingsHardening.Announced list =
++                sending != null && id != null && id.equals(sending.list()) ? sending.change() : null;
+         try {
+             final String[] packages = mPackageManager.getPackagesForUid(appUid);
+             if (packages != null) {
+-- 
+2.47.3
+

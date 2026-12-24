@@ -1,0 +1,75 @@
+From e70e57f692e0bbe154202e895253b6373ba9ca4b Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 20:30:33 +0100
+Subject: [PATCH] compartments: let a new start cancel the summary read before
+ it (CMP-REV-34)
+
+Each start of the app info page launched a read of its own, and an older
+answer that returned later replaced the newer one. The summary now comes
+from produceState keyed on a counter of starts, inside the key of package
+and user, so a new start cancels the earlier read.
+
+Consumers: AppInfoSettings calls AppCompartmentsPreference(app), signature
+unchanged; the summary lambda of the row is the one reader of the value.
+Same pattern: isAppSlot above it already comes from produceState keyed on
+the user. No other launch is left in the file.
+Kept: starts and the summary live in the composition and go with it; the
+summary starts empty for another package or user. Main thread only.
+No run: no host test reaches the screen.
+---
+ .../app/appinfo/AppCompartmentsPreference.kt  | 23 ++++++++-----------
+ 1 file changed, 10 insertions(+), 13 deletions(-)
+
+diff --git a/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt b/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
+index 0f9b2a5..f16d553 100644
+--- a/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
++++ b/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
+@@ -17,10 +17,9 @@ import android.os.UserManager
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.key
+-import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.mutableIntStateOf
+ import androidx.compose.runtime.produceState
+ import androidx.compose.runtime.remember
+-import androidx.compose.runtime.rememberCoroutineScope
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.res.stringResource
+@@ -31,7 +30,6 @@ import com.android.settingslib.spa.widget.preference.Preference
+ import com.android.settingslib.spa.widget.preference.PreferenceModel
+ import com.android.settingslib.spaprivileged.model.app.installed
+ import kotlinx.coroutines.Dispatchers
+-import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+ 
+ private const val COMPARTMENTS_PACKAGE = "org.oblivios.exit"
+@@ -87,16 +85,15 @@ fun AppCompartmentsPreference(app: ApplicationInfo) {
+     ) {
+         return
+     }
+-    var profile by remember(app.packageName, appUserId) { mutableStateOf("") }
+-    val scope = rememberCoroutineScope()
+-    // runs on the first composition too: a new observer of a started lifecycle gets ON_START. The effect keeps the callback of its
+-    // first composition, so it is keyed: the row of another app or user reads its own identity.
+-    key(app.packageName, appUserId) {
+-        LifecycleEffect(onStart = {
+-            scope.launch {
+-                profile = withContext(Dispatchers.IO) { profileLabel(context, appUserId, app.packageName) }
+-            }
+-        })
++    // Read on every start of the page, because the page that the row opens changes it; the first composition gets ON_START
++    // too. A new start cancels the read before it, so an older answer never replaces a newer one. Another app or user starts
++    // from no summary.
++    var starts by remember { mutableIntStateOf(0) }
++    LifecycleEffect(onStart = { starts++ })
++    val profile by key(app.packageName, appUserId) {
++        produceState("", starts) {
++            value = withContext(Dispatchers.IO) { profileLabel(context, appUserId, app.packageName) }
++        }
+     }
+     Preference(object : PreferenceModel {
+         override val title = stringResource(R.string.app_compartments_label)
+-- 
+2.47.3
+

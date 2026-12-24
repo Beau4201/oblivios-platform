@@ -4,6 +4,7 @@ package org.oblivios.exit;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** What the controller needs from the Android framework; one implementation on a device, a fake on the host. */
 public interface PlatformApi {
@@ -36,11 +37,11 @@ public interface PlatformApi {
     void setOemPreferences(Map<String, Integer> prefs) throws IOException;
 
     /**
-     * The country of the place that the user chose for each Isolated app (package to two capital letters). An app on
-     * Automatic, an app that does not substitute its location and a phone without place data are not in it. Null when
+     * The country of the persona place of each of {@code torApps} (the keys of {@link Choices#torApps()}), as
+     * "userId/package" to two capital letters. An app without a persona or without a known country is not in it. Null when
      * the service cannot be read: nothing is sent or removed then.
      */
-    default Map<String, String> placeCountries() {
+    default Map<String, String> placeCountries(Set<String> torApps) {
         return java.util.Collections.emptyMap();
     }
 

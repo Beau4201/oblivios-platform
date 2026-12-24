@@ -1,0 +1,36 @@
+From 94cedabd5a73c795c7ac6bd64ca68e1b11135e9c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 20:25:38 +0100
+Subject: [PATCH] location: log a withheld current-location answer as none
+ (CMP-REV-29)
+
+A request that was withheld between acceptFix and operate answered null and
+logged the number of fixes that it had not delivered. It now logs what was
+delivered. It still answers once and ends, as a withheld request at
+acceptFix, a refused app-op and an expiry do.
+
+Consumers: logProviderDeliveredLocations writes the event log only.
+Same pattern: the continuous registration returns before it logs.
+Tests: none, no host test reaches the class.
+---
+ .../server/location/provider/LocationProviderManager.java      | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/location/provider/LocationProviderManager.java b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
+index 6852257..921d0ff 100644
+--- a/services/core/java/com/android/server/location/provider/LocationProviderManager.java
++++ b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
+@@ -1584,8 +1584,9 @@ public class LocationProviderManager extends
+ 
+                     // we currently don't hold a wakelock for getCurrentLocation deliveries
+                     listener.deliverOnLocationChanged(deliverLocationResult, null);
++                    // ObliviOS (ADR-208): what was delivered; a fix withheld since the check above counts as none
+                     EVENT_LOG.logProviderDeliveredLocations(mName,
+-                            locationResult != null ? locationResult.size() : 0, getIdentity());
++                            deliverLocationResult != null ? deliverLocationResult.size() : 0, getIdentity());
+                 }
+ 
+                 @Override
+-- 
+2.47.3
+

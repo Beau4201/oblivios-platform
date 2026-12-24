@@ -1,0 +1,87 @@
+From f71cc2b0b38e3cfbae0ab7c0a94726694b7f57eb Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 16:03:14 +0100
+Subject: [PATCH] compartments: withhold the operator and country broadcasts
+ from persona apps (CMP-AUD-24)
+
+The phone process names the real operator in the sticky
+SERVICE_PROVIDERS_UPDATED and the real country in
+NETWORK_COUNTRY_CHANGED, neither behind a permission. An app with a persona
+or without a position is delivered neither, live or as the stored sticky.
+---
+ .../server/am/BroadcastController.java        |  5 +++++
+ .../server/am/BroadcastSkipPolicy.java        | 20 +++++++++++++++++++
+ 2 files changed, 25 insertions(+)
+
+diff --git a/services/core/java/com/android/server/am/BroadcastController.java b/services/core/java/com/android/server/am/BroadcastController.java
+index 18c227b..e9445ac 100644
+--- a/services/core/java/com/android/server/am/BroadcastController.java
++++ b/services/core/java/com/android/server/am/BroadcastController.java
+@@ -406,10 +406,15 @@ class BroadcastController {
+         // Collect stickies of users and check if broadcast is only registered for protected
+         // broadcasts
+         int[] userIds = { UserHandle.USER_ALL, UserHandle.getUserId(callingUid) };
++        // ObliviOS (ADR-208): a sticky is handed back directly, past the skip policy of the delivery; asked before the lock
++        final boolean hidesNetwork = BroadcastSkipPolicy.hidesNetworkFrom(callingUid);
+         synchronized (mStickyBroadcasts) {
+             while (actions.hasNext()) {
+                 String action = actions.next();
+                 for (int id : userIds) {
++                    if (hidesNetwork && BroadcastSkipPolicy.namesRealNetwork(action)) {
++                        break;
++                    }
+                     ArrayMap<String, ArrayList<StickyBroadcast>> stickies =
+                             mStickyBroadcasts.get(id);
+                     if (stickies != null) {
+diff --git a/services/core/java/com/android/server/am/BroadcastSkipPolicy.java b/services/core/java/com/android/server/am/BroadcastSkipPolicy.java
+index ecf910e..8bc3442 100644
+--- a/services/core/java/com/android/server/am/BroadcastSkipPolicy.java
++++ b/services/core/java/com/android/server/am/BroadcastSkipPolicy.java
+@@ -43,10 +43,12 @@ import android.os.RemoteException;
+ import android.os.UserHandle;
+ import android.permission.IPermissionManager;
+ import android.permission.PermissionManager;
++import android.telephony.TelephonyManager;
+ import android.util.Slog;
+ 
+ import com.android.internal.util.ArrayUtils;
+ import com.android.server.LocalServices;
++import com.android.server.compartments.CompartmentsInternal;
+ import com.android.server.pm.UserManagerInternal;
+ 
+ import java.util.Objects;
+@@ -85,6 +87,10 @@ public class BroadcastSkipPolicy {
+ 
+     private @Nullable String shouldSkipMessage(@NonNull BroadcastRecord r, @NonNull Object target,
+             boolean preflight) {
++        if (namesRealNetwork(r.intent.getAction()) && hidesNetworkFrom(target instanceof BroadcastFilter
++                ? ((BroadcastFilter) target).owningUid : ((ResolveInfo) target).activityInfo.getUid())) {
++            return "Skipping " + r.intent.getAction() + " to an app that is told nothing of the network";
++        }
+         if (target instanceof BroadcastFilter) {
+             return shouldSkipMessage(r, (BroadcastFilter) target, preflight);
+         } else {
+@@ -92,6 +98,20 @@ public class BroadcastSkipPolicy {
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-208): the phone process names the real operator and country in these two, and no permission holds them.
++     * The getters answer a persona app, so the broadcasts are withheld from it and not rewritten.
++     */
++    static boolean namesRealNetwork(@Nullable String action) {
++        return TelephonyManager.ACTION_SERVICE_PROVIDERS_UPDATED.equals(action)
++                || TelephonyManager.ACTION_NETWORK_COUNTRY_CHANGED.equals(action);
++    }
++
++    static boolean hidesNetworkFrom(int uid) {
++        final CompartmentsInternal compartments = LocalServices.getService(CompartmentsInternal.class);
++        return compartments != null && (compartments.locationWithheld(uid) || compartments.hasPersona(uid));
++    }
++
+     /**
+      * Determine if the given {@link BroadcastRecord} is eligible to be sent to
+      * the given {@link ResolveInfo}.
+-- 
+2.47.3
+

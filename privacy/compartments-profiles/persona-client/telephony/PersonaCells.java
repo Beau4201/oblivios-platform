@@ -116,7 +116,8 @@ final class PersonaCells {
                         }
                     }
                 } catch (IOException ignored) {
-                    // empty map
+                    // ObliviOS (ADR-462): no country for this call; the next call reads again
+                    return "";
                 }
             }
             mPlaceCountries = loaded;
@@ -143,8 +144,12 @@ final class PersonaCells {
         CellSubset cells;
         synchronized (mLock) {
             if (!mRead) {
-                mCells = read();
-                mRead = true;
+                try {
+                    mCells = read();
+                    mRead = true;
+                } catch (IOException e) {
+                    // ObliviOS (ADR-462): no cells for this call; the next call reads again
+                }
             }
             cells = mCells;
         }
@@ -176,13 +181,13 @@ final class PersonaCells {
     }
 
     /** The cell data of the image; no cells at all when it has none or the file is not exactly a file of the format. */
-    private static CellSubset read() {
+    private static CellSubset read() throws IOException {
         File f = new File(CELLS_FILE);
         try {
             if (f.isFile() && f.length() <= MAX_FILE_BYTES) {
                 return CellSubset.parse(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
             }
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             // no cell data: the persona then has no cells
         }
         return null;

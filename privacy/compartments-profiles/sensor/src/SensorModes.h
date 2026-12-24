@@ -91,7 +91,8 @@ inline bool isDerivedMotionType(int32_t type) {
 
 // A direct channel hands the HAL's own events to the app, so it must not exist where the app is not meant to see them:
 // for a folded app the uncalibrated types (ADR-167), for a blocked app every motion type, for a substituted app those and the
-// air pressure.
+// air pressure. The type asked about is the sensor's, and no sensor is of the additional info type: additional info frames that
+// a HAL writes into the channel of an allowed sensor are not stopped here.
 inline bool directChannelRefused(SensorMode m, int32_t type) {
     switch (m) {
         case SensorMode::FOLDED: return eventCarriesBias(type) || isAdditionalInfoType(type);
@@ -106,7 +107,7 @@ inline bool directChannelRefused(SensorMode m, int32_t type) {
 class SensorModeTable {
 public:
     // Replaces the table with what text holds. Any text that is not exactly a file of the format above (a missing or repeated
-    // "s" or "d" line, an unknown mode, an app id outside 10000 to 19999, a line without a newline, more than 8192 lines) leaves
+    // "s" or "d" line, an unknown mode, an app id outside 10000 to 19999, a line without a newline, more than kMaxLines lines) leaves
     // the status quo and returns false.
     static constexpr int64_t kMaxTransitionJitterNs = 15LL * 1000 * 1000 * 1000;
 
@@ -221,7 +222,9 @@ public:
     }
 
 private:
-    static constexpr size_t kMaxLines = 8192;
+    // ObliviOS (ADR-208): no lower than what SensorModeSource's 256 KiB allows at 8 bytes a line; platform and space apps have
+    // lines beside the store's entries, so the entry limit of the store does not bound the file
+    static constexpr size_t kMaxLines = 32768;
 
     void reset() {
         mSalt = 0;

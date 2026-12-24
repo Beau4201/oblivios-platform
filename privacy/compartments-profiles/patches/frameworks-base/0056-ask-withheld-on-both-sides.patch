@@ -1,0 +1,39 @@
+From 0b0abc66803d3c18602684e42a8746a8152558c8 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 18:00:52 +0100
+Subject: [PATCH] compartments: ask withheld on both sides of the persona check
+ (CMP-REV-10)
+
+A change of an app's rule between the two calls of hidesNetworkFrom could pass as
+neither refused nor persona, and the app then received the real network. The
+other three sites already ask withheld again.
+
+No run: no host test reaches the class.
+
+Consumers: hidesNetworkFrom: shouldSkipMessage for each delivery and
+BroadcastController registerReceiverWithFeatureTraced for a sticky, asked there
+before the broadcast lock. Both only gain refusals.
+Same pattern: TelephonyRegistry personaExtrasFilter and its second check, and
+GnssManagerService, already ask it twice; GeofenceManager asks it again.
+---
+ .../core/java/com/android/server/am/BroadcastSkipPolicy.java  | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/am/BroadcastSkipPolicy.java b/services/core/java/com/android/server/am/BroadcastSkipPolicy.java
+index 8bc3442..b740586 100644
+--- a/services/core/java/com/android/server/am/BroadcastSkipPolicy.java
++++ b/services/core/java/com/android/server/am/BroadcastSkipPolicy.java
+@@ -109,7 +109,9 @@ public class BroadcastSkipPolicy {
+ 
+     static boolean hidesNetworkFrom(int uid) {
+         final CompartmentsInternal compartments = LocalServices.getService(CompartmentsInternal.class);
+-        return compartments != null && (compartments.locationWithheld(uid) || compartments.hasPersona(uid));
++        // ObliviOS (ADR-208): withheld is asked on both sides, so that a change between the calls cannot pass as neither
++        return compartments != null && (compartments.locationWithheld(uid) || compartments.hasPersona(uid)
++                || compartments.locationWithheld(uid));
+     }
+ 
+     /**
+-- 
+2.47.3
+

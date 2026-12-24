@@ -1,0 +1,31 @@
+From a83a8854938fe34c077daafc73cb4bc288ca5322 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:14:50 +0100
+Subject: [PATCH] resolver: read the mask list where the image installs it
+ (CMP-AUD-01)
+
+The rename left this path behind: the list is installed to
+/system/etc/oblivios, so the resolver loaded nothing and masked no name.
+
+Consumers: exitMaskList() in res_send.cpp and res_cache.cpp load kPath once; both read the list only through masksName/masksQuery.
+Same pattern: the only other old-name string that is read at run time in the trees is the loopback switch of BpfNetMaps (CMP-AUD-02).
+---
+ ExitMaskList.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/ExitMaskList.h b/ExitMaskList.h
+index 91ca001..30504b8 100644
+--- a/ExitMaskList.h
++++ b/ExitMaskList.h
+@@ -25,7 +25,7 @@ namespace android::net {
+ 
+ class ExitMaskList {
+   public:
+-    static constexpr const char* kPath = "/system/etc/freeholdos/exit-mask-list.tsv";
++    static constexpr const char* kPath = "/system/etc/oblivios/exit-mask-list.tsv";
+     // The limits of the daemon's reader (`masklist.rs`): rows and bytes of the file.
+     static constexpr size_t kMaxRows = 262144;
+     static constexpr size_t kMaxFile = 16 * 1024 * 1024;
+-- 
+2.47.3
+

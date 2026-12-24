@@ -1,0 +1,27 @@
+From 79739e1562184af0bc0e1d81446af94530b3935f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 18:03:12 +0100
+Subject: [PATCH] sensorservice: name the line limit of the mode file by its
+ constant (CMP-REV-06)
+
+No run: a comment only. Consumers: none. Same pattern: none.
+---
+ services/sensorservice/SensorModes.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/services/sensorservice/SensorModes.h b/services/sensorservice/SensorModes.h
+index f8cfc02..0ae79a4 100644
+--- a/services/sensorservice/SensorModes.h
++++ b/services/sensorservice/SensorModes.h
+@@ -107,7 +107,7 @@ inline bool directChannelRefused(SensorMode m, int32_t type) {
+ class SensorModeTable {
+ public:
+     // Replaces the table with what text holds. Any text that is not exactly a file of the format above (a missing or repeated
+-    // "s" or "d" line, an unknown mode, an app id outside 10000 to 19999, a line without a newline, more than 8192 lines) leaves
++    // "s" or "d" line, an unknown mode, an app id outside 10000 to 19999, a line without a newline, more than kMaxLines lines) leaves
+     // the status quo and returns false.
+     static constexpr int64_t kMaxTransitionJitterNs = 15LL * 1000 * 1000 * 1000;
+ 
+-- 
+2.47.3
+

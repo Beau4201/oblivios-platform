@@ -49,6 +49,9 @@ MUTATIONS = [
     # Choices
     ("choices: an existing shown address counts against the limit", C, "if (!showsAddressKey(key, company) && shownCount() >= MAX_SHOWN) {", "if (shownCount() >= MAX_SHOWN) {"),
     ("choices: no limit on shown addresses", C, "if (!showsAddressKey(key, company) && shownCount() >= MAX_SHOWN) {", "if (false) {"),
+    ("choices: no limit for one app", C, "mine.size() >= ControlCodec.MAX_OVERRIDES", "false"),
+    ("choices: one app may show 33", C, "mine.size() >= ControlCodec.MAX_OVERRIDES", "mine.size() > ControlCodec.MAX_OVERRIDES"),
+    ("choices: an app at its limit cannot set a shown one again", C, "mine != null && !mine.contains(company) && ", "mine != null && "),
     ("choices: company 0", C, "company < 1) {", "company < 0) {"),
     ("choices: company -1", C, "company < 1) {", "company < -1) {"),
     ("choices: package length 256", C, "name.length() <= 255", "name.length() <= 256"),
@@ -156,6 +159,10 @@ MUTATIONS = [
     ("controller: a run is not remembered", X, "            ranBefore = true;\n", ""),
     ("controller: the rules are not sent", X, "if (rulesChanged) {", "if (false) {"),
     ("controller: the table is not sent", X, "if (tableChanged) {", "if (false) {"),
+    ("controller: the platform is not asked for the apps on Tor", X, "platform.placeCountries(choices.torApps())", "platform.placeCountries(java.util.Collections.emptySet())"),
+    ("controller: a sandbox failure is told under the sandbox", X, "long uid = UidRanges.hostOf(f.uid);", "long uid = f.uid;"),
+    ("controller: a sandbox promotion is listed under the sandbox", X, "long uid = UidRanges.hostOf(q.uid);", "long uid = q.uid;"),
+    ("uid: the first sandbox uid has no app", U, "appId >= FIRST_SANDBOX && appId <= LAST_SANDBOX ?", "appId > FIRST_SANDBOX && appId <= LAST_SANDBOX ?"),
     ("controller: the overrides are not sent", X, "        sendOverrides(choices);\n", ""),
     # the exit follows the place (ADR-208)
     ("codec: a country of three letters is valid", D, "country.length() == 2 &&", "country.length() >= 2 &&"),

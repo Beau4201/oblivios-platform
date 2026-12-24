@@ -1,0 +1,60 @@
+From 5c12b1707f25555b8ade904e32fe59e1f8d263ae Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 16:12:51 +0100
+Subject: [PATCH] compartments: note the app-op for a persona's country, keep
+ no failed read (CMP-AUD-18)
+
+---
+ .../java/com/android/server/wifi/WifiServiceImpl.java    | 8 +++++---
+ .../android/server/wifi/util/WifiPermissionsUtil.java    | 9 +++++++++
+ 2 files changed, 14 insertions(+), 3 deletions(-)
+
+diff --git a/service/java/com/android/server/wifi/WifiServiceImpl.java b/service/java/com/android/server/wifi/WifiServiceImpl.java
+index f9a7036..721d4eb 100644
+--- a/service/java/com/android/server/wifi/WifiServiceImpl.java
++++ b/service/java/com/android/server/wifi/WifiServiceImpl.java
+@@ -5909,7 +5909,8 @@ public class WifiServiceImpl extends IWifiManager.Stub {
+                         }
+                     }
+                 } catch (java.io.IOException ignored) {
+-                    // fall through with empty map
++                    // ObliviOS (ADR-462): no country for this call; the next call reads again
++                    return null;
+                 }
+             }
+             mPersonaPlaceCountries = loaded;
+@@ -5926,8 +5927,9 @@ public class WifiServiceImpl extends IWifiManager.Stub {
+             // Audit C3: for a caller with a Compartments persona that holds coarse location,
+             // return its persona country code instead of the real 802.11d regulatory country.
+             if (mWifiPermissionsUtil.hasPersona(uid)) {
+-                if (mContext.checkPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION,
+-                        Binder.getCallingPid(), uid) != PackageManager.PERMISSION_GRANTED) {
++                // ObliviOS (ADR-462): the same grant as a real app needs, app-op included
++                if (!mWifiPermissionsUtil.checkCallersCoarseLocationGrant(
++                        packageName, featureId, uid, "getCountryCode")) {
+                     throw new SecurityException("Caller has no permission to get country code.");
+                 }
+                 return personaCountryOf(mWifiPermissionsUtil.personaPlaceOf(uid));
+diff --git a/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java b/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java
+index e7ec58c..b3f8426 100644
+--- a/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java
++++ b/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java
+@@ -565,6 +565,15 @@ public class WifiPermissionsUtil {
+         if (mPersona.hasPersona(uid)) {
+             return false;
+         }
++        return checkCallersCoarseLocationGrant(pkgName, featureId, uid, message);
++    }
++
++    /**
++     * ObliviOS (ADR-462): the permission and the app-op of coarse location without the refusal that a persona gets for real
++     * location data, for a call that answers a persona app with data of its own place.
++     */
++    public boolean checkCallersCoarseLocationGrant(String pkgName, @Nullable String featureId,
++            int uid, @Nullable String message) {
+         if (mWifiPermissionsWrapper.getUidPermission(ACCESS_COARSE_LOCATION, uid)
+                 == PackageManager.PERMISSION_DENIED) {
+             if (mVerboseLoggingEnabled) {
+-- 
+2.47.3
+

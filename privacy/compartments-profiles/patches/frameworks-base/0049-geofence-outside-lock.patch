@@ -1,0 +1,64 @@
+From c53e98d02ee607f4d6ea5dd1d36a9ba3844d6756 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 15:59:27 +0100
+Subject: [PATCH 2/4] geofence: ask for the emergency state outside the lock
+ and accept any fix (CMP-AUD-16)
+
+resolveForCompartments runs under the multiplexer lock and asked the phone
+process there whether an emergency is running, and apply() threw in
+system_server on a fix without a finite position. The state is now read where
+a fix comes in, with no lock held, and starts false, so the persona applies
+until a fix says otherwise; tryApply falls back to the place itself.
+
+No test class exists for GeofenceManager: read only.
+
+Consumers: resolveForCompartments serves getDistanceToBoundary and onLocationChanged of the registration; the emergency lift is now the state at the latest fix, which is the fix both handle; onActive with a last location before any fix applies the persona.
+Same pattern: LocationProviderManager reads the state outside its lock on the standing alarm and uses tryApply already; its delivery reads run on the listener executor.
+---
+ .../server/location/geofence/GeofenceManager.java   | 13 +++++++++----
+ 1 file changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/services/core/java/com/android/server/location/geofence/GeofenceManager.java b/services/core/java/com/android/server/location/geofence/GeofenceManager.java
+index 6dc04df..1d6ecb8 100644
+--- a/services/core/java/com/android/server/location/geofence/GeofenceManager.java
++++ b/services/core/java/com/android/server/location/geofence/GeofenceManager.java
+@@ -237,13 +237,14 @@ public class GeofenceManager extends
+                 // asked again: the persona may have gone since the check above
+                 return compartments.locationWithheld(uid) ? null : location;
+             }
+-            if (mEmergencyHelper.isInEmergency(0)) {
++            if (mInEmergency) {
+                 return location;
+             }
+-            double[] xy = persona.track.apply(location.getLatitude(), location.getLongitude());
++            // ObliviOS (ADR-208): a fix without a finite position is put at the place itself, never thrown on or passed on
++            double[] xy = persona.track.tryApply(location.getLatitude(), location.getLongitude());
+             Location translated = new Location(location);
+-            translated.setLatitude(xy[0]);
+-            translated.setLongitude(xy[1]);
++            translated.setLatitude(xy == null ? persona.lat : xy[0]);
++            translated.setLongitude(xy == null ? persona.lon : xy[1]);
+             return translated;
+         }
+ 
+@@ -355,6 +356,8 @@ public class GeofenceManager extends
+     protected final SettingsHelper mSettingsHelper;
+     protected final LocationUsageLogger mLocationUsageLogger;
+     private final EmergencyHelper mEmergencyHelper;
++    // ObliviOS (ADR-208): the emergency state at the last fix; false until one, so the persona applies
++    private volatile boolean mInEmergency;
+ 
+     @GuardedBy("mLock")
+     @Nullable private LocationManager mLocationManager;
+@@ -546,6 +549,8 @@ public class GeofenceManager extends
+ 
+     @Override
+     public void onLocationChanged(Location location) {
++        // ObliviOS (ADR-208): read here, where no lock is held: the answer comes from the phone process
++        mInEmergency = mEmergencyHelper.isInEmergency(0);
+         synchronized (mLock) {
+             mLastLocation = location;
+         }
+-- 
+2.47.3
+

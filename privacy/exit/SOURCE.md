@@ -1,5 +1,21 @@
 # Source record: network exit (ADR-178)
 
+## Written 2026-12-24: fixes of the Compartments audit (`CMP-AUD-*`)
+
+Nothing below is landed, built or run on a device.
+
+- `CMP-AUD-01`, `packages-modules-DnsResolver/0004`: both trees still read `/system/etc/freeholdos/exit-mask-list.tsv`, so the
+  resolver loaded no list. The rename of 2026-11 had rewritten the text of `0001` and `0002` in place; both hold the landed text
+  again and `0004` renames the path. `resolver/test/run.sh` now compares `ExitMaskList::kPath` with the install path of
+  `daemon/Android.bp`: it failed on the file of the tree before `0004` and passes after it. `0001` to `0004` apply to the base of
+  `0001`.
+- `CMP-AUD-23`, `packages-modules-DnsResolver/0005` and `0006`, and `daemon/src/masklist.rs` of `oblivios-services`: a
+  queried name is held to its length only, so a name below a listed domain is masked whatever bytes its labels hold, a dot
+  inside a label included; the rows of the list file stay held to the host name grammar. Unit test, daemon tests and the
+  comparison of daemon and resolver pass on the host; no device run. A limit the owner accepted on 2026-12-24
+  (`CMP-AUD-27`): the resolver does not follow a compression pointer in the question, so such a query is not masked there,
+  while the daemon decodes it.
+
 ## Written 2026-12-19: the Compartments and Tripwire pages as Settings pages (ADR-483, ADR-484; `CMP-024` to `CMP-031`, `TRP-013`)
 
 Every page of `app/` runs under `PageActivity` (`CollapsingToolbarBaseActivity`) and `SettingsPageFragment` (a `PreferenceFragment`
@@ -243,7 +259,11 @@ Conflict surface on a new upstream release: the two hooks in `resolv_cache_looku
 
 ### App Profiles audit fixes (2026-12-17, `AP-02`, `AP-07`, `AP-20`)
 
-- `patches/packages-apps-Settings/0010-show-compartments-row-for-app-slots.patch` (not landed, not built; applies on top of `packages-apps-Settings/0009`): enables the Compartments row on App Info for `APP_SLOT` copies in `AppCompartmentsPreference.kt` and passes `userId` to `ExitAppActivity` (`AP-02`). Type-checked together with `0009` and `app-profiles/packages-apps-settings/0008` against `out-emulator` `Settings-core` (`kotlinc` + Compose: `base=0 head=0`, planted-error probe `1`); `git apply --check` clean.
+- `patches/packages-apps-Settings/0010-show-compartments-row-for-app-slots.patch` (landed in the local tree as `f2d4ea24f0c`, not on the build server, not built; applies on top of `packages-apps-Settings/0009`): enables the Compartments row on App Info for `APP_SLOT` copies in `AppCompartmentsPreference.kt` and passes `userId` to `ExitAppActivity` (`AP-02`). Type-checked together with `0009` and `app-profiles/packages-apps-settings/0008` against `out-emulator` `Settings-core` (`kotlinc` + Compose: `base=0 head=0`, planted-error probe `1`); `git apply --check` clean.
+- `patches/packages-apps-Settings/0011-info-row-off-ui-thread.patch` (not landed, not built; `CMP-AUD-20`): the row asks whether the user is an app slot and which profile the app has on `Dispatchers.IO`, not on the UI thread; it shows no summary until the answer comes. The one file is compiled with `kotlinc` and Compose against the local `out-emulator` `Settings-core`: old and new clean, a planted error caught. No run reaches it.
+- `patches/packages-apps-Settings/0012-key-info-row-on-app-and-user.patch` (not landed, not built; `CMP-REV-20`): the lifecycle observer of the row is keyed on the package and the user, so the summary of another app or user is not read with the first one's identity. Compiled with `kotlinc` and Compose against the local `out-emulator` `Settings-core`, old and new clean, a planted error caught; no run reaches it.
+- `patches/packages-apps-Settings/0013-name-answers-asked-off-ui-thread.patch` (not landed, not built; `CMP-REV-21`): a comment only.
+- `patches/packages-apps-Settings/0014-cancel-older-summary-read.patch` (not landed, not built; `CMP-REV-34`): the summary comes from `produceState` keyed on a count of page starts, so a new start cancels the read before it and an older answer cannot replace a newer one. Compiled with `kotlinc` and Compose against the local `out-emulator` `Settings-core`, old and new clean, a planted error caught; no run reaches it.
 - `app/`: exposes `APP_SLOT` copies in `ExitAppsActivity`, `ExitAppActivity`, `ExitIdentityActivity`, and `TripwireAppActivity` with async badged labels via `AppProfilesClient`, fixes `ExitIdentityActivity` default to `ProfileRows.defaultOf(l.privateSpace, defaults.profile)` so `APP_SLOT` follows the owner default rather than Private Space's Substituted default, skips non-`APP_SLOT` secondary/Private Space users when User 0 enumerates apps in `ExitAppsActivity`, removes the choices of an uninstalled slot copy (a user above 0) on `ACTION_PACKAGE_REMOVED` (`AP-07`; `Choices.forgetApp` leaves the choices of user 0 alone since `AP-REV-16`, so an owner app set to Tor keeps its choice over an uninstall and a reinstall, a stale key of a removed owner app stays), and scopes Compartments notifications per user (`AP-20`). Host checks (`app/tools/run-host-checks.sh`, `TripwirePresenterChecks: 5 tests PASSED`), `check-static.py`, and `check-resources.py` pass; all 56 Java files type-checked against `out-emulator` (`head=0`, planted-error probe `17`). Not copied to build tree, not module-built.
 
 ### Apply

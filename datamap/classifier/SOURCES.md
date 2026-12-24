@@ -16,6 +16,10 @@ from three layers:
 3. **Facts checked by hand against primary sources** (`data/curated/`): the owners, services and relations that were
    read in company filings and documentation. A curated owner or service wins over the same one of the database.
 
+The builder reads `data/generated/` alone (`tools/build-classifier.py data/generated classifier.tsv --licences
+licences.txt`), which holds copies of the curated rows: a row added by hand goes into both `data/curated/` and
+`data/generated/`. The exit mask list is made from the result (`privacy/exit/daemon/SOURCE.md`).
+
 A service is given an owner only when the company has a base (rule 3 below); otherwise its owner is `-` and the
 app lists it as a service with no known owner. A domain the database does not list stays `unknown`.
 
@@ -74,8 +78,8 @@ repository. (The first decision, D4, was the emoji of the system font; the artwo
 
 ## Coverage and what is missing
 
-3698 services, of which 1177 (31%) have an owner with a place; they include the largest operators (Google 309
-domains, Verizon, Microsoft, Amazon, Yandex, Cloudflare, Adobe, Oracle). The other 2521 have a category but no
+3699 services, of which 1177 (31%) have an owner with a place; they include the largest operators (Google 309
+domains, Verizon, Microsoft, Amazon, Yandex, Cloudflare, Adobe, Oracle). The other 2522 have a category but no
 owner: Wikidata has no item with a headquarters for about 1600 of the 2357 companies of the database, mostly small
 advertising companies. A service whose company has no base is shown with its domain and category and the owner
 "unknown". Bases for these companies need another source (company registers) and are open work.

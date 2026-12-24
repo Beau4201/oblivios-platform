@@ -1,0 +1,42 @@
+From 52f2fa87ab018905380da6c6390db64624c4fd69 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:32:12 +0100
+Subject: [PATCH] persona: believe an attribution chain only from a caller that
+ may blame others (CMP-AUD-06)
+
+An app could name any uid in a chain of its own and read from the refusal
+whether that app has a persona. The chain is now consulted only when the
+caller holds UPDATE_APP_OPS_STATS; its own uid is always asked.
+
+Not type-checked and not run.
+
+Consumers: WifiPermissionsUtil.chainHasPersona: enforceNearbyDevicesPermission only, after checkCallingUid.
+Same pattern: the Bluetooth sites get the same rule; UwbServiceImpl.openRanging is behind enforceUwbPrivilegedPermission.
+---
+ .../android/server/wifi/util/WifiPermissionsUtil.java  | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java b/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java
+index 3f84691..402a38b 100644
+--- a/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java
++++ b/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java
+@@ -206,7 +206,15 @@ public class WifiPermissionsUtil {
+ 
+     /** ObliviOS (ADR-208): whether the caller, or an app that it acts for, has a persona: a proxy does not scan for one. */
+     private boolean chainHasPersona(AttributionSource source) {
+-        for (AttributionSource s = source; s != null; s = s.getNext()) {
++        if (mPersona.hasPersona(source.getUid())) {
++            return true;
++        }
++        // The chain is believed only from a caller that may blame other apps, so no app can ask about any uid.
++        if (mContext.checkPermission(Manifest.permission.UPDATE_APP_OPS_STATS, -1, source.getUid())
++                != PackageManager.PERMISSION_GRANTED) {
++            return false;
++        }
++        for (AttributionSource s = source.getNext(); s != null; s = s.getNext()) {
+             if (mPersona.hasPersona(s.getUid())) {
+                 return true;
+             }
+-- 
+2.47.3
+

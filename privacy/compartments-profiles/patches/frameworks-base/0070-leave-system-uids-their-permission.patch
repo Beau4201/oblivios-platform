@@ -1,0 +1,40 @@
+From ea586709926d01b601e0ce15a3ead61a2ae37f67 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 21:23:42 +0100
+Subject: [PATCH] compartments: take no permission from a system uid
+ (CMP-REV-35)
+
+The list of apps that the persona file does not cover kept installed apps with a system uid under an Isolated default, which the denied list of an apply leaves out on purpose.
+
+Consumers: uncoveredApps is called by takeFromUncovered alone.
+Same pattern: locationDeniedApps and uidsOf filter the ordinary uid already; locationBlockedApps is unchanged, its apps are all denied by an apply too.
+---
+ .../com/android/server/compartments/MirrorPlan.java    | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
+index 9f33f7c..37f0623 100644
+--- a/services/core/java/com/android/server/compartments/MirrorPlan.java
++++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
+@@ -489,10 +489,16 @@ final class MirrorPlan {
+         return apps;
+     }
+ 
+-    /** The substituted apps that {@code table} does not cover: all of them without a table. */
++    /**
++     * The substituted ordinary apps that {@code table} does not cover: all of them without a table. Never a system uid: its
++     * permissions are not an app's to lose.
++     */
+     static Set<AppKey> uncoveredApps(PolicyStore s, UidResolver r, PersonaFile table) {
+         Set<AppKey> apps = locationSubstitutedApps(s, r);
+-        apps.removeIf(k -> table != null && table.hasPersona(r.uidOf(k.userId, k.pkg)));
++        apps.removeIf(k -> {
++            int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));
++            return uid < 0 || table != null && table.hasPersona(uid);
++        });
+         return apps;
+     }
+ 
+-- 
+2.47.3
+

@@ -1,0 +1,43 @@
+From 30f2de8717edcc08c02fc234d3828515c13450cc Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:29:26 +0100
+Subject: [PATCH] persona: refuse a caller that acts for an app with a persona
+ (CMP-AUD-06)
+
+---
+ .../server/wifi/util/WifiPermissionsUtil.java        | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java b/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java
+index e7ec58c..3f84691 100644
+--- a/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java
++++ b/service/java/com/android/server/wifi/util/WifiPermissionsUtil.java
+@@ -204,6 +204,16 @@ public class WifiPermissionsUtil {
+         return true;
+     }
+ 
++    /** ObliviOS (ADR-208): whether the caller, or an app that it acts for, has a persona: a proxy does not scan for one. */
++    private boolean chainHasPersona(AttributionSource source) {
++        for (AttributionSource s = source; s != null; s = s.getNext()) {
++            if (mPersona.hasPersona(s.getUid())) {
++                return true;
++            }
++        }
++        return false;
++    }
++
+     /**
+      * Check and enforce NEARBY_WIFI_DEVICES permission and optionally enforce for either location
+      * disavowal or location permission.
+@@ -238,7 +248,7 @@ public class WifiPermissionsUtil {
+         int uid = attributionSource.getUid();
+         checkPackage(uid, packageName);
+         // Compartments (D6, audit M1): also an app that renounces location (neverForLocation) is refused; use upstream message.
+-        if (mPersona.hasPersona(uid)) {
++        if (chainHasPersona(attributionSource)) {
+             throw new SecurityException("package=" + packageName + " UID=" + uid
+                     + " does not have nearby devices permission.");
+         }
+-- 
+2.47.3
+

@@ -21,10 +21,6 @@ bool isLabelChar(char c) {
     return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
 }
 
-bool isQueryLabelChar(char c) {
-    return isLabelChar(c) || c == '_';
-}
-
 // Lower-case letters, digits and hyphens in labels of 1 to 63 bytes without a hyphen at either end, joined by dots.
 bool isValidDomain(std::string_view d) {
     if (d.empty() || d.size() > kMaxDomain) return false;
@@ -34,21 +30,6 @@ bool isValidDomain(std::string_view d) {
         const std::string_view label = d.substr(start, dot == std::string_view::npos ? dot : dot - start);
         if (label.empty() || label.size() > kMaxLabel || label.front() == '-' || label.back() == '-') return false;
         if (!std::all_of(label.begin(), label.end(), isLabelChar)) return false;
-        if (dot == std::string_view::npos) return true;
-        start = dot + 1;
-    }
-}
-
-// Query-name validation (audit H3): permits underscores ('_') in DNS labels so valid DNS names like
-// `_443._https.tracker.com` or `pixel_v2.doubleclick.net` cannot bypass masking; list-file rows stay strict.
-bool isValidQueryDomain(std::string_view d) {
-    if (d.empty() || d.size() > kMaxDomain) return false;
-    size_t start = 0;
-    for (;;) {
-        const size_t dot = d.find('.', start);
-        const std::string_view label = d.substr(start, dot == std::string_view::npos ? dot : dot - start);
-        if (label.empty() || label.size() > kMaxLabel || label.front() == '-' || label.back() == '-') return false;
-        if (!std::all_of(label.begin(), label.end(), isQueryLabelChar)) return false;
         if (dot == std::string_view::npos) return true;
         start = dot + 1;
     }
@@ -148,7 +129,8 @@ bool ExitMaskList::masksName(std::string_view name) const {
         lower[i] = (c >= 'A' && c <= 'Z') ? static_cast<char>(c | 0x20) : c;
     }
     std::string_view rest(lower, name.size());
-    if (!isValidQueryDomain(rest)) return false;
+    // ObliviOS (ADR-181): a query name is held to its length only. A wire label holds any byte, a dot too, and a name
+    // that is not looked up goes direct, so nothing below a listed domain may take it out; list-file rows stay strict.
     for (;;) {
         if (const Row* row = find(rest)) return row->company != 0;
         const size_t dot = rest.find('.');
