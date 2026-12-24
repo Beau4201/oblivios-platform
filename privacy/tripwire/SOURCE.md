@@ -313,12 +313,23 @@ reaches `TripwireBait`, `MediaProvider` or `ExternalStorageProvider`. Not run: m
 
 The same day, in `decoy-provider/`: the contacts, data and `phone_lookup` rows carry the columns that the real contacts view
 fills (`TW2-REV-29`, `-30`), checked with `DecoyRowsTest: 17 tests PASSED` compiled against the local `android.jar`, the new
-checks failing without the change. `TripwireCoreTest: 37 tests PASSED` and `mutate.py PendingWipes.java` 10 of 10 killed
+checks failing without the change. That run needs no build server; from `decoy-provider/`, with the decoy content jar of
+`oblivios-services` (`decoy-content-core/build/libs/`) and a local AOSP tree:
+
+```bash
+J=<tree>/prebuilts/jdk/jdk21/linux-x86/bin; CP=<tree>/prebuilts/sdk/current/public/android.jar:<jar>
+$J/javac -nowarn -encoding UTF-8 -d <out> -cp $CP src/org/oblivios/tripwire/decoy/DecoyRows.java src/org/oblivios/tripwire/decoy/DecoyRoutes.java test/DecoyRowsTest.java
+$J/java -ea -cp <out>:<jar> DecoyRowsTest
+```
+
+`TripwireCoreTest: 37 tests PASSED` and `mutate.py PendingWipes.java` 10 of 10 killed
 (`TW3-REV-36`).
 
 Limits and assumptions:
 
 - Assumption, not measured: MediaProvider and `ExternalStorageProvider` see the same file number for the photo.
+- The walk reads the folders of apps because MediaProvider has the groups `ext_data_rw`, `ext_obb_rw` and `media_rw`
+  (`ProcessList.java`) and vold makes `Android/data` group-readable (`system/vold/Utils.cpp`, `PrepareAndroidDirs`).
 - An app that takes the group rights off a folder of its own makes the walk fail there. While the photo is found at its
   stored path or elsewhere this changes nothing; when it is not (the owner deleted it), no new photo is planted and the
   removal is not confirmed, so `system_server` keeps asking.
