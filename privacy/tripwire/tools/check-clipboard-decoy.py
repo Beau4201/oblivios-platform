@@ -114,9 +114,8 @@ def check(files):
                 "startClassificationLocked(clip, userId, DEVICE_ID_DEFAULT);"),
          "classified as a copied clip, from the first read on")
     need("clipboard.tripwireDecoys.put(uid, clip);" in made, "one clip per uid")
-    need("if (clipboard.tripwireDecoys.indexOfValue(clip) >= 0) {\n"
-         "                clip.getDescription().setConfidenceScores(confidences);" in cs,
-         "the classification ends on the decoy too")
+    need("tripwireDecoys.indexOfValue(clip)" not in cs,
+         "nothing is written to a decoy after it is handed out")
     need("setPrimaryClip" not in h + made and "mPrimaryClip" not in h + made and "primaryClip =" not in h + made,
          "the helpers never write the clipboard")
 
@@ -164,7 +163,9 @@ MUTANTS = (
     (CS, "clip.getDescription().setTimestamp(now - Math.min(age, SystemClock.elapsedRealtime()));", ""),
     (CS, "startClassificationLocked(clip, userId, DEVICE_ID_DEFAULT);", ""),
     (CS, "clipboard.tripwireDecoys.put(uid, clip);", ""),
-    (CS, "clipboard.tripwireDecoys.indexOfValue(clip) >= 0", "false"),
+    (CS, "            if (clipboard.primaryClip == clip) {\n",
+     "            if (clipboard.tripwireDecoys.indexOfValue(clip) >= 0) {\n                return;\n            }\n"
+     "            if (clipboard.primaryClip == clip) {\n"),
     (CS, "return tripwireDecoy == null ? null : tripwireDecoy.getDescription();", "return null;"),
     (CS, "final ClipData tripwireDecoy = intendingDeviceId != DEVICE_ID_INVALID\n"
          "                        ? tripwireDeniedRead(intendingUid, callingPackage) : null;",
