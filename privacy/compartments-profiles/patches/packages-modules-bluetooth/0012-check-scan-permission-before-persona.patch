@@ -1,0 +1,75 @@
+From 8205b41c10cccf2e5dca26ac4f9952437e677d33 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 19:23:00 +0100
+Subject: [PATCH] persona: check the scan permission before the persona answer
+ (CMP-REV-25)
+
+registerSync, transferSync and transferSetInfo gave a caller without BLUETOOTH_SCAN the persona answer, which told it that it has a persona.
+
+No run: not type-checked.
+
+Consumers: the three ScanBinder overrides; getController is what withControllerRunOnScanThread called, so a permitted caller takes the same path.
+Same pattern: AdapterServiceBinder.startDiscovery enforces BLUETOOTH_SCAN before AdapterService.startDiscovery asks the persona, so it is left.
+Failures: no permission or no controller answers nothing, as upstream does.
+---
+ .../com/android/bluetooth/le_scan/ScanBinder.kt  | 16 +++++++---------
+ 1 file changed, 7 insertions(+), 9 deletions(-)
+
+diff --git a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
+index 4b6ebaf..2678422 100644
+--- a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
++++ b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
+@@ -185,6 +185,8 @@ class ScanBinder(
+         callback: IPeriodicAdvertisingCallback,
+         source: AttributionSource,
+     ) {
++        // ObliviOS (ADR-208): the permission is checked first, so a caller without it learns nothing of a persona
++        val controller = getController(source, "registerSync") ?: return
+         if (isPersonaCaller(source)) {
+             // No sync to the real surroundings, and the app is told at once instead of waiting for its timeout.
+             runCatching {
+@@ -192,9 +194,7 @@ class ScanBinder(
+             }
+             return
+         }
+-        withControllerRunOnScanThread(source, "registerSync") {
+-            registerSync(scanResult, skip, timeout, callback)
+-        }
++        controller.doOnScanThread { controller.registerSync(scanResult, skip, timeout, callback) }
+     }
+ 
+     override fun unregisterSync(callback: IPeriodicAdvertisingCallback, source: AttributionSource) {
+@@ -208,12 +208,11 @@ class ScanBinder(
+         source: AttributionSource,
+     ) {
+         // ObliviOS (ADR-208): a sync carries the real surroundings; an app with a persona holds none to hand on.
++        val controller = getController(source, "transferSync") ?: return
+         if (isPersonaCaller(source)) {
+             return
+         }
+-        withControllerRunOnScanThread(source, "transferSync") {
+-            transferSync(device, serviceData, syncHandle)
+-        }
++        controller.doOnScanThread { controller.transferSync(device, serviceData, syncHandle) }
+     }
+ 
+     override fun transferSetInfo(
+@@ -223,13 +222,12 @@ class ScanBinder(
+         callback: IPeriodicAdvertisingCallback,
+         source: AttributionSource,
+     ) {
++        val controller = getController(source, "transferSetInfo") ?: return
+         if (isPersonaCaller(source)) {
+             runCatching { callback.onSyncTransferred(device, SYNC_NO_RESOURCES) }
+             return
+         }
+-        withControllerRunOnScanThread(source, "transferSetInfo") {
+-            transferSetInfo(device, serviceData, advHandle, callback)
+-        }
++        controller.doOnScanThread { controller.transferSetInfo(device, serviceData, advHandle, callback) }
+     }
+ 
+     override fun numHwTrackFiltersAvailable(source: AttributionSource): Int {
+-- 
+2.47.3
+
