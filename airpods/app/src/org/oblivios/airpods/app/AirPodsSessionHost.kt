@@ -245,6 +245,10 @@ internal object AirPodsSessionHost {
         if (service === svc) service = null
     }
 
+    // ObliviOS (ADR-372): every broadcast carries its own BluetoothDevice object, so the pair is compared by address.
+    private fun isTarget(device: BluetoothDevice): Boolean =
+        target?.address?.equals(device.address, ignoreCase = true) == true
+
     private fun connect() {
         val device = target
         if (device == null) {
@@ -272,7 +276,7 @@ internal object AirPodsSessionHost {
             } catch (e: SecurityException) {
                 main.post {
                     if (connecting === device) connecting = null
-                    if (target === device) {
+                    if (isTarget(device)) {
                         Log.w(TAG, "identity registration not allowed")
                         target = null
                         pendingRoutedAway = false
@@ -284,7 +288,7 @@ internal object AirPodsSessionHost {
             if (!registered) {
                 main.post {
                     if (connecting === device) connecting = null
-                    if (target === device) retryOrStop(device)
+                    if (isTarget(device)) retryOrStop(device)
                 }
                 return@execute
             }
@@ -301,7 +305,7 @@ internal object AirPodsSessionHost {
             main.post {
                 if (connecting !== device) return@post
                 connecting = null
-                if (target !== device || session != null) return@post
+                if (!isTarget(device) || session != null) return@post
                 val liveSvc = service
                 if (liveSvc == null) {
                     if (!startForegroundHost(ctx)) {
