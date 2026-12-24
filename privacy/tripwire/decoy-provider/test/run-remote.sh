@@ -42,11 +42,8 @@ run_test "$PURE" "$W/out" || { echo "decoy-provider: FAILED (test)"; exit 1; }
 
 mkdir -p "$W/gen"
 for f in "$W"/src/com/android/internal/tripwire/*.aidl; do
-    # a tree that already holds an identical copy must see one definition only, or aidl refuses the duplicate
-    own=(-I"$W/src")
-    intree="frameworks/base/core/java/com/android/internal/tripwire/${f##*/}"
-    if cmp -s "$f" "$intree"; then own=(); f=$intree; fi
-    "$TREE/$OUT_REL/host/linux-x86/bin/aidl" --lang=java "${own[@]}" -Iframeworks/base/core/java -o "$W/gen" "$f" \
+    # the Exit app carries the whole Tripwire AIDL set: the copies of the tree, which may be older, stay off the search path
+    "$TREE/$OUT_REL/host/linux-x86/bin/aidl" --lang=java -I"$W/src" -o "$W/gen" "$f" \
         || { echo "decoy-provider: FAILED (aidl on ${f##*/})"; exit 1; }
 done
 compile_all() {  # $1 = source directory of the library, $2 = output directory
