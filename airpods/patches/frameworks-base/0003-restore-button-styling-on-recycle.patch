@@ -1,0 +1,70 @@
+From 7d7f938a38fd003a84d4e40f15f0d40cc5d49790 Mon Sep 17 00:00:00 2001
+From: ObliviOS Build <build@oblivios.local>
+Date: Thu, 24 Dec 2026 04:49:05 +0100
+Subject: [PATCH] SegmentedButtonPreference: restore a button when labels move
+ out again (AIR-AUD-26)
+
+A preference that draws its labels inside the buttons changes their
+padding, line count, hyphenation and height. The row is recycled into a
+preference without that option, which restored the icon only.
+
+Consumers: applyButtonSetupData is the one place that styles a button.
+Same pattern: the label row's visibility is already set on every bind.
+---
+ .../widget/SegmentedButtonPreference.kt       | 26 +++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/packages/SettingsLib/SegmentedButtonPreference/src/com/android/settingslib/widget/SegmentedButtonPreference.kt b/packages/SettingsLib/SegmentedButtonPreference/src/com/android/settingslib/widget/SegmentedButtonPreference.kt
+index 933fe52..d7b9fd3 100644
+--- a/packages/SettingsLib/SegmentedButtonPreference/src/com/android/settingslib/widget/SegmentedButtonPreference.kt
++++ b/packages/SettingsLib/SegmentedButtonPreference/src/com/android/settingslib/widget/SegmentedButtonPreference.kt
+@@ -56,6 +56,15 @@ class SegmentedButtonPreference @JvmOverloads constructor(
+     // buttons.
+     private var labelInsideButton: Boolean = false
+ 
++    // ObliviOS: what a button had before [labelInsideButton] restyled it.
++    private class LayoutStyle(
++        val paddingStart: Int,
++        val paddingEnd: Int,
++        val maxLines: Int,
++        val hyphenationFrequency: Int,
++        val height: Int,
++    )
++
+     // Internal button click listener to handle the button checked programmatically.
+     private val internalButtonClickListener =
+         object : MaterialButtonToggleGroup.OnButtonCheckedListener {
+@@ -190,6 +199,15 @@ class SegmentedButtonPreference @JvmOverloads constructor(
+             // "Transparency" to "Transpare..." when three buttons share one row; the approved
+             // design shows the whole label.
+             button?.let {
++                if (it.tag !is LayoutStyle) {
++                    it.tag = LayoutStyle(
++                        it.paddingStart,
++                        it.paddingEnd,
++                        it.maxLines,
++                        it.hyphenationFrequency,
++                        it.layoutParams.height,
++                    )
++                }
+                 val density = it.resources.displayMetrics.density
+                 val padding = (LABEL_INSIDE_PADDING_DP * density).toInt()
+                 it.setPaddingRelative(padding, it.paddingTop, padding, it.paddingBottom)
+@@ -203,6 +221,14 @@ class SegmentedButtonPreference @JvmOverloads constructor(
+                 it.layoutParams = it.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }
+             }
+         } else {
++            // ObliviOS: a recycled row can come from the other mode; give back what the layout set.
++            (button?.tag as? LayoutStyle)?.let { style ->
++                button.setPaddingRelative(style.paddingStart, button.paddingTop, style.paddingEnd, button.paddingBottom)
++                button.isSingleLine = style.maxLines == 1
++                button.maxLines = if (style.maxLines > 0) style.maxLines else Int.MAX_VALUE
++                button.hyphenationFrequency = style.hyphenationFrequency
++                button.layoutParams = button.layoutParams.apply { height = style.height }
++            }
+             button?.text = null
+             when (icon) {
+                 is SegmentedButtonIcon.ResourceIcon -> button?.setIconResource(icon.resId)
+-- 
+2.47.3
+

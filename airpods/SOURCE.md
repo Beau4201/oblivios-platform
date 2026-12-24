@@ -159,6 +159,7 @@ of "patch 00NN" use the landed numbers, mapped here:
 | `packages/modules/Bluetooth` | `0017` an alias that draws nothing is refused (`AIR-AUD-21`) | not landed |
 | `vendor/adevtool` | `0001` | `0001`, `0002` |
 | `frameworks/base` | `0001` | `0001` to `0003` |
+| `frameworks/base` | `0003` a recycled segmented-button row gets its own button styling back (`AIR-AUD-26`), authored on `frameworks/base` `b1aa45c41e52` | not landed |
 | `packages/apps/Settings` | `0001` | `0001` |
 
 The squashed `0001` of `packages/modules/Bluetooth` does not contain the interop feature and the
