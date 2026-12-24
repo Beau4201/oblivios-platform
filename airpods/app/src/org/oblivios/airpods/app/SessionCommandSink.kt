@@ -69,7 +69,7 @@ internal class SessionCommandSink(
         // These two settings are not reported back after a write (checked on a real pair, AIR-123;
         // the setting does change, a new connection reads the new value), so the written value is
         // shown now and the next connection reads the real one.
-        AirPodsStateStore.transform { SessionReducer.apply(it, written) }
+        show(state.address) { SessionReducer.apply(it, written) }
         val address = state.address
         if (feature == AirPodsUiState.Feature.EAR_DETECTION && context != null && address != null) {
             EarDetectionStore.write(context, address, enabled)
@@ -85,7 +85,7 @@ internal class SessionCommandSink(
             return false
         }
         if (context != null) DuckLevelStore.write(context, percent)
-        AirPodsStateStore.transform { it.toBuilder().duckPercent(percent).build() }
+        show(state.address) { it.toBuilder().duckPercent(percent).build() }
         return true
     }
 
@@ -98,7 +98,7 @@ internal class SessionCommandSink(
         // The pair rounds to 0, 50 or 100 and reports it only in the next session's burst (AIR-164):
         // show the position the pair will keep.
         val kept = AdaptiveSteps.percentOf(AdaptiveSteps.stepOf(percent))
-        AirPodsStateStore.transform { it.toBuilder().adaptivePercent(kept).build() }
+        show(state.address) { it.toBuilder().adaptivePercent(kept).build() }
         return true
     }
 
@@ -116,7 +116,7 @@ internal class SessionCommandSink(
             // Going from a complete selection to fewer than two is refused (the page checks first).
             return false
         }
-        AirPodsStateStore.transform { it.toBuilder().pressHoldModes(modes).build() }
+        show(state.address) { it.toBuilder().pressHoldModes(modes).build() }
         return true
     }
 
@@ -127,8 +127,7 @@ internal class SessionCommandSink(
         }
         if (!session.send(AapCodec.rename(name))) return false
         // The pair does not change the phone's cached name (AIR-162): set the phone's alias as well.
-        session.setPhoneName(name)
-        return true
+        return session.setPhoneName(name)
     }
 
     override fun setControl(control: AirPodsControl, value: Int): Boolean {
@@ -140,7 +139,7 @@ internal class SessionCommandSink(
         // show the written value now and keep it for the next session.
         val address = state.address
         if (context != null && address != null) ControlStore.write(context, address, control, value)
-        AirPodsStateStore.transform { SessionReducer.apply(it, ControlReport(control, value)) }
+        show(state.address) { SessionReducer.apply(it, ControlReport(control, value)) }
         return true
     }
 
@@ -149,8 +148,13 @@ internal class SessionCommandSink(
         // Offered only once the pair has reported the setting, like the controls it reports.
         if (!state.isConnected || state.callFirst < 0 || first !in 0..MAX_BYTE || second !in 0..MAX_BYTE) return false
         if (!session.send(AapCodec.setCallManagement(first, second))) return false
-        AirPodsStateStore.transform { SessionReducer.apply(it, CallManagementReport(first, second)) }
+        show(state.address) { SessionReducer.apply(it, CallManagementReport(first, second)) }
         return true
+    }
+
+    /** The link may drop between a command's check and its write: only the same connected pair changes. */
+    private fun show(address: String?, change: (AirPodsUiState) -> AirPodsUiState) {
+        AirPodsStateStore.transform { if (it.isConnected && it.address == address) change(it) else it }
     }
 
     override fun playSound(): Boolean = find?.start() ?: false

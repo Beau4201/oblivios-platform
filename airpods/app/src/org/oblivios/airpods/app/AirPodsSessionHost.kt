@@ -339,7 +339,7 @@ internal object AirPodsSessionHost {
                 publishedAt = SystemClock.elapsedRealtime()
                 live = true
                 sinkBeforeSession = AirPodsCommands.sink
-                AirPodsCommands.sink = SessionCommandSink(session, service?.applicationContext, find)
+                AirPodsCommands.sink = SessionCommandSink(session, appContext, find)
             }
         }
 
