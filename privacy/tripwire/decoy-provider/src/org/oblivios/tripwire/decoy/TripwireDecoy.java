@@ -101,13 +101,11 @@ public final class TripwireDecoy {
         if (uid == Process.myUid() || UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {
             return Optional.empty();
         }
-        TripwireDecoyConfig config = configFor(uid, SURFACE_PEOPLE);
-        if (!serves(config)) {
-            return Optional.empty();
-        }
+        // the permission first: an app without one must not cost a call into system_server per query
         for (String permission : permissions) {
             if (context.checkCallingPermission(permission) == PackageManager.PERMISSION_GRANTED) {
-                return database(context, kind, config.seed, columns);
+                TripwireDecoyConfig config = configFor(uid, SURFACE_PEOPLE);
+                return serves(config) ? database(context, kind, config.seed, columns) : Optional.empty();
             }
         }
         return Optional.empty();
