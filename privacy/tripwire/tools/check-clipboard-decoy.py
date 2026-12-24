@@ -97,9 +97,9 @@ def check(files):
          "one count per read, a decoy hit only when a clip is returned")
     need("if (text == null) {\n            return null;\n        }" in h and "return tripwireDecoyLocked(uid, text);" in h,
          "no text, no decoy clip")
-    # TW2-REV-17: a read under a paste from outside the app gets nothing and is not counted
-    need("if (SystemClock.elapsedRealtime() < mTripwirePasteHolds.get(uid)) {\n                return null;" in h
-         and before(h, "mTripwirePasteHolds.get(uid)", "tw.getDecoyMode("), "a held uid is not served and not counted")
+    # TW2-REV-17, TW2-REV-21: a read under a paste from outside the app gets nothing and is counted
+    need("held = SystemClock.elapsedRealtime() < mTripwirePasteHolds.get(uid);" in h
+         and "!held && tw.getDecoyMode(" in h, "a held uid is not served, and its read is still counted")
     need("mTripwirePasteHolds.put(uid,\n                        SystemClock.elapsedRealtime() + "
          "ClipboardAccess.PASTE_GRANT_DISPATCH_TIMEOUT_MILLIS);" in cs, "a hold lasts as a paste grant may wait")
     paste = files[SPA]
@@ -110,7 +110,9 @@ def check(files):
     need("ClipData.newPlainText(null, text)" in made,
          "the decoy is plain text without a label, a URI or an Intent")
     need("setTimestamp(now - Math.min(age, SystemClock.elapsedRealtime()));" in made, "a time, after the boot")
-    need("startClassificationLocked(clip, userId, DEVICE_ID_DEFAULT);" in made, "classified as a copied clip")
+    need(before(made, "clip.getDescription().setConfidenceScores(new ArrayMap<>());",
+                "startClassificationLocked(clip, userId, DEVICE_ID_DEFAULT);"),
+         "classified as a copied clip, from the first read on")
     need("clipboard.tripwireDecoys.put(uid, clip);" in made, "one clip per uid")
     need("if (clipboard.tripwireDecoys.indexOfValue(clip) >= 0) {\n"
          "                clip.getDescription().setConfidenceScores(confidences);" in cs,
@@ -152,9 +154,10 @@ MUTANTS = (
     (CS, "if (UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {\n            return null;\n        }\n"
          "        final com.android.server.tripwire.TripwireInternal tw",
      "final com.android.server.tripwire.TripwireInternal tw"),
-    (CS, "if (tw == null) {\n            return null;\n        }\n        synchronized (mLock) {",
-     "synchronized (mLock) {"),
-    (CS, "if (SystemClock.elapsedRealtime() < mTripwirePasteHolds.get(uid)) {", "if (false) {"),
+    (CS, "if (tw == null) {\n            return null;\n        }\n        final boolean held;",
+     "final boolean held;"),
+    (CS, "held = SystemClock.elapsedRealtime() < mTripwirePasteHolds.get(uid);", "held = false;"),
+    (CS, "clip.getDescription().setConfidenceScores(new ArrayMap<>());", ""),
     (CS, "SystemClock.elapsedRealtime() + ClipboardAccess.PASTE_GRANT_DISPATCH_TIMEOUT_MILLIS",
      "SystemClock.elapsedRealtime()"),
     (SPA, "cmi.holdDecoyForPaste(targetConnection.getUid());", ""),

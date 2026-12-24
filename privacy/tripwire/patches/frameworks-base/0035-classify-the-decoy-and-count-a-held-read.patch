@@ -1,0 +1,52 @@
+From d103655d58d4ca3e159645d42c988d90d155253e Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 20:03:10 +0100
+Subject: [PATCH] fix: classify the clipboard decoy from its first read and
+ record a held read (TW2-REV-19)
+
+---
+ .../android/server/clipboard/ClipboardService.java    | 11 ++++++-----
+ 1 file changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/services/core/java/com/android/server/clipboard/ClipboardService.java b/services/core/java/com/android/server/clipboard/ClipboardService.java
+index d05b50c..4f832dd 100644
+--- a/services/core/java/com/android/server/clipboard/ClipboardService.java
++++ b/services/core/java/com/android/server/clipboard/ClipboardService.java
+@@ -1982,7 +1982,7 @@ public class ClipboardService extends SystemService {
+ 
+     /**
+      * ObliviOS (ADR-449, ADR-471): counts one silent denied read and returns the decoy clip of an app that is served
+-     * one, else null. A read under a paste from outside the app gets nothing and is not counted; nothing here
++     * one, else null. A read under a paste from outside the app is counted and gets nothing; nothing here
+      * writes the clipboard.
+      */
+     private ClipData tripwireDeniedRead(int uid, String pkg) {
+@@ -1995,13 +1995,12 @@ public class ClipboardService extends SystemService {
+         if (tw == null) {
+             return null;
+         }
++        final boolean held;
+         synchronized (mLock) {
+-            if (SystemClock.elapsedRealtime() < mTripwirePasteHolds.get(uid)) {
+-                return null;
+-            }
++            held = SystemClock.elapsedRealtime() < mTripwirePasteHolds.get(uid);
+         }
+         final String text =
+-                tw.getDecoyMode(uid, com.android.server.tripwire.SurfaceCatalog.SURFACE_SECRETS)
++                !held && tw.getDecoyMode(uid, com.android.server.tripwire.SurfaceCatalog.SURFACE_SECRETS)
+                 == com.android.server.tripwire.DecoyPolicy.DECOY_SUBSTITUTE ? tw.decoyClipText(uid) : null;
+         tw.recordTouch(uid, pkg, com.android.server.tripwire.SurfaceCatalog.CHANNEL_CLIPBOARD_SILENT,
+                 true, text != null, text != null);
+@@ -2032,6 +2031,8 @@ public class ClipboardService extends SystemService {
+             // Copied 1 to 20 minutes ago, never before the boot: a clipboard does not outlive it.
+             final long age = ThreadLocalRandom.current().nextLong(60_000L, 1_200_000L);
+             clip.getDescription().setTimestamp(now - Math.min(age, SystemClock.elapsedRealtime()));
++            // Classified already, as a copied clip of this age is: the scores that follow change no status.
++            clip.getDescription().setConfidenceScores(new ArrayMap<>());
+             startClassificationLocked(clip, userId, DEVICE_ID_DEFAULT);
+             clipboard.tripwireDecoys.put(uid, clip);
+         }
+-- 
+2.47.3
+
