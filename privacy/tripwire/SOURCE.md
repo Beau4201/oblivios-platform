@@ -183,12 +183,12 @@ The automated security review of 2026-12-23 named two defects of `0018` (the pat
 fixed as `TW3-REV-01` and `-02`. Of the Slice 2 review, `TW2-REV-02` (one log line per process) and `TW2-REV-03` (the permission
 is checked before the service is asked) are fixed in `decoy-provider/`, `TW2-REV-04` in `0024`, and `TW2-REV-06` is not a defect:
 `SQLiteDatabase` holds its open databases weakly (`SQLiteDatabase.java:106`) and `finalize` closes one (`:526-551`); closing at
-eviction would break a cursor that still reads. `TW2-REV-05` (`priv_app` may find the service) is accepted by the owner (ADR-511).
+eviction would break a cursor that still reads. `TW2-REV-05` (`priv_app` may find the service) is accepted by the owner (ADR-512).
 
 Limits, not fixed: a gallery of another maker can rename or trash the decoy photo, and the switch then removes only the path
 Tripwire planted; records of a new version that arrive before the update broadcast count as old; an Identified app that holds
 all-files or legacy storage access can still find the photo in the directory listing of shared storage (ADR-509 does not cover the
-listing). By the owner's decision of 2026-12-24 (ADR-511): a finding of an update expires with history, so after a restart an
+listing). By the owner's decision of 2026-12-24 (ADR-512): a finding of an update expires with history, so after a restart an
 access older than the history can be listed as new (`TW3-REV-09`); the baseline of an update is kept in memory only, so an update
 applied across a restart gives no finding (`TW3-REV-11`); and `priv_app` may find the service (`TW2-REV-05`).
 
