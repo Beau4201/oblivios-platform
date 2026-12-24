@@ -1,0 +1,31 @@
+From a2e5c774980c2b4612640b97203a6817bcfe49f9 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 22:20:48 +0100
+Subject: [PATCH] fix: say what is written when the old start had no channel
+ (TW3-REV-35)
+
+The comment of forgetStored left out the second branch of add.
+
+Consumers: none, searched the diff: only comment lines change.
+Same pattern: the comment inside add already says both branches.
+---
+ services/core/java/com/android/server/tripwire/UpdateLog.java | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/tripwire/UpdateLog.java b/services/core/java/com/android/server/tripwire/UpdateLog.java
+index 53c8680..b9077ae 100644
+--- a/services/core/java/com/android/server/tripwire/UpdateLog.java
++++ b/services/core/java/com/android/server/tripwire/UpdateLog.java
+@@ -95,7 +95,8 @@ public final class UpdateLog {
+     /**
+      * History turned off: the channels and permissions of an entry stay in memory and are not written. A later update
+      * writes the entry with its own, and keeps the old version number it started from. As the start of the comparison it
+-     * writes those of its channels that the old start had too (see add), so the file tells which of them that were.
++     * writes those of its channels that the old start had too, so the file tells which of them that were; if the old
++     * start had none of them, it writes all that history holds (see add).
+      */
+     public synchronized void forgetStored(int userId) {
+         Map<String, Entry> apps = mByUser.get(userId);
+-- 
+2.47.3
+

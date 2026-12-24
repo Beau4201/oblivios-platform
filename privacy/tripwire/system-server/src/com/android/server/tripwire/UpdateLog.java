@@ -95,7 +95,8 @@ public final class UpdateLog {
     /**
      * History turned off: the channels and permissions of an entry stay in memory and are not written. A later update
      * writes the entry with its own, and keeps the old version number it started from. As the start of the comparison it
-     * writes those of its channels that the old start had too (see add), so the file tells which of them that were.
+     * writes those of its channels that the old start had too, so the file tells which of them that were; if the old
+     * start had none of them, it writes all that history holds (see add).
      */
     public synchronized void forgetStored(int userId) {
         Map<String, Entry> apps = mByUser.get(userId);

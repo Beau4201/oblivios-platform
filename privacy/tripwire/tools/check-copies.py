@@ -33,6 +33,7 @@ PATCH_0037 = ROOT / "patches" / "frameworks-base" / "0037-drop-dismiss-marks-wit
 PATCH_0041 = ROOT / "patches" / "frameworks-base" / "0041-drop-clear-marks-with-a-wiped-history.patch"
 PATCH_0043 = ROOT / "patches" / "frameworks-base" / "0043-say-what-is-written-of-a-forgotten-start.patch"
 PATCH_0050 = ROOT / "patches" / "frameworks-base" / "0050-mark-no-app-of-a-user-marked-for-a-wipe.patch"
+PATCH_0052 = ROOT / "patches" / "frameworks-base" / "0052-say-what-is-written-when-no-channel-was-there.patch"
 PATCH_0029 = ROOT / "patches" / "frameworks-base" / "0029-plant-the-decoy-photo-from-its-own-call.patch"
 PATCH_0031 = ROOT / "patches" / "frameworks-base" / "0031-tell-the-app-page-about-contact-scopes.patch"
 DECOY_REL = "src/com/android/providers/media/DecoyFile.java"
@@ -74,7 +75,7 @@ def main():
         for patch in (PATCH_0002, PATCH_0004, PATCH_0006, PATCH_0009, PATCH_0010,
                       PATCH_0011, PATCH_0012, PATCH_0013,
                       PATCH_0014, PATCH_0024, PATCH_0025, PATCH_0026, PATCH_0027, PATCH_0036,
-                      PATCH_0037, PATCH_0041, PATCH_0043, PATCH_0050):
+                      PATCH_0037, PATCH_0041, PATCH_0043, PATCH_0050, PATCH_0052):
             subprocess.run(["git", "apply", *includes, str(patch)], cwd=td, check=True)
         for name in CORE_FILES:
             patched = pathlib.Path(td) / CORE_REL / name
