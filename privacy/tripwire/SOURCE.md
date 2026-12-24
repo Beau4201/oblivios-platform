@@ -315,7 +315,7 @@ Repairs after the second delta review of 2026-12-24 (`frameworks-base` `0041` to
 decoy rows have no patch): `TW2-REV-24` no classifier run fills the clipboard decoy after it is handed out; `-25`, `-26` the
 decoy rows hold the column names and joined columns of the real tables; `TW3-REV-27` history off or clear drops the clear
 markers too; `-28` the retry count starts again for each new word; `-29` the comment of `forgetStored` says what a later
-update writes (the mask stays); `-30` the decoy photo answers as a missing file by document id; `-31` a call without an
+update writes (the mask stays, ADR-512); `-30` the decoy photo answers as a missing file by document id; `-31` a call without an
 answer keeps the known path; `-32` a removal is done before the arm call is answered; `-33` the photo is planted only with
 the hidden apps stored; `-34` a missing row id is found again on a read by row. Checked: `TripwireCoreTest: 37 tests PASSED`,
 core mutants 95 of 95 killed, `DecoyRowsTest: 17 tests PASSED`, `check-clipboard-decoy` with 28 of 28 mutants,
