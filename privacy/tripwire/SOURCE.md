@@ -248,4 +248,6 @@ landing, any run with these changes, hardware.
 
 `TW2-REV-11`: the cache of the decoy tables was keyed on kind, seed and day, so a change to a region without a country pack
 kept serving the decoy until the provider restarted. The SIM country, time zone and locale are part of the key. No run: the
-class needs Android. `database` is called by `forCaller` of the same class, which the four providers reach.
+class needs Android. `database` is called by `forCaller` of the same class, which the four providers reach. Open: with no
+SIM country the region is the locale's, as on the settings page, so removing the SIM while the locale has no pack now shows a
+served app the real data at once; before, the cached decoy stayed until the provider restarted or the UTC day changed.
