@@ -45,7 +45,8 @@ MUTANTS = [
     ("MirrorPlan.java", "the unresolved set covers only the entries", "for (AppKey k : locationApps(s, r, places)) {\n            int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));\n            if (uid >= 0 && s.value", "for (AppKey k : s.configuredApps()) {\n            int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));\n            if (uid >= 0 && s.value"),
     # P4, P20, B1 (review fixes of 2026-10-30, second round)
     ("MirrorPlan.java", "the withheld set leaves out the blocked apps", "Set<AppKey> apps = new TreeSet<>(locationBlockedApps(s, r));", "Set<AppKey> apps = new TreeSet<>();"),
-    ("MirrorPlan.java", "the withheld set leaves out the apps without a persona", "apps.addAll(personaLessApps(s, r, salt, places, country, lat, lon, before, table));", ""),
+    ("MirrorPlan.java", "the withheld set leaves out the apps without a persona", "apps.add(k);  // never a system uid: its permissions are not an app's to lose", ""),
+    ("MirrorPlan.java", "the permissions are not taken from apps without an entry and without place data", "for (AppKey k : personaLessApps(s, r, salt, places, country, lat, lon, before, table)) {\n            if (ordinaryAppUid", "for (AppKey k : locationUnresolvedApps(s, r, salt, places, country, lat, lon, before, table)) {\n            if (ordinaryAppUid"),
     ("MirrorPlan.java", "the persona-less set leaves out the unresolved apps", "new TreeSet<>(locationUnresolvedApps(s, r, salt, places, country, lat, lon, before, table));\n        if (places", "new TreeSet<>();\n        if (places"),
     ("MirrorPlan.java", "the persona file lists no app without a place", "return PersonaFile.format(salt, perUid, noPlace);", "return PersonaFile.format(salt, perUid);"),
     ("MirrorPlan.java", "the persona file lists an app with a place twice", "        noPlace.removeAll(perUid.keySet());", ""),
