@@ -781,6 +781,10 @@ public final class ProfilesTest {
                 "and only the app with an entry is unresolved: the permissions of the apps without one are kept until place data is installed");
         check(MirrorPlan.locationWithheldAppIds(iso, r, salt, null, "NL", 52.37, 4.89, null, null).toString().equals("[10100, 10200]"),
                 "but the apps without an entry are withheld the position at delivery, which the store reports as substituted");
+        // CMP-AUD-04: the permissions are taken from the same apps that are withheld; photo locations have no other gate.
+        check(MirrorPlan.locationDeniedApps(iso, r, salt, null, "NL", 52.37, 4.89, null, null).equals(java.util.Set.of(
+                new PolicyStore.AppKey(0, "com.set.app"), new PolicyStore.AppKey(0, "com.free.app"))),
+                "without place data the permissions are taken from every Isolated app, with and without an entry");
         check(MirrorPlan.locationWithheldAppIds(PolicyStore.EMPTY.withDefaults(ISO).withApp("com.set.app", AppPolicy.PROTECTED), r, salt, null, "NL", 52.37, 4.89, null, null).toString().equals("[10200]"),
                 "an app with a Protected entry is not withheld by the rule for apps without one");
         check(MirrorPlan.locationWithheldAppIds(iso, r, salt, places, "NL", 52.37, 4.89, null, null).isEmpty(),

@@ -441,9 +441,22 @@ final class MirrorPlan {
      */
     static Set<Integer> locationWithheldAppIds(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
             double lon, PolicyStore before, PersonaFile table) {
+        return uidsOf(locationDeniedApps(s, r, salt, places, country, lat, lon, before, table), r);
+    }
+
+    /**
+     * The {@code (userId, pkg)} apps that lose their location permissions and are given no position at delivery: one set for
+     * both, because {@code ACCESS_MEDIA_LOCATION} has no gate but the permission.
+     */
+    static Set<AppKey> locationDeniedApps(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
+            double lon, PolicyStore before, PersonaFile table) {
         Set<AppKey> apps = new TreeSet<>(locationBlockedApps(s, r));
-        apps.addAll(personaLessApps(s, r, salt, places, country, lat, lon, before, table));
-        return uidsOf(apps, r);
+        for (AppKey k : personaLessApps(s, r, salt, places, country, lat, lon, before, table)) {
+            if (ordinaryAppUid(r.uidOf(k.userId, k.pkg)) >= 0) {
+                apps.add(k);  // never a system uid: its permissions are not an app's to lose
+            }
+        }
+        return apps;
     }
 
     /**
@@ -484,7 +497,7 @@ final class MirrorPlan {
         return uidsOf(personaLessApps(s, r, salt, places, country, lat, lon, before, table), r);
     }
 
-    private static Set<Integer> uidsOf(Set<AppKey> apps, UidResolver r) {
+    static Set<Integer> uidsOf(Set<AppKey> apps, UidResolver r) {
         Set<Integer> out = new TreeSet<>();
         for (AppKey k : apps) {
             int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));
