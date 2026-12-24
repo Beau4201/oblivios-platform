@@ -269,7 +269,7 @@ Exported patches `0008` to `0017` (2026-12-24 audit round, table above, not land
 this: the connect gate holds only in the system user's Bluetooth service, the route change runs on the
 handler thread, and held pods get no audio through the fallback or the sync timeout.
 
-Authored on top of patch `0006` in the same disposable worktree seeded from `packages/modules/Bluetooth@8830c44438` (`git am` of `0006` + `0007` verified cleanly onto `8830c44438`; awaiting owner `git am`, not built or run on hardware). No new permissions, capabilities, exported services, or IPC endpoints; `IBluetooth.aidl` is unchanged.
+Authored on top of patch `0006` in the same disposable worktree seeded from `packages/modules/Bluetooth@8830c44438` (`git am` of `0006` + `0007` verified cleanly onto `8830c44438`). Landed 2026-12-12 (`e5b95392d8`) and module-built; `AIR-205` and `AIR-206` await a device run. No new permissions, capabilities, exported services, or IPC endpoints; `IBluetooth.aidl` is unchanged.
 
 - Adds `AdapterService.shouldGateAirPodsConnect(device)`: true only when `mUserManager.isUserForeground()` (`USER_SYSTEM` foreground, never Duress decoy user), the device is bonded, and it is registered or lists the AAP UUID `74ec2172-0bad-4d01-8f77-997b2be0722a`.
 - Holds incoming A2DP/HFP auto-connects in `ActiveDeviceManager` (`AirPodsRouteTracker.holdConnectA2dp`/`holdConnectHfp`) with a 4000 ms fallback timeout (`AIRPODS_CONNECT_GATE_TIMEOUT_MS`) that releases the hold via `routeAirPodsBack` if `AirPodsApp` fails to respond. Suppresses cross-profile auto-activation while held or routed away.
