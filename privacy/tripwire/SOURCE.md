@@ -238,3 +238,10 @@ Checked: the four provider checks with every mutant killed, `check-decoy-provide
 emulator tree with the planted error caught, and the patches apply on CalendarProvider `c3272d1`, ContactsProvider `74801dd0`
 and TelephonyProvider `35198a61`. Both defects were measured on emulator 2026121801 without these patches. Not run: module
 build, landing, any run with the patches, hardware.
+
+`TW2-REV-09`: the decoy rows left the columns that the real tables declare `NOT NULL` with a default NULL or absent, so a
+filter such as `deleted = 0` or `selfAttendeeStatus != 2` dropped every row or failed, and the phone app showed no calls
+(`DecoyRows`; `DecoyRowsTest` failed without the fix). `TW2-REV-10`: `call()` answered the default account query with an empty
+bundle, on which the framework throws, so the contacts app stopped at start (ContactsProvider `0006`). Checked: the host test
+and its mutants, `check-contacts-decoy` with its mutants, the type-check against the emulator tree. Not run: module build,
+landing, any run with these changes, hardware.
