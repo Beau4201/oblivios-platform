@@ -45,14 +45,11 @@ internal class AirPodsMetadataWriter(private val context: Context) : AirPodsStat
     private var written: AirPodsUiState = AirPodsUiState.DISCONNECTED
 
     override fun onStateChanged(old: AirPodsUiState, new: AirPodsUiState) {
-        val disconnectedAddress = if (!new.isConnected) old.address else null
+        // Also when a second pair took over before this runs: the first one keeps no stale battery.
+        val gone = old.address?.takeIf { !new.isConnected || !it.equals(new.address, ignoreCase = true) }
         io.execute {
-            val current = AirPodsStateStore.state
-            if (!current.isConnected && disconnectedAddress != null) {
-                clearBattery(disconnectedAddress)
-            } else {
-                sync(current)
-            }
+            if (gone != null) clearBattery(gone)
+            sync(AirPodsStateStore.state)
         }
     }
 
@@ -67,9 +64,8 @@ internal class AirPodsMetadataWriter(private val context: Context) : AirPodsStat
                 initializedFor = null
                 written = AirPodsUiState.DISCONNECTED
             }
-            if (wasOurs || (initializedFor == null && !hasRecognisedBondedAirPods())) {
-                revokeIconAccess()
-            }
+            // Settings' page of a second pair shows the same icons.
+            if (!hasRecognisedBondedAirPods()) revokeIconAccess()
         }
     }
 
@@ -159,6 +155,9 @@ internal class AirPodsMetadataWriter(private val context: Context) : AirPodsStat
         if (ok) {
             initializedFor = address
             written = state
+        } else {
+            // A restarted Bluetooth has lost the registration (ADR-119): the next call sets up again.
+            initializedFor = null
         }
         return ok
     }
