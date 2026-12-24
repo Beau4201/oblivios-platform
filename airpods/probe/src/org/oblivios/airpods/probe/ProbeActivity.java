@@ -165,23 +165,28 @@ public final class ProbeActivity extends Activity {
      * serial, two versions, hardware revision, updater app, left serial, right serial, version.
      */
     private String describeDeviceInfo(byte[] buf, int n) {
-        StringBuilder sb = new StringBuilder();
+        java.util.List<String> fields = new java.util.ArrayList<>();
         int i = 6;
-        int idx = 0;
-        while (i < n && idx < 14) {
+        while (i < n && fields.size() < 14) {
             if (buf[i] < 0x20 || buf[i] > 0x7E) {
                 i++;
                 continue;
             }
             int j = i;
             while (j < n && buf[j] >= 0x20 && buf[j] <= 0x7E) j++;
-            String s = new String(buf, i, j - i, java.nio.charset.StandardCharsets.US_ASCII);
+            fields.add(new String(buf, i, j - i, java.nio.charset.StandardCharsets.US_ASCII));
+            i = j + 1;
+        }
+        // A name with a non-ASCII character is several runs: count from the vendor field, never from the start.
+        int vendor = fields.indexOf("Apple Inc.");
+        StringBuilder sb = new StringBuilder();
+        for (int idx = 0; idx < fields.size(); idx++) {
+            String s = fields.get(idx);
             boolean safe = s.matches("A[0-9]{4}") || s.equals("Apple Inc.") || s.equals(bondName)
                     || (s.length() <= 8 && s.matches("[0-9][0-9A-Za-z.]*"))
-                    || idx == 4 || idx == 5 || idx == 7; // the two versions and the updater app, never serial numbers
+                    // the two versions and the updater app, never serial numbers
+                    || (vendor >= 0 && (idx == vendor + 2 || idx == vendor + 3 || idx == vendor + 5));
             sb.append(idx).append(':').append(s.length()).append(safe ? "=" + s : "").append(' ');
-            idx++;
-            i = j + 1;
         }
         return sb.toString().trim();
     }
