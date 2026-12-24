@@ -1,0 +1,60 @@
+From 6bbb7eea92838ab55c286ba7db85e696458020cc Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 22:19:21 +0100
+Subject: [PATCH] tripwire: keep the newer answer on the decoy photo
+ (TW3-REV-40)
+
+Two threads may both ask, and the older answer could be stored after the
+newer one.
+
+Consumers: decoy is called by isTripwireDecoy only, which buildFile reaches
+through shouldHideInEveryListing.
+Same pattern: no other cached answer in ExternalStorageProvider.
+Kept: mDecoy and mDecoyPathAskedAt are written together under
+mDecoyStoreLock, which is never held over the call.
+Failures: none added.
+Tests: none, no host harness for this class; type-checked.
+---
+ .../ExternalStorageProvider.java                | 17 ++++++++++++-----
+ 1 file changed, 12 insertions(+), 5 deletions(-)
+
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index 912ad4e..6d46dc4 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -398,8 +398,9 @@ public class ExternalStorageProvider extends FileSystemProvider {
+ 
+     private volatile Decoy mDecoy;
+     private volatile long mDecoyPathAskedAt;
++    // Held over the store of an answer only, never over the call into MediaProvider. Two threads may both ask.
++    private final Object mDecoyStoreLock = new Object();
+ 
+-    // No lock: it would be held over a call into MediaProvider. Two threads may both ask.
+     private Decoy decoy() {
+         final long now = SystemClock.elapsedRealtime();
+         if (mDecoyPathAskedAt == 0 || now - mDecoyPathAskedAt > DECOY_PATH_TTL_MS) {
+@@ -409,11 +410,17 @@ public class ExternalStorageProvider extends FileSystemProvider {
+                 // no answer is no word on the photo: a known path stays. With no photo the answer holds a null path.
+                 if (answer != null) {
+                     final String path = answer.getString("path");
+-                    mDecoy = path == null ? null
++                    final Decoy told = path == null ? null
+                             : new Decoy(path, answer.getLong("file", -1), answer.getLong("size", -1));
+-                    // Set after the answer, so that no thread reads an old path as current. Kept only briefly: the photo
+-                    // may be planted, under a new name as well, a moment later.
+-                    mDecoyPathAskedAt = now;
++                    // An answer to an older question than the stored one is dropped. The time is set after the answer,
++                    // so that no thread reads an old path as current, and it counts briefly: the photo may be planted,
++                    // under a new name as well, a moment later.
++                    synchronized (mDecoyStoreLock) {
++                        if (now >= mDecoyPathAskedAt) {
++                            mDecoy = told;
++                            mDecoyPathAskedAt = now;
++                        }
++                    }
+                 }
+             } catch (RuntimeException e) {
+                 Log.w(TAG, "no answer on the decoy path", e);
+-- 
+2.47.3
+
