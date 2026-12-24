@@ -12,8 +12,9 @@ Nothing below is landed, built or run on a device.
 - `CMP-AUD-23`, `packages-modules-DnsResolver/0005` and `0006`, and `daemon/src/masklist.rs` of `oblivios-services`: a
   queried name is held to its length only, so a name below a listed domain is masked whatever bytes its labels hold, a dot
   inside a label included; the rows of the list file stay held to the host name grammar. Unit test, daemon tests and the
-  comparison of daemon and resolver pass on the host; no device run. Open: the resolver does not follow a compression
-  pointer in the question, so such a query is not masked there, while the daemon decodes it.
+  comparison of daemon and resolver pass on the host; no device run. A limit the owner accepted on 2026-12-24
+  (`CMP-AUD-27`): the resolver does not follow a compression pointer in the question, so such a query is not masked there,
+  while the daemon decodes it.
 
 ## Written 2026-12-19: the Compartments and Tripwire pages as Settings pages (ADR-483, ADR-484; `CMP-024` to `CMP-031`, `TRP-013`)
 
