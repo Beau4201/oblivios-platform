@@ -134,21 +134,18 @@ internal class FindSoundController(
 
     private val tick = object : Runnable {
         override fun run() {
-            val t: AudioTrack?
-            val elapsed: Long
-            val earsNow: Int
+            // The volume is set and the next tick posted under the lock: stop() takes the track under it
+            // before it releases, so the track here is never released.
             synchronized(lock) {
                 if (!playing || ended) return
-                t = track
-                elapsed = SystemClock.elapsedRealtime() - startedAt
-                earsNow = inEar
+                val elapsed = SystemClock.elapsedRealtime() - startedAt
+                if (!FindSoundPolicy.mustStop(AirPodsStateStore.state.isConnected, inEar, elapsed)) {
+                    track?.setVolume(FindSoundPolicy.gainAt(elapsed))
+                    main.postDelayed(this, TICK_MS)
+                    return
+                }
             }
-            if (FindSoundPolicy.mustStop(AirPodsStateStore.state.isConnected, earsNow, elapsed)) {
-                stop()
-                return
-            }
-            t?.setVolume(FindSoundPolicy.gainAt(elapsed))
-            main.postDelayed(this, TICK_MS)
+            stop()
         }
     }
 
