@@ -502,6 +502,11 @@ final class MirrorPlan {
         return apps;
     }
 
+    /** The persona file that holds the substituted apps until an apply writes their table; not made yet (CMP-REV-37). */
+    static String holdingFile(PolicyStore s, UidResolver r, String written) {
+        return null;
+    }
+
     /** User-0 packages whose location is substituted but that have no place. */
     static Set<String> personaLessPackages(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
             double lon, PolicyStore before, PersonaFile table) {

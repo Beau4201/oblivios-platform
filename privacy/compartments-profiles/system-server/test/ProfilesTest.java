@@ -141,6 +141,35 @@ public final class ProfilesTest {
         check(MirrorPlan.uncoveredApps(PolicyStore.EMPTY.withDefaults(ISO), withSystem, null).equals(java.util.Set.of(subApp)),
                 "no permission is taken from a system uid");
 
+        // CMP-REV-37: the other processes read the file: before an apply can fail it gets a line for each app that it lacks
+        String made = MirrorPlan.holdingFile(s, r, PersonaFile.format(salt, Map.of(10102, 1), java.util.Set.of()));
+        check(made != null, "the file is given a line for a substituted app that it lacks");
+        PersonaFile holding = PersonaFile.parse(made);
+        check(holding.hasPersona(10101) && holding.placeOf(10101) == 0, "held without a place");
+        check(holding.hasPersona(20101), "with its SDK sandbox");
+        check(holding.placeOf(10102) == 1, "a line of the last apply stays");
+        check(!holding.hasPersona(10100) && !holding.hasPersona(10103), "no line for a blocked or a platform app");
+        String first = MirrorPlan.holdingFile(s, r, null);
+        check(first != null && PersonaFile.parse(first).hasPersona(10101), "without a file one is made");
+        check(MirrorPlan.holdingFile(s, r, PersonaFile.format(salt, Map.of(10101, 1), java.util.Set.of())) == null,
+                "nothing to add for a placed app");
+        check(MirrorPlan.holdingFile(s, r, made) == null, "nor for a held one, so a retry writes nothing new");
+        check(PersonaFile.parse(MirrorPlan.holdingFile(PolicyStore.EMPTY.withDefaults(ISO), withSystem, null))
+                .hasPersona(10101), "a system uid gets no line, which the readers would refuse with the whole file");
+        Map<Integer, Integer> full = new java.util.HashMap<>();
+        for (int i = 0; full.size() < PersonaFile.MAX_LINES - 1; i++) {
+            full.put((1 + i / 10000) * 100000 + 10000 + i % 10000, 1);
+        }
+        boolean refused = false;
+        try {
+            MirrorPlan.holdingFile(s, r, PersonaFile.format(salt, full, java.util.Set.of()));
+        } catch (IllegalArgumentException e) {
+            refused = true;
+        }
+        check(refused, "a file that the readers would refuse is not made");
+        check(MirrorPlan.uncoveredApps(s, r, holding).equals(java.util.Set.of(subApp)),
+                "a line without a place leaves the permission to be taken");
+
         // a second change while the first is not applied adds to what is held and gives nothing back
         PolicyStore next = s.without(0, "a.blocked").without(0, "a.sub").withApp(0, "a.plain", blocks);
         PolicyView twice = held.holding(next, r);
