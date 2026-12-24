@@ -148,10 +148,16 @@ public final class TripwireDecoy {
      */
     public static synchronized Optional<SQLiteDatabase> database(Context context, Kind kind, long seed,
             Map<String, ? extends Collection<String>> columns) {
-        String key = kind + ":" + seed + ":" + LocalDate.now(ZoneOffset.UTC);
+        TelephonyManager phone = context.getSystemService(TelephonyManager.class);
+        String simCountry = phone == null ? "" : phone.getSimCountryIso();
+        ZoneId zone = ZoneId.systemDefault();
+        Locale locale = Locale.getDefault();
+        // the region is part of the key: after a change to a region without a pack the real data stays (ADR-470)
+        String key = kind + ":" + seed + ":" + LocalDate.now(ZoneOffset.UTC) + ":" + simCountry + ":" + zone + ":" + locale;
         SQLiteDatabase db = sDatabases.get(key);
         if (db == null) {
-            Optional<TripwirePersona> persona = persona(context, seed);
+            Optional<TripwirePersona> persona = TripwirePersonaFactory.make(seed,
+                    Packs.forDevice(simCountry, zone, locale), Instant.now());
             if (!persona.isPresent()) {
                 return Optional.empty();
             }
@@ -177,13 +183,6 @@ public final class TripwireDecoy {
 
     private static ITripwireService service() {
         return ITripwireService.Stub.asInterface(ServiceManager.getService("tripwire"));
-    }
-
-    private static Optional<TripwirePersona> persona(Context context, long seed) {
-        TelephonyManager phone = context.getSystemService(TelephonyManager.class);
-        String simCountry = phone == null ? "" : phone.getSimCountryIso();
-        return TripwirePersonaFactory.make(seed,
-                Packs.forDevice(simCountry, ZoneId.systemDefault(), Locale.getDefault()), Instant.now());
     }
 
     private static SQLiteDatabase build(Map<String, List<Map<String, Object>>> tables,

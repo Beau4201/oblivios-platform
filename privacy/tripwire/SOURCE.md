@@ -245,3 +245,7 @@ filter such as `deleted = 0` or `selfAttendeeStatus != 2` dropped every row or f
 bundle, on which the framework throws, so the contacts app stopped at start (ContactsProvider `0006`). Checked: the host test
 and its mutants, `check-contacts-decoy` with its mutants, the type-check against the emulator tree. Not run: module build,
 landing, any run with these changes, hardware.
+
+`TW2-REV-11`: the cache of the decoy tables was keyed on kind, seed and day, so a change to a region without a country pack
+kept serving the decoy until the provider restarted. The SIM country, time zone and locale are part of the key. No run: the
+class needs Android.
