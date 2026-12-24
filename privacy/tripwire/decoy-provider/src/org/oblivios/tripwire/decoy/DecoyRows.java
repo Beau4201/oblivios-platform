@@ -39,7 +39,17 @@ public final class DecoyRows {
     private static final long CALENDAR_ID = 1L;
     private static final String UTC = "UTC";
 
+    // Columns that the real tables declare NOT NULL with a default (CallLogDatabaseHelper, CalendarDatabaseHelper,
+    // ContactsDatabaseHelper): apps filter on them, so a NULL or missing one drops every row or fails the query.
+    private static final String[] PERSON_ZEROS = {"send_to_voicemail", "times_contacted", "pinned", "starred"};
+
     private DecoyRows() {}
+
+    private static void zero(Map<String, Object> row, String... columns) {
+        for (String column : columns) {
+            row.putIfAbsent(column, 0L);
+        }
+    }
 
     public static Map<String, List<Map<String, Object>>> contacts(TripwirePersona persona) {
         List<Map<String, Object>> contacts = new ArrayList<>();
@@ -62,6 +72,7 @@ public final class DecoyRows {
             row.put(Contacts.STARRED, 0L);
             row.put(Contacts.IN_VISIBLE_GROUP, 1L);
             row.put(Contacts.CONTACT_LAST_UPDATED_TIMESTAMP, contact.changed().toEpochMilli());
+            zero(row, PERSON_ZEROS);
             contacts.add(row);
 
             Map<String, Object> rawRow = new LinkedHashMap<>();
@@ -69,6 +80,9 @@ public final class DecoyRows {
             rawRow.put(RawContacts.CONTACT_ID, id);
             rawRow.put(RawContacts.DISPLAY_NAME_PRIMARY, contact.label());
             rawRow.put(RawContacts.DELETED, 0L);
+            zero(rawRow, PERSON_ZEROS);
+            zero(rawRow, "dirty", "aggregation_mode", "raw_contact_is_read_only");
+            rawRow.put("version", 1L);
             raw.add(rawRow);
 
             Map<String, Object> name = dataRow(id, key, contact.label(), StructuredName.CONTENT_ITEM_TYPE);
@@ -108,6 +122,8 @@ public final class DecoyRows {
         row.put(Data.IS_PRIMARY, 0L);
         row.put(Data.IS_SUPER_PRIMARY, 0L);
         row.put(Data.IN_VISIBLE_GROUP, 1L);
+        zero(row, PERSON_ZEROS);
+        zero(row, "is_read_only", "data_version");
         return row;
     }
 
@@ -140,6 +156,13 @@ public final class DecoyRows {
             row.put(Calls.NEW, 0L);
             row.put(Calls.IS_READ, 1L);
             row.put(Calls.FEATURES, 0L);
+            // the call table is the voicemail table too: the phone app asks for rows that are not deleted
+            zero(row, "deleted", "dirty", "backed_up", "restored", "archived", "is_omtp_voicemail",
+                    "transcription_state", "block_reason", "missed_reason", "priority", "phone_account_hidden",
+                    "photo_id", "is_business_call");
+            row.put("post_dial_digits", "");
+            row.put("via_number", "");
+            row.put("add_for_all_users", 1L);
             calls.add(row);
         }
         return Map.of("calls", calls);
@@ -161,6 +184,11 @@ public final class DecoyRows {
         calendar.put(Calendars.CALENDAR_TIME_ZONE, UTC);
         calendar.put(Calendars.VISIBLE, 1L);
         calendar.put(Calendars.SYNC_EVENTS, 1L);
+        zero(calendar, "deleted");
+        calendar.put("canOrganizerRespond", 1L);
+        calendar.put("canModifyTimeZone", 1L);
+        calendar.put("maxReminders", 5L);
+        calendar.put("allowedReminders", "0,1");
 
         List<Map<String, Object>> events = new ArrayList<>();
         List<Map<String, Object>> instances = new ArrayList<>();
@@ -180,6 +208,11 @@ public final class DecoyRows {
             row.put(Events.DELETED, 0L);
             row.put(Events.HAS_ALARM, 0L);
             row.put(Calendars.VISIBLE, 1L);
+            // calendar apps hide declined events with selfAttendeeStatus != 2
+            zero(row, "selfAttendeeStatus", "accessLevel", "availability", "hasExtendedProperties", "hasAttendeeData",
+                    "guestsCanModify");
+            row.put("guestsCanInviteOthers", 1L);
+            row.put("guestsCanSeeGuests", 1L);
             events.add(row);
 
             Map<String, Object> instance = new LinkedHashMap<>(row);

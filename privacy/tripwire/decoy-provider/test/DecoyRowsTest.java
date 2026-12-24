@@ -47,6 +47,7 @@ public final class DecoyRowsTest {
         callUrisReachTheirRows(p);
         unsupportedCallUrisAreNotServed();
         noCallIsAVoicemail(p);
+        rowsHoldTheColumnsOfTheRealTables(p);
         messageUrisReachTheirTable();
         unsupportedMessageUrisAreNotServed();
         calendarUrisReachTheirRows(p);
@@ -162,6 +163,45 @@ public final class DecoyRowsTest {
         check(DecoyRows.createTable("empty", List.of(), List.of()).equals("CREATE TABLE \"empty\" (\"_id\" INTEGER PRIMARY KEY)"),
                 "a table without rows still has an id");
         passed++;
+    }
+
+    // Columns the real tables declare NOT NULL with a default (CallLogDatabaseHelper, CalendarDatabaseHelper,
+    // ContactsDatabaseHelper). Apps filter on them, so a NULL or missing one drops every row or fails the query.
+    private static void rowsHoldTheColumnsOfTheRealTables(TripwirePersona p) {
+        always(DecoyRows.calls(p), "calls", Map.ofEntries(Map.entry("deleted", 0L), Map.entry("dirty", 0L),
+                Map.entry("backed_up", 0L), Map.entry("restored", 0L), Map.entry("archived", 0L),
+                Map.entry("is_omtp_voicemail", 0L), Map.entry("transcription_state", 0L),
+                Map.entry("post_dial_digits", ""), Map.entry("via_number", ""), Map.entry("block_reason", 0L),
+                Map.entry("missed_reason", 0L), Map.entry("priority", 0L), Map.entry("phone_account_hidden", 0L),
+                Map.entry("photo_id", 0L), Map.entry("add_for_all_users", 1L), Map.entry("is_business_call", 0L)));
+        Map<String, Object> event = Map.ofEntries(Map.entry("selfAttendeeStatus", 0L), Map.entry("accessLevel", 0L),
+                Map.entry("availability", 0L), Map.entry("hasExtendedProperties", 0L),
+                Map.entry("hasAttendeeData", 0L), Map.entry("guestsCanModify", 0L),
+                Map.entry("guestsCanInviteOthers", 1L), Map.entry("guestsCanSeeGuests", 1L),
+                Map.entry("deleted", 0L), Map.entry("hasAlarm", 0L));
+        always(DecoyRows.calendar(p), "events", event);
+        always(DecoyRows.calendar(p), "instances", event);
+        always(DecoyRows.calendar(p), "calendars", Map.of("deleted", 0L, "canOrganizerRespond", 1L,
+                "canModifyTimeZone", 1L, "maxReminders", 5L, "allowedReminders", "0,1"));
+        Map<String, Object> person = Map.of("send_to_voicemail", 0L, "times_contacted", 0L, "pinned", 0L,
+                "starred", 0L);
+        always(DecoyRows.contacts(p), "contacts", person);
+        always(DecoyRows.contacts(p), "raw_contacts", person);
+        always(DecoyRows.contacts(p), "raw_contacts", Map.of("deleted", 0L, "dirty", 0L, "version", 1L,
+                "aggregation_mode", 0L, "raw_contact_is_read_only", 0L));
+        always(DecoyRows.contacts(p), "data", person);
+        always(DecoyRows.contacts(p), "data", Map.of("is_read_only", 0L, "data_version", 0L));
+        passed++;
+    }
+
+    private static void always(Map<String, List<Map<String, Object>>> tables, String table,
+            Map<String, Object> columns) {
+        List<Map<String, Object>> rows = tables.get(table);
+        check(!rows.isEmpty(), "there are " + table);
+        for (Map<String, Object> row : rows) {
+            columns.forEach((name, value) -> check(value.equals(row.get(name)),
+                    table + "." + name + " is " + row.get(name) + ", the real table holds " + value));
+        }
     }
 
     private static void route(TripwirePersona p, String path, String table, String where, String... args) {
