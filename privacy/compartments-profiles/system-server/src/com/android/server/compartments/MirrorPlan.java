@@ -489,10 +489,16 @@ final class MirrorPlan {
         return apps;
     }
 
-    /** The substituted apps that {@code table} does not cover: all of them without a table. */
+    /**
+     * The substituted ordinary apps that {@code table} does not cover: all of them without a table. Never a system uid: its
+     * permissions are not an app's to lose.
+     */
     static Set<AppKey> uncoveredApps(PolicyStore s, UidResolver r, PersonaFile table) {
         Set<AppKey> apps = locationSubstitutedApps(s, r);
-        apps.removeIf(k -> table != null && table.hasPersona(r.uidOf(k.userId, k.pkg)));
+        apps.removeIf(k -> {
+            int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));
+            return uid < 0 || table != null && table.hasPersona(uid);
+        });
         return apps;
     }
 

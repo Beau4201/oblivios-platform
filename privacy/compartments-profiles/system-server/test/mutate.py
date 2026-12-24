@@ -21,8 +21,9 @@ MUTANTS = [
     ("PolicyView.java", "a held process keeps the real zone", "return mHoldsAll || mPending.contains(uid)", "return mPending.contains(uid)"),
     ("PolicyView.java", "every app held but a covered one keeps a position", "return mHoldsAll || mWithheld.contains(uid);", "return mWithheld.contains(uid);"),
     ("MirrorPlan.java", "a blocked default makes a persona", "apps.removeIf(k -> s.value(k.userId, k.pkg, Cls.LOCATION) != Value.SUBSTITUTE);", ""),
-    ("MirrorPlan.java", "a covered app loses its permission", "apps.removeIf(k -> table != null && table.hasPersona(r.uidOf(k.userId, k.pkg)));", ""),
-    ("MirrorPlan.java", "no file covers everything", "table != null && table.hasPersona(r.uidOf(k.userId, k.pkg))", "table == null || table.hasPersona(r.uidOf(k.userId, k.pkg))"),
+    ("MirrorPlan.java", "a covered app loses its permission", "return uid < 0 || table != null && table.hasPersona(uid);", "return uid < 0;"),
+    ("MirrorPlan.java", "no file covers everything", "return uid < 0 || table != null && table.hasPersona(uid);", "return uid < 0 || table == null || table.hasPersona(uid);"),
+    ("MirrorPlan.java", "a system uid loses its permission", "return uid < 0 || table != null && table.hasPersona(uid);", "return table != null && table.hasPersona(uid);"),
     # PS-11: a Private Space has Substituted as its own default
     ("PolicyStore.java", "a space has the default of the main user", "return isSpace(userId) ? SPACE_DEFAULTS : defaults;", "return defaults;"),
     ("PolicyStore.java", "every user is a space", "return isSpace(userId) ? SPACE_DEFAULTS : defaults;", "return SPACE_DEFAULTS;"),

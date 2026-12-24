@@ -115,6 +115,32 @@ public final class ProfilesTest {
         check(MirrorPlan.uncoveredApps(s, r, PersonaFile.parse(PersonaFile.format(salt, Map.of(10102, 1), java.util.Set.of())))
                 .equals(java.util.Set.of(subApp)), "an app the file leaves out");
 
+        // a system uid keeps its permissions, as in the denied list of an apply
+        PolicyStore.AppKey systemApp = new PolicyStore.AppKey(0, "a.sys");
+        MirrorPlan.UidResolver withSystem = new MirrorPlan.UidResolver() {
+            @Override
+            public int uidOf(String pkg) {
+                return uidOf(0, pkg);
+            }
+
+            @Override
+            public int uidOf(int userId, String pkg) {
+                return pkg.equals("a.sys") ? 1000 : r.uidOf(userId, pkg);
+            }
+
+            @Override
+            public java.util.Collection<PolicyStore.AppKey> installedApps() {
+                return java.util.List.of(systemApp, subApp);
+            }
+
+            @Override
+            public java.util.Collection<PolicyStore.AppKey> platformApps() {
+                return java.util.List.of();
+            }
+        };
+        check(MirrorPlan.uncoveredApps(PolicyStore.EMPTY.withDefaults(ISO), withSystem, null).equals(java.util.Set.of(subApp)),
+                "no permission is taken from a system uid");
+
         // a second change while the first is not applied adds to what is held and gives nothing back
         PolicyStore next = s.without(0, "a.blocked").without(0, "a.sub").withApp(0, "a.plain", blocks);
         PolicyView twice = held.holding(next, r);
