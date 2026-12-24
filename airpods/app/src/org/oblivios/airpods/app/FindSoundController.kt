@@ -6,6 +6,7 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioRouting
 import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
@@ -21,8 +22,9 @@ import org.oblivios.airpods.ui.FindSoundPolicy
  * can be heard. The rules are in [FindSoundPolicy]; this class only plays. It starts only while the pair
  * reports that no pod is in an ear, puts the audio route back to the AirPods for the tone through
  * [EarDetectionController.beginFind] and restores it with [EarDetectionController.endFind], rises in
- * steps to a fixed cap, and ends by itself after a minute, when a pod goes into an ear, or when the link
- * is gone. It is not Find My: it needs the connection to this phone. One controller per session.
+ * steps to a fixed cap, and ends by itself after a minute, when a pod goes into an ear, when the link is
+ * gone, or when Android moves the audio off the pair. It is not Find My: it needs the connection to this
+ * phone. One controller per session.
  */
 internal class FindSoundController(
     private val context: Context,
@@ -79,6 +81,13 @@ internal class FindSoundController(
             val t = buildTrack()
             unstartedTrack = t
             if (!t.setPreferredDevice(pods)) return false
+            // The audio profile can drop while the link stays: the track then moves to the speaker.
+            t.addOnRoutingChangedListener(
+                AudioRouting.OnRoutingChangedListener { router ->
+                    if (router.routedDevice?.let { !isPods(it) } == true) stop()
+                },
+                main,
+            )
             synchronized(lock) {
                 if (!availableLocked()) return false
                 track = t
@@ -151,9 +160,10 @@ internal class FindSoundController(
 
     /** The pair as an audio output. The audio service may hide all but the last two octets of the address. */
     private fun podsOutput(): AudioDeviceInfo? =
-        context.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
-            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && it.address.takeLast(5).equals(address.takeLast(5), true)
-        }
+        context.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull(::isPods)
+
+    private fun isPods(device: AudioDeviceInfo): Boolean =
+        device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && device.address.takeLast(5).equals(address.takeLast(5), true)
 
     private fun buildTrack(): AudioTrack {
         val pcm = tone()
