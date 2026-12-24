@@ -64,6 +64,15 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `frameworks-base/0040-ask-for-the-decoy-path-again-after-a-second.patch` | tripwire: ask for the decoy path again after a second (`TW3-REV-24`) | One cache time of 1 s instead of the 5 s of `0030`. Base: the tree with `0039`. Not landed. |
 | `packages-providers-mediaprovider/0010-store-the-hidden-apps-before-answering.patch` | tripwire: store the hidden apps before system_server is answered (`TW3-REV-25`) | `TripwireBait.setHidden` commits on the call; no answer when that fails. Base: the tree with `0009`. Not landed. |
 | `packages-providers-mediaprovider/0011-scan-a-decoy-photo-without-a-row.patch` | tripwire: scan a decoy photo that has no row (`TW3-REV-26`) | Base: the tree with `0010`. Not landed. |
+| `frameworks-base/0041-drop-clear-marks-with-a-wiped-history.patch` | fix: drop the clear marks with a wiped history (`TW3-REV-27`) | `PendingWipes`. Not landed. |
+| `frameworks-base/0042-count-the-retries-of-each-decoy-word.patch` | fix: count the retries of each decoy word (`TW3-REV-28`) | `TripwireService`. Not landed. |
+| `frameworks-base/0043-say-what-is-written-of-a-forgotten-start.patch` | fix: say what a later update writes of a forgotten start (`TW3-REV-29`) | A comment of `UpdateLog`. Not landed. |
+| `frameworks-base/0044-give-the-clipboard-decoy-no-late-scores.patch` | fix: give the clipboard decoy no late scores (`TW2-REV-24`) | `ClipboardService.doClassification` leaves a decoy clip as it was handed out. Not landed. |
+| `frameworks-base/0045-hide-the-decoy-photo-by-document-id.patch` | fix: answer for the decoy photo by document id as for a missing file (`TW3-REV-30`) | One gate in `ExternalStorageProvider.buildFile`, under every operation by id. Base: the tree with `0040`. Not landed. |
+| `frameworks-base/0046-keep-the-decoy-path-without-an-answer.patch` | fix: keep the known decoy path when MediaProvider does not answer (`TW3-REV-31`) | Base: the tree with `0045`. Not landed. |
+| `packages-providers-mediaprovider/0012-answer-the-arm-call-after-a-removal.patch` | fix: answer the arm call only when a picture to remove is gone (`TW3-REV-32`) | The removal runs on the call. Base: the tree with `0011`. Not landed. |
+| `packages-providers-mediaprovider/0013-plant-only-with-the-hidden-apps-stored.patch` | fix: plant the decoy photo only when the hidden apps are stored (`TW3-REV-33`) | Base: the tree with `0012`. Not landed. |
+| `packages-providers-mediaprovider/0014-find-a-missing-row-id-again.patch` | fix: find the row id of the decoy photo again when it is missing (`TW3-REV-34`) | Base: the tree with `0013`. Not landed. |
 | `packages-providers-contactsprovider/0007-give-an-empty-cursor-for-every-uri.patch` | tripwire: an empty cursor for every URI of a served app (`TW2-REV-14`) | Base: the tree with `0006` of this project. Not landed. |
 | `packages-providers-contactsprovider/0008-answer-the-account-attributes-query.patch` | tripwire: answer the account attributes query of a served app (`TW2-REV-22`) | Base: the tree with `0007` of this project. Not landed. |
 | `packages-providers-mediaprovider/0006-answer-the-arm-call.patch` | tripwire: answer the arm call of system_server (`TW3-REV-12`) | The other half of `0028`. |
@@ -290,13 +299,30 @@ Repairs after the delta reviews of 2026-12-24: `TW2-REV-19`, `-21` (`frameworks/
 `0008`), `-23` (the decoy rows hold the NOT NULL columns of the real tables), `TW3-REV-19`, `-21`, `-22` (`frameworks/base`
 `0036` to `0038`). Checked: `TripwireCoreTest: 37 tests PASSED`, core mutants 32 of 32 killed, `DecoyRowsTest: 17 tests
 PASSED` (failed on the old rows), `check-contacts-decoy --mutate` 20 of 20, `check-clipboard-decoy --mutate` 28 of 28,
-`check-copies`, type-check of `ClipboardService` OK. Not run: type-check of the `TripwireService` change,
-`fails-before.py`, module build, emulator, hardware. Open without a written fix: `TW2-REV-20`.
+`check-copies`, type-check of `ClipboardService` OK; `fails-before` for `TW2-REV-23`, `TW3-REV-19` and `-22`. The
+`TripwireService` change is type-checked with the repairs below. Not run: module build, emulator, hardware. Open without a
+written fix: `TW2-REV-20`.
 
 `TW3-REV-23` to `-26` (`frameworks-base` `0039`, `0040`, MediaProvider `0010`, `0011`): the Files app no longer lists or counts
 the decoy photo in manage mode, the path is kept 1 s, the hidden apps are on disk before the arm call is answered, and a photo
 without a row is scanned. Checked: `ExternalStorageProvider` with `FileSystemProvider`, and MediaProvider with `TripwireBait`,
 compile against the emulator jars; each fails against the old base class (`-23`) and the old `TripwireBait` (`-25`); the four
 patches pass `git apply --check` on the emulator tree. No test reaches this code. Not run: module build, landing, emulator,
-hardware. Limits: the 1 s cache of `-24` narrows the window and does not close it; a caller that knows the document id of the
-photo can still ask, open and change it; MTP and the FUSE listing are not covered (ADR-509).
+hardware. Limits: the 1 s cache of `-24` narrows the window and does not close it; MTP and the FUSE listing are not covered
+(ADR-509).
+
+Repairs after the second delta review of 2026-12-24 (`frameworks-base` `0041` to `0046`, MediaProvider `0012` to `0014`; the
+decoy rows have no patch): `TW2-REV-24` no classifier run fills the clipboard decoy after it is handed out; `-25`, `-26` the
+decoy rows hold the column names and joined columns of the real tables; `TW3-REV-27` history off or clear drops the clear
+markers too; `-28` the retry count starts again for each new word; `-29` the comment of `forgetStored` says what a later
+update writes (the mask stays); `-30` the decoy photo answers as a missing file by document id; `-31` a call without an
+answer keeps the known path; `-32` a removal is done before the arm call is answered; `-33` the photo is planted only with
+the hidden apps stored; `-34` a missing row id is found again on a read by row. Checked: `TripwireCoreTest: 37 tests PASSED`,
+core mutants 95 of 95 killed, `DecoyRowsTest: 17 tests PASSED`, `check-clipboard-decoy` with 28 of 28 mutants,
+`check-copies`; `fails-before` for `TW2-REV-25`, `-26` and `TW3-REV-27`; the changed service files,
+`ExternalStorageProvider` with `FileSystemProvider`, and MediaProvider with `TripwireBait` compile against the emulator jars,
+each with a failing control; the `frameworks-base` patches from `0031` and the MediaProvider patches from `0010` apply in
+order on the heads of the emulator tree in a throw-away index. Not run: module build, landing, emulator, hardware; no test
+reaches the service, the providers or the clipboard code. Limits of `-30`: a delete, rename or move of a folder that holds
+the photo takes it along; before MediaProvider has answered once, the storage provider knows no path and the photo answers by
+its id. Limit of `-31`: two threads may finish out of order, until the next ask.
