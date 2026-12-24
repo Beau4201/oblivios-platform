@@ -12,6 +12,10 @@ public final class SettingsHardeningTest {
         }
     }
 
+    private static boolean withheld(String... path) {
+        return SettingsHardening.isChangeWithheld(java.util.List.of(path));
+    }
+
     public static void main(String[] args) {
         String[] allowed = {"airplane_mode_on", "animator_duration_scale",
                 "transition_animation_scale", "window_animation_scale", "android_id",
@@ -90,6 +94,25 @@ public final class SettingsHardeningTest {
         check(!SettingsHardening.listContains("", "a.b"), "empty list");
         check(!SettingsHardening.listContains(null, "a.b"), "null list");
         check(!SettingsHardening.listContains("a.b", null), "null package");
+        for (String name : new String[] {"font_scale", "enabled_input_methods", "screen_brightness",
+                "screen_brightness_mode", "zen_mode", "location_mode", "volume_music_speaker",
+                "volume_ring", "mobile_data", "mobile_data1"}) {
+            check(!withheld("system", name), "announced: " + name);
+        }
+        for (String name : new String[] {"adb_enabled", "device_name", "oblivios_loopback_app_ids",
+                "volume", "mobile_data_always_on", "screen_brightness_float", "zen_mode_config_etag",
+                "location_mode_x", "Volume_ring"}) {
+            check(withheld("global", name), "withheld: " + name);
+        }
+        check(withheld("secure", "device_name"), "the secure table");
+        check(withheld("config", "volume_ring"), "no key of the config table is announced");
+        check(withheld("other", "font_scale"), "an unknown table is withheld");
+        check(withheld("system", "font_scale", "x"), "a longer path is withheld");
+        check(!SettingsHardening.isChangeWithheld(java.util.List.of()), "the root names no setting");
+        check(!SettingsHardening.isChangeWithheld(java.util.List.of("global")), "a table names no key");
+        check(SettingsHardening.listContains("10/a.b", 10, "a.b"), "a qualified entry");
+        check(!SettingsHardening.listContains("10/a.b", 0, "a.b"), "another user's entry");
+        check(!SettingsHardening.listContains("a.b", 10, "a.b"), "a bare entry names user 0 only");
         System.out.println("ok");
     }
 }

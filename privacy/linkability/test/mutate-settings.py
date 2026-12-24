@@ -28,9 +28,19 @@ mutants = {
     "own: key device_name": ('Set.of("enabled_notification_listeners",', 'Set.of("device_name", "enabled_notification_listeners",'),
     "own: drop default_input_method": (', "default_input_method");', ');'),
     "own: null package passes": ("if (value == null || packageName == null || packageName.isEmpty()) {", "if (value == null) {"),
-    "list substring": ("entry.trim().equals(packageName)", "entry.contains(packageName)"),
-    "list no trim": ("entry.trim().equals(packageName)", "entry.equals(packageName)"),
-    "list null true": ("if (commaSeparated == null || packageName == null) {\n            return false;", "if (commaSeparated == null || packageName == null) {\n            return true;"),
+    "list substring": ("trimmed.equals(qualified) ||", "trimmed.contains(qualified) ||"),
+    "list no trim": ("final String trimmed = entry.trim();", "final String trimmed = entry;"),
+    "list bare name in every user": ("(userId == 0 && trimmed.equals(packageName))", "trimmed.equals(packageName)"),
+    "list null true": ("|| userId < 0) {\n            return false;", "|| userId < 0) {\n            return true;"),
+    "change: a table is withheld": ("if (path.size() < 2) {", "if (path.size() < 1) {"),
+    "change: a long path passes": ("if (path.size() > 2\n                || !", "if (!"),
+    "change: config passes": ('|| "system".equals(table))) {', '|| "system".equals(table) || "config".equals(table))) {'),
+    "change: any table passes": ('|| !("global".equals(table) || "secure".equals(table) || "system".equals(table))) {', ') {'),
+    "change: nothing withheld": ('|| name.startsWith("volume_") || name.matches("mobile_data[0-9]*"));', '|| name.startsWith("volume_") || name.matches("mobile_data[0-9]*")) && false;'),
+    "change: any volume name": ('name.startsWith("volume_")', 'name.startsWith("volume")'),
+    "change: any mobile_data name": ('name.matches("mobile_data[0-9]*")', 'name.startsWith("mobile_data")'),
+    "change: drop zen_mode": ('"screen_brightness_mode", "zen_mode", "location_mode");', '"screen_brightness_mode", "location_mode");'),
+    "change: drop own entries": ("isAllowedForApps(name) || isOwnEntryKey(name) ||", "isAllowedForApps(name) ||"),
 }
 survived = []
 for name, (old, new) in mutants.items():
