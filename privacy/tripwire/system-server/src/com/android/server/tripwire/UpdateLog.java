@@ -92,7 +92,10 @@ public final class UpdateLog {
                 mask(before, false), mask(persisted, true), mask(persisted, false), true);
     }
 
-    /** History turned off: what an entry holds stays in memory and is never written again. */
+    /**
+     * History turned off: the channels and permissions of an entry stay in memory and are never written again. A later
+     * update writes the entry with its own, and keeps the old version number it started from.
+     */
     public synchronized void forgetStored(int userId) {
         Map<String, Entry> apps = mByUser.get(userId);
         if (apps != null) {
@@ -118,13 +121,25 @@ public final class UpdateLog {
         added.addAll(next.newPermissions);
         // with nothing recorded before the first of them, the comparison starts at this one
         Entry from = (old.seenFg | old.seenBg) == 0 ? next : old;
+        int storedFg = from.storedFg;
+        int storedBg = from.storedBg;
+        if (from == old && (storedFg | storedBg) == 0) {
+            // ObliviOS (ADR-449): forgotten with history off. The start is what history holds again and the old start
+            // had, else what it holds: without one, the findings would be gone after a restart
+            storedFg = next.storedFg & old.seenFg;
+            storedBg = next.storedBg & old.seenBg;
+            if ((storedFg | storedBg) == 0) {
+                storedFg = next.storedFg;
+                storedBg = next.storedBg;
+            }
+        }
         // whether the entry is written follows this update; what of it may be written does not
         // take back what an update with history off added
         TreeSet<String> stored = new TreeSet<>(old.storedPermissions);
         stored.retainAll(requested);
         stored.addAll(next.storedPermissions);
         put(userId, packageName, new Entry(old.oldVersion, next.newVersion, next.updatedSec,
-                capped(added), from.seenFg, from.seenBg, from.storedFg, from.storedBg,
+                capped(added), from.seenFg, from.seenBg, storedFg, storedBg,
                 next.persistable, capped(stored)));
     }
 

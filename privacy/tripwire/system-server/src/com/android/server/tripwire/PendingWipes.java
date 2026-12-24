@@ -22,6 +22,8 @@ public final class PendingWipes {
 
     public void markUser(int userId) throws IOException {
         new File(mDir, name(userId)).createNewFile();
+        // ObliviOS (ADR-449): a wiped history takes the dismisses with it, and the package names they hold
+        forgetDismisses(userId);
     }
 
     public void markApp(int userId, String packageName) throws IOException {
@@ -67,6 +69,10 @@ public final class PendingWipes {
             new File(mDir, name(userId) + "-" + app).delete();
         }
         new File(mDir, name(userId)).delete();
+        forgetDismisses(userId);
+    }
+
+    private void forgetDismisses(int userId) {
         for (String app : dismissedApps(userId)) {
             new File(mDir, dismissed(userId) + app).delete();
         }

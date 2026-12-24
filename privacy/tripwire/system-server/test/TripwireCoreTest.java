@@ -137,10 +137,22 @@ public final class TripwireCoreTest {
         off.add(0, "a.b", UpdateLog.entry(1, 2, 100, Set.of(), then, first, first), then);
         off.forgetStored(0);
         off.add(0, "a.b", UpdateLog.entry(2, 3, 200, then, now, second, second), now);
-        UpdateLog.Entry written = off.snapshot(0, Map.of()).get("a.b");
+        UpdateLog.Entry written = off.snapshot(0, Map.of("a.b", second)).get("a.b");
         check(written != null, "an update after history is on again is written");
-        check(written.newPermissions.equals(List.of("a.SMS")) && written.storedFg == 0 && written.storedBg == 0,
+        check(written.newPermissions.equals(List.of("a.SMS")),
                 "what was kept with history off is not written later: " + written.newPermissions);
+        // the start of the comparison is what history holds again and the old start had, so findings survive a reboot
+        check(written.storedFg == 1 && written.storedBg == 0, "a start is written again: " + written.storedFg);
+        check(Arrays.equals(HistoryCodec.decodeUpdates(HistoryCodec.encodeUpdates(Map.of("a.b", written)))
+                        .get("a.b").newChannels(second), new int[] {4}),
+                "a channel finding survives a reboot after history was off");
+        UpdateLog other = new UpdateLog();
+        other.add(0, "a.b", UpdateLog.entry(1, 2, 100, Set.of(), then, first, first), then);
+        other.forgetStored(0);
+        List<TripwireStore.ChannelCounters> only = List.of(counted(4, 1, 0));
+        other.add(0, "a.b", UpdateLog.entry(2, 3, 200, then, now, second, only), now);
+        check(other.snapshot(0, Map.of("a.b", only)).get("a.b").storedFg == 1 << 4,
+                "with none of the old channels held again, what history holds is the start");
         check(off.get(0, "a.b").newPermissions.equals(List.of("a.MIC", "a.SMS")), "the page still lists both");
         log.remove(0, "a.b");
         log.add(0, "a.b", UpdateLog.entry(2, 3, 200, then, now, second, second), now);
@@ -885,6 +897,10 @@ public final class TripwireCoreTest {
                     "a dismiss survives a reboot and clears no history");
             wipes.done(10);
             check(wipes.dismissedApps(10).isEmpty(), "done drops the dismiss marks");
+            wipes.markDismissed(10, "com.example.seen");
+            wipes.markUser(10);
+            check(wipes.dismissedApps(10).isEmpty(), "history off or clear all drops the package names of dismisses");
+            wipes.done(10);
             wipes.markUser(1);
             wipes.markApp(1, "com.example.one");
             wipes.markApp(10, "com.example.ten");

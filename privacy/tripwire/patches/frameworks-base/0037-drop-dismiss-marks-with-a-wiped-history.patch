@@ -1,0 +1,39 @@
+From bf2c39ffb76fd03c783c2e474c28f159fa0cffb3 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 20:35:20 +0100
+Subject: [PATCH] fix: drop the dismiss marks with a wiped history (TW3-REV-22)
+
+Consumers: forgetDismisses is called by markUser and done. markUser is called by wipeHistoryLocked; done by finishUserUnlockLocked, which reads the dismissed set before it, and by removeUserOnWorker.
+Same pattern: per app removal keeps its own mark, unchanged.
+Doors: the pending wipes file. Kept: the marks are gone after a restart too. Failures: a failed write is handled as before.
+---
+ .../core/java/com/android/server/tripwire/PendingWipes.java | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/services/core/java/com/android/server/tripwire/PendingWipes.java b/services/core/java/com/android/server/tripwire/PendingWipes.java
+index e9396f7..ad2e266 100644
+--- a/services/core/java/com/android/server/tripwire/PendingWipes.java
++++ b/services/core/java/com/android/server/tripwire/PendingWipes.java
+@@ -22,6 +22,8 @@ public final class PendingWipes {
+ 
+     public void markUser(int userId) throws IOException {
+         new File(mDir, name(userId)).createNewFile();
++        // ObliviOS (ADR-449): a wiped history takes the dismisses with it, and the package names they hold
++        forgetDismisses(userId);
+     }
+ 
+     public void markApp(int userId, String packageName) throws IOException {
+@@ -67,6 +69,10 @@ public final class PendingWipes {
+             new File(mDir, name(userId) + "-" + app).delete();
+         }
+         new File(mDir, name(userId)).delete();
++        forgetDismisses(userId);
++    }
++
++    private void forgetDismisses(int userId) {
+         for (String app : dismissedApps(userId)) {
+             new File(mDir, dismissed(userId) + app).delete();
+         }
+-- 
+2.47.3
+
