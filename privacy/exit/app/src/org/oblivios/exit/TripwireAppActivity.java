@@ -12,6 +12,7 @@ import android.os.UserHandle;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.text.format.DateUtils;
+import android.view.ContextThemeWrapper;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.widget.Toast;
@@ -467,16 +468,18 @@ public final class TripwireAppActivity extends PageActivity {
         }
 
         /**
-         * The Snackbar of ADR-484 with its Undo action; a toast when the page cannot show one. On the Settings theme of this page
-         * the Snackbar layout does not inflate (InflateException, unresolved android:textColorLink, TRP-013 on emulator
-         * 2026121801), so the catch holds every RuntimeException: the Undo row of render() is the way back either way.
+         * The Snackbar of ADR-484 with its Undo action. The Settings theme of this page is not a Material theme and the Snackbar
+         * layout does not inflate on it (unresolved android:textColorLink, TRP-013 on emulator 2026121801), so it gets one of its
+         * own. The catch stays: the Undo row of render() is the way back either way.
          */
         private void confirmSwitched() {
             if (getView() == null) {
                 return;
             }
             try {
-                Snackbar.make(requireView(), R.string.tripwire_switched_toast, Snackbar.LENGTH_LONG)
+                Context material = new ContextThemeWrapper(requireContext(),
+                        com.google.android.material.R.style.Theme_MaterialComponents_DayNight);
+                Snackbar.make(material, requireView(), getText(R.string.tripwire_switched_toast), Snackbar.LENGTH_LONG)
                         .setAction(R.string.tripwire_undo_action, v -> performUndo())
                         .show();
             } catch (RuntimeException e) {

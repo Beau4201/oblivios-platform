@@ -22,8 +22,19 @@ behind the head of the Tripwire page of one app (`SettingsPreferenceGroupAdapter
 head is now a centred 48 dp logo, name and line with no card (`tripwire_app_header.xml`). (2) The Snackbar of the page cannot inflate
 on this theme (`design_layout_snackbar_include` fails on the unresolved `android:textColorLink`), and the old catch held only
 `IllegalArgumentException`, so "Give substitute data" ended the page; `confirmSwitched()` now catches `RuntimeException` and shows
-the toast. The Snackbar action that ADR-484 names is not met; the Undo row is the way back, and the cause of the unresolved
-attribute is not read. Both fixes are replayed in the emulator tree and built there as the `ExitApp` module.
+the toast. In image 2026121801 the Snackbar action that ADR-484 names is not met and the Undo row is the way back. Both fixes are
+replayed in the emulator tree and built there as the `ExitApp` module.
+
+## Written 2026-12-24: the decoy photo switch and the Snackbar theme (ADR-510, ADR-484)
+
+`TripwireSettingsActivity` has the switch "Decoy photo" in the Decoys group (`TripwireClient.setDefaultBaitEnabled`), and the footer
+about the decoy file on `TripwireOverviewActivity` shows only while the switch is on. `TripwireAppActivity` gives the Snackbar a
+context with `Theme.MaterialComponents.DayNight`: the Settings theme is not a Material theme.
+
+Checked: `check-static.py`, `check-resources.py`, `tests/test-check-static.py`, `run-host-checks.sh` (10 presenter checks) pass;
+`tests/test-check-resources.py` still fails on its stale `Notifier.java` case. Type-check on the build server: `app type-check
+passed: 62 files`, and a planted wrong style name in `TripwireAppActivity` was reported. Not run: neither the switch nor the
+Snackbar on a device or emulator.
 
 ## Written 2026-12-16: the Compartments pages of a Private Space (`PS-11`, ADR-466)
 

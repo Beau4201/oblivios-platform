@@ -285,6 +285,8 @@
     <string name="tripwire_clipboard_global_summary">Every app that Android denies a clipboard read gets the name of a town instead of nothing, unless you turn it off for that app.</string>
     <string name="tripwire_clipboard_global_unavailable_summary">Not available for this region. A denied read gets nothing.</string>
     <string name="tripwire_decoys_settings_title">Decoys</string>
+    <string name="tripwire_decoy_photo_title">Decoy photo</string>
+    <string name="tripwire_decoy_photo_summary">One made-up photo in your camera folder. An app that opens it is counted. Turning this off deletes it.</string>
 
     <plurals name="tripwire_sessions">
         <item quantity="one">%1$d session</item>

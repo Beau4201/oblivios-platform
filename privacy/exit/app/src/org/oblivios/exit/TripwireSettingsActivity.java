@@ -16,10 +16,9 @@ import androidx.preference.SwitchPreferenceCompat;
 import com.android.internal.tripwire.TripwireSettings;
 
 /**
- * Tripwire settings page inside Compartments (ADR-449, Slice 1): optional history toggle,
- * retention window (1 to 90 days), the switch of the clipboard decoy for all apps (Slice 2, ADR-471; unavailable
- * where the region has no places), and clear-all action with confirmation dialog.
- * Invisible bait controls appear only once Slice 3 MediaProvider bait lands (TW-04).
+ * Tripwire settings page inside Compartments (ADR-449): optional history toggle, retention window (1 to 90 days), the switch
+ * of the clipboard decoy for all apps (ADR-471; unavailable where the region has no places), the switch of the decoy photo
+ * (ADR-510), and clear-all action with confirmation dialog.
  */
 public final class TripwireSettingsActivity extends PageActivity {
     private static final int[] RETENTION_CHOICES = {1, 7, 14, 30, 90};
@@ -133,6 +132,20 @@ public final class TripwireSettingsActivity extends PageActivity {
                 return false;
             });
             decoyCat.addPreference(clipSwitch);
+
+            // The decoy photo (ADR-472, ADR-510): on until the owner turns it off, which removes it.
+            SwitchPreferenceCompat photoSwitch = new SwitchPreferenceCompat(ctx);
+            photoSwitch.setPersistent(false);
+            photoSwitch.setIcon(ChannelIcons.drawable(TripwirePresenter.ICON_FILES));
+            photoSwitch.setTitle(R.string.tripwire_decoy_photo_title);
+            photoSwitch.setSummary(R.string.tripwire_decoy_photo_summary);
+            photoSwitch.setChecked(s.defaultBaitEnabled);
+            photoSwitch.setOnPreferenceChangeListener((p, v) -> {
+                boolean on = (Boolean) v;
+                ProfileClient.write(() -> tripwire.setDefaultBaitEnabled(on), ok -> reader.run());
+                return false;
+            });
+            decoyCat.addPreference(photoSwitch);
 
             // The explanation, and the one destructive action of the page as a row; a dialog confirms it (ADR-484, pages 16 and 17).
             PreferenceCategory action = group(ctx);

@@ -201,7 +201,9 @@ public final class TripwireOverviewActivity extends PageActivity {
             works.setIntent(new Intent(ctx, TripwireHowActivity.class));
             how.addPreference(works);
             // Opening this page plants the decoy photo, so the page states what it is (ADR-472).
-            screen.addPreference(footer(ctx, getText(R.string.tripwire_decoy_file_footer)));
+            if (l.settings == null || l.settings.defaultBaitEnabled) {
+                screen.addPreference(footer(ctx, getText(R.string.tripwire_decoy_file_footer)));
+            }
         }
 
         private CharSequence join(CharSequence a, CharSequence b) {
