@@ -36,6 +36,13 @@ Checked: `check-static.py`, `check-resources.py`, `tests/test-check-static.py`, 
 passed: 62 files`, and a planted wrong style name in `TripwireAppActivity` was reported. Not run: neither the switch nor the
 Snackbar on a device or emulator.
 
+## Written 2026-12-24: Contact Scopes on the People row (`TW2-REV-15`)
+
+The People row of `TripwireAppActivity` says that Contact Scopes decide the contacts when the app has its own, with a row to
+App info for the owner's apps. `TripwireAppDetail` has the field `contactScopes`, filled by `frameworks/base` patch `0031` of
+the Tripwire package. Checked: `run-host-checks.sh` (11 presenter checks), `check-static.py`, type-check against the emulator
+tree (62 files). Not run: module build, landing, the page on a device or emulator.
+
 ## Written 2026-12-16: the Compartments pages of a Private Space (`PS-11`, ADR-466)
 
 `ExitAppsActivity`, `ExitAppActivity`, `ExitIdentityActivity` and `ExitPlaceActivity` take the user of the apps from the extra

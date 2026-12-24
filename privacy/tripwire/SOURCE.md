@@ -52,6 +52,8 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `frameworks-base/0028-say-the-decoy-word-again.patch` | tripwire: say the word to MediaProvider again when it got no answer (`TW3-REV-12`) | Said again after a minute, five tries; a new arm stays asked for until one call is answered. Base: the tree with `0027`. |
 | `frameworks-base/0029-plant-the-decoy-photo-from-its-own-call.patch` | tripwire: plant the decoy photo from its own call, not from any overview (`TW3-REV-17`) | `armDecoyPhoto` is appended to the interface; Exit calls it from the Tripwire overview, whose foot states the photo. `getOverview` no longer plants. Base: the tree with `0028`. |
 | `frameworks-base/0030-ask-again-soon-for-a-missing-decoy-path.patch` | tripwire: ask again soon when there is no decoy path (`TW3-REV-13`) | Files keeps "no path" for one second, a path for five. Base: the tree with `0029`. |
+| `frameworks-base/0031-tell-the-app-page-about-contact-scopes.patch` | tripwire: tell the app page when Contact Scopes decide the contacts (`TW2-REV-15`) | One field, the last one of `TripwireAppDetail`. Base: the tree with `0030`. Not landed. |
+| `packages-providers-contactsprovider/0007-give-an-empty-cursor-for-every-uri.patch` | tripwire: an empty cursor for every URI of a served app (`TW2-REV-14`) | Base: the tree with `0006` of this project. Not landed. |
 | `packages-providers-mediaprovider/0006-answer-the-arm-call.patch` | tripwire: answer the arm call of system_server (`TW3-REV-12`) | The other half of `0028`. |
 | `packages-providers-mediaprovider/0007-keep-the-decoy-photo-out-of-thumbnails.patch` | tripwire: keep the decoy photo out of document thumbnails (`TW3-REV-14`) | `openDocumentThumbnail` opens the platform view, as the documents queries do. |
 | `packages-providers-mediaprovider/0008-drop-an-answer-of-an-older-list.patch` | tripwire: do not keep an answer made with an older list of hidden apps (`TW3-REV-15`) | |
@@ -251,3 +253,14 @@ kept serving the decoy until the provider restarted. The SIM country, time zone 
 class needs Android. `database` is called by `forCaller` of the same class, which the four providers reach. Open: with no
 SIM country the region is the locale's, as on the settings page, so removing the SIM while the locale has no pack now shows a
 served app the real data at once; before, the cached decoy stayed until the provider restarted or the UTC day changed.
+
+## Fixes for the rows that did not pass (2026-12-24)
+
+`TW2-REV-13`: the contacts app asks `provider_status` before it shows its list and the decoy had no route for it; the library
+now answers one ready row. `TW2-REV-09`, further: `calls.last_modified`, by which the phone app syncs its log, was NULL.
+`TW2-REV-14`: a contacts URI without a route and without default columns, asked without a projection, answered null
+(ContactsProvider `0007`). `TW2-REV-15`: the People row of the app page claimed invented data for an app with Contact Scopes;
+`TripwireAppDetail` carries that flag (`frameworks/base` `0031`, the Exit app). Checked: `DecoyRowsTest` failed without the
+library changes, 40 of 40 mutants, `check-contacts-decoy` with 19 of 19, the Exit app host checks, `check-copies`, and
+type-checks of the Exit app, the contacts provider and the Tripwire service against the emulator tree. Not run: module build,
+landing, image, any device or emulator run.
