@@ -530,6 +530,13 @@ static void source() {
     now += std::chrono::seconds(2);
     CHECK(src.table()->modeFor(10100) == SensorMode::SUBSTITUTE);
 
+    // cached() looks at no file, also when a second has passed: what a caller under a service lock gets (CMP-REV-32)
+    write(path, "s 0000000000000001\nd BLOCKED\n");
+    now += std::chrono::seconds(2);
+    CHECK(src.cached()->modeFor(10100) == SensorMode::SUBSTITUTE);
+    CHECK(src.table()->modeFor(10100) == SensorMode::BLOCKED);
+    CHECK(src.cached()->modeFor(10100) == SensorMode::BLOCKED);
+
     unlink(link.c_str());
     unlink(path.c_str());
     rmdir(dir);
