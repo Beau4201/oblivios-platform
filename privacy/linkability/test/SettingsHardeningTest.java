@@ -64,6 +64,7 @@ public final class SettingsHardeningTest {
         for (String key : ownKeys) {
             check(SettingsHardening.isOwnEntryKey(key), "own-entry key: " + key);
             check(!SettingsHardening.isAllowedForApps(key), "still hidden as a whole: " + key);
+            check(withheld("secure", key), "announced only to a package whose entry changed: " + key);
         }
         check(!SettingsHardening.isOwnEntryKey("device_name"), "device_name is not a list");
         check(!SettingsHardening.isOwnEntryKey("enabled_notification_listeners2"), "exact key");
@@ -87,6 +88,25 @@ public final class SettingsHardeningTest {
         check(SettingsHardening.ownEntries("/.Y:c.d/.W", "") == null,
                 "an entry with an empty package never matches an empty package name");
 
+        // a change of a list is news for the package whose entries changed, and for no other (CMP-AUD-25)
+        SettingsHardening.Announced first = SettingsHardening.Announced.next(null, "a.b/.X", 5000);
+        check(first.changedFor("a.b"), "the first change since boot, to a package in the list");
+        check(!first.changedFor("c.d"), "the first change since boot, to another package");
+        SettingsHardening.Announced seen = SettingsHardening.Announced.seen("a.b/.X");
+        SettingsHardening.Announced added = SettingsHardening.Announced.next(seen, "a.b/.X:c.d/.Y", 100);
+        check(added.changedFor("c.d"), "its entry was added");
+        check(!added.changedFor("a.b"), "another entry was added");
+        SettingsHardening.Announced removed = SettingsHardening.Announced.next(added, "c.d/.Y", 5000);
+        check(removed.changedFor("a.b"), "its entry was removed");
+        check(!removed.changedFor("c.d"), "another entry was removed");
+        SettingsHardening.Announced soon = SettingsHardening.Announced.next(removed, "c.d/.Y:e.f/.Z", 5999);
+        check(soon.changedFor("a.b") && soon.changedFor("e.f") && !soon.changedFor("c.d"),
+                "two changes within a second are compared as one");
+        SettingsHardening.Announced later =
+                SettingsHardening.Announced.next(soon, "c.d/.Y:e.f/.Z:g.h/.V", 6999);
+        check(later.changedFor("g.h") && !later.changedFor("a.b"), "a second apart, they are two");
+        check(SettingsHardening.Announced.next(seen, null, 100).changedFor("a.b"), "the list was emptied");
+
         check(SettingsHardening.listContains("a.b,c.d", "c.d"), "second entry");
         check(SettingsHardening.listContains(" a.b , c.d ", "a.b"), "entries are trimmed");
         check(!SettingsHardening.listContains("a.bc,c.d", "a.b"), "no prefix match");
@@ -94,7 +114,7 @@ public final class SettingsHardeningTest {
         check(!SettingsHardening.listContains("", "a.b"), "empty list");
         check(!SettingsHardening.listContains(null, "a.b"), "null list");
         check(!SettingsHardening.listContains("a.b", null), "null package");
-        for (String name : new String[] {"font_scale", "enabled_input_methods", "screen_brightness",
+        for (String name : new String[] {"font_scale", "screen_brightness",
                 "screen_brightness_mode", "zen_mode", "location_mode", "volume_music_speaker",
                 "volume_ring", "mobile_data", "mobile_data1"}) {
             check(!withheld("system", name), "announced: " + name);

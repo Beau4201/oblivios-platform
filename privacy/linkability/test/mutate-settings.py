@@ -40,7 +40,12 @@ mutants = {
     "change: any volume name": ('name.startsWith("volume_")', 'name.startsWith("volume")'),
     "change: any mobile_data name": ('name.matches("mobile_data[0-9]*")', 'name.startsWith("mobile_data")'),
     "change: drop zen_mode": ('"screen_brightness_mode", "zen_mode", "location_mode");', '"screen_brightness_mode", "location_mode");'),
-    "change: drop own entries": ("isAllowedForApps(name) || isOwnEntryKey(name) ||", "isAllowedForApps(name) ||"),
+    "change: own entries told to all": ("isAllowedForApps(name) || FOLLOWED", "isAllowedForApps(name) || isOwnEntryKey(name) || FOLLOWED"),
+    "announced: never merged": ("at - last.at < MERGE_MS ? last.before : last.now", "last.now"),
+    "announced: always merged": ("at - last.at < MERGE_MS ? last.before : last.now", "last.before"),
+    "announced: merge one later": ("at - last.at < MERGE_MS ?", "at - last.at <= MERGE_MS ?"),
+    "announced: seen forgets the value": ("new Announced(value, value, 0)", "new Announced(null, null, 0)"),
+    "announced: compares values": ("!Objects.equals(ownEntries(before, packageName), ownEntries(now, packageName))", "!Objects.equals(before, now)"),
 }
 survived = []
 for name, (old, new) in mutants.items():
