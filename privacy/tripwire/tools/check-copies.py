@@ -24,6 +24,7 @@ PATCH_0012 = ROOT / "patches" / "frameworks-base" / "0012-keep-platform-permissi
 PATCH_0013 = ROOT / "patches" / "frameworks-base" / "0013-keep-findings-until-dismissed.patch"
 PATCH_0014 = ROOT / "patches" / "frameworks-base" / "0014-close-three-gaps-of-the-merged-update-entry.patch"
 PATCH_0024 = ROOT / "patches" / "frameworks-base" / "0024-serve-one-decoy-answer-per-shared-uid.patch"
+PATCH_0025 = ROOT / "patches" / "frameworks-base" / "0025-skip-a-name-without-an-override-key.patch"
 CORE_REL = "services/core/java/com/android/server/tripwire"
 AIDL_REL = "core/java/com/android/internal/tripwire"
 
@@ -58,7 +59,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="tripwire-copies-") as td:
         for patch in (PATCH_0002, PATCH_0004, PATCH_0006, PATCH_0009, PATCH_0010,
                       PATCH_0011, PATCH_0012, PATCH_0013,
-                      PATCH_0014, PATCH_0024):
+                      PATCH_0014, PATCH_0024, PATCH_0025):
             subprocess.run(["git", "apply", *includes, str(patch)], cwd=td, check=True)
         for name in CORE_FILES:
             patched = pathlib.Path(td) / CORE_REL / name

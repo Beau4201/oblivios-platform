@@ -174,7 +174,10 @@ public final class DecoyPolicy {
     public int modeForUid(int userId, String[] packageNames, int surface, boolean isIdentified, boolean isSubstituted) {
         int mode = DECOY_OFF;
         for (String packageName : packageNames) {
-            mode = Math.max(mode, modeFor(userId, packageName, surface, isIdentified, isSubstituted));
+            // a name without an override key has no override: it must not end the decision for the others
+            if (SurfaceCatalog.validPackage(packageName)) {
+                mode = Math.max(mode, modeFor(userId, packageName, surface, isIdentified, isSubstituted));
+            }
         }
         return mode;
     }

@@ -1,0 +1,37 @@
+From 826151929cd4bc8090b5dc4fec62f5e734f60fa2 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:02:06 +0100
+Subject: [PATCH] tripwire: keep an unusual package name from ending the
+ shared-uid decision (TW3-REV-07)
+
+modeForUid passed every name of the uid to modeFor, which throws on a name it
+cannot make an override key of; the providers then answered "off" and served
+the real data. Such a name has no override and is skipped.
+
+Consumers: modeForUid is called by resolveDecoyMode only.
+Same pattern: resolvePackage and verifyPackageForUid already filter the names
+with validPackage; getAppDetail requires a valid name of its caller.
+Tests: the core test case failed with an IllegalArgumentException first.
+---
+ .../core/java/com/android/server/tripwire/DecoyPolicy.java   | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/tripwire/DecoyPolicy.java b/services/core/java/com/android/server/tripwire/DecoyPolicy.java
+index 2ed0648..b5e27a6 100644
+--- a/services/core/java/com/android/server/tripwire/DecoyPolicy.java
++++ b/services/core/java/com/android/server/tripwire/DecoyPolicy.java
+@@ -174,7 +174,10 @@ public final class DecoyPolicy {
+     public int modeForUid(int userId, String[] packageNames, int surface, boolean isIdentified, boolean isSubstituted) {
+         int mode = DECOY_OFF;
+         for (String packageName : packageNames) {
+-            mode = Math.max(mode, modeFor(userId, packageName, surface, isIdentified, isSubstituted));
++            // a name without an override key has no override: it must not end the decision for the others
++            if (SurfaceCatalog.validPackage(packageName)) {
++                mode = Math.max(mode, modeFor(userId, packageName, surface, isIdentified, isSubstituted));
++            }
+         }
+         return mode;
+     }
+-- 
+2.47.3
+

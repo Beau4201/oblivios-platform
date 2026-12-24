@@ -735,6 +735,8 @@ public final class TripwireCoreTest {
                 "no override and not Substituted stays off");
         check(DecoyPolicy.DEFAULT.modeForUid(0, new String[0], people, false, true) == DecoyPolicy.DECOY_OFF,
                 "a uid without packages is served nothing");
+        check(p.modeForUid(0, new String[] {"android", "com.a.c"}, people, false, false)
+                == DecoyPolicy.DECOY_SUBSTITUTE, "a name that is not a package name does not end the decision");
         passed++;
     }
 
