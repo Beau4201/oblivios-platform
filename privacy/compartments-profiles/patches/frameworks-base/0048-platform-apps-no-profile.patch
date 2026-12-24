@@ -1,0 +1,108 @@
+From ff62aa2036e77584d431610b5741d796eaba3fea Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 15:59:13 +0100
+Subject: [PATCH 1/4] compartments: give a platform-signed package no profile
+ inside the server (CMP-AUD-15)
+
+isSubstituted and isIdentified of the internal interface answered from the
+store alone, so an unconfigured platform app under an Isolated default was
+Substituted and under an Identified default Identified, against ADR-211. Both
+now ask the signature first, as getIdentity and MirrorPlan do.
+
+One visible change: under an Identified default a platform app of the owner is
+no longer in the list the Tripwire decoy photo is kept from, as under every
+other default.
+
+No host run reaches the service (it needs PackageManager): read only.
+
+Consumers: isIdentified and isSubstituted are read only by TripwireService; its mode list and setDecoyMode exempt platform apps already, resolveDecoyMode returns before, onDecoyFileOpened ends in enqueueTouch which drops them, pushDecoyFile is the change above. isPlatformSigned also serves getIdentityForUser, now asked as the system; its callers are the privileged readers of the profile.
+Same pattern: getAppForUser and getConfiguredApps report the stored policy to the settings page and enforce nothing; the persona table and the sensor file come from MirrorPlan, which exempts already.
+---
+ .../compartments/CompartmentsInternal.java     |  8 ++++----
+ .../CompartmentsPolicyService.java             | 18 ++++++++++++++----
+ 2 files changed, 18 insertions(+), 8 deletions(-)
+
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsInternal.java b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
+index b7d7fec..a2bafa2 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsInternal.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
+@@ -39,23 +39,23 @@ public interface CompartmentsInternal {
+ 
+     /**
+      * Whether the app of this uid currently has the Identified ({@code TRUSTED}, non-Custom) Compartments profile (ADR-449).
+-     * Returns false for non-app uids or unknown packages.
++     * Returns false for non-app uids, unknown packages and platform-signed packages, which follow no profile (ADR-211).
+      */
+     boolean isIdentified(int uid);
+ 
+     /**
+      * Whether {@code (userId, packageName)} currently has the Identified ({@code TRUSTED}, non-Custom) Compartments profile
+-     * (ADR-449).
++     * (ADR-449). Never a platform-signed package (ADR-211).
+      */
+     boolean isIdentified(int userId, String packageName);
+ 
+     /**
+      * Whether an app of this uid is under the Substituted ({@code ISOLATED}) Compartments profile, with or without values
+-     * of its own on top (ADR-470). Returns false for non-app uids or unknown packages.
++     * of its own on top (ADR-470). Returns false for non-app uids, unknown packages and platform-signed packages (ADR-211).
+      */
+     boolean isSubstituted(int uid);
+ 
+-    /** Whether {@code (userId, packageName)} is under the Substituted profile, Custom or not (ADR-470). */
++    /** Whether {@code (userId, packageName)} is under the Substituted profile, Custom or not (ADR-470); never if platform-signed. */
+     boolean isSubstituted(int userId, String packageName);
+ 
+     /** The place of one app and the track that moves its real fixes there. The values never change after the view is made. */
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+index f80a972..233ef0a 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+@@ -310,14 +310,24 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         enforceManageOrReadProfile(userId);
+         requireValidUserId(userId);
+         requireValidName(packageName);
+-        // the rule of MirrorPlan.UidResolver.platformApps: a platform-signed package is the system and follows no profile
+-        if (mContext.getPackageManager().checkSignatures(packageName, "android") == PackageManager.SIGNATURE_MATCH) {
++        if (isPlatformSigned(packageName)) {
+             return IDENTITY_SYSTEM;
+         }
+         AppPolicy p = mStore.policyOf(userId, packageName);
+         return p.isCustom() ? IDENTITY_CUSTOM : p.profile.ordinal();
+     }
+ 
++    // ObliviOS (ADR-211): the rule of MirrorPlan.UidResolver.platformApps, a platform-signed package is the system and follows
++    // no profile. Asked as the system, so that package visibility cannot turn the answer for a caller.
++    private boolean isPlatformSigned(String packageName) {
++        final long token = Binder.clearCallingIdentity();
++        try {
++            return mContext.getPackageManager().checkSignatures(packageName, "android") == PackageManager.SIGNATURE_MATCH;
++        } finally {
++            Binder.restoreCallingIdentity(token);
++        }
++    }
++
+     private void enforceManageOrReadProfile(int targetUserId) {
+         if (mContext.checkCallingPermission(MANAGE) != PackageManager.PERMISSION_GRANTED
+                 && mContext.checkCallingPermission(READ_PROFILE) != PackageManager.PERMISSION_GRANTED) {
+@@ -1272,7 +1282,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+ 
+         @Override
+         public boolean isSubstituted(int userId, String packageName) {
+-            if (!PolicyStore.validUserId(userId) || !PolicyStore.validPackage(packageName)) {
++            if (!PolicyStore.validUserId(userId) || !PolicyStore.validPackage(packageName) || isPlatformSigned(packageName)) {
+                 return false;
+             }
+             // the base profile, not the untouched preset: one value of its own must not hand the app the real contacts
+@@ -1304,7 +1314,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+ 
+         @Override
+         public boolean isIdentified(int userId, String packageName) {
+-            if (!PolicyStore.validUserId(userId) || !PolicyStore.validPackage(packageName)) {
++            if (!PolicyStore.validUserId(userId) || !PolicyStore.validPackage(packageName) || isPlatformSigned(packageName)) {
+                 return false;
+             }
+             AppPolicy p = mStore.policyOf(userId, packageName);
+-- 
+2.47.3
+
