@@ -77,6 +77,7 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `packages-providers-mediaprovider/0016-find-the-decoy-photo-as-a-file.patch` | tripwire: find the decoy photo as a file (ADR-520) | `DecoyFile`, the copy of `media-bait/`: file number, size and SHA-256. Base: the tree with `0015`. Not landed. |
 | `packages-providers-mediaprovider/0017-follow-a-moved-decoy-photo.patch` | tripwire: follow a renamed or moved decoy photo (`TW3-REV-37`) | `TripwireBait` keeps the identity, finds the file before an arm or a removal and stores the new path. Base: the tree with `0016`. Not landed. |
 | `packages-providers-mediaprovider/0018-hide-and-count-the-decoy-by-row-and-number.patch` | tripwire: hide and count the decoy photo at any path (`TW3-REV-37`) | Queries also leave out its row id, downloads included; an open is counted by number and size. Base: the tree with `0017`. Not landed. |
+| `packages-providers-mediaprovider/0019-follow-the-decoy-after-the-transaction.patch` | tripwire: follow the decoy photo only after the transaction (`TW3-REV-37`) | A row trigger runs inside the transaction of a rename, before the file is moved, so the photo is looked up after the commit. Base: the tree with `0018`. Not landed. |
 | `frameworks-base/0047-hide-the-decoy-photo-by-file-number.patch` | fix: hide the decoy photo in Files by its file number (`TW3-REV-37`) | `ExternalStorageProvider` compares the number and size where the path differs. Base: the tree with `0046`. Not landed. |
 | `frameworks-base/0048-set-the-ask-time-only-with-an-answer.patch` | fix: ask for the decoy photo again after a call without an answer (`TW3-REV-39`) | While MediaProvider gives no answer, each check asks again. Base: the tree with `0047`. Not landed. |
 | `frameworks-base/0049-keep-the-newer-answer-on-the-decoy-photo.patch` | fix: keep the newer answer on the decoy photo (`TW3-REV-40`) | The answer is stored under a short lock that is not held over the call. Base: the tree with `0048`. Not landed. |
@@ -301,14 +302,14 @@ landing, image, any device or emulator run.
 
 ## A renamed or moved decoy photo (ADR-520, 2026-12-24)
 
-`TW3-REV-37` and `-41`: MediaProvider `0015` to `0018`, `frameworks/base` `0047`, `media-bait/`. The photo is known by its
+`TW3-REV-37` and `-41`: MediaProvider `0015` to `0019`, `frameworks/base` `0047`, `media-bait/`. The photo is known by its
 file number, size and SHA-256. A file away from the stored path is taken for it only with all three the same, so a copy, and
 a move to another volume, is not the photo.
 
 Checked: `media-bait/test/run.sh` `DecoyFileTest: 16 cases passed` and `media-bait/test/mutate.py` 7 of 7 mutants killed;
 `tools/check-copies.py` OK (9 core files, 6 Exit app AIDL files and `DecoyFile`); `tools/typecheck-bait-local.sh mp` and `esp`:
 `typecheck: OK`, and with `--probe` `typecheck: FAILED`; `check-defects.py` OK on both patch series; MediaProvider `0010` to
-`0018` apply in order on `167fd3a0f` and `frameworks-base` `0031` to `0052` on `9c67514112ce` in throw-away indexes. No test
+`0019` apply in order on `167fd3a0f` and `frameworks-base` `0031` to `0052` on `9c67514112ce` in throw-away indexes. No test
 reaches `TripwireBait`, `MediaProvider` or `ExternalStorageProvider`. Not run: module build, landing, emulator, hardware.
 
 The same day, in `decoy-provider/`: the contacts, data and `phone_lookup` rows carry the columns that the real contacts view
