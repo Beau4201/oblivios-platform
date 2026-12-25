@@ -88,6 +88,7 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `packages-providers-contactsprovider/0009-file-the-decoy-people-by-the-provider.patch` | tripwire: file the decoy people as the provider files real ones (`TW2-REV-34`) | Hands the letters of `ContactLocaleUtils` to `decoy-provider/`. Lands with the library of the same commit: a contacts query without them throws. Base: the tree with `0008` of this project. Not landed. |
 | `packages-providers-contactsprovider/0010-key-the-decoy-people-by-their-letters.patch` | tripwire: tell the decoy which letters it was filed under (`TW2-REV-35`) | The key of the kept decoy rows holds every locale of the device, not the first only. Lands with the library of the same commit. Base: the tree with `0009` of this project. Not landed. |
 | `packages-providers-contactsprovider/0011-tell-no-type-of-a-hidden-row.patch` | tripwire: tell no app the type of a contact row that it may not read (`TW2-REV-36`, ADR-530) | `getType` reads the row for `data/<id>`, `contact_methods/<id>` and `people/<id>/contact_methods/<id>`. A served app is told the type of the decoy's row, or null; a caller without the permission is told null, with or without Tripwire. The second half changes upstream behaviour for every app. Base: the tree with `0010` of this project. Not landed. |
+| `packages-providers-contactsprovider/0012-answer-from-a-database-of-the-decoy.patch` | tripwire: let the provider answer a served app from a contacts database of its decoy (`TW2-REV-37`, ADR-533) | New `TripwirePeople`: a contacts database in memory per served app, filled with the persona by the row handlers, the aggregator and the search index of the provider. A served query runs through `queryInternal` with that database on the thread; the work profile, the parent profile, the directories of other apps, the kept letters of the list and the state of the provider are not asked. It replaces the rows and routes of `0002`, `0004`, `0009` and `0010`. Lands with the library of the same commit. Base: the tree with `0011` of this project. Not landed. |
 | `packages-providers-telephonyprovider/0004-tell-no-type-of-a-hidden-part.patch` | tripwire: tell no app the type of an MMS part that it may not read (`TW2-REV-36`, ADR-530) | The same for `mms/part/<id>`; the answer is `*/*`, that of an unused id. Base: the tree with `0003` of this project. Not landed. |
 | `packages-providers-mediaprovider/0031-know-the-photo-as-one-value.patch` | tripwire: know the photo as one value and one rule (`TW3-REV-58` to `-64`, `-67`, `-68`) | Path, row and identity are one value, replaced as a whole; one rule says which file is the photo; the query filter covers every collection unless it is named as one without file ids. Replaces the approach of `0010` to `0030`. Base: the tree with `0030`. Not landed. |
 | `packages-providers-mediaprovider/0032-count-a-thumbnail-by-each-address.patch` | tripwire: count a thumbnail of the photo by each address (`TW3-REV-69`) | Images, videos, audio, files and downloads. Base: the tree with `0031`. Not landed. |
@@ -114,19 +115,21 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `packages-providers-mediaprovider/0008-drop-an-answer-of-an-older-list.patch` | tripwire: do not keep an answer made with an older list of hidden apps (`TW3-REV-15`) | |
 | `packages-providers-mediaprovider/0009-record-the-decoy-path-first.patch` | tripwire: record the path of the decoy photo before it is written (`TW3-REV-16`) | A process death while planting leaves no picture that is not known as the decoy. |
 
-`decoy-provider/` is not a patch: the library `oblivios-tripwire-decoy` that the three data providers take as a static library (`TripwireDecoy` asks the service, builds the decoy tables in memory and counts the read; `DecoyRows` maps the persona to the contract columns; `DecoyRoutes` says which table and rows answer a URI). It is copied to `vendor/oblivios/tripwire-decoy` at landing and needs a `decoy-content-core.jar` with `TripwirePersona` in `vendor/oblivios/decoy-content`. Copied (see "Landing of Slice 2"); the contacts, call log, messages and calendar hooks use it (`0002`, `0003`, telephony `0002`, calendar `0002`). Its host scripts take that jar as `DECOY_JAR`; `./gradlew :decoy-content-core:jar --offline` in `oblivios-services` builds it.
+`decoy-provider/` is not a patch: the library `oblivios-tripwire-decoy` that the three data providers take as a static library (`TripwireDecoy` asks the service, keeps the decoy of each served app in memory and counts the read; for calls, messages and the calendar `DecoyRows` maps the persona to the contract columns and `DecoyRoutes` says which table and rows answer a URI; the contacts provider makes its decoy itself since `0012`). It is copied to `vendor/oblivios/tripwire-decoy` at landing and needs a `decoy-content-core.jar` with `TripwirePersona` in `vendor/oblivios/decoy-content`. Copied (see "Landing of Slice 2"); the contacts, call log, messages and calendar hooks use it (`0002`, `0003`, telephony `0002`, calendar `0002`). Its host scripts take that jar as `DECOY_JAR`; `./gradlew :decoy-content-core:jar --offline` in `oblivios-services` builds it.
 
 ## Contacts provider (`packages-providers-contactsprovider/0002-serve-the-people-decoy.patch`)
 
 Base `8147819b9ee4`, on top of `0001`. Landed (see "Landing of Slice 2").
 
-- `query` of a served app answers from the decoy tables for the routed URIs (contacts, raw_contacts, data, data/phones, data/emails, phone_lookup) and with an empty cursor for every other one, also the `filter`, `strequent`, profile, group and photo URIs: a search or a favourites list of a served app is empty.
+- `query` of a served app is the query of the provider on the database of the decoy (`0012`, ADR-533), for every URI. Before `0012` it answered six URIs from tables of its own and the others with an empty cursor.
 - `insert`, `update`, `delete` and `bulkInsert` change nothing and report success; `call` returns an empty bundle; `openAssetFile` has no file to read (vCard export and photos) and sends a write to `/dev/null`.
 - Served means: the People override or `Substituted`, the app holds the contacts permission the call needs, and it has no Contact Scopes. An app that is here through a grant for one picked contact reads that contact (ADR-475).
 - A device without a country pack serves the real data and takes the real writes (ADR-470).
 - Every query of an app now asks `system_server` for its decoy mode; the cost is not measured (plan Task 11).
 - `getType` reads the real row for three addresses (`TW2-REV-36`). `0011` answers a served app from the decoy there, and a caller without a name with null (ADR-530). The provider itself and the system are told the real type: the share screen asks under their identity. The system also resolves the type of an intent that an app hands over for a task fragment, which no patch covers (`TW2-REV-38`, open). An app without the permission that opens such an address no longer finds the app for that kind of row by its type.
-- The answers of the decoy differ from those of the real provider for the same people in many columns (`TW2-REV-37`, open); `decoy-provider/test/twin.py all` prints each one.
+- The answers of the decoy are those of the real provider for the same people: `decoy-provider/test/twin.py all` asks both and finds no difference (`TW2-REV-37`), but for the lookup keys after a change of the languages (`TW2-REV-39`, open).
+- The old `contacts` authority shows the people of the default account of the phone. The decoy people are local, so on a phone with a Google account a served app sees none of them there, as it would on a phone whose contacts are local; that the account exists is then told, not its name.
+- With a work profile whose owner allows its contacts, the list of enterprise directories of a served app lacks those of the work profile, as if the policy forbade it.
 
 ### Call log (`0003-serve-the-people-decoy-in-the-call-log.patch`)
 
@@ -398,6 +401,15 @@ Repair of `TW2-REV-36` (ContactsProvider `0011`, TelephonyProvider `0004`), chec
 `fails-before.py` for both, `twin_mutate.py` 14 of 14 mutants killed; the patches applied in order on the files of the
 emulator tree give the files of their source repositories. `TW2-REV-35` has its `fails-before.py` run since. Not run: the
 activity manager and the share screen, which are read in source only; a module build, landing, emulator, hardware.
+
+Repair of `TW2-REV-37` (ContactsProvider `0012` with `decoy-provider/`), checked on 2026-12-25 on the real `ContactsProvider2`
+on the host: `twin.py all` 22 of 22, 2776 questions without a difference, where the code before it gave 1600 differences on
+366 questions; `twin_mutate.py` 51 of 51 mutants killed; `check-contacts-decoy.py --mutate` 16 of 16 and
+`check-calllog-decoy.py --mutate` 12 of 12; `DecoyRowsTest: 14 tests PASSED` and 31 of 31 mutants killed; `twin.py messages` 5
+of 5; `TripwireCalendar` compiles with the library; `real.py` 10 of 10 groups, its default ones, without the one that
+`PeopleTwinTest` took over; `fails-before.py`; patches `0004` to `0012` applied in order on the files of the emulator tree give
+the files of their source repository. One decoy takes 79 to 163 ms and 315 KB on the host. Not run: the time and memory on a
+phone, a module build, landing, emulator, hardware.
 
 Limits and assumptions:
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The decoy photo on the classes that a phone runs, on this host: MediaProvider with its database, triggers and scanner,
-the storage provider behind Files, and the kept databases of the decoy people. Robolectric gives them Android, a private
-/storage gives them a disk. It needs the build output of an emulator tree.
+and the storage provider behind Files. Robolectric gives them Android, a private /storage gives them a disk. It needs the
+build output of an emulator tree.
 
   real.py                        every fixed test
   real.py walk7 storagewalk7     other names and contents for the walks; TRIPWIRE_WALKS (60) sets how many orders
@@ -61,9 +61,8 @@ GROUPS = {
     "walk": (MEDIA_CLASS + "RealProviderWalkTest", ""),
     "storage": ("com.android.externalstorage.FilesTest", ""),
     "storagewalk": ("com.android.externalstorage.FilesWalkTest", ""),
-    "filing": ("org.oblivios.tripwire.decoy.FilingTest", ""),
 }
-FIXED = ["world", "files", "attack", "walk1", "storage", "storagewalk1", "filing", "race:photoRenamed.*", "race:ownFile.*", "race:pageOpened.*",
+FIXED = ["world", "files", "attack", "walk1", "storage", "storagewalk1", "race:photoRenamed.*", "race:ownFile.*", "race:pageOpened.*",
          "race:switchedOff.*"]
 
 
@@ -162,8 +161,6 @@ def run(what, before=(), label="", first=False):
     (folder / "tmp").mkdir()
     jars = [WORK / "resources", *before, WORK / "tests", WORK / "media", WORK / "storage", WORK / "people", ROBOLECTRIC,
             FLAGS, PROVIDER_FLAGS, RESOURCES, PROVIDER, CONTENT, WORK / "sdk" / SDK]  # its ICU data is found by this name
-    if group == "filing":
-        jars = [jar for jar in jars if jar not in (RESOURCES, PROVIDER)]
     command = ["bwrap", "--die-with-parent", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
                "--symlink", "usr/lib64", "/lib64", "--ro-bind", "/etc", "/etc", "--proc", "/proc", "--dev", "/dev",
                "--ro-bind", "/home", "/home", "--bind", "/tmp", "/tmp", "--bind", str(WORK), str(WORK),

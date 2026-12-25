@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Text and structure check of the contacts provider hook (ADR-470, ADR-474).
+"""Text and structure check of the contacts provider hook (ADR-470, ADR-474). What a served app is told is the work of
+decoy-provider/test/twin.py, which asks the provider itself.
 
 Usage: check-contacts-decoy.py <ContactsProvider checkout with the patches applied> [--mutate]
 """
@@ -10,8 +11,7 @@ SCOPED = "src/com/android/providers/contacts/ScopedContactsProvider.java"
 BP = "Android.bp"
 
 QUERY = "public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs,\n            String sortOrder, CancellationSignal cancellationSignal) {"
-SERVED = "private Optional<SQLiteDatabase> tripwireDecoy(String... permissions) {"
-DECOY_QUERY = "private Cursor queryTripwireDecoy("
+SERVED = "private Optional<TripwirePeople> tripwireDecoy(String... permissions) {"
 DECOY_FILE = "private AssetFileDescriptor openTripwireDecoyFile("
 
 
@@ -24,33 +24,17 @@ def check(files):
 
     query = method(cp2, QUERY)
     need(before(query, "tripwireDecoy(READ_PERMISSION)", "queryInternal("), "query asks for the decoy before the real read")
-    need("decoy.isPresent()\n                    ? queryTripwireDecoy(" in query
-         and ": queryInternal(" in query and query.count("queryInternal(") == 1,
-         "the real read is only the branch without a decoy")
-
-    decoy = method(cp2, DECOY_QUERY)
-    for call in ("validateProjection(getCallingPackage(), projection)", "validateSql(getCallingPackage(), selection)",
-                 "validateSql(getCallingPackage(), sortOrder)"):
-        need(before(decoy, call, "TripwireDecoy.query("), "served query: " + call)
-    need("DecoyRoutes.contacts(uri.getPathSegments())" in decoy, "served query routes the URI")
-    need("Cursor empty = createEmptyCursor(uri, projection, false);\n"
-         "            return empty != null ? empty : new MatrixCursor(new String[0]);" in decoy,
-         "a URI without a route is an empty cursor")
-    need("queryInternal(" not in decoy and "queryLocal(" not in decoy, "a served query never reads the real tables")
+    need("decoy.isPresent()\n                    ? queryTripwirePeople(decoy.get(), () -> queryInternal(" in query
+         and ": queryInternal(" in query and query.count("queryInternal(") == 2,
+         "a served query runs on the decoy people, and the real read is only the branch without a decoy")
 
     served = method(cp2, SERVED)
-    need("TripwireDecoy.forCaller(getContext(), TripwireDecoy.Kind.CONTACTS" in served, "the shared eligibility")
-    need("ContactLocaleUtils letters = ContactLocaleUtils.getInstance();" in served
-         and "new DecoyRows.Phonebook(letters::getBucketIndex, letters::getBucketLabel, letters)," in served,
-         "the decoy people get the buckets of the provider, and the object that files them is their key")
+    need("TripwireDecoy.forCaller(getContext()," in served, "the shared eligibility")
     need(before(served, "if (caller == null) {\n            return Optional.empty();", "TripwireDecoy.forCaller("),
          "a local call of another provider, such as Contact Scopes, is not served")
     need("CONTACT_SCOPES_ENABLED" in served and before(served, "CONTACT_SCOPES_ENABLED", "TripwireDecoy.report("),
          "Contact Scopes wins, before a hit is counted")
     need(cp2.count("TripwireDecoy.report(") == 1 and "TripwireDecoy.CHANNEL_CONTACTS" in served, "one hit per served call")
-    for table, mapping in (("contacts", "sContactsProjectionMap"), ("raw_contacts", "sRawContactsProjectionMap"),
-                           ("data", "sDataProjectionMap"), ("phone_lookup", "sPhoneLookupProjectionMap")):
-        need(f'"{table}", Arrays.asList({mapping}.getColumnNames())' in served, f"columns of {table}")
 
     insert = method(cp2, "public Uri insert(Uri uri, ContentValues values) {")
     need(before(insert, "tripwireDecoy(WRITE_PERMISSION)", "super.insert(") and before(
@@ -94,18 +78,10 @@ MUTANTS = (
     (CP2, "account.putInt(DefaultAccount.KEY_DEFAULT_ACCOUNT_STATE,\n                        DefaultAccountAndState.DEFAULT_ACCOUNT_STATE_NOT_SET);",
      "account.clear();"),
     (CP2, "attributes.putLong(Settings.KEY_ACCOUNT_ATTRIBUTES, 0L);", "attributes.clear();"),
-    (CP2, "new DecoyRows.Phonebook(letters::getBucketIndex,", "new DecoyRows.Phonebook(name -> 1,"),
-    (CP2, "letters::getBucketLabel, letters),", "letters::getBucketLabel, letters.getLabels()),"),
-    (CP2, "? queryTripwireDecoy(", "? queryInternal("),
+    (CP2, "? queryTripwirePeople(decoy.get(), () -> queryInternal(", "? queryInternal("),
     (CP2, "if (caller == null) {\n            return Optional.empty();", "if (false) {\n            return Optional.empty();"),
-    (CP2, "validateSql(getCallingPackage(), selection);\n        mContactsHelper.validateSql(getCallingPackage(), sortOrder);\n        DecoyRoutes",
-     "validateSql(getCallingPackage(), sortOrder);\n        DecoyRoutes"),
-    (CP2, "return empty != null ? empty : new MatrixCursor(new String[0]);", "return empty;"),
-    (CP2, "Cursor empty = createEmptyCursor(uri, projection, false);",
-     "Cursor empty = queryInternal(uri, projection, selection, selectionArgs, sortOrder, null);"),
     (CP2, "hasFlag(GosPackageStateFlag.CONTACT_SCOPES_ENABLED)", "hasFlag(GosPackageStateFlag.STORAGE_SCOPES_ENABLED)"),
     (CP2, "TripwireDecoy.CHANNEL_CONTACTS", "TripwireDecoy.CHANNEL_CALL_LOG"),
-    (CP2, '"data", Arrays.asList(sDataProjectionMap', '"data", Arrays.asList(sContactsProjectionMap'),
     (CP2, "resultUri = ContentUris.withAppendedId(uri, mTripwireWritten.incrementAndGet());", "resultUri = super.insert(uri, values);"),
     (CP2, "return values.length;", "return super.bulkInsert(uri, values);"),
     (CP2, "return updates;", "updates = 0;"),

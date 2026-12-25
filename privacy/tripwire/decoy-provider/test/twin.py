@@ -13,9 +13,11 @@ without them those of the tree are taken.
 """
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent.parent / "media-bait/test"))
@@ -39,6 +41,10 @@ PROVIDERS = {
     "messages": ("TelephonyProvider", "TRIPWIRE_MESSAGES", "com.android.providers.telephony", "MessageTypesTest",
                  ["MmsProviderTestable"]),
 }
+
+#: the tests that take long run beside the others
+PARTS = ["everyAddress.*|sameAnswers.*|sameNames.*", "work.*|directory.*", "profile.*|nothing.*", "people.*|sameQuestions.*",
+         "(?!everyAddress|same|work|directory|profile|nothing|people).*"]
 
 
 def resources(work, module, package):
@@ -86,13 +92,24 @@ class Provider:
                                          *(upstream / f"{helper}.java" for helper in self.helpers)],
                    [self.work / "provider", self.people, real.ROBOLECTRIC, self.jars[0], real.CONTENT, real.ANDROID], system=False)
 
+    def run_all(self):
+        """Every test, those of the people in PARTS at the same time."""
+        names = PARTS if self.test == "PeopleTwinTest" else [""]
+        with ThreadPoolExecutor(len(names)) as pool:
+            parts = list(pool.map(lambda part: self.run(part[1], label=f"tmp{part[0]}"), enumerate(names)))
+        lines = [line for part, _ in parts for line in part if not re.match(r"RESULT \d", line)]
+        counts = [re.fullmatch(r"RESULT (\d+) of (\d+) passed", part[-1]) for part, _ in parts]
+        lines.append("RESULT %d of %d passed" % tuple(sum(int(count[i]) for count in counts if count) for i in (1, 2)))
+        return lines, all(passed for _, passed in parts)
+
     def run(self, only="", before=(), label="tmp"):
         """The lines of the result and whether every test passed. Classes in before win."""
         folder = self.work / label
         folder.mkdir(exist_ok=True)
         classes = [self.work / "resources", *LIBRARIES[:1], *before, self.work / "tests", self.work / "provider", self.people,
                    real.ROBOLECTRIC, *self.jars, real.CONTENT, real.PROVIDER_FLAGS, real.WORK / "sdk" / real.SDK, *LIBRARIES[1:]]
-        run = subprocess.run(["java", "-Xmx2g", f"-Djava.io.tmpdir={folder}", f"-Donly={only}", "-Drobolectric.offline=true",
+        # a run is mostly start-up: the first compiler and one collector take a quarter of the processor time
+        run = subprocess.run(["java", "-Xmx1g", "-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", f"-Djava.io.tmpdir={folder}", f"-Donly={only}", "-Drobolectric.offline=true",
                               f"-Drobolectric.dependency.dir={real.WORK / 'sdk'}", "-Drobolectric.logging=stderr",
                               *[f"--add-opens=java.base/{opened}=ALL-UNNAMED" for opened in real.OPENS],
                               "-cp", ":".join(map(str, classes)), "com.android.providers.media.Runs", f"{self.package}.{self.test}"],
@@ -108,7 +125,7 @@ def main():
     real.build()
     provider = Provider("messages" if "messages" in words else "people")
     provider.build()
-    lines, passed = provider.run(only)
+    lines, passed = provider.run(only) if only else provider.run_all()
     for line in lines if every or only else [*lines[:12], *(line for line in lines[12:] if line.startswith(("FAILED", "RESULT")))]:
         print(line[:400])
     sys.exit(0 if passed else 1)

@@ -28,7 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.BiFunction;
+import java.util.function.Function;
 import org.oblivios.decoy.content.TripwirePersona;
 import org.oblivios.decoy.content.TripwirePersonaFactory;
 import org.oblivios.decoy.content.country.Packs;
@@ -49,20 +49,19 @@ public final class TripwireDecoy {
     private static final int DECOY_SUBSTITUTE = 2;
 
     private static final String TAG = "TripwireDecoy";
-    private static final int MAX_DATABASES = 32;
-    private static final Map<List<Object>, SQLiteDatabase> sDatabases = new HashMap<>();
+    private static final int MAX_DECOYS = 32;
+    private static final Map<List<Object>, Object> sDecoys = new HashMap<>();
     private static volatile boolean sWarned;
 
     /** The tables a provider serves. */
     public enum Kind {
-        CONTACTS(DecoyRows::contacts),
-        CALLS((persona, phonebook) -> DecoyRows.calls(persona)),
-        MESSAGES((persona, phonebook) -> DecoyRows.messages(persona)),
-        CALENDAR((persona, phonebook) -> DecoyRows.calendar(persona));
+        CALLS(DecoyRows::calls),
+        MESSAGES(DecoyRows::messages),
+        CALENDAR(DecoyRows::calendar);
 
-        private final BiFunction<TripwirePersona, DecoyRows.Phonebook, Map<String, List<Map<String, Object>>>> mRows;
+        private final Function<TripwirePersona, Map<String, List<Map<String, Object>>>> mRows;
 
-        Kind(BiFunction<TripwirePersona, DecoyRows.Phonebook, Map<String, List<Map<String, Object>>>> rows) {
+        Kind(Function<TripwirePersona, Map<String, List<Map<String, Object>>>> rows) {
             mRows = rows;
         }
     }
@@ -108,12 +107,15 @@ public final class TripwireDecoy {
      */
     public static Optional<SQLiteDatabase> forCaller(Context context, Kind kind,
             Map<String, ? extends Collection<String>> columns, String... permissions) {
-        return forCaller(context, kind, null, columns, permissions);
+        return forCaller(context, kind, persona -> build(kind.mRows.apply(persona), columns), permissions);
     }
 
-    /** As above, for {@link Kind#CONTACTS}, whose rows need the {@code phonebook} of the provider. */
-    public static Optional<SQLiteDatabase> forCaller(Context context, Kind kind, DecoyRows.Phonebook phonebook,
-            Map<String, ? extends Collection<String>> columns, String... permissions) {
+    /**
+     * As above, for a provider that writes the persona itself, with its own code (ADR-533). {@code source} is what its decoy
+     * depends on beside the persona: another one gives a new decoy. A decoy is kept, so it may not change.
+     */
+    public static <T> Optional<T> forCaller(Context context, Object source, Function<TripwirePersona, T> make,
+            String... permissions) {
         int uid = Binder.getCallingUid();
         if (uid == Process.myUid() || UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {
             return Optional.empty();
@@ -122,8 +124,7 @@ public final class TripwireDecoy {
         for (String permission : permissions) {
             if (context.checkCallingPermission(permission) == PackageManager.PERMISSION_GRANTED) {
                 TripwireDecoyConfig config = configFor(uid, SURFACE_PEOPLE);
-                return serves(config) ? database(context, kind, config.seed, phonebook, columns)
-                        : Optional.empty();
+                return serves(config) ? decoy(context, source, config.seed, make) : Optional.empty();
             }
         }
         return Optional.empty();
@@ -150,35 +151,33 @@ public final class TripwireDecoy {
     }
 
     /**
-     * The decoy tables of one app for today, in memory. Empty on a device without a country pack: the real data then
-     * stays (ADR-470). Any other failure is thrown, so that the query of a served app fails instead of reading the real
-     * database. {@code columns} names, per table, what the provider may be asked for; it is fixed per kind.
+     * The decoy of one app for today, in memory. Empty on a device without a country pack: the real data then stays
+     * (ADR-470). Any other failure is thrown, so that the query of a served app fails instead of reading the real database.
      */
-    private static synchronized Optional<SQLiteDatabase> database(Context context, Kind kind, long seed,
-            DecoyRows.Phonebook phonebook, Map<String, ? extends Collection<String>> columns) {
+    @SuppressWarnings("unchecked")  // a source belongs to one provider, which makes one type
+    private static synchronized <T> Optional<T> decoy(Context context, Object source, long seed,
+            Function<TripwirePersona, T> make) {
         TelephonyManager phone = context.getSystemService(TelephonyManager.class);
         String simCountry = phone == null ? "" : phone.getSimCountryIso();
         ZoneId zone = ZoneId.systemDefault();
         Locale locale = Locale.getDefault();
         // the region is part of the key: after a change to a region without a pack the real data stays (ADR-470)
-        // so is what files the names: it is another object once the provider has followed a change of the languages
-        List<Object> key = Arrays.asList(kind, seed, LocalDate.now(ZoneOffset.UTC), simCountry, zone, locale,
-                phonebook == null ? null : phonebook.source());
-        SQLiteDatabase db = sDatabases.get(key);
-        if (db == null) {
+        List<Object> key = Arrays.asList(source, seed, LocalDate.now(ZoneOffset.UTC), simCountry, zone, locale);
+        T decoy = (T) sDecoys.get(key);
+        if (decoy == null) {
             Optional<TripwirePersona> persona = TripwirePersonaFactory.make(seed,
                     Packs.forDevice(simCountry, zone, locale), Instant.now());
             if (!persona.isPresent()) {
                 return Optional.empty();
             }
-            db = build(kind.mRows.apply(persona.get(), phonebook), columns);
+            decoy = make.apply(persona.get());
             // not closed: a cursor may still read an old one; the collector closes it
-            if (sDatabases.size() >= MAX_DATABASES) {
-                sDatabases.clear();
+            if (sDecoys.size() >= MAX_DECOYS) {
+                sDecoys.clear();
             }
-            sDatabases.put(key, db);
+            sDecoys.put(key, decoy);
         }
-        return Optional.of(db);
+        return Optional.of(decoy);
     }
 
     /** The query of a served app on the decoy tables: its projection, selection and order on the rows of the route. */

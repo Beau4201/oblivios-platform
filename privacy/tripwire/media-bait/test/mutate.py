@@ -16,7 +16,6 @@ from concurrent.futures import ThreadPoolExecutor
 import real
 
 MEDIA = "src/com/android/providers/media/"
-PEOPLE = real.HERE.parent.parent / "decoy-provider/src/org/oblivios/tripwire/decoy"
 
 #: file, what it breaks, the text, the text of the mutant, the groups that see it
 MUTANTS = [
@@ -143,12 +142,10 @@ MUTANTS = [
     ("storage", "asked again after a second only", "(answered ? DECOY_PATH_TTL_MS : DECOY_FIRST_ANSWER_WAIT_MS)", "DECOY_PATH_TTL_MS", ["storage"]),
     ("storage", "listed", "return !isOnRemovableUsbStorage(documentId)\n                    && isTripwireDecoy", "return isOnRemovableUsbStorage(documentId)\n                    && isTripwireDecoy", ["storage"]),
     ("storage", "the number is enough anywhere", "(atPath && sameNumber) || ((atPath", "sameNumber || ((atPath", ["storage"]),
-    ("people", "the letters are not in the key", "phonebook == null ? null : phonebook.source()", "null", ["filing"]),
 ]
 
 SOURCES = {
     "storage": (real.STORAGE / real.STORAGE_PROVIDER, real.compile_storage, "storage"),
-    "people": (PEOPLE / "TripwireDecoy.java", real.compile_people, "people"),
 }
 
 

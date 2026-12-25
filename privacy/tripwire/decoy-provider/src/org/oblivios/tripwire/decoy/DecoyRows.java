@@ -7,12 +7,6 @@ import android.provider.CalendarContract.Events;
 import android.provider.CalendarContract.Instances;
 import android.provider.CallLog.Calls;
 import android.provider.ContactsContract.CommonDataKinds.Phone;
-import android.provider.ContactsContract.CommonDataKinds.StructuredName;
-import android.provider.ContactsContract.Contacts;
-import android.provider.ContactsContract.Data;
-import android.provider.ContactsContract.PhoneLookup;
-import android.provider.ContactsContract.ProviderStatus;
-import android.provider.ContactsContract.RawContacts;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -20,17 +14,13 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.StringJoiner;
 import java.util.TreeMap;
-import java.util.function.IntFunction;
-import java.util.function.ToIntFunction;
 import org.oblivios.decoy.content.TripwirePersona;
 import org.oblivios.decoy.content.surface.CalEvent;
 import org.oblivios.decoy.content.surface.Call;
 import org.oblivios.decoy.content.surface.Contact;
-import org.oblivios.decoy.content.surface.ContactNumber;
 
 /**
  * The persona as the rows of the public provider contracts (ADR-470), and the SQL of the tables that hold them. Only
@@ -41,155 +31,15 @@ public final class DecoyRows {
     private static final long JULIAN_EPOCH_DAY = 2440588L;
     private static final long CALENDAR_ID = 1L;
     private static final String UTC = "UTC";
-    // DisplayNameSources.STRUCTURED_NAME, not in the SDK
-    private static final long STRUCTURED_NAME_SOURCE = 40L;
-
-    // Columns that the real tables declare NOT NULL with a default (CallLogDatabaseHelper, CalendarDatabaseHelper,
-    // ContactsDatabaseHelper): apps filter on them, so a NULL or missing one drops every row or fails the query.
-    private static final String[] PERSON_ZEROS = {"send_to_voicemail", "times_contacted", "pinned", "starred"};
-
-    /**
-     * How the contacts provider files a name in the list of people: the bucket of a sort key, the label of a bucket, and
-     * the object that answers both. It never changes; the provider takes another one when the languages change.
-     */
-    public record Phonebook(ToIntFunction<String> bucket, IntFunction<String> label, Object source) {}
 
     private DecoyRows() {}
 
+    // Columns that the real tables declare NOT NULL with a default (CallLogDatabaseHelper, CalendarDatabaseHelper): apps
+    // filter on them, so a NULL or missing one drops every row or fails the query.
     private static void zero(Map<String, Object> row, String... columns) {
         for (String column : columns) {
             row.putIfAbsent(column, 0L);
         }
-    }
-
-    public static Map<String, List<Map<String, Object>>> contacts(TripwirePersona persona, Phonebook phonebook) {
-        List<Map<String, Object>> contacts = new ArrayList<>();
-        List<Map<String, Object>> raw = new ArrayList<>();
-        List<Map<String, Object>> data = new ArrayList<>();
-        List<Map<String, Object>> lookup = new ArrayList<>();
-        for (int i = 0; i < persona.contacts().size(); i++) {
-            Contact contact = persona.contacts().get(i);
-            ContactNumber number = contact.numbers().get(0);
-            long id = i + 1L;
-            String key = "0r" + id + "-" + Integer.toHexString(contact.label().hashCode()).toUpperCase(Locale.ROOT);
-
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put(Contacts._ID, id);
-            row.put(Contacts.LOOKUP_KEY, key);
-            row.put(Contacts.DISPLAY_NAME, contact.label());
-            row.put(Contacts.DISPLAY_NAME_ALTERNATIVE, contact.label());
-            row.put(Contacts.SORT_KEY_PRIMARY, contact.label());
-            row.put(Contacts.HAS_PHONE_NUMBER, 1L);
-            row.put(Contacts.STARRED, 0L);
-            row.put(Contacts.IN_VISIBLE_GROUP, 1L);
-            row.put(Contacts.CONTACT_LAST_UPDATED_TIMESTAMP, contact.changed().toEpochMilli());
-            zero(row, PERSON_ZEROS);
-            row.put("display_name_source", STRUCTURED_NAME_SOURCE);
-            viewColumns(row, id, contact, phonebook);
-            contacts.add(row);
-
-            Map<String, Object> rawRow = new LinkedHashMap<>();
-            rawRow.put(RawContacts._ID, id);
-            rawRow.put(RawContacts.CONTACT_ID, id);
-            rawRow.put(RawContacts.DISPLAY_NAME_PRIMARY, contact.label());
-            rawRow.put("display_name_alt", contact.label());
-            rawRow.put("sort_key", contact.label());
-            rawRow.put("sort_key_alt", contact.label());
-            phonebook(rawRow, contact.label(), phonebook);
-            rawRow.put(RawContacts.DELETED, 0L);
-            zero(rawRow, PERSON_ZEROS);
-            zero(rawRow, "dirty", "aggregation_mode", "raw_contact_is_read_only", "metadata_dirty");
-            rawRow.put("display_name_source", STRUCTURED_NAME_SOURCE);
-            rawRow.put("version", 1L);
-            raw.add(rawRow);
-
-            Map<String, Object> name = dataRow(id, key, contact.label(), StructuredName.CONTENT_ITEM_TYPE);
-            name.put(Data._ID, 2 * id - 1);
-            name.put(Data.DATA1, contact.label());
-            viewColumns(name, id, contact, phonebook);
-            data.add(name);
-
-            Map<String, Object> phone = dataRow(id, key, contact.label(), Phone.CONTENT_ITEM_TYPE);
-            phone.put(Data._ID, 2 * id);
-            phone.put(Data.DATA1, number.stored());
-            phone.put(Data.DATA2, (long) Phone.TYPE_HOME);
-            phone.put(Data.DATA4, number.e164());
-            viewColumns(phone, id, contact, phonebook);
-            data.add(phone);
-
-            Map<String, Object> found = new LinkedHashMap<>();
-            found.put(PhoneLookup._ID, id);
-            found.put(Data.CONTACT_ID, id);
-            found.put(PhoneLookup.LOOKUP_KEY, key);
-            found.put(PhoneLookup.DISPLAY_NAME, contact.label());
-            found.put(PhoneLookup.NUMBER, number.stored());
-            found.put(PhoneLookup.NORMALIZED_NUMBER, number.e164());
-            found.put(PhoneLookup.TYPE, (long) Phone.TYPE_HOME);
-            // PhoneLookup maps these from the contacts view (ContactsProvider2)
-            found.put("display_name_source", STRUCTURED_NAME_SOURCE);
-            found.put("display_name_alt", contact.label());
-            found.put("sort_key", contact.label());
-            found.put("sort_key_alt", contact.label());
-            found.put("in_default_directory", 1L);
-            found.put("in_visible_group", 1L);
-            found.put("starred", 0L);
-            found.put("data_id", 2 * id);
-            found.put("has_phone_number", 1L);
-            zero(found, "send_to_voicemail", "times_contacted", "last_time_contacted", "phonetic_name_style");
-            lookup.add(found);
-        }
-        // a contacts app hides its list until the provider says it is ready; the second column is the hidden one of
-        // the real status row
-        Map<String, Object> status = new LinkedHashMap<>();
-        status.put(ProviderStatus.STATUS, (long) ProviderStatus.STATUS_NORMAL);
-        status.put("database_creation_timestamp",
-                persona.contacts().stream().mapToLong(c -> c.changed().toEpochMilli()).min().orElse(0L));
-        return Map.of("contacts", contacts, "raw_contacts", raw, "data", data, "phone_lookup", lookup,
-                "provider_status", List.of(status));
-    }
-
-    // Columns that the contacts view fills for every person and the data view joins (ContactsDatabaseHelper): a row
-    // without them is not a real one. The raw contact that gives the name has the contact's id.
-    private static void viewColumns(Map<String, Object> row, long id, Contact contact, Phonebook phonebook) {
-        row.put("name_raw_contact_id", id);
-        row.put("display_name_alt", contact.label());
-        row.put("sort_key", contact.label());
-        row.put("sort_key_alt", contact.label());
-        row.put("in_default_directory", 1L);
-        row.put("contact_last_updated_timestamp", contact.changed().toEpochMilli());
-        phonebook(row, contact.label(), phonebook);
-    }
-
-    // The phonetic and phonebook columns of the real views, filed as the provider files a real person by its sort key
-    // (ContactsDatabaseHelper.updateRawContactDisplayName).
-    private static void phonebook(Map<String, Object> row, String sortKey, Phonebook phonebook) {
-        row.put("phonetic_name_style", 0L);
-        int bucket = phonebook.bucket().applyAsInt(sortKey);
-        String label = phonebook.label().apply(bucket);
-        row.put("phonebook_label", label);
-        row.put("phonebook_label_alt", label);
-        row.put("phonebook_bucket", (long) bucket);
-        row.put("phonebook_bucket_alt", (long) bucket);
-    }
-
-    private static Map<String, Object> dataRow(long contactId, String key, String label, String mimeType) {
-        Map<String, Object> row = new LinkedHashMap<>();
-        row.put(Data.RAW_CONTACT_ID, contactId);
-        row.put(Data.CONTACT_ID, contactId);
-        row.put(Data.LOOKUP_KEY, key);
-        row.put(Data.DISPLAY_NAME, label);
-        row.put(Data.MIMETYPE, mimeType);
-        row.put(Data.HAS_PHONE_NUMBER, 1L);
-        row.put(Data.STARRED, 0L);
-        row.put(Data.IS_PRIMARY, 0L);
-        row.put(Data.IS_SUPER_PRIMARY, 0L);
-        row.put(Data.IN_VISIBLE_GROUP, 1L);
-        zero(row, PERSON_ZEROS);
-        zero(row, "is_read_only", "data_version", "carrier_presence", "dirty");
-        // the data view joins the raw contact, so a real data row always has these two
-        row.put("display_name_source", STRUCTURED_NAME_SOURCE);
-        row.put("version", 1L);
-        return row;
     }
 
     public static Map<String, List<Map<String, Object>>> calls(TripwirePersona persona) {

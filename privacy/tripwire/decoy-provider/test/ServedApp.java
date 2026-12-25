@@ -27,7 +27,9 @@ import org.robolectric.util.ReflectionHelpers;
 import org.robolectric.util.ReflectionHelpers.ClassParameter;
 
 import java.lang.reflect.Proxy;
+import java.util.Arrays;
 import java.util.Locale;
+import java.util.Map;
 
 /** An app that asks a real provider on this host, and the Tripwire service that says whether it is served the decoy. */
 public final class ServedApp {
@@ -37,6 +39,8 @@ public final class ServedApp {
 
     /** How often the decoy told that it answered. */
     public static int sTold;
+    /** What tells this app from another one; a test sets it back. */
+    public static long sSeed;
     private static Binder sTripwire;
     private static boolean sServed;
 
@@ -51,8 +55,16 @@ public final class ServedApp {
 
     private ServedApp() {}
 
-    /** The app on a Dutch phone, with these permissions. */
+    /** What was made for the served apps so far; found by its type, since the test also runs on the code before ADR-533. */
+    public static Map<?, ?> decoys() {
+        return ReflectionHelpers.getStaticField(Arrays.stream(TripwireDecoy.class.getDeclaredFields())
+                .filter(field -> field.getType() == Map.class).findFirst().orElseThrow());
+    }
+
+    /** The app on a Dutch phone, with these permissions, before its first question. */
     public static void install(String... permissions) {
+        sSeed = SEED;
+        decoys().clear();
         Locale.setDefault(new Locale("nl", "NL"));
         Application context = RuntimeEnvironment.getApplication();
         TelephonyManager phones = context.getSystemService(TelephonyManager.class);
@@ -62,7 +74,7 @@ public final class ServedApp {
             if (m.getName().equals("getDecoyConfigForUid")) {
                 TripwireDecoyConfig config = new TripwireDecoyConfig();
                 config.mode = sServed ? 2 : 0;
-                config.seed = SEED;
+                config.seed = sSeed;
                 return config;
             }
             if (m.getName().equals("reportExternalTouch")) sTold++;

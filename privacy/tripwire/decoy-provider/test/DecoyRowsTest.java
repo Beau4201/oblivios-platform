@@ -6,10 +6,6 @@ import android.provider.CalendarContract.Calendars;
 import android.provider.CalendarContract.Events;
 import android.provider.CalendarContract.Instances;
 import android.provider.CallLog.Calls;
-import android.provider.ContactsContract.Contacts;
-import android.provider.ContactsContract.Data;
-import android.provider.ContactsContract.PhoneLookup;
-import android.provider.ContactsContract.RawContacts;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -29,24 +25,17 @@ import org.oblivios.tripwire.decoy.DecoyRoutes;
 import org.oblivios.tripwire.decoy.DecoyRows;
 
 public final class DecoyRowsTest {
-    // A device whose first language has another script: the letter A is not in the first bucket, and a label is no letter.
-    private static final DecoyRows.Phonebook PHONEBOOK =
-            new DecoyRows.Phonebook(key -> key.codePointAt(0), bucket -> "label " + bucket, "letters");
-
     private static int passed;
 
     public static void main(String[] args) {
         Instant now = Instant.parse("2026-12-17T12:00:00Z");
         TripwirePersona p = TripwirePersonaFactory.make(42L,
                 Packs.forDevice("nl", ZoneId.of("Europe/Amsterdam"), Locale.forLanguageTag("nl-NL")), now).orElseThrow();
-        contactsAgreeAcrossTables(p);
         callsCarryTheContactAndTheNewestLast(p);
         calendarCoversEveryEvent(p);
         messagesAreEmptyButQueryable(p);
         nothingNamesTheDecoy(p);
         tableHoldsTheRowsAndTheAskedColumns();
-        contactsUrisReachTheirTable(p);
-        unsupportedContactsUrisAreNotServed();
         selectionIsAddedToTheRoute();
         callUrisReachTheirRows(p);
         unsupportedCallUrisAreNotServed();
@@ -57,73 +46,6 @@ public final class DecoyRowsTest {
         calendarUrisReachTheirRows(p);
         unsupportedCalendarUrisAreNotServed();
         System.out.println("DecoyRowsTest: " + passed + " tests PASSED");
-    }
-
-    private static void contactsAgreeAcrossTables(TripwirePersona p) {
-        Map<String, List<Map<String, Object>>> t = DecoyRows.contacts(p, PHONEBOOK);
-        List<Map<String, Object>> contacts = t.get("contacts");
-        check(contacts.size() == p.contacts().size(), "one contacts row per contact");
-        check(t.get("raw_contacts").size() == contacts.size(), "one raw contact per contact");
-        check(t.get("data").size() == 2 * contacts.size(), "a name row and a number row per contact");
-        check(t.get("phone_lookup").size() == contacts.size(), "one lookup row per contact");
-        for (int i = 0; i < contacts.size(); i++) {
-            Contact c = p.contacts().get(i);
-            long id = i + 1;
-            Map<String, Object> row = contacts.get(i);
-            check(row.get(Contacts._ID).equals(id), "contact ids count from 1");
-            check(row.get(Contacts.DISPLAY_NAME).equals(c.label()), "display name is the label");
-            check(row.get(Contacts.HAS_PHONE_NUMBER).equals(1L), "has a number");
-            check(t.get("raw_contacts").get(i).get(RawContacts.CONTACT_ID).equals(id), "raw contact points back");
-            Map<String, Object> name = t.get("data").get(2 * i);
-            Map<String, Object> phone = t.get("data").get(2 * i + 1);
-            check(name.get(Data.MIMETYPE).equals("vnd.android.cursor.item/name") && name.get(Data.DATA1).equals(c.label()),
-                    "name data row");
-            check(phone.get(Data.MIMETYPE).equals("vnd.android.cursor.item/phone_v2"), "phone data row");
-            check(phone.get(Data.DATA1).equals(c.numbers().get(0).stored()), "stored number");
-            check(phone.get(Data.DATA4).equals(c.numbers().get(0).e164()), "normalized number");
-            check(phone.get(Data.CONTACT_ID).equals(id) && phone.get(Data.RAW_CONTACT_ID).equals(id), "data points back");
-            check(phone.get(Data.LOOKUP_KEY).equals(row.get(Contacts.LOOKUP_KEY)), "one lookup key per contact");
-            for (Map<String, Object> joined : List.of(row, name, phone)) {
-                check(Long.valueOf(id).equals(joined.get("name_raw_contact_id"))
-                        && c.label().equals(joined.get("display_name_alt")) && c.label().equals(joined.get("sort_key"))
-                        && c.label().equals(joined.get("sort_key_alt"))
-                        && Long.valueOf(1).equals(joined.get("in_default_directory"))
-                        && Long.valueOf(c.changed().toEpochMilli()).equals(joined.get("contact_last_updated_timestamp")),
-                        "columns of the contacts view");
-            }
-            check(t.get("phone_lookup").get(i).get(PhoneLookup.NUMBER).equals(c.numbers().get(0).stored())
-                    && t.get("phone_lookup").get(i).get(PhoneLookup.NORMALIZED_NUMBER).equals(c.numbers().get(0).e164())
-                    && t.get("phone_lookup").get(i).get(PhoneLookup.DISPLAY_NAME).equals(c.label()), "lookup row");
-            Map<String, Object> found = t.get("phone_lookup").get(i);
-            check(Long.valueOf(40).equals(found.get("display_name_source"))
-                    && c.label().equals(found.get("display_name_alt")) && c.label().equals(found.get("sort_key"))
-                    && c.label().equals(found.get("sort_key_alt"))
-                    && Long.valueOf(1).equals(found.get("in_default_directory"))
-                    && Long.valueOf(1).equals(found.get("in_visible_group"))
-                    && Long.valueOf(0).equals(found.get("starred")), "lookup columns of the contacts view");
-            // a filter as send_to_voicemail=0 drops a row with a NULL
-            check(Long.valueOf(2 * id).equals(found.get("data_id"))
-                    && Long.valueOf(1).equals(found.get("has_phone_number"))
-                    && Long.valueOf(0).equals(found.get("send_to_voicemail"))
-                    && Long.valueOf(0).equals(found.get("times_contacted"))
-                    && Long.valueOf(0).equals(found.get("last_time_contacted"))
-                    && Long.valueOf(0).equals(found.get("phonetic_name_style")), "lookup counters and data id");
-            Map<String, Object> rawRow = t.get("raw_contacts").get(i);
-            check(c.label().equals(rawRow.get("display_name_alt")) && c.label().equals(rawRow.get("sort_key"))
-                    && c.label().equals(rawRow.get("sort_key_alt")), "names of the raw contact");
-            // as the provider files the sort key, whatever the languages of the device are
-            long bucket = c.label().codePointAt(0);
-            for (Map<String, Object> joined : List.of(row, name, phone, rawRow)) {
-                check(Long.valueOf(0).equals(joined.get("phonetic_name_style"))
-                        && ("label " + bucket).equals(joined.get("phonebook_label"))
-                        && ("label " + bucket).equals(joined.get("phonebook_label_alt"))
-                        && Long.valueOf(bucket).equals(joined.get("phonebook_bucket"))
-                        && Long.valueOf(bucket).equals(joined.get("phonebook_bucket_alt")),
-                        "phonebook values of " + c.label());
-            }
-        }
-        check(t.get("data").stream().map(r -> r.get(Data._ID)).distinct().count() == t.get("data").size(), "data ids differ");
-        passed++;
     }
 
     private static void callsCarryTheContactAndTheNewestLast(TripwirePersona p) {
@@ -181,8 +103,7 @@ public final class DecoyRowsTest {
     }
 
     private static void nothingNamesTheDecoy(TripwirePersona p) {
-        for (Map<String, List<Map<String, Object>>> t
-                : List.of(DecoyRows.contacts(p, PHONEBOOK), DecoyRows.calls(p), DecoyRows.calendar(p))) {
+        for (Map<String, List<Map<String, Object>>> t : List.of(DecoyRows.calls(p), DecoyRows.calendar(p))) {
             String all = t.values().stream().flatMap(List::stream).flatMap(r -> r.values().stream())
                     .map(String::valueOf).collect(Collectors.joining("|")).toLowerCase(Locale.ROOT);
             check(!all.contains("tripwire") && !all.contains("decoy") && !all.contains("oblivios"),
@@ -204,8 +125,7 @@ public final class DecoyRowsTest {
         passed++;
     }
 
-    // Columns the real tables declare NOT NULL with a default (CallLogDatabaseHelper, CalendarDatabaseHelper,
-    // ContactsDatabaseHelper). Apps filter on them, so a NULL or missing one drops every row or fails the query.
+    // Columns the real tables declare NOT NULL with a default (CallLogDatabaseHelper, CalendarDatabaseHelper). Apps filter on them, so a NULL or missing one drops every row or fails the query.
     private static void rowsHoldTheColumnsOfTheRealTables(TripwirePersona p) {
         // the phone app syncs its log by "last_modified > ?": a NULL there drops every call
         for (Map<String, Object> call : DecoyRows.calls(p).get("calls")) {
@@ -219,11 +139,9 @@ public final class DecoyRowsTest {
                 Map.entry("missed_reason", 0L), Map.entry("priority", 0L), Map.entry("phone_account_hidden", 0L),
                 Map.entry("photo_id", 0L), Map.entry("add_for_all_users", 1L), Map.entry("is_business_call", 0L),
                 Map.entry("is_call_log_phone_account_migration_pending", 0L)));
-        // CallLog.java names the column so, and the contacts provider projects no such column for a data row
-        for (List<Map<String, Object>> rows : List.of(DecoyRows.calls(p).get("calls"), DecoyRows.contacts(p, PHONEBOOK).get("data"))) {
-            for (Map<String, Object> row : rows) {
-                check(!row.containsKey("is_phone_account_migration_pending"), "a column that no real table has");
-            }
+        // CallLog.java names the column so
+        for (Map<String, Object> row : DecoyRows.calls(p).get("calls")) {
+            check(!row.containsKey("is_phone_account_migration_pending"), "a column that no real table has");
         }
         Map<String, Object> event = Map.ofEntries(Map.entry("selfAttendeeStatus", 0L), Map.entry("accessLevel", 0L),
                 Map.entry("availability", 0L), Map.entry("hasExtendedProperties", 0L),
@@ -234,20 +152,6 @@ public final class DecoyRowsTest {
         always(DecoyRows.calendar(p), "instances", event);
         always(DecoyRows.calendar(p), "calendars", Map.of("deleted", 0L, "canOrganizerRespond", 1L,
                 "canModifyTimeZone", 1L, "maxReminders", 5L, "allowedReminders", "0,1"));
-        Map<String, Object> person = Map.of("send_to_voicemail", 0L, "times_contacted", 0L, "pinned", 0L,
-                "starred", 0L);
-        always(DecoyRows.contacts(p, PHONEBOOK), "contacts", person);
-        always(DecoyRows.contacts(p, PHONEBOOK), "raw_contacts", person);
-        always(DecoyRows.contacts(p, PHONEBOOK), "raw_contacts", Map.of("deleted", 0L, "dirty", 0L, "version", 1L,
-                "aggregation_mode", 0L, "raw_contact_is_read_only", 0L));
-        // 40 is DisplayNameSources.STRUCTURED_NAME: the decoy names come from a structured name row
-        always(DecoyRows.contacts(p, PHONEBOOK), "raw_contacts", Map.of("metadata_dirty", 0L, "display_name_source", 40L));
-        always(DecoyRows.contacts(p, PHONEBOOK), "contacts", Map.of("display_name_source", 40L));
-        always(DecoyRows.contacts(p, PHONEBOOK), "data", person);
-        always(DecoyRows.contacts(p, PHONEBOOK), "data", Map.of("is_read_only", 0L, "data_version", 0L,
-                "carrier_presence", 0L));
-        // a data query gives these from the raw contact of the row, never NULL
-        always(DecoyRows.contacts(p, PHONEBOOK), "data", Map.of("display_name_source", 40L, "version", 1L, "dirty", 0L));
         passed++;
     }
 
@@ -259,60 +163,6 @@ public final class DecoyRowsTest {
             columns.forEach((name, value) -> check(value.equals(row.get(name)),
                     table + "." + name + " is " + row.get(name) + ", the real table holds " + value));
         }
-    }
-
-    private static void route(TripwirePersona p, String path, String table, String where, String... args) {
-        DecoyRoutes.Route route = DecoyRoutes.contacts(List.of(path.split("/")));
-        check(route != null && route.table().equals(table) && java.util.Objects.equals(route.where(), where)
-                && route.args().equals(List.of(args)), path + " -> " + route);
-        // every column a route selects on is one the rows of its table have, so the query cannot fail on it
-        if (where != null) {
-            java.util.regex.Matcher column = java.util.regex.Pattern.compile("([a-z_0-9]+)(?:, -9\\))? = \\?").matcher(where);
-            while (column.find()) {
-                String name = column.group(1);
-                check(DecoyRows.contacts(p, PHONEBOOK).get(table).get(0).containsKey(name), path + " selects on " + name);
-            }
-        }
-    }
-
-    private static void contactsUrisReachTheirTable(TripwirePersona p) {
-        String phone = "mimetype = ?";
-        String phoneType = "vnd.android.cursor.item/phone_v2";
-        route(p, "contacts", "contacts", null);
-        route(p, "contacts/7", "contacts", "_id = ?", "7");
-        route(p, "contacts/lookup/0r1-AB", "contacts", "lookup = ?", "0r1-AB");
-        route(p, "contacts/lookup/0r1-AB/3", "contacts", "lookup = ?", "0r1-AB");
-        route(p, "contacts/7/data", "data", "contact_id = ?", "7");
-        route(p, "contacts/lookup/0r1-AB/data", "data", "lookup = ?", "0r1-AB");
-        route(p, "contacts/lookup/0r1-AB/3/data", "data", "lookup = ?", "0r1-AB");
-        route(p, "raw_contacts", "raw_contacts", null);
-        route(p, "raw_contacts/2", "raw_contacts", "_id = ?", "2");
-        route(p, "data", "data", null);
-        route(p, "data/3", "data", "_id = ?", "3");
-        route(p, "data/phones", "data", phone, phoneType);
-        route(p, "data/phones/4", "data", phone + " AND _id = ?", phoneType, "4");
-        route(p, "data/emails", "data", phone, "vnd.android.cursor.item/email_v2");
-        route(p, "phone_lookup/+31 20 123 4567", "phone_lookup", "substr(normalized_number, -9) = ?", "201234567");
-        route(p, "phone_lookup/020-1234567", "phone_lookup", "substr(normalized_number, -9) = ?", "201234567");
-        route(p, "phone_lookup/112", "phone_lookup", "number = ?", "112");
-        // a contacts app shows its list only when the provider says it is ready
-        route(p, "provider_status", "provider_status", null);
-        always(DecoyRows.contacts(p, PHONEBOOK), "provider_status", Map.of("status", 0L));
-        check(DecoyRows.contacts(p, PHONEBOOK).get("provider_status").size() == 1
-                && DecoyRows.contacts(p, PHONEBOOK).get("provider_status").get(0).containsKey("database_creation_timestamp"),
-                "one status row with the columns of the real one");
-        passed++;
-    }
-
-    private static void unsupportedContactsUrisAreNotServed() {
-        for (String path : List.of("contacts/filter/a", "contacts/strequent", "contacts/frequent", "contacts/7/photo",
-                "contacts/lookup/x/photo", "contacts/x", "contacts/lookup", "raw_contacts/x", "raw_contacts/2/data",
-                "data/phones/filter/a", "data/callables", "profile", "groups", "settings", "directories",
-                "deleted_contacts", "phone_lookup", "provider_status/1", "")) {
-            check(DecoyRoutes.contacts(List.of(path.split("/"))) == null, path + " is not served");
-        }
-        check(DecoyRoutes.contacts(List.of()) == null, "no path is not served");
-        passed++;
     }
 
     private static void selectionIsAddedToTheRoute() {
