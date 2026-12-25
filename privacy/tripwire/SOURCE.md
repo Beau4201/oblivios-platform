@@ -369,15 +369,16 @@ ContactsProvider `0010` with `decoy-provider/`). `0031` replaces the approach of
 site at a time. `media-bait/test/real.py` runs the real `MediaProvider`, `ExternalStorageProvider` and their database on
 the host, in Robolectric against the classes of the emulator tree; it takes the place of `TripwireBaitTest`, whose
 stand-ins modelled calls that the provider never makes (`TW3-REV-67`). Checked on 2026-12-25: `DecoyFileTest: 44 cases
-passed`; `real.py` 11 of 11 groups: every collection asked in two worlds, the fixed cases, 37 attacks, 60 walks of 12
+passed`; `real.py` 11 of 11 groups: every collection asked in two worlds, the fixed cases, 38 attacks, 60 walks of 12
 events over MediaProvider and 1200 of 14 over Files with 0 problems, and the four tests that rename beside readers. One of
 them, `race:photoRenamed`, failed in three of four runs before `0034` and passed over the rows that a scan leaves for good;
 it asks for those now, left 235 of them after 628 renames without `0034`, and passes with it (`TW3-REV-71`).
 `decoy-provider/test/twin.py` fails with 395 differences (`TW2-REV-37`, open). `typecheck-bait-local.sh mp` and `esp` OK
-and, with `--probe`, FAILED. `fails-before.py` for `TW3-REV-71`, and the two mutants of `0034` are killed.
+and, with `--probe`, FAILED. `fails-before.py` for `TW3-REV-58` to `-63` and `-65` to `-71`; no run reaches `-64`, two
+reads side by side that are one read now. The two mutants of `0034` are killed.
 `selfcheck.py --verify` of the disposable commits still names two sites of the word `keep` in comments of `MediaProvider`,
 `buildFile` of `ExternalStorageProvider` (it asks `shouldHideInEveryListing`), and for the decoy rows a `Doors:` line and
-`createTable` of `DecoyRows`. Not run: `fails-before.py` for `TW3-REV-58` to `-70`; the whole mutation run on the final
+`createTable` of `DecoyRows`. Not run: the whole mutation run on the final
 tests (two stopped runs: the two survivors of the first are covered by tests since, the second had none before it was
 stopped); the reader round, a module build, landing, emulator, hardware.
 

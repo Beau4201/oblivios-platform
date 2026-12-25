@@ -92,6 +92,7 @@ MUTANTS = [
     ("TripwireBait", "rowWritten: the row of a shown file is not dropped", "            if (shown) {", "            if (false) {", ["attack", "walk1", "walk4"]),
     ("TripwireBait", "rowWritten: the old place is not scanned", "leave(was.path, was.row < 0 ? null : mMedia.pathOf(was.row));\n            }\n            if (shown)", "}\n            if (shown)", ["attack", "walk1", "walk4"]),
     ("TripwireBait", "rowWritten: not followed", "            follow(path);\n        });\n    }\n\n    /**\n     * The primary", "        });\n    }\n\n    /**\n     * The primary", ["files", "attack"]),
+    ("TripwireBait", "rowWritten: a place that was found meanwhile is lost", "} while (!sKnown.compareAndSet(before, now));", "} while (!sKnown.compareAndSet(sKnown.get(), now));", ["attack:foundElsewhere.*"]),
     ("TripwireBait", "rowWritten: a row that a scan left stays", "mMedia.dropScanned(id, identity.size);", "", ["attack:renamedBefore.*"]),
     ("TripwireBait", "attached: what lies there is not looked at", "final boolean taken = isTaken(was) &&", "final boolean taken = false &&", ["attack"]),
     ("TripwireBait", "attached: the old row stays", "                leave(was.path, was.row < 0 ? null : mMedia.pathOf(was.row));\n            }\n            follow(taken", "            }\n            follow(taken", ["attack"]),

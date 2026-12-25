@@ -28,14 +28,19 @@ public final class HostOs {
     /** The file number of this path, when a run needs one that the disk of the host does not give out again. */
     public static final Map<String, Long> NUMBERS = new ConcurrentHashMap<>();
 
-    /** What another thread does while a method looks at a file, once: a moment that a race would have to hit. */
-    public record Meanwhile(String method, Runnable run) {}
+    /** What another thread does while a method (an expression) looks at a file, once: a moment that a race would have to hit. */
+    public record Meanwhile(String method, Runnable run) {
+        boolean isIn(String running) {
+            // Robolectric puts "$$robo$$..$" before the name.
+            return running.matches("(.*\\$)?(" + method + ")");
+        }
+    }
 
     public static volatile Meanwhile sMeanwhile;
 
     private static void meanwhile() {
         Meanwhile task = sMeanwhile;
-        if (task == null || Arrays.stream(new Throwable().getStackTrace()).noneMatch(f -> f.getMethodName().endsWith(task.method))) {
+        if (task == null || Arrays.stream(new Throwable().getStackTrace()).noneMatch(f -> task.isIn(f.getMethodName()))) {
             return;
         }
         sMeanwhile = null;

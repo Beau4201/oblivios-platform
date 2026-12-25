@@ -492,6 +492,39 @@ public class RealProviderAttackTest {
         assertTrue("" + shown, !shown.contains(at("Pictures/a.jpg").getPath()));
     }
 
+    /** TW3-REV-63: a search finds the photo at its new place while a file at the old one is looked at. */
+    @Test public void foundElsewhereWhileItsOldPlaceIsLookedAt() throws Exception {
+        File photo = mHost.plant();
+        String moved = at("Pictures/moved.jpg").getPath();
+        java.util.concurrent.Semaphore searches = new java.util.concurrent.Semaphore(0);
+        Runnable hold = searches::acquireUninterruptibly;
+        com.android.modules.utils.BackgroundThread.getHandler().post(hold);
+        String told;
+        try {
+            Files.move(photo.toPath(), Path.of(moved));
+            mHost.provider.scanFile(photo, com.android.providers.media.scan.MediaScanner.REASON_DEMAND);
+            Files.write(photo.toPath(), new byte[] {1, 2, 3});
+            // The name of the look in the code before 0031 and since. One search is let through; the next one waits, so it
+            // does not make up for what is lost.
+            HostOs.sMeanwhile = new HostOs.Meanwhile("isPictureAt|isPicture", () -> {
+                com.android.modules.utils.BackgroundThread.getHandler().post(hold);
+                searches.release();
+                for (int i = 0; i < 500 && !moved.equals(mHost.path()); i++) {
+                    java.util.concurrent.locks.LockSupport.parkNanos(10_000_000);
+                }
+            });
+            mHost.provider.scanFile(photo, com.android.providers.media.scan.MediaScanner.REASON_DEMAND);
+            assertNull("the moment came", HostOs.sMeanwhile);
+            told = mHost.path();
+        } finally {
+            searches.release(2);
+        }
+        assertEquals(moved, told);
+        mHost.idle();
+        isPhoto(new File(moved));
+        assertTrue("the own file", mHost.shown(photo));
+    }
+
     /** TW3-REV-70: what was known of the photo is older than the files when the process died before it was kept. */
     @Test public void diedBeforeTheSearch() throws Exception {
         File photo = mHost.plant();
