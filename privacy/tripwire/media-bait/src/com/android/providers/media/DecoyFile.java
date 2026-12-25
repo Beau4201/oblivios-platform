@@ -113,19 +113,23 @@ final class DecoyFile {
         }
     }
 
+    /**
+     * Whether the file at the path of the photo is the photo: another file may have been renamed there, or written after
+     * the photo was deleted. With no identity, after a death between the write and the record, the path is all there is.
+     */
+    static boolean isStored(Disk disk, Identity identity, String stored) throws IOException {
+        Stat there = disk.stat(stored);
+        return there != null && (identity == null || there.number == identity.number
+                || (there.size == identity.size && identity.sha256.equals(disk.sha256(stored))));
+    }
+
     /** Where the photo is now; null when it is nowhere. Throws when that cannot be told. */
     static String find(Disk disk, Identity identity, String stored, List<String> hints) throws IOException {
         if (!disk.mounted()) {
             throw new IOException("storage not mounted");
         }
-        // Another file may have been renamed to the stored path: the switch must not delete a file of the owner. With
-        // no identity, after a death between the write and the record, the path is all there is.
-        if (stored != null) {
-            Stat there = disk.stat(stored);
-            if (there != null && (identity == null || there.number == identity.number
-                    || (there.size == identity.size && identity.sha256.equals(disk.sha256(stored))))) {
-                return stored;
-            }
+        if (stored != null && isStored(disk, identity, stored)) {
+            return stored;
         }
         if (identity == null) {
             return null;

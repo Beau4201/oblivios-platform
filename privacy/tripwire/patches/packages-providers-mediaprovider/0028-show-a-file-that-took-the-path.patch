@@ -1,0 +1,394 @@
+From d0815f8fd517488f457c0453509a0c1ff175795a Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:42:41 +0100
+Subject: [PATCH] tripwire: show a file that took the path of the photo
+ (TW3-REV-53)
+
+The stored path was taken as proof of the photo. A file of the owner that
+was renamed over it, or written after the photo was deleted, stayed out of
+every gallery and each open of it was counted, until the Tripwire page was
+opened. Only the number, the size and the digest name the photo now. When
+the file at the path is not the photo and the photo is nowhere, the path
+and its row are dropped and the identity is kept, so that the photo is
+recognised when it is back and the switch still removes it.
+
+Consumers: isStored, called by find and by the new isPictureAt.
+rowInserted, called by onInsert and now by onUpdate, both through
+postBlocking, which runs before the notifications; the second caller also
+sees a photo that moved onto a path with a row. rowChanged, called by
+onUpdate and onDelete, compares the row id only. noteOpen, called by
+openFileAndEnforcePathPermissionsHelper and onFileOpenForFuse, and
+noteRow, called by ensureThumbnail, go through reportIfThere. describeTo,
+called by callInternal, may answer an identity without a path. lose is
+called by follow alone. moveTo, remove and forget are called in this class
+only; the other names of the list are collections and files. rowId and
+newRowId now answer without a path: the filter of getQueryBuilderInternal
+and excludeDecoy, used by createMediaQueryBuilder and
+createMediaQueryBuilderForMediaSets, apply the row conditions apart from
+the path condition.
+Same pattern: isHiddenFrom decides on the caller, not on the file.
+ExternalStorageProvider compares the path of its own answer: TW3-REV-56.
+Doors: queries of images, video, audio, files and downloads, the photo
+picker, open through FUSE and through the provider, thumbnail by row.
+path answers null while the photo is nowhere, and both filters allow it.
+OnFilesChangeListener: onInsert as before; onDelete posts rowChanged.
+Kept: sPath and sRowId are dropped in memory by the committing thread, and
+on disk by the lookup that it posts; after a death in between the old path
+is read back and the next change or open drops it again. A new file at the
+path of a deleted one gets its row id back (handleDeletedRowForFuse), so
+the id is dropped with the path. sNewRowId is as before. mIdentity stays
+until the switch or a new plant. A failed write leaves the old path on
+disk with the same effect.
+Failures: when it cannot be told whether the file at the path is the
+photo, it stays hidden and counted. A lookup that fails changes nothing.
+Cost: the committing thread reads the digest of a file at the path of the
+photo when its size is the same and its number is not; no lock is held.
+Tests: TripwireBaitTest in the platform package runs this class.
+---
+ .../android/providers/media/DecoyFile.java    |  20 +--
+ .../providers/media/MediaProvider.java        |  11 +-
+ .../android/providers/media/TripwireBait.java | 126 +++++++++++++-----
+ .../photopicker/data/ExternalDbFacade.java    |   6 +-
+ 4 files changed, 117 insertions(+), 46 deletions(-)
+
+diff --git a/src/com/android/providers/media/DecoyFile.java b/src/com/android/providers/media/DecoyFile.java
+index 7fa3f2c..898d7b5 100644
+--- a/src/com/android/providers/media/DecoyFile.java
++++ b/src/com/android/providers/media/DecoyFile.java
+@@ -113,19 +113,23 @@ final class DecoyFile {
+         }
+     }
+ 
++    /**
++     * Whether the file at the path of the photo is the photo: another file may have been renamed there, or written after
++     * the photo was deleted. With no identity, after a death between the write and the record, the path is all there is.
++     */
++    static boolean isStored(Disk disk, Identity identity, String stored) throws IOException {
++        Stat there = disk.stat(stored);
++        return there != null && (identity == null || there.number == identity.number
++                || (there.size == identity.size && identity.sha256.equals(disk.sha256(stored))));
++    }
++
+     /** Where the photo is now; null when it is nowhere. Throws when that cannot be told. */
+     static String find(Disk disk, Identity identity, String stored, List<String> hints) throws IOException {
+         if (!disk.mounted()) {
+             throw new IOException("storage not mounted");
+         }
+-        // Another file may have been renamed to the stored path: the switch must not delete a file of the owner. With
+-        // no identity, after a death between the write and the record, the path is all there is.
+-        if (stored != null) {
+-            Stat there = disk.stat(stored);
+-            if (there != null && (identity == null || there.number == identity.number
+-                    || (there.size == identity.size && identity.sha256.equals(disk.sha256(stored))))) {
+-                return stored;
+-            }
++        if (stored != null && isStored(disk, identity, stored)) {
++            return stored;
+         }
+         if (identity == null) {
+             return null;
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 8769025..64cd33e 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -1193,8 +1193,10 @@ public class MediaProvider extends ContentProvider {
+                     newRow.getId());
+             handleOwnerPackageNameChange(oldRow.getPath(), oldRow.getOwnerPackageName(),
+                     newRow.getOwnerPackageName());
+-            // ObliviOS (ADR-520): a rename or a move of the decoy photo is followed
++            // ObliviOS (ADR-520): a rename or a move of the decoy photo is followed, and a file that took its path is
++            // shown before the change is told
+             if (mTripwireBait != null && VOLUME_EXTERNAL_PRIMARY.equals(oldRow.getVolumeName())) {
++                helper.postBlocking(() -> mTripwireBait.rowInserted(newRow.getId(), newRow.getPath()));
+                 helper.postBackground(() -> mTripwireBait.rowChanged(oldRow.getId()));
+             }
+             acceptWithExpansion(helper::notifyUpdate, oldRow.getVolumeName(), oldRow.getId(),
+@@ -7193,7 +7195,7 @@ public class MediaProvider extends ContentProvider {
+ 
+         // ObliviOS (ADR-472): the decoy photo of Tripwire is not in what another app is answered
+         String bait = TripwireBait.path();
+-        if (bait != null) {
++        if (bait != null || TripwireBait.rowId() >= 0 || TripwireBait.newRowId() >= 0) {
+             switch (match) {
+                 case IMAGES_MEDIA:
+                 case IMAGES_MEDIA_ID:
+@@ -7208,7 +7210,10 @@ public class MediaProvider extends ContentProvider {
+                 case DOWNLOADS:
+                 case DOWNLOADS_ID:
+                     if (mTripwireBait.isHiddenFrom(mCallingIdentity.get().uid)) {
+-                        appendWhereStandalone(qb, FileColumns.DATA + " IS NOT ?", bait);
++                        // no path while the photo was found nowhere
++                        if (bait != null) {
++                            appendWhereStandalone(qb, FileColumns.DATA + " IS NOT ?", bait);
++                        }
+                         // The row keeps its id through a rename, which changes the path before the new one is
+                         // known here. The internal volume counts its ids by itself.
+                         if (!MediaStore.VOLUME_INTERNAL.equals(volumeName)) {
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+index e6b85c0..50b93b0 100644
+--- a/src/com/android/providers/media/TripwireBait.java
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -134,7 +134,7 @@ public final class TripwireBait {
+         mHidden = new ArraySet<>(mPrefs.getStringSet(KEY_HIDDEN, Set.of()));
+     }
+ 
+-    /** The path of the planted picture, or null. */
++    /** The path of the planted picture, or null: also while the picture is known and was found nowhere. */
+     @Nullable
+     public static String path() {
+         return sPath;
+@@ -142,12 +142,12 @@ public final class TripwireBait {
+ 
+     /** The row of the planted picture, or -1. */
+     public static long rowId() {
+-        return sPath == null ? -1 : sRowId;
++        return sRowId;
+     }
+ 
+     /** The row of a file that may be the picture under a new name, or -1. */
+     public static long newRowId() {
+-        return sPath == null ? -1 : sNewRowId;
++        return sNewRowId;
+     }
+ 
+     /** While it is open, the queries of this thread are those of a platform screen, which never shows the picture. */
+@@ -273,11 +273,11 @@ public final class TripwireBait {
+                 return true;
+             }
+             if (found == null) {
++                // What lies at the old path, if anything, is not the photo: a plant that fails must not leave it hidden.
++                // A delete that skipped the database left a row, and the next path is another one.
+                 String stale = sPath;
++                forget();
+                 if (stale != null) {
+-                    // What lies there, if anything, is not the photo: a plant that fails must not leave it hidden. A
+-                    // delete that skipped the database left a row, and the next path is another one.
+-                    forget();
+                     mScan.apply(new File(stale));
+                 }
+                 plant();
+@@ -300,14 +300,20 @@ public final class TripwireBait {
+     }
+ 
+     /**
+-     * The photo may have been renamed or moved: its new path is kept. Nothing changes when it is nowhere. False when
+-     * that cannot be looked up. Call on a background thread.
++     * The photo may have been renamed, moved, replaced or deleted: its new path is kept, or none. False when that cannot
++     * be looked up, and then nothing changes. Call on a background thread.
+      */
+     synchronized boolean follow(@Nullable String hint) {
++        if (hint == null && sPath == null && sRowId < 0 && !mPrefs.contains(KEY_PATH)) {
++            // Lost before, and on disk so: a second word of the same change does not walk the volume again.
++            return true;
++        }
+         try {
+             String found = find(hint);
+             if (found != null) {
+                 moveTo(found);
++            } else {
++                lose();
+             }
+             return true;
+         } catch (IOException e) {
+@@ -316,11 +322,29 @@ public final class TripwireBait {
+         }
+     }
+ 
++    /**
++     * The photo is nowhere: its path names no photo any more, so what lies there now is shown and not counted. What the
++     * photo was stays known: when it turns up again it is recognised, and the switch still looks for it.
++     */
++    private void lose() {
++        String stale = sPath;
++        String row = sRowId < 0 ? null : mRowPath.apply(sRowId);
++        sPath = null;
++        // The row of a photo that was edited and then renamed has its new path, and still names it.
++        if (row == null || row.equalsIgnoreCase(stale)) {
++            sRowId = -1;
++        }
++        mPrefs.edit().remove(KEY_PATH).putLong(KEY_ID, sRowId).commit();
++        if (stale != null) {
++            mScan.apply(new File(stale));
++        }
++    }
++
+     /** Where the photo is now; null when it is nowhere or none was planted. */
+     @Nullable
+     private String find(@Nullable String hint) throws IOException {
+         String stored = sPath;
+-        if (stored == null) {
++        if (stored == null && mIdentity == null) {
+             return null;
+         }
+         List<String> hints = new ArrayList<>(2);
+@@ -351,7 +375,7 @@ public final class TripwireBait {
+         if (moved || sRowId < 0 || !found.equalsIgnoreCase(mRowPath.apply(sRowId))) {
+             scan(new File(found));
+         }
+-        if (moved) {
++        if (moved && old != null) {
+             // A move that skipped the database left a row at the old path.
+             mScan.apply(new File(old));
+         }
+@@ -437,7 +461,7 @@ public final class TripwireBait {
+      */
+     private boolean remove() {
+         String stored = sPath;
+-        if (stored == null) {
++        if (stored == null && mIdentity == null) {
+             return true;
+         }
+         String found;
+@@ -456,7 +480,7 @@ public final class TripwireBait {
+             // The scan of a file that is gone drops its row.
+             mScan.apply(file);
+         }
+-        if (!stored.equals(found)) {
++        if (stored != null && !stored.equals(found)) {
+             // A move that skipped the database left a row at the stored path.
+             mScan.apply(new File(stored));
+         }
+@@ -530,9 +554,12 @@ public final class TripwireBait {
+ 
+     /** What the storage provider needs to keep the picture out of Files: its path, and what a rename leaves alone. */
+     void describeTo(@NonNull Bundle result) {
+-        // No lock: a search of the volume holds it for seconds and Files asks while it lists a folder.
++        // No lock: a search of the volume holds it for seconds and Files asks while it lists a folder. The path is read
++        // first: a plant sets it after the old identity is gone, so a new path never goes with the identity of another
++        // picture. A picture that was found nowhere has an identity and no path.
++        String path = sPath;
+         DecoyFile.Identity identity = mIdentity;
+-        result.putString(EXTRA_PATH, sPath);
++        result.putString(EXTRA_PATH, path);
+         if (identity != null) {
+             result.putLong(EXTRA_FILE, identity.number);
+             result.putLong(EXTRA_SIZE, identity.size);
+@@ -542,25 +569,46 @@ public final class TripwireBait {
+ 
+     /** The row of this id was updated or removed: when it is the row of the picture, the picture is looked up. */
+     void rowChanged(long id) {
+-        if (sPath != null && id == sRowId) {
++        if (id == sRowId) {
+             BackgroundThread.getHandler().post(() -> follow(null));
+         }
+     }
+ 
+     /**
+-     * A file got a row: when it has the number of the picture, the picture is at this path. Called after the commit and
+-     * before the change is told: the row is left out of the queries from here on, and the content is read later.
++     * A row was added or updated for the file at this path. When the file has the number of the picture, the picture is
++     * there: the row is left out of the queries from here on, and the content is read later. When it took the path of the
++     * picture, the path is dropped at once. Called after the commit and before the change is told: an app and the photo
++     * picker look once when they are told, and a file that is still left out then stays out of their list.
+      */
+     void rowInserted(long id, @Nullable String path) {
+-        if (mIdentity == null || path == null || !hasNumberOfPicture(path)) {
++        if (mIdentity == null || path == null) {
+             return;
+         }
+-        sNewRowId = id;
+-        BackgroundThread.getHandler().post(() -> {
+-            if (follow(path) && sNewRowId == id) {
+-                sNewRowId = -1;
++        if (hasNumberOfPicture(path)) {
++            sNewRowId = id;
++            BackgroundThread.getHandler().post(() -> {
++                if (follow(path) && sNewRowId == id) {
++                    sNewRowId = -1;
++                }
++            });
++        } else if (path.equalsIgnoreCase(sPath) && !isPictureAt(path)) {
++            // No lock, which a search holds for seconds. Whatever a plant or a move sets meanwhile, the lookup finds the
++            // picture by its identity.
++            sPath = null;
++            if (id == sRowId) {
++                sRowId = -1;
+             }
+-        });
++            BackgroundThread.getHandler().post(() -> follow(null));
++        }
++    }
++
++    /** Whether the picture still lies at its path. True when that cannot be told: it stays hidden and counted. */
++    private boolean isPictureAt(String path) {
++        try {
++            return DecoyFile.isStored(mDisk, mIdentity, path);
++        } catch (IOException e) {
++            return true;
++        }
+     }
+ 
+     /** Whether the file at this path has the number and the size of the picture. */
+@@ -580,13 +628,14 @@ public final class TripwireBait {
+ 
+     /** An app opened a file; when it is the picture, Tripwire hears of it. */
+     void noteOpen(@Nullable String opened, int uid) {
+-        String current = sPath;
+-        if (current == null || opened == null) {
++        if (opened == null) {
+             return;
+         }
++        String current = sPath;
+         // The casefolded file system ignores invisible code points, so a name with them opens the same file.
+-        if (current.equalsIgnoreCase(FileUtils.normalizeAndFilterDefaultIgnorableCodepoints(opened))) {
+-            report(uid);
++        if (current != null
++                && current.equalsIgnoreCase(FileUtils.normalizeAndFilterDefaultIgnorableCodepoints(opened))) {
++            reportIfThere(current, uid);
+         } else if (hasNumberOfPicture(opened)) {
+             // Renamed or moved without the media database hearing of it.
+             report(uid);
+@@ -596,14 +645,27 @@ public final class TripwireBait {
+ 
+     /** As noteOpen, for a thumbnail that is asked for by its row. */
+     void noteRow(long id, int uid) {
+-        if (sPath == null) {
+-            return;
+-        }
++        String current = sPath;
+         if (sRowId < 0) {
+-            // A death before the id reached the disk: found again for the next read, this one is not counted.
+-            BackgroundThread.getHandler().post(() -> configure(false, false, newestWord()));
++            if (current != null) {
++                // A death before the id reached the disk: found again for the next read, this one is not counted.
++                BackgroundThread.getHandler().post(() -> configure(false, false, newestWord()));
++            }
+         } else if (id == sRowId) {
++            if (current == null) {
++                report(uid);
++            } else {
++                reportIfThere(current, uid);
++            }
++        }
++    }
++
++    /** Another file may have taken the path without the media database hearing of it: an open of that one is no hit. */
++    private void reportIfThere(String path, int uid) {
++        if (isPictureAt(path)) {
+             report(uid);
++        } else {
++            BackgroundThread.getHandler().post(() -> follow(null));
+         }
+     }
+ 
+diff --git a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
+index 8167662..6b86bec 100644
+--- a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
++++ b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
+@@ -791,10 +791,10 @@ public class ExternalDbFacade {
+         if (bait != null) {
+             qb.appendWhereStandalone(
+                     MediaColumns.DATA + " IS NOT " + DatabaseUtils.sqlEscapeString(bait));
+-            // ObliviOS (ADR-520): and by its row, whose id a rename does not change
+-            qb.appendWhereStandalone(MediaColumns._ID + " IS NOT " + TripwireBait.rowId());
+-            qb.appendWhereStandalone(MediaColumns._ID + " IS NOT " + TripwireBait.newRowId());
+         }
++        // ObliviOS (ADR-520): and by its row, whose id a rename does not change; -1 names no row
++        qb.appendWhereStandalone(MediaColumns._ID + " IS NOT " + TripwireBait.rowId());
++        qb.appendWhereStandalone(MediaColumns._ID + " IS NOT " + TripwireBait.newRowId());
+     }
+ 
+     private SQLiteQueryBuilder createMediaQueryBuilder() {
+-- 
+2.47.3
+

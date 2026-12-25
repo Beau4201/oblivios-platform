@@ -46,6 +46,14 @@ public final class TripwireBaitTest {
         photoEditedInPlaceStaysThePhoto();
         photoEditedAndRenamedStaysHidden();
         unmountedStorageChangesNothing();
+        fileRenamedOverThePhotoIsShown();
+        fileAddedAtThePathOfADeletedPhotoIsShown();
+        fileWithTheRowOfADeletedPhotoIsShown();
+        fileThatTookThePathOnDiskOnlyIsShown();
+        lostPhotoIsRecognisedWhenItIsBack();
+        switchLeavesTheFileThatTookThePath();
+        armingAfterAReplacementPlantsAnotherPhoto();
+        unreadableFileAtThePathStaysThePhoto();
         System.out.println("TripwireBaitTest: " + sRun + " checks passed");
     }
 
@@ -113,6 +121,107 @@ public final class TripwireBaitTest {
         t.idle();
         check(photo.toString().equals(TripwireBait.path()), "unmounted storage changes no path");
         check(!t.remove(), "unmounted storage confirms no removal");
+    }
+
+    private static void fileRenamedOverThePhotoIsShown() throws IOException {
+        TripwireBaitTest t = new TripwireBaitTest();
+        Path photo = t.plant();
+        t.rename(t.file("DCIM/Camera/own.jpg", "a file of the owner"), photo);
+        check(!t.hidden(photo), "a file renamed over the photo is shown before the change is told");
+        check(!t.counts(photo), "an open of a file that was renamed over the photo is not counted");
+        t.idle();
+        check(!t.hidden(photo), "a file renamed over the photo is shown");
+        t.restart();
+        check(!t.hidden(photo) && !t.counts(photo), "a file renamed over the photo is shown after a restart");
+    }
+
+    private static void fileAddedAtThePathOfADeletedPhotoIsShown() throws IOException {
+        TripwireBaitTest t = new TripwireBaitTest();
+        Path photo = t.plant();
+        Files.delete(photo);
+        t.scan(photo.toFile());
+        Path own = t.file("DCIM/Camera/" + photo.getFileName(), "a file of the owner");
+        check(!t.hidden(own), "a file added at the path of a deleted photo is shown before the change is told");
+        t.idle();
+        check(!t.hidden(own) && !t.counts(own), "a file added at the path of a deleted photo is shown");
+    }
+
+    /** A file that is made at a path right after a delete gets the row number of the deleted one back. */
+    private static void fileWithTheRowOfADeletedPhotoIsShown() throws IOException {
+        TripwireBaitTest t = new TripwireBaitTest();
+        Path photo = t.plant();
+        long row = TripwireBait.rowId();
+        Files.delete(photo);
+        t.scan(photo.toFile());
+        t.mNextRow = row;
+        Path own = t.file("DCIM/Camera/" + photo.getFileName(), "a file of the owner");
+        check(t.rowOf(own) == row && !t.hidden(own), "a file with the row of a deleted photo is shown at once");
+        t.idle();
+        check(!t.hidden(own) && !t.counts(own), "a file with the row of a deleted photo is shown");
+    }
+
+    private static void fileThatTookThePathOnDiskOnlyIsShown() throws IOException {
+        TripwireBaitTest t = new TripwireBaitTest();
+        Path photo = t.plant();
+        t.renameOnDisk(t.file("DCIM/Camera/own.jpg", "a file of the owner"), photo);
+        check(!t.counts(photo), "an open of a file that took the path on disk only is not counted");
+        t.idle();
+        check(!t.hidden(photo), "a file that took the path on disk only is shown after an open");
+    }
+
+    private static void lostPhotoIsRecognisedWhenItIsBack() throws IOException {
+        TripwireBaitTest t = new TripwireBaitTest();
+        Path photo = t.plant();
+        byte[] content = Files.readAllBytes(photo);
+        Path away = t.path("Pictures/kept.jpg").resolveSibling("kept.jpg");
+        Files.createLink(away, photo);
+        Path outside = Files.createTempDirectory(t.mRoot.getParent(), "outside").resolve("kept.jpg");
+        Files.move(away, outside);
+        t.rename(t.file("DCIM/Camera/own.jpg", "a file of the owner"), photo);
+        t.idle();
+        check(TripwireBait.path() == null, "a photo that is nowhere has no path");
+        t.restart();
+        Files.move(outside, away);
+        t.scan(away.toFile());
+        check(t.hidden(away), "a lost photo that is back is hidden before it is looked up");
+        t.idle();
+        check(t.hidden(away) && t.counts(away), "a lost photo that is back is hidden and counted");
+        check(content.length == Files.size(away), "the photo that is back has its bytes");
+        check(!t.hidden(photo), "the file that took the path stays shown");
+        check(t.remove() && !Files.exists(away) && Files.exists(photo), "the switch removes the photo that is back only");
+    }
+
+    private static void switchLeavesTheFileThatTookThePath() throws IOException {
+        TripwireBaitTest t = new TripwireBaitTest();
+        Path photo = t.plant();
+        t.rename(t.file("DCIM/Camera/own.jpg", "a file of the owner"), photo);
+        check(t.remove() && Files.exists(photo), "the switch leaves the file that took the path");
+        t.idle();
+        check(!t.hidden(photo), "the file that took the path is shown after the switch");
+    }
+
+    private static void armingAfterAReplacementPlantsAnotherPhoto() throws Exception {
+        TripwireBaitTest t = new TripwireBaitTest();
+        Path photo = t.plant();
+        t.rename(t.file("DCIM/Camera/own.jpg", "a file of the owner"), photo);
+        t.idle();
+        // The name of a photo is the second it is planted in.
+        Thread.sleep(1100);
+        Path second = t.plant();
+        check(!second.equals(photo) && t.hidden(second), "arming after a replacement plants another photo");
+        check(!t.hidden(photo) && Files.exists(photo), "arming after a replacement leaves the file of the owner");
+    }
+
+    private static void unreadableFileAtThePathStaysThePhoto() throws IOException {
+        TripwireBaitTest t = new TripwireBaitTest();
+        Path photo = t.plant();
+        // Of the size of the photo and unreadable: whether it is the photo written again cannot be told.
+        Path other = t.path("DCIM/Camera/own.jpg");
+        Files.write(other, new byte[(int) Files.size(photo)]);
+        Files.setPosixFilePermissions(other, PosixFilePermissions.fromString("---------"));
+        t.renameOnDisk(other, photo);
+        t.wrote(photo);
+        check(t.hidden(photo) && t.counts(photo), "what cannot be read at the path stays hidden and counted");
     }
 
     /** MediaProvider starts: what it knew in memory is gone. */
