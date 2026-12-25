@@ -17,6 +17,14 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | `0007-favorite-single-items.patch` | Fix (`AP-REV-31`) | `markIsFavorite` updated every URI as MediaProvider. Each URI has to name one item, not of a separated user without a write grant. |
 | `0008-requests-ask-separation.patch` | Fix (`AP-REV-33`) | The write, trash, favorite and delete requests are applied as MediaProvider, without a dialog for a holder of `MANAGE_MEDIA`. A separated user's item is refused without a write grant. |
 | `0009-no-raw-mount-paths.patch` | Fix (`AP-REV-29`) | A path under `/data/media` or `/mnt` names no user that the separation reads, and the scanner takes it as the internal volume: no app passes one to the scan, trash or restore calls. |
+| `0010-keep-slot-audio-groups-from-others.patch` | `AP-AUD-02` | The artist, album and genre views name no group that only files of a separated user hold. `0010` to `0017`: base `d3ee739f8f9`, written 2026-12-25, apply in order, checked in a scratch clone; not type-checked, not reviewed, not landed, not built. The SQL runs only on an image. |
+| `0011-refuse-slot-root-lookup-across-users.patch` | `AP-AUD-03` | The lookup of a slot root from another user is refused. The kernel cache of names and `is_user_accessible_path` of `FuseDaemon` are not read. |
+| `0012-keep-a-removed-slot-separated.patch` | `AP-AUD-04` | A separated user stays separated while the process lives. |
+| `0013-count-audio-groups-over-visible-files.patch` | `AP-AUD-02` | Group counts cover visible files only. |
+| `0014-purge-removed-user-rows-at-start.patch` | `AP-AUD-04` | Rows of a removed user are purged at start. |
+| `0015-separate-after-table-is-chosen.patch` | `AP-AUD-02` | The separation is applied after the table of the query is chosen. |
+| `0016-remember-separated-users.patch` | `AP-AUD-04` | Separated users persisted. Replaced by `0017`, which needs no stored set. |
+| `0017-name-users-whose-rows-may-be-seen.patch` | `AP-AUD-04` | A row query names the users whose rows may be seen, so a removed slot stays hidden after a restart. The filter and the filtered audio views now apply to every app caller, also without a slot; the cost is not measured. Open: `AP-AUD-11` (the item gate still asks only for separated users) and `AP-AUD-12` (the separated set is a list that gains the same id at every refresh). `media-provider/test/run.sh`: 11 checks pass. |
 
 `0004` to `0009` landed on the emulator tree on 2026-12-25 (`167fd3a0f1c` to `d3ee739f8f9`), not built. They were made on
 `167fd3a0f`, after the Tripwire patches: on a tree without them the `ensureThumbnail` hunk of `0004` needs a manual merge.

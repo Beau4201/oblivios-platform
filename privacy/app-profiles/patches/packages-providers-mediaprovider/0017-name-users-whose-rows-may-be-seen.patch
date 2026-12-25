@@ -1,0 +1,160 @@
+From cd9b6bdf30162df3951ebfd65c2bebb7fd4e9e5c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:28:16 +0100
+Subject: [PATCH] app-profiles: name the users whose rows may be seen
+ (AP-AUD-04)
+
+The filter named the slots to hide, so it had to remember a removed slot
+whose rows were not purged yet, and a list kept in memory or preferences
+can miss one. Naming the user of the provider and the profiles that share
+its rows hides every other id, with nothing to keep.
+
+Consumers: UserSeparation.rowClause has one caller,
+appendUserSeparationQuery, which now always filters an app caller.
+Kept: the persisted list of the last commit is taken out again.
+Same pattern: the item gates and the FUSE lookup still ask isSeparated:
+they concern a slot that exists.
+---
+ .../providers/media/MediaProvider.java        |  4 +-
+ .../providers/media/util/UserCache.java       | 41 ++++++++-----------
+ .../providers/media/util/UserSeparation.java  | 20 +++++----
+ 3 files changed, 29 insertions(+), 36 deletions(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 5a8355b..4275c01 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -7302,8 +7302,8 @@ public class MediaProvider extends ContentProvider {
+         final int callerUserId = uidToUserId(mCallingIdentity.get().uid);
+         final boolean callerSeparated = mUserCache.isSeparatedUser(callerUserId);
+         final String rows = UserSeparation.rowClause(
+-                callerUserId, callerSeparated, mUserCache.getSeparatedUserIds());
+-        if (rows == null || isUriPermissionGranted(uri, forWrite)) {
++                callerUserId, callerSeparated, sUserId, mUserCache.getSharedProfileIds());
++        if (isUriPermissionGranted(uri, forWrite)) {
+             return;
+         }
+         final String idColumn;
+diff --git a/src/com/android/providers/media/util/UserCache.java b/src/com/android/providers/media/util/UserCache.java
+index d7b4606..85102b8 100644
+--- a/src/com/android/providers/media/util/UserCache.java
++++ b/src/com/android/providers/media/util/UserCache.java
+@@ -24,7 +24,6 @@ import static com.android.providers.media.util.Logging.TAG;
+ import android.annotation.SuppressLint;
+ import android.app.admin.DevicePolicyManager;
+ import android.content.Context;
+-import android.content.SharedPreferences;
+ import android.content.pm.ApplicationInfo;
+ import android.content.pm.PackageManager;
+ import android.os.Process;
+@@ -82,24 +81,13 @@ public class UserCache {
+     // Space) do not trigger Binder update storms while newly created slots trigger an immediate
+     // refresh on User-0 queries.
+     @GuardedBy("mLock")
+-    private final Set<Integer> mSeparatedUsers = new HashSet<>();
++    private final ArrayList<Integer> mSeparatedUsers = new ArrayList<>();
+     @GuardedBy("mLock")
+     private final Set<Integer> mKnownProfileIds = new HashSet<>();
+ 
+-    // ObliviOS (ADR-442, AP-AUD-04): the rows of a removed slot can outlive the process that knew it was a slot, so the
+-    // separated ids are kept across restarts. An id is never taken out: one that is given again stays separated.
+-    private static final String PREFS_SEPARATED = "app_profile_separation";
+-    private static final String KEY_SEPARATED = "separated_users";
+-
+     public UserCache(Context context) {
+         mContext = context;
+         mUserManager = context.getSystemService(UserManager.class);
+-        final SharedPreferences prefs = context.getSharedPreferences(PREFS_SEPARATED, Context.MODE_PRIVATE);
+-        synchronized (mLock) {
+-            for (String id : prefs.getStringSet(KEY_SEPARATED, new HashSet<>())) {
+-                mSeparatedUsers.add(Integer.parseInt(id));
+-            }
+-        }
+ 
+         update();
+     }
+@@ -128,8 +116,8 @@ public class UserCache {
+             for (UserHandle profile : profiles) {
+                 if (!profile.equals(mContext.getUser())) {
+                     mKnownProfileIds.add(profile.getIdentifier());
+-                    if (sharesMediaProviderOnly(profile) && mSeparatedUsers.add(profile.getIdentifier())) {
+-                        saveSeparatedUsers();
++                    if (sharesMediaProviderOnly(profile)) {
++                        mSeparatedUsers.add(profile.getIdentifier());
+                     }
+                     // Check if it's unlocked, and it's a profile that shares media with us
+                     if (isUnlockedAndMediaSharedWithParent(profile)) {
+@@ -140,16 +128,6 @@ public class UserCache {
+         }
+     }
+ 
+-    @GuardedBy("mLock")
+-    private void saveSeparatedUsers() {
+-        final Set<String> ids = new HashSet<>();
+-        for (int id : mSeparatedUsers) {
+-            ids.add(Integer.toString(id));
+-        }
+-        mContext.getSharedPreferences(PREFS_SEPARATED, Context.MODE_PRIVATE).edit()
+-                .putStringSet(KEY_SEPARATED, ids).apply();
+-    }
+-
+     private boolean isUnlockedAndMediaSharedWithParent(@NonNull UserHandle profile) {
+         Context userContext = getContextForUser(profile);
+         UserManager userManager = userContext.getSystemService(UserManager.class);
+@@ -228,6 +206,19 @@ public class UserCache {
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-442, AP-AUD-04): the enabled profiles that are no slot, whose rows may be seen beside our own. The
++     * id of a removed slot is not in it, so its rows stay hidden until they are purged, also after a restart.
++     */
++    public @NonNull List<Integer> getSharedProfileIds() {
++        getSeparatedUserIds(); // refreshes when the profile set changed
++        synchronized (mLock) {
++            final List<Integer> ids = new ArrayList<>(mKnownProfileIds);
++            ids.removeAll(mSeparatedUsers);
++            return ids;
++        }
++    }
++
+     public @NonNull List<UserHandle> updateAndGetUsers() {
+         update();
+         synchronized (mLock) {
+diff --git a/src/com/android/providers/media/util/UserSeparation.java b/src/com/android/providers/media/util/UserSeparation.java
+index 6892bc4..0e99686 100644
+--- a/src/com/android/providers/media/util/UserSeparation.java
++++ b/src/com/android/providers/media/util/UserSeparation.java
+@@ -25,18 +25,20 @@ public final class UserSeparation {
+         return viewColumn + " IN (SELECT " + filesColumn + " FROM files WHERE " + rows + ")";
+     }
+ 
+-    /** The condition on the files table for the rows a caller may see, or null for none. */
+-    public static String rowClause(int caller, boolean callerSeparated,
+-            List<Integer> separatedUsers) {
++    /**
++     * The condition on the files table for the rows a caller may see. {@code self} is the user of this provider,
++     * {@code sharedProfiles} the profiles that share its rows and are no slot.
++     */
++    public static String rowClause(int caller, boolean callerSeparated, int self,
++            List<Integer> sharedProfiles) {
+         if (callerSeparated) {
+             return "_user_id=" + caller;
+         }
+-        if (separatedUsers.isEmpty()) {
+-            return null;
+-        }
+-        // Use ifnull(_user_id, 0) so rows with SQL NULL _user_id are not dropped by NOT IN (AP-09).
+-        final StringJoiner ids = new StringJoiner(",", "ifnull(_user_id, 0) NOT IN (", ")");
+-        for (int user : separatedUsers) {
++        // AP-AUD-04: the ids that may be seen are named, not those that may not, so a removed slot whose rows are still
++        // there is hidden without anything remembering it. A row with SQL NULL _user_id counts as our own (AP-09).
++        final StringJoiner ids = new StringJoiner(",", "ifnull(_user_id, " + self + ") IN (", ")");
++        ids.add(Integer.toString(self));
++        for (int user : sharedProfiles) {
+             ids.add(Integer.toString(user));
+         }
+         return ids.toString();
+-- 
+2.47.3
+

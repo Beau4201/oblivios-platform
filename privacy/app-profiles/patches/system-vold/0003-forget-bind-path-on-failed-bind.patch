@@ -1,0 +1,34 @@
+From 1588f86ea066bd1823818d3403ea4eb4de283289 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:29:15 +0100
+Subject: [PATCH] app-profiles: forget the bind path when the reverse bind
+ fails (AP-AUD-06)
+
+The guard unmounted the first bind, and the shared volume kept its path in
+the map, so a later unmount worked on a path that was no longer mounted.
+No run reaches it: it needs a bind mount that fails on a device.
+
+Consumers: unbindSharedStorageMountPath takes the one entry of this user;
+the entries of other slots stay.
+Same pattern: the other failures in mountFuseBindMounts come before a map
+entry is made.
+---
+ model/EmulatedVolume.cpp | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/model/EmulatedVolume.cpp b/model/EmulatedVolume.cpp
+index 73b0ec5..fa18d63 100644
+--- a/model/EmulatedVolume.cpp
++++ b/model/EmulatedVolume.cpp
+@@ -247,6 +247,8 @@ status_t EmulatedVolume::mountFuseBindMounts() {
+         // And vice-versa
+         status = bindMountVolume(*sharedVol, pathsToUnmount);
+         if (status != OK) {
++            // ObliviOS (AP-AUD-06): the guard unmounts the first bind, but the other volume still holds its path.
++            sharedVol->unbindSharedStorageMountPath(userId);
+             return status;
+         }
+     }
+-- 
+2.47.3
+

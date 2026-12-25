@@ -1,0 +1,99 @@
+From 772b5d50fc7514f498adfe45b92509a6a8d8a435 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:23:52 +0100
+Subject: [PATCH] app-profiles: remember separated users across restarts
+ (AP-AUD-04)
+
+The set lived in memory, so after a restart a removed slot was unknown while its
+rows could remain, and a purge at start left a window. Keep the ids in the
+provider's preferences instead.
+
+Consumers: isSeparatedUser and getSeparatedUserIds read the set as before.
+Same pattern: USER_REMOVED and idle maintenance purge the rows as before.
+Kept: ids are only added; a reused id stays separated, which is closed.
+Failures: a lost write leaves what the next update() reads from the user list.
+No test reaches UserCache.
+---
+ .../providers/media/MediaProvider.java        |  4 ---
+ .../providers/media/util/UserCache.java       | 26 +++++++++++++++++--
+ 2 files changed, 24 insertions(+), 6 deletions(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index b67aded..5a8355b 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -1763,10 +1763,6 @@ public class MediaProvider extends ContentProvider {
+             attachVolume(volume, /* validate */ false, /* volumeState */ null);
+         }
+ 
+-        // ObliviOS (ADR-442, AP-AUD-04): a removed user that this process did not live to be told of is in no user list
+-        // any more, so its rows are purged now and not at the next idle maintenance.
+-        BackgroundThread.getExecutor().execute(() -> cleanMediaFilesForRemovedUser(new CancellationSignal()));
+-
+         // Watch for performance-sensitive activity
+         appOpsManager.startWatchingActive(new String[] {
+                 AppOpsManager.OPSTR_CAMERA
+diff --git a/src/com/android/providers/media/util/UserCache.java b/src/com/android/providers/media/util/UserCache.java
+index 7476a04..d7b4606 100644
+--- a/src/com/android/providers/media/util/UserCache.java
++++ b/src/com/android/providers/media/util/UserCache.java
+@@ -24,6 +24,7 @@ import static com.android.providers.media.util.Logging.TAG;
+ import android.annotation.SuppressLint;
+ import android.app.admin.DevicePolicyManager;
+ import android.content.Context;
++import android.content.SharedPreferences;
+ import android.content.pm.ApplicationInfo;
+ import android.content.pm.PackageManager;
+ import android.os.Process;
+@@ -85,9 +86,20 @@ public class UserCache {
+     @GuardedBy("mLock")
+     private final Set<Integer> mKnownProfileIds = new HashSet<>();
+ 
++    // ObliviOS (ADR-442, AP-AUD-04): the rows of a removed slot can outlive the process that knew it was a slot, so the
++    // separated ids are kept across restarts. An id is never taken out: one that is given again stays separated.
++    private static final String PREFS_SEPARATED = "app_profile_separation";
++    private static final String KEY_SEPARATED = "separated_users";
++
+     public UserCache(Context context) {
+         mContext = context;
+         mUserManager = context.getSystemService(UserManager.class);
++        final SharedPreferences prefs = context.getSharedPreferences(PREFS_SEPARATED, Context.MODE_PRIVATE);
++        synchronized (mLock) {
++            for (String id : prefs.getStringSet(KEY_SEPARATED, new HashSet<>())) {
++                mSeparatedUsers.add(Integer.parseInt(id));
++            }
++        }
+ 
+         update();
+     }
+@@ -116,8 +128,8 @@ public class UserCache {
+             for (UserHandle profile : profiles) {
+                 if (!profile.equals(mContext.getUser())) {
+                     mKnownProfileIds.add(profile.getIdentifier());
+-                    if (sharesMediaProviderOnly(profile)) {
+-                        mSeparatedUsers.add(profile.getIdentifier());
++                    if (sharesMediaProviderOnly(profile) && mSeparatedUsers.add(profile.getIdentifier())) {
++                        saveSeparatedUsers();
+                     }
+                     // Check if it's unlocked, and it's a profile that shares media with us
+                     if (isUnlockedAndMediaSharedWithParent(profile)) {
+@@ -128,6 +140,16 @@ public class UserCache {
+         }
+     }
+ 
++    @GuardedBy("mLock")
++    private void saveSeparatedUsers() {
++        final Set<String> ids = new HashSet<>();
++        for (int id : mSeparatedUsers) {
++            ids.add(Integer.toString(id));
++        }
++        mContext.getSharedPreferences(PREFS_SEPARATED, Context.MODE_PRIVATE).edit()
++                .putStringSet(KEY_SEPARATED, ids).apply();
++    }
++
+     private boolean isUnlockedAndMediaSharedWithParent(@NonNull UserHandle profile) {
+         Context userContext = getContextForUser(profile);
+         UserManager userManager = userContext.getSystemService(UserManager.class);
+-- 
+2.47.3
+

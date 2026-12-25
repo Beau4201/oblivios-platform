@@ -1,0 +1,41 @@
+From 3aa543a48192e8b74ee3e9c4eb0b235914964909 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:23:51 +0100
+Subject: [PATCH] app-profiles: apply the separation after the table is chosen
+ (AP-AUD-02)
+
+The clause ran before the switch that names each URI's table, so the filtered
+audio views were overwritten by the unfiltered ones.
+
+Consumers: getQueryBuilder is the only caller of appendUserSeparationQuery.
+Same pattern: the other clauses it appends do not depend on the order.
+No host test reaches getQueryBuilder; a query on a running image is the proof.
+---
+ src/com/android/providers/media/MediaProvider.java | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index cfa4ebb..b67aded 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -6798,7 +6798,6 @@ public class MediaProvider extends ContentProvider {
+ 
+         appendAccessCheckQuery(qb, forWrite, uri, match, extras, volumeName,
+                 includedDefaultDirectoriesOptional);
+-        appendUserSeparationQuery(qb, forWrite, uri, match);
+ 
+         switch (match) {
+             case IMAGES_MEDIA_ID:
+@@ -7192,6 +7191,9 @@ public class MediaProvider extends ContentProvider {
+             }
+         }
+ 
++        // ObliviOS (AP-AUD-02): after the switch, which names the table of each URI: the audio views are replaced here.
++        appendUserSeparationQuery(qb, forWrite, uri, match);
++
+         return qb;
+     }
+ 
+-- 
+2.47.3
+

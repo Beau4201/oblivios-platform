@@ -1,0 +1,99 @@
+From 792033bebfe0569ec551ff998f2448813c43221a Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:16:09 +0100
+Subject: [PATCH] app-profiles: disable a package that cannot be closed at boot
+ (AP-AUD-01)
+
+Leaving it out of the store still let it run in the slot. Disable it there until
+its policies apply.
+
+Consumers: the new port is called by reconcileOnBoot only.
+Same pattern: createProfile uninstalls instead; unchanged.
+Kept: the disabled state lasts until a boot applies the policies.
+Failures: a failing disable is logged and the next boot retries.
+---
+ .../server/appprofiles/AppProfilesController.java    |  4 ++++
+ .../server/appprofiles/AppProfilesService.java       | 12 ++++++++++++
+ .../appprofiles/AppProfilesControllerTest.java       |  6 ++++++
+ 3 files changed, 22 insertions(+)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index 73c7c72..d7c181f 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -57,6 +57,7 @@ public final class AppProfilesController {
+         void applyInitialContactsPolicy(String packageName, int slotUserId);
+         void applyInitialCompartmentsPolicy(String packageName, int slotUserId, int compartmentsProfile);
+         void removeCompartmentsPolicy(String packageName, int slotUserId);
++        void setPackageEnabledInSlot(String packageName, int slotUserId, boolean enabled);
+         void persistStore(byte[] encoded);
+         byte[] loadStore();
+         Map<Integer, Boolean> listLiveSlotsGms();
+@@ -122,7 +123,10 @@ public final class AppProfilesController {
+                 try {
+                     mPorts.applyInitialStoragePolicy(rec.packageName, rec.slotUserId, false);
+                     mPorts.applyInitialContactsPolicy(rec.packageName, rec.slotUserId);
++                    // Compartments needs no call: an app without an entry follows the defaults, which are never Trusted.
++                    mPorts.setPackageEnabledInSlot(rec.packageName, rec.slotUserId, true);
+                 } catch (RuntimeException e) {
++                    mPorts.setPackageEnabledInSlot(rec.packageName, rec.slotUserId, false);
+                     reconciled = reconciled.withoutProfile(rec.profileId);
+                 }
+             }
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index 36947ca..6a883aa 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -673,6 +673,18 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+             }
+         }
+ 
++        @Override
++        public void setPackageEnabledInSlot(String packageName, int slotUserId, boolean enabled) {
++            try {
++                AppGlobals.getPackageManager().setApplicationEnabledSetting(packageName,
++                        enabled ? PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
++                                : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
++                        0, slotUserId, mContext.getPackageName());
++            } catch (RemoteException | RuntimeException e) {
++                Slog.e(TAG, "Failed to set " + packageName + "@" + slotUserId + " enabled=" + enabled, e);
++            }
++        }
++
+         @Override
+         public boolean uninstallPackageFromSlot(String packageName, int slotUserId) {
+             final IPackageManager ipm = AppGlobals.getPackageManager();
+diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+index 835c55d..b5fb5fd 100644
+--- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
++++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+@@ -154,6 +154,10 @@ public final class AppProfilesControllerTest {
+             if (failCompartmentsPolicy) throw new IllegalStateException("compartments policy failed");
+         }
+ 
++        @Override public void setPackageEnabledInSlot(String pkg, int slotUserId, boolean enabled) {
++            events.add("enabled:" + pkg + "@" + slotUserId + ":" + enabled);
++        }
++
+         @Override public void removeCompartmentsPolicy(String pkg, int slotUserId) {
+             events.add("removeCompartments:" + pkg + "@" + slotUserId);
+         }
+@@ -482,6 +486,7 @@ public final class AppProfilesControllerTest {
+         AppProfilesController afterBoot = new AppProfilesController(ports);
+         afterBoot.reconcileOnBoot();
+         check(afterBoot.getProfile(0, "org.signal", 11) == null, "a package without its policies is not taken in");
++        check(ports.events.contains("enabled:org.signal@11:false"), "and cannot run meanwhile");
+         check(!ports.events.contains("removeSlot:11"), "its slot stays");
+ 
+         ports.events.clear();
+@@ -492,6 +497,7 @@ public final class AppProfilesControllerTest {
+         check(ports.events.contains("contacts:org.signal@11"), "and no contacts");
+         check(!ports.events.toString().contains("com.whatsapp"), "a recorded profile is left as the owner set it");
+         check(afterBoot.getProfile(0, "org.signal", 11) != null, "and is then taken in");
++        check(ports.events.contains("enabled:org.signal@11:true"), "and runs again");
+ 
+         ports.events.clear();
+         ports.persisted = new byte[] { 1, 2, 3 };
+-- 
+2.47.3
+

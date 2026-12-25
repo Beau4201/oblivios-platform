@@ -1,0 +1,102 @@
+From 83dd9be44e8599836e2aa6cb206f5c73c631beb1 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:13:53 +0100
+Subject: [PATCH] app-profiles: close a package taken in at boot (AP-AUD-01)
+
+A readable store that does not name an installed package means it never got its
+policies. Apply the closed storage and contact policies before taking it in.
+
+Consumers: reconcileOnBoot is called by AppProfilesService.onBootReady only.
+Same pattern: createProfile writes the store after the policies; unchanged.
+States: valid store, lost or corrupt store, failing policy.
+Failures: a failing policy leaves the package out of the store until the next boot.
+---
+ .../appprofiles/AppProfilesController.java    | 18 ++++++++++
+ .../AppProfilesControllerTest.java            | 34 +++++++++++++++++++
+ 2 files changed, 52 insertions(+)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index 24b8fa4..73c7c72 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -6,6 +6,7 @@ import com.android.server.appprofiles.AppProfilesStore.SlotRecord;
+ import com.android.server.appprofiles.SlotAllocator.Allocation;
+ 
+ import java.util.ArrayList;
++import java.util.Arrays;
+ import java.util.List;
+ import java.util.Locale;
+ import java.util.Map;
+@@ -110,6 +111,23 @@ public final class AppProfilesController {
+             }
+         }
+ 
++        // ObliviOS (ADR-371): a package that a readable store does not name was never given its policies, a creation that a
++        // restart cut off or an install inside the slot: it is closed before it is taken in, and left out until that holds.
++        // With a lost store nothing is changed, so that the owner's choices stay. An empty store can decode to EMPTY too.
++        if (loaded != AppProfilesStore.EMPTY || Arrays.equals(raw, AppProfilesStore.EMPTY.encode())) {
++            for (AppProfileRecord rec : new ArrayList<>(reconciled.profiles())) {
++                if (loaded.profileFor(rec.packageName, rec.slotUserId) != null) {
++                    continue;
++                }
++                try {
++                    mPorts.applyInitialStoragePolicy(rec.packageName, rec.slotUserId, false);
++                    mPorts.applyInitialContactsPolicy(rec.packageName, rec.slotUserId);
++                } catch (RuntimeException e) {
++                    reconciled = reconciled.withoutProfile(rec.profileId);
++                }
++            }
++        }
++
+         byte[] encoded = reconciled.encode();
+         mPorts.persistStore(encoded);
+         mStore = reconciled;
+diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+index 53fd3e5..835c55d 100644
+--- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
++++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+@@ -466,7 +466,41 @@ public final class AppProfilesControllerTest {
+         check(afterBoot.getProfile(0, "com.whatsapp", 11) != null, "its profile is kept");
+     }
+ 
++    /**
++     * AP-AUD-01: a restart between the install and the write of the store leaves a package in a slot that no record names.
++     * It gets the initial policies before it is taken in; with a lost store the owner's choices are left alone.
++     */
++    private static void bootClosesAPackageThatCreationLeftOpen() {
++        FakePorts ports = new FakePorts();
++        ports.user0Installed.add("com.whatsapp");
++        AppProfilesController ctrl = new AppProfilesController(ports);
++        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true, false, 1);
++        ports.slotApps.get(11).add("org.signal");
++
++        ports.events.clear();
++        ports.failContactsPolicy = true;
++        AppProfilesController afterBoot = new AppProfilesController(ports);
++        afterBoot.reconcileOnBoot();
++        check(afterBoot.getProfile(0, "org.signal", 11) == null, "a package without its policies is not taken in");
++        check(!ports.events.contains("removeSlot:11"), "its slot stays");
++
++        ports.events.clear();
++        ports.failContactsPolicy = false;
++        afterBoot = new AppProfilesController(ports);
++        afterBoot.reconcileOnBoot();
++        check(ports.events.contains("storage:org.signal@11:false"), "the taken in package gets closed storage");
++        check(ports.events.contains("contacts:org.signal@11"), "and no contacts");
++        check(!ports.events.toString().contains("com.whatsapp"), "a recorded profile is left as the owner set it");
++        check(afterBoot.getProfile(0, "org.signal", 11) != null, "and is then taken in");
++
++        ports.events.clear();
++        ports.persisted = new byte[] { 1, 2, 3 };
++        new AppProfilesController(ports).reconcileOnBoot();
++        check(ports.events.isEmpty(), "a lost store changes no policy");
++    }
++
+     public static void main(String[] args) throws Exception {
++        bootClosesAPackageThatCreationLeftOpen();
+         bootKeepsASlotThatCouldNotBeListed();
+         readsDoNotWaitForAWrite();
+         startSlotsStartsEverySlotAfterBoot();
+-- 
+2.47.3
+

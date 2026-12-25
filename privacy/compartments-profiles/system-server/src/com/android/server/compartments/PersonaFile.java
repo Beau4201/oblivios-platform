@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
  * telephony, Wi-Fi, Bluetooth and connectivity code read it, each with its own copy of this class, because they are other class
  * loaders or processes (a check of the package keeps the copies equal). Pure Java, no import beyond {@code java.util}.
  *
- * <p>Format: {@code s} and the 16 lower-case hex digits of the salt, then one line {@code p UID PLACE} for each ordinary app
+ * <p>Format: the header line {@code v 1}, never the salt, then one line {@code p UID PLACE} for each ordinary app
  * uid that has a persona, in uid order, then one line {@code n UID} for each Isolated app uid that has a persona but no place
  * (no place data, or no country to choose a place in), in uid order, every line ended by a newline, at most 8192 lines. A uid
  * belongs to an ordinary app of some user ({@code uid % 100000} in 10000..19999) and a place is a positive number of
