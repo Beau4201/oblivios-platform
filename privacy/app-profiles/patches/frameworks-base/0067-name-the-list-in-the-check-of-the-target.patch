@@ -1,0 +1,34 @@
+From 862479665045b2f3daeeb3caeb9ab00e1a750dfe Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 19:05:51 +0100
+Subject: [PATCH] app-profiles: name the list in the check of the uninstall
+ target (AP-AUD-47)
+
+The comment of mayNameTarget said that any user can hold the app when an administrator removes it for all. It is one of shownUsers.
+Comment only.
+
+Consumers: none, no code changed.
+Same pattern: usersOfUninstall and removesFromAppSlot name the list already.
+No test: a comment.
+---
+ .../android/packageinstaller/v2/model/UninstallRepository.kt  | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+index fd22314..b726bad 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+@@ -215,8 +215,8 @@ class UninstallRepository(private val context: Context) {
+     /**
+      * ObliviOS (ADR-529): whether this screen may say that the target exists. The lookup matches every user of the device with
+      * the rights of this installer, so a question or a refusal with its name would tell what a hidden or another user holds.
+-     * The user that the request is about has to hold it, or any user when an administrator removes it for all. A locked
+-     * Private Space does not count. The answer to everything else is the one for an unknown package, also to a request that
++     * The user that the request is about has to hold it, or one of shownUsers when an administrator removes it for all. A
++     * locked Private Space does not count. The answer to everything else is the one for an unknown package, also to a request that
+      * names a user: the id of a locked Private Space answers like one that is not in use (AP-AUD-34).
+      */
+     private fun mayNameTarget(): Boolean {
+-- 
+2.47.3
+
