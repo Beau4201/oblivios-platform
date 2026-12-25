@@ -23,8 +23,9 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`), ADR-456 (`2026-12-15-setup-s
 | `0013-keep-the-sub-pages-of-a-slot-app-out-of-the-slot.patch` | Delta-review fix (`AP-REV-27`) | `SubSettingLauncher` started a sub-page as the user of the app; in a slot every Settings component is disabled (ADR-479), so a tap on a slot app's conversation crashed Settings. `AppSlotPageRouting`: the app, channel and conversation notification pages open in the current user (they read the uid of their arguments); every other sub-page asked for a slot does not open, because it reads the current user's package. Host copy and test in `privacy/app-profiles/settings/` (`7 checks passed`, `7 of 7 mutants killed`); `javac` as for `0012`. The wiring in `SubSettingLauncher` has no host test and `SubSettingLauncherTest` was not run. Landed on the emulator tree 2026-12-17 (`packages/apps/Settings` `f2d4ea24f0c5` to `7c8e48145e03`); not built. |
 | `0014-app-profiles-pages-as-settings-pages.patch` | Design ADR-507 | The setup-style screens become Settings pages: overview, choice of an app, add page, profile page, delete dialog and two explanation pages (`AppProfilesPageActivity`, `AppProfilesPageFragment`). The exported activities keep their names, permission and extras; the new ones are not exported. The delete dialog no longer says that the files are erased. Applies after `0013`. Landed on the emulator tree 2026-12-24; not built. |
 
-The uninstall choice is in `AppUninstallButton` of Settings, not in `PackageInstaller` as `packages-modules-permission/SOURCE.md`
-planned: Settings starts the uninstall and knows the profiles, and `PackageInstaller` has no reason to call the service.
+The choice which copies to uninstall is in `AppUninstallButton` of Settings, not in `PackageInstaller` as
+`packages-modules-permission/SOURCE.md` planned: Settings starts that uninstall and knows the profiles. `PackageInstaller` asks
+the service one thing since `frameworks-base` `0050`: which profile the copy in a slot is, to open "Delete profile" for it.
 The page of a profile in App Info still shows the app's own name as its header, not "Work Messenger": that header is drawn by
 SettingsLib's `AppInfoProvider` and is not part of this patch.
 
