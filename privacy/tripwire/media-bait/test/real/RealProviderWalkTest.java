@@ -85,7 +85,8 @@ public class RealProviderWalkTest {
         private File mPhoto;
         /** What the photo holds or held; null when nothing is the photo any more. */
         private byte[] mContent;
-        private Watch mWatch;
+        /** The one gallery that looks: that of a walk before this one would look at each change too. */
+        private static Watch sWatch;
         private final Picker mPicker = new Picker();
         private boolean mDying;
         private boolean mGone;
@@ -135,7 +136,7 @@ public class RealProviderWalkTest {
         @Override public String broken() {
             try {
                 if (mBroken == null) {
-                    if (!BARE) mWatch.check();
+                    if (!BARE) sWatch.check();
                     check();
                 }
             } catch (Exception | AssertionError e) {
@@ -190,7 +191,7 @@ public class RealProviderWalkTest {
                     }
                     gone();
                 }
-                case PHOTO_BACK -> { mWatch.back(); mPhoto = write(name(), mContent); }
+                case PHOTO_BACK -> { sWatch.back(); mPhoto = write(name(), mContent); }
                 case SWITCHED_OFF -> {
                     TreeSet<String> left = files();
                     if (mPhoto != null) left.remove(mPhoto.getPath());
@@ -212,15 +213,15 @@ public class RealProviderWalkTest {
         }
 
         private void watch() throws Exception {
-            if (mWatch != null) {
-                mHost.context.getContentResolver().unregisterContentObserver(mWatch);
+            if (sWatch != null) {
+                mHost.context.getContentResolver().unregisterContentObserver(sWatch);
             }
-            mWatch = new Watch(mHost);
+            sWatch = new Watch(mHost);
             before();
         }
 
         private void before() throws Exception {
-            mWatch.before(mPhoto == null ? null : Files.getAttribute(mPhoto.toPath(), "unix:ino"), mContent);
+            sWatch.before(mPhoto == null ? null : Files.getAttribute(mPhoto.toPath(), "unix:ino"), mContent);
         }
 
         private void plant() throws Exception {

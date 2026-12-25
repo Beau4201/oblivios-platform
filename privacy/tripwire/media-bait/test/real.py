@@ -173,7 +173,7 @@ def run(what, before=(), label=""):
                *[f"--add-opens=java.base/{package}=ALL-UNNAMED" for package in OPENS],
                "-cp", ":".join(map(str, jars)), MEDIA_CLASS + "Runs", test]
     log = folder / "out.txt"
-    limit = 60 + 2 * int(os.environ.get("TRIPWIRE_WALKS", 60))  # a walk takes about 2 s beside two other groups
+    limit = 60 + int(os.environ.get("TRIPWIRE_WALKS", 60))
     with open(log, "w", encoding="utf-8") as out:
         try:
             code = subprocess.run(command, stdout=out, stderr=subprocess.STDOUT, timeout=limit).returncode
