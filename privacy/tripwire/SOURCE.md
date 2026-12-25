@@ -354,7 +354,8 @@ Limits and assumptions:
 - A later file that gets the freed number with the same size is counted as the photo at an open; MediaProvider leaves its
   row out only until its digest is read, and Files compares the digest before it hides it (`TW3-REV-51`).
 - A new file with other content at the stored path is not the photo; it stays hidden by path until the next arm or switch
-  change (`TW3-REV-42`, ADR-522).
+  change (`TW3-REV-42`, ADR-522). An open of it is counted as an open of the decoy, and Files hides it by path too
+  (`TW3-REV-53` and `-56`, open).
 - A query of a playlist, a genre or the album and artist views is not filtered (`TW3-REV-45`).
 - A question of Files that MediaProvider does not answer leaves the known path; before the first answer it knows none, and
   it asks again after `DECOY_PATH_TTL_MS` (`TW3-REV-52`).
