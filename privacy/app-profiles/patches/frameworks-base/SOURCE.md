@@ -68,12 +68,16 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | `0058-remove-a-slot-with-the-last-app-without-a-profile.patch` | `AP-AUD-39` | A slot stayed until the next boot when the last app that left it had no profile. `onPackageRemovedFromSlot` removes an empty slot for such an app too; one with Google Play stays, as at boot. Host test `aSlotGoesWithAnAppThatHadNoProfile`, red on the code before it, and four mutants. Not landed, not built. |
 | `0059-mark-a-profile-after-its-store-is-written.patch` | `AP-AUD-38` | A creation that failed for an app that was in the slot already left the mark of `0045`, so the next boot started the app with the storage choice of that attempt. The mark goes before the first policy is replaced and is set as the last step, after the store; a failure writes the store without the profile again. Host test `aFailedCreationLeavesNoMark` (six steps, with and without an older mark), red on the code before it, and three mutants. `AppProfilesService` type-checked with a planted error. Not landed, not built. |
 | `0060-say-when-the-closed-defaults-come.patch` | `AP-AUD-40` | Comment only. `startWithPolicies` runs at a boot and for a removal that is handled late, so an app that is installed inside a slot runs without the closed defaults until then; the comment said otherwise. |
+| `0061-keep-the-policies-of-an-earlier-build.patch` | `AP-AUD-35` | A profile that a build before the mark of `0045` made lost its picked files and contacts, its shared-files choice and its level at the first boot. `app_profiles.bin` gets version 2, with the layout of 1; for a store of version 1 a profile that it names, with one of the two scopes on and not switched off, is marked before anything is closed (ADR-531). Host test `aProfileOfAnEarlierBuildKeepsItsPolicies`, red on the code before it, seven mutants, and the walk with an update from the earlier build (`FROM_OLD_BUILD`). `AppProfilesService` type-checked with a planted error. Not landed, not built. |
 
 ## Open after the second delta review (2026-12-25)
 
-Read, not run; the rows are in the App Profiles audit of the foundation repository.
+The rows are in the App Profiles audit of the foundation repository. What stays after `0054` to `0061`:
 
-- `0045`: a profile of an earlier build has no mark and gets the closed defaults at its first boot (`AP-AUD-35`).
+- `0061`: a profile of an earlier build is closed when its owner had switched off both scopes, when its mark cannot be set, or
+  when system_server dies between the first boot and the queued write of the marks (ADR-531). A build before `0061` reads a store
+  of version 2 as empty: after a downgrade the profiles have fallback names.
+- A slot user that a failed creation could not remove is in no list, so it stays until the next boot, also when it is empty.
 - An app that is installed inside a slot runs without the closed defaults until the next boot (behaviour that `AP-AUD-40` names).
 
 ## Apply

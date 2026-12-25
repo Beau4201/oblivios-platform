@@ -28,7 +28,12 @@ import java.util.zip.CRC32C;
  */
 public final class AppProfilesStore {
     public static final int MAGIC = 0x41505231; // "APR1"
-    public static final int VERSION = 1;
+    /**
+     * ObliviOS (ADR-531): 2 has the layout of 1. It says that the build that wrote the store marks an installation when it gives
+     * it its initial policies, so a missing mark means something.
+     */
+    public static final int VERSION = 2;
+    private static final int VERSION_BEFORE_MARK = 1;
     public static final int MAX_SLOTS = 8;
     public static final int MAX_PROFILES = 512;
     public static final int MAX_LABEL_CHARS = 24;
@@ -404,6 +409,11 @@ public final class AppProfilesStore {
         out.write(bytes);
     }
 
+    /** Whether a build before the mark wrote this image. Only {@link #decode} says whether the image is sound. */
+    static boolean isBeforeMark(byte[] bytes) {
+        return bytes != null && bytes.length >= MIN_ENCODED_BYTES && bytes[4] == VERSION_BEFORE_MARK;
+    }
+
     /** Decodes a store image; returns {@link #EMPTY} on any corruption or invariant violation. */
     public static AppProfilesStore decode(byte[] bytes) {
         if (bytes == null || bytes.length < MIN_ENCODED_BYTES || bytes.length > MAX_ENCODED_BYTES) {
@@ -428,7 +438,7 @@ public final class AppProfilesStore {
                 return EMPTY;
             }
             int version = in.readUnsignedByte();
-            if (version != VERSION) {
+            if (version != VERSION && version != VERSION_BEFORE_MARK) {
                 return EMPTY;
             }
             int slotCount = in.readInt();

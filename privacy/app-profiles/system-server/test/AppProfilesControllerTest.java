@@ -5,6 +5,7 @@ import com.android.server.appprofiles.AppProfilesController.Ports;
 import com.android.server.appprofiles.AppProfilesController.ServiceException;
 import com.android.server.appprofiles.AppProfilesStore.AppProfileRecord;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -19,6 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.zip.CRC32C;
 
 /** Host unit tests for {@link AppProfilesController}. */
 public final class AppProfilesControllerTest {
@@ -56,6 +58,9 @@ public final class AppProfilesControllerTest {
         final Set<Integer> unlistedSlots = new HashSet<>();
         /** The installations that have their initial policies, as "package@slot". */
         final Set<String> given = new HashSet<>();
+        /** The installations with scopes of a build before the mark, as "package@slot". */
+        final Set<String> ofEarlierBuild = new HashSet<>();
+        boolean failEarlierRead = false;
         /** Data that an uninstall kept, and the apps that were installed over such data, as "package@slot". */
         final Set<String> keptData = new HashSet<>();
         final Set<String> onKeptData = new HashSet<>();
@@ -185,7 +190,12 @@ public final class AppProfilesControllerTest {
             given.remove(pkg + "@" + slotUserId);
         }
 
-        // No @Override on the next three: fails-before.py also compiles this with the controller of before them.
+        // No @Override on the next four: fails-before.py also compiles this with the controller of before them.
+        public boolean hasPoliciesOfEarlierBuild(String pkg, int slotUserId) {
+            if (failEarlierRead) throw new IllegalStateException("read failed");
+            return ofEarlierBuild.contains(pkg + "@" + slotUserId);
+        }
+
         public void forgetInitialPolicies(String pkg, int slotUserId) {
             events.add("forget:" + pkg + "@" + slotUserId);
             given.remove(pkg + "@" + slotUserId);
@@ -713,6 +723,56 @@ public final class AppProfilesControllerTest {
         }
     }
 
+    /** The store as a build before the mark wrote it: the same layout with version 1. */
+    private static byte[] ofEarlierBuild(byte[] stored) {
+        byte[] out = stored.clone();
+        out[4] = 1;
+        CRC32C crc = new CRC32C();
+        crc.update(out, 0, out.length - 4);
+        ByteBuffer.wrap(out).putInt(out.length - 4, (int) crc.getValue());
+        return out;
+    }
+
+    // AP-AUD-35: a build before the mark gave a new profile its policies, and its owner has chosen since.
+    private static void aProfileOfAnEarlierBuildKeepsItsPolicies() {
+        for (String failing : List.of("", "read", "persist")) {
+            FakePorts ports = new FakePorts();
+            ports.user0Installed.addAll(List.of("com.whatsapp", "org.signal"));
+            AppProfilesController old = new AppProfilesController(ports);
+            old.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true, false, 1);
+            old.createProfile(0, "org.signal", "Play", (byte) 0, (byte) 0, false, false, false, 1);
+            // org.signal was named by the old build after an install inside the slot; org.briar is of a creation that was cut off
+            ports.slotApps.get(11).add("org.briar");
+            ports.ofEarlierBuild.addAll(List.of("com.whatsapp@11", "org.briar@11"));
+            ports.given.clear();
+            ports.persisted = ofEarlierBuild(ports.persisted);
+
+            ports.events.clear();
+            ports.failEarlierRead = failing.equals("read");
+            ports.failPersist = failing.equals("persist");
+            AppProfilesController ctrl = new AppProfilesController(ports);
+            ctrl.reconcileOnBoot();
+            check(ctrl.getProfile(0, "com.whatsapp", 11).label.equals("Work"), "the store of an earlier build is read");
+            boolean closed = ports.policies().stream().anyMatch(e -> e.contains("com.whatsapp@"));
+            check(closed == failing.equals("read"), closed ? "a profile of an earlier build loses what its owner chose"
+                    : "a profile of an earlier build that cannot be read is closed");
+            check(ports.events.contains("enabled:com.whatsapp@11:true"), "a profile of an earlier build starts");
+            check(ports.policies().contains("storage:org.signal@11:false"), "an app that the earlier build only named is closed");
+            check(ports.policies().contains("storage:org.briar@11:false"), "a creation that was cut off is closed");
+
+            ports.failEarlierRead = ports.failPersist = false;
+            ports.events.clear();
+            new AppProfilesController(ports).reconcileOnBoot();
+            check(ports.policies().isEmpty(), "the next boot changes no policy");
+
+            ports.given.clear();
+            ports.events.clear();
+            new AppProfilesController(ports).reconcileOnBoot();
+            check(ports.policies().contains("storage:com.whatsapp@11:false"),
+                    "a store of this build takes nothing over: scopes without the mark are closed");
+        }
+    }
+
     // AP-AUD-39: the last app that leaves a slot can be one that no profile names.
     private static void aSlotGoesWithAnAppThatHadNoProfile() {
         for (boolean play : new boolean[] {false, true}) {
@@ -880,6 +940,7 @@ public final class AppProfilesControllerTest {
     public static void main(String[] args) throws Exception {
         aSlotGoesWithAnAppThatHadNoProfile();
         aFailedCreationLeavesNoMark();
+        aProfileOfAnEarlierBuildKeepsItsPolicies();
         aProfileGoesWithoutTheCompartmentsWrite();
         aNewProfileStartsWithoutKeptData();
         theDeviceIsFollowedWithoutAWrite();

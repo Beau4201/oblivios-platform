@@ -96,7 +96,24 @@ MUTANTS = [
     ("AppProfilesStore.java", "decode skips magic verification",
      "if (magic != MAGIC)", "if (false)"),
     ("AppProfilesStore.java", "decode skips version verification",
-     "if (version != VERSION)", "if (false)"),
+     "if (version != VERSION && version != VERSION_BEFORE_MARK)", "if (false)"),
+    # AP-AUD-35
+    ("AppProfilesStore.java", "decode refuses the store of an earlier build",
+     "if (version != VERSION && version != VERSION_BEFORE_MARK)", "if (version != VERSION)"),
+    ("AppProfilesStore.java", "every store is from before the mark",
+     "bytes[4] == VERSION_BEFORE_MARK;", "true;"),
+    ("AppProfilesStore.java", "no store is from before the mark",
+     "bytes[4] == VERSION_BEFORE_MARK;", "false;"),
+    ("AppProfilesController.java", "an app that the store of an earlier build did not name is taken over",
+     "if (beforeMark && loaded.profileFor(rec.packageName, rec.slotUserId) != null) {", "if (beforeMark) {"),
+    ("AppProfilesController.java", "a profile of an earlier build is not marked",
+     "            if (mPorts.hasPoliciesOfEarlierBuild(packageName, slotUserId)) {\n"
+     "                mPorts.noteInitialPolicies(packageName, slotUserId);\n            }\n", ""),
+    ("AppProfilesController.java", "an app without policies is taken over",
+     "            if (mPorts.hasPoliciesOfEarlierBuild(packageName, slotUserId)) {\n", "            if (true) {\n"),
+    ("AppProfilesController.java", "a profile of an earlier build that cannot be read stops the boot",
+     "        } catch (RuntimeException ignored) {\n        }\n    }\n\n    /**\n     * ObliviOS (ADR-371): an app of a slot",
+     "        } catch (RuntimeException e) {\n            throw e;\n        }\n    }\n\n    /**\n     * ObliviOS (ADR-371): an app of a slot"),
     # Equivalent mutants not listed: slotCount > MAX_SLOTS and profileCount > MAX_PROFILES in decode()
     # are fast-reject DoS guards before reading; withSlot() and withProfile() enforce the same bounds.
     ("AppProfilesStore.java", "decode accepts invalid gmsByte",

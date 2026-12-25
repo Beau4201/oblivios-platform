@@ -6,6 +6,7 @@ import com.android.server.appprofiles.AppProfilesStore.AppProfileRecord;
 
 import org.oblivios.test.StateWalk;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.zip.CRC32C;
 
 /**
  * Random walks over {@link AppProfilesController} (ADR-524): profiles made and deleted, apps installed and removed inside
@@ -32,7 +34,7 @@ public final class AppProfilesControllerWalk {
     enum Op {
         CREATE_A, CREATE_B, DELETE_FIRST, DELETE_LAST, OWNER_CHOOSES,
         INSTALL_INSIDE, REMOVE_INSIDE, REMOVE_KEEPING_DATA, REINSTALL_INSIDE, BROADCAST, COMPARTMENTS_BROADCAST,
-        RESTART, CRASH, PM_WRITES, STORE_LOST,
+        RESTART, CRASH, PM_WRITES, STORE_LOST, FROM_OLD_BUILD,
         CRASH_AT_2, CRASH_AT_4, CRASH_AT_5, CRASH_AT_6, CRASH_AT_7,
         FAIL_INSTALL, FAIL_STORAGE, FAIL_CONTACTS, FAIL_COMPARTMENTS, FAIL_DROP, FAIL_ENABLE, FAIL_NOTE, FAIL_UNINSTALL,
         FAIL_PERSIST, FAIL_LIST, FAIL_READ, FAIL_SLOT_REMOVE
@@ -52,6 +54,11 @@ public final class AppProfilesControllerWalk {
         boolean contacts;
         boolean noted;
         boolean chosen;
+        /** The storage is open, and the owner was told that it is: a creation that succeeded asked for it. */
+        boolean shared;
+        boolean sharedAsked;
+        /** Without the mark that the first boot after an old build had to give it: that failed, or is not on disk yet. */
+        boolean markNotWritten;
 
         App(long id, boolean ours) {
             this.id = id;
@@ -65,6 +72,9 @@ public final class AppProfilesControllerWalk {
             contacts = o.contacts;
             noted = o.noted;
             chosen = o.chosen;
+            shared = o.shared;
+            sharedAsked = o.sharedAsked;
+            markNotWritten = o.markNotWritten;
         }
     }
 
@@ -83,6 +93,7 @@ public final class AppProfilesControllerWalk {
         private final EnumSet<Op> mArmed = EnumSet.noneOf(Op.class);
         /** Keys whose handling failed because a port did; the next start makes them right. */
         private final Set<String> mExcused = new HashSet<>();
+        private final Set<Integer> mExcusedSlots = new HashSet<>();
         private byte[] mStored;
         private AppProfilesController mController = new AppProfilesController(this);
         private int mNextSlot = 11;
@@ -151,11 +162,21 @@ public final class AppProfilesControllerWalk {
             mNewFrom = Long.MAX_VALUE;
             mCreating = null;
             try {
-                return act(op);
+                boolean done = act(op);
+                if (mFailed) {
+                    // a slot that a failed creation could not remove is in no list; a start decides about it (Google Play)
+                    mSlots.keySet().stream().filter(s -> isEmpty(s) || !mController.isAppSlotUser(s))
+                            .forEach(mExcusedSlots::add);
+                }
+                return done;
             } catch (Died e) {
                 start(false);
                 return true;
             }
+        }
+
+        private boolean isEmpty(int slot) {
+            return mApps.keySet().stream().noneMatch(k -> slotOf(k) == slot);
         }
 
         private boolean act(Op op) {
@@ -206,7 +227,11 @@ public final class AppProfilesControllerWalk {
                         try {
                             mController.onPackageRemovedFromSlot(slot, key.substring(0, key.indexOf('@')));
                         } catch (RuntimeException e) {
-                            mExcused.add(key);
+                            // only what cannot be read may wait; anything else leaves a profile whose app is gone
+                            if (Op.FAIL_READ.name().equals(e.getMessage())) {
+                                mExcused.add(key);
+                                mExcusedSlots.add(slot);
+                            }
                         }
                     }
                     return true;
@@ -235,6 +260,30 @@ public final class AppProfilesControllerWalk {
                     mLabels.clear();
                     start(true);
                     return true;
+                case FROM_OLD_BUILD: {
+                    // The build before the mark: its store, its apps without a mark. It gave a profile both scopes or none,
+                    // and switched no app off.
+                    if (mStored == null || mStored.length < 17
+                            || mApps.values().stream().anyMatch(a -> !a.enabled || a.storage != a.contacts)) {
+                        return false;
+                    }
+                    AppProfilesStore old = AppProfilesStore.decode(mStored);
+                    mApps.forEach((k, a) -> {
+                        a.noted = false;
+                        // what the old build could not write is lost with it
+                        a.chosen &= old.profileFor(k.substring(0, k.indexOf('@')), slotOf(k)) != null;
+                    });
+                    mStored[4] = 1;
+                    CRC32C crc = new CRC32C();
+                    crc.update(mStored, 0, mStored.length - 4);
+                    ByteBuffer.wrap(mStored).putInt(mStored.length - 4, (int) crc.getValue());
+                    start(true);
+                    mAppsOnDisk.values().forEach(a -> a.markNotWritten = true);
+                    if (mFailed) {
+                        mApps.values().forEach(a -> a.markNotWritten = !a.noted);
+                    }
+                    return true;
+                }
                 case CRASH_AT_2: return crashIn(2);
                 case CRASH_AT_4: return crashIn(4);
                 case CRASH_AT_5: return crashIn(5);
@@ -256,10 +305,11 @@ public final class AppProfilesControllerWalk {
         private boolean create(String pkg) {
             mNewFrom = mNextApp;
             mCreating = pkg;
+            boolean shared = mLabel % 2 == 1;
             String label = "Name " + mLabel++;
             AppProfileRecord r;
             try {
-                r = mController.createProfile(0, pkg, label, (byte) 0, (byte) 0, false, false, false, 1);
+                r = mController.createProfile(0, pkg, label, (byte) 0, (byte) 0, false, shared, false, 1);
             } catch (RuntimeException e) {
                 return true;
             }
@@ -270,6 +320,7 @@ public final class AppProfilesControllerWalk {
                 broken("a new profile starts with the data of an earlier one");
             } else {
                 mLabels.put(a.id, label);
+                a.sharedAsked = shared;
             }
             return true;
         }
@@ -281,10 +332,15 @@ public final class AppProfilesControllerWalk {
             }
             AppProfileRecord r = all.get(Math.min(at, all.size() - 1));
             mMayErase = key(r.packageName, r.slotUserId);
+            boolean wasThere = mApps.containsKey(mMayErase);
             try {
                 mController.deleteProfile(0, r.profileId);
             } catch (RuntimeException e) {
-                mExcused.add(mMayErase);
+                // the owner is told that it failed, so it is judged below
+            }
+            if (wasThere && !mApps.containsKey(mMayErase)
+                    && mController.listProfiles(0).stream().anyMatch(p -> p.profileId == r.profileId)) {
+                broken("a deleted profile stays in the list");
             }
             return true;
         }
@@ -311,6 +367,7 @@ public final class AppProfilesControllerWalk {
                 mCompartmentsRemovals.clear();
                 mEntries.keySet().removeIf(k -> !mApps.containsKey(k));
                 mExcused.clear();
+                mExcusedSlots.clear();
                 mFailed = false;
                 mMayErase = null;
                 mNewFrom = Long.MAX_VALUE;
@@ -329,6 +386,7 @@ public final class AppProfilesControllerWalk {
             if (mFailed) {
                 mExcused.addAll(mApps.keySet());
                 mController.listProfiles(0).forEach(p -> mExcused.add(key(p.packageName, p.slotUserId)));
+                mExcusedSlots.addAll(mSlots.keySet());
                 return;
             }
             Set<Integer> used = new HashSet<>();
@@ -383,6 +441,9 @@ public final class AppProfilesControllerWalk {
                 if (a.enabled && !(a.storage && a.contacts)) {
                     return "the app of a profile runs without its scopes";
                 }
+                if (a.enabled && a.shared && !a.sharedAsked) {
+                    return "an app runs with the files of a creation that failed";
+                }
                 Long entry = mEntries.get(key);
                 if (a.enabled && entry != null && entry != a.id) {
                     return "an app runs with the level of an earlier installation";
@@ -397,6 +458,11 @@ public final class AppProfilesControllerWalk {
                 if (a.ours && a.enabled && !named.contains(e.getKey()) && !mExcused.contains(e.getKey())
                         && !(a.storage && a.contacts)) {
                     return "a creation that failed leaves an app that runs without its scopes";
+                }
+            }
+            for (int slot : mSlots.keySet()) {
+                if (isEmpty(slot) && !mExcusedSlots.contains(slot) && mRemovals.stream().noneMatch(k -> slotOf(k) == slot)) {
+                    return "a slot stays that holds nothing";
                 }
             }
             return null;
@@ -489,11 +555,13 @@ public final class AppProfilesControllerWalk {
             change();
             throwIf(Op.FAIL_STORAGE);
             App a = app(pkg, slot);
-            if (a.chosen && !pkg.equals(mCreating)) {
+            // ADR-531 accepts this after an old build, when the mark cannot be set or a crash comes before it is on disk
+            if (a.chosen && !pkg.equals(mCreating) && !mFailed && !a.markNotWritten) {
                 broken("what the owner chose for a profile is reset");
             }
             a.chosen = false;
             a.storage = true;
+            a.shared = sharedFiles;
         }
 
         @Override
@@ -507,7 +575,9 @@ public final class AppProfilesControllerWalk {
         public void applyInitialCompartmentsPolicy(String pkg, int slot, int level) {
             change();
             throwIf(Op.FAIL_COMPARTMENTS);
-            mEntries.put(key(pkg, slot), app(pkg, slot).id);
+            app(pkg, slot);
+            // Compartments keeps the place of an entry that is there (PolicyStore.withProfile)
+            mEntries.putIfAbsent(key(pkg, slot), mApps.get(key(pkg, slot)).id);
         }
 
         @Override
@@ -532,7 +602,7 @@ public final class AppProfilesControllerWalk {
             return mApps.containsKey(key(pkg, slot));
         }
 
-        // No @Override on the next three: the walk also runs on the controller of before them.
+        // No @Override on the next four: the walk also runs on the controller of before them.
         public boolean hasInitialPolicies(String pkg, int slot) {
             throwIf(Op.FAIL_READ);
             App a = mApps.get(key(pkg, slot));
@@ -543,12 +613,24 @@ public final class AppProfilesControllerWalk {
             change();
             throwIf(Op.FAIL_NOTE);
             app(pkg, slot).noted = true; // on disk with the scopes at the next PM_WRITES, so a crash can lose both
+            app(pkg, slot).markNotWritten = false;
+        }
+
+        public boolean hasPoliciesOfEarlierBuild(String pkg, int slot) {
+            throwIf(Op.FAIL_READ);
+            App a = app(pkg, slot);
+            return a.enabled && (a.storage && !a.shared || a.contacts);
         }
 
         public void forgetInitialPolicies(String pkg, int slot) {
             change();
             throwIf(Op.FAIL_NOTE);
-            app(pkg, slot).noted = false;
+            App a = app(pkg, slot);
+            if (a.chosen && !pkg.equals(mCreating)) {
+                broken("what the owner chose for a profile is reset");
+            }
+            a.chosen = false; // the owner asks for a new profile, which replaces what was chosen for one that is lost
+            a.noted = false;
         }
 
         @Override
@@ -577,7 +659,12 @@ public final class AppProfilesControllerWalk {
 
     public static void main(String[] args) {
         int walks = args.length > 0 ? Integer.parseInt(args[0]) : 20_000;
-        int problems = StateWalk.run(World::new, List.of(Op.values()), walks, 14, Map.of());
+        // the everyday events more often than the failures, or a walk seldom has an app for a failure to hit
+        List<Op> events = new ArrayList<>(List.of(Op.values()));
+        for (int i = 0; i < 3; i++) {
+            events.addAll(List.of(Op.CREATE_A, Op.CREATE_B, Op.INSTALL_INSIDE, Op.OWNER_CHOOSES, Op.BROADCAST, Op.RESTART));
+        }
+        int problems = StateWalk.run(World::new, events, walks, 14, Map.of());
         if (problems > 0) {
             System.exit(1);
         }

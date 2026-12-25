@@ -1,0 +1,276 @@
+From 96c1086ca8cbec072d219150ed876a45a1207fce Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 17:59:06 +0100
+Subject: [PATCH] app-profiles: keep the policies of a profile of an earlier
+ build (AP-AUD-35)
+
+The mark of the initial policies is new, so a profile that an earlier build made has none. The first boot took it for an app
+without policies: it dropped its Compartments entry and closed both scopes, and the owner lost the picked files and contacts, the
+shared-files choice and the level without being told. The store now has version 2, with the layout of version 1. For a store of
+version 1 the boot first marks each profile that the store names and that has one of the two scopes on, and only then closes what
+has no mark (ADR-531).
+
+Doors: reconcileOnBoot is the only caller of takeOver, and of loadStore and decode. startWithPolicies is unchanged, so
+onPackageRemovedFromSlot closes a new installation as before. createProfile, deleteProfile, updateProfileMetadata,
+setSlotGmsEnabled and startSlots write version 2 through encode and take nothing over; the readers (listProfiles,
+listProfilesForPackage, getProfile, getProfileInternal, listSlots, getActiveSlotUserIds, isAppSlotUser) do not see a version.
+States: a profile with picked or shared files is kept. An app that the earlier build only named after an install inside the slot has
+no scope and is closed. An app that the store does not name (a creation that was cut off) is closed. An app that this class
+switched off after a step that failed is not taken over: the walk found it running with one scope of two.
+Kept: the version byte. After a restart with a store that could not be written it is still 1, and the same profiles are taken over
+again. The mark goes with an uninstall.
+Failures: a profile that cannot be read or marked is closed and keeps its data. A crash between the write of the store and the
+queued write of the marks closes it too; a profile with both scopes switched off by its owner cannot be told from one without
+policies and is closed. A store of any other version is still read as empty, also by the earlier build after a downgrade.
+Consumers: VERSION in encode and decode; isBeforeMark in reconcileOnBoot; hasPoliciesOfEarlierBuild in takeOver. No other code
+reads app_profiles.bin.
+Same pattern: no other file of the package has a version that a missing mark depends on.
+Tests: aProfileOfAnEarlierBuildKeepsItsPolicies, red before. The walk now updates from the earlier build, asks for shared files, and
+judges empty slots, a delete that failed and the files of a creation that failed; without the repair of AP-AUD-35, 37, 38 or 39 it
+finds the defect of that id. AppProfilesService is type-checked with a planted error; no host test reaches it.
+---
+ .../appprofiles/AppProfilesController.java    | 27 +++++++-
+ .../appprofiles/AppProfilesService.java       | 16 +++++
+ .../server/appprofiles/AppProfilesStore.java  | 14 ++++-
+ .../AppProfilesControllerTest.java            | 63 ++++++++++++++++++-
+ 4 files changed, 116 insertions(+), 4 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index 8c52c49..1048e12 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -69,6 +69,11 @@ public final class AppProfilesController {
+         void noteInitialPolicies(String packageName, int slotUserId);
+         /** Takes that mark away and has it written, before the policies of an installation that was there are replaced. */
+         void forgetInitialPolicies(String packageName, int slotUserId);
++        /**
++         * Whether an installation without the mark has the policies of a build before it: one of the two scopes is on, and this
++         * class did not switch the app off, which that build never did. Throws when it cannot be read.
++         */
++        boolean hasPoliciesOfEarlierBuild(String packageName, int slotUserId);
+         void persistStore(byte[] encoded);
+         byte[] loadStore();
+         Map<Integer, Boolean> listLiveSlotsGms();
+@@ -104,8 +109,10 @@ public final class AppProfilesController {
+ 
+     public synchronized void reconcileOnBoot() {
+         Map<Integer, Set<String>> installed = mPorts.listInstalledThirdPartyBySlot();
++        byte[] stored = mPorts.loadStore();
++        AppProfilesStore loaded = AppProfilesStore.decode(stored);
+         AppProfilesStore reconciled = AppProfilesStore.reconcile(
+-                AppProfilesStore.decode(mPorts.loadStore()),
++                loaded,
+                 mPorts.listLiveSlotsGms(),
+                 installed,
+                 mPorts::nextProfileId,
+@@ -118,7 +125,11 @@ public final class AppProfilesController {
+             }
+         }
+ 
++        boolean beforeMark = AppProfilesStore.isBeforeMark(stored);
+         for (AppProfileRecord rec : reconciled.profiles()) {
++            if (beforeMark && loaded.profileFor(rec.packageName, rec.slotUserId) != null) {
++                takeOver(rec.packageName, rec.slotUserId);
++            }
+             startWithPolicies(rec.packageName, rec.slotUserId);
+         }
+ 
+@@ -128,6 +139,20 @@ public final class AppProfilesController {
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-531): marks a profile that a build before the mark made, so that it keeps the files, the contacts and the
++     * level that its owner chose. That build also named an app that was installed inside the slot, which has no policies. One
++     * that cannot be read or marked is closed like any other app without the mark.
++     */
++    private void takeOver(String packageName, int slotUserId) {
++        try {
++            if (mPorts.hasPoliciesOfEarlierBuild(packageName, slotUserId)) {
++                mPorts.noteInitialPolicies(packageName, slotUserId);
++            }
++        } catch (RuntimeException ignored) {
++        }
++    }
++
+     /**
+      * ObliviOS (ADR-371): an app of a slot without the mark gets the closed defaults before it is started: a creation that was
+      * cut off, an install inside the slot, or scopes that a crash lost. When a step fails, or the mark cannot be read, the app
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index 9320981..adca35b 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -730,6 +730,22 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+             setPoliciesGiven(packageName, slotUserId, false);
+         }
+ 
++        @Override
++        public boolean hasPoliciesOfEarlierBuild(String packageName, int slotUserId) {
++            final GosPackageState state = LocalServices.getService(PackageManagerInternal.class)
++                    .getGosPackageState(packageName, slotUserId);
++            if (!state.hasFlag(GosPackageStateFlag.STORAGE_SCOPES_ENABLED)
++                    && !state.hasFlag(GosPackageStateFlag.CONTACT_SCOPES_ENABLED)) {
++                return false;
++            }
++            try {
++                return AppGlobals.getPackageManager().getApplicationEnabledSetting(packageName, slotUserId)
++                        != PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
++            } catch (RemoteException e) {
++                throw new IllegalStateException(e);
++            }
++        }
++
+         private void setPoliciesGiven(String packageName, int slotUserId, boolean given) {
+             final boolean ok = GosPackageState.edit(packageName, slotUserId)
+                     .setFlagState(GosPackageStateFlag.APP_PROFILE_POLICIES_GIVEN, given)
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesStore.java b/services/core/java/com/android/server/appprofiles/AppProfilesStore.java
+index d0a027d..75ce8f9 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesStore.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesStore.java
+@@ -28,7 +28,12 @@ import java.util.zip.CRC32C;
+  */
+ public final class AppProfilesStore {
+     public static final int MAGIC = 0x41505231; // "APR1"
+-    public static final int VERSION = 1;
++    /**
++     * ObliviOS (ADR-531): 2 has the layout of 1. It says that the build that wrote the store marks an installation when it gives
++     * it its initial policies, so a missing mark means something.
++     */
++    public static final int VERSION = 2;
++    private static final int VERSION_BEFORE_MARK = 1;
+     public static final int MAX_SLOTS = 8;
+     public static final int MAX_PROFILES = 512;
+     public static final int MAX_LABEL_CHARS = 24;
+@@ -404,6 +409,11 @@ public final class AppProfilesStore {
+         out.write(bytes);
+     }
+ 
++    /** Whether a build before the mark wrote this image. Only {@link #decode} says whether the image is sound. */
++    static boolean isBeforeMark(byte[] bytes) {
++        return bytes != null && bytes.length >= MIN_ENCODED_BYTES && bytes[4] == VERSION_BEFORE_MARK;
++    }
++
+     /** Decodes a store image; returns {@link #EMPTY} on any corruption or invariant violation. */
+     public static AppProfilesStore decode(byte[] bytes) {
+         if (bytes == null || bytes.length < MIN_ENCODED_BYTES || bytes.length > MAX_ENCODED_BYTES) {
+@@ -428,7 +438,7 @@ public final class AppProfilesStore {
+                 return EMPTY;
+             }
+             int version = in.readUnsignedByte();
+-            if (version != VERSION) {
++            if (version != VERSION && version != VERSION_BEFORE_MARK) {
+                 return EMPTY;
+             }
+             int slotCount = in.readInt();
+diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+index 3f6e5fd..154d16a 100644
+--- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
++++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+@@ -5,6 +5,7 @@ import com.android.server.appprofiles.AppProfilesController.Ports;
+ import com.android.server.appprofiles.AppProfilesController.ServiceException;
+ import com.android.server.appprofiles.AppProfilesStore.AppProfileRecord;
+ 
++import java.nio.ByteBuffer;
+ import java.util.ArrayList;
+ import java.util.Collections;
+ import java.util.HashMap;
+@@ -19,6 +20,7 @@ import java.util.concurrent.Executors;
+ import java.util.concurrent.Future;
+ import java.util.concurrent.TimeUnit;
+ import java.util.concurrent.TimeoutException;
++import java.util.zip.CRC32C;
+ 
+ /** Host unit tests for {@link AppProfilesController}. */
+ public final class AppProfilesControllerTest {
+@@ -56,6 +58,9 @@ public final class AppProfilesControllerTest {
+         final Set<Integer> unlistedSlots = new HashSet<>();
+         /** The installations that have their initial policies, as "package@slot". */
+         final Set<String> given = new HashSet<>();
++        /** The installations with scopes of a build before the mark, as "package@slot". */
++        final Set<String> ofEarlierBuild = new HashSet<>();
++        boolean failEarlierRead = false;
+         /** Data that an uninstall kept, and the apps that were installed over such data, as "package@slot". */
+         final Set<String> keptData = new HashSet<>();
+         final Set<String> onKeptData = new HashSet<>();
+@@ -185,7 +190,12 @@ public final class AppProfilesControllerTest {
+             given.remove(pkg + "@" + slotUserId);
+         }
+ 
+-        // No @Override on the next three: fails-before.py also compiles this with the controller of before them.
++        // No @Override on the next four: fails-before.py also compiles this with the controller of before them.
++        public boolean hasPoliciesOfEarlierBuild(String pkg, int slotUserId) {
++            if (failEarlierRead) throw new IllegalStateException("read failed");
++            return ofEarlierBuild.contains(pkg + "@" + slotUserId);
++        }
++
+         public void forgetInitialPolicies(String pkg, int slotUserId) {
+             events.add("forget:" + pkg + "@" + slotUserId);
+             given.remove(pkg + "@" + slotUserId);
+@@ -713,6 +723,56 @@ public final class AppProfilesControllerTest {
+         }
+     }
+ 
++    /** The store as a build before the mark wrote it: the same layout with version 1. */
++    private static byte[] ofEarlierBuild(byte[] stored) {
++        byte[] out = stored.clone();
++        out[4] = 1;
++        CRC32C crc = new CRC32C();
++        crc.update(out, 0, out.length - 4);
++        ByteBuffer.wrap(out).putInt(out.length - 4, (int) crc.getValue());
++        return out;
++    }
++
++    // AP-AUD-35: a build before the mark gave a new profile its policies, and its owner has chosen since.
++    private static void aProfileOfAnEarlierBuildKeepsItsPolicies() {
++        for (String failing : List.of("", "read", "persist")) {
++            FakePorts ports = new FakePorts();
++            ports.user0Installed.addAll(List.of("com.whatsapp", "org.signal"));
++            AppProfilesController old = new AppProfilesController(ports);
++            old.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true, false, 1);
++            old.createProfile(0, "org.signal", "Play", (byte) 0, (byte) 0, false, false, false, 1);
++            // org.signal was named by the old build after an install inside the slot; org.briar is of a creation that was cut off
++            ports.slotApps.get(11).add("org.briar");
++            ports.ofEarlierBuild.addAll(List.of("com.whatsapp@11", "org.briar@11"));
++            ports.given.clear();
++            ports.persisted = ofEarlierBuild(ports.persisted);
++
++            ports.events.clear();
++            ports.failEarlierRead = failing.equals("read");
++            ports.failPersist = failing.equals("persist");
++            AppProfilesController ctrl = new AppProfilesController(ports);
++            ctrl.reconcileOnBoot();
++            check(ctrl.getProfile(0, "com.whatsapp", 11).label.equals("Work"), "the store of an earlier build is read");
++            boolean closed = ports.policies().stream().anyMatch(e -> e.contains("com.whatsapp@"));
++            check(closed == failing.equals("read"), closed ? "a profile of an earlier build loses what its owner chose"
++                    : "a profile of an earlier build that cannot be read is closed");
++            check(ports.events.contains("enabled:com.whatsapp@11:true"), "a profile of an earlier build starts");
++            check(ports.policies().contains("storage:org.signal@11:false"), "an app that the earlier build only named is closed");
++            check(ports.policies().contains("storage:org.briar@11:false"), "a creation that was cut off is closed");
++
++            ports.failEarlierRead = ports.failPersist = false;
++            ports.events.clear();
++            new AppProfilesController(ports).reconcileOnBoot();
++            check(ports.policies().isEmpty(), "the next boot changes no policy");
++
++            ports.given.clear();
++            ports.events.clear();
++            new AppProfilesController(ports).reconcileOnBoot();
++            check(ports.policies().contains("storage:com.whatsapp@11:false"),
++                    "a store of this build takes nothing over: scopes without the mark are closed");
++        }
++    }
++
+     // AP-AUD-39: the last app that leaves a slot can be one that no profile names.
+     private static void aSlotGoesWithAnAppThatHadNoProfile() {
+         for (boolean play : new boolean[] {false, true}) {
+@@ -880,6 +940,7 @@ public final class AppProfilesControllerTest {
+     public static void main(String[] args) throws Exception {
+         aSlotGoesWithAnAppThatHadNoProfile();
+         aFailedCreationLeavesNoMark();
++        aProfileOfAnEarlierBuildKeepsItsPolicies();
+         aProfileGoesWithoutTheCompartmentsWrite();
+         aNewProfileStartsWithoutKeptData();
+         theDeviceIsFollowedWithoutAWrite();
+-- 
+2.47.3
+

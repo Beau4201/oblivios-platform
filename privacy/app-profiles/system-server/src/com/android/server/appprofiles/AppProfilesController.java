@@ -69,6 +69,11 @@ public final class AppProfilesController {
         void noteInitialPolicies(String packageName, int slotUserId);
         /** Takes that mark away and has it written, before the policies of an installation that was there are replaced. */
         void forgetInitialPolicies(String packageName, int slotUserId);
+        /**
+         * Whether an installation without the mark has the policies of a build before it: one of the two scopes is on, and this
+         * class did not switch the app off, which that build never did. Throws when it cannot be read.
+         */
+        boolean hasPoliciesOfEarlierBuild(String packageName, int slotUserId);
         void persistStore(byte[] encoded);
         byte[] loadStore();
         Map<Integer, Boolean> listLiveSlotsGms();
@@ -104,8 +109,10 @@ public final class AppProfilesController {
 
     public synchronized void reconcileOnBoot() {
         Map<Integer, Set<String>> installed = mPorts.listInstalledThirdPartyBySlot();
+        byte[] stored = mPorts.loadStore();
+        AppProfilesStore loaded = AppProfilesStore.decode(stored);
         AppProfilesStore reconciled = AppProfilesStore.reconcile(
-                AppProfilesStore.decode(mPorts.loadStore()),
+                loaded,
                 mPorts.listLiveSlotsGms(),
                 installed,
                 mPorts::nextProfileId,
@@ -118,13 +125,31 @@ public final class AppProfilesController {
             }
         }
 
+        boolean beforeMark = AppProfilesStore.isBeforeMark(stored);
         for (AppProfileRecord rec : reconciled.profiles()) {
+            if (beforeMark && loaded.profileFor(rec.packageName, rec.slotUserId) != null) {
+                takeOver(rec.packageName, rec.slotUserId);
+            }
             startWithPolicies(rec.packageName, rec.slotUserId);
         }
 
         follow(reconciled);
         if (mStore.slotCount() >= mNextSlotNumber) {
             mNextSlotNumber = mStore.slotCount() + 1;
+        }
+    }
+
+    /**
+     * ObliviOS (ADR-531): marks a profile that a build before the mark made, so that it keeps the files, the contacts and the
+     * level that its owner chose. That build also named an app that was installed inside the slot, which has no policies. One
+     * that cannot be read or marked is closed like any other app without the mark.
+     */
+    private void takeOver(String packageName, int slotUserId) {
+        try {
+            if (mPorts.hasPoliciesOfEarlierBuild(packageName, slotUserId)) {
+                mPorts.noteInitialPolicies(packageName, slotUserId);
+            }
+        } catch (RuntimeException ignored) {
         }
     }
 
