@@ -3,7 +3,7 @@
 """Verify byte-for-byte parity for Tripwire duplicated sources:
 1. The pure core Java files in system-server/src/ vs patches 0002 to 0010 applied.
 2. The 6 AIDL files in privacy/exit/app/src/com/android/internal/tripwire/ vs patches 0001, 0007 and 0009 applied.
-3. DecoyFile.java in media-bait/src/ vs the MediaProvider patches that hold it.
+3. DecoyFile.java and TripwireBait.java in media-bait/src/ vs the MediaProvider patches applied.
 """
 import pathlib
 import subprocess
@@ -36,12 +36,9 @@ PATCH_0050 = ROOT / "patches" / "frameworks-base" / "0050-mark-no-app-of-a-user-
 PATCH_0052 = ROOT / "patches" / "frameworks-base" / "0052-say-what-is-written-when-no-channel-was-there.patch"
 PATCH_0029 = ROOT / "patches" / "frameworks-base" / "0029-plant-the-decoy-photo-from-its-own-call.patch"
 PATCH_0031 = ROOT / "patches" / "frameworks-base" / "0031-tell-the-app-page-about-contact-scopes.patch"
-DECOY_REL = "src/com/android/providers/media/DecoyFile.java"
-DECOY_SRC = ROOT / "media-bait" / DECOY_REL
+BAIT_RELS = ("src/com/android/providers/media/DecoyFile.java", "src/com/android/providers/media/TripwireBait.java")
+BAIT_SRC = ROOT / "media-bait"
 PATCHES_MP = ROOT / "patches" / "packages-providers-mediaprovider"
-DECOY_PATCHES = ("0016-find-the-decoy-photo-as-a-file.patch", "0017-follow-a-moved-decoy-photo.patch",
-                 "0020-take-only-the-photo-at-its-path.patch", "0021-move-the-volume-walk-into-decoyfile.patch",
-                 "0022-let-no-app-folder-stop-the-walk.patch", "0023-leave-the-app-folders-out-of-the-walk.patch")
 CORE_REL = "services/core/java/com/android/server/tripwire"
 AIDL_REL = "core/java/com/android/internal/tripwire"
 
@@ -97,21 +94,23 @@ def main():
             elif patched.read_bytes() != (EXIT_AIDL / name).read_bytes():
                 mismatches.append(f"{name}: differs between the frameworks-base patches and privacy/exit/app/src")
 
-    # 0016 adds the finding method and the later ones change it
+    # every MediaProvider patch in order; one that holds neither file changes nothing here
     with tempfile.TemporaryDirectory(prefix="tripwire-copies-media-") as td:
-        for name in DECOY_PATCHES:
-            subprocess.run(["git", "apply", f"--include={DECOY_REL}", str(PATCHES_MP / name)], cwd=td, check=True)
-        patched = pathlib.Path(td) / DECOY_REL
-        if not patched.is_file():
-            mismatches.append(f"DecoyFile.java: missing from {DECOY_PATCHES[0]}")
-        elif patched.read_bytes() != DECOY_SRC.read_bytes():
-            mismatches.append("DecoyFile.java: differs between the MediaProvider patches and media-bait/src")
+        for patch in sorted(PATCHES_MP.glob("*.patch")):
+            if any(f" b/{rel}\n" in patch.read_text(encoding="utf-8") for rel in BAIT_RELS):
+                subprocess.run(["git", "apply", *(f"--include={rel}" for rel in BAIT_RELS), str(patch)], cwd=td, check=True)
+        for rel in BAIT_RELS:
+            name, patched = pathlib.Path(rel).name, pathlib.Path(td) / rel
+            if not patched.is_file():
+                mismatches.append(f"{name}: missing from the MediaProvider patches")
+            elif patched.read_bytes() != (BAIT_SRC / rel).read_bytes():
+                mismatches.append(f"{name}: differs between the MediaProvider patches and media-bait/src")
 
     if mismatches:
         for m in mismatches:
             print("FAIL:", m)
         sys.exit(1)
-    print(f"check-copies: OK ({len(CORE_FILES)} core files + {len(AIDL_FILES)} ExitApp AIDL files + DecoyFile match byte-for-byte)")
+    print(f"check-copies: OK ({len(CORE_FILES)} core files + {len(AIDL_FILES)} ExitApp AIDL files + {len(BAIT_RELS)} MediaProvider files match byte-for-byte)")
 
 
 if __name__ == "__main__":
