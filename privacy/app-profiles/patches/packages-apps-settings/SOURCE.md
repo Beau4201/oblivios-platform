@@ -66,6 +66,23 @@ found `@drawable/ic_smartphone`, which does not exist, in one class and two XML 
 `ProfilePageModel` has its host copy and test in `privacy/app-profiles/settings/` (`run.sh` passes, `mutate.py` 9 of 9
 mutants killed). No test reaches the pages. The review of this patch is the owner's.
 
+## Heading of a profile's copy: patch `0015` (2026-12-25)
+
+`0015` heads the App Info page of a profile's copy with the profile and the app, through the title parameter of
+`frameworks-base` `0030`. The name check and the uninstall choice move into `ProfilePageModel`, and the Play row condition
+with them; behaviour is unchanged. Applies to the emulator tree after `frameworks-base` `0030`. Not landed, not built, not seen
+on a screen. Host test `run.sh` passes and `mutate.py` kills 20 of 20 mutants; they cover the model, not that a page calls it.
+No test reaches the heading.
+
+## Three reported findings of the App Info uninstall: patches `0016` to `0018` (2026-12-25)
+
+Each was reported by an automated review and confirmed by reading the source; none was run. `0016`: deleting one profile of a
+package of `config_biometric_protected_package_names` asks for the screen lock, in `DeleteAppProfileActivity`, through which
+App Info, the profile page and Launcher3 delete. The list is empty in the framework resources. `0017`: the dialog that asks
+which copies to uninstall hides non-system overlays. `0018`: `AppProfiles.appLabel` returns the app's name trimmed to one line
+and bidi-isolated; the pages, the dialog and the heading of `0015` use it. The app list of `ChooseAppActivity` keeps
+`loadLabel`. No test reaches these three. Not landed, not built.
+
 ## Apply
 
 ```bash

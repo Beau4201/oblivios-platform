@@ -1,0 +1,85 @@
+From c0d1f010fb9e8989037a0ea170af09004c9b85b0 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 02:07:18 +0100
+Subject: [PATCH 18/18] app-profiles: show an app's name trimmed and isolated
+ in profile texts
+
+The name is the app's choice and went untrimmed into the uninstall dialog and the profile pages, where it could reorder the text around it.
+
+Consumers: every appLabel caller in the pages, the uninstall dialog and the App Info heading.
+Same pattern: the app list of ChooseAppActivity shows the name alone and keeps loadLabel.
+---
+ src/com/android/settings/appprofiles/AppProfiles.java | 11 ++++++++---
+ .../settings/spa/app/appinfo/AppProfilesPreference.kt |  4 +---
+ .../settings/spa/app/appinfo/AppUninstallButton.kt    |  2 +-
+ 3 files changed, 10 insertions(+), 7 deletions(-)
+
+diff --git a/src/com/android/settings/appprofiles/AppProfiles.java b/src/com/android/settings/appprofiles/AppProfiles.java
+index 950f1c1..7fd9eff 100644
+--- a/src/com/android/settings/appprofiles/AppProfiles.java
++++ b/src/com/android/settings/appprofiles/AppProfiles.java
+@@ -18,6 +18,7 @@ import android.graphics.drawable.LayerDrawable;
+ import android.os.RemoteException;
+ import android.os.ServiceManager;
+ import android.os.UserHandle;
++import android.text.BidiFormatter;
+ import android.text.TextUtils;
+ import android.util.Log;
+ 
+@@ -254,11 +255,15 @@ public final class AppProfiles {
+         return layers;
+     }
+ 
+-    /** The name of an app of the owner, or its package name where the app is gone. */
+-    static CharSequence appLabel(Context context, String packageName) {
++    /**
++     * The name of an app of the owner, or its package name where the app is gone. The app chooses the name, so it is trimmed to
++     * one line and isolated: it cannot reorder the text around it.
++     */
++    public static CharSequence appLabel(Context context, String packageName) {
+         PackageManager pm = context.getPackageManager();
+         try {
+-            return pm.getApplicationInfo(packageName, 0).loadLabel(pm);
++            return BidiFormatter.getInstance().unicodeWrap(
++                    pm.getApplicationInfo(packageName, 0).loadSafeLabel(pm).toString());
+         } catch (PackageManager.NameNotFoundException e) {
+             return packageName;
+         }
+diff --git a/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt b/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
+index 66311ed..6eec766 100644
+--- a/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
++++ b/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
+@@ -25,7 +25,6 @@ import com.android.settingslib.spa.framework.compose.LifecycleEffect
+ import com.android.settingslib.spa.framework.compose.LocalNavController
+ import com.android.settingslib.spa.widget.preference.Preference
+ import com.android.settingslib.spa.widget.preference.PreferenceModel
+-import com.android.settingslib.spaprivileged.model.app.rememberAppRepository
+ 
+ /**
+  * The App profiles row of an app's info page (ADR-371, ADR-507). On an app of the owner, "App profiles" opens the profiles of
+@@ -101,8 +100,7 @@ internal fun profileAppInfoTitle(app: ApplicationInfo): String? {
+     var profile by remember(app.packageName, userId) { mutableStateOf(AppProfiles.profileOf(app.packageName, userId)) }
+     LifecycleEffect(onStart = { profile = AppProfiles.profileOf(app.packageName, userId) })
+     val current = profile ?: return null
+-    val appLabel = rememberAppRepository().produceLabel(app).value
+-    return AppProfiles.badgedLabel(context, appLabel, current.label)
++    return AppProfiles.badgedLabel(context, AppProfiles.appLabel(context, app.packageName), current.label)
+ }
+ 
+ /** Asks first, on its own page, then deletes: the profile's data cannot be brought back. */
+diff --git a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
+index 6f39572..72c2a82 100644
+--- a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
++++ b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
+@@ -130,7 +130,7 @@ class AppUninstallButton(private val packageInfoPresenter: PackageInfoPresenter)
+      * confirmation and never passing DELETE_ALL_USERS (which would wipe Private Space / Work Profile copies, AP-06).
+      */
+     private fun askWhichCopiesToUninstall(app: ApplicationInfo, profiles: List<AppProfileInfo>) {
+-        val label = app.loadLabel(context.packageManager)
++        val label = AppProfiles.appLabel(context, app.packageName)
+         val names = AppProfiles.names(context, profiles)
+         var all = false
+         AlertDialog.Builder(context)
+-- 
+2.47.3
+

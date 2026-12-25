@@ -1,0 +1,277 @@
+From cc6b92310063d918f83d746ae02a443883c54a66 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 02:05:32 +0100
+Subject: [PATCH] app-profiles: head the App Info page of a slot copy with its
+ profile
+
+The App Info page of a profile's copy was headed like the owner's copy, so the two could not be told apart. The name check and the uninstall choice move into ProfilePageModel, where host tests reach them; their behaviour is unchanged.
+
+Consumers: ProfileFields.nameProblem keeps its signature for the add and edit pages; ProfilePageModel becomes public for AppUninstallButton; profileAppInfoTitle has one caller, AppInfoSettings.
+Same pattern: the sub-pages of App Info keep the app label.
+---
+ .../appprofiles/AddAppProfileActivity.java    |  3 +-
+ .../appprofiles/EditAppProfileActivity.java   |  2 +-
+ .../settings/appprofiles/ProfileFields.java   | 29 +++++-----
+ .../appprofiles/ProfilePageModel.java         | 53 ++++++++++++++++++-
+ .../spa/app/appinfo/AppInfoSettings.kt        |  2 +-
+ .../spa/app/appinfo/AppProfilesPreference.kt  | 20 +++++++
+ .../spa/app/appinfo/AppUninstallButton.kt     | 32 +++++------
+ 7 files changed, 108 insertions(+), 33 deletions(-)
+
+diff --git a/src/com/android/settings/appprofiles/AddAppProfileActivity.java b/src/com/android/settings/appprofiles/AddAppProfileActivity.java
+index 66718b0..f0b8355 100644
+--- a/src/com/android/settings/appprofiles/AddAppProfileActivity.java
++++ b/src/com/android/settings/appprofiles/AddAppProfileActivity.java
+@@ -161,7 +161,8 @@ public class AddAppProfileActivity extends AppProfilesPageActivity {
+                     getText(R.string.app_profile_contacts_title), getText(R.string.app_profile_contacts_none), null));
+             mAccessCategory.addPreference(identityRow(ctx));
+             // The Play row exists only where Sandboxed Google Play is installed for the owner.
+-            if (AppProfiles.playInstalled(ctx)) {
++            // A new profile gets a slot when it is created.
++            if (ProfilePageModel.showsPlayRow(AppProfiles.playInstalled(ctx), true)) {
+                 SwitchPreferenceCompat play = new SwitchPreferenceCompat(ctx);
+                 play.setPersistent(false);
+                 play.setIcon(icon(R.drawable.ic_app_profile_play));
+diff --git a/src/com/android/settings/appprofiles/EditAppProfileActivity.java b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
+index ba061c4..b9c143e 100644
+--- a/src/com/android/settings/appprofiles/EditAppProfileActivity.java
++++ b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
+@@ -174,7 +174,7 @@ public class EditAppProfileActivity extends AppProfilesPageActivity {
+                     () -> SpaActivity.startSpaActivity(requireContext(),
+                             AppInfoSettingsProvider.INSTANCE.getRoute(p.packageName, p.slotUserId))));
+ 
+-            if (page.slot != null && AppProfiles.playInstalled(ctx)) {
++            if (ProfilePageModel.showsPlayRow(AppProfiles.playInstalled(ctx), page.slot != null)) {
+                 category(0).addPreference(playRow(ctx, page.slot, page.neighbours));
+             }
+ 
+diff --git a/src/com/android/settings/appprofiles/ProfileFields.java b/src/com/android/settings/appprofiles/ProfileFields.java
+index 6b64727..a74d36a 100644
+--- a/src/com/android/settings/appprofiles/ProfileFields.java
++++ b/src/com/android/settings/appprofiles/ProfileFields.java
+@@ -19,8 +19,9 @@ import androidx.annotation.Nullable;
+ 
+ import com.android.settings.R;
+ 
++import java.util.HashMap;
+ import java.util.List;
+-import java.util.Locale;
++import java.util.Map;
+ 
+ /**
+  * The two things the owner gives a profile, shared by the page that adds one and the page of one: the check of its name and
+@@ -49,21 +50,23 @@ final class ProfileFields {
+     @Nullable
+     static String nameProblem(Context ctx, String name, List<AppProfileInfo> siblings, long ownId,
+             CharSequence appLabel) {
+-        if (name.isEmpty()) {
+-            return ctx.getString(R.string.app_profile_name_empty);
+-        }
+-        if (AppProfiles.hasForbiddenLabelChars(name)) {
+-            return ctx.getString(R.string.app_profile_name_invalid);
+-        }
+-        if (name.codePointCount(0, name.length()) > AppProfileDraft.MAX_LABEL_CHARS) {
+-            return ctx.getString(R.string.app_profile_name_long, AppProfileDraft.MAX_LABEL_CHARS);
+-        }
++        Map<Long, String> labels = new HashMap<>();
+         for (AppProfileInfo p : siblings) {
+-            if (p.profileId != ownId && p.label.toLowerCase(Locale.ROOT).equals(name.toLowerCase(Locale.ROOT))) {
++            labels.put(p.profileId, p.label);
++        }
++        switch (ProfilePageModel.nameProblem(name, AppProfiles.hasForbiddenLabelChars(name),
++                AppProfileDraft.MAX_LABEL_CHARS, labels, ownId)) {
++            case EMPTY:
++                return ctx.getString(R.string.app_profile_name_empty);
++            case INVALID:
++                return ctx.getString(R.string.app_profile_name_invalid);
++            case LONG:
++                return ctx.getString(R.string.app_profile_name_long, AppProfileDraft.MAX_LABEL_CHARS);
++            case TAKEN:
+                 return ctx.getString(R.string.app_profile_name_taken, appLabel);
+-            }
++            default:
++                return null;
+         }
+-        return null;
+     }
+ 
+     /** The badge dialog: a tap marks a choice, "Done" gives it to {@code chosen}, "Cancel" changes nothing. */
+diff --git a/src/com/android/settings/appprofiles/ProfilePageModel.java b/src/com/android/settings/appprofiles/ProfilePageModel.java
+index 17f1fed..03622f2 100644
+--- a/src/com/android/settings/appprofiles/ProfilePageModel.java
++++ b/src/com/android/settings/appprofiles/ProfilePageModel.java
+@@ -7,16 +7,67 @@ package com.android.settings.appprofiles;
+ import java.util.ArrayList;
+ import java.util.LinkedHashSet;
+ import java.util.List;
++import java.util.Locale;
++import java.util.Map;
+ import java.util.Set;
+ 
+ /** The decisions of the App profiles pages that need no framework, so a host test can run them. */
+-final class ProfilePageModel {
++public final class ProfilePageModel {
+     private ProfilePageModel() {}
+ 
++    /** Why a name cannot be the name of a profile. */
++    enum NameProblem { NONE, EMPTY, INVALID, LONG, TAKEN }
++
++    /** What "Uninstall" on an app's info page does (ADR-371). */
++    public enum Uninstall { PLAIN, DELETE_PROFILE, ASK_COPIES }
++
+     /** The other packages that share a slot with {@code own}: in slot order, each once. */
+     static List<String> neighbours(List<String> packagesInSlot, String own) {
+         Set<String> others = new LinkedHashSet<>(packagesInSlot);
+         others.remove(own);
+         return new ArrayList<>(others);
+     }
++
++    /**
++     * The check of a stripped name. {@code siblings} holds the label of each profile of the same app by its id;
++     * {@code ownId} is the profile being renamed, or 0 for a new one.
++     */
++    static NameProblem nameProblem(String name, boolean forbiddenChars, int maxCodePoints, Map<Long, String> siblings,
++            long ownId) {
++        if (name.isEmpty()) {
++            return NameProblem.EMPTY;
++        }
++        if (forbiddenChars) {
++            return NameProblem.INVALID;
++        }
++        if (name.codePointCount(0, name.length()) > maxCodePoints) {
++            return NameProblem.LONG;
++        }
++        for (Map.Entry<Long, String> other : siblings.entrySet()) {
++            if (other.getKey() != ownId
++                    && other.getValue().toLowerCase(Locale.ROOT).equals(name.toLowerCase(Locale.ROOT))) {
++                return NameProblem.TAKEN;
++            }
++        }
++        return NameProblem.NONE;
++    }
++
++    /**
++     * {@code userId} is the user of the copy on the page. A copy in a slot that has a profile is deleted as that
++     * profile; the owner's copy of an app that has profiles asks which copies go.
++     */
++    public static Uninstall uninstall(boolean owner, int userId, boolean slotHasProfile, boolean ownerHasProfiles) {
++        if (!owner) {
++            return Uninstall.PLAIN;
++        }
++        if (userId != 0) {
++            return slotHasProfile ? Uninstall.DELETE_PROFILE : Uninstall.PLAIN;
++        }
++        return ownerHasProfiles ? Uninstall.ASK_COPIES : Uninstall.PLAIN;
++    }
++
++    /** The Play row exists only where Sandboxed Google Play is installed for the owner and there is a slot. */
++    static boolean showsPlayRow(boolean playInstalledForOwner, boolean slotKnown) {
++        return playInstalledForOwner && slotKnown;
++    }
+ }
+diff --git a/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt b/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt
+index 77c2f91..d6b0f4b 100644
+--- a/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt
++++ b/src/com/android/settings/spa/app/appinfo/AppInfoSettings.kt
+@@ -155,7 +155,7 @@ private fun AppInfoSettings(packageInfoPresenter: PackageInfoPresenter) {
+         val isHibernationSwitchEnabledStateFlow = MutableStateFlow(false)
+         val isContinueAcrossDevicesSwitchEnabledStateFlow = MutableStateFlow(false)
+ 
+-        appInfoProvider.AppInfo()
++        appInfoProvider.AppInfo(titleOverride = profileAppInfoTitle(app))
+ 
+         AppButtons(packageInfoPresenter, isHibernationSwitchEnabledStateFlow)
+ 
+diff --git a/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt b/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
+index dd32d0d..66311ed 100644
+--- a/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
++++ b/src/com/android/settings/spa/app/appinfo/AppProfilesPreference.kt
+@@ -25,6 +25,7 @@ import com.android.settingslib.spa.framework.compose.LifecycleEffect
+ import com.android.settingslib.spa.framework.compose.LocalNavController
+ import com.android.settingslib.spa.widget.preference.Preference
+ import com.android.settingslib.spa.widget.preference.PreferenceModel
++import com.android.settingslib.spaprivileged.model.app.rememberAppRepository
+ 
+ /**
+  * The App profiles row of an app's info page (ADR-371, ADR-507). On an app of the owner, "App profiles" opens the profiles of
+@@ -85,6 +86,25 @@ fun AppProfilesPreference(app: ApplicationInfo) {
+     })
+ }
+ 
++/**
++ * The heading of the App Info page of a profile's copy, such as "Work Messenger" (ADR-456), or null where the page keeps the
++ * app's own label.
++ */
++@Composable
++internal fun profileAppInfoTitle(app: ApplicationInfo): String? {
++    val userId = UserHandle.getUserId(app.uid)
++    if (!AppProfiles.isOwner() || userId == UserHandle.USER_SYSTEM) {
++        return null
++    }
++    val context = LocalContext.current
++    // Read again whenever the page comes back: the profile may have been renamed.
++    var profile by remember(app.packageName, userId) { mutableStateOf(AppProfiles.profileOf(app.packageName, userId)) }
++    LifecycleEffect(onStart = { profile = AppProfiles.profileOf(app.packageName, userId) })
++    val current = profile ?: return null
++    val appLabel = rememberAppRepository().produceLabel(app).value
++    return AppProfiles.badgedLabel(context, appLabel, current.label)
++}
++
+ /** Asks first, on its own page, then deletes: the profile's data cannot be brought back. */
+ internal fun startDeleteProfile(context: Context, profileId: Long) {
+     context.startActivity(
+diff --git a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
+index 090597b..e55d556 100644
+--- a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
++++ b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
+@@ -40,6 +40,7 @@ import androidx.compose.ui.res.vectorResource
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+ import com.android.settings.R
+ import com.android.settings.appprofiles.AppProfiles
++import com.android.settings.appprofiles.ProfilePageModel
+ import com.android.settings.applications.specialaccess.deviceadmin.DeviceAdminAdd
+ import com.android.settingslib.spa.widget.button.ActionButton
+ import com.android.settingslib.spaprivileged.model.app.isActiveAdmin
+@@ -103,24 +104,23 @@ class AppUninstallButton(private val packageInfoPresenter: PackageInfoPresenter)
+                 context.startActivityAsUser(uninstallDaIntent, app.userHandle)
+                 return
+         }
+-        if (AppProfiles.isOwner() && !app.isSystemApp) {
+-            // An app that has profiles asks first which copies go (ADR-371, ADR-456); the copy in a profile slot is deleted as a
+-            // profile, so that no record of it is left behind.
+-            val userId = UserHandle.getUserId(app.uid)
+-            if (userId != UserHandle.USER_SYSTEM) {
+-                AppProfiles.profileOf(app.packageName, userId)?.let {
+-                    startDeleteProfile(context, it.profileId)
+-                    return
+-                }
+-            } else if (AppProfiles.canProfilePackage(context, app.packageName)) {
+-                val profiles = AppProfiles.listForPackage(app.packageName)
+-                if (profiles.isNotEmpty()) {
+-                    askWhichCopiesToUninstall(app, profiles)
+-                    return
+-                }
++        // An app that has profiles asks first which copies go (ADR-371, ADR-456); the copy in a profile slot is deleted as a
++        // profile, so that no record of it is left behind.
++        val owner = AppProfiles.isOwner() && !app.isSystemApp
++        val userId = UserHandle.getUserId(app.uid)
++        // profileOf answers null for the owner's own user.
++        val slotProfile = if (owner) AppProfiles.profileOf(app.packageName, userId) else null
++        val profiles =
++            if (owner && userId == UserHandle.USER_SYSTEM && AppProfiles.canProfilePackage(context, app.packageName)) {
++                AppProfiles.listForPackage(app.packageName)
++            } else {
++                emptyList()
+             }
++        when (ProfilePageModel.uninstall(owner, userId, slotProfile != null, profiles.isNotEmpty())) {
++            ProfilePageModel.Uninstall.DELETE_PROFILE -> startDeleteProfile(context, slotProfile!!.profileId)
++            ProfilePageModel.Uninstall.ASK_COPIES -> askWhichCopiesToUninstall(app, profiles)
++            ProfilePageModel.Uninstall.PLAIN -> packageInfoPresenter.startUninstallActivity()
+         }
+-        packageInfoPresenter.startUninstallActivity()
+     }
+ 
+     /**
+-- 
+2.47.3
+
