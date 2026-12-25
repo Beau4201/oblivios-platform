@@ -54,6 +54,10 @@ public final class TripwireBaitTest {
         switchLeavesTheFileThatTookThePath();
         armingAfterAReplacementPlantsAnotherPhoto();
         unreadableFileAtThePathStaysThePhoto();
+        switchRemovesAPhotoInAnAppFolder();
+        lockedAppFolderStopsNothing();
+        photoInAFolderThatIsLockedLaterStopsNothing();
+        unreadableFileOfAnAppStopsNothing();
         System.out.println("TripwireBaitTest: " + sRun + " checks passed");
     }
 
@@ -222,6 +226,54 @@ public final class TripwireBaitTest {
         t.renameOnDisk(other, photo);
         t.wrote(photo);
         check(t.hidden(photo) && t.counts(photo), "what cannot be read at the path stays hidden and counted");
+    }
+
+    private static void switchRemovesAPhotoInAnAppFolder() throws IOException {
+        for (String folder : new String[] {"Android/data/an.app/files/a.jpg", "Android/obb/an.app/a.jpg"}) {
+            TripwireBaitTest t = new TripwireBaitTest();
+            Path moved = t.renameOnDisk(t.plant(), t.path(folder));
+            t.mBait.rowChanged(TripwireBait.rowId());
+            t.idle();
+            check(t.remove() && !Files.exists(moved), "the switch removes a photo in " + folder);
+        }
+    }
+
+    private static void lockedAppFolderStopsNothing() throws Exception {
+        TripwireBaitTest t = new TripwireBaitTest();
+        Path photo = t.plant();
+        Path locked = Files.createDirectories(t.mRoot.resolve("Android/data/an.app/locked"));
+        Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("---------"));
+        Files.delete(photo);
+        t.scan(photo.toFile());
+        t.idle();
+        Thread.sleep(1100);
+        photo = t.plant();
+        check(t.hidden(photo), "a locked app folder does not stop a new photo");
+        Files.delete(photo);
+        check(t.remove(), "a locked app folder does not stop the switch");
+        Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("rwx------"));
+    }
+
+    private static void photoInAFolderThatIsLockedLaterStopsNothing() throws Exception {
+        TripwireBaitTest t = new TripwireBaitTest();
+        Path moved = t.renameOnDisk(t.plant(), t.path("Android/data/an.app/files/a.jpg"));
+        check(t.counts(moved), "an open of a photo in an app folder is counted");
+        t.idle();
+        check(moved.toString().equals(TripwireBait.path()), "a photo in an app folder is followed");
+        Files.setPosixFilePermissions(moved.getParent(), PosixFilePermissions.fromString("---------"));
+        check(t.remove(), "a photo in a folder that was locked later does not stop the switch");
+        Files.setPosixFilePermissions(moved.getParent(), PosixFilePermissions.fromString("rwx------"));
+    }
+
+    /** An app gives its own file the number, the size and no right to read: a search must not stop at it for good. */
+    private static void unreadableFileOfAnAppStopsNothing() throws Exception {
+        TripwireBaitTest t = new TripwireBaitTest();
+        Path moved = t.renameOnDisk(t.plant(), t.path("Android/obb/an.app/a.jpg"));
+        Files.setPosixFilePermissions(moved, PosixFilePermissions.fromString("---------"));
+        check(t.remove(), "an unreadable file in an app folder does not stop the switch");
+        Path other = t.renameOnDisk(t.plant(), t.path("Pictures/a.jpg"));
+        Files.setPosixFilePermissions(other, PosixFilePermissions.fromString("---------"));
+        check(!t.remove(), "an unreadable file elsewhere stops the switch");
     }
 
     /** MediaProvider starts: what it knew in memory is gone. */

@@ -386,10 +386,11 @@ public final class TripwireBait {
         String path = file.getAbsolutePath();
         try {
             DecoyFile.Stat stat = mDisk.stat(path);
-            if (stat == null) {
+            String sha256 = stat == null ? null : mDisk.sha256(path);
+            if (sha256 == null) {
                 return;
             }
-            DecoyFile.Identity identity = new DecoyFile.Identity(stat.number, stat.size, mDisk.sha256(path));
+            DecoyFile.Identity identity = new DecoyFile.Identity(stat.number, stat.size, sha256);
             mPrefs.edit().putLong(KEY_NUMBER, identity.number).putLong(KEY_SIZE, identity.size)
                     .putString(KEY_SHA256, identity.sha256).commit();
             mIdentity = identity;
@@ -421,7 +422,7 @@ public final class TripwireBait {
                 StructStat stat = Os.lstat(path);
                 return OsConstants.S_ISREG(stat.st_mode) ? new DecoyFile.Stat(stat.st_ino, stat.st_size) : null;
             } catch (ErrnoException e) {
-                if (e.errno == OsConstants.ENOENT || e.errno == OsConstants.ENOTDIR) {
+                if (e.errno == OsConstants.ENOENT || e.errno == OsConstants.ENOTDIR || isInAppFolder(path)) {
                     return null;
                 }
                 throw new IOException(e);
@@ -439,7 +440,16 @@ public final class TripwireBait {
                 return new BigInteger(1, digest.digest()).toString(16);
             } catch (NoSuchAlgorithmException e) {
                 throw new IOException(e);
+            } catch (IOException e) {
+                if (isInAppFolder(path)) {
+                    return null;
+                }
+                throw e;
             }
+        }
+
+        private boolean isInAppFolder(String path) {
+            return DecoyFile.isInAppFolder(mRoot.toPath(), Paths.get(path));
         }
 
         @Override

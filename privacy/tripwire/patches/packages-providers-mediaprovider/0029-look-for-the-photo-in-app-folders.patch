@@ -1,0 +1,147 @@
+From 81149cceed40aa6d9c49e2871b6a7b02f2ee610f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:44:35 +0100
+Subject: [PATCH] tripwire: look for the photo in the folders of apps too
+ (TW3-REV-55)
+
+The walk left Android/data and Android/obb out, so a photo that an app or
+the user moved there was said to be gone, and the switch confirmed a
+removal that had not happened. Both are walked now (owner, 2026-12-25). An
+app decides who may list and read its own folder there: what cannot be
+read in it is taken as not there, so that one app cannot stop every later
+search. An app that locks its own folder can still keep the photo in it.
+
+Consumers: isInAppFolder, called by walk and by stat and sha256 of
+DeviceDisk. walk, called by ofSize of DeviceDisk alone. stat and sha256
+of the disk: isStored and Search.isPhoto take null for no match; record
+keeps the identity that it has when it gets none; hasNumberOfPicture takes
+null for no.
+Same pattern: a folder elsewhere, Android/media included, still makes the
+search fail: MediaProvider decides the modes there.
+Doors: hint, row, stored path and walk all end in stat and sha256 of the
+disk, so one rule covers them.
+Failures: an unreadable file in an app folder is no photo; elsewhere the
+search fails and nothing is planted or confirmed, as before.
+Attacks: an app cannot make a link there that leads the delete to another
+file, system/sepolicy private/app.te:160-161 gives dir and file only.
+MediaProvider may list the folders: ProcessList gives it EXT_DATA_RW_GID
+and EXT_OBB_RW_GID.
+Cost: the walk also covers the files of apps; not measured.
+Tests: DecoyFileTest and TripwireBaitTest in the platform package.
+---
+ .../android/providers/media/DecoyFile.java    | 30 +++++++++++--------
+ .../android/providers/media/TripwireBait.java | 16 ++++++++--
+ 2 files changed, 31 insertions(+), 15 deletions(-)
+
+diff --git a/src/com/android/providers/media/DecoyFile.java b/src/com/android/providers/media/DecoyFile.java
+index 898d7b5..e636e99 100644
+--- a/src/com/android/providers/media/DecoyFile.java
++++ b/src/com/android/providers/media/DecoyFile.java
+@@ -56,9 +56,10 @@ final class DecoyFile {
+     interface Disk {
+         boolean mounted();
+ 
+-        /** Null when no regular file is there. */
++        /** Null when no regular file is there, or one in the folder of an app that cannot be looked at. */
+         Stat stat(String path) throws IOException;
+ 
++        /** Null for a file in the folder of an app that cannot be read. */
+         String sha256(String path) throws IOException;
+ 
+         /**
+@@ -70,22 +71,27 @@ final class DecoyFile {
+ 
+     private DecoyFile() {}
+ 
++    /**
++     * Whether the path is in Android/data or Android/obb. An app decides there who may list and read its own folder, also
++     * for MediaProvider: what cannot be read there is taken as not there, or one app could stop every later search.
++     */
++    static boolean isInAppFolder(Path root, Path path) {
++        for (String folder : new String[] {"Android/data/", "Android/obb/"}) {
++            String prefix = root + "/" + folder;
++            if ((path + "/").regionMatches(true, 0, prefix, 0, prefix.length())) {
++                return true;
++            }
++        }
++        return false;
++    }
++
+     /**
+      * Puts every regular file of this size under the root into the list. Throws when a part could not be listed, after
+-     * the rest is in the list. Android/data and Android/obb are left out: an app decides the mode of its own folder
+-     * there, and could stop every later search, from the walk or from a path that was kept from it.
++     * the rest is in the list; the folder of an app is no such part.
+      */
+     static void walk(Path root, long size, List<String> into) throws IOException {
+-        Path data = root.resolve("Android/data");
+-        Path obb = root.resolve("Android/obb");
+         IOException[] unlisted = new IOException[1];
+         Files.walkFileTree(root, new SimpleFileVisitor<Path>() {
+-            @Override
+-            public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes) {
+-                return directory.equals(data) || directory.equals(obb)
+-                        ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+-            }
+-
+             @Override
+             public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                 if (attributes.isRegularFile() && attributes.size() == size) {
+@@ -97,7 +103,7 @@ final class DecoyFile {
+             @Override
+             public FileVisitResult visitFileFailed(Path file, IOException e) {
+                 // An entry that vanished during the walk is no unlisted part of the volume.
+-                if (!(e instanceof NoSuchFileException)) {
++                if (!(e instanceof NoSuchFileException) && !isInAppFolder(root, file)) {
+                     unlisted[0] = e;
+                 }
+                 return FileVisitResult.CONTINUE;
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+index 50b93b0..60b2c44 100644
+--- a/src/com/android/providers/media/TripwireBait.java
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -386,10 +386,11 @@ public final class TripwireBait {
+         String path = file.getAbsolutePath();
+         try {
+             DecoyFile.Stat stat = mDisk.stat(path);
+-            if (stat == null) {
++            String sha256 = stat == null ? null : mDisk.sha256(path);
++            if (sha256 == null) {
+                 return;
+             }
+-            DecoyFile.Identity identity = new DecoyFile.Identity(stat.number, stat.size, mDisk.sha256(path));
++            DecoyFile.Identity identity = new DecoyFile.Identity(stat.number, stat.size, sha256);
+             mPrefs.edit().putLong(KEY_NUMBER, identity.number).putLong(KEY_SIZE, identity.size)
+                     .putString(KEY_SHA256, identity.sha256).commit();
+             mIdentity = identity;
+@@ -421,7 +422,7 @@ public final class TripwireBait {
+                 StructStat stat = Os.lstat(path);
+                 return OsConstants.S_ISREG(stat.st_mode) ? new DecoyFile.Stat(stat.st_ino, stat.st_size) : null;
+             } catch (ErrnoException e) {
+-                if (e.errno == OsConstants.ENOENT || e.errno == OsConstants.ENOTDIR) {
++                if (e.errno == OsConstants.ENOENT || e.errno == OsConstants.ENOTDIR || isInAppFolder(path)) {
+                     return null;
+                 }
+                 throw new IOException(e);
+@@ -439,9 +440,18 @@ public final class TripwireBait {
+                 return new BigInteger(1, digest.digest()).toString(16);
+             } catch (NoSuchAlgorithmException e) {
+                 throw new IOException(e);
++            } catch (IOException e) {
++                if (isInAppFolder(path)) {
++                    return null;
++                }
++                throw e;
+             }
+         }
+ 
++        private boolean isInAppFolder(String path) {
++            return DecoyFile.isInAppFolder(mRoot.toPath(), Paths.get(path));
++        }
++
+         @Override
+         public void ofSize(long size, List<String> into) throws IOException {
+             DecoyFile.walk(mRoot.toPath(), size, into);
+-- 
+2.47.3
+

@@ -56,9 +56,10 @@ final class DecoyFile {
     interface Disk {
         boolean mounted();
 
-        /** Null when no regular file is there. */
+        /** Null when no regular file is there, or one in the folder of an app that cannot be looked at. */
         Stat stat(String path) throws IOException;
 
+        /** Null for a file in the folder of an app that cannot be read. */
         String sha256(String path) throws IOException;
 
         /**
@@ -71,21 +72,26 @@ final class DecoyFile {
     private DecoyFile() {}
 
     /**
+     * Whether the path is in Android/data or Android/obb. An app decides there who may list and read its own folder, also
+     * for MediaProvider: what cannot be read there is taken as not there, or one app could stop every later search.
+     */
+    static boolean isInAppFolder(Path root, Path path) {
+        for (String folder : new String[] {"Android/data/", "Android/obb/"}) {
+            String prefix = root + "/" + folder;
+            if ((path + "/").regionMatches(true, 0, prefix, 0, prefix.length())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Puts every regular file of this size under the root into the list. Throws when a part could not be listed, after
-     * the rest is in the list. Android/data and Android/obb are left out: an app decides the mode of its own folder
-     * there, and could stop every later search, from the walk or from a path that was kept from it.
+     * the rest is in the list; the folder of an app is no such part.
      */
     static void walk(Path root, long size, List<String> into) throws IOException {
-        Path data = root.resolve("Android/data");
-        Path obb = root.resolve("Android/obb");
         IOException[] unlisted = new IOException[1];
         Files.walkFileTree(root, new SimpleFileVisitor<Path>() {
-            @Override
-            public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes) {
-                return directory.equals(data) || directory.equals(obb)
-                        ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
-            }
-
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
                 if (attributes.isRegularFile() && attributes.size() == size) {
@@ -97,7 +103,7 @@ final class DecoyFile {
             @Override
             public FileVisitResult visitFileFailed(Path file, IOException e) {
                 // An entry that vanished during the walk is no unlisted part of the volume.
-                if (!(e instanceof NoSuchFileException)) {
+                if (!(e instanceof NoSuchFileException) && !isInAppFolder(root, file)) {
                     unlisted[0] = e;
                 }
                 return FileVisitResult.CONTINUE;

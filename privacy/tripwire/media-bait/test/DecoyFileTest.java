@@ -187,22 +187,24 @@ public final class DecoyFileTest {
 
     // The real walk on real directories: an app can take the right to list its own folder, also from MediaProvider.
     private static void lockedAppFolderIsNoUnlistedPart() throws IOException {
-        for (String folder : new String[] {"Android/data/an.app/locked", "Android/obb/an.app/locked"}) {
+        for (String folder : new String[] {"Android/data/an.app/locked", "android/OBB/an.app/locked"}) {
             Path root = Files.createTempDirectory("decoy");
             Path photo = Files.createDirectories(root.resolve("DCIM")).resolve("photo");
             Files.write(photo, new byte[100]);
-            // Readable, and left out all the same: a path kept from here could not be read once the app locks it.
-            Files.write(Files.createDirectories(root.resolve(folder).getParent()).resolve("readable"), new byte[100]);
+            Path moved = Files.createDirectories(root.resolve(folder).getParent()).resolve("readable");
+            Files.write(moved, new byte[100]);
             Path locked = lock(root, folder);
             List<String> found = new ArrayList<>();
             DecoyFile.walk(root, 100, found);
-            is("lockedAppFolderIsNoUnlistedPart " + folder, List.of(photo.toString()), found);
+            is("lockedAppFolderIsNoUnlistedPart " + folder, Set.of(photo.toString(), moved.toString()),
+                    new HashSet<>(found));
             remove(root, locked);
         }
     }
 
     private static void lockedOtherFolderIsUnlisted() throws IOException {
-        for (String folder : new String[] {"Pictures/locked", "Android/media/an.app/locked"}) {
+        for (String folder : new String[] {"Pictures/locked", "Android/media/an.app/locked", "Android/database/locked",
+                "DCIM/Android/data/locked"}) {
             Path root = Files.createTempDirectory("decoy");
             Path locked = lock(root, folder);
             try {
