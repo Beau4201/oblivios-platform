@@ -446,10 +446,9 @@ public final class TripwireBait {
                 leave(before.path, row);
             }
             if (found != null && now.row < 0) {
-                if (!found.equalsIgnoreCase(before.path)) {
-                    // A row that is there already is one of an ordinary file, which was shown.
-                    mMedia.drop(found);
-                }
+                // A row that is there already may be one of an ordinary file, which was shown: also at the path that the
+                // picture had, when a copy was renamed over it and this process died before that row was dropped.
+                mMedia.drop(found);
                 scan(found);
             }
             return sKnown.get();
