@@ -1,0 +1,50 @@
+From 5de286ef97334fa5b25703fb7e1f3eb4162a680e Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 16:49:24 +0100
+Subject: [PATCH] app-profiles: answer a kept profile like a refused uninstall
+ (AP-AUD-32)
+
+The uninstall screen hands a request for the copy in a slot to this question and forwards its result to the app that asked.
+Cancel gave RESULT_CANCELED, where the uninstall screen gives RESULT_FIRST_USER for a cancel, a refusal and an unknown app, so an
+app with REQUEST_DELETE_PACKAGES learned that there is a profile. The result is now RESULT_FIRST_USER until the profile is
+deleted.
+
+Doors: onCreate sets it before any way out: a profile that is gone, Cancel, back. onDestroy sets no result. delete() sets
+RESULT_OK, once the profile is gone.
+States: the activity made again sets it again.
+Failures: a failed delete keeps the question open, and leaving it then gives RESULT_FIRST_USER.
+Consumers: EditAppProfileActivity tests RESULT_OK only. Launcher3 and AppUninstallButton start it without a result. The body
+of onCreate in AddAppProfileActivity is another class and has no such result.
+Same pattern: AddAppProfileActivity and ChooseAppActivity give RESULT_OK or none, and no app outside the system gets it.
+No test: the activity has none, and a host test does not build it.
+---
+ .../settings/appprofiles/DeleteAppProfileActivity.java      | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java b/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
+index a92c9b8..999c68c 100644
+--- a/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
++++ b/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
+@@ -23,7 +23,8 @@ import com.android.settings.applications.appinfo.AppInfoDashboardFragment;
+  * Asks before a profile is deleted (ADR-371, ADR-507): a dialog over the page or screen that asked. The profile is named by
+  * {@link EditAppProfileActivity#EXTRA_PROFILE_ID}. The service removes the slot user when the profile was the last in it.
+  * Exported, behind READ_APP_PROFILES, so that the long-press menu of Launcher3 starts it; the page of the profile and its
+- * App info page start it as well (AP-REV-19). The result is {@code RESULT_OK} once the profile is deleted.
++ * App info page start it as well (AP-REV-19). The result is {@code RESULT_OK} once the profile is deleted and
++ * {@code RESULT_FIRST_USER} before.
+  */
+ public class DeleteAppProfileActivity extends FragmentActivity {
+     private static final String TAG = "DeleteAppProfile";
+@@ -35,6 +36,9 @@ public class DeleteAppProfileActivity extends FragmentActivity {
+     @Override
+     protected void onCreate(Bundle savedInstanceState) {
+         super.onCreate(savedInstanceState);
++        // ObliviOS (ADR-528): the uninstall screen forwards this result to the app that asked. It is the one of a refused
++        // uninstall until the profile is deleted, so that it does not tell that there is a profile.
++        setResult(RESULT_FIRST_USER);
+         mProfileId = getIntent().getLongExtra(EditAppProfileActivity.EXTRA_PROFILE_ID, 0);
+         AppProfileInfo p = AppProfiles.isOwner() ? AppProfiles.profile(mProfileId) : null;
+         if (p == null) {
+-- 
+2.47.3
+

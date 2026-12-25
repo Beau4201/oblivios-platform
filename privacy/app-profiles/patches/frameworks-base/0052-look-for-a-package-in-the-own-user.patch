@@ -1,0 +1,68 @@
+From 77c12b849504f7bfd615672589a11ce471719e1d Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 16:46:57 +0100
+Subject: [PATCH 52/53] app-profiles: look for an installed package in the own
+ user only (AP-AUD-31)
+
+An install request with a package: address looked for the package in every user of the device with the rights of the installer,
+which may know hidden profiles. An app that is in two users learned from the dialog or the refusal what the other user holds:
+the Private Space, or the owner as seen from the decoy. The request now looks in the own user only (ADR-529). With the loop
+goes the skip of an app slot (AP-AUD-30), which has no use without it.
+
+Doors: processPackageUri is the one place of the install screen that read other users. An install from a file or by a session
+does not come here.
+States: a package that only another user, a locked or open Private Space, a slot or the decoy holds is "not available", as an
+unknown name: canPackageQuery throws the same exception for a package that is not installed in the user. A package of the
+own user is found as before.
+Failures: the exception leaves the package null, which is the refusal of upstream.
+Consumers: processAppSnippet is the one caller of processPackageUri and passes the stage on.
+Same pattern: the uninstall screen finds its target in any user (AP-AUD-33). PackageInstallerActivity has the old loop and does not
+run on a phone with this SDK. The unarchive screen reads the own user.
+Lost: such a request no longer installs an app that only another user has; no system app that was searched sends one.
+No test: no test of the module builds InstallRepository on a host.
+---
+ .../v2/model/InstallRepository.kt             | 27 +++++++------------
+ 1 file changed, 10 insertions(+), 17 deletions(-)
+
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/InstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/InstallRepository.kt
+index 0658125..1f4b5c2 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/InstallRepository.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/InstallRepository.kt
+@@ -701,24 +701,17 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
+         }
+         when (scheme) {
+             SCHEME_PACKAGE -> {
+-                for (handle in userManager!!.getUserHandles(true)) {
+-                    // ObliviOS (ADR-371): an app slot does not hold this installer. It is skipped, not read through
+-                    // another package: this dialog must not show which app has a profile.
+-                    val pmForUser = try {
+-                        context.createContextAsUser(handle, 0).packageManager
+-                    } catch (ignored: IllegalStateException) {
+-                        continue
+-                    }
+-                    try {
+-                        if (pmForUser.canPackageQuery(callingPackage!!, packageName)) {
+-                            newPackageInfo = pmForUser.getPackageInfo(
+-                                packageName,
+-                                PackageManager.GET_PERMISSIONS
+-                                    or PackageManager.MATCH_UNINSTALLED_PACKAGES
+-                            )
+-                        }
+-                    } catch (ignored: PackageManager.NameNotFoundException) {
++                // ObliviOS (ADR-529): looks in the own user only. Upstream looks in every user of the device with the rights
++                // of this installer, so the dialog told an app what a hidden or another user holds.
++                try {
++                    if (packageManager.canPackageQuery(callingPackage!!, packageName)) {
++                        newPackageInfo = packageManager.getPackageInfo(
++                            packageName,
++                            PackageManager.GET_PERMISSIONS
++                                or PackageManager.MATCH_UNINSTALLED_PACKAGES
++                        )
+                     }
++                } catch (ignored: PackageManager.NameNotFoundException) {
+                 }
+                 if (newPackageInfo == null) {
+                     Log.e(
+-- 
+2.47.3
+

@@ -1,0 +1,76 @@
+From 086b0232d3917ff7e67d78acaacd7dd8cc3100ad Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 16:49:24 +0100
+Subject: [PATCH 53/53] app-profiles: name no package that the asked user does
+ not hold (AP-AUD-33)
+
+The uninstall screen looks its target up with MATCH_ANY_USER and the rights of the installer. A request for a package of
+another user got a question or a refusal with its name and icon, where an unknown package gets "app not found". From the
+decoy, or from the own user for a locked Private Space, that told what is there. The user that the request is about has to
+hold the package now, and the answer to the rest is the one for an unknown package (ADR-529).
+
+Doors: performPreUninstallChecks is where a request comes in, and the check stands before its first text with a name.
+generateUninstallDetails and initiateUninstall run after it. cancelUninstall sends the callback, the same for both answers.
+States: the own user, a work or clone profile, an open Private Space and a slot hold their package as before; a locked
+Private Space answers as unknown, also while it is locking, because quiet mode is set first. An app cannot ask about a user
+that is not its own profile: only what its own user holds is named. For all users, by an administrator: any user of the
+display list, which is the decoy alone in the decoy. In the owner that list holds the decoy, so an app that only the decoy
+has is still named to an administrator who asks for all users.
+Failures: a failed lookup is "does not hold".
+Consumers: UninstallLaunch.onCreate reaches it through UninstallViewModel and shows ABORT_REASON_APP_UNAVAILABLE already.
+PackageInstallerService, DeletePackageHelper and DevicePolicyManagerService ask for a package of the user that they start it
+in; Settings for the user of the page.
+Same pattern: the install screen (AP-AUD-31). The second lookup with MATCH_ANY_USER, in generateUninstallDetails, comes after
+this check. UninstallerActivity of the old screens has the same lookup and does not run on a phone with this SDK.
+Lost: the own user can no longer remove what an uninstall with kept data left through this screen.
+No test: no test of the module builds UninstallRepository on a host.
+---
+ .../v2/model/UninstallRepository.kt           | 25 ++++++++++++++++++-
+ 1 file changed, 24 insertions(+), 1 deletion(-)
+
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+index 945ffd1..18c9fe6 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+@@ -152,7 +152,7 @@ class UninstallRepository(private val context: Context) {
+             Log.e(LOG_TAG, "Unable to get packageName")
+         }
+ 
+-        if (targetAppInfo == null) {
++        if (targetAppInfo == null || !mayNameTarget()) {
+             Log.e(LOG_TAG, "Invalid packageName: $targetPackageName")
+             return UninstallAborted(UninstallAborted.ABORT_REASON_APP_UNAVAILABLE)
+         }
+@@ -206,6 +206,29 @@ class UninstallRepository(private val context: Context) {
+         return UninstallReady()
+     }
+ 
++    /**
++     * ObliviOS (ADR-529): whether this screen may say that the target exists. The lookup matches every user of the device with
++     * the rights of this installer, so a question or a refusal with its name would tell what a hidden or another user holds.
++     * The user that the request is about has to hold it, or any user when an administrator removes it for all. A locked
++     * Private Space does not count. The answer to everything else is the one for an unknown package.
++     */
++    private fun mayNameTarget(): Boolean {
++        val me = Process.myUserHandle()
++        val asked = intent.getParcelableExtra(Intent.EXTRA_USER, UserHandle::class.java)
++        val users = when {
++            intent.getBooleanExtra(Intent.EXTRA_UNINSTALL_ALL_USERS, false) && userManager!!.isAdminUser ->
++                userManager.getUsersForUiDisplay(true).map { it.userHandle }
++
++            isProfileOfOrSame(userManager!!, me, asked) -> listOf(asked!!)
++            else -> listOf(me)
++        }
++        return users.any { holdsTargetPackage(it) && !isLockedPrivateSpace(it) }
++    }
++
++    private fun isLockedPrivateSpace(userHandle: UserHandle): Boolean =
++        contextOfUserToRead(userHandle).getSystemService(UserManager::class.java)!!
++            .isUserOfType(UserManager.USER_TYPE_PROFILE_PRIVATE) && userManager!!.isQuietModeEnabled(userHandle)
++
+     /**
+      * Parses specific {@link android.content.pm.PackageManager.DeleteFlags} from {@link Intent}
+      * to archive an app if requested.
+-- 
+2.47.3
+
