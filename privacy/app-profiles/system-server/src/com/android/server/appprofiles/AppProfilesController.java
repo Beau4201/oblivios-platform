@@ -152,12 +152,16 @@ public final class AppProfilesController {
             mPorts.setPackageEnabledInSlot(rec.packageName, rec.slotUserId, true);
             return true;
         } catch (RuntimeException e) {
-            try {
-                mPorts.setPackageEnabledInSlot(rec.packageName, rec.slotUserId, false);
-            } catch (RuntimeException ignored) {
-                // Logged by the port; the package stays out of the store, so the next boot tries again.
-            }
+            switchOff(rec.packageName, rec.slotUserId); // it stays out of the store, so the next boot tries again
             return false;
+        }
+    }
+
+    /** The port logs a failure; there is nothing else left to close the app with. */
+    private void switchOff(String packageName, int slotUserId) {
+        try {
+            mPorts.setPackageEnabledInSlot(packageName, slotUserId, false);
+        } catch (RuntimeException ignored) {
         }
     }
 
@@ -251,6 +255,8 @@ public final class AppProfilesController {
             }
         }
 
+        // An app that was installed inside the slot since the boot has no profile yet, but it has data.
+        boolean wasThere = !createdSlot && mPorts.isPackageInstalledInSlot(packageName, slotUserId);
         if (!mPorts.installExistingPackageInSlot(packageName, slotUserId)) {
             if (createdSlot) {
                 mPorts.stopAndRemoveSlotUser(slotUserId);
@@ -267,7 +273,7 @@ public final class AppProfilesController {
             mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);
             mPorts.applyInitialContactsPolicy(packageName, slotUserId);
             mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);
-            // AP-AUD-17: a package left out of the store was disabled, and installing it again does not enable it.
+            // AP-AUD-17: an earlier creation that failed can have switched it off, and an install does not switch it on.
             mPorts.setPackageEnabledInSlot(packageName, slotUserId, true);
 
             long profileId = nextUniqueId();
@@ -280,7 +286,7 @@ public final class AppProfilesController {
             byte[] encoded = next.encode();
             mPorts.persistStore(encoded);
         } catch (RuntimeException e) {
-            rollbackInstalledProfile(packageName, slotUserId, createdSlot);
+            rollbackInstalledProfile(packageName, slotUserId, createdSlot, wasThere);
             throw e;
         }
         mStore = next;
@@ -288,14 +294,19 @@ public final class AppProfilesController {
         return record;
     }
 
-    private void rollbackInstalledProfile(String packageName, int slotUserId, boolean createdSlot) {
+    /** Takes the installation back; one that was there before, or that cannot be removed, keeps its data and is switched off. */
+    private void rollbackInstalledProfile(String packageName, int slotUserId, boolean createdSlot, boolean wasThere) {
         try {
             mPorts.removeCompartmentsPolicy(packageName, slotUserId);
         } catch (RuntimeException ignored) {
         }
+        boolean gone = false;
         try {
-            uninstallOwn(packageName, slotUserId);
+            gone = !wasThere && uninstallOwn(packageName, slotUserId);
         } catch (RuntimeException ignored) {
+        }
+        if (!gone) {
+            switchOff(packageName, slotUserId);
         }
         if (createdSlot) {
             try {

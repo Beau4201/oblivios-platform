@@ -1,0 +1,154 @@
+From ed6b0c7105a3c13c95bdf8f9da9db6b2ebc4528a Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 06:17:31 +0100
+Subject: [PATCH] app-profiles: keep an app that was in the slot on a rollback
+ (AP-AUD-24)
+
+A creation that fails uninstalls the package again. When the package was in
+the reused slot already, installed there by its user or left there by an
+earlier creation, that uninstall erased data that nobody asked to delete. And
+when the uninstall itself failed, the app stayed and ran without its policies.
+
+The creation now remembers whether the app was there. The rollback removes its
+own installation only, and switches off whatever stays.
+
+Consumers: rollbackInstalledProfile is called by createProfile only. switchOff
+replaces the same lines of closeInSlot.
+Same pattern: deleteProfile uninstalls on the word of the owner.
+Doors: createProfile on a reused slot; a slot of the same call has no app.
+The other entries install and remove no app of the owner: startSlots,
+updateProfileMetadata, setSlotGmsEnabled, listProfiles,
+listProfilesForPackage, getProfile, getProfileInternal, listSlots,
+getActiveSlotUserIds and isAppSlotUser.
+States: app there or not, uninstall that fails, app switched off before.
+Kept: nothing new is stored; the next boot gives the app its policies.
+Failures: an install state that cannot be read ends the creation before the
+install; a switch-off that fails is logged by the port.
+---
+ .../appprofiles/AppProfilesController.java    | 29 +++++++++++++------
+ .../AppProfilesControllerTest.java            | 29 +++++++++++++++++++
+ 2 files changed, 49 insertions(+), 9 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index 5720e5e..1f3f34a 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -152,15 +152,19 @@ public final class AppProfilesController {
+             mPorts.setPackageEnabledInSlot(rec.packageName, rec.slotUserId, true);
+             return true;
+         } catch (RuntimeException e) {
+-            try {
+-                mPorts.setPackageEnabledInSlot(rec.packageName, rec.slotUserId, false);
+-            } catch (RuntimeException ignored) {
+-                // Logged by the port; the package stays out of the store, so the next boot tries again.
+-            }
++            switchOff(rec.packageName, rec.slotUserId); // it stays out of the store, so the next boot tries again
+             return false;
+         }
+     }
+ 
++    /** The port logs a failure; there is nothing else left to close the app with. */
++    private void switchOff(String packageName, int slotUserId) {
++        try {
++            mPorts.setPackageEnabledInSlot(packageName, slotUserId, false);
++        } catch (RuntimeException ignored) {
++        }
++    }
++
+     /**
+      * Starts every slot once user 0 is unlocked. The framework starts only initialized profiles, so a
+      * slot whose initialization a reboot cut off would otherwise never start again.
+@@ -251,6 +255,8 @@ public final class AppProfilesController {
+             }
+         }
+ 
++        // An app that was installed inside the slot since the boot has no profile yet, but it has data.
++        boolean wasThere = !createdSlot && mPorts.isPackageInstalledInSlot(packageName, slotUserId);
+         if (!mPorts.installExistingPackageInSlot(packageName, slotUserId)) {
+             if (createdSlot) {
+                 mPorts.stopAndRemoveSlotUser(slotUserId);
+@@ -267,7 +273,7 @@ public final class AppProfilesController {
+             mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);
+             mPorts.applyInitialContactsPolicy(packageName, slotUserId);
+             mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);
+-            // AP-AUD-17: a package left out of the store was disabled, and installing it again does not enable it.
++            // AP-AUD-17: an earlier creation that failed can have switched it off, and an install does not switch it on.
+             mPorts.setPackageEnabledInSlot(packageName, slotUserId, true);
+ 
+             long profileId = nextUniqueId();
+@@ -280,7 +286,7 @@ public final class AppProfilesController {
+             byte[] encoded = next.encode();
+             mPorts.persistStore(encoded);
+         } catch (RuntimeException e) {
+-            rollbackInstalledProfile(packageName, slotUserId, createdSlot);
++            rollbackInstalledProfile(packageName, slotUserId, createdSlot, wasThere);
+             throw e;
+         }
+         mStore = next;
+@@ -288,15 +294,20 @@ public final class AppProfilesController {
+         return record;
+     }
+ 
+-    private void rollbackInstalledProfile(String packageName, int slotUserId, boolean createdSlot) {
++    /** Takes the installation back; one that was there before, or that cannot be removed, keeps its data and is switched off. */
++    private void rollbackInstalledProfile(String packageName, int slotUserId, boolean createdSlot, boolean wasThere) {
+         try {
+             mPorts.removeCompartmentsPolicy(packageName, slotUserId);
+         } catch (RuntimeException ignored) {
+         }
++        boolean gone = false;
+         try {
+-            uninstallOwn(packageName, slotUserId);
++            gone = !wasThere && uninstallOwn(packageName, slotUserId);
+         } catch (RuntimeException ignored) {
+         }
++        if (!gone) {
++            switchOff(packageName, slotUserId);
++        }
+         if (createdSlot) {
+             try {
+                 mPorts.stopAndRemoveSlotUser(slotUserId);
+diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+index e3bbeda..7f774b1 100644
+--- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
++++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+@@ -618,7 +618,36 @@ public final class AppProfilesControllerTest {
+         check(ports.events.contains("removeSlot:11"), "one that is listed and empty is");
+     }
+ 
++    // AP-AUD-24: a creation that fails takes back its own installation, never one that was there with its data.
++    private static void aFailedCreationKeepsAnAppThatWasThere() {
++        FakePorts ports = new FakePorts();
++        ports.user0Installed.add("com.whatsapp");
++        ports.user0Installed.add("org.signal");
++        AppProfilesController ctrl = new AppProfilesController(ports);
++        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++        ports.slotApps.get(11).add("org.signal");
++        ports.failStoragePolicy = true;
++        ports.events.clear();
++        checkThrows(IllegalStateException.class,
++                () -> ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1),
++                "a creation for an app that is in the slot already can fail");
++        check(!ports.events.contains("uninstall:org.signal@11"), "it does not erase the data of that app");
++        check(ports.events.contains("enabled:org.signal@11:false"), "but the app cannot run without its policies");
++
++        ports.slotApps.get(11).remove("org.signal");
++        ports.failUninstall = true;
++        ports.events.clear();
++        checkThrows(IllegalStateException.class,
++                () -> ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1),
++                "a creation can fail with an uninstall that fails too");
++        check(ports.events.contains("enabled:org.signal@11:false"), "what stays installed cannot run either");
++        ports.failStoragePolicy = false;
++        ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++        check(ports.events.contains("enabled:org.signal@11:true"), "until a profile is made for it");
++    }
++
+     public static void main(String[] args) throws Exception {
++        aFailedCreationKeepsAnAppThatWasThere();
+         aSlotWithALeftOutPackageIsKept();
+         aProfileForALeftOutPackageStartsIt();
+         bootClosesAPackageThatCreationLeftOpen();
+-- 
+2.47.3
+

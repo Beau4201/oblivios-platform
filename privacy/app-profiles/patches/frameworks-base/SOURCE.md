@@ -50,6 +50,7 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | `0040-keep-a-slot-that-holds-a-package.patch` | `AP-AUD-18` | A delete or a removal of the last profile of a slot removed the slot user also when a left-out package was still installed there. A delete or a removal now removes the slot only when its listing is there and empty. It left the boot removal of empty slots, closed by `0042`. Host test; not landed, not built. |
 | `0041-unreadable-install-state-changes-nothing.patch` | `AP-AUD-16` | `isPackageInstalledInSlot` answered "installed" when it could not ask, and the removal was handled as a reinstall. It throws now and the receiver logs. `AppProfilesService` type-checked with a planted-error control; no test reaches it. Not landed, not built. |
 | `0042-keep-a-slot-not-known-empty-at-boot.patch` | `AP-AUD-18` | The boot removed every slot without a profile, also one that could not be listed or whose app was not taken in, with its data. It now asks `holdsNoApp`, like a delete and an outside removal. Host test, red on the code before it. Not landed, not built. |
+| `0043-keep-an-app-that-was-there-on-rollback.patch` | `AP-AUD-24` | The rollback of a failed creation uninstalled a package that was in the reused slot before, with its data, and left one running when the uninstall failed. It removes its own installation only and switches off what stays. Host test, red on the code before it. Not landed, not built. |
 
 ## Apply
 

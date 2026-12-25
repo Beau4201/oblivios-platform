@@ -618,7 +618,36 @@ public final class AppProfilesControllerTest {
         check(ports.events.contains("removeSlot:11"), "one that is listed and empty is");
     }
 
+    // AP-AUD-24: a creation that fails takes back its own installation, never one that was there with its data.
+    private static void aFailedCreationKeepsAnAppThatWasThere() {
+        FakePorts ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        ports.user0Installed.add("org.signal");
+        AppProfilesController ctrl = new AppProfilesController(ports);
+        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        ports.slotApps.get(11).add("org.signal");
+        ports.failStoragePolicy = true;
+        ports.events.clear();
+        checkThrows(IllegalStateException.class,
+                () -> ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1),
+                "a creation for an app that is in the slot already can fail");
+        check(!ports.events.contains("uninstall:org.signal@11"), "it does not erase the data of that app");
+        check(ports.events.contains("enabled:org.signal@11:false"), "but the app cannot run without its policies");
+
+        ports.slotApps.get(11).remove("org.signal");
+        ports.failUninstall = true;
+        ports.events.clear();
+        checkThrows(IllegalStateException.class,
+                () -> ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1),
+                "a creation can fail with an uninstall that fails too");
+        check(ports.events.contains("enabled:org.signal@11:false"), "what stays installed cannot run either");
+        ports.failStoragePolicy = false;
+        ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        check(ports.events.contains("enabled:org.signal@11:true"), "until a profile is made for it");
+    }
+
     public static void main(String[] args) throws Exception {
+        aFailedCreationKeepsAnAppThatWasThere();
         aSlotWithALeftOutPackageIsKept();
         aProfileForALeftOutPackageStartsIt();
         bootClosesAPackageThatCreationLeftOpen();
