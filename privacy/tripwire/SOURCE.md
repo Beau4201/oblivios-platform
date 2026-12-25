@@ -342,8 +342,6 @@ hides a renamed photo by path only. Not run: module build, landing, emulator, ha
 Limits and assumptions:
 
 - Assumption, not measured: MediaProvider and `ExternalStorageProvider` see the same file number for the photo.
-- The walk reads the folders of apps because MediaProvider has the groups `ext_data_rw`, `ext_obb_rw` and `media_rw`
-  (`ProcessList.java`) and vold makes `Android/data` group-readable (`system/vold/Utils.cpp`, `PrepareAndroidDirs`).
 - The walk does not enter `Android/data` and `Android/obb` (`TW3-REV-44`): a photo there counts as removed, which deleting
   it does too. Assumption, not measured: an app cannot rename the photo there across its bind mount.
 - A folder elsewhere that cannot be listed makes the walk fail: while the photo is not found, no new one is planted and the
@@ -358,7 +356,8 @@ Limits and assumptions:
   (`TW3-REV-53` and `-56`, open).
 - A query of a playlist, a genre or the album and artist views is not filtered (`TW3-REV-45`).
 - A question of Files that MediaProvider does not answer leaves the known path; before the first answer it knows none, and
-  it asks again after `DECOY_PATH_TTL_MS` (`TW3-REV-52`).
+  it asks again after `DECOY_PATH_TTL_MS` (`TW3-REV-52`). Hiding everything until the first answer was rejected: every
+  listing of Files would be empty.
 - Accepted by the owner (ADR-520, `TW3-REV-38`): an app with write access to the folder of the photo can learn that its
   name is taken, because a create under that name gets a suffix and a move answers that it exists.
 
