@@ -1,0 +1,280 @@
+From 4003f4e8e539461e6fe1af2328ff0997fda6c481 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 17:27:06 +0100
+Subject: [PATCH] app-profiles: ask before a profile is deleted in the
+ uninstall screen itself (AP-AUD-36)
+
+For the copy of an app in a slot the uninstall screen started "Delete profile" of Settings in the task of the app that asked. An
+app may read the information of its own task. The names of a foreign top activity are blanked there, its uid and permission are
+not, and numActivities and the window differ too. So an app with REQUEST_DELETE_PACKAGES told a profile from a refusal while the
+question was open. The screen asks by itself now, in the words of Settings and with the name of the profile, so the same
+activity is on top for a profile, a refusal and an unknown app. After the yes it uninstalls the package in the slot with the
+right it has, DELETE_PACKAGES, as `pm uninstall` does; the service then drops the profile, its Compartments entry and an empty
+slot in onPackageRemovedFromSlot (ADR-530, which replaces the route of ADR-528).
+
+Doors: UninstallLaunch is the only activity that is started for a request, whichever answer it gives. onUninstallStageChange starts
+nothing any more. A tap on the app in the question does nothing for a slot: its App info cannot be started there.
+States: a slot with a profile of the app: the question. A slot without the app, an unused id and an unknown app: "app not
+found". An app of the slot without a profile, an archive, "all users" and a request with a callback: the stock refusal.
+Cancel, back and a failed delete give RESULT_FIRST_USER without data, as a refusal; only a deleted profile gives RESULT_OK. An app
+with App Lock is asked for by PackageInstallerService, as for every other uninstall.
+Failures: a failed uninstall keeps the profile and is told to the owner in the stock notification, with the name of the profile. A
+crash after the uninstall and before the service has seen it: the next boot takes the profile out.
+Kept: appProfile lives with the view model of the open question; the activity has noHistory.
+Consumers: UninstallationFragment shows the stage as any other question; getTitle and getMessage take the name and the app.
+initiateUninstall gets its label from uninstallFromAppSlot. startUninstall keeps no data of a slot (removesFromAppSlot). A result
+code for a caller that asked for none has no reader, so RESULT_FIRST_USER there changes nothing for stock requests.
+UninstallViewModel passes the stage on. "Delete profile" of Settings stays for Launcher3, the profile page and App info.
+Same pattern: the other activities that leave the task of a caller, LockedAppActivity and App info, are stock and come after a tap.
+Lost: the question of Settings asks the screen lock for a package of config_biometric_protected_package_names; the list is empty
+in this tree, and the stock uninstall screen does not ask for it either.
+No run: no test of the module builds these classes on a host. Type-checked with a planted error and a generated R class; the two
+string files compile with aapt2.
+---
+ .../res/values-nl/strings_app_profiles.xml    |  7 +++
+ .../res/values/strings_app_profiles.xml       |  9 ++++
+ .../v2/model/UninstallRepository.kt           | 48 ++++++++++++++++---
+ .../v2/model/UninstallStages.kt               | 10 ++--
+ .../packageinstaller/v2/ui/UninstallLaunch.kt | 20 ++------
+ 5 files changed, 67 insertions(+), 27 deletions(-)
+ create mode 100644 packages/PackageInstaller/res/values-nl/strings_app_profiles.xml
+ create mode 100644 packages/PackageInstaller/res/values/strings_app_profiles.xml
+
+diff --git a/packages/PackageInstaller/res/values-nl/strings_app_profiles.xml b/packages/PackageInstaller/res/values-nl/strings_app_profiles.xml
+new file mode 100644
+index 0000000..b5459fd
+--- /dev/null
++++ b/packages/PackageInstaller/res/values-nl/strings_app_profiles.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<!-- Dutch text of the question before an App Profile is deleted; the English file is values/strings_app_profiles.xml. -->
++<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
++    <string name="title_delete_app_profile"><xliff:g id="name">%1$s</xliff:g> verwijderen?</string>
++    <string name="message_delete_app_profile">Het account en de app-gegevens worden gewist. Dit kan niet ongedaan worden gemaakt. Je eerste <xliff:g id="app">%1$s</xliff:g> blijft.</string>
++</resources>
+diff --git a/packages/PackageInstaller/res/values/strings_app_profiles.xml b/packages/PackageInstaller/res/values/strings_app_profiles.xml
+new file mode 100644
+index 0000000..73c72c1
+--- /dev/null
++++ b/packages/PackageInstaller/res/values/strings_app_profiles.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- SPDX-License-Identifier: Apache-2.0 -->
++<!-- ObliviOS (ADR-530): the question before an App Profile is deleted, in the words of the one in Settings. -->
++<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
++    <!-- The name of a profile: its label, then the app, "Work Messenger" -->
++    <string name="app_profile_name" translatable="false">%2$s %1$s</string>
++    <string name="title_delete_app_profile">Delete <xliff:g id="name">%1$s</xliff:g>?</string>
++    <string name="message_delete_app_profile">Its account and app data are erased. This cannot be undone. Your first <xliff:g id="app">%1$s</xliff:g> stays.</string>
++</resources>
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+index f3e2067..759053f 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+@@ -19,12 +19,14 @@ package com.android.packageinstaller.v2.model
+ import android.Manifest
+ import android.app.Activity
+ import android.app.ActivityOptions
++import android.app.AppGlobals
+ import android.app.AppOpsManager
+ import android.app.Notification
+ import android.app.NotificationChannel
+ import android.app.NotificationManager
+ import android.app.PendingIntent
+ import android.app.admin.DevicePolicyManager
++import android.app.appprofiles.AppProfileInfo
+ import android.app.appprofiles.IAppProfilesService
+ import android.app.usage.StorageStatsManager
+ import android.content.ComponentName
+@@ -45,6 +47,7 @@ import android.os.ServiceManager
+ import android.os.UserHandle
+ import android.os.UserManager
+ import android.provider.Settings
++import android.text.BidiFormatter
+ import android.util.Log
+ import androidx.lifecycle.MutableLiveData
+ import com.android.packageinstaller.R
+@@ -80,6 +83,9 @@ class UninstallRepository(private val context: Context) {
+     private var isClonedApp = false
+     private var uninstallId = 0
+     private var deleteFlags = 0
++    /** ObliviOS (ADR-530): the App Profile that is asked about, null for every other uninstall. */
++    var appProfile: AppProfileInfo? = null
++        private set
+ 
+     fun performPreUninstallChecks(intent: Intent, callerInfo: CallerInfo): UninstallStage {
+         this.intent = intent
+@@ -248,10 +254,11 @@ class UninstallRepository(private val context: Context) {
+     }
+ 
+     /**
+-     * ObliviOS (ADR-528): an app slot does not hold this installer, so the dialog cannot act there. Settings asks about the
+-     * profile by its name and deletes it. What that question does not cover is refused: an archive keeps the data that it
+-     * erases, "all users" is more than one profile, a callback gets no answer from it, and an app of the slot without a
+-     * profile (Google Play) has none to delete.
++     * ObliviOS (ADR-528, ADR-530): an app slot does not hold this installer, so the stock question, which reads the app in its
++     * own user, cannot be asked there. This one names the App Profile. It is asked here and not by Settings: an app reads which
++     * activity is on top of its task, and must not tell a profile from a refusal (AP-AUD-36). What the question does not cover
++     * is refused: an archive keeps the data that it erases, "all users" is more than one profile, a callback gets the failure,
++     * and an app of the slot without a profile (Google Play) has none to delete.
+      */
+     private fun uninstallFromAppSlot(): UninstallStage {
+         val isPlainUninstall = !uninstallFromAllUsers && callback == null
+@@ -269,7 +276,20 @@ class UninstallRepository(private val context: Context) {
+                 getAppSnippet(context, targetAppInfo!!)
+             )
+         }
+-        return UninstallAppProfile(profile.profileId)
++        appProfile = profile
++        val appLabel = targetAppInfo!!.loadSafeLabel(packageManager).toString()
++        val name = context.getString(
++            R.string.app_profile_name, BidiFormatter.getInstance().unicodeWrap(appLabel), profile.label
++        )
++        targetAppLabel = name
++        return UninstallUserActionRequired(
++            titleResId = R.string.title_delete_app_profile,
++            messageResId = R.string.message_delete_app_profile,
++            positiveButtonResId = R.string.button_delete,
++            appSnippet = getAppSnippet(context, targetAppInfo!!),
++            targetAppInfo = targetAppInfo!!,
++            appProfileName = name
++        )
+     }
+ 
+     fun generateUninstallDetails(): UninstallStage {
+@@ -655,8 +675,11 @@ class UninstallRepository(private val context: Context) {
+             return
+         }
+         val returnResult = intent.getBooleanExtra(Intent.EXTRA_RETURN_RESULT, false)
++        // ObliviOS (ADR-530): the app that asked learns of a profile only when it is deleted. A failure is told to the owner,
++        // and the app gets the result of a refusal.
++        val keepsProfile = appProfile != null && status != PackageInstaller.STATUS_SUCCESS
+ 
+-        if (returnResult || callingActivity != null) {
++        if ((returnResult || callingActivity != null) && !keepsProfile) {
+             val intent = Intent()
+             intent.putExtra(Intent.EXTRA_INSTALL_RESULT, legacyStatus)
+             if (status == PackageInstaller.STATUS_SUCCESS) {
+@@ -788,6 +811,7 @@ class UninstallRepository(private val context: Context) {
+             uninstallResult.setValue(
+                 UninstallFailed(
+                     returnResult = false,
++                    activityResultCode = Activity.RESULT_FIRST_USER,
+                     uninstallNotificationId = uninstallId,
+                     uninstallNotification = uninstallFailedNotification.build()
+                 )
+@@ -943,6 +967,18 @@ class UninstallRepository(private val context: Context) {
+         }
+ 
+         try {
++            if (appProfile != null) {
++                // ObliviOS (ADR-530): what the call below does, without a context of the slot. The service takes the profile
++                // out of its list when the package is gone, and the slot with the last one.
++                AppGlobals.getPackageManager().packageInstaller.uninstall(
++                    VersionedPackage(packageName, PackageManager.VERSION_CODE_HIGHEST),
++                    context.packageName,
++                    flags,
++                    pendingIntent.intentSender,
++                    targetUser.identifier
++                )
++                return
++            }
+             context.createContextAsUser(targetUser, 0)
+                 .packageManager.packageInstaller.uninstall(
+                     VersionedPackage(packageName, PackageManager.VERSION_CODE_HIGHEST),
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt
+index 76e6a42..eea830f 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt
+@@ -33,15 +33,11 @@ sealed class UninstallStage(val stageCode: Int) {
+         const val STAGE_USER_ACTION_REQUIRED = 2
+         const val STAGE_SUCCESS = 3
+         const val STAGE_FAILED = 4
+-        const val STAGE_APP_PROFILE = 5
+     }
+ }
+ 
+ class UninstallReady : UninstallStage(STAGE_READY)
+ 
+-/** ObliviOS (ADR-528): the target is the App Profile [profileId], which Settings asks about and deletes. */
+-data class UninstallAppProfile(val profileId: Long) : UninstallStage(STAGE_APP_PROFILE)
+-
+ data class UninstallUserActionRequired(
+     val titleResId: Int,
+     val messageResId: Int? = null,
+@@ -54,6 +50,8 @@ data class UninstallUserActionRequired(
+     val userName: String? = null,
+     val targetAppInfo: ApplicationInfo,
+     val targetActivityInfo: ActivityInfo? = null,
++    /** ObliviOS (ADR-530): the name of the App Profile that is deleted, as the home screen gives it. */
++    val appProfileName: String? = null,
+ ) : UninstallStage(STAGE_USER_ACTION_REQUIRED) {
+ 
+     val appIcon: Drawable?
+@@ -74,7 +72,7 @@ data class UninstallUserActionRequired(
+                 val activityLabel = targetActivityInfo.loadSafeLabel(context.packageManager)
+                 val appLabel = targetAppInfo.loadSafeLabel(context.packageManager)
+                 context.getString(it, activityLabel, appLabel)
+-            } else if (isClonedApp) {
++            } else if (isClonedApp || appProfileName != null) {
+                 val appLabel = targetAppInfo.loadSafeLabel(context.packageManager)
+                 context.getString(it, appLabel)
+             } else {
+@@ -87,6 +85,8 @@ data class UninstallUserActionRequired(
+         return titleResId.let {
+             if (isOtherUser && userName != null) {
+                 context.getString(it, userName)
++            } else if (appProfileName != null) {
++                context.getString(it, appProfileName)
+             } else {
+                 context.getString(it)
+             }
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt
+index 826056a..6bf8df1 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt
+@@ -35,7 +35,6 @@ import com.android.packageinstaller.R
+ import com.android.packageinstaller.v2.model.PackageUtil
+ import com.android.packageinstaller.v2.model.PackageUtil.localLogv
+ import com.android.packageinstaller.v2.model.UninstallAborted
+-import com.android.packageinstaller.v2.model.UninstallAppProfile
+ import com.android.packageinstaller.v2.model.UninstallFailed
+ import com.android.packageinstaller.v2.model.UninstallRepository
+ import com.android.packageinstaller.v2.model.UninstallStage
+@@ -146,21 +145,6 @@ class UninstallLaunch : FragmentActivity(), UninstallActionListener {
+                 setResult(success.activityResultCode, success.resultIntent, true)
+             }
+ 
+-            UninstallStage.STAGE_APP_PROFILE -> {
+-                // ObliviOS (ADR-528): "Delete profile" of Settings asks and deletes; its result goes to our caller.
+-                val profile = uninstallStage as UninstallAppProfile
+-                startActivity(
+-                    Intent()
+-                        .setClassName(
+-                            "com.android.settings",
+-                            "com.android.settings.appprofiles.DeleteAppProfileActivity"
+-                        )
+-                        .putExtra("org.oblivios.extra.PROFILE_ID", profile.profileId)
+-                        .addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT)
+-                )
+-                finish()
+-            }
+-
+             else -> {
+                 Log.e(LOG_TAG, "Invalid stage: " + uninstallStage.stageCode)
+                 showDialogInner(null)
+@@ -233,6 +217,10 @@ class UninstallLaunch : FragmentActivity(), UninstallActionListener {
+             Log.d(LOG_TAG, "onAppSnippetClick")
+         }
+         val repository = uninstallViewModel!!.repository
++        if (repository.appProfile != null) {
++            // ObliviOS (ADR-530): Settings can be started in no app slot.
++            return
++        }
+         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+             setData(Uri.fromParts("package", repository.targetPackageName!!, null))
+             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
+-- 
+2.47.3
+

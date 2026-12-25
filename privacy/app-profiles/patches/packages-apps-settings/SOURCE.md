@@ -85,14 +85,11 @@ which copies to uninstall hides non-system overlays. `0018`: `AppProfiles.appLab
 and bidi-isolated; the pages, the dialog and the heading of `0015` use it. The app list of `ChooseAppActivity` keeps
 `loadLabel`. No test reaches these three. Landed with `0015` (above); not built.
 
-## The result of a kept profile: patch `0019` (`AP-AUD-32`, 2026-12-25)
+## Number `0019` is not used (`AP-AUD-32`, `AP-AUD-36`, 2026-12-25)
 
-The uninstall screen of PackageInstaller hands a request for the copy in a slot to `DeleteAppProfileActivity`
-(`frameworks-base` `0050`) and forwards its result to the app that asked. The result is `RESULT_FIRST_USER` until the profile
-is deleted, as for a cancelled, refused or unknown uninstall; it was `RESULT_CANCELED`, which told that there is a profile.
-Open: while the question is on the screen, the app can still tell it by the information of its own task (`AP-AUD-36`).
-No test reaches the activity. Type-checked alone with `javac` and a planted error against `out-emulator`, whose Settings
-build is older than `0018`: the same three symbols are missing before and after the patch. Not landed, not built.
+It made the result of `DeleteAppProfileActivity` the one of a refused uninstall, because the uninstall screen of
+PackageInstaller forwarded it to the app that asked. That screen asks by itself since `frameworks-base` `0057` and forwards
+nothing, so the patch was taken out before it landed.
 
 ## Apply
 
