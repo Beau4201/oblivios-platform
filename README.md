@@ -145,6 +145,7 @@ hosts that are not part of this repository.
 
 - **Host checks.** Several packages carry tests that run on a workstation; the Java ones need only a JDK, some C++ ones need
   an AOSP tree. For example, `privacy/compartments-profiles/system-server/test/run.sh` prints one `ok N checks` line per test class.
+  `test-support/StateWalk.java` runs random orders of events over such a class and prints the shortest one that breaks a promise (ADR-524).
 - **Prebuilt binaries.** Four files are committed as binaries because the AOSP build does not build them
   (`airpods/core/airpods-core.jar`, `passwords/core/arm64/libvault_core.so`, `privacy/exit/daemon/arm64/exitd`,
   `datamap/app/res/raw/land.bin`). Each has a record with its source, toolchain, build command and SHA-256, and
