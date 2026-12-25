@@ -51,6 +51,7 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | `0041-unreadable-install-state-changes-nothing.patch` | `AP-AUD-16` | `isPackageInstalledInSlot` answered "installed" when it could not ask, and the removal was handled as a reinstall. It throws now and the receiver logs. `AppProfilesService` type-checked with a planted-error control; no test reaches it. Not landed, not built. |
 | `0042-keep-a-slot-not-known-empty-at-boot.patch` | `AP-AUD-18` | The boot removed every slot without a profile, also one that could not be listed or whose app was not taken in, with its data. It now asks `holdsNoApp`, like a delete and an outside removal. Host test, red on the code before it. Not landed, not built. |
 | `0043-keep-an-app-that-was-there-on-rollback.patch` | `AP-AUD-24` | The rollback of a failed creation uninstalled a package that was in the reused slot before, with its data, and left one running when the uninstall failed. It removes its own installation only and switches off what stays. Host test, red on the code before it. Not landed, not built. |
+| `0044-follow-the-device-without-a-store-write.patch` | `AP-AUD-25` | The store in memory followed only a successful write, so a failed write at boot left the service without profiles and without its removal receiver, and one at a delete or a Google Play switch left it with a state that the device did not have. It follows the device now; the port logs the failure and the next boot repairs the file. Creation and rename still fail. Host test, red on the code before it. Not landed, not built. |
 
 ## Apply
 

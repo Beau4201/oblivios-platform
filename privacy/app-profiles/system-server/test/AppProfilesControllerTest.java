@@ -646,7 +646,39 @@ public final class AppProfilesControllerTest {
         check(ports.events.contains("enabled:org.signal@11:true"), "until a profile is made for it");
     }
 
+    // AP-AUD-25: what is already so on the device is taken over when the store cannot be written.
+    private static void theDeviceIsFollowedWithoutAWrite() {
+        FakePorts ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        ports.user0Installed.add("org.signal");
+        new AppProfilesController(ports).createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        ports.failPersist = true;
+        AppProfilesController ctrl = new AppProfilesController(ports);
+        try {
+            ctrl.reconcileOnBoot();
+        } catch (IllegalStateException e) {
+            // the check below says what is missing
+        }
+        AppProfileRecord wa = ctrl.getProfile(0, "com.whatsapp", 11);
+        check(wa != null && wa.label.equals("Work"), "a boot that cannot write knows the profiles");
+
+        ports.failPersist = false;
+        ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        check(AppProfilesStore.decode(ports.persisted).profileFor("com.whatsapp", 11).label.equals("Work"),
+                "so the next write does not lose them");
+
+        ports.failPersist = true;
+        ctrl.deleteProfile(0, wa.profileId);
+        check(ctrl.getProfile(0, "com.whatsapp", 11) == null, "a deleted profile is gone");
+        ctrl.deleteProfile(0, ctrl.getProfile(0, "org.signal", 11).profileId);
+        check(!ctrl.isAppSlotUser(11), "and so is its slot");
+        ports.failPersist = false;
+        check(ctrl.createProfile(0, "com.whatsapp", "New", (byte) 0, (byte) 0, false, false, false, 1).slotUserId == 12,
+                "and no profile is made in a slot that is gone");
+    }
+
     public static void main(String[] args) throws Exception {
+        theDeviceIsFollowedWithoutAWrite();
         aFailedCreationKeepsAnAppThatWasThere();
         aSlotWithALeftOutPackageIsKept();
         aProfileForALeftOutPackageStartsIt();
@@ -714,10 +746,8 @@ public final class AppProfilesControllerTest {
             check(ctrl.getProfile(0, "com.whatsapp", 11).label.equals("Work"), "label unchanged on persist failure");
 
             ports.gmsInUser0 = true;
-            checkThrows(IllegalStateException.class,
-                    () -> ctrl.setSlotGmsEnabled(0, 11, true),
-                    "setSlotGmsEnabled persist failure propagates");
-            check(!ctrl.listSlots(0).get(0).gmsEnabled, "gmsEnabled unchanged on persist failure");
+            check(ctrl.setSlotGmsEnabled(0, 11, true) == AppProfilesController.RESULT_OK
+                    && ctrl.listSlots(0).get(0).gmsEnabled, "a slot that has Google Play is known as one");
         }
 
         // AP-10: MAX_PROFILES checked upfront before creating/reusing any slot.

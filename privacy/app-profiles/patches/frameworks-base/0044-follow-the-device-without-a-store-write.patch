@@ -1,0 +1,208 @@
+From d531e1b9c93ec41568f3e4a664fc3cafcb3052a5 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 06:18:07 +0100
+Subject: [PATCH] app-profiles: follow the device when the store is not written
+ (AP-AUD-25)
+
+The store in memory changed after the write only. When the write failed at
+boot, the service knew no profile until the next boot, the rest of the boot
+pass (the removal receiver among it) was skipped, and the next creation wrote
+a store without the names of the others. When it failed at a delete, the
+profile of an app that was gone stayed, in a slot that was gone; and a slot
+that had got Google Play was still offered to profiles without it.
+
+What is already so on the device is now taken over in any case. The port logs
+the failure, and the next boot makes an old store right.
+
+Consumers: follow is called by reconcileOnBoot, forget, setSlotGmsEnabled and
+onPackageRemovedFromSlot; forget by deleteProfile and
+onPackageRemovedFromSlot. closeInSlot, called by reconcileOnBoot and
+onPackageRemovedFromSlot, switches off as it did before 0043.
+deleteProfile and setSlotGmsEnabled no longer throw
+for a failed write: their work is done. Callers in the service, read for this
+and for the two changes before it: onBootReady goes on with Settings, the
+removal receiver and the labels, which use getActiveSlotUserIds and
+listProfiles; onReceive drops the result; onCommand and the Binder methods
+report only what is thrown.
+Same pattern: createProfile still rolls back on a failed write, and
+updateProfileMetadata still throws: nothing on the device has changed there.
+Doors: boot, delete, outside removal, Google Play switched on or off. The
+readers listProfiles, listProfilesForPackage, getProfile, getProfileInternal,
+listSlots, getActiveSlotUserIds, isAppSlotUser and startSlots answer from the
+store in memory, which is now the one that is right.
+States: a failed write, then a creation, a delete or a restart.
+Kept: an old store on disk is reconciled with the slots and apps at boot.
+Failures: the change of the device stands and the failure is in the log.
+---
+ .../appprofiles/AppProfilesController.java    | 51 +++++++++----------
+ .../appprofiles/AppProfilesService.java       |  1 +
+ .../AppProfilesControllerTest.java            | 38 ++++++++++++--
+ 3 files changed, 58 insertions(+), 32 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index 1f3f34a..392552f 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -129,13 +129,10 @@ public final class AppProfilesController {
+             }
+         }
+ 
+-        byte[] encoded = reconciled.encode();
+-        mPorts.persistStore(encoded);
+-        mStore = reconciled;
++        follow(reconciled);
+         if (mStore.slotCount() >= mNextSlotNumber) {
+             mNextSlotNumber = mStore.slotCount() + 1;
+         }
+-        mPorts.notifyProfilesChanged();
+     }
+ 
+     /** ObliviOS (ADR-371): gives a package of a slot the closed defaults and enables it. False leaves it disabled. */
+@@ -338,17 +335,31 @@ public final class AppProfilesController {
+                     "Failed to uninstall " + rec.packageName + " from slot " + rec.slotUserId);
+         }
+         mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
++        forget(rec);
++    }
++
++    /**
++     * AP-AUD-25: takes over what is already so on the device, whether or not it can be written. The port logs a failure, and
++     * a store that stays old is made right at the next boot.
++     */
++    private void follow(AppProfilesStore next) {
++        mStore = next;
++        mPorts.notifyProfilesChanged();
++        try {
++            mPorts.persistStore(next.encode());
++        } catch (RuntimeException ignored) {
++        }
++    }
+ 
+-        AppProfilesStore next = mStore.withoutProfile(profileId);
++    /** Takes the profile of an app that is gone out of the store, with its slot when that holds no other app. */
++    private void forget(AppProfileRecord rec) {
++        AppProfilesStore next = mStore.withoutProfile(rec.profileId);
+         if (next.profilesInSlot(rec.slotUserId).isEmpty()
+                 && holdsNoApp(mPorts.listInstalledThirdPartyBySlot(), rec.slotUserId)
+                 && mPorts.stopAndRemoveSlotUser(rec.slotUserId)) {
+             next = next.withoutSlot(rec.slotUserId);
+         }
+-        byte[] encoded = next.encode();
+-        mPorts.persistStore(encoded);
+-        mStore = next;
+-        mPorts.notifyProfilesChanged();
++        follow(next);
+     }
+ 
+     /**
+@@ -395,23 +406,11 @@ public final class AppProfilesController {
+                 return false;
+             }
+             // Left out of the store like a package the boot cannot close: the next boot takes it in again.
+-            AppProfilesStore without = mStore.withoutProfile(rec.profileId);
+-            mPorts.persistStore(without.encode());
+-            mStore = without;
+-            mPorts.notifyProfilesChanged();
++            follow(mStore.withoutProfile(rec.profileId));
+             return true;
+         }
+         mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
+-        AppProfilesStore next = mStore.withoutProfile(rec.profileId);
+-        if (next.profilesInSlot(slotUserId).isEmpty()
+-                && holdsNoApp(mPorts.listInstalledThirdPartyBySlot(), slotUserId)
+-                && mPorts.stopAndRemoveSlotUser(slotUserId)) {
+-            next = next.withoutSlot(slotUserId);
+-        }
+-        byte[] encoded = next.encode();
+-        mPorts.persistStore(encoded);
+-        mStore = next;
+-        mPorts.notifyProfilesChanged();
++        forget(rec);
+         return true;
+     }
+ 
+@@ -436,11 +435,7 @@ public final class AppProfilesController {
+                 return ERROR_GMS_UNINSTALL_FAILED;
+             }
+         }
+-        AppProfilesStore next = mStore.withSlot(new SlotRecord(slotUserId, enabled, slot.createdAtEpochMs));
+-        byte[] encoded = next.encode();
+-        mPorts.persistStore(encoded);
+-        mStore = next;
+-        mPorts.notifyProfilesChanged();
++        follow(mStore.withSlot(new SlotRecord(slotUserId, enabled, slot.createdAtEpochMs)));
+         return RESULT_OK;
+     }
+ 
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index b3f1c86..26cd157 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -833,6 +833,7 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+                 if (fos != null) {
+                     mStoreFile.failWrite(fos);
+                 }
++                Slog.e(TAG, "Failed to write app_profiles.bin", e);
+                 throw new IllegalStateException("Failed to persist app_profiles.bin", e);
+             }
+         }
+diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+index 7f774b1..daa0a9c 100644
+--- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
++++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+@@ -646,7 +646,39 @@ public final class AppProfilesControllerTest {
+         check(ports.events.contains("enabled:org.signal@11:true"), "until a profile is made for it");
+     }
+ 
++    // AP-AUD-25: what is already so on the device is taken over when the store cannot be written.
++    private static void theDeviceIsFollowedWithoutAWrite() {
++        FakePorts ports = new FakePorts();
++        ports.user0Installed.add("com.whatsapp");
++        ports.user0Installed.add("org.signal");
++        new AppProfilesController(ports).createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++        ports.failPersist = true;
++        AppProfilesController ctrl = new AppProfilesController(ports);
++        try {
++            ctrl.reconcileOnBoot();
++        } catch (IllegalStateException e) {
++            // the check below says what is missing
++        }
++        AppProfileRecord wa = ctrl.getProfile(0, "com.whatsapp", 11);
++        check(wa != null && wa.label.equals("Work"), "a boot that cannot write knows the profiles");
++
++        ports.failPersist = false;
++        ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++        check(AppProfilesStore.decode(ports.persisted).profileFor("com.whatsapp", 11).label.equals("Work"),
++                "so the next write does not lose them");
++
++        ports.failPersist = true;
++        ctrl.deleteProfile(0, wa.profileId);
++        check(ctrl.getProfile(0, "com.whatsapp", 11) == null, "a deleted profile is gone");
++        ctrl.deleteProfile(0, ctrl.getProfile(0, "org.signal", 11).profileId);
++        check(!ctrl.isAppSlotUser(11), "and so is its slot");
++        ports.failPersist = false;
++        check(ctrl.createProfile(0, "com.whatsapp", "New", (byte) 0, (byte) 0, false, false, false, 1).slotUserId == 12,
++                "and no profile is made in a slot that is gone");
++    }
++
+     public static void main(String[] args) throws Exception {
++        theDeviceIsFollowedWithoutAWrite();
+         aFailedCreationKeepsAnAppThatWasThere();
+         aSlotWithALeftOutPackageIsKept();
+         aProfileForALeftOutPackageStartsIt();
+@@ -714,10 +746,8 @@ public final class AppProfilesControllerTest {
+             check(ctrl.getProfile(0, "com.whatsapp", 11).label.equals("Work"), "label unchanged on persist failure");
+ 
+             ports.gmsInUser0 = true;
+-            checkThrows(IllegalStateException.class,
+-                    () -> ctrl.setSlotGmsEnabled(0, 11, true),
+-                    "setSlotGmsEnabled persist failure propagates");
+-            check(!ctrl.listSlots(0).get(0).gmsEnabled, "gmsEnabled unchanged on persist failure");
++            check(ctrl.setSlotGmsEnabled(0, 11, true) == AppProfilesController.RESULT_OK
++                    && ctrl.listSlots(0).get(0).gmsEnabled, "a slot that has Google Play is known as one");
+         }
+ 
+         // AP-10: MAX_PROFILES checked upfront before creating/reusing any slot.
+-- 
+2.47.3
+

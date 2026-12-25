@@ -129,13 +129,10 @@ public final class AppProfilesController {
             }
         }
 
-        byte[] encoded = reconciled.encode();
-        mPorts.persistStore(encoded);
-        mStore = reconciled;
+        follow(reconciled);
         if (mStore.slotCount() >= mNextSlotNumber) {
             mNextSlotNumber = mStore.slotCount() + 1;
         }
-        mPorts.notifyProfilesChanged();
     }
 
     /** ObliviOS (ADR-371): gives a package of a slot the closed defaults and enables it. False leaves it disabled. */
@@ -338,17 +335,31 @@ public final class AppProfilesController {
                     "Failed to uninstall " + rec.packageName + " from slot " + rec.slotUserId);
         }
         mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
+        forget(rec);
+    }
 
-        AppProfilesStore next = mStore.withoutProfile(profileId);
+    /**
+     * AP-AUD-25: takes over what is already so on the device, whether or not it can be written. The port logs a failure, and
+     * a store that stays old is made right at the next boot.
+     */
+    private void follow(AppProfilesStore next) {
+        mStore = next;
+        mPorts.notifyProfilesChanged();
+        try {
+            mPorts.persistStore(next.encode());
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    /** Takes the profile of an app that is gone out of the store, with its slot when that holds no other app. */
+    private void forget(AppProfileRecord rec) {
+        AppProfilesStore next = mStore.withoutProfile(rec.profileId);
         if (next.profilesInSlot(rec.slotUserId).isEmpty()
                 && holdsNoApp(mPorts.listInstalledThirdPartyBySlot(), rec.slotUserId)
                 && mPorts.stopAndRemoveSlotUser(rec.slotUserId)) {
             next = next.withoutSlot(rec.slotUserId);
         }
-        byte[] encoded = next.encode();
-        mPorts.persistStore(encoded);
-        mStore = next;
-        mPorts.notifyProfilesChanged();
+        follow(next);
     }
 
     /**
@@ -395,23 +406,11 @@ public final class AppProfilesController {
                 return false;
             }
             // Left out of the store like a package the boot cannot close: the next boot takes it in again.
-            AppProfilesStore without = mStore.withoutProfile(rec.profileId);
-            mPorts.persistStore(without.encode());
-            mStore = without;
-            mPorts.notifyProfilesChanged();
+            follow(mStore.withoutProfile(rec.profileId));
             return true;
         }
         mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
-        AppProfilesStore next = mStore.withoutProfile(rec.profileId);
-        if (next.profilesInSlot(slotUserId).isEmpty()
-                && holdsNoApp(mPorts.listInstalledThirdPartyBySlot(), slotUserId)
-                && mPorts.stopAndRemoveSlotUser(slotUserId)) {
-            next = next.withoutSlot(slotUserId);
-        }
-        byte[] encoded = next.encode();
-        mPorts.persistStore(encoded);
-        mStore = next;
-        mPorts.notifyProfilesChanged();
+        forget(rec);
         return true;
     }
 
@@ -436,11 +435,7 @@ public final class AppProfilesController {
                 return ERROR_GMS_UNINSTALL_FAILED;
             }
         }
-        AppProfilesStore next = mStore.withSlot(new SlotRecord(slotUserId, enabled, slot.createdAtEpochMs));
-        byte[] encoded = next.encode();
-        mPorts.persistStore(encoded);
-        mStore = next;
-        mPorts.notifyProfilesChanged();
+        follow(mStore.withSlot(new SlotRecord(slotUserId, enabled, slot.createdAtEpochMs)));
         return RESULT_OK;
     }
 
