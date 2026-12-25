@@ -80,6 +80,12 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `packages-providers-mediaprovider/0019-follow-the-decoy-after-the-transaction.patch` | tripwire: follow the decoy photo only after the transaction (`TW3-REV-37`) | A row trigger runs inside the transaction of a rename, before the file is moved, so the photo is looked up after the commit. Base: the tree with `0018`. Not landed. |
 | `packages-providers-mediaprovider/0020` to `0026` | tripwire: repairs of the delta review (`TW3-REV-42` to `-45`, `-47`) | Only the photo counts at its stored path; the walk moved into `DecoyFile` and skips `Android/data` and `obb`; a new scan is followed by its row id; video and audio queries leave it out; a new row is left out before it is told. Base: the tree with `0019`. Not landed. |
 | `packages-providers-mediaprovider/0027-tell-the-digest-of-the-decoy.patch` | tripwire: tell the digest of the decoy photo with its number (`TW3-REV-51`) | The path answer holds the digest. Lands with `frameworks-base/0055`. Base: the tree with `0026`. Not landed. |
+| `packages-providers-mediaprovider/0028-show-a-file-that-took-the-path.patch` | tripwire: show a file that took the path of the decoy photo (`TW3-REV-53`) | A photo that is nowhere has no path and no row any more, only its number, size and digest: what lies at its old path is shown and not reported, and the photo is recognised when it is back. Base: the tree with `0027`. Not landed. |
+| `packages-providers-mediaprovider/0029-look-for-the-photo-in-app-folders.patch` | tripwire: look for the decoy photo in the folders of apps (`TW3-REV-55`) | The walk enters `Android/data` and `obb`; what cannot be read there counts as not there. Base: the tree with `0028`. Not landed. |
+| `packages-providers-mediaprovider/0030-keep-the-decoy-out-of-members.patch` | tripwire: keep the decoy photo out of genre and playlist members (`TW3-REV-54`) | The three member queries have the filter of the audio queries. Base: the tree with `0029`. Not landed. |
+| `frameworks-base/0059-list-a-file-that-took-the-path.patch` | tripwire: list a file that took the path of the decoy photo (`TW3-REV-56`) | Files hides a file at the path only with the number, or the size and digest, of the photo. Base: the tree with `0058`. Not landed. |
+| `frameworks-base/0060-ask-on-until-the-first-answer.patch` | tripwire: ask on until MediaProvider has answered once (`TW3-REV-57`) | The wait after an unanswered question starts with the first answer. Base: the tree with `0059`. Not landed. |
+| `packages-providers-contactsprovider/0009-file-the-decoy-people-by-the-provider.patch` | tripwire: file the decoy people as the provider files real ones (`TW2-REV-34`) | Hands the letters of `ContactLocaleUtils` to `decoy-provider/`. Lands with the library of the same commit: a contacts query without them throws. Base: the tree with `0008` of this project. Not landed. |
 | `frameworks-base/0047-hide-the-decoy-photo-by-file-number.patch` | fix: hide the decoy photo in Files by its file number (`TW3-REV-37`) | `ExternalStorageProvider` compares the number and size where the path differs. Base: the tree with `0046`. Not landed. |
 | `frameworks-base/0048-set-the-ask-time-only-with-an-answer.patch` | fix: ask for the decoy photo again after a call without an answer (`TW3-REV-39`) | While MediaProvider gives no answer, each check asks again. Base: the tree with `0047`. Not landed. |
 | `frameworks-base/0049-keep-the-newer-answer-on-the-decoy-photo.patch` | fix: keep the newer answer on the decoy photo (`TW3-REV-40`) | The answer is stored under a short lock that is not held over the call. Base: the tree with `0048`. Not landed. |
@@ -145,7 +151,7 @@ Base `5c74ede4c457`, on top of `0001`. Landed.
 
 Base `frameworks/base` `c156fb52692d` with `0004` and `0005`. Landed.
 
-- `getPrimaryClip` asks `tripwireDeniedRead` at its two denial returns: the access is not allowed (a background or unfocused read) and the payload read is `DENIED`. The helper counts the read once (the call that the denial sites made before) and returns a decoy clip only when `TripwireInternal.getDecoyMode(uid, SURFACE_SECRETS)` is `DECOY_SUBSTITUTE` and `decoyClipText` has a text; the count then carries the decoy-hit and substitute flags. A read that is allowed, a paste grant and the lock-screen refusal are as before, and `setPrimaryClip` and `clearPrimaryClip` are not touched. `0006` left `getPrimaryClipDescription` and `hasPrimaryClip` silent until measured (ADR-471); `TRP-021` showed that a served app in the background could tell the decoy from an empty clipboard, so with `0032` (not landed) the access refusal of `getPrimaryClipDescription`, `hasPrimaryClip` and `hasClipboardText` asks the same helper and answers from the same clip (`TW2-REV-12`). A focused app without the read right keeps the answer of `privacy/linkability` `0002` (five types, true), which does not match the one type of the decoy: narrowing it would hide Paste for images. With `0033` (not landed) an app gets one decoy clip while its text is the same: stamped 1 to 20 minutes back and never before the boot, made anew after the auto-clear hour and classified by the code that classifies a copied clip; it lives in the user's clipboard object, in memory only (`TW2-REV-16`). The decoy does not follow later copies of the owner. With `0034` (not landed) each accessibility `ACTION_PASTE` holds the decoy of the target uid for as long as a paste grant may wait (5 s): a refused read in that time gets nothing, so a paste into a window without focus puts no decoy name in the field (`TW2-REV-17`); with `0035` (not landed) that read is recorded and the decoy is classified from its first read (`TW2-REV-19`, `-21`). A paste that an accessibility service sends through the input connection gets no hold and is not seen by `system_server` (`TW2-REV-20`, open). The hold is called under `AccessibilityManagerService.mLock` (`onPasteAction`), the lock order that the paste grant already takes. A paste from a menu that runs in the app's own process (the mouse or keyboard context menu) gets no paste grant and is not seen by `system_server`: a served app without the read switch puts the decoy name in the field there (`TW2-REV-18`, open).
+- `getPrimaryClip` asks `tripwireDeniedRead` at its two denial returns: the access is not allowed (a background or unfocused read) and the payload read is `DENIED`. The helper counts the read once (the call that the denial sites made before) and returns a decoy clip only when `TripwireInternal.getDecoyMode(uid, SURFACE_SECRETS)` is `DECOY_SUBSTITUTE` and `decoyClipText` has a text; the count then carries the decoy-hit and substitute flags. A read that is allowed, a paste grant and the lock-screen refusal are as before, and `setPrimaryClip` and `clearPrimaryClip` are not touched. `0006` left `getPrimaryClipDescription` and `hasPrimaryClip` silent until measured (ADR-471); `TRP-021` showed that a served app in the background could tell the decoy from an empty clipboard, so with `0032` (not landed) the access refusal of `getPrimaryClipDescription`, `hasPrimaryClip` and `hasClipboardText` asks the same helper and answers from the same clip (`TW2-REV-12`). A focused app without the read right keeps the answer of `privacy/linkability` `0002` (five types, true), which does not match the one type of the decoy: narrowing it would hide Paste for images. With `0033` (not landed) an app gets one decoy clip while its text is the same: stamped 1 to 20 minutes back and never before the boot, made anew after the auto-clear hour and classified by the code that classifies a copied clip; it lives in the user's clipboard object, in memory only (`TW2-REV-16`). The decoy does not follow later copies of the owner. With `0034` (not landed) each accessibility `ACTION_PASTE` holds the decoy of the target uid for as long as a paste grant may wait (5 s): a refused read in that time gets nothing, so a paste into a window without focus puts no decoy name in the field (`TW2-REV-17`); with `0035` (not landed) that read is recorded and the decoy is classified from its first read (`TW2-REV-19`, `-21`). A paste that an accessibility service sends through the input connection gets no hold and is not seen by `system_server` (`TW2-REV-20`, accepted by the owner, ADR-471). The hold is called under `AccessibilityManagerService.mLock` (`onPasteAction`), the lock order that the paste grant already takes. A paste from a menu that runs in the app's own process (the mouse or keyboard context menu) gets no paste grant and is not seen by `system_server`: a served app without the read switch puts the decoy name in the field there (`TW2-REV-18`, accepted by the owner, ADR-471).
 - The decoy is `ClipData.newPlainText(null, text)`: `text/plain`, no label, one item without URI or `Intent`, never stored in the clipboard. The second denial site is inside `mLock`, where the code already calls the notification and app-ops services; the decoy lookup there does the same package reads that `getDecoyConfigForUid` does.
 - The text is one place name of the device's country (the first SIM country of `gsm.sim.operator.iso-country`, else the locale's), chosen by the per-app seed: the same for one app. `system_server` links no content jar and must not load `PlaceData` (it parses 3.4 MB of points and venues into a map that is never freed), so `ClipDecoyPlaces` holds the municipality names of `places/NL/cities.tsv` of `decoy-content-core` as a generated source, with the licence lines of the data (CBS, PDOK, CC BY 4.0). `tools/gen-clip-places.py <cities.tsv> --check` fails when the file and the data differ. A country without a places file gets no decoy clip (the owner chose this copy over linking the 5.7 MB jar, 2026-12-17); an owner who turns the switch on in another country sees no effect, which Task 10 shows as unavailable.
 - The two new classes are core classes: `system-server/src` holds the copy that `tools/check-copies.py` compares with the patches `0002` to `0006` applied.
@@ -339,24 +345,39 @@ for byte. No run for `-43`, `-45`, `-47`, `-49` to `-52` and `TW2-REV-31`: no te
 `ClipboardService`. MediaProvider `0027` and `frameworks-base` `0055` land together: without the digest in the answer Files
 hides a renamed photo by path only. Not run: module build, landing, emulator, hardware.
 
+Repairs after the second delta review of 2026-12-25 (`TW3-REV-53` to `-57`, `TW2-REV-34`; MediaProvider `0028` to `0030`,
+`frameworks-base` `0059` and `0060`, ContactsProvider `0009` with `decoy-provider/`). `media-bait/` now holds a copy of
+`TripwireBait` too, which its host test runs against stand-ins of the Android classes. Checked: `DecoyFileTest: 26 cases
+passed`, `TripwireBaitTest: 72 checks passed`, `media-bait/test/mutate.py` 28 of 28 mutants killed; `DecoyRowsTest: 17
+tests PASSED` and 42 of 42 mutants killed, `check-contacts-decoy --mutate` 21 of 21; `fails-before` for `TW3-REV-53`,
+`-55` and `TW2-REV-34`; `check-copies` OK; `typecheck-bait-local.sh mp` and `esp` OK and, with `--probe`, FAILED; the six
+patches applied in order give the files of their source repositories. No run for `-54`, `-56` and `-57`: no host test
+reaches `MediaProvider` or `ExternalStorageProvider`; the SQL of `-54` was tried in sqlite3. Not run: module build,
+landing, emulator, hardware. No reader other than the author has read these repairs.
+
 Limits and assumptions:
 
 - Assumption, not measured: MediaProvider and `ExternalStorageProvider` see the same file number for the photo.
-- The walk does not enter `Android/data` and `Android/obb` (`TW3-REV-44`): a photo there counts as removed, which deleting
-  it does too. Assumption, not measured: an app cannot rename the photo there across its bind mount.
+- The walk enters `Android/data` and `Android/obb` (`TW3-REV-55`, ADR-522), and what cannot be read there counts as not
+  there: an app that locks its own folder can keep the photo in it, and the switch then reports it removed. An open by an
+  app in its own folder there does not pass MediaProvider and is not counted. Assumption, not measured: an app cannot
+  rename the photo there across its bind mount.
 - A folder elsewhere that cannot be listed makes the walk fail: while the photo is not found, no new one is planted and the
   removal is not confirmed, so `system_server` keeps asking.
 - The walk runs under the lock of `TripwireBait`, and a removal runs on the calling thread. Its duration is not measured.
-- An open of another app costs one extra `lstat`; a file that cannot be examined is not counted by number. An inserted row
-  costs one `lstat` on the committing thread while the switch is on. Not measured.
+- An open of another app costs one extra `lstat`; a file that cannot be examined is not counted by number. An inserted or
+  updated row costs one `lstat` on the committing thread while the photo is known. Not measured.
 - A later file that gets the freed number with the same size is counted as the photo at an open; MediaProvider leaves its
   row out only until its digest is read, and Files compares the digest before it hides it (`TW3-REV-51`).
-- A new file with other content at the stored path is not the photo; it stays hidden by path until the next arm or switch
-  change (`TW3-REV-42`, ADR-522). An open of it is counted as an open of the decoy, and Files hides it by path too
-  (`TW3-REV-53` and `-56`, open).
-- A query of a playlist, a genre or the album and artist views is not filtered (`TW3-REV-45`).
-- A question of Files that MediaProvider does not answer leaves the known path; before the first answer it knows none, and
-  it asks again after `DECOY_PATH_TTL_MS` (`TW3-REV-52`). Hiding everything until the first answer was rejected: every
+- A new file with other content at the stored path is not the photo, is shown and is not reported (`TW3-REV-53`, `-56`,
+  ADR-522). One that got the file number of the deleted photo cannot be told from a photo that was edited in place, and
+  is taken for it. What cannot be read at the path stays hidden and counted. An open of a file of the same size at the
+  path costs one digest on the calling thread.
+- The lists of artists, albums and genres count a photo that was renamed to an audio extension, without its name or path;
+  the members of a genre and of a playlist leave it out (`TW3-REV-54`).
+- A question of Files that MediaProvider does not answer leaves what is known and is asked again after
+  `DECOY_PATH_TTL_MS` (`TW3-REV-52`). Before the first answer nothing is known, each file asks again (`TW3-REV-57`) and is
+  listed as if there were no photo. Hiding everything until the first answer was rejected: every
   listing of Files would be empty.
 - Accepted by the owner (ADR-520, `TW3-REV-38`): an app with write access to the folder of the photo can learn that its
   name is taken, because a create under that name gets a suffix and a move answers that it exists.
@@ -371,8 +392,8 @@ Repairs after the delta reviews of 2026-12-24: `TW2-REV-19`, `-21` (`frameworks/
 `0036` to `0038`). Checked: `TripwireCoreTest: 37 tests PASSED`, core mutants 32 of 32 killed, `DecoyRowsTest: 17 tests
 PASSED` (failed on the old rows), `check-contacts-decoy --mutate` 20 of 20, `check-clipboard-decoy --mutate` 28 of 28,
 `check-copies`, type-check of `ClipboardService` OK; `fails-before` for `TW2-REV-23`, `TW3-REV-19` and `-22`. The
-`TripwireService` change is type-checked with the repairs below. Not run: module build, emulator, hardware. Open without a
-written fix: `TW2-REV-20`.
+`TripwireService` change is type-checked with the repairs below. Not run: module build, emulator, hardware. `TW2-REV-20`
+has no fix: accepted by the owner (ADR-471).
 
 `TW3-REV-23` to `-26` (`frameworks-base` `0039`, `0040`, MediaProvider `0010`, `0011`): the Files app no longer lists or counts
 the decoy photo in manage mode, the path is kept 1 s, the hidden apps are on disk before the arm call is answered, and a photo
