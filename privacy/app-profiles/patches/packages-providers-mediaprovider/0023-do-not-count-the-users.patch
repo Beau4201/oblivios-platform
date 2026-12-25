@@ -1,0 +1,53 @@
+From bc5d7457cb83640d4342e28e7965bb4da8c875b1 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 06:41:57 +0100
+Subject: [PATCH] app-profiles: do not count the users in a link count
+ (AP-AUD-28)
+
+/storage/emulated holds one directory per user. The daemon refuses its
+attributes to an app, but the kernel keeps the answer that a system process
+got and gives it to every app: the link count is the number of users that
+were started once, slots and hidden users included, and the time is that of
+the last one made or removed. The daemon answers link count 1 (not counted)
+and no times.
+
+Measured on emulator image 2026121801: with a stopped second user an app of
+the owner read link count 6 and the second in which that user's folder was
+made; without it 5.
+
+Consumers: pf_getattr replies it; no caller reads the count or the times of
+this directory (search for /storage/emulated in the tree's storage services).
+Same pattern: pf_setattr replies the attributes too; it refuses apps, and no
+system process changes this directory through FUSE.
+Doors: stat, statx, fstat of the root of the volume in every mount of it.
+States: the first question after the mount decides what is cached, so the
+answer is the same for every caller.
+Failures: none added.
+
+This is the stock behaviour of AOSP. Syntax-checked with the module's own
+clang command and a planted error. Not run after the change: that needs a
+module build.
+---
+ jni/FuseDaemon.cpp | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/jni/FuseDaemon.cpp b/jni/FuseDaemon.cpp
+index 4f41a6f..ec8d185 100644
+--- a/jni/FuseDaemon.cpp
++++ b/jni/FuseDaemon.cpp
+@@ -1148,6 +1148,12 @@ static void pf_getattr(fuse_req_t req,
+         fuse_reply_err(req, errno);
+         logger.setLogMetric(false);
+     } else {
++        if (path == PRIMARY_VOLUME_PREFIX) {
++            // ObliviOS (ADR-442, AP-AUD-28): one directory per user is in here, and the kernel gives this answer to every app
++            // from its cache. The link count (1: not counted) and the times would tell of users that the app may not know.
++            s.st_nlink = 1;
++            s.st_atim = s.st_mtim = s.st_ctim = {};
++        }
+         fuse_reply_attr(req, &s,
+                         fuse->ShouldNotCache(path) ? 0 : std::numeric_limits<double>::max());
+     }
+-- 
+2.47.3
+
