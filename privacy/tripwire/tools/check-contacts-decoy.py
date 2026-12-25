@@ -41,8 +41,8 @@ def check(files):
     served = method(cp2, SERVED)
     need("TripwireDecoy.forCaller(getContext(), TripwireDecoy.Kind.CONTACTS" in served, "the shared eligibility")
     need("ContactLocaleUtils letters = ContactLocaleUtils.getInstance();" in served
-         and "new DecoyRows.Phonebook(letters::getBucketIndex, letters::getBucketLabel,\n"
-             "                        letters::getLabels)," in served, "the decoy people get the buckets of the provider")
+         and "new DecoyRows.Phonebook(letters::getBucketIndex, letters::getBucketLabel, letters)," in served,
+         "the decoy people get the buckets of the provider, and the object that files them is their key")
     need(before(served, "if (caller == null) {\n            return Optional.empty();", "TripwireDecoy.forCaller("),
          "a local call of another provider, such as Contact Scopes, is not served")
     need("CONTACT_SCOPES_ENABLED" in served and before(served, "CONTACT_SCOPES_ENABLED", "TripwireDecoy.report("),
@@ -95,6 +95,7 @@ MUTANTS = (
      "account.clear();"),
     (CP2, "attributes.putLong(Settings.KEY_ACCOUNT_ATTRIBUTES, 0L);", "attributes.clear();"),
     (CP2, "new DecoyRows.Phonebook(letters::getBucketIndex,", "new DecoyRows.Phonebook(name -> 1,"),
+    (CP2, "letters::getBucketLabel, letters),", "letters::getBucketLabel, letters.getLabels()),"),
     (CP2, "? queryTripwireDecoy(", "? queryInternal("),
     (CP2, "if (caller == null) {\n            return Optional.empty();", "if (false) {\n            return Optional.empty();"),
     (CP2, "validateSql(getCallingPackage(), selection);\n        mContactsHelper.validateSql(getCallingPackage(), sortOrder);\n        DecoyRoutes",

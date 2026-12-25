@@ -31,7 +31,7 @@ import org.oblivios.tripwire.decoy.DecoyRows;
 public final class DecoyRowsTest {
     // A device whose first language has another script: the letter A is not in the first bucket, and a label is no letter.
     private static final DecoyRows.Phonebook PHONEBOOK =
-            new DecoyRows.Phonebook(key -> key.codePointAt(0), bucket -> "label " + bucket, List::of);
+            new DecoyRows.Phonebook(key -> key.codePointAt(0), bucket -> "label " + bucket, "letters");
 
     private static int passed;
 

@@ -21,6 +21,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -49,7 +50,7 @@ public final class TripwireDecoy {
 
     private static final String TAG = "TripwireDecoy";
     private static final int MAX_DATABASES = 32;
-    private static final Map<String, SQLiteDatabase> sDatabases = new HashMap<>();
+    private static final Map<List<Object>, SQLiteDatabase> sDatabases = new HashMap<>();
     private static volatile boolean sWarned;
 
     /** The tables a provider serves. */
@@ -160,11 +161,9 @@ public final class TripwireDecoy {
         ZoneId zone = ZoneId.systemDefault();
         Locale locale = Locale.getDefault();
         // the region is part of the key: after a change to a region without a pack the real data stays (ADR-470)
-        String key = kind + ":" + seed + ":" + LocalDate.now(ZoneOffset.UTC) + ":" + simCountry + ":" + zone + ":" + locale;
-        if (phonebook != null) {
-            // a second language alone, or a provider that has not followed a change yet, files names another way
-            key += ":" + phonebook.labels().get();
-        }
+        // so is what files the names: it is another object once the provider has followed a change of the languages
+        List<Object> key = Arrays.asList(kind, seed, LocalDate.now(ZoneOffset.UTC), simCountry, zone, locale,
+                phonebook == null ? null : phonebook.source());
         SQLiteDatabase db = sDatabases.get(key);
         if (db == null) {
             Optional<TripwirePersona> persona = TripwirePersonaFactory.make(seed,

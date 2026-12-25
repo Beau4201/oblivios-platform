@@ -25,7 +25,6 @@ import java.util.Map;
 import java.util.StringJoiner;
 import java.util.TreeMap;
 import java.util.function.IntFunction;
-import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 import org.oblivios.decoy.content.TripwirePersona;
 import org.oblivios.decoy.content.surface.CalEvent;
@@ -51,9 +50,9 @@ public final class DecoyRows {
 
     /**
      * How the contacts provider files a name in the list of people: the bucket of a sort key, the label of a bucket, and
-     * all labels, which change with the languages of the device.
+     * the object that answers both. It never changes; the provider takes another one when the languages change.
      */
-    public record Phonebook(ToIntFunction<String> bucket, IntFunction<String> label, Supplier<List<String>> labels) {}
+    public record Phonebook(ToIntFunction<String> bucket, IntFunction<String> label, Object source) {}
 
     private DecoyRows() {}
 
