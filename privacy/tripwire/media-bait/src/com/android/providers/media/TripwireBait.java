@@ -24,6 +24,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.database.DatabaseUtils;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
@@ -48,6 +49,7 @@ import android.util.SparseLongArray;
 import com.android.modules.utils.BackgroundThread;
 import com.android.modules.utils.build.SdkLevel;
 import com.android.providers.media.util.FileUtils;
+import com.android.providers.media.util.SQLiteQueryBuilder;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -55,13 +57,14 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.math.BigInteger;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Paths;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
@@ -69,8 +72,9 @@ import java.util.Locale;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Function;
-import java.util.function.LongFunction;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 /**
  * ObliviOS (ADR-472): the decoy photo of Tripwire. A made-up picture with the name of a camera file lies in DCIM/Camera
@@ -101,53 +105,168 @@ public final class TripwireBait {
     private static final String KEY_SHA256 = "sha256";
     private static final long REPORT_INTERVAL_MS = 60_000L;
 
+    /** How often a search starts again when something changes under it; the change is followed by itself later. */
+    private static final int MAX_TURNS = 3;
+
+    /**
+     * What is known of the picture at one moment. It is never changed, only replaced as a whole, so that no reader mixes
+     * the path of one moment with the row or the content of another. A picture that was found nowhere has an identity and
+     * no path; one whose writing was cut off has a path and no identity.
+     */
+    private static final class Known {
+        static final Known NOTHING = new Known(null, -1, null);
+
+        @Nullable
+        final String path;
+        /** The id in the table files of the external database, or -1. */
+        final long row;
+        @Nullable
+        final DecoyFile.Identity identity;
+
+        Known(@Nullable String path, long row, @Nullable DecoyFile.Identity identity) {
+            this.path = path;
+            this.row = row;
+            this.identity = identity;
+        }
+
+        boolean isNothing() {
+            return path == null && identity == null;
+        }
+    }
+
     private static final ThreadLocal<Boolean> sPlatformView = new ThreadLocal<>();
-    @Nullable
-    private static volatile String sPath;
-    private static volatile long sRowId = -1;
-    /** The row of a file that may be the picture under a new name, until its content is read; -1 when none. */
-    private static volatile long sNewRowId = -1;
+    /** Set by a search, which holds the lock, and by a written row, which does not wait for it: both compare first. */
+    private static final AtomicReference<Known> sKnown = new AtomicReference<>(Known.NOTHING);
+
+    /** What this class asks of the media database. */
+    interface Media {
+        /** Brings the row of this path in line with the file that is there, and answers its uri; null without a file. */
+        @Nullable
+        Uri scan(@NonNull File file);
+
+        /** The path of a row, or null. */
+        @Nullable
+        String pathOf(long row);
+
+        /**
+         * Drops the row of a path and leaves its file. The picture never takes over the row of a file that was shown: the
+         * gallery and the photo picker let go of a file only when they are told that its row is gone.
+         */
+        void drop(@NonNull String path);
+
+        /**
+         * Runs a short task in a transaction of its own. A rename moves the file inside one, before the new path can be
+         * read here: in this task no rename is halfway, so the database and the disk tell the same.
+         */
+        <T> T alone(@NonNull Supplier<T> task);
+    }
 
     private final Context mContext;
-    private final Function<File, Uri> mScan;
+    private final Media mMedia;
     private final SharedPreferences mPrefs;
     private final SparseLongArray mReported = new SparseLongArray();
     private final SparseBooleanArray mHiddenUids = new SparseBooleanArray();
     private final Object mHiddenStore = new Object();
+    /** Held from the read of what is known to its write, so that the last write is of the newest. */
+    private final Object mKnownStore = new Object();
     private final AtomicLong mWords = new AtomicLong();
-    private final LongFunction<String> mRowPath;
     private final DecoyFile.Disk mDisk = new DeviceDisk();
-    @Nullable
-    private volatile DecoyFile.Identity mIdentity;
     private volatile Set<String> mHidden;
 
-    TripwireBait(@NonNull Context context, @NonNull Function<File, Uri> scan,
-            @NonNull LongFunction<String> rowPath) {
+    TripwireBait(@NonNull Context context, @NonNull Media media) {
         mContext = context;
-        mScan = scan;
-        mRowPath = rowPath;
+        mMedia = media;
         mPrefs = context.createDeviceProtectedStorageContext()
                 .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        sPath = mPrefs.getString(KEY_PATH, null);
-        sRowId = mPrefs.getLong(KEY_ID, -1);
-        mIdentity = storedIdentity();
+        String sha256 = mPrefs.getString(KEY_SHA256, null);
+        sKnown.set(new Known(mPrefs.getString(KEY_PATH, null), mPrefs.getLong(KEY_ID, -1), sha256 == null ? null
+                : new DecoyFile.Identity(mPrefs.getLong(KEY_NUMBER, -1), mPrefs.getLong(KEY_SIZE, -1), sha256)));
         mHidden = new ArraySet<>(mPrefs.getStringSet(KEY_HIDDEN, Set.of()));
     }
 
-    /** The path of the planted picture, or null: also while the picture is known and was found nowhere. */
+    /** The select of the ids of the picture in the table files; null when no picture has a path or a row. */
     @Nullable
-    public static String path() {
-        return sPath;
+    private static String rows() {
+        Known known = sKnown.get();
+        if (known.path == null && known.row < 0) {
+            return null;
+        }
+        // By its row too: a rename changes the path in the database a moment before the new one is known here.
+        return "SELECT _id FROM files WHERE _id=" + known.row
+                + (known.path == null ? "" : " OR _data=" + DatabaseUtils.sqlEscapeString(known.path));
     }
 
-    /** The row of the planted picture, or -1. */
-    public static long rowId() {
-        return sRowId;
+    /** The condition that a row whose file has this id is not the picture. An empty id is no picture. */
+    private static String isNot(String id, String rows) {
+        return "(" + id + " IN (" + rows + ")) IS NOT 1";
     }
 
-    /** The row of a file that may be the picture under a new name, or -1. */
-    public static long newRowId() {
-        return sNewRowId;
+    /** The condition on the table files of the external database that leaves the picture out: for the photo picker. */
+    @NonNull
+    public static String condition() {
+        String rows = rows();
+        return rows == null ? "1" : isNot("_id", rows);
+    }
+
+    /**
+     * Leaves the picture out of what this query of the external database answers, when this caller is not to see it. A
+     * collection that is not named here is filtered by its own id: a new one is not open until somebody thinks of it.
+     *
+     * @param ask answers the first column of the first row of a select on the external database, or null
+     */
+    void leaveOut(@NonNull SQLiteQueryBuilder qb, int match, @NonNull Uri uri, int uid,
+            @NonNull UnaryOperator<String> ask) {
+        String rows = rows();
+        if (rows == null || !isHiddenFrom(uid)) {
+            return;
+        }
+        String id = "_id";
+        switch (match) {
+            case LocalUriMatcher.IMAGES_THUMBNAILS:
+            case LocalUriMatcher.IMAGES_THUMBNAILS_ID:
+                id = "image_id";
+                break;
+            case LocalUriMatcher.VIDEO_THUMBNAILS:
+            case LocalUriMatcher.VIDEO_THUMBNAILS_ID:
+                id = "video_id";
+                break;
+            case LocalUriMatcher.AUDIO_PLAYLISTS_ID_MEMBERS:
+            case LocalUriMatcher.AUDIO_PLAYLISTS_ID_MEMBERS_ID:
+                // The picture as the playlist, and the picture as a member: a rename can make it either.
+                qb.appendWhereStandalone(isNot("playlist_id", rows));
+                id = "audio_id";
+                break;
+            case LocalUriMatcher.AUDIO_ALBUMART:
+            case LocalUriMatcher.AUDIO_ALBUMART_ID:
+                // A table that nothing fills, by album.
+                return;
+            case LocalUriMatcher.AUDIO_MEDIA_ID_GENRES:
+            case LocalUriMatcher.AUDIO_MEDIA_ID_GENRES_ID:
+                // The matcher takes digits only.
+                qb.appendWhereStandalone(isNot(uri.getPathSegments().get(3), rows));
+                // fall-through
+            case LocalUriMatcher.AUDIO_GENRES:
+            case LocalUriMatcher.AUDIO_GENRES_ID:
+            case LocalUriMatcher.AUDIO_ARTISTS:
+            case LocalUriMatcher.AUDIO_ARTISTS_ID:
+            case LocalUriMatcher.AUDIO_ARTISTS_ID_ALBUMS:
+            case LocalUriMatcher.AUDIO_ALBUMS:
+            case LocalUriMatcher.AUDIO_ALBUMS_ID: {
+                // A list that groups and counts the view audio. Its rows are no files, so while a rename has made the
+                // picture an audio file, the same list is made of that view without it.
+                String list = qb.getTables();
+                String view = ask.apply("SELECT sql FROM sqlite_master WHERE name='" + list
+                        + "' AND EXISTS (SELECT 1 FROM audio WHERE _id IN (" + rows + "))");
+                if (view != null) {
+                    qb.setTables("(" + view.substring(view.indexOf(" AS SELECT") + 4).replace(" FROM audio",
+                            " FROM (SELECT * FROM audio WHERE " + isNot("_id", rows) + ")") + ") AS " + list);
+                }
+                return;
+            }
+            default:
+                break;
+        }
+        qb.appendWhereStandalone(isNot(id, rows));
     }
 
     /** While it is open, the queries of this thread are those of a platform screen, which never shows the picture. */
@@ -263,148 +382,140 @@ public final class TripwireBait {
         if (remove) {
             return remove();
         }
-        if (arm && word == mWords.get()) {
-            String found;
-            try {
-                found = find(null);
-            } catch (IOException e) {
-                // Where the photo is cannot be told: nothing is planted, and the next opening of the page asks again.
-                Log.w(TAG, "decoy picture not looked up", e);
-                return true;
-            }
-            if (found == null) {
-                // What lies at the old path, if anything, is not the photo: a plant that fails must not leave it hidden.
-                // A delete that skipped the database left a row, and the next path is another one.
-                String stale = sPath;
-                forget();
-                if (stale != null) {
-                    mScan.apply(new File(stale));
-                }
-                plant();
-                return true;
-            }
-            moveTo(found);
+        if (!arm) {
+            follow(null);
+            return true;
         }
-        String current = sPath;
-        if (current != null && new File(current).isFile()) {
-            // A death between the write and the record, or the scan: without them the photo is not followed, or a
-            // thumbnail asked for by row is not counted.
-            if (mIdentity == null) {
-                record(new File(current));
+        try {
+            if (look(null).path == null && word == mWords.get()) {
+                plant();
             }
-            if (sRowId < 0) {
-                scan(new File(current));
-            }
+        } catch (IOException e) {
+            // Where the photo is cannot be told: nothing is planted, and the next opening of the page asks again.
+            Log.w(TAG, "decoy picture not looked up", e);
         }
         return true;
     }
 
-    /**
-     * The photo may have been renamed, moved, replaced or deleted: its new path is kept, or none. False when that cannot
-     * be looked up, and then nothing changes. Call on a background thread.
-     */
-    synchronized boolean follow(@Nullable String hint) {
-        if (hint == null && sPath == null && sRowId < 0 && !mPrefs.contains(KEY_PATH)) {
+    /** The photo may have been renamed, moved, replaced or deleted. Call on a background thread. */
+    private synchronized void follow(@Nullable String hint) {
+        Known known = sKnown.get();
+        if (hint == null && known.path == null && known.row < 0 && !mPrefs.contains(KEY_PATH)) {
             // Lost before, and on disk so: a second word of the same change does not walk the volume again.
-            return true;
+            return;
         }
         try {
-            String found = find(hint);
-            if (found != null) {
-                moveTo(found);
-            } else {
-                lose();
-            }
-            return true;
+            look(hint);
         } catch (IOException e) {
             Log.w(TAG, "decoy picture not followed", e);
-            return false;
         }
     }
 
     /**
-     * The photo is nowhere: its path names no photo any more, so what lies there now is shown and not counted. What the
-     * photo was stays known: when it turns up again it is recognised, and the switch still looks for it.
+     * Looks where the photo is, and keeps that: its path, its row and what it is known by now, all of the file that was
+     * found. When it is nowhere, its path names no photo any more, so what lies there now is shown and not counted. What
+     * the photo was stays known: when it turns up again it is recognised, and the switch still looks for it. When it
+     * cannot be told where the photo is, this throws and nothing changes. The caller holds the lock.
      */
-    private void lose() {
-        String stale = sPath;
-        String row = sRowId < 0 ? null : mRowPath.apply(sRowId);
-        sPath = null;
-        // The row of a photo that was edited and then renamed has its new path, and still names it.
-        if (row == null || row.equalsIgnoreCase(stale)) {
-            sRowId = -1;
-        }
-        mPrefs.edit().remove(KEY_PATH).putLong(KEY_ID, sRowId).commit();
-        if (stale != null) {
-            mScan.apply(new File(stale));
-        }
-    }
-
-    /** Where the photo is now; null when it is nowhere or none was planted. */
-    @Nullable
-    private String find(@Nullable String hint) throws IOException {
-        String stored = sPath;
-        if (stored == null && mIdentity == null) {
-            return null;
-        }
-        List<String> hints = new ArrayList<>(2);
-        if (hint != null) {
-            hints.add(hint);
-        }
-        String row = sRowId < 0 ? null : mRowPath.apply(sRowId);
-        if (row != null) {
-            hints.add(row);
-        }
-        return DecoyFile.find(mDisk, mIdentity, stored, hints);
-    }
-
-    /** The photo was found at this path: that path is the decoy now, and has a row. */
-    private void moveTo(String found) {
-        String old = sPath;
-        boolean moved = !found.equals(old);
-        if (moved) {
-            sPath = found;
-            sRowId = -1;
-            mPrefs.edit().putString(KEY_PATH, found).remove(KEY_ID).commit();
-        }
-        // Written again with the same bytes, the photo has another number, and a rename is followed by it.
-        if (mIdentity != null && !hasNumberOfPicture(found)) {
-            record(new File(found));
-        }
-        // A row that a delete and a new scan replaced has another id than the one that the queries leave out.
-        if (moved || sRowId < 0 || !found.equalsIgnoreCase(mRowPath.apply(sRowId))) {
-            scan(new File(found));
-        }
-        if (moved && old != null) {
-            // A move that skipped the database left a row at the old path.
-            mScan.apply(new File(old));
-        }
-    }
-
-    /** What is kept of the written file, so that it is found again under another name. */
-    private void record(File file) {
-        String path = file.getAbsolutePath();
-        try {
-            DecoyFile.Stat stat = mDisk.stat(path);
-            String sha256 = stat == null ? null : mDisk.sha256(path);
-            if (sha256 == null) {
-                return;
+    private Known look(@Nullable String hint) throws IOException {
+        for (int turn = 0; turn < MAX_TURNS; turn++) {
+            Known before = sKnown.get();
+            if (before.isNothing()) {
+                return before;
             }
-            DecoyFile.Identity identity = new DecoyFile.Identity(stat.number, stat.size, sha256);
-            mPrefs.edit().putLong(KEY_NUMBER, identity.number).putLong(KEY_SIZE, identity.size)
-                    .putString(KEY_SHA256, identity.sha256).commit();
-            mIdentity = identity;
-        } catch (IOException e) {
-            // The path still names it; the next word records it.
-            Log.w(TAG, "decoy picture not identified", e);
+            String row = before.row < 0 ? null : mMedia.pathOf(before.row);
+            String found = DecoyFile.find(mDisk, before.identity, before.path, row, hint);
+            if (row != null && !row.equalsIgnoreCase(found)) {
+                String settled = mMedia.alone(() -> mMedia.pathOf(before.row));
+                if (!row.equals(settled)) {
+                    // Renamed while this looked: the file was at its new name before the database told that.
+                    continue;
+                }
+            }
+            DecoyFile.Identity identity = found == null ? before.identity : DecoyFile.identify(mDisk, found);
+            Known now = new Known(found, found != null && found.equalsIgnoreCase(row) ? before.row : -1, identity);
+            // The file went, or a row was written, while this looked.
+            if ((found != null && identity == null) || !sKnown.compareAndSet(before, now)) {
+                continue;
+            }
+            keep();
+            if (before.path != null && !before.path.equalsIgnoreCase(found)) {
+                leave(before.path, row);
+            }
+            if (found != null && now.row < 0) {
+                if (!found.equalsIgnoreCase(before.path)) {
+                    // A row that is there already is one of an ordinary file, which was shown.
+                    mMedia.drop(found);
+                }
+                scan(found);
+            }
+            return sKnown.get();
+        }
+        throw new IOException("the photo changes while it is looked for");
+    }
+
+    /**
+     * The picture is no longer at this path: a move or a delete that skipped the database left its row there. When that
+     * row is still the one of the picture, it goes, and another file that lies there now gets a row of its own.
+     */
+    private void leave(String path, @Nullable String row) {
+        if (path.equalsIgnoreCase(row)) {
+            mMedia.drop(path);
+        }
+        mMedia.scan(new File(path));
+    }
+
+    /** The picture gets its row, and the id of that row is kept. */
+    private void scan(String path) {
+        Uri uri = mMedia.scan(new File(path));
+        long row = uri == null ? -1 : parseId(uri);
+        Known known = sKnown.get();
+        // A change since then is followed by itself.
+        if (row >= 0 && path.equals(known.path)) {
+            sKnown.compareAndSet(known, new Known(path, row, known.identity));
+        }
+        keep();
+    }
+
+    /** Puts what is known on disk. False when it is not there. */
+    private boolean keep() {
+        synchronized (mKnownStore) {
+            return write(sKnown.get());
         }
     }
 
-    @Nullable
-    private DecoyFile.Identity storedIdentity() {
-        String sha256 = mPrefs.getString(KEY_SHA256, null);
-        return sha256 == null ? null : new DecoyFile.Identity(
-                mPrefs.getLong(KEY_NUMBER, -1), mPrefs.getLong(KEY_SIZE, -1), sha256);
+    /**
+     * As keep, by a hook, which does not wait for a search: this process may die before the one that follows. A picture
+     * whose place is not known keeps its old one on disk, so that the next start searches for it.
+     */
+    private void keepPlace() {
+        synchronized (mKnownStore) {
+            Known known = sKnown.get();
+            if (known.path != null) {
+                write(known);
+            }
+        }
+    }
+
+    private boolean write(Known known) {
+        SharedPreferences.Editor edit = mPrefs.edit();
+        if (known.path == null) {
+            edit.remove(KEY_PATH);
+        } else {
+            edit.putString(KEY_PATH, known.path);
+        }
+        if (known.row < 0) {
+            edit.remove(KEY_ID);
+        } else {
+            edit.putLong(KEY_ID, known.row);
+        }
+        if (known.identity == null) {
+            edit.remove(KEY_NUMBER).remove(KEY_SIZE).remove(KEY_SHA256);
+        } else {
+            edit.putLong(KEY_NUMBER, known.identity.number).putLong(KEY_SIZE, known.identity.size)
+                    .putString(KEY_SHA256, known.identity.sha256);
+        }
+        return edit.commit();
     }
 
     /** The disk as this process sees it: MediaProvider reads the lower file system, so a walk leaves no app out. */
@@ -418,11 +529,16 @@ public final class TripwireBait {
 
         @Override
         public DecoyFile.Stat stat(String path) throws IOException {
+            // Another volume counts its file numbers by itself.
+            if (!path.startsWith(mRoot + "/")) {
+                return null;
+            }
             try {
                 StructStat stat = Os.lstat(path);
                 return OsConstants.S_ISREG(stat.st_mode) ? new DecoyFile.Stat(stat.st_ino, stat.st_size) : null;
             } catch (ErrnoException e) {
-                if (e.errno == OsConstants.ENOENT || e.errno == OsConstants.ENOTDIR || isInAppFolder(path)) {
+                if (e.errno == OsConstants.ENOENT || e.errno == OsConstants.ENOTDIR
+                        || (e.errno == OsConstants.EACCES && isPrivate(path))) {
                     return null;
                 }
                 throw new IOException(e);
@@ -440,15 +556,18 @@ public final class TripwireBait {
                 return new BigInteger(1, digest.digest()).toString(16);
             } catch (NoSuchAlgorithmException e) {
                 throw new IOException(e);
-            } catch (IOException e) {
-                if (isInAppFolder(path)) {
+            } catch (NoSuchFileException e) {
+                return null;
+            } catch (AccessDeniedException e) {
+                if (isPrivate(path)) {
                     return null;
                 }
                 throw e;
             }
         }
 
-        private boolean isInAppFolder(String path) {
+        @Override
+        public boolean isPrivate(String path) {
             return DecoyFile.isInAppFolder(mRoot.toPath(), Paths.get(path));
         }
 
@@ -458,76 +577,70 @@ public final class TripwireBait {
         }
     }
 
-    /** The picture gets its row, and the id of that row is kept. */
-    private void scan(File file) {
-        Uri uri = mScan.apply(file);
-        sRowId = uri == null ? -1 : parseId(uri);
-        mPrefs.edit().putLong(KEY_ID, sRowId).commit();
-    }
-
     /**
      * The switch of the Tripwire settings is off. False when the picture is not gone: it stays known, and the call is
      * not answered, so that system_server says it again.
      */
     private boolean remove() {
-        String stored = sPath;
-        if (stored == null && mIdentity == null) {
-            return true;
-        }
-        String found;
         try {
-            found = find(null);
+            for (int turn = 0; turn < MAX_TURNS; turn++) {
+                Known known = look(null);
+                if (known.path == null) {
+                    // Found nowhere, unless a row was written since: then it was on its way to another folder.
+                    if (sKnown.compareAndSet(known, Known.NOTHING)) {
+                        return keep();
+                    }
+                } else if (mMedia.<Boolean>alone(() -> delete(known))) {
+                    // A scan of a file that is gone drops its row.
+                    mMedia.scan(new File(known.path));
+                    return forget();
+                }
+            }
+            Log.w(TAG, "decoy picture not removed");
         } catch (IOException e) {
             Log.w(TAG, "decoy picture not removed", e);
+        }
+        return false;
+    }
+
+    /** Deletes the picture. Read again right before: since the search another file may lie there. */
+    private boolean delete(Known known) {
+        try {
+            return DecoyFile.isPhoto(mDisk, known.identity, known.path, known.path, true) && new File(known.path).delete();
+        } catch (IOException e) {
+            Log.w(TAG, "decoy picture not read", e);
             return false;
         }
-        if (found != null) {
-            File file = new File(found);
-            if (!file.delete() && file.exists()) {
-                Log.w(TAG, "decoy picture not removed");
-                return false;
-            }
-            // The scan of a file that is gone drops its row.
-            mScan.apply(file);
-        }
-        if (stored != null && !stored.equals(found)) {
-            // A move that skipped the database left a row at the stored path.
-            mScan.apply(new File(stored));
-        }
-        return forget();
     }
 
     /** No file is the decoy any more. False when that is not on disk. */
     private boolean forget() {
-        sPath = null;
-        sRowId = -1;
-        sNewRowId = -1;
-        mIdentity = null;
-        return mPrefs.edit().remove(KEY_PATH).remove(KEY_ID).remove(KEY_NUMBER).remove(KEY_SIZE).remove(KEY_SHA256)
-                .commit();
+        sKnown.set(Known.NOTHING);
+        return keep();
     }
 
-    private void plant() {
+    private void plant() throws IOException {
         Random random = new SecureRandom();
         File directory = new File(Environment.getExternalStorageDirectory(), "DCIM/Camera");
-        String name = "IMG_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".jpg";
-        File file = new File(directory, name);
         if (!directory.isDirectory() && !directory.mkdirs()) {
             Log.w(TAG, "no camera directory");
             return;
         }
-        if (file.exists()) {
-            return;
+        SimpleDateFormat name = new SimpleDateFormat("'IMG_'yyyyMMdd_HHmmss'.jpg'", Locale.US);
+        long taken = System.currentTimeMillis();
+        File file = new File(directory, name.format(new Date(taken)));
+        while (file.exists()) {
+            // The camera took a photo in this second.
+            taken -= 1000;
+            file = new File(directory, name.format(new Date(taken)));
         }
         // Known as the decoy before it exists, so that no hidden caller sees it in between. It is on disk before the file
-        // is: a picture that this process cannot name after it dies would stay in the gallery as one of the owner's.
-        sPath = file.getAbsolutePath();
-        sRowId = -1;
-        mIdentity = null;
-        if (!mPrefs.edit().putString(KEY_PATH, sPath).remove(KEY_ID)
-                .remove(KEY_NUMBER).remove(KEY_SIZE).remove(KEY_SHA256).commit()) {
+        // is: a picture that this process cannot name after it dies would stay in the gallery as one of the owner's. What
+        // was known of a photo that is nowhere goes with it.
+        sKnown.set(new Known(file.getAbsolutePath(), -1, null));
+        if (!keep()) {
             Log.w(TAG, "decoy picture not recorded");
-            sPath = null;
+            sKnown.set(Known.NOTHING);
             return;
         }
         Bitmap bitmap = Bitmap.createBitmap(1024, 768, Bitmap.Config.ARGB_8888);
@@ -543,15 +656,14 @@ public final class TripwireBait {
             Log.w(TAG, "decoy picture not written", e);
             // A half file that stays is still the decoy: it keeps its name, and remove() finds it.
             if (file.delete() || !file.exists()) {
-                sPath = null;
-                mPrefs.edit().remove(KEY_PATH).apply();
+                forget();
             }
             return;
         } finally {
             bitmap.recycle();
         }
-        record(file);
-        scan(file);
+        // Its content and its row are recorded as those of any photo that is found.
+        look(null);
     }
 
     private static long parseId(Uri uri) {
@@ -564,118 +676,165 @@ public final class TripwireBait {
 
     /** What the storage provider needs to keep the picture out of Files: its path, and what a rename leaves alone. */
     void describeTo(@NonNull Bundle result) {
-        // No lock: a search of the volume holds it for seconds and Files asks while it lists a folder. The path is read
-        // first: a plant sets it after the old identity is gone, so a new path never goes with the identity of another
-        // picture. A picture that was found nowhere has an identity and no path.
-        String path = sPath;
-        DecoyFile.Identity identity = mIdentity;
-        result.putString(EXTRA_PATH, path);
-        if (identity != null) {
-            result.putLong(EXTRA_FILE, identity.number);
-            result.putLong(EXTRA_SIZE, identity.size);
-            result.putString(KEY_SHA256, identity.sha256);
+        // No lock: a search of the volume holds it for seconds and Files asks while it lists a folder.
+        Known known = sKnown.get();
+        result.putString(EXTRA_PATH, known.path);
+        if (known.identity != null) {
+            result.putLong(EXTRA_FILE, known.identity.number);
+            result.putLong(EXTRA_SIZE, known.identity.size);
+            result.putString(KEY_SHA256, known.identity.sha256);
         }
     }
 
-    /** The row of this id was updated or removed: when it is the row of the picture, the picture is looked up. */
-    void rowChanged(long id) {
-        if (id == sRowId) {
+    /** The row of this id was removed: when it is the row of the picture, the picture is looked up. */
+    void rowDeleted(long id) {
+        if (id == sKnown.get().row) {
             BackgroundThread.getHandler().post(() -> follow(null));
         }
     }
 
     /**
-     * A row was added or updated for the file at this path. When the file has the number of the picture, the picture is
-     * there: the row is left out of the queries from here on, and the content is read later. When it took the path of the
-     * picture, the path is dropped at once. Called after the commit and before the change is told: an app and the photo
-     * picker look once when they are told, and a file that is still left out then stays out of their list.
+     * A row was added or updated. When its file is the picture, the row is left out of the queries from here on; when it
+     * is another file that took the path or the row of the picture, it is shown from here on. Called after the commit and
+     * before the change is told: an app and the photo picker look once when they are told, and a file that is still left
+     * out then stays out of their list. It does not wait for a search, which holds its lock for seconds.
+     *
+     * @param told the path of the file; null for an update, whose trigger does not tell the new one
+     * @param left the path that the row had before an update; null for a row that was added
      */
-    void rowInserted(long id, @Nullable String path) {
-        if (mIdentity == null || path == null) {
+    void rowWritten(long id, @Nullable String told, @Nullable String left) {
+        if (sKnown.get().identity == null) {
+            // No picture, or one that is being written: its path is left out, and the search that follows finds its row.
             return;
         }
-        if (hasNumberOfPicture(path)) {
-            sNewRowId = id;
-            BackgroundThread.getHandler().post(() -> {
-                if (follow(path) && sNewRowId == id) {
-                    sNewRowId = -1;
-                }
-            });
-        } else if (path.equalsIgnoreCase(sPath) && !isPictureAt(path)) {
-            // No lock, which a search holds for seconds. Whatever a plant or a move sets meanwhile, the lookup finds the
-            // picture by its identity.
-            sPath = null;
-            if (id == sRowId) {
-                sRowId = -1;
+        String path = told != null ? told : mMedia.pathOf(id);
+        if (path == null) {
+            return;
+        }
+        Known before;
+        Known now;
+        do {
+            before = sKnown.get();
+            boolean atPath = path.equalsIgnoreCase(before.path);
+            boolean ownRow = id == before.row;
+            if (isPicture(before, path, atPath || ownRow)) {
+                now = new Known(path, id, before.identity);
+            } else if (atPath || ownRow) {
+                now = new Known(atPath ? null : before.path, ownRow ? -1 : before.row, before.identity);
+            } else {
+                return;
             }
-            BackgroundThread.getHandler().post(() -> follow(null));
+        } while (!sKnown.compareAndSet(before, now));
+        final Known was = before;
+        // The row of an ordinary file became that of the picture.
+        final boolean shown = left != null && id != was.row && !left.equalsIgnoreCase(was.path) && id == now.row;
+        if (!shown) {
+            // Else a start after a death would not know that this row has to go: it searches instead, and drops it.
+            keepPlace();
+        }
+        BackgroundThread.getHandler().post(() -> {
+            if (was.path != null && !was.path.equalsIgnoreCase(path)) {
+                leave(was.path, was.row < 0 ? null : mMedia.pathOf(was.row));
+            }
+            if (shown) {
+                mMedia.drop(path);
+            }
+            // Kept on disk, and searched when it is no longer known where the photo is.
+            follow(path);
+        });
+    }
+
+    /**
+     * The primary volume is there, after a start of this process too, and nobody was told yet. What this process read
+     * from its settings may be older than the files: it may have died between a change and its record. Another file at
+     * the path of the picture is shown from here on, and the picture is looked up.
+     */
+    void attached() {
+        final Known was = sKnown.get();
+        final boolean taken = isTaken(was) && sKnown.compareAndSet(was, new Known(null, -1, was.identity));
+        BackgroundThread.getHandler().post(() -> {
+            if (taken) {
+                leave(was.path, was.row < 0 ? null : mMedia.pathOf(was.row));
+            }
+            follow(taken ? was.path : null);
+        });
+    }
+
+    /** Whether another file lies at the path of the picture. False when that cannot be told. */
+    private boolean isTaken(Known known) {
+        try {
+            return known.path != null && mDisk.stat(known.path) != null
+                    && !DecoyFile.isPhoto(mDisk, known.identity, known.path, known.path, true);
+        } catch (IOException e) {
+            return false;
         }
     }
 
-    /** Whether the picture still lies at its path. True when that cannot be told: it stays hidden and counted. */
-    private boolean isPictureAt(String path) {
+    /** Whether the file at this path is the picture. When that cannot be told, what was known of the place stays true. */
+    private boolean isPicture(Known known, String path, boolean place) {
         try {
-            return DecoyFile.isStored(mDisk, mIdentity, path);
+            return DecoyFile.isPhoto(mDisk, known.identity, known.path, path, place);
         } catch (IOException e) {
-            return true;
-        }
-    }
-
-    /** Whether the file at this path has the number and the size of the picture. */
-    private boolean hasNumberOfPicture(String path) {
-        DecoyFile.Identity identity = mIdentity;
-        // Another volume counts its numbers by itself.
-        if (identity == null || !path.startsWith(Environment.getExternalStorageDirectory().getPath() + "/")) {
-            return false;
-        }
-        try {
-            DecoyFile.Stat stat = mDisk.stat(path);
-            return stat != null && stat.number == identity.number && stat.size == identity.size;
-        } catch (IOException e) {
-            return false;
+            return place;
         }
     }
 
     /** An app opened a file; when it is the picture, Tripwire hears of it. */
     void noteOpen(@Nullable String opened, int uid) {
-        if (opened == null) {
+        Known known = sKnown.get();
+        if (opened == null || known.isNothing()) {
             return;
         }
-        String current = sPath;
         // The casefolded file system ignores invisible code points, so a name with them opens the same file.
-        if (current != null
-                && current.equalsIgnoreCase(FileUtils.normalizeAndFilterDefaultIgnorableCodepoints(opened))) {
-            reportIfThere(current, uid);
-        } else if (hasNumberOfPicture(opened)) {
-            // Renamed or moved without the media database hearing of it.
-            report(uid);
-            BackgroundThread.getHandler().post(() -> follow(opened));
-        }
+        boolean place = known.path != null
+                && known.path.equalsIgnoreCase(FileUtils.normalizeAndFilterDefaultIgnorableCodepoints(opened));
+        noteFile(known, place ? known.path : opened, place, uid);
     }
 
     /** As noteOpen, for a thumbnail that is asked for by its row. */
     void noteRow(long id, int uid) {
-        String current = sPath;
-        if (sRowId < 0) {
-            if (current != null) {
-                // A death before the id reached the disk: found again for the next read, this one is not counted.
-                BackgroundThread.getHandler().post(() -> configure(false, false, newestWord()));
-            }
-        } else if (id == sRowId) {
-            if (current == null) {
-                report(uid);
-            } else {
-                reportIfThere(current, uid);
+        Known known = sKnown.get();
+        // A death before the id reached the disk leaves a path without a row.
+        if (id == known.row || (known.row < 0 && known.path != null)) {
+            String path = mMedia.pathOf(id);
+            if (path != null) {
+                noteFile(known, path, id == known.row || path.equalsIgnoreCase(known.path), uid);
             }
         }
     }
 
-    /** Another file may have taken the path without the media database hearing of it: an open of that one is no hit. */
-    private void reportIfThere(String path, int uid) {
-        if (isPictureAt(path)) {
+    private void noteFile(Known known, String path, boolean place, int uid) {
+        boolean picture = isPicture(known, path, place);
+        if (picture) {
             report(uid);
-        } else {
-            BackgroundThread.getHandler().post(() -> follow(null));
+            if (place) {
+                renumber(known, path);
+            }
+        }
+        // Renamed, moved, replaced or found again without the media database hearing of it.
+        if (picture ? !path.equalsIgnoreCase(known.path) || known.row < 0 : place) {
+            BackgroundThread.getHandler().post(() -> follow(path));
+        }
+    }
+
+    /**
+     * The picture was written again with the same content, without the media database hearing of it: it has another
+     * number. That is kept at the open, because the app may be about to edit it, and then the number is all that is left.
+     */
+    private void renumber(Known known, String path) {
+        DecoyFile.Identity identity = known.identity;
+        if (identity == null) {
+            return;
+        }
+        try {
+            DecoyFile.Stat stat = mDisk.stat(path);
+            if (stat != null && stat.number != identity.number && sKnown.compareAndSet(known, new Known(known.path,
+                    known.row, new DecoyFile.Identity(stat.number, identity.size, identity.sha256)))) {
+                keepPlace();
+                BackgroundThread.getHandler().post(() -> follow(path));
+            }
+        } catch (IOException e) {
+            Log.w(TAG, "decoy picture not read", e);
         }
     }
 

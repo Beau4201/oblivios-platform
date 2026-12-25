@@ -80,12 +80,18 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `packages-providers-mediaprovider/0019-follow-the-decoy-after-the-transaction.patch` | tripwire: follow the decoy photo only after the transaction (`TW3-REV-37`) | A row trigger runs inside the transaction of a rename, before the file is moved, so the photo is looked up after the commit. Base: the tree with `0018`. Not landed. |
 | `packages-providers-mediaprovider/0020` to `0026` | tripwire: repairs of the delta review (`TW3-REV-42` to `-45`, `-47`) | Only the photo counts at its stored path; the walk moved into `DecoyFile` and skips `Android/data` and `obb`; a new scan is followed by its row id; video and audio queries leave it out; a new row is left out before it is told. Base: the tree with `0019`. Not landed. |
 | `packages-providers-mediaprovider/0027-tell-the-digest-of-the-decoy.patch` | tripwire: tell the digest of the decoy photo with its number (`TW3-REV-51`) | The path answer holds the digest. Lands with `frameworks-base/0055`. Base: the tree with `0026`. Not landed. |
-| `packages-providers-mediaprovider/0028-show-a-file-that-took-the-path.patch` | tripwire: show a file that took the path of the decoy photo (`TW3-REV-53`) | A photo that is nowhere has no path and no row any more, only its number, size and digest: what lies at its old path is shown and not reported, and the photo is recognised when it is back with its file number; a copy of it is not (`TW3-REV-61`, open). Base: the tree with `0027`. Not landed. |
+| `packages-providers-mediaprovider/0028-show-a-file-that-took-the-path.patch` | tripwire: show a file that took the path of the decoy photo (`TW3-REV-53`) | A photo that is nowhere has no path and no row any more, only its number, size and digest: what lies at its old path is shown and not reported, and the photo is recognised when it is back with its file number; a copy that comes back is recognised since `0031` (`TW3-REV-61`). Base: the tree with `0027`. Not landed. |
 | `packages-providers-mediaprovider/0029-look-for-the-photo-in-app-folders.patch` | tripwire: look for the decoy photo in the folders of apps (`TW3-REV-55`) | The walk enters `Android/data` and `obb`; what cannot be read there counts as not there. Base: the tree with `0028`. Not landed. |
 | `packages-providers-mediaprovider/0030-keep-the-decoy-out-of-members.patch` | tripwire: keep the decoy photo out of genre and playlist members (`TW3-REV-54`) | The three member queries have the filter of the audio queries. Base: the tree with `0029`. Not landed. |
 | `frameworks-base/0059-list-a-file-that-took-the-path.patch` | tripwire: list a file that took the path of the decoy photo (`TW3-REV-56`) | Files hides a file at the path only with the number, or the size and digest, of the photo. Base: the tree with `0058`. Not landed. |
 | `frameworks-base/0060-ask-on-until-the-first-answer.patch` | tripwire: ask on until MediaProvider has answered once (`TW3-REV-57`) | The wait after an unanswered question starts with the first answer. Base: the tree with `0059`. Not landed. |
 | `packages-providers-contactsprovider/0009-file-the-decoy-people-by-the-provider.patch` | tripwire: file the decoy people as the provider files real ones (`TW2-REV-34`) | Hands the letters of `ContactLocaleUtils` to `decoy-provider/`. Lands with the library of the same commit: a contacts query without them throws. Base: the tree with `0008` of this project. Not landed. |
+| `packages-providers-contactsprovider/0010-key-the-decoy-people-by-their-letters.patch` | tripwire: tell the decoy which letters it was filed under (`TW2-REV-35`) | The key of the kept decoy rows holds every locale of the device, not the first only. Lands with the library of the same commit. Base: the tree with `0009` of this project. Not landed. |
+| `packages-providers-mediaprovider/0031-know-the-photo-as-one-value.patch` | tripwire: know the photo as one value and one rule (`TW3-REV-58` to `-64`, `-67`, `-68`) | Path, row and identity are one value, replaced as a whole; one rule says which file is the photo; the query filter covers every collection unless it is named as one without file ids. Replaces the approach of `0010` to `0030`. Base: the tree with `0030`. Not landed. |
+| `packages-providers-mediaprovider/0032-count-a-thumbnail-by-each-address.patch` | tripwire: count a thumbnail of the photo by each address (`TW3-REV-69`) | Images, videos, audio, files and downloads. Base: the tree with `0031`. Not landed. |
+| `packages-providers-mediaprovider/0033-look-at-the-files-after-a-start.patch` | tripwire: look at the files again after a start (`TW3-REV-70`) | The record of the photo is compared with the files when a volume is attached. Base: the tree with `0032`. Not landed. |
+| `frameworks-base/0061-never-take-a-folder-for-the-photo.patch` | tripwire: a folder is never the decoy photo (`TW3-REV-65`) | Files reads the file type with the number. Base: the tree with `0060`. Not landed. |
+| `frameworks-base/0062-do-not-ask-at-every-file.patch` | tripwire: do not ask for the decoy at every file (`TW3-REV-66`) | Before the first answer a failed question waits a tenth of a second. Base: the tree with `0061`. Not landed. |
 | `frameworks-base/0047-hide-the-decoy-photo-by-file-number.patch` | fix: hide the decoy photo in Files by its file number (`TW3-REV-37`) | `ExternalStorageProvider` compares the number and size where the path differs. Base: the tree with `0046`. Not landed. |
 | `frameworks-base/0048-set-the-ask-time-only-with-an-answer.patch` | fix: ask for the decoy photo again after a call without an answer (`TW3-REV-39`) | While MediaProvider gives no answer, each check asks again. Base: the tree with `0047`. Not landed. |
 | `frameworks-base/0049-keep-the-newer-answer-on-the-decoy-photo.patch` | fix: keep the newer answer on the decoy photo (`TW3-REV-40`) | The answer is stored under a short lock that is not held over the call. Base: the tree with `0048`. Not landed. |
@@ -112,7 +118,8 @@ Base `8147819b9ee4`, on top of `0001`. Landed (see "Landing of Slice 2").
 - Served means: the People override or `Substituted`, the app holds the contacts permission the call needs, and it has no Contact Scopes. An app that is here through a grant for one picked contact reads that contact (ADR-475).
 - A device without a country pack serves the real data and takes the real writes (ADR-470).
 - Every query of an app now asks `system_server` for its decoy mode; the cost is not measured (plan Task 11).
-- `getType` is not hooked: it tells a served app the MIME type of a URI, no row.
+- `getType` is not hooked, and that is an open leak (`TW2-REV-36`): for `data/<id>` it reads the MIME type from the real row, so a served app can count and sort the owner's real data rows by asking ids.
+- The answers of the decoy differ from those of the real provider for the same people in many columns (`TW2-REV-37`, open); `decoy-provider/test/twin.py all` prints each one.
 
 ### Call log (`0003-serve-the-people-decoy-in-the-call-log.patch`)
 
@@ -354,13 +361,37 @@ tests PASSED` and 42 of 42 mutants killed, `check-contacts-decoy --mutate` 21 of
 patches applied in order give the files of their source repositories. No run for `-54`, `-56` and `-57`: no host test
 reaches `MediaProvider` or `ExternalStorageProvider`; the SQL of `-54` was tried in sqlite3. Not run: module build,
 landing, emulator, hardware. An Antigravity session read them on
-2026-12-25; what it found (`TW3-REV-58` to `-66`, `TW2-REV-35`) is open in the review records of the Tripwire slices.
+2026-12-25 and found `TW3-REV-58` to `-66` and `TW2-REV-35`.
+
+Repairs of those findings and of `TW3-REV-67` to `-70` (MediaProvider `0031` to `0033`, `frameworks-base` `0061` and `0062`,
+ContactsProvider `0010` with `decoy-provider/`). `0031` replaces the approach of the rounds before it, which closed one
+site at a time. `media-bait/test/real.py` runs the real `MediaProvider`, `ExternalStorageProvider` and their database on
+the host, in Robolectric against the classes of the emulator tree; it takes the place of `TripwireBaitTest`, whose
+stand-ins modelled calls that the provider never makes (`TW3-REV-67`). Checked on 2026-12-25: `DecoyFileTest: 44 cases
+passed`; `real.py` 10 of 11 groups: every collection asked in two worlds, the fixed cases, 33 attacks, 60 walks of 12
+events over MediaProvider and 1200 of 14 over Files with 0 problems, and three of the four tests that rename beside
+readers. The fourth, `race:photoRenamed`, failed in three of four runs: a row named like the photo is listed for a moment
+beside a scan, cause not read (`TW3-REV-71`, open). `decoy-provider/test/twin.py` fails with 395 differences
+(`TW2-REV-37`, open). `selfcheck.py --verify` of the disposable commits still names two sites of the
+word `keep` in comments of `MediaProvider`, `buildFile` of `ExternalStorageProvider` (it asks `shouldHideInEveryListing`),
+and for the decoy rows a `Doors:` line and `createTable` of `DecoyRows`. Not run: `fails-before.py`; the mutation run on
+the final tests (two stopped runs: the two survivors of the first are covered by tests since, the second had none before it
+was stopped); the type check, the reader round, a module build, landing, emulator, hardware.
 
 Limits and assumptions:
 
 - Assumption, not measured: MediaProvider and `ExternalStorageProvider` see the same file number for the photo.
-- The walk enters `Android/data` and `Android/obb` (`TW3-REV-55`, ADR-522), and what cannot be read there counts as not
-  there: an app that locks its own folder can keep the photo in it, and the switch then reports it removed. An open by an
+- A question that was built just before the photo got a new row, and runs just after, can show the photo once, until the
+  next notification; the photo picker keeps it until its next full sync.
+- A scan that races with a rename leaves a row without a file; the provider does this for any file.
+- Copies of the photo stay ordinary files while the photo is there, and the switch removes the one photo only. When the
+  photo is gone, a file with its content is the photo again (`TW3-REV-61`), except below `Android/data` and `Android/obb`.
+- After a death of MediaProvider at the moment the photo took the row of a file that was shown, it is listed until the
+  search at the next attach ends. The delete list of the photo picker is wrong after such a death for any file.
+- A change of the place of the photo costs one settings write on the thread that makes it, and the removal reads and
+  deletes the file under the lock of the database. Not measured on a phone.
+- The walk enters `Android/data` and `Android/obb` (`TW3-REV-55`, ADR-522), and what an app may not let us read there
+  counts as not there: an app that locks its own folder can keep the photo in it, and the switch then reports it removed. An open by an
   app in its own folder there does not pass MediaProvider and is not counted. Assumption, not measured: an app cannot
   rename the photo there across its bind mount.
 - A folder elsewhere that cannot be listed makes the walk fail: while the photo is not found, no new one is planted and the
@@ -374,13 +405,11 @@ Limits and assumptions:
   ADR-522). One that got the file number of the deleted photo cannot be told from a photo that was edited in place, and
   is taken for it. What cannot be read at the path stays hidden and counted. An open of a file of the same size at the
   path costs one digest on the calling thread.
-- The lists of artists, albums and genres show an entry for a photo that was renamed to an audio extension (an album named
-  after its folder, the unknown artist), without its file name or path (`TW3-REV-62`, open); the members of a genre and of
-  a playlist leave it out (`TW3-REV-54`).
+- The lists of artists, albums and genres leave the photo out like every other collection (`TW3-REV-62`); a thumbnail asked
+  by the address of an album is not counted, because that address names no file.
 - A question of Files that MediaProvider does not answer leaves what is known and is asked again after
-  `DECOY_PATH_TTL_MS` (`TW3-REV-52`). Before the first answer nothing is known, each file asks again (`TW3-REV-57`) and is
-  listed as if there were no photo. Hiding everything until the first answer was rejected: every
-  listing of Files would be empty.
+  `DECOY_PATH_TTL_MS` (`TW3-REV-52`), before the first answer after a tenth of a second (`TW3-REV-66`). Until the first
+  answer the photo is listed. Hiding everything until then was rejected: every listing of Files would be empty.
 - Accepted by the owner (ADR-520, `TW3-REV-38`): an app with write access to the folder of the photo can learn that its
   name is taken, because a create under that name gets a suffix and a move answers that it exists.
 

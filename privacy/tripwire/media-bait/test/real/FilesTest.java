@@ -1,0 +1,276 @@
+package com.android.externalstorage;
+
+import static com.android.externalstorage.RealFiles.CAMERA;
+import static com.android.externalstorage.RealFiles.file;
+import static com.android.externalstorage.RealFiles.later;
+import static com.android.externalstorage.RealFiles.sAnswer;
+import static com.android.externalstorage.RealFiles.sAsked;
+import static com.android.externalstorage.RealFiles.sThrows;
+import static com.android.externalstorage.RealFiles.told;
+
+import android.content.res.AssetFileDescriptor;
+import android.database.Cursor;
+import android.graphics.Point;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
+import android.provider.DocumentsProvider;
+
+import com.android.providers.media.HostOs;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+
+import java.io.File;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+/** The Files app on the real storage provider, with a media provider that answers what the test says. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 37, application = android.app.Application.class, shadows = {HostOs.class, RealFiles.NoVolumes.class, RealFiles.NoWatching.class})
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+public class FilesTest {
+    private static final String PHOTO = CAMERA + "/IMG_1.jpg";
+
+    private RealFiles mHost;
+    private File mPhoto;
+
+    @Before public void setUp() throws Exception {
+        mHost = new RealFiles();
+        mPhoto = file("DCIM/Camera/IMG_1.jpg", "the photo".getBytes());
+        file("DCIM/Camera/own.jpg", "own".getBytes());
+    }
+
+    @After public void tearDown() throws Exception { RealFiles.clear(); }
+
+    private void lists(String... names) throws Exception {
+        for (boolean manage : new boolean[] {false, true}) {
+            TreeSet<String> listed = mHost.listed(CAMERA, manage);
+            if (!listed.equals(new TreeSet<>(List.of(names)))) throw new AssertionError("manage " + manage + " lists " + listed);
+        }
+    }
+
+    private void isMissing(String id, boolean missing) {
+        if (mHost.isMissing(id) != missing) throw new AssertionError(id + (missing ? " answers" : " is missing"));
+    }
+
+    @Test public void photoIsInNoList() throws Exception {
+        sAnswer = told(mPhoto);
+        lists("own.jpg");
+        isMissing(PHOTO, true);
+        isMissing(CAMERA + "/own.jpg", false);
+        if (mHost.files.getDocumentMetadata(CAMERA).getLong(DocumentsContract.METADATA_TREE_COUNT) != 1) throw new AssertionError("counted");
+    }
+
+    @Test public void renamedPhotoAndFileInItsPlace() throws Exception {
+        sAnswer = told(mPhoto);
+        lists("own.jpg");
+        Files.move(mPhoto.toPath(), mPhoto.toPath().resolveSibling("moved.jpg"));
+        file("DCIM/Camera/IMG_1.jpg", "another".getBytes());
+        lists("own.jpg", "IMG_1.jpg");
+    }
+
+    @Test public void editedPhoto() throws Exception {
+        sAnswer = told(mPhoto);
+        Files.writeString(mPhoto.toPath(), "more", StandardOpenOption.APPEND);
+        lists("own.jpg");
+    }
+
+    @Test public void folderIsNoPhoto() throws Exception {
+        sAnswer = told(mPhoto);
+        long number = sAnswer.getLong("file");
+        mPhoto.delete();
+        mPhoto.mkdir();
+        HostOs.NUMBERS.put(mPhoto.getPath(), number);
+        lists("own.jpg", "IMG_1.jpg");
+        isMissing(PHOTO, false);
+    }
+
+    @Test public void noAnswerIsNotAskedForEveryFile() throws Exception {
+        for (int i = 0; i < 200; i++) file("DCIM/Camera/f" + i + ".jpg", ("" + i).getBytes());
+        for (boolean fails : new boolean[] {true, false}) {
+            sThrows = fails;
+            sAsked = 0;
+            later(5000);
+            mHost.listed(CAMERA, true);
+            if (sAsked > 1) throw new AssertionError("one listing asked " + sAsked + " times, throws " + fails);
+        }
+    }
+
+    @Test public void firstAnswerCountsSoon() throws Exception {
+        sThrows = true;
+        mHost.listed(CAMERA, true);
+        sThrows = false;
+        sAnswer = told(mPhoto);
+        later(101);
+        lists("own.jpg");
+    }
+
+    @Test public void noAnswerKeepsWhatIsKnown() throws Exception {
+        sAnswer = told(mPhoto);
+        lists("own.jpg");
+        sThrows = true;
+        sAsked = 0;
+        later(5000);
+        lists("own.jpg");
+        if (sAsked > 1) throw new AssertionError("asked " + sAsked);
+        later(500);
+        lists("own.jpg");
+        if (sAsked > 1) throw new AssertionError("asked again after " + sAsked);
+    }
+
+    @Test public void noPhotoHidesNothing() throws Exception {
+        sAnswer = new Bundle();
+        lists("own.jpg", "IMG_1.jpg");
+    }
+
+    // --- every door of the provider, read from its classes ---
+
+    /** Methods that take a document in another place than the first too. */
+    private static final Set<String> MORE_IDS = Set.of("copyDocument", "moveDocument", "removeDocument", "isChildDocument", "findDocumentPath");
+
+    /** The public methods of the provider that take a document, a root or a folder by its id. */
+    private static List<Method> doors() {
+        List<Method> doors = new ArrayList<>();
+        Set<String> seen = new TreeSet<>();
+        for (Class<?> type = ExternalStorageProvider.class; type != DocumentsProvider.class.getSuperclass(); type = type.getSuperclass()) {
+            for (Method method : type.getDeclaredMethods()) {
+                String name = method.getName() + Arrays.toString(method.getParameterTypes());
+                if (Modifier.isPublic(method.getModifiers()) && !method.isSynthetic() && !method.getName().contains("$")
+                        && method.getParameterCount() > 0 && method.getParameterTypes()[0] == String.class
+                        && !method.getName().equals("call") && !method.getName().equals("dump") && seen.add(name)) {
+                    method.setAccessible(true);
+                    doors.add(method);
+                }
+            }
+        }
+        return doors;
+    }
+
+    private Object[] arguments(Method door, int at, String id) {
+        Object[] arguments = new Object[door.getParameterCount()];
+        for (int i = 0; i < arguments.length; i++) {
+            Class<?> type = door.getParameterTypes()[i];
+            boolean isId = i == 0 || MORE_IDS.contains(door.getName());
+            arguments[i] = i == at ? id
+                    : type == String.class ? isId ? i == 0 ? CAMERA + "/own.jpg" : CAMERA
+                            : i == 1 && door.getName().startsWith("open") ? door.getName().equals("openDocument") ? "r" : "image/*"
+                            : i == 1 && door.getName().equals("createDocument") ? "image/png"
+                            : door.getName().startsWith("querySearch") ? "IMG" : door.getName().startsWith("query") ? null : "x.png"
+                    : type == Bundle.class ? search() : type == Point.class ? new Point(96, 96)
+                    : type == int.class ? (Object) 0 : type == long.class ? (Object) 0L : type == boolean.class ? (Object) false : null;
+        }
+        return arguments;
+    }
+
+    private static Bundle search() {
+        Bundle bundle = new Bundle();
+        bundle.putString(DocumentsContract.QUERY_ARG_DISPLAY_NAME, "IMG");
+        return bundle;
+    }
+
+    /** What the caller gets, in words: every row and column, or the exception. */
+    private String answer(Method door, Object[] arguments) {
+        try {
+            Object answer = door.invoke(mHost.files, arguments);
+            if (answer instanceof Cursor c) {
+                try (c) {
+                    StringBuilder rows = new StringBuilder("rows");
+                    while (c.moveToNext()) {
+                        rows.append(" |");
+                        for (int i = 0; i < c.getColumnCount(); i++) {
+                            // The size of a folder is that of its list on this disk, which no phone has.
+                            boolean list = c.getColumnName(i).equals("_size") && rows.toString().contains("document/directory");
+                            rows.append(' ').append(c.getColumnName(i)).append('=').append(list ? "#" : c.getString(i));
+                        }
+                    }
+                    return rows.toString();
+                }
+            }
+            if (answer instanceof Bundle b) {
+                StringBuilder all = new StringBuilder("bundle");
+                for (String key : new TreeSet<>(b.keySet())) all.append(' ').append(key).append('=').append(b.get(key));
+                return all.toString();
+            }
+            if (answer instanceof ParcelFileDescriptor || answer instanceof AssetFileDescriptor) return "a file";
+            return answer instanceof Object[] array ? Arrays.toString(array) : String.valueOf(answer);
+        } catch (InvocationTargetException e) {
+            return "throws " + e.getCause();
+        } catch (IllegalAccessException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    /** Asking by the id of the photo is asking by the id of a file that is not there, at every door. */
+    @Test public void photoAnswersAsAMissingFile() throws Exception {
+        sAnswer = told(mPhoto);
+        List<String> wrong = new ArrayList<>();
+        int asked = 0;
+        boolean own = false;
+        for (Method door : doors()) {
+            for (int at = 0; at < door.getParameterCount(); at++) {
+                if (door.getParameterTypes()[at] != String.class || (at > 0 && !MORE_IDS.contains(door.getName()))) continue;
+                String missing = answer(door, arguments(door, at, CAMERA + "/IMG_2.jpg")).replace("IMG_2", "IMG_#");
+                String photo = answer(door, arguments(door, at, PHOTO)).replace("IMG_1", "IMG_#");
+                asked++;
+                if (!missing.equals(photo)) wrong.add(door.getName() + " at " + at + ": the photo " + photo + ", a missing file " + missing);
+                if (!mPhoto.exists()) throw new AssertionError(door.getName() + " at " + at + " deletes the photo");
+                own |= !answer(door, arguments(door, at, CAMERA + "/own.jpg")).replace("own", "IMG_#").equals(photo);
+                file("DCIM/Camera/own.jpg", "own".getBytes());
+            }
+        }
+        System.out.println("PROBE " + asked + " questions at " + doors().size() + " doors");
+        if (!wrong.isEmpty()) throw new AssertionError(wrong.size() + " doors tell of the photo: " + wrong);
+        if (!own) throw new AssertionError("a file that is there answers as a missing one: this test asks nothing");
+    }
+
+    /** The volume with the photo is the volume without it, at every door that shows more than one file. */
+    @Test public void volumeAnswersAsWithoutThePhoto() throws Exception {
+        file("DCIM/Camera/IMG_0.jpg", "a second own".getBytes());
+        sAnswer = told(mPhoto);
+        Map<String, String> with = world();
+        Files.delete(mPhoto.toPath());
+        sAnswer = new Bundle();
+        later(5000);
+        Map<String, String> without = world();
+        List<String> wrong = new ArrayList<>();
+        with.forEach((door, answer) -> { if (!answer.equals(without.get(door))) wrong.add(door + ": " + answer + ", without it " + without.get(door)); });
+        if (Boolean.getBoolean("trace")) with.forEach((door, answer) -> System.out.println("PROBE " + door + ": " + answer));
+        long shown = with.values().stream().filter(answer -> answer.contains("IMG_0.jpg")).count();
+        System.out.println("PROBE " + with.size() + " questions, " + shown + " answers show the own files");
+        if (!wrong.isEmpty()) throw new AssertionError(wrong.size() + " doors tell of the photo: " + wrong);
+        if (shown < 3) throw new AssertionError("the own files are in " + shown + " answers: this test asks nothing");
+    }
+
+    private Map<String, String> world() throws Exception {
+        // The time of the folder is that of its last change, which a file system keeps for every file.
+        Files.setLastModifiedTime(mPhoto.getParentFile().toPath(), FileTime.fromMillis(1_000_000_000_000L));
+        Map<String, String> world = new TreeMap<>();
+        for (Method door : doors()) {
+            if (!door.getName().matches("(query|get|find|is).*")) continue;
+            for (String id : new String[] {"primary", "primary:", "primary:DCIM", CAMERA}) {
+                Object[] arguments = arguments(door, 0, id);
+                if (door.getName().equals("isChildDocument") || door.getName().equals("findDocumentPath")) arguments[1] = PHOTO;
+                world.put(door.getName() + Arrays.toString(door.getParameterTypes()) + " of " + id, answer(door, arguments));
+            }
+        }
+        return world;
+    }
+}

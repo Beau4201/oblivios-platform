@@ -1,87 +1,182 @@
 #!/usr/bin/env python3
-"""Mutation check for DecoyFile and TripwireBait: every mutant must make DecoyFileTest or TripwireBaitTest fail."""
-import os
+"""Mutation check of the decoy photo: each mutant changes one line of a patched class, and a test has to fail on it.
+
+  mutate.py                 every mutant
+  mutate.py DecoyFile look  the mutants whose class or text holds one of these words
+
+A mutant of DecoyFile goes to DecoyFileTest first. The rest, and what that test cannot see, goes to the groups of real.py
+that are named with it. Some runs are a race: a mutant with a race group may need a second run on a busy host.
+"""
 import pathlib
 import shutil
 import subprocess
 import sys
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-SOURCES = "src/com/android/providers/media"
+import real
 
-DECOY_FILE = [
-    ("no mounted check", "if (!disk.mounted()) {", "if (false) {"),
-    ("Android/data is no app folder", "\"Android/data/\", ", ""),
-    ("Android/obb is no app folder", ", \"Android/obb/\"", ""),
-    ("the case of an app folder counts", "regionMatches(true, 0, prefix", "regionMatches(false, 0, prefix"),
-    ("a locked app folder stops the walk", " && !isInAppFolder(root, file)", ""),
-    ("no locked folder stops the walk", "unlisted[0] = e;", ""),
-    ("any file at the stored path", "(identity == null || there.number", "(true || there.number"),
-    ("the stored number is not enough", "|| there.number == identity.number\n", "|| false\n"),
-    ("stored digest not compared", "&& identity.sha256.equals(disk.sha256(stored))", ""),
-    ("number not compared", "stat.number == mIdentity.number && ", ""),
-    ("size not compared", "&& stat.size == mIdentity.size", ""),
-    ("digest not compared", "&& mIdentity.sha256.equals(mDisk.sha256(path))", ""),
-    ("an unreadable candidate counts as absent", "unread = e;\n                return false;", "return false;"),
-    ("an unlisted part of the volume counts as empty", "search.unread = e;", ""),
-    ("walk before hints", "for (String path : hints) {",
-     "disk.ofSize(identity.size, new ArrayList<>());\n        for (String path : hints) {"),
+MEDIA = "src/com/android/providers/media/"
+PEOPLE = real.HERE.parent.parent / "decoy-provider/src/org/oblivios/tripwire/decoy"
+
+#: file, what it breaks, the text, the text of the mutant, the groups that see it
+MUTANTS = [
+    ("DecoyFile", "no mounted check", "if (!disk.mounted()) {", "if (false) {", []),
+    ("DecoyFile", "Android/data is no app folder", "\"Android/data/\", ", "", []),
+    ("DecoyFile", "Android/obb is no app folder", ", \"Android/obb/\"", "", []),
+    ("DecoyFile", "the case of an app folder counts", "regionMatches(true, 0, prefix", "regionMatches(false, 0, prefix", []),
+    ("DecoyFile", "a locked app folder stops the walk", "&& !(e instanceof AccessDeniedException && isInAppFolder(root, file))",
+     "", []),
+    ("DecoyFile", "no locked folder stops the walk", "unlisted[0] = e;", "", []),
+    ("DecoyFile", "a missing root is an empty volume", "NoSuchFileException && !file.equals(root))", "NoSuchFileException)", []),
+    ("DecoyFile", "a path that is too long stops the walk", "\n                        && file.toString().getBytes(StandardCharsets.UTF_8).length < PATH_MAX",
+     "", []),
+    ("DecoyFile", "without an identity any file is the photo", "return there != null && place;", "return there != null;", []),
+    ("DecoyFile", "the number is enough anywhere", "if (place && sameNumber) {", "if (sameNumber) {", []),
+    ("DecoyFile", "the place is enough", "if (place && sameNumber) {", "if (place) {", []),
+    ("DecoyFile", "the digest is not compared", " || !identity.sha256.equals(disk.sha256(path))", "", []),
+    ("DecoyFile", "written again at its place is another file", "return place || sameNumber\n", "return sameNumber\n", []),
+    ("DecoyFile", "a copy that an app holds is the photo", "!disk.isPrivate(path) && ", "", []),
+    ("DecoyFile", "a copy beside the photo is the photo", "(known == null || !isPhoto(disk, identity, known, known, true))",
+     "true", []),
+    ("DecoyFile", "the path of its row is no place", " || search.isPhoto(row, true)", "", []),
+    ("DecoyFile", "the hint is not looked at", " || search.isPhoto(hint, false)", "", []),
+    ("DecoyFile", "an unlisted part of the volume is empty", "search.unread = e;", "", []),
+    ("DecoyFile", "what could not be read is not the photo", "if (search.unread != null) {", "if (false) {", []),
+    ("DecoyFile", "an unreadable candidate is absent", "                unread = e;", "", []),
+    ("DecoyFile", "a copy is not the photo", "return search.copy;", "return null;", []),
+    ("DecoyFile", "the last copy is taken", "if (copy == null) {", "if (true) {", []),
+
+    ("TripwireBait", "rows: the row is not left out", "WHERE _id=\" + known.row", "WHERE _id=-1\"", ["attack"]),
+    ("TripwireBait", "rows: the path is not left out", " OR _data=\" + DatabaseUtils.sqlEscapeString(known.path)", "\"", ["attack"]),
+    ("TripwireBait", "isNot: an empty id is left out", ")) IS NOT 1\"", ")) = 0\"", ["attack"]),
+    ("TripwireBait", "leaveOut: from everybody", "rows == null || !isHiddenFrom(uid)", "rows == null", ["world"]),
+    ("TripwireBait", "leaveOut: thumbnails by their own id", "id = \"image_id\";", "", ["attack"]),
+    ("TripwireBait", "leaveOut: video thumbnails by their own id", "id = \"video_id\";", "", ["attack"]),
+    ("TripwireBait", "leaveOut: the playlist that the photo is", "qb.appendWhereStandalone(isNot(\"playlist_id\", rows));", "", ["world"]),
+    ("TripwireBait", "leaveOut: the member that the photo is", "id = \"audio_id\";", "", ["attack", "world"]),
+    ("TripwireBait", "leaveOut: the genres of the photo", "qb.appendWhereStandalone(isNot(uri.getPathSegments().get(3), rows));", "", ["attack", "world"]),
+    ("TripwireBait", "leaveOut: the lists of audio", "if (view != null) {", "if (false) {", ["world"]),
+    ("TripwireBait", "a screen of the platform sees the photo", "if (sPlatformView.get() == Boolean.TRUE) {", "if (false) {", ["attack"]),
+    ("TripwireBait", "setHidden: old answers stay", "mHiddenUids.clear();", "", ["attack"]),
+    ("TripwireBait", "configure: an older word plants", " && word == mWords.get()", "", ["attack"]),
+    ("TripwireBait", "configure: neither arms nor looks", "follow(null);\n            return true;", "return true;", ["attack"]),
+    ("TripwireBait", "look: a rename that is halfway", "if (row != null && !row.equalsIgnoreCase(found)) {", "if (false) {", ["race:pageOpened.*"]),
+    ("TripwireBait", "look: the row of another path stays", "found.equalsIgnoreCase(row) ? before.row : -1", "true ? before.row : -1", ["files", "attack"]),
+    ("TripwireBait", "look: not kept", "keep();\n            if (before.path != null", "if (before.path != null", ["attack"]),
+    ("TripwireBait", "look: the old place is not scanned", "leave(before.path, row);", "", ["attack"]),
+    ("TripwireBait", "look: the row of a shown file is taken over", "mMedia.drop(found);", "", ["attack", "walk1", "walk4"]),
+    ("TripwireBait", "look: no row for a found photo", "                scan(found);", "", ["files", "attack"]),
+    ("TripwireBait", "leave: the old row stays", "            mMedia.drop(path);\n        }\n        mMedia.scan", "        }\n        mMedia.scan", ["attack", "walk1", "walk4"]),
+    ("TripwireBait", "scan: the row is not known", "sKnown.compareAndSet(known, new Known(path, row, known.identity));", "", ["files", "attack"]),
+    ("TripwireBait", "keepPlace: a lost place is kept as lost", "if (known.path != null) {\n                write(known);", "if (true) {\n                write(known);", ["attack"]),
+    ("TripwireBait", "keepPlace: nothing", "            if (known.path != null) {\n                write(known);\n            }", "", ["attack"]),
+    ("TripwireBait", "stat: another volume counts", "if (!path.startsWith(mRoot + \"/\")) {", "if (false) {", ["attack"]),
+    ("TripwireBait", "stat: a locked folder of an app stops all", " || (e.errno == OsConstants.EACCES && isPrivate(path))", "", ["attack"]),
+    ("TripwireBait", "stat: a failure is an absent file", "throw new IOException(e);\n            }\n        }\n\n        @Override\n        public String sha256", "return null;\n            }\n        }\n\n        @Override\n        public String sha256", ["attack"]),
+    ("TripwireBait", "stat: a folder is a file", "OsConstants.S_ISREG(stat.st_mode)", "true", ["attack"]),
+    ("TripwireBait", "sha256: a locked file of an app stops all", "if (isPrivate(path)) {\n                    return null;\n                }", "", ["attack"]),
+    ("TripwireBait", "remove: gone without a search", "Known known = look(null);", "Known known = sKnown.get();", ["attack", "files"]),
+    ("TripwireBait", "remove: a rename that is halfway", "mMedia.<Boolean>alone(() -> delete(known))", "delete(known)", ["race:switchedOff.*"]),
+    ("TripwireBait", "remove: the row stays", "mMedia.scan(new File(known.path));\n                    return forget();", "return forget();", ["files", "attack"]),
+    ("TripwireBait", "remove: still known", "return forget();\n                }", "return true;\n                }", ["files", "attack"]),
+    ("TripwireBait", "delete: whatever lies there", "DecoyFile.isPhoto(mDisk, known.identity, known.path, known.path, true) && new File", "new File", ["race:switchedOff.*", "race:ownFile.*"]),
+    ("TripwireBait", "plant: over a photo of this second", "while (file.exists()) {", "while (false) {", ["attack"]),
+    ("TripwireBait", "plant: not kept before it is written", "if (!keep()) {\n            Log.w(TAG, \"decoy picture not recorded\");", "if (false) {\n            Log.w(TAG, \"decoy picture not recorded\");", ["attack"]),
+    ("TripwireBait", "plant: not looked up", "        look(null);\n    }\n\n    private static long parseId", "    }\n\n    private static long parseId", ["files"]),
+    ("TripwireBait", "describeTo: no number", "result.putLong(EXTRA_FILE, known.identity.number);", "", ["attack"]),
+    ("TripwireBait", "rowDeleted: not looked up", "BackgroundThread.getHandler().post(() -> follow(null));\n        }\n    }\n\n    /**\n     * A row", "}\n    }\n\n    /**\n     * A row", ["files", "attack"]),
+    ("TripwireBait", "rowWritten: the photo at a new path", "if (isPicture(before, path, atPath || ownRow)) {", "if (false) {", ["files", "attack"]),
+    ("TripwireBait", "rowWritten: another file at its path", "} else if (atPath || ownRow) {", "} else if (ownRow) {", ["files", "attack", "race:ownFile.*"]),
+    ("TripwireBait", "rowWritten: another file with its row", "} else if (atPath || ownRow) {", "} else if (atPath) {", ["files", "attack", "walk1", "walk4"]),
+    ("TripwireBait", "rowWritten: the row of a shown file is kept", "if (!shown) {", "if (true) {", ["attack"]),
+    ("TripwireBait", "rowWritten: the row of a shown file is not dropped", "            if (shown) {", "            if (false) {", ["attack", "walk1", "walk4"]),
+    ("TripwireBait", "rowWritten: the old place is not scanned", "leave(was.path, was.row < 0 ? null : mMedia.pathOf(was.row));\n            }\n            if (shown)", "}\n            if (shown)", ["attack", "walk1", "walk4"]),
+    ("TripwireBait", "rowWritten: not followed", "            follow(path);\n        });\n    }\n\n    /**\n     * The primary", "        });\n    }\n\n    /**\n     * The primary", ["files", "attack"]),
+    ("TripwireBait", "attached: what lies there is not looked at", "final boolean taken = isTaken(was) &&", "final boolean taken = false &&", ["attack"]),
+    ("TripwireBait", "attached: the old row stays", "                leave(was.path, was.row < 0 ? null : mMedia.pathOf(was.row));\n            }\n            follow(taken", "            }\n            follow(taken", ["attack"]),
+    ("TripwireBait", "attached: not followed", "follow(taken ? was.path : null);", "", ["attack"]),
+    ("TripwireBait", "attached: any file is another one", "\n                    && !DecoyFile.isPhoto(mDisk, known.identity, known.path, known.path, true)", "", ["attack"]),
+    ("TripwireBait", "isPicture: what cannot be read is no photo", "return place;\n        }\n    }", "return false;\n        }\n    }", ["attack"]),
+    ("TripwireBait", "noteOpen: a name with invisible points", "FileUtils.normalizeAndFilterDefaultIgnorableCodepoints(opened)", "opened", ["attack"]),
+    ("TripwireBait", "noteRow: a photo without a row", "id == known.row || (known.row < 0 && known.path != null)", "id == known.row", ["attack"]),
+    ("TripwireBait", "noteFile: each file is counted", "if (picture) {\n            report(uid);", "if (true) {\n            report(uid);", ["attack"]),
+    ("TripwireBait", "noteFile: found by an open and not followed", "if (picture ? !path.equalsIgnoreCase(known.path) || known.row < 0 : place) {", "if (false) {", ["attack"]),
+    ("TripwireBait", "renumber: the new number is not known", "stat.number != identity.number && ", "false && ", ["attack"]),
+    ("TripwireBait", "report: a hidden app is counted", " || isHiddenFrom(uid)) {\n            return;", ") {\n            return;", ["attack"]),
+    ("TripwireBait", "report: each open of a minute", "if (now - last < REPORT_INTERVAL_MS) {", "if (false) {", ["attack"]),
+
+    ("MediaProvider", "a new row is not told", "helper.postBlocking(() -> mTripwireBait.rowWritten(insertedRow.getId(), insertedRow.getPath(), null));", "", ["files", "attack"]),
+    ("MediaProvider", "a changed row is not told", "helper.postBlocking(() -> mTripwireBait.rowWritten(newRow.getId(), null, oldRow.getPath()));", "", ["files", "attack"]),
+    ("MediaProvider", "a changed row is told late", "helper.postBlocking(() -> mTripwireBait.rowWritten(newRow", "helper.postBackground(() -> mTripwireBait.rowWritten(newRow", ["race:ownFile.*"]),
+    ("MediaProvider", "a deleted row is not told", "helper.postBackground(() -> mTripwireBait.rowDeleted(deletedRow.getId()));", "", ["files", "attack"]),
+    ("MediaProvider", "a volume is not told", "            mTripwireBait.attached();", "", ["attack"]),
+    ("MediaProvider", "a thumbnail of a download", "                || match == DOWNLOADS_ID) {\n            mTripwireBait", "                ) {\n            mTripwireBait", ["attack"]),
+    ("MediaProvider", "a thumbnail of a video", "match == IMAGES_MEDIA_ID || match == VIDEO_MEDIA_ID || match == AUDIO_MEDIA_ID || match == FILES_ID\n", "match == IMAGES_MEDIA_ID || match == AUDIO_MEDIA_ID || match == FILES_ID\n", ["attack"]),
+    ("MediaProvider", "an open by path", "mTripwireBait.noteOpen(path, originalUid);", "", ["files"]),
+    ("MediaProvider", "an open by uri", "mTripwireBait.noteOpen(file.getPath(), Binder.getCallingUid());", "", ["attack"]),
+    ("photopicker/data/ExternalDbFacade", "the picker is shown the photo", "qb.appendWhereStandalone(TripwireBait.condition());", "", ["attack"]),
+    ("photopicker/data/ExternalDbFacade", "the picker counts the photo as a download", "                TripwireBait.condition());", "                \"1\");", ["attack"]),
+
+    ("storage", "a folder is the photo", "if (!OsConstants.S_ISREG(stat.st_mode)) {", "if (false) {", ["storage"]),
+    ("storage", "asked again for each file", "if (stale && !failedJustNow) {", "if (stale) {", ["storage"]),
+    ("storage", "asked again after a second only", "(answered ? DECOY_PATH_TTL_MS : DECOY_FIRST_ANSWER_WAIT_MS)", "DECOY_PATH_TTL_MS", ["storage"]),
+    ("storage", "listed", "return !isOnRemovableUsbStorage(documentId)\n                    && isTripwireDecoy", "return isOnRemovableUsbStorage(documentId)\n                    && isTripwireDecoy", ["storage"]),
+    ("storage", "the number is enough anywhere", "(atPath && sameNumber) || ((atPath", "sameNumber || ((atPath", ["storage"]),
+    ("people", "the letters are not in the key", "phonebook == null ? null : phonebook.source()", "null", ["filing"]),
 ]
 
-TRIPWIRE_BAIT = [
-    ("a lost photo keeps its path", "sPath = null;\n        // The row of a photo", "// The row of a photo"),
-    ("a lost photo keeps its row", "if (row == null || row.equalsIgnoreCase(stale)) {", "if (false) {"),
-    ("a lost photo that was edited loses its row", "if (row == null || row.equalsIgnoreCase(stale)) {", "if (true) {"),
-    ("a file that took the path waits for the lookup", "} else if (path.equalsIgnoreCase(sPath) && !isPictureAt(path)) {",
-     "} else if (false) {"),
-    ("any row at the path drops it", "path.equalsIgnoreCase(sPath) && !isPictureAt(path)",
-     "path.equalsIgnoreCase(sPath)"),
-    ("the row of a file that took the path stays", "if (id == sRowId) {\n                sRowId = -1;\n            }", ""),
-    ("what cannot be read at the path is no photo", "} catch (IOException e) {\n            return true;\n        }",
-     "} catch (IOException e) {\n            return false;\n        }"),
-    ("each open at the path is counted", "if (isPictureAt(path)) {", "if (true) {"),
-    ("a file that took the path is not looked up", "} else {\n            BackgroundThread.getHandler().post(() -> follow(null));",
-     "} else if (false) {\n            BackgroundThread.getHandler().post(() -> follow(null));"),
-    ("a lost photo is not removed", "if (stored == null && mIdentity == null) {\n            return true;",
-     "if (stored == null) {\n            return true;"),
-    ("a lost photo is not looked for", "if (stored == null && mIdentity == null) {\n            return null;",
-     "if (stored == null) {\n            return null;"),
-    ("an unreadable file of an app stops the search", "if (isInAppFolder(path)) {\n                    return null;\n                }",
-     ""),
-    ("a locked folder of an app stops the search", " || isInAppFolder(path)) {", ") {"),
-]
+SOURCES = {
+    "storage": (real.STORAGE / real.STORAGE_PROVIDER, real.compile_storage, "storage"),
+    "people": (PEOPLE / "TripwireDecoy.java", real.compile_people, "people"),
+}
 
 
-def run_mutant(folder, mutant):
-    """None when a test failed, else what went wrong; a mutant that does not compile proves nothing."""
-    name, what, old, new = mutant
-    shutil.copytree(ROOT, folder)
-    source = folder / SOURCES / f"{name}.java"
+def run_mutant(numbered):
+    """None when a test failed on it, else what went wrong; a mutant that does not compile proves nothing."""
+    number, (name, what, old, new, groups) = numbered
+    source, compiler, classes = SOURCES.get(name, (real.MEDIA / MEDIA / f"{name}.java", real.compile_media, "media"))
     text = source.read_text(encoding="utf-8")
     if text.count(old) != 1:
         return f"ERROR {name}, {what}: expected 1 match, found {text.count(old)}"
-    source.write_text(text.replace(old, new, 1), encoding="utf-8")
-    run = subprocess.run(["bash", str(folder / "test" / "run.sh")], capture_output=True, text=True, timeout=300)
-    if run.returncode == 0:
-        return f"SURVIVED: {name}, {what}"
-    if "Exception in thread" not in run.stderr:
-        return f"ERROR {name}, {what}: no test failed\n{run.stderr[-600:]}"
-    return None
+    folder = real.WORK / "mutants" / str(number)
+    shutil.rmtree(folder, ignore_errors=True)
+    (folder / "src").mkdir(parents=True)
+    changed = folder / "src" / source.name
+    changed.write_text(text.replace(old, new), encoding="utf-8")
+    if name == "DecoyFile":
+        run = subprocess.run(["bash", str(real.HERE / "run.sh"), str(folder / "src")], capture_output=True, text=True, timeout=120)
+        if "AssertionError" in run.stderr or "Exception in thread" in run.stderr:
+            return None
+        if run.returncode:
+            return f"ERROR {name}, {what}: {run.stderr[-400:]}"
+    try:
+        compiler(folder / "classes", [changed], [real.WORK / classes])
+    except SystemExit as e:
+        return f"ERROR {name}, {what}: {e}"
+    broken = ""
+    for group in groups:
+        lines, passed = real.run(group, [folder / "classes"], f"mutant{number}-")
+        failed = [line for line in lines if line.startswith("FAILED")]
+        if failed:
+            print(f"killed: {name}, {what} | {failed[0][:160]}", flush=True)
+            return None
+        # A run that came to no end found nothing.
+        broken += "" if passed else f"; {lines[-1]}"
+    return f"SURVIVED: {name}, {what}{broken}"
 
 
 def main():
-    mutants = [("DecoyFile", *m) for m in DECOY_FILE] + [("TripwireBait", *m) for m in TRIPWIRE_BAIT]
-    workers = min(6, os.cpu_count() or 1)  # each runs two compilers and two tests: memory is the limit
-    with tempfile.TemporaryDirectory(prefix="bait-mutants-") as td, ThreadPoolExecutor(workers) as pool:
-        folders = [pathlib.Path(td) / str(number) for number in range(len(mutants))]
-        wrong = [result for result in pool.map(run_mutant, folders, mutants) if result]
+    words = sys.argv[1:]
+    mutants = [(number, mutant) for number, mutant in enumerate(MUTANTS)
+               if not words or any(word in f"{mutant[0]} {mutant[1]}" for word in words)]
+    real.build()
+    with ThreadPoolExecutor(real.JOBS) as pool:
+        wrong = [result for result in pool.map(run_mutant, mutants) if result]
     for result in wrong:
         print(result)
-    print(f"bait mutation check: {len(mutants) - len(wrong)}/{len(mutants)} mutants killed")
-    if wrong:
-        sys.exit(1)
+    print(f"mutation check of the decoy photo: {len(mutants) - len(wrong)}/{len(mutants)} mutants killed")
+    sys.exit(1 if wrong else 0)
+
 
 if __name__ == "__main__":
     main()

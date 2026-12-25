@@ -6,23 +6,25 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
-/** Host test of where the decoy photo is (ADR-520). */
+/** Host test of which file is the decoy photo and where it is (ADR-520, ADR-522). It needs no Android. */
 public final class DecoyFileTest {
     private static final DecoyFile.Identity PHOTO = new DecoyFile.Identity(7, 100, "aa");
-    private static final String STORED = "/s";
+    private static final String KNOWN = "/known";
+    private static final String ROW = "/row";
+    private static final String HINT = "/hint";
     private static int sRun;
 
     private record Held(long number, long size, String sha256) {}
 
     private static final class FakeDisk implements DecoyFile.Disk {
-        final Map<String, Held> files = new HashMap<>();
+        final Map<String, Held> files = new LinkedHashMap<>();
         final Set<String> unreadable = new HashSet<>();
         boolean mounted = true;
         boolean failWalk;
@@ -30,6 +32,11 @@ public final class DecoyFileTest {
 
         FakeDisk with(String path, long number, long size, String sha256) {
             files.put(path, new Held(number, size, sha256));
+            return this;
+        }
+
+        FakeDisk unreadable(String path) {
+            unreadable.add(path);
             return this;
         }
 
@@ -48,12 +55,14 @@ public final class DecoyFileTest {
         }
 
         @Override
-        public String sha256(String path) throws IOException {
+        public String sha256(String path) {
             Held held = files.get(path);
-            if (held == null) {
-                throw new IOException("gone " + path);
-            }
-            return held.sha256();
+            return held == null ? null : held.sha256();
+        }
+
+        @Override
+        public boolean isPrivate(String path) {
+            return path.startsWith("/private/");
         }
 
         @Override
@@ -72,117 +81,77 @@ public final class DecoyFileTest {
     }
 
     public static void main(String[] args) throws IOException {
-        storedFileIsTheAnswer();
-        anotherFileAtTheStoredPathIsNotThePhoto();
-        anotherFileAtTheStoredPathAndThePhotoElsewhere();
-        storedPhotoEditedInPlaceIsThePhoto();
-        storedPhotoWrittenAgainIsThePhoto();
-        withoutIdentityTheStoredFileIsTheAnswer();
-        hintFindsAMovedPhoto();
-        walkFindsAMovedPhoto();
-        reusedNumberIsNotThePhoto();
-        copyIsNotThePhoto();
-        otherSizeIsNotThePhoto();
-        noIdentityAndNoFileIsGone();
-        unmountedThrows();
-        unreadableAndNoMatchThrows();
-        unreadableAndAMatchAnswers();
-        storedUnreadableThrows();
-        failedWalkThrows();
-        failedWalkWithAMatchAnswers();
+        atItsPlace();
+        elsewhere();
+        copies();
+        notReadable();
+        theRule();
         lockedAppFolderIsNoUnlistedPart();
         lockedOtherFolderIsUnlisted();
+        aMissingRootIsUnlisted();
+        aPathThatIsTooLongIsNoUnlistedPart();
         System.out.println("DecoyFileTest: " + sRun + " cases passed");
     }
 
-    private static void storedFileIsTheAnswer() throws IOException {
-        FakeDisk disk = new FakeDisk().with(STORED, 7, 100, "aa");
-        is("storedFileIsTheAnswer", STORED, find(disk, PHOTO));
-        is("storedFileIsTheAnswer walks", 0, disk.walks);
+    private static void atItsPlace() throws IOException {
+        FakeDisk disk = new FakeDisk().with(KNOWN, 7, 100, "aa");
+        is("untouched", KNOWN, find(disk, PHOTO));
+        is("untouched, walks", 0, disk.walks);
+        is("edited in place", KNOWN, find(new FakeDisk().with(KNOWN, 7, 90, "cc"), PHOTO));
+        is("written again", KNOWN, find(new FakeDisk().with(KNOWN, 8, 100, "aa"), PHOTO));
+        is("another file", null, find(new FakeDisk().with(KNOWN, 9, 100, "zz"), PHOTO));
+        is("no identity yet", KNOWN, find(new FakeDisk().with(KNOWN, 9, 5, "zz"), null));
+        is("no identity and no file", null, find(new FakeDisk().with("/w", 7, 100, "aa"), null));
+        is("edited, and at the path of its row", ROW, find(new FakeDisk().with(ROW, 7, 90, "cc"), PHOTO));
     }
 
-    private static void anotherFileAtTheStoredPathIsNotThePhoto() throws IOException {
-        is("anotherFileAtTheStoredPathIsNotThePhoto", null,
-                find(new FakeDisk().with(STORED, 9, 5, "zz"), PHOTO));
+    private static void elsewhere() throws IOException {
+        FakeDisk disk = new FakeDisk().with(HINT, 7, 100, "aa");
+        is("hint", HINT, find(disk, PHOTO));
+        is("hint, walks", 0, disk.walks);
+        is("found by the walk", "/w", find(new FakeDisk().with("/w", 7, 100, "aa"), PHOTO));
+        is("another file at its place", "/w", find(new FakeDisk().with(KNOWN, 9, 100, "bb").with("/w", 7, 100, "aa"), PHOTO));
+        is("its number given out again", null, find(new FakeDisk().with("/w", 7, 100, "bb"), PHOTO));
+        is("its number given out again, at the hint", null, find(new FakeDisk().with(HINT, 7, 90, "bb"), PHOTO));
+        is("in the folder of an app", "/private/w", find(new FakeDisk().with("/private/w", 7, 100, "aa"), PHOTO));
     }
 
-    private static void anotherFileAtTheStoredPathAndThePhotoElsewhere() throws IOException {
-        is("anotherFileAtTheStoredPathAndThePhotoElsewhere", "/w",
-                find(new FakeDisk().with(STORED, 9, 100, "bb").with("/w", 7, 100, "aa"), PHOTO));
+    private static void copies() throws IOException {
+        is("a copy is all there is", "/w", find(new FakeDisk().with("/w", 8, 100, "aa"), PHOTO));
+        is("the photo before a copy", "/w", find(new FakeDisk().with(HINT, 8, 100, "aa").with("/w", 7, 100, "aa"), PHOTO));
+        is("the photo before a copy at its place", "/w", find(new FakeDisk().with(KNOWN, 8, 100, "aa").with("/w", 7, 100, "aa"), PHOTO));
+        is("the copy at its place before another", KNOWN, find(new FakeDisk().with("/w", 8, 100, "aa").with(KNOWN, 9, 100, "aa"), PHOTO));
+        is("a copy that an app holds", null, find(new FakeDisk().with("/private/w", 8, 100, "aa"), PHOTO));
     }
 
-    private static void storedPhotoEditedInPlaceIsThePhoto() throws IOException {
-        is("storedPhotoEditedInPlaceIsThePhoto", STORED, find(new FakeDisk().with(STORED, 7, 90, "cc"), PHOTO));
+    private static void notReadable() throws IOException {
+        FakeDisk away = new FakeDisk().with(KNOWN, 7, 100, "aa");
+        away.mounted = false;
+        fails("not mounted", away);
+        fails("the hint", new FakeDisk().unreadable(HINT));
+        is("the hint, and the photo elsewhere", "/w", find(new FakeDisk().with("/w", 7, 100, "aa").unreadable(HINT), PHOTO));
+        fails("its place, and a copy", new FakeDisk().with("/w", 8, 100, "aa").unreadable(KNOWN));
+        FakeDisk walk = new FakeDisk();
+        walk.failWalk = true;
+        fails("a part of the volume", walk);
+        walk.with("/w", 8, 100, "aa");
+        fails("a part of the volume, and a copy", walk);
+        walk.with("/w", 7, 100, "aa");
+        is("a part of the volume, and the photo", "/w", find(walk, PHOTO));
     }
 
-    private static void storedPhotoWrittenAgainIsThePhoto() throws IOException {
-        is("storedPhotoWrittenAgainIsThePhoto", STORED, find(new FakeDisk().with(STORED, 8, 100, "aa"), PHOTO));
-    }
-
-    private static void withoutIdentityTheStoredFileIsTheAnswer() throws IOException {
-        is("withoutIdentityTheStoredFileIsTheAnswer", STORED, find(new FakeDisk().with(STORED, 9, 5, "zz"), null));
-    }
-
-    private static void hintFindsAMovedPhoto() throws IOException {
-        FakeDisk disk = new FakeDisk().with("/h", 7, 100, "aa");
-        is("hintFindsAMovedPhoto", "/h", find(disk, PHOTO, "/h"));
-        is("hintFindsAMovedPhoto walks", 0, disk.walks);
-    }
-
-    private static void walkFindsAMovedPhoto() throws IOException {
-        is("walkFindsAMovedPhoto", "/w", find(new FakeDisk().with("/w", 7, 100, "aa"), PHOTO));
-    }
-
-    private static void reusedNumberIsNotThePhoto() throws IOException {
-        is("reusedNumberIsNotThePhoto", null, find(new FakeDisk().with("/w", 7, 100, "bb"), PHOTO));
-    }
-
-    private static void copyIsNotThePhoto() throws IOException {
-        is("copyIsNotThePhoto", null, find(new FakeDisk().with("/w", 8, 100, "aa"), PHOTO));
-    }
-
-    private static void otherSizeIsNotThePhoto() throws IOException {
-        is("otherSizeIsNotThePhoto", null, find(new FakeDisk().with("/h", 7, 99, "aa"), PHOTO, "/h"));
-    }
-
-    private static void noIdentityAndNoFileIsGone() throws IOException {
-        is("noIdentityAndNoFileIsGone", null, find(new FakeDisk().with("/w", 7, 100, "aa"), null));
-    }
-
-    private static void unmountedThrows() {
-        FakeDisk disk = new FakeDisk().with(STORED, 7, 100, "aa");
-        disk.mounted = false;
-        fails("unmountedThrows", disk);
-    }
-
-    private static void unreadableAndNoMatchThrows() {
-        FakeDisk disk = new FakeDisk();
-        disk.unreadable.add("/bad");
-        fails("unreadableAndNoMatchThrows", disk, "/bad");
-    }
-
-    private static void unreadableAndAMatchAnswers() throws IOException {
-        FakeDisk disk = new FakeDisk().with("/w", 7, 100, "aa");
-        disk.unreadable.add("/bad");
-        is("unreadableAndAMatchAnswers", "/w", find(disk, PHOTO, "/bad"));
-    }
-
-    private static void storedUnreadableThrows() {
-        FakeDisk disk = new FakeDisk().with("/w", 7, 100, "aa");
-        disk.unreadable.add(STORED);
-        fails("storedUnreadableThrows", disk);
-    }
-
-    private static void failedWalkThrows() {
-        FakeDisk disk = new FakeDisk();
-        disk.failWalk = true;
-        fails("failedWalkThrows", disk);
-    }
-
-    private static void failedWalkWithAMatchAnswers() throws IOException {
-        FakeDisk disk = new FakeDisk().with("/w", 7, 100, "aa");
-        disk.failWalk = true;
-        is("failedWalkWithAMatchAnswers", "/w", find(disk, PHOTO));
+    /** For one file, as a hook asks it. */
+    private static void theRule() throws IOException {
+        FakeDisk disk = new FakeDisk().with(KNOWN, 7, 100, "aa").with("/copy", 8, 100, "aa").with("/edited", 7, 90, "cc");
+        is("a copy beside the photo", false, DecoyFile.isPhoto(disk, PHOTO, KNOWN, "/copy", false));
+        is("a copy without the photo", true, DecoyFile.isPhoto(disk, PHOTO, "/nowhere", "/copy", false));
+        is("a copy, no place known", true, DecoyFile.isPhoto(disk, PHOTO, null, "/copy", false));
+        is("edited, at a place", true, DecoyFile.isPhoto(disk, PHOTO, KNOWN, "/edited", true));
+        is("edited, elsewhere", false, DecoyFile.isPhoto(disk, PHOTO, KNOWN, "/edited", false));
+        is("no identity, elsewhere", false, DecoyFile.isPhoto(disk, null, KNOWN, "/copy", false));
+        is("no file", false, DecoyFile.isPhoto(disk, PHOTO, KNOWN, "/nowhere", true));
+        is("identified", 8L, DecoyFile.identify(disk, "/copy").number);
+        is("nothing to identify", null, DecoyFile.identify(disk, "/nowhere"));
     }
 
     // The real walk on real directories: an app can take the right to list its own folder, also from MediaProvider.
@@ -193,6 +162,7 @@ public final class DecoyFileTest {
             Files.write(photo, new byte[100]);
             Path moved = Files.createDirectories(root.resolve(folder).getParent()).resolve("readable");
             Files.write(moved, new byte[100]);
+            Files.write(root.resolve("DCIM/other"), new byte[99]);
             Path locked = lock(root, folder);
             List<String> found = new ArrayList<>();
             DecoyFile.walk(root, 100, found);
@@ -207,14 +177,42 @@ public final class DecoyFileTest {
                 "DCIM/Android/data/locked"}) {
             Path root = Files.createTempDirectory("decoy");
             Path locked = lock(root, folder);
-            try {
-                DecoyFile.walk(root, 100, new ArrayList<>());
-                throw new AssertionError("lockedOtherFolderIsUnlisted " + folder + ": no IOException");
-            } catch (IOException expected) {
-                sRun++;
-            }
+            unlisted("lockedOtherFolderIsUnlisted " + folder, root);
             remove(root, locked);
         }
+    }
+
+    private static void aMissingRootIsUnlisted() throws IOException {
+        Path root = Files.createTempDirectory("decoy");
+        Files.delete(root);
+        unlisted("aMissingRootIsUnlisted", root);
+    }
+
+    /** Nobody can open a file there by its path, MediaProvider neither; an app makes such a folder by a move. */
+    private static void aPathThatIsTooLongIsNoUnlistedPart() throws IOException {
+        Path root = Files.createTempDirectory("decoy");
+        Path photo = root.resolve("photo");
+        Files.write(photo, new byte[100]);
+        String half = "/d".repeat(1100);
+        Path first = Files.createDirectories(Path.of(root + "/a" + half));
+        Path second = root.resolve("b");
+        Files.createDirectories(Path.of(second + half));
+        Files.move(second, first.resolve("b"));
+        List<String> found = new ArrayList<>();
+        DecoyFile.walk(root, 100, found);
+        is("aPathThatIsTooLongIsNoUnlistedPart", List.of(photo.toString()), found);
+        Files.move(first.resolve("b"), second);
+        remove(root, root);
+    }
+
+    private static void unlisted(String name, Path root) {
+        try {
+            DecoyFile.walk(root, 100, new ArrayList<>());
+        } catch (IOException expected) {
+            sRun++;
+            return;
+        }
+        throw new AssertionError(name + ": no IOException");
     }
 
     private static Path lock(Path root, String folder) throws IOException {
@@ -235,8 +233,8 @@ public final class DecoyFileTest {
         }
     }
 
-    private static String find(FakeDisk disk, DecoyFile.Identity identity, String... hints) throws IOException {
-        return DecoyFile.find(disk, identity, STORED, List.of(hints));
+    private static String find(FakeDisk disk, DecoyFile.Identity identity) throws IOException {
+        return DecoyFile.find(disk, identity, KNOWN, ROW, HINT);
     }
 
     private static void is(String name, Object expected, Object actual) {
@@ -246,9 +244,9 @@ public final class DecoyFileTest {
         sRun++;
     }
 
-    private static void fails(String name, FakeDisk disk, String... hints) {
+    private static void fails(String name, FakeDisk disk) {
         try {
-            String found = find(disk, PHOTO, hints);
+            String found = find(disk, PHOTO);
             throw new AssertionError(name + ": expected an IOException, got " + found);
         } catch (IOException expected) {
             sRun++;
