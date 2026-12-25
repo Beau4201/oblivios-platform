@@ -97,6 +97,13 @@ public final class DecoyRowsTest {
                     && Long.valueOf(1).equals(found.get("in_default_directory"))
                     && Long.valueOf(1).equals(found.get("in_visible_group"))
                     && Long.valueOf(0).equals(found.get("starred")), "lookup columns of the contacts view");
+            // a filter as send_to_voicemail=0 drops a row with a NULL
+            check(Long.valueOf(2 * id).equals(found.get("data_id"))
+                    && Long.valueOf(1).equals(found.get("has_phone_number"))
+                    && Long.valueOf(0).equals(found.get("send_to_voicemail"))
+                    && Long.valueOf(0).equals(found.get("times_contacted"))
+                    && Long.valueOf(0).equals(found.get("last_time_contacted"))
+                    && Long.valueOf(0).equals(found.get("phonetic_name_style")), "lookup counters and data id");
         }
         check(t.get("data").stream().map(r -> r.get(Data._ID)).distinct().count() == t.get("data").size(), "data ids differ");
         passed++;

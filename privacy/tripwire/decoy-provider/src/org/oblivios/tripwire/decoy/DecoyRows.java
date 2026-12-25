@@ -121,6 +121,9 @@ public final class DecoyRows {
             found.put("in_default_directory", 1L);
             found.put("in_visible_group", 1L);
             found.put("starred", 0L);
+            found.put("data_id", 2 * id);
+            found.put("has_phone_number", 1L);
+            zero(found, "send_to_voicemail", "times_contacted", "last_time_contacted", "phonetic_name_style");
             lookup.add(found);
         }
         // a contacts app hides its list until the provider says it is ready; the second column is the hidden one of
