@@ -121,7 +121,7 @@ Base `8147819b9ee4`, on top of `0001`. Landed (see "Landing of Slice 2").
 - Served means: the People override or `Substituted`, the app holds the contacts permission the call needs, and it has no Contact Scopes. An app that is here through a grant for one picked contact reads that contact (ADR-475).
 - A device without a country pack serves the real data and takes the real writes (ADR-470).
 - Every query of an app now asks `system_server` for its decoy mode; the cost is not measured (plan Task 11).
-- `getType` reads the real row for three addresses (`TW2-REV-36`). `0011` answers a served app from the decoy there, and a caller without a name with null (ADR-530). The provider itself and the system are told the real type: the share screen asks under their identity. An app without the permission that opens such an address no longer finds the app for that kind of row by its type.
+- `getType` reads the real row for three addresses (`TW2-REV-36`). `0011` answers a served app from the decoy there, and a caller without a name with null (ADR-530). The provider itself and the system are told the real type: the share screen asks under their identity. The system also resolves the type of an intent that an app hands over for a task fragment, which no patch covers (`TW2-REV-38`, open). An app without the permission that opens such an address no longer finds the app for that kind of row by its type.
 - The answers of the decoy differ from those of the real provider for the same people in many columns (`TW2-REV-37`, open); `decoy-provider/test/twin.py all` prints each one.
 
 ### Call log (`0003-serve-the-people-decoy-in-the-call-log.patch`)
