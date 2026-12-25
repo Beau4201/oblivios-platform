@@ -1,0 +1,50 @@
+From 6f16c6b46cc931d50f9118eee2279c1c72a80773 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 02:51:23 +0100
+Subject: [PATCH] tripwire: leave the decoy out of the trash views of Files
+ (TW3-REV-49)
+
+A trashed photo keeps its number and size, and the two trash listings put
+it in without the check of every other listing.
+
+Consumers: includeTrashFiles, called by itself and by the trash query;
+includeMediaStoreTrashFiles, called by the trash query; includeFile is
+unchanged and now not called for the decoy; shouldHideInEveryListing,
+false in FileSystemProvider and overridden by ExternalStorageProvider.
+Same pattern: the other listings already ask it; a by-id read goes through
+buildFile, which asks too.
+No run: no host harness for the provider; type-checked, with a planted
+error as the control.
+---
+ .../internal/content/storage/FileSystemProvider.java      | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/core/java/com/android/internal/content/storage/FileSystemProvider.java b/core/java/com/android/internal/content/storage/FileSystemProvider.java
+index c93525e..70373ba 100644
+--- a/core/java/com/android/internal/content/storage/FileSystemProvider.java
++++ b/core/java/com/android/internal/content/storage/FileSystemProvider.java
+@@ -736,7 +736,9 @@ public abstract class FileSystemProvider extends DocumentsProvider {
+     private void includeTrashFiles(MatrixCursor result, File parent) throws FileNotFoundException  {
+         for (File file : parent.listFiles()) {
+             if (isTrashFile(file)) {
+-                includeFile(result, null, file);
++                if (!shouldHideInEveryListing(file)) {
++                    includeFile(result, null, file);
++                }
+                 continue;
+             }
+             if (file.isDirectory()) {
+@@ -770,7 +772,9 @@ public abstract class FileSystemProvider extends DocumentsProvider {
+                     final String data = cursor.getString(
+                             cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATA));
+                     File file = new File(data);
+-                    includeFile(result, null, file);
++                    if (!shouldHideInEveryListing(file)) {
++                        includeFile(result, null, file);
++                    }
+                 }
+             }
+         }
+-- 
+2.47.3
+
