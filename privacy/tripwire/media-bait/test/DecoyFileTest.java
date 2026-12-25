@@ -1,12 +1,17 @@
 package com.android.providers.media;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /** Host test of where the decoy photo is (ADR-520). */
 public final class DecoyFileTest {
@@ -85,6 +90,8 @@ public final class DecoyFileTest {
         storedUnreadableThrows();
         failedWalkThrows();
         failedWalkWithAMatchAnswers();
+        lockedAppFolderIsNoUnlistedPart();
+        lockedOtherFolderIsUnlisted();
         System.out.println("DecoyFileTest: " + sRun + " cases passed");
     }
 
@@ -176,6 +183,54 @@ public final class DecoyFileTest {
         FakeDisk disk = new FakeDisk().with("/w", 7, 100, "aa");
         disk.failWalk = true;
         is("failedWalkWithAMatchAnswers", "/w", find(disk, PHOTO));
+    }
+
+    // The real walk on real directories: an app can take the right to list its own folder, also from MediaProvider.
+    private static void lockedAppFolderIsNoUnlistedPart() throws IOException {
+        for (String folder : new String[] {"Android/data/an.app/locked", "Android/obb/an.app/locked"}) {
+            Path root = Files.createTempDirectory("decoy");
+            Path photo = Files.createDirectories(root.resolve("DCIM")).resolve("photo");
+            Files.write(photo, new byte[100]);
+            // Readable, and left out all the same: a path kept from here could not be read once the app locks it.
+            Files.write(Files.createDirectories(root.resolve(folder).getParent()).resolve("readable"), new byte[100]);
+            Path locked = lock(root, folder);
+            List<String> found = new ArrayList<>();
+            DecoyFile.walk(root, 100, found);
+            is("lockedAppFolderIsNoUnlistedPart " + folder, List.of(photo.toString()), found);
+            remove(root, locked);
+        }
+    }
+
+    private static void lockedOtherFolderIsUnlisted() throws IOException {
+        for (String folder : new String[] {"Pictures/locked", "Android/media/an.app/locked"}) {
+            Path root = Files.createTempDirectory("decoy");
+            Path locked = lock(root, folder);
+            try {
+                DecoyFile.walk(root, 100, new ArrayList<>());
+                throw new AssertionError("lockedOtherFolderIsUnlisted " + folder + ": no IOException");
+            } catch (IOException expected) {
+                sRun++;
+            }
+            remove(root, locked);
+        }
+    }
+
+    private static Path lock(Path root, String folder) throws IOException {
+        Path locked = Files.createDirectories(root.resolve(folder));
+        Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("---------"));
+        if (locked.toFile().canRead()) {
+            throw new AssertionError("run this test as a user that a mode can stop, not as root");
+        }
+        return locked;
+    }
+
+    private static void remove(Path root, Path locked) throws IOException {
+        Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("rwx------"));
+        try (Stream<Path> paths = Files.walk(root)) {
+            for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
+                Files.delete(path);
+            }
+        }
     }
 
     private static String find(FakeDisk disk, DecoyFile.Identity identity, String... hints) throws IOException {

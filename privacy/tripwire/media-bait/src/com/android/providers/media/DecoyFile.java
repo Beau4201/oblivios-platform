@@ -72,11 +72,20 @@ final class DecoyFile {
 
     /**
      * Puts every regular file of this size under the root into the list. Throws when a part could not be listed, after
-     * the rest is in the list.
+     * the rest is in the list. Android/data and Android/obb are left out: an app decides the mode of its own folder
+     * there, and could stop every later search, from the walk or from a path that was kept from it.
      */
     static void walk(Path root, long size, List<String> into) throws IOException {
+        Path data = root.resolve("Android/data");
+        Path obb = root.resolve("Android/obb");
         IOException[] unlisted = new IOException[1];
         Files.walkFileTree(root, new SimpleFileVisitor<Path>() {
+            @Override
+            public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes) {
+                return directory.equals(data) || directory.equals(obb)
+                        ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+            }
+
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
                 if (attributes.isRegularFile() && attributes.size() == size) {

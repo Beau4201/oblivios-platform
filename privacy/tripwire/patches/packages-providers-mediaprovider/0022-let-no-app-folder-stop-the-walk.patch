@@ -1,0 +1,50 @@
+From 232c8a5d99482b9c16eb55431e0d48a1deaba56f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 02:45:32 +0100
+Subject: [PATCH] tripwire: let no app folder stop the walk for the decoy
+ (TW3-REV-44)
+
+An app that took the right to list a folder of its own Android/data made
+every walk incomplete, so a removed photo was never planted again and the
+switch was never confirmed. Failures under Android/data and Android/obb
+are no unlisted part any more. They are still walked.
+
+Consumers: DecoyFile walk, called by TripwireBait ofSize. visitFile,
+visitFileFailed and postVisitDirectory are the callbacks of that walk.
+Same pattern: none, this is the only walk for the decoy.
+Left: a photo moved into an app's own locked folder counts as removed.
+Failures: a folder that cannot be listed anywhere else still throws.
+---
+ src/com/android/providers/media/DecoyFile.java | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/src/com/android/providers/media/DecoyFile.java b/src/com/android/providers/media/DecoyFile.java
+index df8af2f..d52b521 100644
+--- a/src/com/android/providers/media/DecoyFile.java
++++ b/src/com/android/providers/media/DecoyFile.java
+@@ -72,9 +72,12 @@ final class DecoyFile {
+ 
+     /**
+      * Puts every regular file of this size under the root into the list. Throws when a part could not be listed, after
+-     * the rest is in the list.
++     * the rest is in the list. A part of Android/data or Android/obb is no such part: the app that owns a folder there
++     * decides its mode, and could stop the photo from being planted again or the switch from removing it.
+      */
+     static void walk(Path root, long size, List<String> into) throws IOException {
++        Path data = root.resolve("Android/data");
++        Path obb = root.resolve("Android/obb");
+         IOException[] unlisted = new IOException[1];
+         Files.walkFileTree(root, new SimpleFileVisitor<Path>() {
+             @Override
+@@ -88,7 +91,7 @@ final class DecoyFile {
+             @Override
+             public FileVisitResult visitFileFailed(Path file, IOException e) {
+                 // An entry that vanished during the walk is no unlisted part of the volume.
+-                if (!(e instanceof NoSuchFileException)) {
++                if (!(e instanceof NoSuchFileException) && !file.startsWith(data) && !file.startsWith(obb)) {
+                     unlisted[0] = e;
+                 }
+                 return FileVisitResult.CONTINUE;
+-- 
+2.47.3
+
