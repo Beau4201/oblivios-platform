@@ -39,7 +39,9 @@ PATCH_0031 = ROOT / "patches" / "frameworks-base" / "0031-tell-the-app-page-abou
 DECOY_REL = "src/com/android/providers/media/DecoyFile.java"
 DECOY_SRC = ROOT / "media-bait" / DECOY_REL
 PATCHES_MP = ROOT / "patches" / "packages-providers-mediaprovider"
-DECOY_PATCHES = ("0016-find-the-decoy-photo-as-a-file.patch", "0017-follow-a-moved-decoy-photo.patch")
+DECOY_PATCHES = ("0016-find-the-decoy-photo-as-a-file.patch", "0017-follow-a-moved-decoy-photo.patch",
+                 "0020-take-only-the-photo-at-its-path.patch", "0021-move-the-volume-walk-into-decoyfile.patch",
+                 "0022-let-no-app-folder-stop-the-walk.patch", "0023-leave-the-app-folders-out-of-the-walk.patch")
 CORE_REL = "services/core/java/com/android/server/tripwire"
 AIDL_REL = "core/java/com/android/internal/tripwire"
 
@@ -95,7 +97,7 @@ def main():
             elif patched.read_bytes() != (EXIT_AIDL / name).read_bytes():
                 mismatches.append(f"{name}: differs between the frameworks-base patches and privacy/exit/app/src")
 
-    # 0016 adds the finding method and 0017 changes it
+    # 0016 adds the finding method and the later ones change it
     with tempfile.TemporaryDirectory(prefix="tripwire-copies-media-") as td:
         for name in DECOY_PATCHES:
             subprocess.run(["git", "apply", f"--include={DECOY_REL}", str(PATCHES_MP / name)], cwd=td, check=True)
