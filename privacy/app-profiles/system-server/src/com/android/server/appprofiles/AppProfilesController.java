@@ -366,13 +366,17 @@ public final class AppProfilesController {
 
     /** Takes the profile of an app that is gone out of the store, with its slot when that holds no other app. */
     private void forget(AppProfileRecord rec) {
-        AppProfilesStore next = mStore.withoutProfile(rec.profileId);
-        if (next.profilesInSlot(rec.slotUserId).isEmpty()
-                && holdsNoApp(mPorts.listInstalledThirdPartyBySlot(), rec.slotUserId)
-                && mPorts.stopAndRemoveSlotUser(rec.slotUserId)) {
-            next = next.withoutSlot(rec.slotUserId);
+        follow(withoutEmptySlot(mStore.withoutProfile(rec.profileId), rec.slotUserId));
+    }
+
+    /** Removes the slot user when nothing is left in it, and gives the store without it; the same store when it stays. */
+    private AppProfilesStore withoutEmptySlot(AppProfilesStore store, int slotUserId) {
+        if (store.profilesInSlot(slotUserId).isEmpty()
+                && holdsNoApp(mPorts.listInstalledThirdPartyBySlot(), slotUserId)
+                && mPorts.stopAndRemoveSlotUser(slotUserId)) {
+            return store.withoutSlot(slotUserId);
         }
-        follow(next);
+        return store;
     }
 
     /**
@@ -396,6 +400,12 @@ public final class AppProfilesController {
         }
         AppProfileRecord rec = mStore.profileFor(packageName, slotUserId);
         if (rec == null) {
+            // AP-AUD-39: the last app that leaves a slot can be one that no profile names. As at boot, Google Play keeps a slot.
+            SlotRecord slot = mStore.slot(slotUserId);
+            AppProfilesStore next = slot == null || slot.gmsEnabled ? mStore : withoutEmptySlot(mStore, slotUserId);
+            if (next != mStore) {
+                follow(next);
+            }
             return false;
         }
         // AP-AUD-10: this can be handled after the package has been added there again. What is installed decides, and its

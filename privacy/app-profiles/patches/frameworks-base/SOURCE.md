@@ -65,6 +65,7 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | `0055-answer-a-locked-space-like-an-unused-id.patch` | `AP-AUD-34` | Repairs `0053`: for an app that the own user holds, a request with the id of a locked Private Space gave "app not found" and one with an unused id "not allowed" with the name of the app. A named user who is not the own user or an open profile of it gets the answer of an unknown app, also with "all users". No run: no host test builds the class; type-checked against `out-emulator` with a planted error. Not landed, not built. |
 | `0056-name-no-other-user-in-a-failed-uninstall.patch` | `AP-AUD-42` | The notification of a failed uninstall looked for the blocking user over every user of the device and named it, in the decoy the owner (stock behaviour). It asks the user that the uninstall was about, or for "all users" those that the screen may show. No run, type-checked as `0055`. Not landed, not built. |
 | `0057-ask-for-a-profile-in-the-uninstall-screen.patch` | `AP-AUD-36`, `AP-AUD-32` | Replaces the route of `0050`: the question of Settings ran in the task of the app that asked, which could tell it from a refusal by the uid and permission of the activity on top. The uninstall screen asks by itself, names the profile, and uninstalls the package in the slot with `DELETE_PACKAGES`, which it has; the service drops the profile and an empty slot after the removal (ADR-530). Cancel and a failure give the result of a refusal. `READ_APP_PROFILES` stays for the name; the strings are in `strings_app_profiles.xml`, English and Dutch. No run, type-checked as `0055` with a generated `R` class; the string files compile with `aapt2`. Not landed, not built. |
+| `0058-remove-a-slot-with-the-last-app-without-a-profile.patch` | `AP-AUD-39` | A slot stayed until the next boot when the last app that left it had no profile. `onPackageRemovedFromSlot` removes an empty slot for such an app too; one with Google Play stays, as at boot. Host test `aSlotGoesWithAnAppThatHadNoProfile`, red on the code before it, and four mutants. Not landed, not built. |
 
 ## Open after the second delta review (2026-12-25)
 
@@ -73,7 +74,6 @@ Read, not run; the rows are in the App Profiles audit of the foundation reposito
 - `0045`: a profile of an earlier build has no mark and gets the closed defaults at its first boot (`AP-AUD-35`); a creation that
   fails leaves the mark of an app that was there (`AP-AUD-38`); its comment names an install inside the slot, which gets the
   defaults only at the next boot (`AP-AUD-40`).
-- `0040`: a slot stays until the next boot when the last app that leaves it had no profile (`AP-AUD-39`).
 
 ## Apply
 

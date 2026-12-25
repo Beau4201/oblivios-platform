@@ -670,6 +670,40 @@ public final class AppProfilesControllerTest {
         check(ports.events.contains("removeSlot:11"), "and goes with the last one");
     }
 
+    // AP-AUD-39: the last app that leaves a slot can be one that no profile names.
+    private static void aSlotGoesWithAnAppThatHadNoProfile() {
+        for (boolean play : new boolean[] {false, true}) {
+            FakePorts ports = new FakePorts();
+            ports.gmsInUser0 = true;
+            ports.user0Installed.add("com.whatsapp");
+            AppProfilesController ctrl = new AppProfilesController(ports);
+            AppProfileRecord wa = ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, play, false, false, 1);
+            ports.slotApps.get(11).add("org.signal");
+            ports.slotApps.get(11).add("org.briar");
+            ctrl.deleteProfile(0, wa.profileId);
+
+            ports.slotApps.get(11).remove("org.briar");
+            int told = ports.notifyCount;
+            check(!ctrl.onPackageRemovedFromSlot(11, "org.briar"), "an app without a profile takes none with it");
+            check(ctrl.isAppSlotUser(11) && ports.notifyCount == told, "a slot that still holds an app stays");
+
+            ports.failSlotRemove = true;
+            ports.slotApps.get(11).remove("org.signal");
+            ctrl.onPackageRemovedFromSlot(11, "org.signal");
+            check(ctrl.isAppSlotUser(11), "a slot user that cannot be removed stays in the list");
+
+            ports.failSlotRemove = false;
+            ctrl.onPackageRemovedFromSlot(11, "org.signal");
+            check(ctrl.isAppSlotUser(11) == play, play ? "an empty slot with Google Play is kept, as at boot"
+                    : "a slot goes when the last app that leaves it had no profile");
+            check(ports.liveSlots.containsKey(11) == play && ports.notifyCount == (play ? told : told + 1),
+                    "with its user, and Settings and the launcher are told");
+            ctrl.onPackageRemovedFromSlot(11, "org.signal");
+            ctrl.onPackageRemovedFromSlot(99, "org.signal");
+            check(ports.notifyCount == (play ? told : told + 1), "a removal in a slot that is not known changes nothing");
+        }
+    }
+
     // AP-AUD-24: a creation that fails takes back its own installation, never one that was there with its data.
     private static void aFailedCreationKeepsAnAppThatWasThere() {
         FakePorts ports = new FakePorts();
@@ -799,6 +833,7 @@ public final class AppProfilesControllerTest {
     }
 
     public static void main(String[] args) throws Exception {
+        aSlotGoesWithAnAppThatHadNoProfile();
         aProfileGoesWithoutTheCompartmentsWrite();
         aNewProfileStartsWithoutKeptData();
         theDeviceIsFollowedWithoutAWrite();
