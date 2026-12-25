@@ -1,0 +1,72 @@
+From 6b80c5c9f0b162753f9c5128843003ef24a5b909 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 17:24:41 +0100
+Subject: [PATCH] app-profiles: name no other user in the notification of a
+ failed uninstall (AP-AUD-42)
+
+When an uninstall fails on an active device admin, the notification looked for a user in which the app is one over every user of
+the device, and gave that user's name. In the decoy that was the owner, for an app that is an active admin in both. The answer
+for a blocked uninstall went over the same list and took its text and button from the first user it found. An uninstall for one
+user can only fail on that user (DeletePackageHelper checks no other), so only that user is asked now; one for all users asks
+the users that the screen may show, which in the decoy is the decoy alone (ADR-529).
+
+Doors: findUserOfDeviceAdmin and findBlockingUser are the two loops, both reached from handleUninstallResult when the caller wants
+no result. A caller that wants one gets the code of the failure only.
+States: the asked user is the own user or a profile of it, so for one user no name is given any more: the text and the button to
+the device admin settings are those of the own user. For all users the owner still reads the name of a secondary user or of the
+decoy, which are both in its list. A Private Space is a profile and was skipped before.
+Failures: none added; no user found gives the plain text, as before.
+Consumers: handleUninstallResult is the one caller of both and tests for null already. UninstallLaunch shows the notification.
+Same pattern: removesFromAppSlot and getAppDataSize keep every user: they decide about data and show no name. UninstallFinish and
+television/UninstallAppProgress have the two loops and do not run on a phone with this SDK.
+No test: no test of the module builds UninstallRepository on a host. Type-checked with a planted error.
+---
+ .../v2/model/UninstallRepository.kt             | 17 ++++++++++++++---
+ 1 file changed, 14 insertions(+), 3 deletions(-)
+
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+index 45f51c4..f3e2067 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+@@ -795,16 +795,27 @@ class UninstallRepository(private val context: Context) {
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-529): the users that can be the reason of a failed uninstall. It is about the asked user alone, or about
++     * every user when it was for all; then only those that this screen may show, which in the decoy is the decoy.
++     */
++    private fun usersOfUninstall(): List<UserHandle> =
++        if (uninstallFromAllUsers) {
++            userManager!!.getUsersForUiDisplay(true).map { it.userHandle }
++        } else {
++            listOf(uninstalledUser!!)
++        }
++
+     /**
+      * @param myUserHandle [UserHandle] of the current user.
+      * @param packageName Name of the package being uninstalled.
+      * @return the [UserHandle] of the user in which a package is a device admin.
+      */
+     private fun findUserOfDeviceAdmin(myUserHandle: UserHandle, packageName: String): UserHandle? {
+-        for (otherUserHandle in userManager!!.getUserHandles(true)) {
++        for (otherUserHandle in usersOfUninstall()) {
+             // We only catch the case when the user in question is neither the
+             // current user nor its profile.
+-            if (isProfileOfOrSame(userManager, myUserHandle, otherUserHandle)) {
++            if (isProfileOfOrSame(userManager!!, myUserHandle, otherUserHandle)) {
+                 continue
+             }
+             val dpm = contextOfUserToRead(otherUserHandle)
+@@ -822,7 +833,7 @@ class UninstallRepository(private val context: Context) {
+      * @return [UserHandle] of the user in which a package is blocked from being uninstalled.
+      */
+     private fun findBlockingUser(packageName: String): UserHandle? {
+-        for (otherUserHandle in userManager!!.getUserHandles(true)) {
++        for (otherUserHandle in usersOfUninstall()) {
+             // TODO (b/307399586): Add a negation when the logic of the method is fixed
+             if (packageManager.canUserUninstall(packageName, otherUserHandle)) {
+                 return otherUserHandle
+-- 
+2.47.3
+
