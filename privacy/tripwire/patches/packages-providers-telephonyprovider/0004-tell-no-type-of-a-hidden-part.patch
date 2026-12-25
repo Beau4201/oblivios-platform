@@ -1,0 +1,68 @@
+From 127b7199bd78b976f61c1cdb0a48cf2aacc5a2d2 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 17:15:55 +0100
+Subject: [PATCH] tripwire: tell no app the type of an MMS part that it may not
+ read (TW2-REV-36)
+
+getType reads the row for mms/part/<id>. An app that Tripwire serves was told
+the type of the real part under such an id, and an app without READ_SMS was told
+it through getTypeAnonymous, which hands to getType by default.
+
+Both are now told */*, the answer for an unused id. For the unnamed caller this
+holds whether Tripwire is on or off (ADR-530): an answer that changes with the
+switch would show it.
+
+Consumers: getTypeAnonymous is called by ContentProvider.Transport for a caller
+without the permission or a grant and by ActivityManager getMimeTypeFilterAsync;
+*/* is an answer that both know from an unused id. getType has no caller in the
+provider; openTypedAssetFile of the base class asks it and now refuses a served
+app for a real part as for an unused one. The provider itself and the system,
+which ask for the share screen, are told the type as before.
+Same pattern: ContactsProvider2 for the data rows, in its own commit. SmsProvider,
+MmsSmsProvider and SmsChangesProvider answer from the address alone.
+Doors: getType, getTypeAnonymous, openTypedAssetFile. query, insert, delete,
+update and openFile ask TripwireMessages.served already; onCreate, getPduTable,
+setProviderUtilWrapper and isFilePathCanonical give a caller no row, and
+queryInternal, insertInternal, deleteInternal and updateInternal are reached
+through the four that ask.
+States: Tripwire off, or an app with a grant for the one part: the real type.
+Failures: a decoy that cannot be built throws, and no real type is told.
+Tests: MessageTypesTest in the package decoy-provider, on the real provider.
+---
+ .../android/providers/telephony/MmsProvider.java    | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/src/com/android/providers/telephony/MmsProvider.java b/src/com/android/providers/telephony/MmsProvider.java
+index 22debe3..c22292e 100644
+--- a/src/com/android/providers/telephony/MmsProvider.java
++++ b/src/com/android/providers/telephony/MmsProvider.java
+@@ -630,6 +630,10 @@ public class MmsProvider extends ContentProvider {
+             case MMS_OUTBOX_ID:
+                 return VND_ANDROID_MMS;
+             case MMS_PART_ID: {
++                // ObliviOS Tripwire (ADR-530): the decoy has no MMS part; this is the answer for an unused id
++                if (TripwireMessages.served(this).isPresent()) {
++                    return "*/*";
++                }
+                 Cursor cursor = mOpenHelper.getReadableDatabase().query(
+                         TABLE_PART, new String[] { Part.CONTENT_TYPE },
+                         Part._ID + " = ?", new String[] { uri.getLastPathSegment() },
+@@ -657,6 +661,15 @@ public class MmsProvider extends ContentProvider {
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-530): who may not read a part is not told what it holds, with or without
++     * Tripwire: the answer is that of an unused id.
++     */
++    @Override
++    public String getTypeAnonymous(Uri uri) {
++        return sURLMatcher.match(uri) == MMS_PART_ID ? "*/*" : super.getTypeAnonymous(uri);
++    }
++
+     @Override
+     public Uri insert(Uri uri, ContentValues values) {
+         long startTime = SystemClock.elapsedRealtime();
+-- 
+2.47.3
+

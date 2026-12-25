@@ -87,6 +87,8 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `frameworks-base/0060-ask-on-until-the-first-answer.patch` | tripwire: ask on until MediaProvider has answered once (`TW3-REV-57`) | The wait after an unanswered question starts with the first answer. Base: the tree with `0059`. Not landed. |
 | `packages-providers-contactsprovider/0009-file-the-decoy-people-by-the-provider.patch` | tripwire: file the decoy people as the provider files real ones (`TW2-REV-34`) | Hands the letters of `ContactLocaleUtils` to `decoy-provider/`. Lands with the library of the same commit: a contacts query without them throws. Base: the tree with `0008` of this project. Not landed. |
 | `packages-providers-contactsprovider/0010-key-the-decoy-people-by-their-letters.patch` | tripwire: tell the decoy which letters it was filed under (`TW2-REV-35`) | The key of the kept decoy rows holds every locale of the device, not the first only. Lands with the library of the same commit. Base: the tree with `0009` of this project. Not landed. |
+| `packages-providers-contactsprovider/0011-tell-no-type-of-a-hidden-row.patch` | tripwire: tell no app the type of a contact row that it may not read (`TW2-REV-36`, ADR-530) | `getType` reads the row for `data/<id>`, `contact_methods/<id>` and `people/<id>/contact_methods/<id>`. A served app is told the type of the decoy's row, or null; a caller without the permission is told null, with or without Tripwire. The second half changes upstream behaviour for every app. Base: the tree with `0010` of this project. Not landed. |
+| `packages-providers-telephonyprovider/0004-tell-no-type-of-a-hidden-part.patch` | tripwire: tell no app the type of an MMS part that it may not read (`TW2-REV-36`, ADR-530) | The same for `mms/part/<id>`; the answer is `*/*`, that of an unused id. Base: the tree with `0003` of this project. Not landed. |
 | `packages-providers-mediaprovider/0031-know-the-photo-as-one-value.patch` | tripwire: know the photo as one value and one rule (`TW3-REV-58` to `-64`, `-67`, `-68`) | Path, row and identity are one value, replaced as a whole; one rule says which file is the photo; the query filter covers every collection unless it is named as one without file ids. Replaces the approach of `0010` to `0030`. Base: the tree with `0030`. Not landed. |
 | `packages-providers-mediaprovider/0032-count-a-thumbnail-by-each-address.patch` | tripwire: count a thumbnail of the photo by each address (`TW3-REV-69`) | Images, videos, audio, files and downloads. Base: the tree with `0031`. Not landed. |
 | `packages-providers-mediaprovider/0033-look-at-the-files-after-a-start.patch` | tripwire: look at the files again after a start (`TW3-REV-70`) | The record of the photo is compared with the files when a volume is attached. Base: the tree with `0032`. Not landed. |
@@ -119,7 +121,7 @@ Base `8147819b9ee4`, on top of `0001`. Landed (see "Landing of Slice 2").
 - Served means: the People override or `Substituted`, the app holds the contacts permission the call needs, and it has no Contact Scopes. An app that is here through a grant for one picked contact reads that contact (ADR-475).
 - A device without a country pack serves the real data and takes the real writes (ADR-470).
 - Every query of an app now asks `system_server` for its decoy mode; the cost is not measured (plan Task 11).
-- `getType` is not hooked, and that is an open leak (`TW2-REV-36`): for `data/<id>` it reads the MIME type from the real row, so a served app can count and sort the owner's real data rows by asking ids.
+- `getType` reads the real row for three addresses (`TW2-REV-36`). `0011` answers a served app from the decoy there, and a caller without a name with null (ADR-530). The provider itself and the system are told the real type: the share screen asks under their identity. An app without the permission that opens such an address no longer finds the app for that kind of row by its type.
 - The answers of the decoy differ from those of the real provider for the same people in many columns (`TW2-REV-37`, open); `decoy-provider/test/twin.py all` prints each one.
 
 ### Call log (`0003-serve-the-people-decoy-in-the-call-log.patch`)
@@ -140,7 +142,7 @@ Base `511aa6a0c863`, on top of `0001`. Landed. It covers `SmsProvider`, `MmsSmsP
 - The persona holds no message (no message text has a source, ADR-470 point 3), so every served cursor is empty and carries the columns that were asked for.
 - `insert`, `update`, `delete` and the `bulkInsert` of `SmsProvider` change nothing and report success, in all three providers; `MmsProvider.openFile` has no part to read and sends a write to `/dev/null`; `MmsSmsProvider.call` (the clean-up of parts) answers a served app as it answers a restricted one.
 - The permission that makes an app served is `READ_SMS`, also for a write: the providers declare no write permission in the manifest, and all three set `OP_WRITE_SMS` as the write app-op in `onCreate` (read in the build tree), which the platform gives the default SMS app; ADR-475 serves that app only by a per-app choice.
-- `SmsChangesProvider` (`sms-changes`) is not hooked: it answers nothing outside an automotive build (`isAutoFeatureSet`) and no row of messages. `getType` is not hooked.
+- `SmsChangesProvider` (`sms-changes`) is not hooked: it answers nothing outside an automotive build (`isAutoFeatureSet`) and no row of messages. `getType` answers from the address alone, but for an MMS part: there `0004` tells a served app and a caller without a name `*/*` (`TW2-REV-36`, ADR-530).
 - `TelephonyProviderTests` shares the sources of the provider, so its `static_libs` link the library too, and both apps (`TelephonyProvider` and `TelephonyProviderHsum`) link it.
 - Every query of an app now asks `system_server` for its decoy mode (also here the cost is not measured, plan Task 11). The provider runs in `com.android.phone` as `radio`, which `0002-provider-find-rules` of `system/sepolicy` lets find the service; the privapp allowlist entry of the telephony package is not read here.
 
@@ -151,7 +153,7 @@ Base `5c74ede4c457`, on top of `0001`. Landed.
 - `query` of a served app answers from the decoy tables for `events`, `events/<id>`, `calendars`, `calendars/<id>` and the instances of a window, `instances/when/<begin>/<end>` and `instances/whenbyday/<first day>/<last day>`, with the window rule of the real provider (`begin <= end of the window AND end >= begin of it`, by Julian day for the second). Every other URI gets an empty cursor: a search, the grouped days, event and calendar entities, attendees, reminders, alerts, colours, sync state and the `enterprise/` URIs, so a served app reads no real event, attendee or reminder, and no work profile calendar through the provider. A window that is not a number is an empty cursor, not the exception of the real provider.
 - The provider clears its calling identity before `queryInternal`, which makes `Binder.getCallingUid()` the provider's own: the decoy is asked before that, and before the statistics are opened, so that a failure leaves no operation open.
 - `insert`, `update`, `delete` and `bulkInsert` change nothing and report success; `applyBatch` is answered before any of its operations runs (they would reach `insert`, `update` and `delete` after the identity was cleared, where the caller is no longer known) with one result per operation: a new row for an insert, one row otherwise.
-- The permission that makes an app served is `READ_CALENDAR` for a read and `WRITE_CALENDAR` for a write. `getType` is not hooked.
+- The permission that makes an app served is `READ_CALENDAR` for a read and `WRITE_CALENDAR` for a write. `getType` is not hooked: it answers from the address alone.
 - `sInstancesProjectionMap` loses `private` (like the events and calendars maps next to it, which are `protected`), so that the decoy table has every column a real projection may ask for. This is the one change to an upstream declaration.
 - The events of the decoy have no join of the calendar: a projection of `calendar_displayName` or `account_name` of an event reads `NULL`. The tests of `CalendarProvider` compile their own sources only, so they need no library.
 
@@ -378,9 +380,20 @@ and, with `--probe`, FAILED. `fails-before.py` for `TW3-REV-58` to `-63` and `-6
 reads side by side that are one read now. The two mutants of `0034` are killed.
 `selfcheck.py --verify` of the disposable commits still names two sites of the word `keep` in comments of `MediaProvider`,
 `buildFile` of `ExternalStorageProvider` (it asks `shouldHideInEveryListing`), and for the decoy rows a `Doors:` line and
-`createTable` of `DecoyRows`. Not run: the whole mutation run on the final
-tests (two stopped runs: the two survivors of the first are covered by tests since, the second had none before it was
-stopped); the reader round, a module build, landing, emulator, hardware.
+`createTable` of `DecoyRows`. Not run: the reader
+round, a module build, landing, emulator, hardware.
+
+The whole run of `media-bait/test/mutate.py` on the final tests (2026-12-25): 69 of 100 mutants killed, 27 survived, 3 do
+not compile and 1 no longer finds its text. An earlier version of this file said that a stopped run had no survivor; the
+script names survivors only at its end, so a stopped run says nothing about them. The survivors are listed in
+`docs/reviews/2026-12-24-tripwire-slice-3-review.md` of `oblivios-foundation` and are open: for each it is not known yet whether a test is missing, the mutant is tried on the wrong test, or it changes
+nothing.
+
+Repair of `TW2-REV-36` (ContactsProvider `0011`, TelephonyProvider `0004`), checked on 2026-12-25 on the real
+`ContactsProvider2` and `MmsProvider` on the host: `twin.py '.*Types?.*|nobody.*'` 6 of 6 and `twin.py messages` 5 of 5,
+`fails-before.py` for both, `twin_mutate.py` 14 of 14 mutants killed; the patches applied in order on the files of the
+emulator tree give the files of their source repositories. `TW2-REV-35` has its `fails-before.py` run since. Not run: the
+activity manager and the share screen, which are read in source only; a module build, landing, emulator, hardware.
 
 Limits and assumptions:
 
