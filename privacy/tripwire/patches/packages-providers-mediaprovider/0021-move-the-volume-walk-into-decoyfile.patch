@@ -1,0 +1,132 @@
+From 6c8f7032765b0b1ef51ca0fdfe5849345a5c25eb Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 02:45:08 +0100
+Subject: [PATCH] tripwire: move the volume walk into DecoyFile for a host test
+ (TW3-REV-44)
+
+No behaviour changes.
+
+Consumers: DecoyFile walk, called by TripwireBait ofSize only, which
+DecoyFile find calls. Same names elsewhere do not call it:
+MediaBackupAgent copyDirectory (Files.walk), ModernMediaScanner
+walkFileTree, FileUtils walkFileTreeContents.
+Same pattern: none, this is the only walk of the volume for the decoy.
+---
+ .../android/providers/media/DecoyFile.java    | 40 +++++++++++++++++++
+ .../android/providers/media/TripwireBait.java | 33 +--------------
+ 2 files changed, 41 insertions(+), 32 deletions(-)
+
+diff --git a/src/com/android/providers/media/DecoyFile.java b/src/com/android/providers/media/DecoyFile.java
+index 3371ecf..df8af2f 100644
+--- a/src/com/android/providers/media/DecoyFile.java
++++ b/src/com/android/providers/media/DecoyFile.java
+@@ -17,6 +17,12 @@
+ package com.android.providers.media;
+ 
+ import java.io.IOException;
++import java.nio.file.FileVisitResult;
++import java.nio.file.Files;
++import java.nio.file.NoSuchFileException;
++import java.nio.file.Path;
++import java.nio.file.SimpleFileVisitor;
++import java.nio.file.attribute.BasicFileAttributes;
+ import java.util.ArrayList;
+ import java.util.List;
+ 
+@@ -64,6 +70,40 @@ final class DecoyFile {
+ 
+     private DecoyFile() {}
+ 
++    /**
++     * Puts every regular file of this size under the root into the list. Throws when a part could not be listed, after
++     * the rest is in the list.
++     */
++    static void walk(Path root, long size, List<String> into) throws IOException {
++        IOException[] unlisted = new IOException[1];
++        Files.walkFileTree(root, new SimpleFileVisitor<Path>() {
++            @Override
++            public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
++                if (attributes.isRegularFile() && attributes.size() == size) {
++                    into.add(file.toString());
++                }
++                return FileVisitResult.CONTINUE;
++            }
++
++            @Override
++            public FileVisitResult visitFileFailed(Path file, IOException e) {
++                // An entry that vanished during the walk is no unlisted part of the volume.
++                if (!(e instanceof NoSuchFileException)) {
++                    unlisted[0] = e;
++                }
++                return FileVisitResult.CONTINUE;
++            }
++
++            @Override
++            public FileVisitResult postVisitDirectory(Path directory, IOException e) {
++                return e == null ? FileVisitResult.CONTINUE : visitFileFailed(directory, e);
++            }
++        });
++        if (unlisted[0] != null) {
++            throw unlisted[0];
++        }
++    }
++
+     /** Where the photo is now; null when it is nowhere. Throws when that cannot be told. */
+     static String find(Disk disk, Identity identity, String stored, List<String> hints) throws IOException {
+         if (!disk.mounted()) {
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+index d01e46b..04c301b 100644
+--- a/src/com/android/providers/media/TripwireBait.java
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -55,13 +55,8 @@ import java.io.IOException;
+ import java.io.InputStream;
+ import java.io.OutputStream;
+ import java.math.BigInteger;
+-import java.nio.file.FileVisitResult;
+ import java.nio.file.Files;
+-import java.nio.file.NoSuchFileException;
+-import java.nio.file.Path;
+ import java.nio.file.Paths;
+-import java.nio.file.SimpleFileVisitor;
+-import java.nio.file.attribute.BasicFileAttributes;
+ import java.security.MessageDigest;
+ import java.security.NoSuchAlgorithmException;
+ import java.security.SecureRandom;
+@@ -411,33 +406,7 @@ public final class TripwireBait {
+ 
+         @Override
+         public void ofSize(long size, List<String> into) throws IOException {
+-            IOException[] unlisted = new IOException[1];
+-            Files.walkFileTree(mRoot.toPath(), new SimpleFileVisitor<Path>() {
+-                @Override
+-                public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+-                    if (attributes.isRegularFile() && attributes.size() == size) {
+-                        into.add(file.toString());
+-                    }
+-                    return FileVisitResult.CONTINUE;
+-                }
+-
+-                @Override
+-                public FileVisitResult visitFileFailed(Path file, IOException e) {
+-                    // An entry that vanished during the walk is no unlisted part of the volume.
+-                    if (!(e instanceof NoSuchFileException)) {
+-                        unlisted[0] = e;
+-                    }
+-                    return FileVisitResult.CONTINUE;
+-                }
+-
+-                @Override
+-                public FileVisitResult postVisitDirectory(Path directory, IOException e) {
+-                    return e == null ? FileVisitResult.CONTINUE : visitFileFailed(directory, e);
+-                }
+-            });
+-            if (unlisted[0] != null) {
+-                throw unlisted[0];
+-            }
++            DecoyFile.walk(mRoot.toPath(), size, into);
+         }
+     }
+ 
+-- 
+2.47.3
+

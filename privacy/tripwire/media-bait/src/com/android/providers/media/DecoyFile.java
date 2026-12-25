@@ -17,6 +17,12 @@
 package com.android.providers.media;
 
 import java.io.IOException;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -63,6 +69,40 @@ final class DecoyFile {
     }
 
     private DecoyFile() {}
+
+    /**
+     * Puts every regular file of this size under the root into the list. Throws when a part could not be listed, after
+     * the rest is in the list.
+     */
+    static void walk(Path root, long size, List<String> into) throws IOException {
+        IOException[] unlisted = new IOException[1];
+        Files.walkFileTree(root, new SimpleFileVisitor<Path>() {
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                if (attributes.isRegularFile() && attributes.size() == size) {
+                    into.add(file.toString());
+                }
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFileFailed(Path file, IOException e) {
+                // An entry that vanished during the walk is no unlisted part of the volume.
+                if (!(e instanceof NoSuchFileException)) {
+                    unlisted[0] = e;
+                }
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult postVisitDirectory(Path directory, IOException e) {
+                return e == null ? FileVisitResult.CONTINUE : visitFileFailed(directory, e);
+            }
+        });
+        if (unlisted[0] != null) {
+            throw unlisted[0];
+        }
+    }
 
     /** Where the photo is now; null when it is nowhere. Throws when that cannot be told. */
     static String find(Disk disk, Identity identity, String stored, List<String> hints) throws IOException {
