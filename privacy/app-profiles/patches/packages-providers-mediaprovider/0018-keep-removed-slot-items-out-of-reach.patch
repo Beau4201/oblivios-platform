@@ -1,0 +1,103 @@
+From 270d98e48a42f919b39319f927eb4871dac74f4d Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:48:35 +0100
+Subject: [PATCH] app-profiles: keep a removed slot's item out of reach
+ (AP-AUD-11)
+
+The item gate returned early when no separated user was known and asked only
+for separated users. A removed slot is in no list after a restart, so its
+items passed until the rows were purged. The gate and the album thumbnail now
+name the users that may be reached, as the row queries do.
+
+Doors: delete, update, open, thumbnail, write and favorite requests by item URI.
+States: removed slot, no slot left, running or stopped slot, clone, own items.
+Kept: nothing new.
+Failures: an unknown profile type counts as a slot; a missing row is left to the query that follows.
+Consumers: isItemOfSeparatedUser has four callers, all with an item URI; each now also refuses a removed user's item.
+Same pattern: the path gates still ask isSeparated; a removed user's storage is deleted with it.
+---
+ .../providers/media/MediaProvider.java        | 19 ++++++++++++++-----
+ .../providers/media/util/UserSeparation.java  | 10 ++++++++++
+ 2 files changed, 24 insertions(+), 5 deletions(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 4275c01..7f397df 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -404,6 +404,7 @@ import java.util.concurrent.RejectedExecutionException;
+ import java.util.concurrent.TimeUnit;
+ import java.util.concurrent.TimeoutException;
+ import java.util.function.Consumer;
++import java.util.function.IntPredicate;
+ import java.util.function.Supplier;
+ import java.util.function.UnaryOperator;
+ import java.util.regex.Matcher;
+@@ -7359,8 +7360,8 @@ public class MediaProvider extends ContentProvider {
+      * behind it holds nothing to guard: its queries carry the separation clause themselves.
+      */
+     private boolean isItemOfSeparatedUser(@NonNull Uri uri, boolean forWrite) {
++        // AP-AUD-11: asked also with no slot known, as the rows of a removed one may still be there.
+         if (isCallingPackageSelf() || isCallingPackageShell()
+-                || mUserCache.getSeparatedUserIds().isEmpty()
+                 || MediaStore.VOLUME_INTERNAL.equals(MediaStore.getVolumeName(uri))
+                 // An album is a view with no file column; ensureThumbnail asks per track.
+                 || matchUri(uri, /* allowHidden= */ true) == AUDIO_ALBUMS_ID
+@@ -7379,8 +7380,15 @@ public class MediaProvider extends ContentProvider {
+             restoreLocalCallingIdentity(token);
+         }
+         final int pathUserId = FileUtils.extractUserId(path);
+-        return pathUserId != -1 && UserSeparation.isSeparated(
+-                callerUserId, pathUserId, mUserCache::isSeparatedUser);
++        return pathUserId != -1 && !usersInReach(callerUserId).test(pathUserId);
++    }
++
++    /** ObliviOS (ADR-442, AP-AUD-11): the users whose items the caller may reach, read once. */
++    private IntPredicate usersInReach(int callerUserId) {
++        final boolean callerSeparated = mUserCache.isSeparatedUser(callerUserId);
++        final List<Integer> shared = mUserCache.getSharedProfileIds();
++        return owner -> UserSeparation.mayReach(
++                owner, callerUserId, callerSeparated, sUserId, shared);
+     }
+ 
+     /**
+@@ -11518,13 +11526,14 @@ public class MediaProvider extends ContentProvider {
+                     final String volumeName = MediaStore.getVolumeName(uri);
+                     final Uri baseUri = MediaStore.Audio.Media.getContentUri(volumeName);
+                     final long albumId = ContentUris.parseId(uri);
++                    final IntPredicate inReach =
++                            callerUserId == -1 ? owner -> true : usersInReach(callerUserId);
+                     try (Cursor c = query(baseUri,
+                             new String[] { MediaStore.Audio.Media._ID, MediaColumns.DATA },
+                             MediaStore.Audio.Media.ALBUM_ID + "=" + albumId, null, null, signal)) {
+                         while (c.moveToNext()) {
+                             final int pathUserId = FileUtils.extractUserId(c.getString(1));
+-                            if (callerUserId != -1 && pathUserId != -1 && UserSeparation.isSeparated(
+-                                    callerUserId, pathUserId, mUserCache::isSeparatedUser)) {
++                            if (pathUserId != -1 && !inReach.test(pathUserId)) {
+                                 continue;
+                             }
+                             final long audioId = c.getLong(0);
+diff --git a/src/com/android/providers/media/util/UserSeparation.java b/src/com/android/providers/media/util/UserSeparation.java
+index 0e99686..535227c 100644
+--- a/src/com/android/providers/media/util/UserSeparation.java
++++ b/src/com/android/providers/media/util/UserSeparation.java
+@@ -17,6 +17,16 @@ public final class UserSeparation {
+         return userA != userB && (separated.test(userA) || separated.test(userB));
+     }
+ 
++    /**
++     * AP-AUD-11: whether the caller may reach an item of {@code owner}. The users that may are named, as in
++     * {@link #rowClause}: a removed slot is in no list, so its item is out of reach with nothing remembering it.
++     */
++    public static boolean mayReach(int owner, int caller, boolean callerSeparated, int self,
++            List<Integer> sharedProfiles) {
++        return owner == caller
++                || !callerSeparated && (owner == self || sharedProfiles.contains(owner));
++    }
++
+     /**
+      * AP-AUD-02: the condition that keeps only the entries whose group (an album, for its art) holds a row the caller
+      * may see. {@code rows} is {@link #rowClause}.
+-- 
+2.47.3
+

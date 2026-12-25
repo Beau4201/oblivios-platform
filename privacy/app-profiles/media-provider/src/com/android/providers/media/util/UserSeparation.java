@@ -18,6 +18,16 @@ public final class UserSeparation {
     }
 
     /**
+     * AP-AUD-11: whether the caller may reach an item of {@code owner}. The users that may are named, as in
+     * {@link #rowClause}: a removed slot is in no list, so its item is out of reach with nothing remembering it.
+     */
+    public static boolean mayReach(int owner, int caller, boolean callerSeparated, int self,
+            List<Integer> sharedProfiles) {
+        return owner == caller
+                || !callerSeparated && (owner == self || sharedProfiles.contains(owner));
+    }
+
+    /**
      * AP-AUD-02: the condition that keeps only the entries whose group (an album, for its art) holds a row the caller
      * may see. {@code rows} is {@link #rowClause}.
      */
