@@ -10,6 +10,7 @@ import android.provider.ContactsContract.Contacts;
 import android.provider.ContactsContract.Data;
 import android.provider.ContactsContract.PhoneLookup;
 import android.provider.ContactsContract.RawContacts;
+import java.text.Normalizer;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -104,6 +105,21 @@ public final class DecoyRowsTest {
                     && Long.valueOf(0).equals(found.get("times_contacted"))
                     && Long.valueOf(0).equals(found.get("last_time_contacted"))
                     && Long.valueOf(0).equals(found.get("phonetic_name_style")), "lookup counters and data id");
+            Map<String, Object> rawRow = t.get("raw_contacts").get(i);
+            check(c.label().equals(rawRow.get("display_name_alt")) && c.label().equals(rawRow.get("sort_key"))
+                    && c.label().equals(rawRow.get("sort_key_alt")), "names of the raw contact");
+            String first = Normalizer.normalize(c.label(), Normalizer.Form.NFD).substring(0, 1)
+                    .toUpperCase(Locale.ROOT);
+            check(first.matches("[A-Z]"), "the test persona has a Latin name: " + c.label());
+            long bucket = first.charAt(0) - 'A' + 1;
+            for (Map<String, Object> joined : List.of(row, name, phone, rawRow)) {
+                check(Long.valueOf(0).equals(joined.get("phonetic_name_style"))
+                        && first.equals(joined.get("phonebook_label"))
+                        && first.equals(joined.get("phonebook_label_alt"))
+                        && Long.valueOf(bucket).equals(joined.get("phonebook_bucket"))
+                        && Long.valueOf(bucket).equals(joined.get("phonebook_bucket_alt")),
+                        "phonebook values of " + c.label());
+            }
         }
         check(t.get("data").stream().map(r -> r.get(Data._ID)).distinct().count() == t.get("data").size(), "data ids differ");
         passed++;

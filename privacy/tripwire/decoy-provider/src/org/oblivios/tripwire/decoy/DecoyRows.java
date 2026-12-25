@@ -13,6 +13,7 @@ import android.provider.ContactsContract.Data;
 import android.provider.ContactsContract.PhoneLookup;
 import android.provider.ContactsContract.ProviderStatus;
 import android.provider.ContactsContract.RawContacts;
+import java.text.Normalizer;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -84,6 +85,10 @@ public final class DecoyRows {
             rawRow.put(RawContacts._ID, id);
             rawRow.put(RawContacts.CONTACT_ID, id);
             rawRow.put(RawContacts.DISPLAY_NAME_PRIMARY, contact.label());
+            rawRow.put("display_name_alt", contact.label());
+            rawRow.put("sort_key", contact.label());
+            rawRow.put("sort_key_alt", contact.label());
+            phonebook(rawRow, contact.label());
             rawRow.put(RawContacts.DELETED, 0L);
             zero(rawRow, PERSON_ZEROS);
             zero(rawRow, "dirty", "aggregation_mode", "raw_contact_is_read_only", "metadata_dirty");
@@ -145,6 +150,22 @@ public final class DecoyRows {
         row.put("sort_key_alt", contact.label());
         row.put("in_default_directory", 1L);
         row.put("contact_last_updated_timestamp", contact.changed().toEpochMilli());
+        phonebook(row, contact.label());
+    }
+
+    // The phonetic and phonebook columns of the real views. Only a Latin first letter gets a label: the buckets of the
+    // other scripts depend on the locale (ContactLocaleUtils), and no label is better than a wrong one.
+    private static void phonebook(Map<String, Object> row, String label) {
+        row.put("phonetic_name_style", 0L);
+        String first = Normalizer.normalize(label, Normalizer.Form.NFD).substring(0, 1).toUpperCase(Locale.ROOT);
+        if (!first.matches("[A-Z]")) {
+            return;
+        }
+        long bucket = first.charAt(0) - 'A' + 1;
+        row.put("phonebook_label", first);
+        row.put("phonebook_label_alt", first);
+        row.put("phonebook_bucket", bucket);
+        row.put("phonebook_bucket_alt", bucket);
     }
 
     private static Map<String, Object> dataRow(long contactId, String key, String label, String mimeType) {
