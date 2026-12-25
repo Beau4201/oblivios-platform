@@ -90,6 +90,9 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `packages-providers-contactsprovider/0011-tell-no-type-of-a-hidden-row.patch` | tripwire: tell no app the type of a contact row that it may not read (`TW2-REV-36`, ADR-530) | `getType` reads the row for `data/<id>`, `contact_methods/<id>` and `people/<id>/contact_methods/<id>`. A served app is told the type of the decoy's row, or null; a caller without the permission is told null, with or without Tripwire. The second half changes upstream behaviour for every app. Base: the tree with `0010` of this project. Not landed. |
 | `packages-providers-contactsprovider/0012-answer-from-a-database-of-the-decoy.patch` | tripwire: let the provider answer a served app from a contacts database of its decoy (`TW2-REV-37`, ADR-533) | New `TripwirePeople`: a contacts database in memory per served app, filled with the persona by the row handlers, the aggregator and the search index of the provider. A served query runs through `queryInternal` with that database on the thread; the work profile, the parent profile, the directories of other apps, the kept letters of the list and the state of the provider are not asked. It replaces the rows and routes of `0002`, `0004`, `0009` and `0010`. Lands with the library of the same commit. Base: the tree with `0011` of this project. Not landed. |
 | `packages-providers-telephonyprovider/0004-tell-no-type-of-a-hidden-part.patch` | tripwire: tell no app the type of an MMS part that it may not read (`TW2-REV-36`, ADR-530) | The same for `mms/part/<id>`; the answer is `*/*`, that of an unused id. Base: the tree with `0003` of this project. Not landed. |
+| `packages-providers-contactsprovider/0013-answer-calls-from-a-database-of-the-decoy.patch` | tripwire: answer a served app from a call log of its decoy (`TW2-REV-40`, ADR-533) | `TripwireCallLog` is a call log database in memory that holds what Telecom and the phone app write for the calls of the persona; `queryInternal` is handed that database or the real one. The locations of calls come from an empty database in memory. It replaces the rows and routes of `0003` and `0006`. Lands with the library and the decoy content jar of the same day. Base: the tree with `0012` of this project. Not landed. |
+| `packages-providers-calendarprovider/0005-answer-from-a-calendar-of-the-decoy.patch` | tripwire: answer a served app from a calendar of its decoy (`TW2-REV-41`, ADR-533) | `TripwireCalendar` is a `CalendarProvider2` over a database in memory, filled through its own `insert`; it sets no alarm, starts no sync, registers no receiver and notifies nobody. It replaces the rows and routes of `0002`. The manifest names the calendar app in `<queries>`: the decoy calendar has its name. Lands with the library and the jar of the same day. Base: the tree with `0004` of this project. Not landed. |
+| `packages-providers-telephonyprovider/0005-answer-from-providers-of-the-decoy.patch` | tripwire: answer a served app from message providers of its decoy (`TW2-REV-42`, ADR-533) | `TripwireMessages` holds an `SmsProvider`, an `MmsProvider` and an `MmsSmsProvider` over one empty database in memory, asked under the name of the calling app; the SIM card reads as empty. `call()` tells a served app what a phone without messages tells it. It replaces the rows and routes of `0002`. Lands with the library of the same day. Base: the tree with `0004` of this project. Not landed. |
 | `packages-providers-mediaprovider/0031-know-the-photo-as-one-value.patch` | tripwire: know the photo as one value and one rule (`TW3-REV-58` to `-64`, `-67`, `-68`) | Path, row and identity are one value, replaced as a whole; one rule says which file is the photo; the query filter covers every collection unless it is named as one without file ids. Replaces the approach of `0010` to `0030`. Base: the tree with `0030`. Not landed. |
 | `packages-providers-mediaprovider/0032-count-a-thumbnail-by-each-address.patch` | tripwire: count a thumbnail of the photo by each address (`TW3-REV-69`) | Images, videos, audio, files and downloads. Base: the tree with `0031`. Not landed. |
 | `packages-providers-mediaprovider/0033-look-at-the-files-after-a-start.patch` | tripwire: look at the files again after a start (`TW3-REV-70`) | The record of the photo is compared with the files when a volume is attached. Base: the tree with `0032`. Not landed. |
@@ -115,7 +118,7 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `packages-providers-mediaprovider/0008-drop-an-answer-of-an-older-list.patch` | tripwire: do not keep an answer made with an older list of hidden apps (`TW3-REV-15`) | |
 | `packages-providers-mediaprovider/0009-record-the-decoy-path-first.patch` | tripwire: record the path of the decoy photo before it is written (`TW3-REV-16`) | A process death while planting leaves no picture that is not known as the decoy. |
 
-`decoy-provider/` is not a patch: the library `oblivios-tripwire-decoy` that the three data providers take as a static library (`TripwireDecoy` asks the service, keeps the decoy of each served app in memory and counts the read; for calls, messages and the calendar `DecoyRows` maps the persona to the contract columns and `DecoyRoutes` says which table and rows answer a URI; the contacts provider makes its decoy itself since `0012`). It is copied to `vendor/oblivios/tripwire-decoy` at landing and needs a `decoy-content-core.jar` with `TripwirePersona` in `vendor/oblivios/decoy-content`. Copied (see "Landing of Slice 2"); the contacts, call log, messages and calendar hooks use it (`0002`, `0003`, telephony `0002`, calendar `0002`). Its host scripts take that jar as `DECOY_JAR`; `./gradlew :decoy-content-core:jar --offline` in `oblivios-services` builds it.
+`decoy-provider/` is not a patch: the library `oblivios-tripwire-decoy` that the three data providers take as a static library. `TripwireDecoy` asks the service about the caller, keeps the decoy of each served app in memory and counts the read; the provider makes the decoy itself, a database of its own schema that its own code answers from (ADR-533). It is copied to `vendor/oblivios/tripwire-decoy` at landing and needs a `decoy-content-core.jar` with `TripwirePersona` in `vendor/oblivios/decoy-content`: `./gradlew :decoy-content-core:jar --offline` in `oblivios-services` builds it, and the tests take it as `DECOY_JAR`. The library, the jar and the patches contacts `0012` and `0013`, calendar `0005` and telephony `0005` land together: none of them compiles with the landed copy of the others (see "Landing of Slice 2" for that copy).
 
 ## Contacts provider (`packages-providers-contactsprovider/0002-serve-the-people-decoy.patch`)
 
@@ -135,9 +138,10 @@ Base `8147819b9ee4`, on top of `0001`. Landed (see "Landing of Slice 2").
 
 On top of `0002`. Landed.
 
-- `query` of a served app answers for `calls`, `calls/<id>` and `calls/filter/<number>` with the decoy calls (limit and offset kept) and with an empty cursor for every other URI, `calls/voip` included: a served app does not see its own VoIP log entries.
-- `insert`, `update`, `delete` and `bulkInsert` change nothing and report success; a call picture cannot be read and a write of one goes to `/dev/null`.
-- `CallComposerLocationProvider` (the location of a call, its own database; reachable by the default dialer) answers a served app with no rows.
+- `query` of a served app is the query of the provider on the call log of the decoy (`0013`, ADR-533), for every URI: `calls/voip` holds no row, so a served app does not see its own VoIP log entries. Before `0013` it answered three URIs from a table of its own and the others with an empty cursor.
+- The decoy holds the last 500 calls of the persona, as many as a phone keeps per SIM, from 1 January 2024 to yesterday. A call has the number it would have in a real log, so it keeps it as the days pass. It is written as Telecom writes it when a call ends and the phone app completes it when it shows the call: country, place, name, lookup address and formatted number of the caller, and the SIM of the phone. The owner has seen every missed call. The telephone number of the owner's SIM is not told (`phone_account_address` is empty, as with a SIM that does not know its number).
+- `insert`, `update`, `delete` and `bulkInsert` change nothing and report success; a new row gets a number after the last call. A call picture cannot be read, with the words that the provider has for a missing one, and a write of one goes to `/dev/null`.
+- `CallComposerLocationProvider` (the location of a call, its own database; reachable by the default dialer) answers a served app from an empty database in memory.
 - `call` of the provider is reserved for its own uid. `VoicemailContentProvider` is not hooked: without the system permission an app reads only the voicemail it added itself.
 - The persona has incoming, outgoing and missed calls only, no voicemail and no VoIP row.
 
@@ -145,9 +149,9 @@ On top of `0002`. Landed.
 
 Base `511aa6a0c863`, on top of `0001`. Landed. It covers `SmsProvider`, `MmsSmsProvider` and `MmsProvider`, not only the `SmsProvider` that the plan names: an app that holds `READ_SMS` reads messages through all three authorities (`sms`, `mms-sms`, `mms`), and `content://mms-sms/conversations`, the plan's `threads`, is answered by `MmsSmsProvider`, not by `SmsProvider`. Hooking one would leave the real messages open through the others.
 
-- `query` of a served app answers from the decoy tables for `content://sms`, `sms/inbox`, `sms/sent`, `sms/conversations` and `mms-sms/conversations`, and with an empty cursor for every other URI of the three providers: one message, a draft, the raw table, a thread's messages, a search, an MMS. A projection or selection that the real path refuses for a restricted caller (a subquery, a forbidden token) is refused the same way before it is routed.
-- The persona holds no message (no message text has a source, ADR-470 point 3), so every served cursor is empty and carries the columns that were asked for.
-- `insert`, `update`, `delete` and the `bulkInsert` of `SmsProvider` change nothing and report success, in all three providers; `MmsProvider.openFile` has no part to read and sends a write to `/dev/null`; `MmsSmsProvider.call` (the clean-up of parts) answers a served app as it answers a restricted one.
+- `query` of a served app is the query of a second provider of each kind on one empty database in memory (`0005`, ADR-533), for every URI and under the name of the app: an app for messages sees more than another one, as on a phone without messages. The SIM card of the owner reads as empty. Asking `mms-sms/threadID` makes a thread, as on a phone, in the database of the decoy only: after the next day or a restart of the provider the numbers start again. Before `0005` five URIs were answered from tables of our own and the others with an empty cursor.
+- The persona holds no message (no message text has a source, ADR-470 point 3), so there is no message to serve.
+- `insert`, `update`, `delete` and the `bulkInsert` of `SmsProvider` change nothing and report success, in all three providers; `MmsProvider.openFile` finds no part to read and sends the write of a part to `/dev/null`; `MmsSmsProvider.call` tells a served app that nothing is being restored and that the clean-up of parts found none, and does none.
 - The permission that makes an app served is `READ_SMS`, also for a write: the providers declare no write permission in the manifest, and all three set `OP_WRITE_SMS` as the write app-op in `onCreate` (read in the build tree), which the platform gives the default SMS app; ADR-475 serves that app only by a per-app choice.
 - `SmsChangesProvider` (`sms-changes`) is not hooked: it answers nothing outside an automotive build (`isAutoFeatureSet`) and no row of messages. `getType` answers from the address alone, but for an MMS part: there `0004` tells a served app and a caller without a name `*/*` (`TW2-REV-36`, ADR-530).
 - `TelephonyProviderTests` shares the sources of the provider, so its `static_libs` link the library too, and both apps (`TelephonyProvider` and `TelephonyProviderHsum`) link it.
@@ -157,12 +161,12 @@ Base `511aa6a0c863`, on top of `0001`. Landed. It covers `SmsProvider`, `MmsSmsP
 
 Base `5c74ede4c457`, on top of `0001`. Landed.
 
-- `query` of a served app answers from the decoy tables for `events`, `events/<id>`, `calendars`, `calendars/<id>` and the instances of a window, `instances/when/<begin>/<end>` and `instances/whenbyday/<first day>/<last day>`, with the window rule of the real provider (`begin <= end of the window AND end >= begin of it`, by Julian day for the second). Every other URI gets an empty cursor: a search, the grouped days, event and calendar entities, attendees, reminders, alerts, colours, sync state and the `enterprise/` URIs, so a served app reads no real event, attendee or reminder, and no work profile calendar through the provider. A window that is not a number is an empty cursor, not the exception of the real provider.
+- `query` of a served app is the query of a second `CalendarProvider2` on a database in memory (`0005`, ADR-533), for every URI. It holds one calendar without an account, with the name that the calendar app has in the language of the phone, and the public and school holidays of the persona from 2024 to next year. The `enterprise/` URIs answer as on a phone without a work profile. Before `0005` six URIs were answered from tables of our own, without the join of the calendar, and the others with an empty cursor.
 - The provider clears its calling identity before `queryInternal`, which makes `Binder.getCallingUid()` the provider's own: the decoy is asked before that, and before the statistics are opened, so that a failure leaves no operation open.
 - `insert`, `update`, `delete` and `bulkInsert` change nothing and report success; `applyBatch` is answered before any of its operations runs (they would reach `insert`, `update` and `delete` after the identity was cleared, where the caller is no longer known) with one result per operation: a new row for an insert, one row otherwise.
 - The permission that makes an app served is `READ_CALENDAR` for a read and `WRITE_CALENDAR` for a write. `getType` is not hooked: it answers from the address alone.
-- `sInstancesProjectionMap` loses `private` (like the events and calendars maps next to it, which are `protected`), so that the decoy table has every column a real projection may ask for. This is the one change to an upstream declaration.
-- The events of the decoy have no join of the calendar: a projection of `calendar_displayName` or `account_name` of an event reads `NULL`. The tests of `CalendarProvider` compile their own sources only, so they need no library.
+- `CalendarDatabaseHelper` gets a constructor that takes the name of the database, null for one in memory. The tests of `CalendarProvider` compile their own sources only, so they need no library.
+- The decoy provider overrides what reaches outside a database: the alarms, the sync, the receiver of clock changes, the notifications, the accounts and the work profile. A new Android release that adds another needs the same.
 
 ## Clipboard decoy (`frameworks-base/0006-return-a-decoy-clip-on-a-silent-denied-read.patch`)
 
@@ -341,14 +345,8 @@ reaches `TripwireBait`, `MediaProvider` or `ExternalStorageProvider`. Not run: m
 
 The same day, in `decoy-provider/`: the contacts, data and `phone_lookup` rows carry the columns that the real contacts view
 fills (`TW2-REV-29`, `-30`), checked with `DecoyRowsTest: 17 tests PASSED` compiled against the local `android.jar`, the new
-checks failing without the change. That run needs no build server; from `decoy-provider/`, with the decoy content jar of
-`oblivios-services` (`decoy-content-core/build/libs/`) and a local AOSP tree:
-
-```bash
-J=<tree>/prebuilts/jdk/jdk21/linux-x86/bin; CP=<tree>/prebuilts/sdk/current/public/android.jar:<jar>
-$J/javac -nowarn -encoding UTF-8 -d <out> -cp $CP src/org/oblivios/tripwire/decoy/DecoyRows.java src/org/oblivios/tripwire/decoy/DecoyRoutes.java test/DecoyRowsTest.java
-$J/java -ea -cp <out>:<jar> DecoyRowsTest
-```
+checks failing without the change. `DecoyRows`, `DecoyRoutes`, their test and `run-remote.sh` are gone since ADR-533 covers all
+four providers; `decoy-provider/test/twin.py` asks the providers themselves.
 
 `TripwireCoreTest: 37 tests PASSED` and `mutate.py PendingWipes.java` 10 of 10 killed
 (`TW3-REV-36`).
@@ -411,6 +409,25 @@ of 5; `TripwireCalendar` compiles with the library; `real.py` 10 of 10 groups, i
 the files of their source repository. One decoy takes 79 to 163 ms and 315 KB on the host. Not run: the time and memory on a
 phone, a module build, landing, emulator, hardware.
 
+Repair of `TW2-REV-40` to `-43` (ContactsProvider `0013`, CalendarProvider `0005`, TelephonyProvider `0005`, the library and
+`decoy-content-core` of `oblivios-services` `4e83e72`), checked on 2026-12-25 on the real providers on the host:
+
+| `twin.py` | Before | After | Tests |
+| --- | --- | --- | --- |
+| the people | 0 differences | 0 on 2776 questions | 22 of 22 |
+| `calls` | 648 | 0 on 134 | 12 of 12 |
+| `calendar` | 3800 | 0 on 1224 | 9 of 9 |
+| `messages` | 585 on 596 questions | 0 on 1420 | 12 of 12 |
+
+`twin.py types` 5 of 5; `twin_mutate.py` 149 of 149 mutants killed; `fails-before.py` for each of the four;
+`TripwirePersonaFactoryTest` 13 of 13; `check-contacts-decoy.py --mutate` 16 of 16, `check-decoy-provider.py` and
+`check-copies.py` OK; a planted type error in each of the three providers fails the build of the test; `real.py` 9 of 10
+groups in one run beside three other heavy runs, where `race:photoRenamed` ran into its time limit (`a background thread is
+dead or busy`), and that group passed alone. The patches applied in order on the files of the emulator tree give the files
+of their source repositories. `DecoyRows`, `DecoyRoutes`, their test and the three text checks of the providers are removed
+with the code that they checked. Not run: the time and memory on a phone, a module build, landing, emulator, hardware, the
+reader round.
+
 Limits and assumptions:
 
 - Assumption, not measured: MediaProvider and `ExternalStorageProvider` see the same file number for the photo.
@@ -454,6 +471,16 @@ Limits and assumptions:
   answer the photo is listed. Hiding everything until then was rejected: every listing of Files would be empty.
 - Accepted by the owner (ADR-520, `TW3-REV-38`): an app with write access to the folder of the photo can learn that its
   name is taken, because a create under that name gets a suffix and a move answers that it exists.
+- The time and memory of a decoy with 500 calls, of the second calendar provider and of the second message providers are not
+  measured on a phone. The first question of a served app also waits for the decoys of other apps that are being made in that
+  process: `TripwireDecoy` makes them under one lock, the calendar's question for the name of the calendar app included.
+- A write of a served app says that it changed something and changes nothing, also at an address that the real provider
+  refuses (ADR-474). A thread that a served app of the messages makes is in the database of the decoy only and is gone after
+  the next day or a restart of the provider.
+- The notifications of the real calls, entries and messages still reach the observers of a served app: it learns that
+  something changed, not what. Read in source, not run.
+- A served phone app that asks `CallComposerLocationProvider` for an address that it does not support gets the error of the
+  provider, and that read is not counted.
 
 `TW2-REV-16` and `-17` (`frameworks/base` `0033`, `0034`): see the clipboard section. Checked: `check-clipboard-decoy.py` passes
 on the tree files with the patches and kills 27 of 27 mutants; type-check of the four changed Java files against the last

@@ -2,17 +2,13 @@
 package org.oblivios.tripwire.decoy;
 
 import android.content.ContentProvider;
-import android.content.ContentValues;
 import android.content.Context;
 import android.content.pm.PackageManager;
-import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
 import android.os.Binder;
 import android.os.Process;
 import android.os.RemoteException;
 import android.os.ServiceManager;
 import android.os.UserHandle;
-import android.provider.BaseColumns;
 import android.telephony.TelephonyManager;
 import android.util.Log;
 import com.android.internal.tripwire.ITripwireService;
@@ -22,7 +18,6 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -34,9 +29,9 @@ import org.oblivios.decoy.content.TripwirePersonaFactory;
 import org.oblivios.decoy.content.country.Packs;
 
 /**
- * What a data provider needs to serve a chosen app a decoy (ADR-470): ask Tripwire about the caller, build the decoy
- * tables in memory and count the served read. Nothing here opens a file or a socket, and nothing touches the database of
- * the provider.
+ * What a data provider needs to serve a chosen app a decoy (ADR-470): ask Tripwire about the caller, keep the decoy that
+ * the provider makes for it, and count the served read. Nothing here opens a file or a socket, and nothing touches the
+ * database of the provider.
  */
 public final class TripwireDecoy {
     // The values of SurfaceCatalog and DecoyPolicy in system_server; tools/check-decoy-provider.py keeps them equal.
@@ -52,19 +47,6 @@ public final class TripwireDecoy {
     private static final int MAX_DECOYS = 32;
     private static final Map<List<Object>, Object> sDecoys = new HashMap<>();
     private static volatile boolean sWarned;
-
-    /** The tables a provider serves. */
-    public enum Kind {
-        CALLS(DecoyRows::calls),
-        MESSAGES(DecoyRows::messages),
-        CALENDAR(DecoyRows::calendar);
-
-        private final Function<TripwirePersona, Map<String, List<Map<String, Object>>>> mRows;
-
-        Kind(Function<TripwirePersona, Map<String, List<Map<String, Object>>>> rows) {
-            mRows = rows;
-        }
-    }
 
     private TripwireDecoy() {}
 
@@ -101,18 +83,11 @@ public final class TripwireDecoy {
     }
 
     /**
-     * The decoy tables that answer the Binder caller, or empty: the call then goes on as today. The provider itself and
-     * the system are never served. {@code permissions} are those the call needs, any of them: an app without one is here
-     * only through a grant for the one item the owner picked, and that choice wins (owner, 2026-12-17).
-     */
-    public static Optional<SQLiteDatabase> forCaller(Context context, Kind kind,
-            Map<String, ? extends Collection<String>> columns, String... permissions) {
-        return forCaller(context, kind, persona -> build(kind.mRows.apply(persona), columns), permissions);
-    }
-
-    /**
-     * As above, for a provider that writes the persona itself, with its own code (ADR-533). {@code source} is what its decoy
-     * depends on beside the persona: another one gives a new decoy. A decoy is kept, so it may not change.
+     * The decoy that answers the Binder caller, or empty: the call then goes on as today. The provider itself and the
+     * system are never served. {@code permissions} are those the call needs, any of them: an app without one is here only
+     * through a grant for the one item the owner picked, and that choice wins (owner, 2026-12-17). The provider makes the
+     * decoy of the persona itself, with its own code (ADR-533). {@code source} is what that depends on beside the persona:
+     * another one gives a new decoy. A decoy is kept until the next day, for every app with the same seed.
      */
     public static <T> Optional<T> forCaller(Context context, Object source, Function<TripwirePersona, T> make,
             String... permissions) {
@@ -180,38 +155,7 @@ public final class TripwireDecoy {
         return Optional.of(decoy);
     }
 
-    /** The query of a served app on the decoy tables: its projection, selection and order on the rows of the route. */
-    public static Cursor query(SQLiteDatabase db, DecoyRoutes.Route route, String[] projection, String selection,
-            String[] selectionArgs, String sortOrder, String limit) {
-        if (projection != null && projection.length == 1 && BaseColumns._COUNT.equals(projection[0])) {
-            projection = new String[] {"COUNT(*) AS " + BaseColumns._COUNT};
-        }
-        return db.query(route.table(), projection, DecoyRoutes.and(route.where(), selection),
-                DecoyRoutes.args(route.args(), selectionArgs), null, null, sortOrder, limit);
-    }
-
     private static ITripwireService service() {
         return ITripwireService.Stub.asInterface(ServiceManager.getService("tripwire"));
-    }
-
-    private static SQLiteDatabase build(Map<String, List<Map<String, Object>>> tables,
-            Map<String, ? extends Collection<String>> columns) {
-        SQLiteDatabase db = SQLiteDatabase.createInMemory(new SQLiteDatabase.OpenParams.Builder().build());
-        for (Map.Entry<String, List<Map<String, Object>>> table : tables.entrySet()) {
-            Collection<String> asked = columns.containsKey(table.getKey()) ? columns.get(table.getKey()) : List.of();
-            db.execSQL(DecoyRows.createTable(table.getKey(), table.getValue(), asked));
-            for (Map<String, Object> row : table.getValue()) {
-                ContentValues values = new ContentValues(row.size());
-                for (Map.Entry<String, Object> column : row.entrySet()) {
-                    if (column.getValue() instanceof Long number) {
-                        values.put(column.getKey(), number);
-                    } else {
-                        values.put(column.getKey(), (String) column.getValue());
-                    }
-                }
-                db.insertOrThrow(table.getKey(), null, values);
-            }
-        }
-        return db;
     }
 }
