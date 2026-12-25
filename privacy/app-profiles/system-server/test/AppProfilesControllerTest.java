@@ -353,6 +353,7 @@ public final class AppProfilesControllerTest {
         check(ports.events.contains("compartments:org.signal@11:2"), "compartments isolated applied");
 
         // Delete 1 of 2 profiles -> slot 11 stays intact.
+        ports.events.clear();
         ctrl.deleteProfile(0, wa.profileId);
         check(ports.events.contains("uninstall:com.whatsapp@11"), "wa uninstalled");
         check(ports.events.contains("removeCompartments:com.whatsapp@11"), "wa compartments cleared");
@@ -768,7 +769,37 @@ public final class AppProfilesControllerTest {
                 "and no profile is made in a slot that is gone");
     }
 
+    // AP-AUD-37: a Compartments write that fails keeps no profile of an app that is gone, and leaves nothing for a later one.
+    private static void aProfileGoesWithoutTheCompartmentsWrite() {
+        FakePorts ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        ports.user0Installed.add("org.signal");
+        AppProfilesController ctrl = new AppProfilesController(ports);
+        AppProfileRecord wa = ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        ports.failCompartmentsRemoval = true;
+        int told = ports.notifyCount;
+        try {
+            ctrl.deleteProfile(0, wa.profileId);
+        } catch (IllegalStateException e) {
+            // the check below says what is wrong
+        }
+        check(ctrl.getProfile(0, "com.whatsapp", 11) == null, "a deleted profile does not wait for the Compartments write");
+        check(ports.notifyCount == told + 1, "and Settings and the launcher are told");
+        ports.slotApps.get(11).remove("org.signal");
+        check(ctrl.onPackageRemovedFromSlot(11, "org.signal"), "nor does one whose app was removed from outside");
+        check(!ctrl.isAppSlotUser(11), "and the empty slot goes");
+
+        ports.failCompartmentsRemoval = false;
+        ports.events.clear();
+        ctrl.createProfile(0, "com.whatsapp", "New", (byte) 0, (byte) 0, false, false, false, 1);
+        int dropped = ports.events.indexOf("removeCompartments:com.whatsapp@12");
+        check(dropped >= 0 && dropped < ports.events.indexOf("compartments:com.whatsapp@12:1"),
+                "a new profile takes nothing of an entry that is left");
+    }
+
     public static void main(String[] args) throws Exception {
+        aProfileGoesWithoutTheCompartmentsWrite();
         aNewProfileStartsWithoutKeptData();
         theDeviceIsFollowedWithoutAWrite();
         aFailedCreationKeepsAnAppThatWasThere();
@@ -908,6 +939,7 @@ public final class AppProfilesControllerTest {
             check(!ctrl.onPackageRemovedFromSlot(11, "com.unknown.pkg"), "unknown pkg returns false");
             check(!ctrl.onPackageRemovedFromSlot(0, "com.whatsapp"), "slot 0 returns false");
             ports.slotApps.get(11).remove("com.whatsapp");
+            ports.events.clear();
             check(ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "external uninstall synced");
             check(ports.events.contains("removeCompartments:com.whatsapp@11"), "external uninstall clears compartments");
             check(ctrl.isAppSlotUser(11) && ctrl.listProfiles(0).size() == 1, "slot stays alive with remaining app");

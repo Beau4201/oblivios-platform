@@ -1,0 +1,162 @@
+From 441c028b4752e99e9f8acc0eba20bec0abb3fca3 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 17:23:14 +0100
+Subject: [PATCH] app-profiles: delete a profile without the Compartments write
+ (AP-AUD-37)
+
+A Compartments write that failed kept a profile whose app was gone: deleteProfile and onPackageRemovedFromSlot stopped before
+they took it out of the store, so it stayed in the list and in the launcher until the next boot. The app is gone by then, so the
+entry has no effect. The write is tried, logged and passed over, and what is left of the entry goes before the app is given
+policies again: startWithPolicies did that already, createProfile does it now, because a new level keeps the place of an old
+Isolated entry. The port tells Tripwire first: that call only posts, and a failed Compartments write used to skip it.
+
+Doors: dropCompartmentsPolicy is the one way to drop an entry for an app that is gone or switched off (deleteProfile,
+onPackageRemovedFromSlot, rollbackInstalledProfile). startWithPolicies and createProfile call the port itself: there a failure
+closes the app or undoes the creation.
+States: app uninstalled by us, from outside, or left switched off by a rollback; an entry left of an earlier installation of
+the same app in the same slot. Compartments itself drops an entry on ACTION_PACKAGE_FULLY_REMOVED, with the user, and at boot.
+Failures: the port logs with the package and the slot and throws on; the new catch leaves only the entry behind.
+Kept: nothing new is stored.
+Consumers: AppProfilesService.deleteProfile and the shell command call deleteProfile, onReceive calls onPackageRemovedFromSlot,
+onBootReady reaches startWithPolicies through reconcileOnBoot; none relied on the exception. rollbackInstalledProfile had the
+same try and catch in place.
+Same pattern: follow passes over a failed store write in the same way (AP-AUD-25).
+Test: aProfileGoesWithoutTheCompartmentsWrite in AppProfilesControllerTest, red before.
+---
+ .../appprofiles/AppProfilesController.java    | 22 ++++++++++----
+ .../appprofiles/AppProfilesService.java       | 14 ++++++---
+ .../AppProfilesControllerTest.java            | 30 +++++++++++++++++++
+ 3 files changed, 56 insertions(+), 10 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index 988c1d5..65aa8d6 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -271,6 +271,8 @@ public final class AppProfilesController {
+         try {
+             mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);
+             mPorts.applyInitialContactsPolicy(packageName, slotUserId);
++            // AP-AUD-37: a new level keeps the place of an entry that is left of an earlier installation.
++            mPorts.removeCompartmentsPolicy(packageName, slotUserId);
+             mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);
+             // AP-AUD-17: an earlier creation that failed can have switched it off, and an install does not switch it on.
+             mPorts.setPackageEnabledInSlot(packageName, slotUserId, true);
+@@ -296,10 +298,7 @@ public final class AppProfilesController {
+ 
+     /** Takes the installation back; one that was there before, or that cannot be removed, keeps its data and is switched off. */
+     private void rollbackInstalledProfile(String packageName, int slotUserId, boolean createdSlot, boolean wasThere) {
+-        try {
+-            mPorts.removeCompartmentsPolicy(packageName, slotUserId);
+-        } catch (RuntimeException ignored) {
+-        }
++        dropCompartmentsPolicy(packageName, slotUserId);
+         boolean gone = false;
+         try {
+             gone = !wasThere && mPorts.uninstallPackageFromSlot(packageName, slotUserId);
+@@ -337,10 +336,21 @@ public final class AppProfilesController {
+             throw new ServiceException(ERROR_UNINSTALL_FAILED,
+                     "Failed to uninstall " + rec.packageName + " from slot " + rec.slotUserId);
+         }
+-        mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
++        dropCompartmentsPolicy(rec.packageName, rec.slotUserId);
+         forget(rec);
+     }
+ 
++    /**
++     * AP-AUD-37: for an app that is gone or switched off. A write that fails must not keep its profile. The port logs it, and
++     * what is left of the entry goes before the app is given policies again.
++     */
++    private void dropCompartmentsPolicy(String packageName, int slotUserId) {
++        try {
++            mPorts.removeCompartmentsPolicy(packageName, slotUserId);
++        } catch (RuntimeException ignored) {
++        }
++    }
++
+     /**
+      * AP-AUD-25: takes over what is already so on the device, whether or not it can be written. The port logs a failure, and
+      * a store that stays old is made right at the next boot.
+@@ -394,7 +404,7 @@ public final class AppProfilesController {
+             startWithPolicies(packageName, slotUserId);
+             return false;
+         }
+-        mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
++        dropCompartmentsPolicy(rec.packageName, rec.slotUserId);
+         forget(rec);
+         return true;
+     }
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index c6e8f06..afb1bec 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -848,15 +848,21 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+ 
+         @Override
+         public void removeCompartmentsPolicy(String packageName, int slotUserId) {
+-            final CompartmentsInternal ci = LocalServices.getService(CompartmentsInternal.class);
+-            if (ci != null) {
+-                ci.removeAppPolicy(slotUserId, packageName);
+-            }
++            // Tripwire first: its call only posts, and Compartments writes a file, which can fail (AP-AUD-37).
+             final com.android.server.tripwire.TripwireInternal tw =
+                     LocalServices.getService(com.android.server.tripwire.TripwireInternal.class);
+             if (tw != null) {
+                 tw.removeAppRecords(slotUserId, packageName);
+             }
++            final CompartmentsInternal ci = LocalServices.getService(CompartmentsInternal.class);
++            if (ci != null) {
++                try {
++                    ci.removeAppPolicy(slotUserId, packageName);
++                } catch (RuntimeException e) {
++                    Slog.e(TAG, "Failed to drop the Compartments entry of " + packageName + "@" + slotUserId, e);
++                    throw e;
++                }
++            }
+         }
+ 
+         @Override
+diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+index fd9a2da..a87d7dc 100644
+--- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
++++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+@@ -768,7 +768,37 @@ public final class AppProfilesControllerTest {
+                 "and no profile is made in a slot that is gone");
+     }
+ 
++    // AP-AUD-37: a Compartments write that fails keeps no profile of an app that is gone, and leaves nothing for a later one.
++    private static void aProfileGoesWithoutTheCompartmentsWrite() {
++        FakePorts ports = new FakePorts();
++        ports.user0Installed.add("com.whatsapp");
++        ports.user0Installed.add("org.signal");
++        AppProfilesController ctrl = new AppProfilesController(ports);
++        AppProfileRecord wa = ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++        ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++        ports.failCompartmentsRemoval = true;
++        int told = ports.notifyCount;
++        try {
++            ctrl.deleteProfile(0, wa.profileId);
++        } catch (IllegalStateException e) {
++            // the check below says what is wrong
++        }
++        check(ctrl.getProfile(0, "com.whatsapp", 11) == null, "a deleted profile does not wait for the Compartments write");
++        check(ports.notifyCount == told + 1, "and Settings and the launcher are told");
++        ports.slotApps.get(11).remove("org.signal");
++        check(ctrl.onPackageRemovedFromSlot(11, "org.signal"), "nor does one whose app was removed from outside");
++        check(!ctrl.isAppSlotUser(11), "and the empty slot goes");
++
++        ports.failCompartmentsRemoval = false;
++        ports.events.clear();
++        ctrl.createProfile(0, "com.whatsapp", "New", (byte) 0, (byte) 0, false, false, false, 1);
++        int dropped = ports.events.indexOf("removeCompartments:com.whatsapp@12");
++        check(dropped >= 0 && dropped < ports.events.indexOf("compartments:com.whatsapp@12:1"),
++                "a new profile takes nothing of an entry that is left");
++    }
++
+     public static void main(String[] args) throws Exception {
++        aProfileGoesWithoutTheCompartmentsWrite();
+         aNewProfileStartsWithoutKeptData();
+         theDeviceIsFollowedWithoutAWrite();
+         aFailedCreationKeepsAnAppThatWasThere();
+-- 
+2.47.3
+

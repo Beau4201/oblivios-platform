@@ -271,6 +271,8 @@ public final class AppProfilesController {
         try {
             mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);
             mPorts.applyInitialContactsPolicy(packageName, slotUserId);
+            // AP-AUD-37: a new level keeps the place of an entry that is left of an earlier installation.
+            mPorts.removeCompartmentsPolicy(packageName, slotUserId);
             mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);
             // AP-AUD-17: an earlier creation that failed can have switched it off, and an install does not switch it on.
             mPorts.setPackageEnabledInSlot(packageName, slotUserId, true);
@@ -296,10 +298,7 @@ public final class AppProfilesController {
 
     /** Takes the installation back; one that was there before, or that cannot be removed, keeps its data and is switched off. */
     private void rollbackInstalledProfile(String packageName, int slotUserId, boolean createdSlot, boolean wasThere) {
-        try {
-            mPorts.removeCompartmentsPolicy(packageName, slotUserId);
-        } catch (RuntimeException ignored) {
-        }
+        dropCompartmentsPolicy(packageName, slotUserId);
         boolean gone = false;
         try {
             gone = !wasThere && mPorts.uninstallPackageFromSlot(packageName, slotUserId);
@@ -337,8 +336,19 @@ public final class AppProfilesController {
             throw new ServiceException(ERROR_UNINSTALL_FAILED,
                     "Failed to uninstall " + rec.packageName + " from slot " + rec.slotUserId);
         }
-        mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
+        dropCompartmentsPolicy(rec.packageName, rec.slotUserId);
         forget(rec);
+    }
+
+    /**
+     * AP-AUD-37: for an app that is gone or switched off. A write that fails must not keep its profile. The port logs it, and
+     * what is left of the entry goes before the app is given policies again.
+     */
+    private void dropCompartmentsPolicy(String packageName, int slotUserId) {
+        try {
+            mPorts.removeCompartmentsPolicy(packageName, slotUserId);
+        } catch (RuntimeException ignored) {
+        }
     }
 
     /**
@@ -394,7 +404,7 @@ public final class AppProfilesController {
             startWithPolicies(packageName, slotUserId);
             return false;
         }
-        mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
+        dropCompartmentsPolicy(rec.packageName, rec.slotUserId);
         forget(rec);
         return true;
     }
