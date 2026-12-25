@@ -62,6 +62,19 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | `0052-look-for-a-package-in-the-own-user.patch` | `AP-AUD-31` | An install request with a `package:` address looked for the package in every user of the device with the rights of the installer, so an app that is in two users learned what a Private Space holds, or in the decoy what the owner holds. It looks in the own user only (ADR-529); a package that only another user holds is "not available", as an unknown one. Lost: such a request no longer installs an app that only another user has. No run: no host test builds the class; type-checked against `out-emulator` with a planted error. Not landed, not built. |
 | `0053-name-no-package-of-another-user.patch` | `AP-AUD-33` | The uninstall screen found its target in any user, so a request for an app of another user got a question or a refusal with its name and icon. The user that the request is about has to hold the app, or any user of the display list when an administrator removes it for all; a locked Private Space does not count. The rest gets the answer of an unknown app (ADR-529). Left: an app that only the decoy has is named to an administrator of the owner who asks for all users. Lost: the own user can no longer remove kept data of an uninstalled app through this screen. No run: no host test builds the class; type-checked against `out-emulator` with a planted error. Not landed, not built. |
 
+## Open after the second delta review (2026-12-25)
+
+Read, not run; the rows are in the App Profiles audit of the foundation repository.
+
+- `0053`: a request with the id of a locked Private Space is answered otherwise than one with an unused id (`AP-AUD-34`). The
+  notification of a failed uninstall can name another user (`AP-AUD-42`, stock behaviour).
+- `0050`: the app that asked can tell "Delete profile" from a refusal by the information of its own task (`AP-AUD-36`).
+- `0045`: a profile of an earlier build has no mark and gets the closed defaults at its first boot (`AP-AUD-35`); a creation that
+  fails leaves the mark of an app that was there (`AP-AUD-38`); its comment names an install inside the slot, which gets the
+  defaults only at the next boot (`AP-AUD-40`).
+- `0044`: a Compartments write that fails still leaves a deleted profile in the list (`AP-AUD-37`).
+- `0040`: a slot stays until the next boot when the last app that leaves it had no profile (`AP-AUD-39`).
+
 ## Apply
 
 ```bash

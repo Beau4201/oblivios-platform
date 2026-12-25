@@ -90,6 +90,7 @@ and bidi-isolated; the pages, the dialog and the heading of `0015` use it. The a
 The uninstall screen of PackageInstaller hands a request for the copy in a slot to `DeleteAppProfileActivity`
 (`frameworks-base` `0050`) and forwards its result to the app that asked. The result is `RESULT_FIRST_USER` until the profile
 is deleted, as for a cancelled, refused or unknown uninstall; it was `RESULT_CANCELED`, which told that there is a profile.
+Open: while the question is on the screen, the app can still tell it by the information of its own task (`AP-AUD-36`).
 No test reaches the activity. Type-checked alone with `javac` and a planted error against `out-emulator`, whose Settings
 build is older than `0018`: the same three symbols are missing before and after the patch. Not landed, not built.
 
