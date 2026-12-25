@@ -100,22 +100,18 @@ public final class AppProfilesController {
     public synchronized void reconcileOnBoot() {
         byte[] raw = mPorts.loadStore();
         AppProfilesStore loaded = AppProfilesStore.decode(raw);
+        Map<Integer, Set<String>> installed = mPorts.listInstalledThirdPartyBySlot();
         AppProfilesStore reconciled = AppProfilesStore.reconcile(
                 loaded,
                 mPorts.listLiveSlotsGms(),
-                mPorts.listInstalledThirdPartyBySlot(),
+                installed,
                 mPorts::nextProfileId,
                 mPorts.nowMs());
 
-        List<Integer> emptyNonGmsSlots = new ArrayList<>();
-        for (SlotRecord slot : reconciled.slots()) {
-            if (!slot.gmsEnabled && reconciled.profilesInSlot(slot.slotUserId).isEmpty()) {
-                emptyNonGmsSlots.add(slot.slotUserId);
-            }
-        }
-        for (int slotUserId : emptyNonGmsSlots) {
-            if (mPorts.stopAndRemoveSlotUser(slotUserId)) {
-                reconciled = reconciled.withoutSlot(slotUserId);
+        for (SlotRecord slot : new ArrayList<>(reconciled.slots())) {
+            if (!slot.gmsEnabled && reconciled.profilesInSlot(slot.slotUserId).isEmpty()
+                    && holdsNoApp(installed, slot.slotUserId) && mPorts.stopAndRemoveSlotUser(slot.slotUserId)) {
+                reconciled = reconciled.withoutSlot(slot.slotUserId);
             }
         }
 
@@ -333,7 +329,8 @@ public final class AppProfilesController {
         mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
 
         AppProfilesStore next = mStore.withoutProfile(profileId);
-        if (next.profilesInSlot(rec.slotUserId).isEmpty() && holdsNoApp(rec.slotUserId)
+        if (next.profilesInSlot(rec.slotUserId).isEmpty()
+                && holdsNoApp(mPorts.listInstalledThirdPartyBySlot(), rec.slotUserId)
                 && mPorts.stopAndRemoveSlotUser(rec.slotUserId)) {
             next = next.withoutSlot(rec.slotUserId);
         }
@@ -344,11 +341,11 @@ public final class AppProfilesController {
     }
 
     /**
-     * AP-AUD-18: whether the slot is known to hold no app. A package left out of the store is still installed there with
-     * its data, which removing the slot user would erase.
+     * AP-AUD-18: whether the slot is known to hold no app. One that has no profile, because it was installed inside the
+     * slot or could not be listed at boot, has its data there, which removing the slot user would erase.
      */
-    private boolean holdsNoApp(int slotUserId) {
-        Set<String> apps = mPorts.listInstalledThirdPartyBySlot().get(slotUserId);
+    private static boolean holdsNoApp(Map<Integer, Set<String>> installed, int slotUserId) {
+        Set<String> apps = installed.get(slotUserId);
         return apps != null && apps.isEmpty();
     }
 
@@ -395,7 +392,8 @@ public final class AppProfilesController {
         }
         mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
         AppProfilesStore next = mStore.withoutProfile(rec.profileId);
-        if (next.profilesInSlot(slotUserId).isEmpty() && holdsNoApp(slotUserId)
+        if (next.profilesInSlot(slotUserId).isEmpty()
+                && holdsNoApp(mPorts.listInstalledThirdPartyBySlot(), slotUserId)
                 && mPorts.stopAndRemoveSlotUser(slotUserId)) {
             next = next.withoutSlot(slotUserId);
         }

@@ -611,6 +611,11 @@ public final class AppProfilesControllerTest {
         ports.unlistedSlots.add(11);
         ctrl.deleteProfile(0, ctrl.getProfile(0, "com.whatsapp", 11).profileId);
         check(!ports.events.contains("removeSlot:11"), "a slot that cannot be listed is not removed either");
+        new AppProfilesController(ports).reconcileOnBoot();
+        check(!ports.events.contains("removeSlot:11"), "and not at the next boot, when no profile names it");
+        ports.unlistedSlots.clear();
+        new AppProfilesController(ports).reconcileOnBoot();
+        check(ports.events.contains("removeSlot:11"), "one that is listed and empty is");
     }
 
     public static void main(String[] args) throws Exception {

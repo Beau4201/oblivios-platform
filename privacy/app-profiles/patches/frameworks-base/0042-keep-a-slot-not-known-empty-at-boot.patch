@@ -1,0 +1,114 @@
+From 4cf1260877308e122278ecc565ce0e0d368090b6 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 06:16:09 +0100
+Subject: [PATCH] app-profiles: keep a slot at boot not known to be empty
+ (AP-AUD-18)
+
+The boot removed every slot without a profile in the store. A slot that could
+not be listed, or whose apps the reconcile did not take in, has none either,
+and went with the data of its apps. The boot now asks the same question as a
+delete and an outside removal: is the slot listed, and is the list empty.
+
+Consumers: holdsNoApp takes the listing now; its callers are reconcileOnBoot,
+deleteProfile and onPackageRemovedFromSlot. AppProfilesStore.reconcile gets
+the same listing as before, read once.
+Same pattern: the slot removals of createProfile concern a slot that the same
+call made.
+Doors: reconcileOnBoot.
+States: listed and empty is removed as before; not listed, or with any app,
+stays and is asked again at the next boot; a Google Play slot stays as before.
+Kept: nothing new is stored.
+Failures: a listing that fails keeps the slot.
+---
+ .../appprofiles/AppProfilesController.java    | 30 +++++++++----------
+ .../AppProfilesControllerTest.java            |  5 ++++
+ 2 files changed, 19 insertions(+), 16 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index 0d2fc64..5720e5e 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -100,22 +100,18 @@ public final class AppProfilesController {
+     public synchronized void reconcileOnBoot() {
+         byte[] raw = mPorts.loadStore();
+         AppProfilesStore loaded = AppProfilesStore.decode(raw);
++        Map<Integer, Set<String>> installed = mPorts.listInstalledThirdPartyBySlot();
+         AppProfilesStore reconciled = AppProfilesStore.reconcile(
+                 loaded,
+                 mPorts.listLiveSlotsGms(),
+-                mPorts.listInstalledThirdPartyBySlot(),
++                installed,
+                 mPorts::nextProfileId,
+                 mPorts.nowMs());
+ 
+-        List<Integer> emptyNonGmsSlots = new ArrayList<>();
+-        for (SlotRecord slot : reconciled.slots()) {
+-            if (!slot.gmsEnabled && reconciled.profilesInSlot(slot.slotUserId).isEmpty()) {
+-                emptyNonGmsSlots.add(slot.slotUserId);
+-            }
+-        }
+-        for (int slotUserId : emptyNonGmsSlots) {
+-            if (mPorts.stopAndRemoveSlotUser(slotUserId)) {
+-                reconciled = reconciled.withoutSlot(slotUserId);
++        for (SlotRecord slot : new ArrayList<>(reconciled.slots())) {
++            if (!slot.gmsEnabled && reconciled.profilesInSlot(slot.slotUserId).isEmpty()
++                    && holdsNoApp(installed, slot.slotUserId) && mPorts.stopAndRemoveSlotUser(slot.slotUserId)) {
++                reconciled = reconciled.withoutSlot(slot.slotUserId);
+             }
+         }
+ 
+@@ -333,7 +329,8 @@ public final class AppProfilesController {
+         mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
+ 
+         AppProfilesStore next = mStore.withoutProfile(profileId);
+-        if (next.profilesInSlot(rec.slotUserId).isEmpty() && holdsNoApp(rec.slotUserId)
++        if (next.profilesInSlot(rec.slotUserId).isEmpty()
++                && holdsNoApp(mPorts.listInstalledThirdPartyBySlot(), rec.slotUserId)
+                 && mPorts.stopAndRemoveSlotUser(rec.slotUserId)) {
+             next = next.withoutSlot(rec.slotUserId);
+         }
+@@ -344,11 +341,11 @@ public final class AppProfilesController {
+     }
+ 
+     /**
+-     * AP-AUD-18: whether the slot is known to hold no app. A package left out of the store is still installed there with
+-     * its data, which removing the slot user would erase.
++     * AP-AUD-18: whether the slot is known to hold no app. One that has no profile, because it was installed inside the
++     * slot or could not be listed at boot, has its data there, which removing the slot user would erase.
+      */
+-    private boolean holdsNoApp(int slotUserId) {
+-        Set<String> apps = mPorts.listInstalledThirdPartyBySlot().get(slotUserId);
++    private static boolean holdsNoApp(Map<Integer, Set<String>> installed, int slotUserId) {
++        Set<String> apps = installed.get(slotUserId);
+         return apps != null && apps.isEmpty();
+     }
+ 
+@@ -395,7 +392,8 @@ public final class AppProfilesController {
+         }
+         mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
+         AppProfilesStore next = mStore.withoutProfile(rec.profileId);
+-        if (next.profilesInSlot(slotUserId).isEmpty() && holdsNoApp(slotUserId)
++        if (next.profilesInSlot(slotUserId).isEmpty()
++                && holdsNoApp(mPorts.listInstalledThirdPartyBySlot(), slotUserId)
+                 && mPorts.stopAndRemoveSlotUser(slotUserId)) {
+             next = next.withoutSlot(slotUserId);
+         }
+diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+index 479a48e..e3bbeda 100644
+--- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
++++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+@@ -611,6 +611,11 @@ public final class AppProfilesControllerTest {
+         ports.unlistedSlots.add(11);
+         ctrl.deleteProfile(0, ctrl.getProfile(0, "com.whatsapp", 11).profileId);
+         check(!ports.events.contains("removeSlot:11"), "a slot that cannot be listed is not removed either");
++        new AppProfilesController(ports).reconcileOnBoot();
++        check(!ports.events.contains("removeSlot:11"), "and not at the next boot, when no profile names it");
++        ports.unlistedSlots.clear();
++        new AppProfilesController(ports).reconcileOnBoot();
++        check(ports.events.contains("removeSlot:11"), "one that is listed and empty is");
+     }
+ 
+     public static void main(String[] args) throws Exception {
+-- 
+2.47.3
+
