@@ -250,6 +250,12 @@ public final class AppProfilesController {
 
         // An app that was installed inside the slot since the boot has no profile yet, but it has data.
         boolean wasThere = !createdSlot && mPorts.isPackageInstalledInSlot(packageName, slotUserId);
+        // ObliviOS (ADR-527): data without its app, as `pm uninstall -k` leaves it, is of a profile that is gone. An install
+        // would hand it to this one, which joins two identities. The port does nothing when there is none.
+        if (!createdSlot && !wasThere && !mPorts.uninstallPackageFromSlot(packageName, slotUserId)) {
+            throw new ServiceException(ERROR_INSTALL_FAILED,
+                    "Failed to erase the data left of " + packageName + " in slot " + slotUserId);
+        }
         if (!mPorts.installExistingPackageInSlot(packageName, slotUserId)) {
             if (createdSlot) {
                 mPorts.stopAndRemoveSlotUser(slotUserId);

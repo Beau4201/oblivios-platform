@@ -56,6 +56,9 @@ public final class AppProfilesControllerTest {
         final Set<Integer> unlistedSlots = new HashSet<>();
         /** The installations that have their initial policies, as "package@slot". */
         final Set<String> given = new HashSet<>();
+        /** Data that an uninstall kept, and the apps that were installed over such data, as "package@slot". */
+        final Set<String> keptData = new HashSet<>();
+        final Set<String> onKeptData = new HashSet<>();
         boolean gmsInUser0 = false;
         boolean failSlotCreate = false;
         boolean failSlotStart = false;
@@ -113,10 +116,13 @@ public final class AppProfilesControllerTest {
             events.add("install:" + pkg + "@" + slotUserId);
             if (failInstall) return false;
             slotApps.computeIfAbsent(slotUserId, k -> new HashSet<>()).add(pkg);
+            if (keptData.remove(pkg + "@" + slotUserId)) onKeptData.add(pkg + "@" + slotUserId);
             return true;
         }
 
         @Override public boolean uninstallPackageFromSlot(String pkg, int slotUserId) {
+            // As the service: nothing is done, and nothing can fail, when the slot holds neither the app nor its data.
+            if (!isPackageInstalledInSlot(pkg, slotUserId) && !keptData.contains(pkg + "@" + slotUserId)) return true;
             events.add("uninstall:" + pkg + "@" + slotUserId);
             if (uninstallRelease != null) {
                 uninstallEntered.countDown();
@@ -130,6 +136,7 @@ public final class AppProfilesControllerTest {
             Set<String> s = slotApps.get(slotUserId);
             if (s != null) s.remove(pkg);
             given.remove(pkg + "@" + slotUserId);
+            keptData.remove(pkg + "@" + slotUserId);
             return true;
         }
 
@@ -690,6 +697,44 @@ public final class AppProfilesControllerTest {
         check(ports.events.contains("enabled:org.signal@11:true"), "until a profile is made for it");
     }
 
+    // AP-AUD-27: data that `pm uninstall -k` leaves in a slot is of the profile that is gone, never of the next one.
+    private static void aNewProfileStartsWithoutKeptData() {
+        FakePorts ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        ports.user0Installed.add("org.signal");
+        AppProfilesController ctrl = new AppProfilesController(ports);
+        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        ports.slotApps.get(11).remove("com.whatsapp");
+        ports.keptData.add("com.whatsapp@11");
+        ctrl.onPackageRemovedFromSlot(11, "com.whatsapp");
+
+        ports.failUninstall = true;
+        ports.events.clear();
+        ServiceException ex = null;
+        try {
+            ctrl.createProfile(0, "com.whatsapp", "Private", (byte) 0, (byte) 0, false, false, false, 1);
+        } catch (ServiceException e) {
+            ex = e;
+        }
+        check(!ports.onKeptData.contains("com.whatsapp@11"),
+                "a new profile starts without the data that an uninstall kept");
+        check(ex != null && ex.errorCode == AppProfilesController.ERROR_INSTALL_FAILED,
+                "no profile is made while that data cannot be erased");
+        check(!ports.events.contains("install:com.whatsapp@11") && !ports.events.contains("removeSlot:11"),
+                "nothing is installed then, and the slot stays");
+
+        ports.failUninstall = false;
+        ctrl.createProfile(0, "com.whatsapp", "Private", (byte) 0, (byte) 0, false, false, false, 1);
+        check(ports.onKeptData.isEmpty() && ports.keptData.isEmpty(), "the data goes before the app comes");
+
+        ports.slotApps.get(11).add("org.briar");
+        ports.user0Installed.add("org.briar");
+        ports.events.clear();
+        ctrl.createProfile(0, "org.briar", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        check(!ports.events.contains("uninstall:org.briar@11"), "an app that is in the slot keeps its data");
+    }
+
     // AP-AUD-25: what is already so on the device is taken over when the store cannot be written.
     private static void theDeviceIsFollowedWithoutAWrite() {
         FakePorts ports = new FakePorts();
@@ -724,6 +769,7 @@ public final class AppProfilesControllerTest {
     }
 
     public static void main(String[] args) throws Exception {
+        aNewProfileStartsWithoutKeptData();
         theDeviceIsFollowedWithoutAWrite();
         aFailedCreationKeepsAnAppThatWasThere();
         aSlotWithAnAppIsKept();

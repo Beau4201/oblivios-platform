@@ -31,7 +31,7 @@ public final class AppProfilesControllerWalk {
 
     enum Op {
         CREATE_A, CREATE_B, DELETE_FIRST, DELETE_LAST, OWNER_CHOOSES,
-        INSTALL_INSIDE, REMOVE_INSIDE, REINSTALL_INSIDE, BROADCAST, COMPARTMENTS_BROADCAST,
+        INSTALL_INSIDE, REMOVE_INSIDE, REMOVE_KEEPING_DATA, REINSTALL_INSIDE, BROADCAST, COMPARTMENTS_BROADCAST,
         RESTART, CRASH, PM_WRITES, STORE_LOST,
         CRASH_AT_2, CRASH_AT_4, CRASH_AT_5, CRASH_AT_6, CRASH_AT_7,
         FAIL_INSTALL, FAIL_STORAGE, FAIL_CONTACTS, FAIL_COMPARTMENTS, FAIL_DROP, FAIL_ENABLE, FAIL_NOTE, FAIL_UNINSTALL,
@@ -73,6 +73,8 @@ public final class AppProfilesControllerWalk {
         private TreeMap<String, App> mApps = new TreeMap<>();
         /** What the package manager has on disk: an install is written at once, the rest up to ten seconds later. */
         private TreeMap<String, App> mAppsOnDisk = new TreeMap<>();
+        /** The data folder of a package and slot, as the installation that began it; an uninstall can leave it. */
+        private final Map<String, Long> mData = new HashMap<>();
         /** The Compartments entry of a package and slot, as the installation it was set for. */
         private final Map<String, Long> mEntries = new HashMap<>();
         private final Map<Long, String> mLabels = new HashMap<>();
@@ -182,12 +184,13 @@ public final class AppProfilesControllerWalk {
                     return false;
                 }
                 case REMOVE_INSIDE:
+                case REMOVE_KEEPING_DATA:
                 case REINSTALL_INSIDE: {
                     if (mApps.isEmpty()) {
                         return false;
                     }
                     String key = mApps.firstKey();
-                    remove(key);
+                    remove(key, op == Op.REMOVE_KEEPING_DATA);
                     if (op == Op.REINSTALL_INSIDE) {
                         install(key, false);
                     }
@@ -263,6 +266,8 @@ public final class AppProfilesControllerWalk {
             App a = mApps.get(key(pkg, r.slotUserId));
             if (a == null || !a.enabled) {
                 broken("the app of a new profile does not start");
+            } else if (a.id >= mNewFrom && mData.get(key(pkg, r.slotUserId)) != a.id) {
+                broken("a new profile starts with the data of an earlier one");
             } else {
                 mLabels.put(a.id, label);
             }
@@ -298,6 +303,7 @@ public final class AppProfilesControllerWalk {
                         if (!before.containsKey(k)) {
                             a.chosen = false;
                             mLabels.remove(a.id);
+                            mData.putIfAbsent(k, a.id);
                         }
                     });
                 }
@@ -343,11 +349,15 @@ public final class AppProfilesControllerWalk {
 
         private void install(String key, boolean ours) {
             mApps.put(key, new App(mNextApp++, ours));
+            mData.putIfAbsent(key, mApps.get(key).id);
             mAppsOnDisk = copy(mApps);
         }
 
-        private void remove(String key) {
+        private void remove(String key, boolean keepData) {
             mApps.remove(key);
+            if (!keepData) {
+                mData.remove(key);
+            }
             mRemovals.add(key);
             mCompartmentsRemovals.add(key);
         }
@@ -443,6 +453,7 @@ public final class AppProfilesControllerWalk {
             }
             mAppsOnDisk.keySet().removeIf(k -> slotOf(k) == slot);
             mEntries.keySet().removeIf(k -> slotOf(k) == slot);
+            mData.keySet().removeIf(k -> slotOf(k) == slot); // kept data goes with its slot (ADR-527)
             mSlots.remove(slot);
             return true;
         }
@@ -461,14 +472,15 @@ public final class AppProfilesControllerWalk {
 
         @Override
         public boolean uninstallPackageFromSlot(String pkg, int slot) {
+            if (!mApps.containsKey(key(pkg, slot)) && !mData.containsKey(key(pkg, slot))) {
+                return true;
+            }
             change();
             if (fails(Op.FAIL_UNINSTALL)) {
                 return false;
             }
-            if (mApps.containsKey(key(pkg, slot))) {
-                erase(key(pkg, slot), "an uninstall");
-                remove(key(pkg, slot));
-            }
+            erase(key(pkg, slot), "an uninstall");
+            remove(key(pkg, slot), false);
             return true;
         }
 
