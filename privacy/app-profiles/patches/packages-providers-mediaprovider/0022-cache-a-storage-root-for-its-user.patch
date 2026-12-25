@@ -1,0 +1,66 @@
+From f05a1164806d11ef231e7b02a8487200f0eb7d58 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 06:41:40 +0100
+Subject: [PATCH] app-profiles: cache a storage root for its own user only
+ (AP-AUD-23)
+
+An entry in the kernel's name cache answers every uid. A system process that
+looked up the storage root of another user left one without an end, so an app
+got the root's attributes without a question to the daemon. make_node_entry
+gives the root of a user a lifetime only when an app of that user asked.
+
+Consumers: pf_lookup, pf_mknod, pf_mkdir, pf_create and pf_readdir_common pass
+the reply on; the kernel asks again when the lifetime is zero.
+Same pattern: a name below a root is answered by its parent, which is refused
+now; get_entry_timeout gives package folders a zero lifetime already.
+Doors: lookup, readdirplus of /storage/emulated by a system process, mkdir of
+a new user's folder.
+States: entry left before the slot ran, after a restart of the provider, by
+root, by a system uid, by the provider itself.
+Kept: nothing. A root that only system uids use costs them one lookup more
+per path; the first app of the user makes the entry last again.
+Failures: none added.
+
+Only with FUSE BPF: without it the roots carry bind mounts of vold, and a
+failed revalidation detaches them. Syntax-checked with the module's own clang
+command and a planted error. Not run after the change: that needs a module
+build.
+---
+ jni/FuseDaemon.cpp | 14 ++++++++++++--
+ 1 file changed, 12 insertions(+), 2 deletions(-)
+
+diff --git a/jni/FuseDaemon.cpp b/jni/FuseDaemon.cpp
+index bb10e1e..4f41a6f 100644
+--- a/jni/FuseDaemon.cpp
++++ b/jni/FuseDaemon.cpp
+@@ -717,6 +717,15 @@ static node* make_node_entry(fuse_req_t req, node* parent, const string& name,
+         e->entry_timeout = get_entry_timeout(path, should_invalidate, fuse);
+         e->attr_timeout = fuse->ShouldNotCache(path) ? 0 : std::numeric_limits<double>::max();
+     }
++    // ObliviOS (ADR-442, AP-AUD-23): the kernel gives a cached entry to every uid. The root of a user is cached only when an
++    // app of that user asked for it, so an app of another user always comes to do_lookup() for its answer.
++    if (fuse->bpf && fuse->IsRoot(parent) &&
++        android::base::StartsWith(path, mediaprovider::fuse::PRIMARY_VOLUME_PREFIX) &&
++        (ctx->uid % PER_USER_RANGE < AID_APP_START || ctx->uid == MY_UID ||
++         name != std::to_string(ctx->uid / PER_USER_RANGE))) {
++        e->entry_timeout = 0;
++        e->attr_timeout = 0;
++    }
+     return node;
+ }
+ 
+@@ -867,8 +876,9 @@ static bool is_app_accessible_path(struct fuse* fuse, const string& path, uid_t
+     // ObliviOS (PRF-004): an app profile slot shares this daemon with user 0 and no files. Every
+     // operation on a path comes through here, so a dentry that another user's lookup left in the
+     // kernel opens nothing.
+-    // shortcut: its cached attributes (size, times) can still be read by a known name; give such
+-    // entries a zero timeout when that matters.
++    // Its cached attributes (size, times) are out of reach too: the path leads through the root of that
++    // user, which do_lookup() refuses and make_node_entry() does not leave in the cache (AP-AUD-23).
++    // shortcut: with FUSE BPF only; without it a known name still gives them.
+     std::smatch user_match;
+     if (std::regex_search(path, user_match, storage_emulated_regex)) {
+         const long path_user_id = strtol(user_match[1].str().c_str(), nullptr, 10);
+-- 
+2.47.3
+
