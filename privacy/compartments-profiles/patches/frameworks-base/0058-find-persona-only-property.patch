@@ -1,0 +1,45 @@
+From 80fe0da02364d7c028023c6d22137f60bf06a155 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 18:01:26 +0100
+Subject: [PATCH] compartments: find a property that only the persona sets
+ (CMP-REV-13)
+
+SystemProperties.find returned null for a key that the persona answers but the
+phone leaves unset, so a handle lookup told it apart from a read by name.
+
+No run: no host test reaches the class.
+
+Consumers: SystemProperties.find has one caller in frameworks/base outside its
+test, PropertyInvalidatedCache, whose names are cache keys that no persona
+answers; apps reach it by reflection. The other listed methods (isValidMediaUri,
+setSystemProcess, grantUriPermission, revokeUriPermission, openContentUri,
+doDump, startInstrumentation, setForegroundServiceDelegate,
+checkBroadcastFromSystem, registerContentObserver, notifyChange,
+getLastLocationUnsafe, getCurrentLocation, isResetableForPackage, sendResult)
+call a find of another class.
+Same pattern: Handle get, getInt, getLong and getBoolean already ask the persona
+first; a handle without a native entry never reaches them, since the persona of a
+process is set once.
+Doors: get, getInt, getLong and getBoolean by name ask the persona already; set
+and the change callbacks give out no value.
+---
+ core/java/android/os/SystemProperties.java | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/core/java/android/os/SystemProperties.java b/core/java/android/os/SystemProperties.java
+index ee7bf76..11aa8c7 100644
+--- a/core/java/android/os/SystemProperties.java
++++ b/core/java/android/os/SystemProperties.java
+@@ -387,7 +387,8 @@ public class SystemProperties {
+      */
+     @Nullable public static Handle find(@NonNull String name) {
+         long nativeHandle = native_find(name);
+-        if (nativeHandle == 0) {
++        // ObliviOS (ADR-208): a key that the persona answers is set for this process; the handle 0 is then never read
++        if (nativeHandle == 0 && personaValue(name) == null) {
+             return null;
+         }
+         return new Handle(nativeHandle, name);
+-- 
+2.47.3
+

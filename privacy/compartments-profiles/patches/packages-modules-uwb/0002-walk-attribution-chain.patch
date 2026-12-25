@@ -1,0 +1,43 @@
+From 4032a2744b2ab5ce9f25bb42b36fa1ef1385106a Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:29:17 +0100
+Subject: [PATCH] persona: refuse a caller that acts for an app with a persona
+ (CMP-AUD-06)
+
+---
+ .../java/com/android/server/uwb/UwbServiceImpl.java  | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/service/java/com/android/server/uwb/UwbServiceImpl.java b/service/java/com/android/server/uwb/UwbServiceImpl.java
+index 58a172e..68a6fdc 100644
+--- a/service/java/com/android/server/uwb/UwbServiceImpl.java
++++ b/service/java/com/android/server/uwb/UwbServiceImpl.java
+@@ -338,6 +338,16 @@ public class UwbServiceImpl extends IUwbAdapter.Stub {
+ 
+     private final PersonaReader mPersona = new PersonaReader();
+ 
++    /** ObliviOS (ADR-208): whether the caller, or an app that it acts for, has a persona: a proxy does not range for one. */
++    private boolean chainHasPersona(AttributionSource source) {
++        for (AttributionSource s = source; s != null; s = s.getNext()) {
++            if (mPersona.hasPersona(s.getUid())) {
++                return true;
++            }
++        }
++        return false;
++    }
++
+     @Override
+     public void openRanging(AttributionSource attributionSource,
+             SessionHandle sessionHandle,
+@@ -346,7 +356,7 @@ public class UwbServiceImpl extends IUwbAdapter.Stub {
+             String chipId) throws RemoteException {
+         enforceUwbPrivilegedPermission();
+         // Audit H9: refuse UWB ranging sessions for apps with a Compartments persona.
+-        if (attributionSource != null && mPersona.hasPersona(attributionSource.getUid())) {
++        if (chainHasPersona(attributionSource)) {
+             throw new SecurityException("UWB ranging permission denied");
+         }
+         chipId = validateChipId(chipId);
+-- 
+2.47.3
+

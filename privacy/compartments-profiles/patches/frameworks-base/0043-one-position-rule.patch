@@ -1,0 +1,148 @@
+From 443c893e6558e9f19cc427a15fffd6c50e00112e Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:24:29 +0100
+Subject: [PATCH] compartments: never answer with the real position while the
+ rule of an app changes (CMP-AUD-03)
+
+---
+ .../com/android/server/TelephonyRegistry.java |  4 ++-
+ .../CompartmentsPolicyService.java            | 27 ++++++++++++++++---
+ .../location/geofence/GeofenceManager.java    |  3 ++-
+ .../location/gnss/GnssManagerService.java     |  4 ++-
+ .../provider/LocationProviderManager.java     | 17 ++++++++++--
+ 5 files changed, 46 insertions(+), 9 deletions(-)
+
+diff --git a/services/core/java/com/android/server/TelephonyRegistry.java b/services/core/java/com/android/server/TelephonyRegistry.java
+index 2769f0b..b6375fc 100644
+--- a/services/core/java/com/android/server/TelephonyRegistry.java
++++ b/services/core/java/com/android/server/TelephonyRegistry.java
+@@ -4854,7 +4854,9 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+         CompartmentsInternal compartments = LocalServices.getService(CompartmentsInternal.class);
+         // An app whose persona has no place, or whose position is withheld for another reason, gets the persona copy as well:
+         // the same rule as GnssManagerService, so a telephony listener cannot read the real cell where the position is refused.
+-        return compartments != null && (compartments.personaFor(uid) != null || compartments.locationWithheld(uid));
++        // ObliviOS (ADR-208): withheld is asked on both sides, so that a change between the two calls cannot pass as neither.
++        return compartments != null && (compartments.locationWithheld(uid) || compartments.personaFor(uid) != null
++                || compartments.locationWithheld(uid));
+     }
+ 
+     /**
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+index 61e7644..1fe996c 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+@@ -563,11 +563,17 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         PersonaFile last = mPersona;
+         String file = MirrorPlan.personaFile(next, mResolver, mSalt, places, country, lat, lon, previous, last);
+         PersonaFile table = PersonaFile.parse(file);
+-        mPersona = table;
+-        mTracks.keySet().removeIf(uid -> table.placeOf(uid) == 0);
+         // ObliviOS (ADR-371): the apps that get no position are the apps that lose the permission, one set for both.
+         Set<AppKey> deny = MirrorPlan.locationDeniedApps(next, mResolver, mSalt, places, country, lat, lon, previous, last);
+-        mWithheld = MirrorPlan.uidsOf(deny, mResolver);
++        Set<Integer> withheld = MirrorPlan.uidsOf(deny, mResolver);
++        // ObliviOS (ADR-208): an app whose rule changes is withheld from before the new table until after it, so that no
++        // reader finds it with neither a persona nor a refusal.
++        Set<Integer> both = new TreeSet<>(mWithheld);
++        both.addAll(withheld);
++        mWithheld = both;
++        mPersona = table;
++        mWithheld = withheld;
++        mTracks.keySet().removeIf(uid -> table.placeOf(uid) == 0);
+         try {
+             writeAtomic(mPersonaFile, file.getBytes(StandardCharsets.US_ASCII), 0644);
+         } finally {
+@@ -1207,7 +1213,20 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         @Override
+         public boolean locationWithheld(int uid) {
+             uid = appUidOf(uid);
+-            return UserHandle.isApp(uid) && mWithheld.contains(uid);
++            if (!UserHandle.isApp(uid)) {
++                return false;
++            }
++            if (mWithheld.contains(uid)) {
++                return true;
++            }
++            // ObliviOS (ADR-208): a persona for which there is no place to give, also before the first apply of a boot.
++            PersonaFile table = mPersona;
++            if (table == null || !table.hasPersona(uid)) {
++                return false;
++            }
++            int placeId = table.placeOf(uid);
++            Places places = placeId == 0 ? null : places();
++            return places == null || places.byId(placeId) == null;
+         }
+ 
+         @Override
+diff --git a/services/core/java/com/android/server/location/geofence/GeofenceManager.java b/services/core/java/com/android/server/location/geofence/GeofenceManager.java
+index e8a0c5a..6dc04df 100644
+--- a/services/core/java/com/android/server/location/geofence/GeofenceManager.java
++++ b/services/core/java/com/android/server/location/geofence/GeofenceManager.java
+@@ -234,7 +234,8 @@ public class GeofenceManager extends
+             com.android.server.compartments.CompartmentsInternal.PersonaView persona =
+                     compartments.personaFor(uid);
+             if (persona == null) {
+-                return location;
++                // asked again: the persona may have gone since the check above
++                return compartments.locationWithheld(uid) ? null : location;
+             }
+             if (mEmergencyHelper.isInEmergency(0)) {
+                 return location;
+diff --git a/services/core/java/com/android/server/location/gnss/GnssManagerService.java b/services/core/java/com/android/server/location/gnss/GnssManagerService.java
+index 90780fe..c593c56 100644
+--- a/services/core/java/com/android/server/location/gnss/GnssManagerService.java
++++ b/services/core/java/com/android/server/location/gnss/GnssManagerService.java
+@@ -290,7 +290,9 @@ public class GnssManagerService implements GnssNative.GnssAssistanceCallbacks {
+      */
+     static boolean hasPersona(CallerIdentity identity) {
+         CompartmentsInternal compartments = LocalServices.getService(CompartmentsInternal.class);
+-        return compartments != null && (compartments.personaFor(identity.getUid()) != null
++        // ObliviOS (ADR-208): withheld is asked on both sides, so that a change between the two calls cannot pass as neither.
++        return compartments != null && (compartments.locationWithheld(identity.getUid())
++                || compartments.personaFor(identity.getUid()) != null
+                 || compartments.locationWithheld(identity.getUid()));
+     }
+ 
+diff --git a/services/core/java/com/android/server/location/provider/LocationProviderManager.java b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
+index d8fc510..c2c77e1 100644
+--- a/services/core/java/com/android/server/location/provider/LocationProviderManager.java
++++ b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
+@@ -1186,6 +1186,12 @@ public class LocationProviderManager extends
+                     if (!standing) {
+                         deliverLocationResult = personaResult(deliverLocationResult, getIdentity());
+                     }
++                    if (deliverLocationResult == null) {  // withheld since the check above: nothing to deliver
++                        if (useWakeLock) {
++                            mWakeLock.release();
++                        }
++                        return;
++                    }
+ 
+                     listener.deliverOnLocationChanged(deliverLocationResult,
+                             useWakeLock ? mWakeLockReleaser : null);
+@@ -2028,13 +2034,20 @@ public class LocationProviderManager extends
+     @Nullable private LocationResult personaResult(@Nullable LocationResult result,
+             CallerIdentity identity) {
+         CompartmentsInternal.PersonaView persona = result == null ? null : persona(identity);
+-        return persona == null ? result : result.map(location -> toPersona(location, persona));
++        if (persona != null) {
++            return result.map(location -> toPersona(location, persona));
++        }
++        // ObliviOS (ADR-208): asked after the persona, which the app may have lost since the check before the delivery.
++        return result == null || !locationWithheld(identity) ? result : null;
+     }
+ 
+     @Nullable private Location personaLocation(@Nullable Location location,
+             CallerIdentity identity) {
+         CompartmentsInternal.PersonaView persona = location == null ? null : persona(identity);
+-        return persona == null ? location : toPersona(location, persona);
++        if (persona != null) {
++            return toPersona(location, persona);
++        }
++        return location == null || !locationWithheld(identity) ? location : null;
+     }
+ 
+     /**
+-- 
+2.47.3
+

@@ -73,7 +73,7 @@ final class AppIndex {
         return platform.contains(keyOf(userId, pkg)) || (userId == 0 && platform.contains(pkg));
     }
 
-    /** ObliviOS (PS-REV-24): the users whose apps a main page may name: user 0 and the App Profile slots listed here
+    /** ObliviOS (ADR-482): the users whose apps a main page may name: user 0 and the App Profile slots listed here
      *  (only for an index loaded by user 0: one loaded for a Private Space lists that space). */
     Set<Integer> users() {
         Set<Integer> out = new HashSet<>();

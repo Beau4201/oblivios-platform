@@ -1,0 +1,62 @@
+From bb488cfecd79e8aabdadee77e52f18a9e14ee3ec Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 18:03:26 +0100
+Subject: [PATCH] sensorservice: read the mode table before the service lock
+ (CMP-REV-17)
+
+sendEvents reads the mode table, which opens the file once a second, while the
+dispatch loops and enable hold mLock. The read is now taken before the lock; a
+second that ends between the two leaves one read under it.
+
+No run: no host test reaches SensorService.
+
+Consumers: threadLoop, processRuntimeSensorEvents and enable are the three places
+that call sendEvents under mLock. SensorDirectConnection configureSensorChannel
+reads the table without mLock.
+Same pattern: the other holders of mLock send no event.
+---
+ services/sensorservice/SensorService.cpp | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/services/sensorservice/SensorService.cpp b/services/sensorservice/SensorService.cpp
+index ce0593a..0c314d0 100644
+--- a/services/sensorservice/SensorService.cpp
++++ b/services/sensorservice/SensorService.cpp
+@@ -68,6 +68,7 @@
+ #include "SensorEventConnection.h"
+ #include "SensorFusion.h"
+ #include "SensorInterface.h"
++#include "SensorModeProduction.h"
+ #include "SensorRecord.h"
+ #include "SensorRegistrationInfo.h"
+ #include "SensorServiceUtils.h"
+@@ -1200,6 +1201,8 @@ bool SensorService::threadLoop() {
+         for (int i = 0; i < count; i++) {
+              mSensorEventBuffer[i].flags = 0;
+         }
++        // ObliviOS (ADR-208): sendEvents reads the mode table; the once-a-second file read is taken here, before mLock
++        sensorModeSource().table();
+         ConnectionSafeAutolock connLock = mConnectionHolder.lock(mLock);
+ 
+         // Poll has returned. Hold a wakelock if one of the events is from a wake up sensor. The
+@@ -1365,6 +1368,8 @@ void SensorService::processRuntimeSensorEvents() {
+     }
+ 
+     if (count) {
++        // ObliviOS (ADR-208): as in threadLoop, the mode table is read before mLock
++        sensorModeSource().table();
+         ConnectionSafeAutolock connLock = mConnectionHolder.lock(mLock);
+ 
+         recordLastValueLocked(mRuntimeSensorEventBuffer, count);
+@@ -2249,6 +2254,8 @@ status_t SensorService::enable(const sp<SensorEventConnection>& connection,
+         return BAD_VALUE;
+     }
+ 
++    // ObliviOS (ADR-208): the flush events sent below read the mode table, which is read before mLock
++    sensorModeSource().table();
+     ConnectionSafeAutolock connLock = mConnectionHolder.lock(mLock);
+     if (mCurrentOperatingMode != NORMAL &&
+         !isInjectionMode(mCurrentOperatingMode) &&
+-- 
+2.47.3
+

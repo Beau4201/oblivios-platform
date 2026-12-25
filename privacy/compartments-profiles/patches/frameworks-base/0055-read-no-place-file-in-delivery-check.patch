@@ -1,0 +1,63 @@
+From c992e17c0d276e58b1b5f7b315f5afbe05f50a3f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 18:00:22 +0100
+Subject: [PATCH] compartments: read no place file while the delivery check is
+ asked (CMP-REV-07)
+
+locationWithheld is asked under the ActivityManager lock. After a failed read of
+the place data every delivery read the file again there; it now answers withheld
+and posts the read.
+
+No run: no host test reaches the service.
+
+Consumers: locationWithheld: true means refuse for all of them.
+BroadcastSkipPolicy hidesNetworkFrom; the hasPersona pair in TelephonyRegistry
+and GnssManagerService; GeofenceManager resolveForCompartments;
+LocationProviderManager locationWithheld, and with it acceptFix, personaResult,
+personaLocation and getLastLocation. CompartmentsInternal declares it.
+Same pattern: personaFor also loads through places() and operatorOf; it is left,
+its callers need the place itself and the data is read at systemReady.
+Doors: personaFor, hasPersona, setAppProfile, removeAppPolicy, isIdentified and
+isSubstituted read no file for this answer and are unchanged.
+Kept: mReadPlaces is a fixed runnable, posted to the handler only while the data
+is not read; nothing is stored.
+Failures: a read that fails leaves mPlacesRead false: the answer stays withheld
+and the next call posts again.
+---
+ .../compartments/CompartmentsPolicyService.java     | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+index 9212a76..1d4927f 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+@@ -123,6 +123,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+     private final Object mPlacesLock = new Object();
+     private volatile boolean mPlacesRead;
+     private volatile Places mPlaces;
++    private final Runnable mReadPlaces = this::places;
+     // Its own lock: the cells are the larger file, and a caller that needs only the places (or the other way round) must not wait
+     // for the parse of the other (the first read of the cells once held mPlacesLock under the ActivityManager lock for 15 s).
+     private final Object mCellsLock = new Object();
+@@ -1270,7 +1271,17 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+                 return false;
+             }
+             int placeId = table.placeOf(uid);
+-            Places places = placeId == 0 ? null : places();
++            if (placeId == 0) {
++                return true;
++            }
++            // ObliviOS (ADR-208): asked under the ActivityManager lock, so the file is never read here; withheld until it is
++            if (!mPlacesRead) {
++                if (!mHandler.hasCallbacks(mReadPlaces)) {
++                    mHandler.post(mReadPlaces);
++                }
++                return true;
++            }
++            Places places = mPlaces;
+             return places == null || places.byId(placeId) == null;
+         }
+ 
+-- 
+2.47.3
+

@@ -1,0 +1,302 @@
+From ecf57ff5da4dab75d696045c783420576272504f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:35:30 +0100
+Subject: [PATCH] settings: tell an app no change of a setting it cannot read
+ (CMP-AUD-08)
+
+An ordinary app reads hidden keys as unset but was still woken by every
+change of them: through an observer, a job's trigger URI, a sync adapter and
+the generation counter of the key. The settings provider now answers in
+LocalServices whether a change is kept from a uid; ContentService and the job
+scheduler's content observer ask it. The owner chose on 2026-12-24 to keep
+announcing the keys apps follow: volume, brightness, zen mode, location mode
+and mobile data.
+
+Still open: the array of counters of one table is shared with every app that
+tracks a key of it, so unnamed change counts of other keys can be read.
+
+Not type-checked and not run on a system.
+
+Consumers: isChangeWithheld: isNotificationWithheld, reached through SettingsNotificationFilter.withholds from ObserverCollector.dispatch and ContentObserverController.onChange. readsRealSettings: isHardenedCaller and isNotificationWithheld. isHardenedCaller: isHiddenFromCaller and the three getAll*Settings, unchanged. getSourceUid is the final source uid of the job.
+Same pattern: the three paths that carry a settings change to an app are observers, job triggers and sync adapters (notifyChange now without sync).
+---
+ .../ContentObserverController.java            | 12 ++++
+ .../SettingsNotificationFilter.java           | 46 ++++++++++++++
+ .../providers/settings/SettingsHardening.java | 27 ++++++++
+ .../providers/settings/SettingsProvider.java  | 61 ++++++++++++++++---
+ .../server/content/ContentService.java        |  8 ++-
+ 5 files changed, 144 insertions(+), 10 deletions(-)
+ create mode 100644 core/java/com/android/internal/compartments/SettingsNotificationFilter.java
+
+diff --git a/apex/jobscheduler/service/java/com/android/server/job/controllers/ContentObserverController.java b/apex/jobscheduler/service/java/com/android/server/job/controllers/ContentObserverController.java
+index 122fe69..d9718ef 100644
+--- a/apex/jobscheduler/service/java/com/android/server/job/controllers/ContentObserverController.java
++++ b/apex/jobscheduler/service/java/com/android/server/job/controllers/ContentObserverController.java
+@@ -33,6 +33,7 @@ import android.util.SparseArray;
+ import android.util.TimeUtils;
+ import android.util.proto.ProtoOutputStream;
+ 
++import com.android.internal.compartments.SettingsNotificationFilter;
+ import com.android.server.AppSchedulingModuleThread;
+ import com.android.server.job.JobSchedulerService;
+ import com.android.server.job.StateControllerProto;
+@@ -229,10 +230,21 @@ public final class ContentObserverController extends StateController {
+                 Slog.i(TAG, "onChange(self=" + selfChange + ") for " + uri
+                         + " when mUri=" + mUri + " mUserId=" + mUserId);
+             }
++            // ObliviOS (ADR-173): the observer is the system's, so ask for each app whose job
++            // would wake; not under the lock, as the answer reads packages and settings.
++            final ArraySet<JobInstance> woken;
++            synchronized (mLock) {
++                woken = new ArraySet<>(mJobs);
++            }
++            woken.removeIf(inst -> SettingsNotificationFilter.withholds(
++                    inst.mJobStatus.getSourceUid(), uri));
+             synchronized (mLock) {
+                 final int N = mJobs.size();
+                 for (int i=0; i<N; i++) {
+                     JobInstance inst = mJobs.valueAt(i);
++                    if (!woken.contains(inst)) {
++                        continue;
++                    }
+                     if (inst.mChangedUris == null) {
+                         inst.mChangedUris = new ArraySet<>();
+                     }
+diff --git a/core/java/com/android/internal/compartments/SettingsNotificationFilter.java b/core/java/com/android/internal/compartments/SettingsNotificationFilter.java
+new file mode 100644
+index 0000000..202a8ee
+--- /dev/null
++++ b/core/java/com/android/internal/compartments/SettingsNotificationFilter.java
+@@ -0,0 +1,46 @@
++/*
++ * Copyright (C) 2026 ObliviOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.internal.compartments;
++
++import android.net.Uri;
++import android.os.Process;
++import android.os.UserHandle;
++
++import com.android.server.LocalServices;
++
++/**
++ * ObliviOS (ADR-173): whether a change of a setting is announced to a uid. The settings provider
++ * registers the answer in LocalServices; whatever passes a change on to an app asks here.
++ *
++ * @hide
++ */
++public interface SettingsNotificationFilter {
++    /** True if the change of this settings URI is kept from the uid. */
++    boolean isWithheld(int uid, Uri uri);
++
++    /** The same for any URI. Before the provider answers, no app is told of a setting. */
++    static boolean withholds(int uid, Uri uri) {
++        if (!"settings".equals(uri.getAuthority())) {
++            return false;
++        }
++        final SettingsNotificationFilter filter =
++                LocalServices.getService(SettingsNotificationFilter.class);
++        return filter == null
++                ? UserHandle.getAppId(uid) >= Process.FIRST_APPLICATION_UID
++                : filter.isWithheld(uid, uri);
++    }
++}
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
+index 55a7441..6e985a9 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
+@@ -1,5 +1,6 @@
+ package com.android.providers.settings;
+ 
++import java.util.List;
+ import java.util.Set;
+ 
+ /**
+@@ -60,8 +61,34 @@ final class SettingsHardening {
+     private static final Set<String> OWN_ENTRY_KEYS = Set.of("enabled_notification_listeners",
+             "enabled_accessibility_services", "enabled_input_methods", "default_input_method");
+ 
++    /**
++     * Keys whose changes an ordinary app is told of although it may not read them (owner,
++     * 2026-12-24): apps follow them and read the value through a framework API. The volume keys
++     * and the mobile data switch of each subscription are matched by their names.
++     */
++    private static final Set<String> FOLLOWED_BY_APPS =
++            Set.of("screen_brightness", "screen_brightness_mode", "zen_mode", "location_mode");
++
+     private SettingsHardening() {}
+ 
++    /**
++     * True if a hardened app is not told of the change of this URI path: table and key. A path
++     * without a key names no setting; a longer one, or one of the config table, is withheld.
++     */
++    static boolean isChangeWithheld(List<String> path) {
++        if (path.size() < 2) {
++            return false;
++        }
++        final String table = path.get(0);
++        final String name = path.get(1);
++        if (path.size() > 2
++                || !("global".equals(table) || "secure".equals(table) || "system".equals(table))) {
++            return true;
++        }
++        return !(isAllowedForApps(name) || isOwnEntryKey(name) || FOLLOWED_BY_APPS.contains(name)
++                || name.startsWith("volume_") || name.matches("mobile_data[0-9]*"));
++    }
++
+     /** True if a hardened app reads the entries of the key that name its own package. */
+     static boolean isOwnEntryKey(String name) {
+         return name != null && OWN_ENTRY_KEYS.contains(name);
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+index 60ca5ce..480cfb1 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+@@ -129,12 +129,14 @@ import android.util.proto.ProtoOutputStream;
+ import com.android.internal.accessibility.util.AccessibilityUtils;
+ import com.android.internal.annotations.GuardedBy;
+ import com.android.internal.annotations.VisibleForTesting;
++import com.android.internal.compartments.SettingsNotificationFilter;
+ import com.android.internal.content.PackageMonitor;
+ import com.android.internal.display.BrightnessUtils;
+ import com.android.internal.display.RefreshRateSettingsUtils;
+ import com.android.internal.os.BackgroundThread;
+ import com.android.internal.util.FrameworkStatsLog;
+ import com.android.providers.settings.SettingsState.Setting;
++import com.android.server.LocalServices;
+ 
+ import com.google.android.collect.Sets;
+ 
+@@ -451,6 +453,7 @@ public class SettingsProvider extends ContentProvider {
+             handler = new Handler(mHandlerThread.getLooper());
+             mSettingsRegistry = new SettingsRegistry(mHandlerThread.getLooper());
+         }
++        LocalServices.addService(SettingsNotificationFilter.class, this::isNotificationWithheld);
+         SettingsState.cacheSystemPackageNamesAndSystemSignature(getContext());
+         synchronized (mLock) {
+             mSettingsRegistry.migrateAllLegacySettingsIfNeededLocked();
+@@ -2581,17 +2584,48 @@ public class SettingsProvider extends ContentProvider {
+         if (UserHandle.getAppId(Binder.getCallingUid()) < Process.FIRST_APPLICATION_UID) {
+             return false;
+         }
+-        final ApplicationInfo ai = getCallingApplicationInfoOrThrow();
+-        if (ai.isSystemApp() || ai.isSignedWithPlatformKey()
+-                || (ai.flags & ApplicationInfo.FLAG_TEST_ONLY) != 0) {
++        return !readsRealSettings(getCallingApplicationInfoOrThrow(),
++                UserHandle.getUserId(Binder.getCallingUid()));
++    }
++
++    private boolean readsRealSettings(ApplicationInfo ai, int userId) {
++        return ai.isSystemApp() || ai.isSignedWithPlatformKey()
++                || (ai.flags & ApplicationInfo.FLAG_TEST_ONLY) != 0
++                || "1".equals(getFreeholdGlobalValue(SettingsHardening.OPEN_SETTING))
++                || SettingsHardening.listContains(
++                        getFreeholdGlobalValue(SettingsHardening.REAL_PACKAGES_SETTING),
++                        userId, ai.packageName);
++    }
++
++    /**
++     * ObliviOS (ADR-173): true if the change of a setting is not announced to the uid, so that an
++     * observer learns no more than a read does. A uid that cannot be looked up is told nothing.
++     */
++    private boolean isNotificationWithheld(int uid, Uri uri) {
++        if (!SettingsHardening.isChangeWithheld(uri.getPathSegments())) {
+             return false;
+         }
+-        if ("1".equals(getFreeholdGlobalValue(SettingsHardening.OPEN_SETTING))) {
++        final int appUid = Process.isSdkSandboxUid(uid)
++                ? Process.getAppUidForSdkSandboxUid(uid) : uid;
++        if (UserHandle.getAppId(appUid) < Process.FIRST_APPLICATION_UID) {
+             return false;
+         }
+-        return !SettingsHardening.listContains(
+-                getFreeholdGlobalValue(SettingsHardening.REAL_PACKAGES_SETTING),
+-                UserHandle.getUserId(Binder.getCallingUid()), ai.packageName);
++        final int userId = UserHandle.getUserId(appUid);
++        try {
++            final String[] packages = mPackageManager.getPackagesForUid(appUid);
++            if (packages != null) {
++                for (String packageName : packages) {
++                    final ApplicationInfo ai =
++                            mPackageManager.getApplicationInfo(packageName, 0, userId);
++                    if (ai != null && readsRealSettings(ai, userId)) {
++                        return false;
++                    }
++                }
++            }
++        } catch (RemoteException e) {
++            Slog.w(LOG_TAG, "Cannot look up uid " + appUid, e);
++        }
++        return true;
+     }
+ 
+     private String getFreeholdGlobalValue(String key) {
+@@ -3083,8 +3117,16 @@ public class SettingsProvider extends ContentProvider {
+         String value = getEffectiveValue(setting, redactedSettingsMap);
+         result.putString(Settings.NameValueTable.VALUE, value);
+ 
++        // ObliviOS (ADR-173): a counter of its own tells a hardened app when a hidden key changes.
++        final boolean hidden = isHiddenFromCaller(name);
++        if (hidden && SettingsHardening.isOwnEntryKey(name)) {
++            // No tracking: the counter would also move with the entries of other apps.
++            return result;
++        }
++
+         synchronized (mLock) {
+-            if ((setting != null && !setting.isNull()) || isSettingPreDefined(name, type)) {
++            if (!hidden
++                    && ((setting != null && !setting.isNull()) || isSettingPreDefined(name, type))) {
+                 // Individual generation tracking for predefined settings even if they are unset
+                 mSettingsRegistry.mGenerationRegistry.addGenerationData(result,
+                         SettingsState.makeKey(type, userId, deviceId), name);
+@@ -4641,7 +4683,8 @@ public class SettingsProvider extends ContentProvider {
+                         final int userId = msg.arg1;
+                         Uri uri = (Uri) msg.obj;
+                         try {
+-                            getContext().getContentResolver().notifyChange(uri, null, true, userId);
++                            // ObliviOS (ADR-173): no sync, which an app's sync adapter would see.
++                            getContext().getContentResolver().notifyChange(uri, null, false, userId);
+                         } catch (SecurityException e) {
+                             Slog.w(LOG_TAG, "Failed to notify for " + userId + ": " + uri, e);
+                         }
+diff --git a/services/core/java/com/android/server/content/ContentService.java b/services/core/java/com/android/server/content/ContentService.java
+index 616e8ab..a2bfa05 100644
+--- a/services/core/java/com/android/server/content/ContentService.java
++++ b/services/core/java/com/android/server/content/ContentService.java
+@@ -80,6 +80,7 @@ import android.util.SparseIntArray;
+ 
+ import com.android.internal.annotations.GuardedBy;
+ import com.android.internal.annotations.VisibleForTesting;
++import com.android.internal.compartments.SettingsNotificationFilter;
+ import com.android.internal.os.BackgroundThread;
+ import com.android.internal.os.BinderDeathDispatcher;
+ import com.android.internal.util.ArrayUtils;
+@@ -587,7 +588,12 @@ public final class ContentService extends IContentService.Stub {
+         public void dispatch() {
+             for (int i = 0; i < collected.size(); i++) {
+                 final Key key = collected.keyAt(i);
+-                final List<Uri> value = collected.valueAt(i);
++                // ObliviOS (ADR-173): a change of a setting an app cannot read is not told to it.
++                final List<Uri> value = new ArrayList<>(collected.valueAt(i));
++                value.removeIf(uri -> SettingsNotificationFilter.withholds(key.uid, uri));
++                if (value.isEmpty()) {
++                    continue;
++                }
+ 
+                 boolean hasSettingsUri = false;
+                 for (Uri uri : value) {
+-- 
+2.47.3
+

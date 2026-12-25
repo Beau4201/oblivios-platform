@@ -1,0 +1,78 @@
+From 8a8d7133e8de4e77632475b39b5ee33b0ff3de18 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:20:32 +0100
+Subject: [PATCH] compartments: take location from the same apps that are given
+ no position (CMP-AUD-04)
+
+---
+ .../CompartmentsPolicyService.java            |  6 +++---
+ .../server/compartments/MirrorPlan.java       | 21 +++++++++++++++----
+ 2 files changed, 20 insertions(+), 7 deletions(-)
+
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+index 2011216..61e7644 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+@@ -565,9 +565,9 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         PersonaFile table = PersonaFile.parse(file);
+         mPersona = table;
+         mTracks.keySet().removeIf(uid -> table.placeOf(uid) == 0);
+-        Set<AppKey> deny = new TreeSet<>(MirrorPlan.locationBlockedApps(next, mResolver));
+-        deny.addAll(MirrorPlan.locationUnresolvedApps(next, mResolver, mSalt, places, country, lat, lon, previous, last));
+-        mWithheld = MirrorPlan.locationWithheldAppIds(next, mResolver, mSalt, places, country, lat, lon, previous, last);
++        // ObliviOS (ADR-371): the apps that get no position are the apps that lose the permission, one set for both.
++        Set<AppKey> deny = MirrorPlan.locationDeniedApps(next, mResolver, mSalt, places, country, lat, lon, previous, last);
++        mWithheld = MirrorPlan.uidsOf(deny, mResolver);
+         try {
+             writeAtomic(mPersonaFile, file.getBytes(StandardCharsets.US_ASCII), 0644);
+         } finally {
+diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
+index 01e7214..6a53ce1 100644
+--- a/services/core/java/com/android/server/compartments/MirrorPlan.java
++++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
+@@ -176,7 +176,7 @@ final class MirrorPlan {
+             }
+         }
+         Collection<AppKey> system = r.platformApps();
+-        // ObliviOS (ADR-462): an app of a space without an entry has the sensors of its space, not those of the "d" line
++        // ObliviOS (PS-11): an app of a space without an entry has the sensors of its space, not those of the "d" line
+         Set<AppKey> platform = new TreeSet<>(system);
+         for (AppKey k : r.installedApps()) {
+             if (s.isSpace(k.userId) && !platform.contains(k)) {
+@@ -441,9 +441,22 @@ final class MirrorPlan {
+      */
+     static Set<Integer> locationWithheldAppIds(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
+             double lon, PolicyStore before, PersonaFile table) {
++        return uidsOf(locationDeniedApps(s, r, salt, places, country, lat, lon, before, table), r);
++    }
++
++    /**
++     * The {@code (userId, pkg)} apps that lose their location permissions and are given no position at delivery: one set for
++     * both, because {@code ACCESS_MEDIA_LOCATION} has no gate but the permission.
++     */
++    static Set<AppKey> locationDeniedApps(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
++            double lon, PolicyStore before, PersonaFile table) {
+         Set<AppKey> apps = new TreeSet<>(locationBlockedApps(s, r));
+-        apps.addAll(personaLessApps(s, r, salt, places, country, lat, lon, before, table));
+-        return uidsOf(apps, r);
++        for (AppKey k : personaLessApps(s, r, salt, places, country, lat, lon, before, table)) {
++            if (ordinaryAppUid(r.uidOf(k.userId, k.pkg)) >= 0) {
++                apps.add(k);  // never a system uid: its permissions are not an app's to lose
++            }
++        }
++        return apps;
+     }
+ 
+     /**
+@@ -484,7 +497,7 @@ final class MirrorPlan {
+         return uidsOf(personaLessApps(s, r, salt, places, country, lat, lon, before, table), r);
+     }
+ 
+-    private static Set<Integer> uidsOf(Set<AppKey> apps, UidResolver r) {
++    static Set<Integer> uidsOf(Set<AppKey> apps, UidResolver r) {
+         Set<Integer> out = new TreeSet<>();
+         for (AppKey k : apps) {
+             int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));
+-- 
+2.47.3
+

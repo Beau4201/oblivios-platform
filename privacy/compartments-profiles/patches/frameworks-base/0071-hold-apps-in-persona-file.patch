@@ -1,0 +1,174 @@
+From c11564b246cdd5f25764ab406e4dab421e271c63 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 21:52:19 +0100
+Subject: [PATCH] compartments: hold apps in the persona file before an apply
+ (CMP-REV-37)
+
+The telephony, Wi-Fi, Bluetooth and UWB processes ask only the persona file which app has a persona. An apply that failed before writing it left a newly substituted app uncovered there.
+
+holdBack writes the last applied table with a line without a place for each substituted app that it lacks. An app without a place loses the location permission when an apply fails, whether or not a line names it.
+
+Consumers: uncoveredApps by takeFromUncovered; holdingFile by writeHoldingFile; writeHoldingFile by holdBack; holdBack by applyMirrors; loadPersona by the constructor; mWritten by takeFromUncovered and the restore gate of applyPersona.
+Same pattern: the sensor file and the loopback list are other files read by other processes; each is written in its own step and stays old only when that write fails. Not changed here.
+---
+ .../CompartmentsPolicyService.java            | 48 +++++++++++++++----
+ .../server/compartments/MirrorPlan.java       | 30 ++++++++++--
+ 2 files changed, 66 insertions(+), 12 deletions(-)
+
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+index 652bec6..1b32dd3 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+@@ -140,8 +140,12 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+      * ({@link #holdBack}).
+      */
+     private volatile PolicyView mView = new PolicyView(null, Collections.emptySet()).holdingAll();
+-    /** The table of the persona file as it is on disk, which the other processes read; null without one. Guarded by mLock. */
++    /**
++     * The table of the last apply that was written to the persona file, which the other processes read, and its text; both null
++     * without one. A holding file ({@link #writeHoldingFile}) adds lines to the file and changes neither. Guarded by mLock.
++     */
+     private PersonaFile mWritten;
++    private String mWrittenText;
+     /** The country that the persona table was last made for; "" while the phone's country is not known. */
+     private volatile String mCountry = "";
+     private final ConcurrentHashMap<Integer, Track> mTracks = new ConcurrentHashMap<>();
+@@ -187,7 +191,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         mSalt = loadSalt(new File(mDir, "salt"));
+         // ObliviOS (ADR-462): a Private Space has defaults of its own (ADR-466); every copy of the store keeps them
+         mStore = loadStore().withSpaces(CompartmentsPolicyService::isPrivateSpace);
+-        mWritten = loadPersona();
++        loadPersona();
+         mView = new PolicyView(mWritten, Collections.emptySet()).holdingAll();
+         LocalServices.addService(CompartmentsInternal.class, new Internal());
+     }
+@@ -514,8 +518,9 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+ 
+     /**
+      * Takes away what the rules of {@code next} take away before anything of the apply can fail: in the view that this process
+-     * answers from, and the location permission of the blocked apps, which the other processes check. {@link #applyPersona}
+-     * replaces the view; when it does not get there, this one stays until a retry does. The caller holds mLock.
++     * answers from, in the persona file that the other processes read, and the location permission of the blocked apps.
++     * {@link #applyPersona} replaces the view and the file; when it does not get there, these stay until a retry does. The
++     * caller holds mLock.
+      */
+     private void holdBack(PolicyStore next) {
+         try {
+@@ -524,9 +529,26 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+             mView = mView.holdingAll();
+             throw e;
+         }
++        writeHoldingFile(next);
+         revokeLocation(MirrorPlan.locationBlockedApps(next, mResolver));
+     }
+ 
++    /**
++     * The telephony, Wi-Fi, Bluetooth and UWB code ask only the persona file which app has a persona: a substituted app that it
++     * lacks gets a line without a place (ADR-208). A write that fails is logged; those processes then keep the file that they
++     * had, and the view and the permissions hold all the same. The caller holds mLock.
++     */
++    private void writeHoldingFile(PolicyStore next) {
++        try {
++            String file = MirrorPlan.holdingFile(next, mResolver, mWrittenText);
++            if (file != null) {
++                writeAtomic(mPersonaFile, file.getBytes(StandardCharsets.US_ASCII), 0644);
++            }
++        } catch (RuntimeException e) {
++            Slog.w(TAG, "holding file failed: " + e.getClass().getSimpleName());
++        }
++    }
++
+     /**
+      * Brings the enforcement points in line with {@code next}: first {@link #holdBack}, then the mirrors. Each mirror stands
+      * alone: a failure in one is logged by class name and does not stop the others. {@code full} re-applies
+@@ -627,6 +649,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         try {
+             writeAtomic(mPersonaFile, file.getBytes(StandardCharsets.US_ASCII), 0644);
+             mWritten = table;
++            mWrittenText = file;
+         } finally {
+             revokeLocation(deny);
+             // ObliviOS (ADR-208): nothing is given back while the other processes still read an older file
+@@ -1456,17 +1479,24 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         return user != null && user.isPrivateProfile();
+     }
+ 
+-    /** The table that the last run wrote, so that a persona survives a restart; null when there is none or it is unreadable. */
+-    private PersonaFile loadPersona() {
++    /**
++     * Reads the table that the last run wrote into {@link #mWritten}, so that a persona survives a restart; it stays null when
++     * there is none or it is unreadable.
++     */
++    private void loadPersona() {
+         try {
+             if (!mPersonaFile.exists()) {
+-                return null;
++                return;
+             }
+             byte[] data = mPersonaFile.readFully();
+-            return data.length > MAX_STORE_BYTES ? null : PersonaFile.parse(new String(data, StandardCharsets.US_ASCII));
++            if (data.length > MAX_STORE_BYTES) {
++                return;
++            }
++            String text = new String(data, StandardCharsets.US_ASCII);
++            mWritten = PersonaFile.parse(text);
++            mWrittenText = text;
+         } catch (IOException | RuntimeException e) {
+             Slog.w(TAG, "persona file unreadable: " + e.getClass().getSimpleName());
+-            return null;
+         }
+     }
+ 
+diff --git a/services/core/java/com/android/server/compartments/MirrorPlan.java b/services/core/java/com/android/server/compartments/MirrorPlan.java
+index 37f0623..b7829f8 100644
+--- a/services/core/java/com/android/server/compartments/MirrorPlan.java
++++ b/services/core/java/com/android/server/compartments/MirrorPlan.java
+@@ -490,18 +490,42 @@ final class MirrorPlan {
+     }
+ 
+     /**
+-     * The substituted ordinary apps that {@code table} does not cover: all of them without a table. Never a system uid: its
+-     * permissions are not an app's to lose.
++     * The substituted ordinary apps that {@code table} gives no place: all of them without a table. A line without a place
++     * does not count: such an app gets no position and so loses the permission, as in an apply (ADR-371). Never a system uid:
++     * its permissions are not an app's to lose.
+      */
+     static Set<AppKey> uncoveredApps(PolicyStore s, UidResolver r, PersonaFile table) {
+         Set<AppKey> apps = locationSubstitutedApps(s, r);
+         apps.removeIf(k -> {
+             int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));
+-            return uid < 0 || table != null && table.hasPersona(uid);
++            return uid < 0 || table != null && table.placeOf(uid) > 0;
+         });
+         return apps;
+     }
+ 
++    /**
++     * The persona file that holds the substituted apps until an apply writes their table: the text {@code written}, or an empty
++     * table without one, and a line without a place for each ordinary app uid that is substituted and that it lacks. Null when
++     * it lacks none. It needs no place data or country. Throws when the readers would refuse the result: they keep the file
++     * that they have then.
++     */
++    static String holdingFile(PolicyStore s, UidResolver r, String written) {
++        PersonaFile table = written == null ? null : PersonaFile.parse(written);
++        Set<Integer> lacking = uidsOf(locationSubstitutedApps(s, r), r);
++        lacking.removeIf(uid -> table != null && table.hasPersona(uid));
++        if (lacking.isEmpty()) {
++            return null;
++        }
++        StringBuilder file = new StringBuilder(
++                written != null ? written : PersonaFile.format(0L, Collections.emptyMap()));
++        for (int uid : lacking) {
++            file.append("n ").append(uid).append('\n');
++        }
++        String made = file.toString();
++        PersonaFile.parse(made);
++        return made;
++    }
++
+     /** User-0 packages whose location is substituted but that have no place. */
+     static Set<String> personaLessPackages(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
+             double lon, PolicyStore before, PersonaFile table) {
+-- 
+2.47.3
+

@@ -1,0 +1,30 @@
+From 90286abcfd5c80498b46fdc1013a0e836a9ae961 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 05:28:48 +0100
+Subject: [PATCH] telephony: ask whether the position is withheld on both sides
+ of the persona question (CMP-AUD-05)
+
+---
+ .../core/java/com/android/server/TelephonyRegistry.java     | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/TelephonyRegistry.java b/services/core/java/com/android/server/TelephonyRegistry.java
+index 8ce6f8f..b199d8f 100644
+--- a/services/core/java/com/android/server/TelephonyRegistry.java
++++ b/services/core/java/com/android/server/TelephonyRegistry.java
+@@ -4475,8 +4475,10 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+         if (compartments == null) {
+             return null;
+         }
+-        // Runs under the ActivityManager lock: only the two reads that load nothing of the place data.
+-        return (uid, extras) -> compartments.locationWithheld(uid) || compartments.hasPersona(uid) ? personaExtras : extras;
++        // Runs under the ActivityManager lock: only reads that load nothing of the place data. Withheld is asked on both
++        // sides, so that a change of the rule between the calls cannot pass as neither.
++        return (uid, extras) -> compartments.locationWithheld(uid) || compartments.hasPersona(uid)
++                || compartments.locationWithheld(uid) ? personaExtras : extras;
+     }
+ 
+     private static void sendServiceState(BiFunction<Integer, Bundle, Bundle> filter, Intent intent, String[] required,
+-- 
+2.47.3
+

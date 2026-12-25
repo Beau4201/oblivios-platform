@@ -63,6 +63,10 @@ public:
         return std::atomic_load(&mTable);
     }
 
+    // The table that was read last, without a look at the file: for code that can run under a service lock. Never null.
+    // Each caller of that code calls table() before it takes the lock.
+    std::shared_ptr<const SensorModeTable> cached() const { return std::atomic_load(&mTable); }
+
 private:
     static constexpr off_t kMaxFileBytes = 256 * 1024;
 

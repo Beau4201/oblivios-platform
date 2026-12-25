@@ -176,7 +176,7 @@ final class MirrorPlan {
             }
         }
         Collection<AppKey> system = r.platformApps();
-        // ObliviOS (PS-11): an app of a space without an entry has the sensors of its space, not those of the "d" line
+        // ObliviOS (ADR-462): an app of a space without an entry has the sensors of its space, not those of the "d" line
         Set<AppKey> platform = new TreeSet<>(system);
         for (AppKey k : r.installedApps()) {
             if (s.isSpace(k.userId) && !platform.contains(k)) {
@@ -441,9 +441,22 @@ final class MirrorPlan {
      */
     static Set<Integer> locationWithheldAppIds(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
             double lon, PolicyStore before, PersonaFile table) {
+        return uidsOf(locationDeniedApps(s, r, salt, places, country, lat, lon, before, table), r);
+    }
+
+    /**
+     * The {@code (userId, pkg)} apps that lose their location permissions and are given no position at delivery: one set for
+     * both, because {@code ACCESS_MEDIA_LOCATION} has no gate but the permission.
+     */
+    static Set<AppKey> locationDeniedApps(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
+            double lon, PolicyStore before, PersonaFile table) {
         Set<AppKey> apps = new TreeSet<>(locationBlockedApps(s, r));
-        apps.addAll(personaLessApps(s, r, salt, places, country, lat, lon, before, table));
-        return uidsOf(apps, r);
+        for (AppKey k : personaLessApps(s, r, salt, places, country, lat, lon, before, table)) {
+            if (ordinaryAppUid(r.uidOf(k.userId, k.pkg)) >= 0) {
+                apps.add(k);  // never a system uid: its permissions are not an app's to lose
+            }
+        }
+        return apps;
     }
 
     /**
@@ -466,6 +479,53 @@ final class MirrorPlan {
         return apps;
     }
 
+    /**
+     * The {@code (userId, pkg)} apps whose rule substitutes the location, as far as that is known without place data: the apps
+     * with an entry, and those without one under an Isolated default.
+     */
+    static Set<AppKey> locationSubstitutedApps(PolicyStore s, UidResolver r) {
+        Set<AppKey> apps = personaLessApps(s, r, 0L, null, "", Double.NaN, Double.NaN, null, null);
+        apps.removeIf(k -> s.value(k.userId, k.pkg, Cls.LOCATION) != Value.SUBSTITUTE);
+        return apps;
+    }
+
+    /**
+     * The substituted ordinary apps that {@code table} gives no place: all of them without a table. A line without a place
+     * does not count: such an app gets no position and so loses the permission, as in an apply (ADR-371). Never a system uid:
+     * its permissions are not an app's to lose.
+     */
+    static Set<AppKey> uncoveredApps(PolicyStore s, UidResolver r, PersonaFile table) {
+        Set<AppKey> apps = locationSubstitutedApps(s, r);
+        apps.removeIf(k -> {
+            int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));
+            return uid < 0 || table != null && table.placeOf(uid) > 0;
+        });
+        return apps;
+    }
+
+    /**
+     * The persona file that holds the substituted apps until an apply writes their table: the text {@code written}, or an empty
+     * table without one, and a line without a place for each ordinary app uid that is substituted and that it lacks. Null when
+     * it lacks none. It needs no place data or country. Throws when the readers would refuse the result: they keep the file
+     * that they have then.
+     */
+    static String holdingFile(PolicyStore s, UidResolver r, String written) {
+        PersonaFile table = written == null ? null : PersonaFile.parse(written);
+        Set<Integer> lacking = uidsOf(locationSubstitutedApps(s, r), r);
+        lacking.removeIf(uid -> table != null && table.hasPersona(uid));
+        if (lacking.isEmpty()) {
+            return null;
+        }
+        StringBuilder file = new StringBuilder(
+                written != null ? written : PersonaFile.format(0L, Collections.emptyMap()));
+        for (int uid : lacking) {
+            file.append("n ").append(uid).append('\n');
+        }
+        String made = file.toString();
+        PersonaFile.parse(made);
+        return made;
+    }
+
     /** User-0 packages whose location is substituted but that have no place. */
     static Set<String> personaLessPackages(PolicyStore s, UidResolver r, long salt, Places places, String country, double lat,
             double lon, PolicyStore before, PersonaFile table) {
@@ -484,7 +544,7 @@ final class MirrorPlan {
         return uidsOf(personaLessApps(s, r, salt, places, country, lat, lon, before, table), r);
     }
 
-    private static Set<Integer> uidsOf(Set<AppKey> apps, UidResolver r) {
+    static Set<Integer> uidsOf(Set<AppKey> apps, UidResolver r) {
         Set<Integer> out = new TreeSet<>();
         for (AppKey k : apps) {
             int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));

@@ -1,0 +1,29 @@
+From 60648fa8ae827de48bd017f130c719869187b87f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 19:18:32 +0100
+Subject: [PATCH] compartments: name the two answers that are asked off the UI
+ thread (CMP-REV-21)
+
+The comment read as if no Binder answer was asked on the UI thread, and resolveActivity above it is.
+
+No run: a comment only. Consumers: none. Same pattern: none.
+---
+ .../settings/spa/app/appinfo/AppCompartmentsPreference.kt       | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt b/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
+index 1a1a2c8..0f9b2a5 100644
+--- a/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
++++ b/src/com/android/settings/spa/app/appinfo/AppCompartmentsPreference.kt
+@@ -70,7 +70,7 @@ fun AppCompartmentsPreference(app: ApplicationInfo) {
+     val available = remember(intent) {
+         context.packageManager.resolveActivity(intent, PackageManager.MATCH_SYSTEM_ONLY) != null
+     }
+-    // ObliviOS (ADR-208): both answers come over Binder, so neither is asked on the UI thread
++    // ObliviOS (ADR-208): the slot answer here and the identity below come over Binder and are asked off the UI thread
+     val isAppSlot by produceState(false, appUserId) {
+         value = appUserId != UserHandle.USER_SYSTEM &&
+             withContext(Dispatchers.IO) { isAppSlotUser(context, appUserId) }
+-- 
+2.47.3
+

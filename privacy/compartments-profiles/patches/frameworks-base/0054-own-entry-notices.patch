@@ -1,0 +1,218 @@
+From c0cfd791d451fbed14ba993bdbfdd4a550c01ed0 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 16:38:01 +0100
+Subject: [PATCH] settings: tell a package of a change of its own entries only
+ (CMP-AUD-25)
+
+The four list settings were announced to every hardened app, so a change of
+another app's entry woke it. The provider now keeps, per owning user and list,
+what the last change turned into what, noted from the load of the user's
+settings, and announces to a package whose entries differ. Two changes within a
+second are compared as one.
+
+Host check in privacy/linkability/test (40 of 40 mutants). The provider is type
+checked with a planted error; no run reaches it.
+
+Consumers: isNotificationWithheld is registered once, onCreate, and asked by
+ContentService.dispatch and ContentObserverController, outside their locks;
+isChangeWithheld has that one caller. notifyForSettingsChange runs under mLock
+from insert, update, delete and reset. ensureSettingsForUserAndDeviceLocked
+(onCreate, ACTION_USER_ADDED, getOrCreateSettingsStateLocked) now seeds the
+lists. removeUserAndDeviceStateLocked (user removed, virtual device closed,
+legacy migration, failed upgrade) drops them for the default device; the next
+load seeds again. Announced, next, seen and changedFor are new, called only here.
+Same pattern: isAllowedForApps and isHiddenFromCaller are unchanged; the
+generation counter gives these keys no tracking already (0046).
+---
+ .../providers/settings/SettingsHardening.java | 45 +++++++++++++++++--
+ .../providers/settings/SettingsProvider.java  | 42 ++++++++++++++++-
+ 2 files changed, 83 insertions(+), 4 deletions(-)
+
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
+index 6e985a9..81be258 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
+@@ -1,6 +1,7 @@
+ package com.android.providers.settings;
+ 
+ import java.util.List;
++import java.util.Objects;
+ import java.util.Set;
+ 
+ /**
+@@ -58,7 +59,7 @@ final class SettingsHardening {
+      * enabled as a keyboard; hidden, they show a "grant access" screen for ever. The whole value
+      * names the other apps of the user and stays hidden.
+      */
+-    private static final Set<String> OWN_ENTRY_KEYS = Set.of("enabled_notification_listeners",
++    static final Set<String> OWN_ENTRY_KEYS = Set.of("enabled_notification_listeners",
+             "enabled_accessibility_services", "enabled_input_methods", "default_input_method");
+ 
+     /**
+@@ -73,7 +74,9 @@ final class SettingsHardening {
+ 
+     /**
+      * True if a hardened app is not told of the change of this URI path: table and key. A path
+-     * without a key names no setting; a longer one, or one of the config table, is withheld.
++     * without a key names no setting; a longer one, or one of the config table, is withheld. A
++     * list setting counts as withheld: the provider tells a package of a change of its own
++     * entries (see {@link Announced}).
+      */
+     static boolean isChangeWithheld(List<String> path) {
+         if (path.size() < 2) {
+@@ -85,7 +88,7 @@ final class SettingsHardening {
+                 || !("global".equals(table) || "secure".equals(table) || "system".equals(table))) {
+             return true;
+         }
+-        return !(isAllowedForApps(name) || isOwnEntryKey(name) || FOLLOWED_BY_APPS.contains(name)
++        return !(isAllowedForApps(name) || FOLLOWED_BY_APPS.contains(name)
+                 || name.startsWith("volume_") || name.matches("mobile_data[0-9]*"));
+     }
+ 
+@@ -118,6 +121,42 @@ final class SettingsHardening {
+         return own == null ? null : own.toString();
+     }
+ 
++    /**
++     * ObliviOS (ADR-173): what the last change of a list setting turned into what, so that a
++     * package is told of a change of its own entries and of no other.
++     */
++    static final class Announced {
++        /** A change this soon after the last one keeps its "before", so neither notice is lost. */
++        private static final long MERGE_MS = 1000;
++
++        private final String before;
++        private final String now;
++        private final long at;
++
++        private Announced(String before, String now, long at) {
++            this.before = before;
++            this.now = now;
++            this.at = at;
++        }
++
++        /** The value that a hardened app was answered from, for a list not changed since boot. */
++        static Announced seen(String value) {
++            return new Announced(value, value, 0);
++        }
++
++        /** After a change to value at time at; last is null for a list nobody read or changed. */
++        static Announced next(Announced last, String value, long at) {
++            final String before =
++                    last == null ? null : at - last.at < MERGE_MS ? last.before : last.now;
++            return new Announced(before, value, at);
++        }
++
++        /** True if the entries of packageName differ between the two values. */
++        boolean changedFor(String packageName) {
++            return !Objects.equals(ownEntries(before, packageName), ownEntries(now, packageName));
++        }
++    }
++
+     /** True if a hardened app may read the key. */
+     static boolean isAllowedForApps(String name) {
+         return name != null && ALLOWED_FOR_APPS.contains(name);
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+index 4aab113..eca7e9c 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+@@ -104,6 +104,7 @@ import android.os.RemoteCallback;
+ import android.os.RemoteException;
+ import android.os.SELinux;
+ import android.os.ServiceManager;
++import android.os.SystemClock;
+ import android.os.SystemConfigManager;
+ import android.os.SystemProperties;
+ import android.os.UserHandle;
+@@ -165,6 +166,7 @@ import java.util.HashSet;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Set;
++import java.util.concurrent.ConcurrentHashMap;
+ import java.util.regex.Pattern;
+ 
+ import javax.crypto.Mac;
+@@ -400,6 +402,12 @@ public class SettingsProvider extends ContentProvider {
+ 
+     private final Object mLock = new Object();
+ 
++    /**
++     * ObliviOS (ADR-173): per owning user and list setting, what its last change turned into
++     * what. Written under mLock, read by the notice filter without it.
++     */
++    private final Map<String, SettingsHardening.Announced> mAnnounced = new ConcurrentHashMap<>();
++
+     @GuardedBy("mLock")
+     private RemoteCallback mConfigMonitorCallback;
+ 
+@@ -2617,13 +2625,22 @@ public class SettingsProvider extends ContentProvider {
+             return false;
+         }
+         final int userId = UserHandle.getUserId(appUid);
++        // ObliviOS (ADR-173): a change of a list setting is told to a package whose own entries
++        // changed. The path is table and key.
++        final List<String> path = uri.getPathSegments();
++        final SettingsHardening.Announced list =
++                path.size() == 2 && "secure".equals(path.get(0))
++                        ? mAnnounced.get(resolveOwningUserIdForSecureSetting(userId, path.get(1))
++                                + "/" + path.get(1))
++                        : null;
+         try {
+             final String[] packages = mPackageManager.getPackagesForUid(appUid);
+             if (packages != null) {
+                 for (String packageName : packages) {
+                     final ApplicationInfo ai =
+                             mPackageManager.getApplicationInfo(packageName, 0, userId);
+-                    if (ai != null && readsRealSettings(ai, userId)) {
++                    if (ai != null && (readsRealSettings(ai, userId)
++                            || (list != null && list.changedFor(packageName)))) {
+                         return false;
+                     }
+                 }
+@@ -3938,6 +3955,16 @@ public class SettingsProvider extends ContentProvider {
+                             + " with immutable value " + immutableValue);
+                 }
+             }
++
++            // ObliviOS (ADR-173): the lists as apps are answered from them, so that the first
++            // change after this load is compared with something.
++            if (deviceId == Context.DEVICE_ID_DEFAULT) {
++                for (String name : SettingsHardening.OWN_ENTRY_KEYS) {
++                    mAnnounced.putIfAbsent(userId + "/" + name, SettingsHardening.Announced.seen(
++                            SettingsRegistry.this.getSettingsLocked(SETTINGS_TYPE_SECURE, userId,
++                                    deviceId).getSettingLocked(name).getValue()));
++                }
++            }
+             return true;
+         }
+ 
+@@ -3981,6 +4008,10 @@ public class SettingsProvider extends ContentProvider {
+         public void removeUserAndDeviceStateLocked(int userId, int deviceId, boolean permanently) {
+             // We always keep the global settings in memory.
+ 
++            if (deviceId == Context.DEVICE_ID_DEFAULT) {
++                mAnnounced.keySet().removeIf(id -> id.startsWith(userId + "/"));
++            }
++
+             // Nuke system settings.
+             final long systemKey = makeKey(SETTINGS_TYPE_SYSTEM, userId, deviceId);
+             final SettingsState systemSettingsState = mSettingsStates.get(systemKey);
+@@ -4504,6 +4535,15 @@ public class SettingsProvider extends ContentProvider {
+             // Increment the generation first, so observers always see the new value
+             mGenerationRegistry.incrementGeneration(key, name);
+ 
++            // ObliviOS (ADR-173): keep what a list turned into what, before the notice goes out.
++            if (isSecureSettingsKey(key) && SettingsHardening.isOwnEntryKey(name)
++                    && SettingsState.getDeviceIdFromKey(key) == Context.DEVICE_ID_DEFAULT) {
++                final String id = SettingsState.getUserIdFromKey(key) + "/" + name;
++                mAnnounced.put(id, SettingsHardening.Announced.next(mAnnounced.get(id),
++                        mSettingsStates.get(key).getSettingLocked(name).getValue(),
++                        SystemClock.elapsedRealtime()));
++            }
++
+             if (isGlobalSettingsKey(key) || isConfigSettingsKey(key)) {
+                 final long token = Binder.clearCallingIdentity();
+                 try {
+-- 
+2.47.3
+

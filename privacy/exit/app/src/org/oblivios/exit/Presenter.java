@@ -139,7 +139,7 @@ public final class Presenter {
     }
 
     /**
-     * ObliviOS (PS-REV-24, AP-REV-03): every (app, company) pair with "show my address" in a user of {@code users}
+     * ObliviOS (ADR-482): every (app, company) pair with "show my address" in a user of {@code users}
      * (user 0 and its App Profile slots), sorted by package, user and company. A user outside the set, a Private Space
      * among them, is not listed: its package names never reach the main pages.
      */
@@ -161,7 +161,7 @@ public final class Presenter {
     }
 
     /**
-     * ObliviOS (PS-REV-24): temporary speed-guard promotions of the users in {@code users} (user 0 and its App Profile
+     * ObliviOS (ADR-482): temporary speed-guard promotions of the users in {@code users} (user 0 and its App Profile
      * slots); the promotion of an app in any other user, a Private Space among them, is not listed.
      */
     public static List<Status.Promoted> ownerPromotions(List<Status.Promoted> promotions, Set<Integer> users) {

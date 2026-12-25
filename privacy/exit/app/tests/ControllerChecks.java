@@ -43,6 +43,8 @@ public final class ControllerChecks {
         /** The country of the place of each Isolated app, and the country of the user. */
         final Map<String, String> places = new TreeMap<>();
         boolean placesUnreadable;
+        /** The apps the platform was asked about last. */
+        java.util.Set<String> placesAsked;
         String own = "NL";
         long netId = 101;
         /** Whether the platform still holds the Tor network; a registration sets it again unless {@link #registerLeavesDead}. */
@@ -171,7 +173,8 @@ public final class ControllerChecks {
             }
 
             @Override
-            public Map<String, String> placeCountries() {
+            public Map<String, String> placeCountries(java.util.Set<String> torApps) {
+                placesAsked = new java.util.TreeSet<>(torApps);
                 return placesUnreadable ? null : places;
             }
 
@@ -546,6 +549,8 @@ public final class ControllerChecks {
         w.controller.tick(0);
         inOrder(w, 0, "daemon.setPolicy", "daemon.setCountry:10100/ES", "net.register");
         check(w.count("daemon.setCountry") == 1, "only the place abroad is sent: " + w.log);
+        // CMP-AUD-10: every app on Tor is asked for, with an entry in the policy service or not.
+        check(w.placesAsked.equals(w.choices.torApps()) && w.placesAsked.size() == 2, "the apps on Tor are asked: " + w.placesAsked);
         // Nothing changed: nothing is sent, on a change or on a poll.
         int mark = w.log.size();
         w.controller.changed(1000);
@@ -921,6 +926,22 @@ public final class ControllerChecks {
         w.controller.release(10100, 7, 35000);
         check(w.indexOf("daemon.release", mark) < 0, "no daemon, no release call: " + w.log.subList(mark, w.log.size()));
         check(ExitController.PROMOTION_STALE_MS == 10000, "two polls");
+    }
+
+    /** CMP-AUD-11: what the daemon reports for an app's SDK sandbox is told and listed as the app's. */
+    private static void sandboxReports() {
+        World w = world();
+        w.choices.set("org.a.one", Choices.Choice.TOR);
+        w.controller.start(0);
+        w.controller.tick(0);
+        w.nextFailures.add(new DaemonApi.Failure(20100, 7, 3));
+        w.nextPromotions.add(new DaemonApi.Promotion(20101, 9, true));
+        w.nextPromotions.add(new DaemonApi.Promotion(1120100, 4, true));
+        w.controller.tick(5000);
+        check(w.count("notify:10100/7") == 1 && w.count("notify:20100") == 0, "a sandbox failure is the app's: " + w.log);
+        check(w.count("promoted:10101/9") == 1 && w.count("promoted:1110100/4") == 1 && w.count("promoted:20101") == 0,
+                "a sandbox promotion is the app's, in its own user: " + w.log);
+        check(w.last.promotions.toString().equals("[10101/9, 1110100/4]"), "listed under the app: " + w.last.promotions);
     }
 
     private static void refusedRequests() {
@@ -1431,6 +1452,7 @@ public final class ControllerChecks {
         listFailureFailsClosed();
         failuresAndLadder();
         promotions();
+        sandboxReports();
         refusedRequests();
         warnings();
         daemonClient();

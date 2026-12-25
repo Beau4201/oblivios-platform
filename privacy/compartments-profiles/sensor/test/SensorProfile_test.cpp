@@ -146,11 +146,14 @@ static void table() {
         CHECK(x.modeFor(10100) == SensorMode::FOLDED);
     }
     std::string many = "s 0000000000000001\nd FOLDED\n";
-    for (int i = 0; i < 8190; i++) many += "a " + std::to_string(10000 + i) + " RAW\n";
+    for (int i = 0; i < 8193; i++) many += "a " + std::to_string(10000 + i) + " RAW\n";
     SensorModeTable full;
-    CHECK(full.parse(many));                       // 8192 lines
-    many += "a 19999 RAW\n";
-    CHECK(!full.parse(many));                      // 8193 lines
+    CHECK(full.parse(many));                       // 8195 lines: a full store, a hemisphere line for each, the header
+    // app ids end at 19999, so the further lines are apps of further users
+    for (int i = 8193; i < 32766; i++) many += "a " + std::to_string(i / 8000 * 100000 + 10000 + i % 8000) + " RAW\n";
+    CHECK(full.parse(many));                       // 32768 lines
+    many += "a 910000 RAW\n";
+    CHECK(!full.parse(many));                      // 32769 lines
     CHECK(!full.parse(std::string(1u << 20, 'x') + "\n"));
 
     // direct channels
@@ -526,6 +529,13 @@ static void source() {
     write(path, "s 0000000000000001\nd SUBSTITUTE\n");
     now += std::chrono::seconds(2);
     CHECK(src.table()->modeFor(10100) == SensorMode::SUBSTITUTE);
+
+    // cached() looks at no file, also when a second has passed: what a caller under a service lock gets (CMP-REV-32)
+    write(path, "s 0000000000000001\nd BLOCKED\n");
+    now += std::chrono::seconds(2);
+    CHECK(src.cached()->modeFor(10100) == SensorMode::SUBSTITUTE);
+    CHECK(src.table()->modeFor(10100) == SensorMode::BLOCKED);
+    CHECK(src.cached()->modeFor(10100) == SensorMode::BLOCKED);
 
     unlink(link.c_str());
     unlink(path.c_str());

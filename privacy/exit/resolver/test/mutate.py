@@ -56,8 +56,6 @@ MUTANTS = [
     ("ExitMaskList.cpp", "(c >= 'A' && c <= 'Z') ? static_cast<char>(c | 0x20) : c;", "(c > 'A' && c <= 'Z') ? static_cast<char>(c | 0x20) : c;", ""),
     ("ExitMaskList.cpp", "(c >= 'A' && c <= 'Z') ? static_cast<char>(c | 0x20) : c;", "(c >= 'A' && c < 'Z') ? static_cast<char>(c | 0x20) : c;", ""),
     ("ExitMaskList.cpp", "(c >= 'A' && c <= 'Z') ? static_cast<char>(c | 0x20) : c;", "c;", ""),
-    ("ExitMaskList.cpp", "if (!isValidQueryDomain(rest)) return false;", "if (!isValidQueryDomain(rest) && false) return false;", ""),
-    ("ExitMaskList.cpp", "if (!std::all_of(label.begin(), label.end(), isQueryLabelChar)) return false;", "if (false && !std::all_of(label.begin(), label.end(), isQueryLabelChar)) return false;", ""),
     ("ExitMaskList.cpp", "return row->company != 0;", "return row->company == 0;", ""),
     ("ExitMaskList.cpp", "return row->company != 0;", "return row->company != 0 || row != nullptr;", ""),
     ("ExitMaskList.cpp", "if (dot == std::string_view::npos) return false;\n        rest.remove_prefix(dot + 1);", "if (dot == std::string_view::npos) return true;\n        rest.remove_prefix(dot + 1);", ""),
@@ -80,17 +78,20 @@ MUTANTS = [
     ("ExitMaskList.cpp", "for (; questions > 0; --questions) {", "for (; questions > 1; --questions) {", ""),
 ]
 
-# isValidQueryDomain repeats the shape of isValidDomain: each of these runs once inside each of the two functions.
+# The mutants of isValidDomain, the grammar of a list row. A query name has none of its own (CMP-AUD-23).
 _SHARED = [
     ("ExitMaskList.cpp", "if (d.empty() || d.size() > kMaxDomain) return false;", "if (d.size() > kMaxDomain) return false;", "EQUIVALENT: the empty label check rejects the empty domain"),
     ("ExitMaskList.cpp", "if (d.empty() || d.size() > kMaxDomain) return false;", "if (d.empty() || d.size() >= kMaxDomain) return false;", ""),
-    ("ExitMaskList.cpp", "if (label.empty() || label.size() > kMaxLabel ||", "if (label.size() > kMaxLabel ||", ""),
-    ("ExitMaskList.cpp", "label.size() > kMaxLabel || label.front()", "label.size() >= kMaxLabel || label.front()", ""),
-    ("ExitMaskList.cpp", "label.front() == '-' || label.back() == '-')", "label.back() == '-')", ""),
-    ("ExitMaskList.cpp", "label.front() == '-' || label.back() == '-')", "label.front() == '-')", ""),
+    ("ExitMaskList.cpp", "if (label.empty() || label.size() > kMaxLabel", "if (label.size() > kMaxLabel", ""),
+    ("ExitMaskList.cpp", "label.size() > kMaxLabel", "label.size() >= kMaxLabel", ""),
     ("ExitMaskList.cpp", "if (dot == std::string_view::npos) return true;\n        start = dot + 1;", "if (dot == std::string_view::npos) return true;\n        start = dot;", ""),
 ]
-MUTANTS += [(*m, scope) for scope in ("bool isValidDomain(", "bool isValidQueryDomain(") for m in _SHARED]
+_ROW = [
+    ("ExitMaskList.cpp", "label.front() == '-' || label.back() == '-')", "label.back() == '-')", ""),
+    ("ExitMaskList.cpp", "label.front() == '-' || label.back() == '-')", "label.front() == '-')", ""),
+]
+MUTANTS += [(*m, "bool isValidDomain(") for m in _SHARED]
+MUTANTS += [(*m, "bool isValidDomain(") for m in _ROW]
 
 
 class Result:

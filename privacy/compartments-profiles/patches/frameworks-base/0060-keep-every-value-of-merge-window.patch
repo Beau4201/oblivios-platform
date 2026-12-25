@@ -1,0 +1,81 @@
+From 4e7e7d29589c1832c5a1ead5b223d1bf7e05b925 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 19:21:30 +0100
+Subject: [PATCH] settings: keep every value of a merge window (CMP-REV-12)
+
+Two changes within a second were compared by the first and the last value only, so an entry added and removed again was no news and neither notice reached its package.
+
+Host check red then green; 41 of 41 mutants killed.
+
+Consumers: notifyForSettingsChange stores next(); ensureSettingsForUserAndDeviceLocked stores seen(), whose value may be null and stays one element; isNotificationWithheld asks changedFor().
+Same pattern: mAnnounced is the one merged value of this kind.
+Kept: in memory, dropped with its user as before; a window holds one string per change within a second of the last.
+Contracts: a package is also told of a change that a second one within a second undid. A package that changed within that second is still told of a neighbour's change.
+---
+ .../providers/settings/SettingsHardening.java | 34 ++++++++++++-------
+ 1 file changed, 22 insertions(+), 12 deletions(-)
+
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
+index 81be258..834f973 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
+@@ -126,34 +126,44 @@ final class SettingsHardening {
+      * package is told of a change of its own entries and of no other.
+      */
+     static final class Announced {
+-        /** A change this soon after the last one keeps its "before", so neither notice is lost. */
++        /** A change this soon after the last one is compared together with it, so neither notice is lost. */
+         private static final long MERGE_MS = 1000;
+ 
+-        private final String before;
+-        private final String now;
++        /** The values of one merge window, the oldest first; an unchanged list has one. */
++        private final String[] values;
+         private final long at;
+ 
+-        private Announced(String before, String now, long at) {
+-            this.before = before;
+-            this.now = now;
++        private Announced(long at, String... values) {
+             this.at = at;
++            this.values = values;
+         }
+ 
+         /** The value that a hardened app was answered from, for a list not changed since boot. */
+         static Announced seen(String value) {
+-            return new Announced(value, value, 0);
++            return new Announced(0, value);
+         }
+ 
+         /** After a change to value at time at; last is null for a list nobody read or changed. */
+         static Announced next(Announced last, String value, long at) {
+-            final String before =
+-                    last == null ? null : at - last.at < MERGE_MS ? last.before : last.now;
+-            return new Announced(before, value, at);
++            if (last == null) {
++                return new Announced(at, null, value);
++            }
++            final int kept = at - last.at < MERGE_MS ? last.values.length : 1;
++            final String[] values = new String[kept + 1];
++            System.arraycopy(last.values, last.values.length - kept, values, 0, kept);
++            values[kept] = value;
++            return new Announced(at, values);
+         }
+ 
+-        /** True if the entries of packageName differ between the two values. */
++        /** True if the entries of packageName differ between two values that follow each other. */
+         boolean changedFor(String packageName) {
+-            return !Objects.equals(ownEntries(before, packageName), ownEntries(now, packageName));
++            for (int i = 1; i < values.length; i++) {
++                if (!Objects.equals(ownEntries(values[i - 1], packageName),
++                        ownEntries(values[i], packageName))) {
++                    return true;
++                }
++            }
++            return false;
+         }
+     }
+ 
+-- 
+2.47.3
+

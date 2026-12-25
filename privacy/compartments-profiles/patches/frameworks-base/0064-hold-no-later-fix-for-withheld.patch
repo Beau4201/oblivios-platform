@@ -1,0 +1,55 @@
+From 7d1d3bd7a5ef6b29ed62a2b468e3f04ff99c7a91 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 20:25:22 +0100
+Subject: [PATCH] location: a withheld fix holds back no later one (CMP-REV-28)
+
+onPreExecute stored the fix as the last delivered one before operate knew
+that it was withheld. The next fix could then be dropped as too fast or too
+close. operate puts the earlier value back while no later fix has replaced it.
+
+Consumers: getLastDeliveredLocation readers: onActive, acceptFix,
+onRegistrationReplaced, calculateRequestDelayMillis; after a withheld fix all
+see what was really delivered.
+Same pattern: GetCurrentLocationListenerRegistration stores no last fix.
+Tests: none, no host test reaches the class.
+---
+ .../location/provider/LocationProviderManager.java   | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/services/core/java/com/android/server/location/provider/LocationProviderManager.java b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
+index ff21dfe..6852257 100644
+--- a/services/core/java/com/android/server/location/provider/LocationProviderManager.java
++++ b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
+@@ -1162,10 +1162,14 @@ public class LocationProviderManager extends
+ 
+                 // ObliviOS (ADR-208): a fix that is withheld is no update of this registration
+                 private boolean mNothingDelivered;
++                private Location mDeliveredBefore;
++                private boolean mStandingBefore;
+ 
+                 @Override
+                 public void onPreExecute() {
+                     // update last delivered location
++                    mDeliveredBefore = getLastDeliveredLocation();
++                    mStandingBefore = mLastDeliveredStanding;
+                     setLastDeliveredLocation(locationResult.getLastLocation());
+                     mLastDeliveredStanding = standing;
+ 
+@@ -1191,6 +1195,14 @@ public class LocationProviderManager extends
+                     }
+                     if (deliverLocationResult == null) {  // withheld since the check above: nothing to deliver
+                         mNothingDelivered = true;
++                        // ObliviOS (ADR-208): or it would hold back the next fix as too fast or too close. Only while no
++                        // later fix has taken its place.
++                        synchronized (mMultiplexerLock) {
++                            if (getLastDeliveredLocation() == locationResult.getLastLocation()) {
++                                setLastDeliveredLocation(mDeliveredBefore);
++                                mLastDeliveredStanding = mStandingBefore;
++                            }
++                        }
+                         if (useWakeLock) {
+                             mWakeLock.release();
+                         }
+-- 
+2.47.3
+

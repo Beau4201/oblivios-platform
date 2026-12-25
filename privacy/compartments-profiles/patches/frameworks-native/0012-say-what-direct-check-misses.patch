@@ -1,0 +1,31 @@
+From a6479864cea138bb1ad510c961fe192c65b80192 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 18:03:11 +0100
+Subject: [PATCH] sensorservice: say what the direct channel check does not
+ stop (CMP-REV-16)
+
+The check for additional info asks the sensor type, which is never that of the frames. No code change: whether a HAL writes such frames into a direct channel was not measured.
+
+No run: a comment only.
+Consumers: none. Same pattern: modeTouches and applyMode ask the event type, where the check does work.
+---
+ services/sensorservice/SensorModes.h | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/services/sensorservice/SensorModes.h b/services/sensorservice/SensorModes.h
+index f795c16..f8cfc02 100644
+--- a/services/sensorservice/SensorModes.h
++++ b/services/sensorservice/SensorModes.h
+@@ -91,7 +91,8 @@ inline bool isDerivedMotionType(int32_t type) {
+ 
+ // A direct channel hands the HAL's own events to the app, so it must not exist where the app is not meant to see them:
+ // for a folded app the uncalibrated types (ADR-167), for a blocked app every motion type, for a substituted app those and the
+-// air pressure.
++// air pressure. The type asked about is the sensor's, and no sensor is of the additional info type: additional info frames that
++// a HAL writes into the channel of an allowed sensor are not stopped here.
+ inline bool directChannelRefused(SensorMode m, int32_t type) {
+     switch (m) {
+         case SensorMode::FOLDED: return eventCarriesBias(type) || isAdditionalInfoType(type);
+-- 
+2.47.3
+

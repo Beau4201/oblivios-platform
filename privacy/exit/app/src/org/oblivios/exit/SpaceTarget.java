@@ -2,7 +2,7 @@
 package org.oblivios.exit;
 
 /**
- * ObliviOS (PS-11): whose apps a page of Compartments may show (ADR-462, ADR-466): those of the user it runs in, and, from
+ * ObliviOS (ADR-462): whose apps a page of Compartments may show (ADR-462, ADR-466): those of the user it runs in, and, from
  * the main user only, those of its own Private Space while that space is unlocked. Pure Java.
  */
 public final class SpaceTarget {
@@ -13,7 +13,7 @@ public final class SpaceTarget {
     }
 
     /**
-     * ObliviOS (PS-11, AP-02): accepts this user, an unlocked Private Space of user 0, or an
+     * ObliviOS (ADR-462, ADR-371): accepts this user, an unlocked Private Space of user 0, or an
      * active App Profiles slot ({@code APP_SLOT}) of user 0.
      */
     public static boolean accepts(int requested, int ownUserId, boolean isPrivateProfile,

@@ -1,0 +1,58 @@
+From 1af2c27fab98325a9df301d0559dd35576b1882b Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 18:01:03 +0100
+Subject: [PATCH] location: count no withheld fix as a delivery (CMP-REV-11)
+
+A fix that personaResult withheld returned from operate normally, so
+onPostExecute counted it and could end a registration with a maximum number of
+updates that the app had not received.
+
+No run: no host test reaches the class.
+
+Consumers: acceptFix: acceptLocationChange and acceptStandingFix; the standing
+fix skips personaResult and is counted as before. operate and onPostExecute are
+called by ListenerRegistration on the registration's executor.
+Same pattern: the other delivery that can give nothing, getLastLocation, counts
+nothing.
+Doors: onPreExecute still records the fix as the last one for the distance and
+interval filter of this registration; it hands nothing to the app.
+Kept: mNothingDelivered lives in one delivery operation.
+Failures: an exception in operate gives success false, counted as before.
+---
+ .../server/location/provider/LocationProviderManager.java   | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/location/provider/LocationProviderManager.java b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
+index c2c77e1..cc1d61e 100644
+--- a/services/core/java/com/android/server/location/provider/LocationProviderManager.java
++++ b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
+@@ -1160,6 +1160,9 @@ public class LocationProviderManager extends
+             // deliver location
+             return new ListenerOperation<LocationTransport>() {
+ 
++                // ObliviOS (ADR-208): a fix that is withheld is no update of this registration
++                private boolean mNothingDelivered;
++
+                 @Override
+                 public void onPreExecute() {
+                     // update last delivered location
+@@ -1187,6 +1190,7 @@ public class LocationProviderManager extends
+                         deliverLocationResult = personaResult(deliverLocationResult, getIdentity());
+                     }
+                     if (deliverLocationResult == null) {  // withheld since the check above: nothing to deliver
++                        mNothingDelivered = true;
+                         if (useWakeLock) {
+                             mWakeLock.release();
+                         }
+@@ -1205,7 +1209,7 @@ public class LocationProviderManager extends
+                         mWakeLock.release();
+                     }
+ 
+-                    if (success) {
++                    if (success && !mNothingDelivered) {
+                         // check num updates - if successful then this function will always be run
+                         // from the same thread, and no additional synchronization is necessary
+                         boolean remove = ++mNumLocationsDelivered >= getRequest().getMaxUpdates();
+-- 
+2.47.3
+

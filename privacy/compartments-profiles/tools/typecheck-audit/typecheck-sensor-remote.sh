@@ -14,7 +14,7 @@ cd $T
 NINJA=prebuilts/build-tools/linux-x86/bin/ninja
 mkdir -p $S/tree; cp -r $D $S/tree/
 mkdir -p $S/ov; cp -r $D $S/ov
-for h in SensorModes.h SensorModeSource.h SubstituteStream.h SensorBiasFold.h; do cp $S/patched/$h $S/ov/sensorservice/$h; done
+cp $S/patched/* $S/ov/sensorservice/  # the four headers, and each patched .cpp
 CPPS="SensorEventConnection SensorDirectConnection SensorService"
 for c in $CPPS; do
   obj=$(find out-lynx/soong/.intermediates/$D -name "$c.o" -path '*libsensorservice*' | head -1)
@@ -51,6 +51,13 @@ for h in SensorModes.h SensorModeSource.h SubstituteStream.h SensorBiasFold.h; d
     o=$(check $S/$c.cmd $S/ctl/sensorservice/$c.cpp $S/ctl/sensorservice); echo "$o" | grep -q "audit_no_such_symbol" && hit=1
   done
   [ $hit = 1 ] && echo "control $h: error caught" || { echo "control $h: NOT caught (header not compiled by any checked cpp)"; fail=1; }
+done
+for c in $CPPS; do
+  [ -f $S/patched/$c.cpp ] || continue
+  rm -rf $S/ctl; mkdir -p $S/ctl; cp -r $S/ov/sensorservice $S/ctl/
+  printf '\nstatic int audit_probe = audit_no_such_symbol;\n' >> $S/ctl/sensorservice/$c.cpp
+  o=$(check $S/$c.cmd $S/ctl/sensorservice/$c.cpp $S/ctl/sensorservice)
+  echo "$o" | grep -q "audit_no_such_symbol" && echo "control $c.cpp: error caught" || { echo "control $c.cpp: NOT caught"; fail=1; }
 done
 [ $fail = 0 ] && echo "sensorservice type-check passed" || echo "sensorservice type-check FAILED"
 exit $fail

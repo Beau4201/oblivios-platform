@@ -1,0 +1,56 @@
+From ada43a15ec907968d2f97840688726465526c9f5 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 16:38:15 +0100
+Subject: [PATCH] resolver: let a dot in a wire label not end the walk
+ (CMP-AUD-23)
+
+A wire label can hold a dot, so the joined name has an empty segment, and the
+name was not looked up at all. A query name is now held to its length only; the
+walk up to a listed parent takes every segment.
+
+Consumers: masksName is called by masksQuery (res_send.cpp, res_cache.cpp twice)
+and by the host test; isValidQueryDomain is removed, it had no other caller.
+Same pattern: the exit daemon's masklist.rs gets the same change; isValidDomain
+stays strict, it reads the list file.
+---
+ ExitMaskList.cpp | 17 ++---------------
+ 1 file changed, 2 insertions(+), 15 deletions(-)
+
+diff --git a/ExitMaskList.cpp b/ExitMaskList.cpp
+index 8418480..c9edb3a 100644
+--- a/ExitMaskList.cpp
++++ b/ExitMaskList.cpp
+@@ -35,20 +35,6 @@ bool isValidDomain(std::string_view d) {
+     }
+ }
+ 
+-// ObliviOS (ADR-181): a query name is held to the lengths only. A DNS label holds any byte, and a name that is not
+-// looked up goes direct, so no byte of it may take it out of the list; list-file rows stay strict.
+-bool isValidQueryDomain(std::string_view d) {
+-    if (d.empty() || d.size() > kMaxDomain) return false;
+-    size_t start = 0;
+-    for (;;) {
+-        const size_t dot = d.find('.', start);
+-        const std::string_view label = d.substr(start, dot == std::string_view::npos ? dot : dot - start);
+-        if (label.empty() || label.size() > kMaxLabel) return false;
+-        if (dot == std::string_view::npos) return true;
+-        start = dot + 1;
+-    }
+-}
+-
+ // A company id: digits only, at most 4294967295 (32 bits, ADR-223). The sum is 64 bits wide so that no digit string wraps.
+ bool parseCompany(std::string_view s, uint32_t* out) {
+     if (s.empty()) return false;
+@@ -143,7 +129,8 @@ bool ExitMaskList::masksName(std::string_view name) const {
+         lower[i] = (c >= 'A' && c <= 'Z') ? static_cast<char>(c | 0x20) : c;
+     }
+     std::string_view rest(lower, name.size());
+-    if (!isValidQueryDomain(rest)) return false;
++    // ObliviOS (ADR-181): a query name is held to its length only. A wire label holds any byte, a dot too, and a name
++    // that is not looked up goes direct, so nothing below a listed domain may take it out; list-file rows stay strict.
+     for (;;) {
+         if (const Row* row = find(rest)) return row->company != 0;
+         const size_t dot = rest.find('.');
+-- 
+2.47.3
+

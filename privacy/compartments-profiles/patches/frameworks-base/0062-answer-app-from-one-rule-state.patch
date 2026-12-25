@@ -1,0 +1,492 @@
+From cecec1691cd7e433a90918e5fe0a01ca1c371e5c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 20:24:21 +0100
+Subject: [PATCH] compartments: answer an app from one state of the rules
+ (CMP-REV-27)
+
+The persona table and the withheld set were published in three writes, and
+readers combined two or three separate queries. Two rule changes within one
+question could answer neither persona nor refusal. Both are now one
+PolicyView, published once; hidden() and answerFor() answer from one view.
+A withheld app now gets no position even where the table holds a place for
+it, as the registration and geofence paths already had it.
+
+Consumers: applyPersona (applyMirrors, unchanged call); writeSensorFile
+(applyMirrors, publishActivity) and getPersonaPlaceIdForUser
+(getPersonaPlaceId) read the same table through the view. coreSettingsFor
+(attachApplicationLocked) takes persona and hasPersona from one Answer.
+hidesNetworkFrom (registerReceiverWithFeatureTraced, BroadcastSkipPolicy),
+personaExtrasFilter, TelephonyRegistry.hasPersona and
+GnssManagerService.hasPersona (addGnssAntennaInfoListener,
+GnssListenerMultiplexer.isActive) use hidden(). resolveForCompartments
+(getDistanceToBoundary, onLocationChanged), personaResult (operate, twice)
+and personaLocation (getLastLocation) use answerFor(). persona() keeps its
+result through outsideEmergency(). personaFor (personaOf) and
+locationWithheld (acceptFix, getLastLocation) are single queries and unchanged.
+CompartmentsInternal has one implementer; AssociationRequestsProcessor asks
+hasPersona alone. New methods: answer, answerFor, hasPersona, hidden,
+loadedPlaces, outsideEmergency, personaView, place, positionWithheld.
+Same pattern: no other reader combines two of the queries. getLastLocation
+takes a standing persona fix before its withheld check; both give only
+persona data or nothing.
+Doors: the Binder entries of CompartmentsPolicyService read mStore, not the
+view; setAppProfile, removeAppPolicy, isIdentified and isSubstituted read the
+store.
+Kept: mView is rebuilt at each apply and from the persona file at boot, with
+an empty withheld set as before; written by applyPersona under mLock.
+Failures: as before, a failed write of the persona file leaves the view set.
+---
+ .../com/android/server/TelephonyRegistry.java |  11 +-
+ .../server/am/ActivityManagerService.java     |   6 +-
+ .../server/am/BroadcastSkipPolicy.java        |   5 +-
+ .../compartments/CompartmentsInternal.java    |  31 ++++++
+ .../CompartmentsPolicyService.java            | 104 +++++++++---------
+ .../server/compartments/PolicyView.java       |  41 +++++++
+ .../location/geofence/GeofenceManager.java    |  11 +-
+ .../location/gnss/GnssManagerService.java     |   6 +-
+ .../provider/LocationProviderManager.java     |  39 +++++--
+ 9 files changed, 170 insertions(+), 84 deletions(-)
+ create mode 100644 services/core/java/com/android/server/compartments/PolicyView.java
+
+diff --git a/services/core/java/com/android/server/TelephonyRegistry.java b/services/core/java/com/android/server/TelephonyRegistry.java
+index b199d8f..d0acf14 100644
+--- a/services/core/java/com/android/server/TelephonyRegistry.java
++++ b/services/core/java/com/android/server/TelephonyRegistry.java
+@@ -4475,10 +4475,8 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+         if (compartments == null) {
+             return null;
+         }
+-        // Runs under the ActivityManager lock: only reads that load nothing of the place data. Withheld is asked on both
+-        // sides, so that a change of the rule between the calls cannot pass as neither.
+-        return (uid, extras) -> compartments.locationWithheld(uid) || compartments.hasPersona(uid)
+-                || compartments.locationWithheld(uid) ? personaExtras : extras;
++        // Runs under the ActivityManager lock: one query that needs no place data
++        return (uid, extras) -> compartments.hidden(uid) ? personaExtras : extras;
+     }
+ 
+     private static void sendServiceState(BiFunction<Integer, Bundle, Bundle> filter, Intent intent, String[] required,
+@@ -4883,9 +4881,8 @@ public class TelephonyRegistry extends ITelephonyRegistry.Stub {
+         CompartmentsInternal compartments = LocalServices.getService(CompartmentsInternal.class);
+         // An app whose persona has no place, or whose position is withheld for another reason, gets the persona copy as well:
+         // the same rule as GnssManagerService, so a telephony listener cannot read the real cell where the position is refused.
+-        // ObliviOS (ADR-208): withheld is asked on both sides, so that a change between the two calls cannot pass as neither.
+-        return compartments != null && (compartments.locationWithheld(uid) || compartments.personaFor(uid) != null
+-                || compartments.locationWithheld(uid));
++        // ObliviOS (ADR-208): one query, so that a change of the rule cannot pass as neither.
++        return compartments != null && compartments.hidden(uid);
+     }
+ 
+     /**
+diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
+index c3a9fa8..1997319 100644
+--- a/services/core/java/com/android/server/am/ActivityManagerService.java
++++ b/services/core/java/com/android/server/am/ActivityManagerService.java
+@@ -3366,11 +3366,11 @@ public class ActivityManagerService extends IActivityManager.Stub
+         Bundle core = mCoreSettingsObserver.getCoreSettings(app.userId);
+         CompartmentsInternal compartments = LocalServices.getService(CompartmentsInternal.class);
+         int appUid = app.getApplicationUid();
+-        CompartmentsInternal.PersonaView persona =
+-                compartments == null ? null : compartments.personaFor(appUid);
++        CompartmentsInternal.Answer answer = compartments == null ? null : compartments.answerFor(appUid);
++        CompartmentsInternal.PersonaView persona = answer == null ? null : answer.persona;
+         if (persona == null) {
+             // Audit H6: mark placeless Isolated apps so PersonaProcess hides real radio properties and defaults TZ to UTC.
+-            if (compartments != null && compartments.hasPersona(appUid)) {
++            if (answer != null && answer.hasPersona) {
+                 Bundle withPersona = new Bundle(core);
+                 PersonaProcess.putPlacelessInto(withPersona);
+                 return withPersona;
+diff --git a/services/core/java/com/android/server/am/BroadcastSkipPolicy.java b/services/core/java/com/android/server/am/BroadcastSkipPolicy.java
+index b740586..d433b04 100644
+--- a/services/core/java/com/android/server/am/BroadcastSkipPolicy.java
++++ b/services/core/java/com/android/server/am/BroadcastSkipPolicy.java
+@@ -109,9 +109,8 @@ public class BroadcastSkipPolicy {
+ 
+     static boolean hidesNetworkFrom(int uid) {
+         final CompartmentsInternal compartments = LocalServices.getService(CompartmentsInternal.class);
+-        // ObliviOS (ADR-208): withheld is asked on both sides, so that a change between the calls cannot pass as neither
+-        return compartments != null && (compartments.locationWithheld(uid) || compartments.hasPersona(uid)
+-                || compartments.locationWithheld(uid));
++        // ObliviOS (ADR-208): one query, so that a change of the rule cannot pass as neither
++        return compartments != null && compartments.hidden(uid);
+     }
+ 
+     /**
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsInternal.java b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
+index a2bafa2..6f91d58 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsInternal.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
+@@ -24,6 +24,37 @@ public interface CompartmentsInternal {
+      */
+     boolean locationWithheld(int uid);
+ 
++    /**
++     * Whether the app of this uid is kept from what names the real place or network: it has a persona, or its rule gives it no
++     * position. From one state of the rules and without the place data; {@code locationWithheld || hasPersona} as two calls
++     * can see two rules and find neither.
++     */
++    boolean hidden(int uid);
++
++    /**
++     * The persona view, the persona and the withheld answer of this uid, all from one state of the rules. A caller that needs
++     * more than one of them asks this.
++     */
++    Answer answerFor(int uid);
++
++    /** What one state of the rules says about one app. */
++    final class Answer {
++        static final Answer NONE = new Answer(false, false, null);
++
++        /** As {@link #locationWithheld}. */
++        public final boolean withheld;
++        /** As {@link #hasPersona}. */
++        public final boolean hasPersona;
++        /** As {@link #personaFor}. */
++        public final PersonaView persona;
++
++        Answer(boolean withheld, boolean hasPersona, PersonaView persona) {
++            this.withheld = withheld;
++            this.hasPersona = hasPersona;
++            this.persona = persona;
++        }
++    }
++
+     /**
+      * Sets the Compartments profile for {@code (userId, packageName)} (for example, when an App Profile is created with an
+      * explicit initial identity level, ADR-371). Throws {@link IllegalArgumentException} if the arguments are invalid or the
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+index 1d4927f..d3e18d7 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+@@ -133,13 +133,14 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+     private final Object mPreferringLock = new Object();
+     private volatile Places mPreferring;
+ 
+-    /** The persona table that was last made; the services of this process read it, the others read the file. */
+-    private volatile PersonaFile mPersona;
++    /**
++     * The persona table that was last made, which the services of this process read (the others read the file), with the uids
++     * that are given no position at delivery (P4). Published in one write, before the permissions are taken.
++     */
++    private volatile PolicyView mView = new PolicyView(null, Collections.emptySet());
+     /** The country that the persona table was last made for; "" while the phone's country is not known. */
+     private volatile String mCountry = "";
+     private final ConcurrentHashMap<Integer, Track> mTracks = new ConcurrentHashMap<>();
+-    /** App ids that are given no position at delivery (P4); set with the persona table, before the permissions are taken. */
+-    private volatile Set<Integer> mWithheld = Collections.emptySet();
+ 
+     /** What the phone is doing, from the real fixes that pass the passive provider; in the sensor file. */
+     private final ActivityEstimator mEstimator = new ActivityEstimator();
+@@ -184,7 +185,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         mSalt = loadSalt(new File(mDir, "salt"));
+         // ObliviOS (ADR-462): a Private Space has defaults of its own (ADR-466); every copy of the store keeps them
+         mStore = loadStore().withSpaces(CompartmentsPolicyService::isPrivateSpace);
+-        mPersona = loadPersona();
++        mView = new PolicyView(loadPersona(), Collections.emptySet());
+         LocalServices.addService(CompartmentsInternal.class, new Internal());
+     }
+ 
+@@ -403,7 +404,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         enforceManage();
+         requireValidUserId(userId);
+         requireValidName(packageName);
+-        PersonaFile table = mPersona;
++        PersonaFile table = mView.persona;
+         int uid = uidOfUser(userId, packageName);
+         return table == null || uid < 0 ? 0 : table.placeOf(uid);
+     }
+@@ -559,7 +560,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+ 
+     /** The sensor file with the activity and persona hemispheres now; the caller holds mLock. */
+     private void writeSensorFile(PolicyStore s) {
+-        String file = MirrorPlan.sensorModeFile(s, mResolver, mSalt, mActivity, mPersona, places());
++        String file = MirrorPlan.sensorModeFile(s, mResolver, mSalt, mActivity, mView.persona, places());
+         writeAtomic(mSensorFile, file.getBytes(StandardCharsets.US_ASCII), 0644);
+     }
+ 
+@@ -576,19 +577,14 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         mCountry = country;
+         double lat = mRealLat;
+         double lon = mRealLon;
+-        PersonaFile last = mPersona;
++        PersonaFile last = mView.persona;
+         String file = MirrorPlan.personaFile(next, mResolver, mSalt, places, country, lat, lon, previous, last);
+         PersonaFile table = PersonaFile.parse(file);
+         // ObliviOS (ADR-371): the apps that get no position are the apps that lose the permission, one set for both.
+         Set<AppKey> deny = MirrorPlan.locationDeniedApps(next, mResolver, mSalt, places, country, lat, lon, previous, last);
+         Set<Integer> withheld = MirrorPlan.uidsOf(deny, mResolver);
+-        // ObliviOS (ADR-208): an app whose rule changes is withheld from before the new table until after it, so that no
+-        // reader finds it with neither a persona nor a refusal.
+-        Set<Integer> both = new TreeSet<>(mWithheld);
+-        both.addAll(withheld);
+-        mWithheld = both;
+-        mPersona = table;
+-        mWithheld = withheld;
++        // ObliviOS (ADR-208): the table and the set are one state, so no reader finds an app with neither a persona nor a refusal
++        mView = new PolicyView(table, withheld);
+         mTracks.keySet().removeIf(uid -> table.placeOf(uid) == 0);
+         try {
+             writeAtomic(mPersonaFile, file.getBytes(StandardCharsets.US_ASCII), 0644);
+@@ -1227,33 +1223,13 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+     private final class Internal implements CompartmentsInternal {
+         @Override
+         public PersonaView personaFor(int uid) {
+-            PersonaFile table = mPersona;
+-            uid = appUidOf(uid);
+-            if (table == null || !UserHandle.isApp(uid)) {
+-                return null;
+-            }
+-            int placeId = table.placeOf(uid);
+-            Places places = placeId == 0 ? null : places();
+-            Places.Place place = places == null ? null : places.byId(placeId);
+-            if (place == null) {
+-                return null;
+-            }
+-            Track t = mTracks.get(uid);
+-            if (t == null || t.placeId != placeId) {
+-                // ObliviOS (ADR-208): the cell data is read outside the lock that compute holds on the map
+-                Track made = new Track(placeId, new PersonaTrack(place.lat, place.lon), operatorOf(placeId));
+-                // a track made after a failed read of the cell data is not kept
+-                t = !mCellsRead ? made
+-                        : mTracks.compute(uid, (keyUid, old) -> old != null && old.placeId == placeId ? old : made);
+-            }
+-            return new PersonaView(placeId, place.lat, place.lon, place.timeZone, place.country, place.mcc, t.operator, t.track);
++            return answerFor(uid).persona;
+         }
+ 
+         @Override
+         public boolean hasPersona(int uid) {
+-            PersonaFile table = mPersona;
+             uid = appUidOf(uid);
+-            return table != null && UserHandle.isApp(uid) && table.hasPersona(uid);
++            return UserHandle.isApp(uid) && mView.hasPersona(uid);
+         }
+ 
+         @Override
+@@ -1262,27 +1238,55 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+             if (!UserHandle.isApp(uid)) {
+                 return false;
+             }
+-            if (mWithheld.contains(uid)) {
+-                return true;
++            PolicyView view = mView;
++            // ObliviOS (ADR-208): asked under the ActivityManager lock, so the file is never read here; withheld until it is
++            return view.positionWithheld(uid, loadedPlaces(view, uid));
++        }
++
++        @Override
++        public boolean hidden(int uid) {
++            uid = appUidOf(uid);
++            return UserHandle.isApp(uid) && mView.hidden(uid);
++        }
++
++        @Override
++        public Answer answerFor(int uid) {
++            uid = appUidOf(uid);
++            if (!UserHandle.isApp(uid)) {
++                return Answer.NONE;
+             }
+-            // ObliviOS (ADR-208): a persona for which there is no place to give, also before the first apply of a boot.
+-            PersonaFile table = mPersona;
+-            if (table == null || !table.hasPersona(uid)) {
+-                return false;
++            PolicyView view = mView;
++            int placeId = view.persona == null ? 0 : view.persona.placeOf(uid);
++            Places places = placeId == 0 ? null : places();
++            Places.Place place = view.place(uid, places);
++            return new Answer(view.positionWithheld(uid, places), view.hasPersona(uid),
++                    place == null ? null : personaView(uid, place));
++        }
++
++        private PersonaView personaView(int uid, Places.Place place) {
++            Track t = mTracks.get(uid);
++            if (t == null || t.placeId != place.id) {
++                // ObliviOS (ADR-208): the cell data is read outside the lock that compute holds on the map
++                Track made = new Track(place.id, new PersonaTrack(place.lat, place.lon), operatorOf(place.id));
++                // a track made after a failed read of the cell data is not kept
++                t = !mCellsRead ? made
++                        : mTracks.compute(uid, (keyUid, old) -> old != null && old.placeId == place.id ? old : made);
+             }
+-            int placeId = table.placeOf(uid);
+-            if (placeId == 0) {
+-                return true;
++            return new PersonaView(place.id, place.lat, place.lon, place.timeZone, place.country, place.mcc, t.operator, t.track);
++        }
++
++        /** The place data when it is read, else null with a read posted: for a caller that may not wait for a file. */
++        private Places loadedPlaces(PolicyView view, int uid) {
++            if (view.persona == null || view.persona.placeOf(uid) == 0) {
++                return null;  // no place is asked for
+             }
+-            // ObliviOS (ADR-208): asked under the ActivityManager lock, so the file is never read here; withheld until it is
+             if (!mPlacesRead) {
+                 if (!mHandler.hasCallbacks(mReadPlaces)) {
+                     mHandler.post(mReadPlaces);
+                 }
+-                return true;
++                return null;
+             }
+-            Places places = mPlaces;
+-            return places == null || places.byId(placeId) == null;
++            return mPlaces;
+         }
+ 
+         @Override
+diff --git a/services/core/java/com/android/server/compartments/PolicyView.java b/services/core/java/com/android/server/compartments/PolicyView.java
+new file mode 100644
+index 0000000..4daa6b4
+--- /dev/null
++++ b/services/core/java/com/android/server/compartments/PolicyView.java
+@@ -0,0 +1,41 @@
++// SPDX-License-Identifier: Apache-2.0
++package com.android.server.compartments;
++
++import java.util.Set;
++
++/**
++ * ObliviOS (ADR-208): the persona table and the uids that are given no position by their rule, as one state. A question about
++ * an app is answered from one view, so it cannot see the table of one rule and the set of another. It reads no file: the caller
++ * passes the place data, null while that is not read.
++ */
++final class PolicyView {
++    /** Null before the first table. */
++    final PersonaFile persona;
++    private final Set<Integer> mWithheld;
++
++    PolicyView(PersonaFile persona, Set<Integer> withheld) {
++        this.persona = persona;
++        this.mWithheld = withheld;
++    }
++
++    /** Kept from what names the real place or network: a persona, or no position by its rule. Needs no place data. */
++    boolean hidden(int uid) {
++        return mWithheld.contains(uid) || hasPersona(uid);
++    }
++
++    /** A persona, with or without a place. */
++    boolean hasPersona(int uid) {
++        return persona != null && persona.hasPersona(uid);
++    }
++
++    /** The place that this app is served from, or null: no persona, no place, or a place that {@code places} does not give. */
++    Places.Place place(int uid, Places places) {
++        int id = persona == null ? 0 : persona.placeOf(uid);
++        return id == 0 || places == null ? null : places.byId(id);
++    }
++
++    /** No position at all: by its rule, or a persona for which there is no place to give. */
++    boolean positionWithheld(int uid, Places places) {
++        return mWithheld.contains(uid) || hasPersona(uid) && place(uid, places) == null;
++    }
++}
+diff --git a/services/core/java/com/android/server/location/geofence/GeofenceManager.java b/services/core/java/com/android/server/location/geofence/GeofenceManager.java
+index 1d6ecb8..a27478e 100644
+--- a/services/core/java/com/android/server/location/geofence/GeofenceManager.java
++++ b/services/core/java/com/android/server/location/geofence/GeofenceManager.java
+@@ -227,15 +227,14 @@ public class GeofenceManager extends
+             if (compartments == null) {
+                 return location;
+             }
+-            int uid = mIdentity.getUid();
+-            if (compartments.locationWithheld(uid)) {
++            com.android.server.compartments.CompartmentsInternal.Answer answer =
++                    compartments.answerFor(mIdentity.getUid());
++            if (answer.withheld) {
+                 return null;
+             }
+-            com.android.server.compartments.CompartmentsInternal.PersonaView persona =
+-                    compartments.personaFor(uid);
++            com.android.server.compartments.CompartmentsInternal.PersonaView persona = answer.persona;
+             if (persona == null) {
+-                // asked again: the persona may have gone since the check above
+-                return compartments.locationWithheld(uid) ? null : location;
++                return location;
+             }
+             if (mInEmergency) {
+                 return location;
+diff --git a/services/core/java/com/android/server/location/gnss/GnssManagerService.java b/services/core/java/com/android/server/location/gnss/GnssManagerService.java
+index c593c56..53d427e 100644
+--- a/services/core/java/com/android/server/location/gnss/GnssManagerService.java
++++ b/services/core/java/com/android/server/location/gnss/GnssManagerService.java
+@@ -290,10 +290,8 @@ public class GnssManagerService implements GnssNative.GnssAssistanceCallbacks {
+      */
+     static boolean hasPersona(CallerIdentity identity) {
+         CompartmentsInternal compartments = LocalServices.getService(CompartmentsInternal.class);
+-        // ObliviOS (ADR-208): withheld is asked on both sides, so that a change between the two calls cannot pass as neither.
+-        return compartments != null && (compartments.locationWithheld(identity.getUid())
+-                || compartments.personaFor(identity.getUid()) != null
+-                || compartments.locationWithheld(identity.getUid()));
++        // ObliviOS (ADR-208): one query, so that a change of the rule cannot pass as neither.
++        return compartments != null && compartments.hidden(identity.getUid());
+     }
+ 
+     /**
+diff --git a/services/core/java/com/android/server/location/provider/LocationProviderManager.java b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
+index cc1d61e..ff21dfe 100644
+--- a/services/core/java/com/android/server/location/provider/LocationProviderManager.java
++++ b/services/core/java/com/android/server/location/provider/LocationProviderManager.java
+@@ -1982,11 +1982,20 @@ public class LocationProviderManager extends
+      */
+     @Nullable private CompartmentsInternal.PersonaView persona(CallerIdentity identity) {
+         CompartmentsInternal compartments = LocalServices.getService(CompartmentsInternal.class);
+-        CompartmentsInternal.PersonaView persona =
+-                compartments == null ? null : compartments.personaFor(identity.getUid());
++        return outsideEmergency(compartments == null ? null : compartments.personaFor(identity.getUid()));
++    }
++
++    @Nullable private CompartmentsInternal.PersonaView outsideEmergency(
++            @Nullable CompartmentsInternal.PersonaView persona) {
+         return persona == null || mEmergencyHelper.isInEmergency(0) ? null : persona;
+     }
+ 
++    /** ObliviOS (ADR-208): what one state of the rules says about the caller, or null where the service is not there. */
++    @Nullable private static CompartmentsInternal.Answer answer(CallerIdentity identity) {
++        CompartmentsInternal compartments = LocalServices.getService(CompartmentsInternal.class);
++        return compartments == null ? null : compartments.answerFor(identity.getUid());
++    }
++
+     /**
+      * ObliviOS (ADR-214): the persona of the caller without the emergency check, which is a call into telephony and is made
+      * by the callers that can make it outside the lock of the multiplexer.
+@@ -2037,21 +2046,29 @@ public class LocationProviderManager extends
+     /** The fixes of a result moved to the place of the persona of the caller; the result itself when it has none. */
+     @Nullable private LocationResult personaResult(@Nullable LocationResult result,
+             CallerIdentity identity) {
+-        CompartmentsInternal.PersonaView persona = result == null ? null : persona(identity);
+-        if (persona != null) {
+-            return result.map(location -> toPersona(location, persona));
++        CompartmentsInternal.Answer answer = result == null ? null : answer(identity);
++        if (answer == null) {
++            return result;
+         }
+-        // ObliviOS (ADR-208): asked after the persona, which the app may have lost since the check before the delivery.
+-        return result == null || !locationWithheld(identity) ? result : null;
++        // ObliviOS (ADR-208): one answer, as the rule may have changed since the check before the delivery
++        if (answer.withheld) {
++            return null;
++        }
++        CompartmentsInternal.PersonaView persona = outsideEmergency(answer.persona);
++        return persona == null ? result : result.map(location -> toPersona(location, persona));
+     }
+ 
+     @Nullable private Location personaLocation(@Nullable Location location,
+             CallerIdentity identity) {
+-        CompartmentsInternal.PersonaView persona = location == null ? null : persona(identity);
+-        if (persona != null) {
+-            return toPersona(location, persona);
++        CompartmentsInternal.Answer answer = location == null ? null : answer(identity);
++        if (answer == null) {
++            return location;
++        }
++        if (answer.withheld) {
++            return null;
+         }
+-        return location == null || !locationWithheld(identity) ? location : null;
++        CompartmentsInternal.PersonaView persona = outsideEmergency(answer.persona);
++        return persona == null ? location : toPersona(location, persona);
+     }
+ 
+     /**
+-- 
+2.47.3
+

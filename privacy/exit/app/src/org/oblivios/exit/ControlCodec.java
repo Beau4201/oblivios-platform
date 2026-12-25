@@ -16,6 +16,8 @@ public final class ControlCodec {
     public static final int DAEMON_PROTOCOL = 6;
     public static final int ROUTE_PROTOCOL = 2;
     public static final int IFNAME_MAX = 15;
+    /** The companies one app uid may show its address to; the daemon's own limit (control.rs). */
+    public static final int MAX_OVERRIDES = 32;
 
     private static final int TAG_HELLO = 0x01;
     private static final int TAG_SET_MEMORY_MAX = 0x02;
@@ -188,7 +190,7 @@ public final class ControlCodec {
 
     public static byte[] setOverrides(int seq, long uid, int[] companies) {
         seq(seq);
-        if (companies.length > 32) {
+        if (companies.length > MAX_OVERRIDES) {
             throw new IllegalArgumentException("more companies than the daemon accepts");
         }
         ByteArrayOutputStream o = new ByteArrayOutputStream();

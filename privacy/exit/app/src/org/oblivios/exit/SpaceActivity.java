@@ -15,7 +15,7 @@ import android.view.WindowManager;
 
 
 /**
- * ObliviOS (PS-11): a page of Compartments that can be about the apps of a Private Space. The user is named by the intent
+ * ObliviOS (ADR-462): a page of Compartments that can be about the apps of a Private Space. The user is named by the intent
  * ({@link #EXTRA_USER_ID}, absent is this user). The page ends itself, and leaves the recents, when {@link SpaceTarget} refuses
  * that user: at creation, at every return, and at the moment the space locks while the page is shown.
  */
@@ -87,7 +87,7 @@ abstract class SpaceActivity extends PageActivity {
     }
 
     /**
-     * ObliviOS (PS-REV-25): when this page runs under user 0 on behalf of a Private Space, hide its
+     * ObliviOS (ADR-482): when this page runs under user 0 on behalf of a Private Space, hide its
      * surface from screenshots/recents and withhold its view tree from user-0 accessibility services while the space is
      * closed to them.
      */

@@ -5,6 +5,32 @@ import pathlib, shutil, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MUTANTS = [
+    # CMP-REV-27: one view of the persona table and the withheld set
+    ("PolicyView.java", "a blocked app is not hidden", "return withheld(uid) || hasPersona(uid);", "return hasPersona(uid);"),
+    ("PolicyView.java", "a persona is not hidden", "return withheld(uid) || hasPersona(uid);", "return withheld(uid);"),
+    ("PolicyView.java", "an unread place data gives a position", "return withheld(uid) || hasPersona(uid) && place(uid, places) == null;", "return withheld(uid) || places != null && hasPersona(uid) && place(uid, places) == null;"),
+    ("PolicyView.java", "the rule's set is not asked", "return withheld(uid) || hasPersona(uid) && place(uid, places) == null;", "return hasPersona(uid) && place(uid, places) == null;"),
+    ("PolicyView.java", "a persona without a place keeps the position", "return withheld(uid) || hasPersona(uid) && place(uid, places) == null;", "return withheld(uid);"),
+    # CMP-REV-35: what a rule takes away is held before the apply that makes the table
+    ("PolicyView.java", "holding all holds nothing", "return new PolicyView(persona, mWithheld, mPending, true);", "return this;"),
+    ("PolicyView.java", "a blocked app waits for the apply", "withheld.addAll(MirrorPlan.uidsOf(MirrorPlan.locationBlockedApps(s, r), r));", ""),
+    ("PolicyView.java", "a substituted app waits for the apply", "pending.addAll(MirrorPlan.uidsOf(MirrorPlan.locationSubstitutedApps(s, r), r));", ""),
+    ("PolicyView.java", "a second change gives back the blocked", "new HashSet<>(mWithheld)", "new HashSet<>()"),
+    ("PolicyView.java", "a second change gives back the substituted", "new HashSet<>(mPending)", "new HashSet<>()"),
+    ("PolicyView.java", "every app stays held once the rules are read", "return new PolicyView(persona, withheld, pending, false);", "return new PolicyView(persona, withheld, pending, mHoldsAll);"),
+    ("PolicyView.java", "a held process keeps the real zone", "return mHoldsAll || mPending.contains(uid)", "return mPending.contains(uid)"),
+    ("PolicyView.java", "every app held but a covered one keeps a position", "return mHoldsAll || mWithheld.contains(uid);", "return mWithheld.contains(uid);"),
+    ("MirrorPlan.java", "a blocked default makes a persona", "apps.removeIf(k -> s.value(k.userId, k.pkg, Cls.LOCATION) != Value.SUBSTITUTE);", ""),
+    ("MirrorPlan.java", "a covered app loses its permission", "return uid < 0 || table != null && table.placeOf(uid) > 0;", "return uid < 0;"),
+    ("MirrorPlan.java", "no file covers everything", "return uid < 0 || table != null && table.placeOf(uid) > 0;", "return uid < 0 || table == null || table.placeOf(uid) > 0;"),
+    ("MirrorPlan.java", "a system uid loses its permission", "return uid < 0 || table != null && table.placeOf(uid) > 0;", "return table != null && table.placeOf(uid) > 0;"),
+    ("MirrorPlan.java", "a line without a place keeps the permission", "return uid < 0 || table != null && table.placeOf(uid) > 0;", "return uid < 0 || table != null && table.hasPersona(uid);"),
+    ("MirrorPlan.java", "a held app is added again", "lacking.removeIf(uid -> table != null && table.hasPersona(uid));", "lacking.removeIf(uid -> table != null && table.placeOf(uid) > 0);"),
+    ("MirrorPlan.java", "nothing is left out of the holding file", "lacking.removeIf(uid -> table != null && table.hasPersona(uid));", ""),
+    ("MirrorPlan.java", "no holding file at all", "if (lacking.isEmpty()) {", "if (true) {"),
+    ("MirrorPlan.java", "the last lines are dropped", "written != null ? written : PersonaFile.format(0L, Collections.emptyMap()));", "PersonaFile.format(0L, Collections.emptyMap()));"),
+    ("MirrorPlan.java", "a refused file is returned", "PersonaFile.parse(made);\n        return made;", "return made;"),
+    ("MirrorPlan.java", "the holding file holds blocked apps", "Set<Integer> lacking = uidsOf(locationSubstitutedApps(s, r), r);", "Set<Integer> lacking = uidsOf(locationBlockedApps(s, r), r);"),
     # PS-11: a Private Space has Substituted as its own default
     ("PolicyStore.java", "a space has the default of the main user", "return isSpace(userId) ? SPACE_DEFAULTS : defaults;", "return defaults;"),
     ("PolicyStore.java", "every user is a space", "return isSpace(userId) ? SPACE_DEFAULTS : defaults;", "return SPACE_DEFAULTS;"),
@@ -45,7 +71,8 @@ MUTANTS = [
     ("MirrorPlan.java", "the unresolved set covers only the entries", "for (AppKey k : locationApps(s, r, places)) {\n            int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));\n            if (uid >= 0 && s.value", "for (AppKey k : s.configuredApps()) {\n            int uid = ordinaryAppUid(r.uidOf(k.userId, k.pkg));\n            if (uid >= 0 && s.value"),
     # P4, P20, B1 (review fixes of 2026-10-30, second round)
     ("MirrorPlan.java", "the withheld set leaves out the blocked apps", "Set<AppKey> apps = new TreeSet<>(locationBlockedApps(s, r));", "Set<AppKey> apps = new TreeSet<>();"),
-    ("MirrorPlan.java", "the withheld set leaves out the apps without a persona", "apps.addAll(personaLessApps(s, r, salt, places, country, lat, lon, before, table));", ""),
+    ("MirrorPlan.java", "the withheld set leaves out the apps without a persona", "apps.add(k);  // never a system uid: its permissions are not an app's to lose", ""),
+    ("MirrorPlan.java", "the permissions are not taken from apps without an entry and without place data", "for (AppKey k : personaLessApps(s, r, salt, places, country, lat, lon, before, table)) {\n            if (ordinaryAppUid", "for (AppKey k : locationUnresolvedApps(s, r, salt, places, country, lat, lon, before, table)) {\n            if (ordinaryAppUid"),
     ("MirrorPlan.java", "the persona-less set leaves out the unresolved apps", "new TreeSet<>(locationUnresolvedApps(s, r, salt, places, country, lat, lon, before, table));\n        if (places", "new TreeSet<>();\n        if (places"),
     ("MirrorPlan.java", "the persona file lists no app without a place", "return PersonaFile.format(salt, perUid, noPlace);", "return PersonaFile.format(salt, perUid);"),
     ("MirrorPlan.java", "the persona file lists an app with a place twice", "        noPlace.removeAll(perUid.keySet());", ""),
@@ -211,6 +238,7 @@ MUTANTS = [
     ("PolicyStore.java", "entering Isolated keeps the place", "profile == Profile.ISOLATED && p == Profile.ISOLATED ? place : 0);", "p == Profile.ISOLATED ? place : 0);"),
     ("PolicyStore.java", "a class value resets the place", "return new AppPolicy(profile, next, place);", "return new AppPolicy(profile, next, 0);"),
     ("PolicyStore.java", "a negative place is accepted", "if (place < 0) {\n                throw new IllegalArgumentException(\"a place is positive, or 0 for Automatic\");", "if (place < -1000) {\n                throw new IllegalArgumentException(\"a place is positive, or 0 for Automatic\");"),
+    ("PolicyStore.java", "a place is set on an app whose location is not substituted", "if (value(userId, pkg, Cls.LOCATION) != Value.SUBSTITUTE) {", "if (false) {"),
     ("PolicyStore.java", "withPlace sets another place", "return new AppPolicy(profile, overrides, id);", "return new AppPolicy(profile, overrides, id + 1);"),
     ("PolicyStore.java", "the defaults may have a place", "\n                && d.place == 0", ""),
     ("PolicyStore.java", "an app without an entry has a real motion sensor", "c == Cls.LOCATION && d.profile != Profile.ISOLATED ? Value.REAL : d.value(c);", "Value.REAL;"),

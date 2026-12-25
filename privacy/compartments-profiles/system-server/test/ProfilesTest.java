@@ -50,7 +50,172 @@ public final class ProfilesTest {
         largestStore();
         codecVersion3AndPerUid();
         privateSpaceDefaults();
+        policyViews();
+        heldBeforeApply();
         System.out.println("ok " + checks + " checks");
+    }
+
+    /** CMP-REV-35: what a rule takes away is held from the store and the installed apps alone, before the table is made. */
+    private static void heldBeforeApply() {
+        Places places = Places.parse(PLACES);
+        long salt = 0xABCDEF0123456789L;
+        PolicyStore.AppKey blockedApp = new PolicyStore.AppKey(0, "a.blocked");
+        PolicyStore.AppKey subApp = new PolicyStore.AppKey(0, "a.sub");
+        PolicyStore.AppKey plainApp = new PolicyStore.AppKey(0, "a.plain");
+        PolicyStore.AppKey platApp = new PolicyStore.AppKey(0, "com.plat.sys");
+        Map<PolicyStore.AppKey, Integer> uids = Map.of(blockedApp, 10100, subApp, 10101, plainApp, 10102, platApp, 10103);
+        MirrorPlan.UidResolver r = new MirrorPlan.UidResolver() {
+            @Override
+            public int uidOf(String pkg) {
+                return uidOf(0, pkg);
+            }
+
+            @Override
+            public int uidOf(int userId, String pkg) {
+                return uids.getOrDefault(new PolicyStore.AppKey(userId, pkg), -1);
+            }
+
+            @Override
+            public java.util.Collection<PolicyStore.AppKey> installedApps() {
+                return uids.keySet();
+            }
+
+            @Override
+            public java.util.Collection<PolicyStore.AppKey> platformApps() {
+                return java.util.List.of(platApp);
+            }
+        };
+        AppPolicy blocks = AppPolicy.PROTECTED.withValue(Cls.LOCATION, Value.BLOCKED);
+        PolicyStore s = PolicyStore.EMPTY.withApp(0, "a.blocked", blocks)
+                .withApp(0, "a.sub", AppPolicy.PROTECTED.withValue(Cls.LOCATION, Value.SUBSTITUTE));
+        PolicyView nothing = new PolicyView(null, java.util.Set.of());
+
+        PolicyView held = nothing.holding(s, r);
+        check(held.positionWithheld(10100, places) && held.hidden(10100), "a blocked app is withheld before the table is made");
+        check(!held.hasPersona(10100), "a blocked app has no persona");
+        check(held.hasPersona(10101) && held.hidden(10101) && held.positionWithheld(10101, places),
+                "a substituted app has a persona without a place until the table is made");
+        check(!held.hidden(10102) && !held.positionWithheld(10102, places), "an app that no rule restricts is not held");
+
+        PolicyView unread = nothing.holdingAll();
+        check(unread.hidden(10102) && unread.positionWithheld(10102, places) && unread.hasPersona(10102),
+                "while the rules are not read every app is held");
+        check(!unread.holding(s, r).hidden(10102), "once they are read only what they restrict is held");
+
+        PersonaFile table = PersonaFile.parse(PersonaFile.format(salt, Map.of(10100, 1, 10101, 1), java.util.Set.of()));
+        PolicyView stale = new PolicyView(table, java.util.Set.of()).holding(s, r);
+        check(stale.place(10101, places).id == 1 && !stale.positionWithheld(10101, places),
+                "a substituted app that the last table covers keeps its place");
+        check(stale.positionWithheld(10100, places), "a blocking rule beats the line of the last table");
+        check(stale.holdingAll().positionWithheld(10101, places), "with every app held not even a covered one has a position");
+
+        // what the other processes do not learn from the file: the substituted apps that it does not cover
+        check(MirrorPlan.uncoveredApps(s, r, null).equals(java.util.Set.of(subApp)), "without a file every substituted app");
+        check(MirrorPlan.uncoveredApps(s, r, table).isEmpty(), "none that the file covers");
+        check(MirrorPlan.uncoveredApps(s, r, PersonaFile.parse(PersonaFile.format(salt, Map.of(10102, 1), java.util.Set.of())))
+                .equals(java.util.Set.of(subApp)), "an app the file leaves out");
+
+        // a system uid keeps its permissions, as in the denied list of an apply
+        PolicyStore.AppKey systemApp = new PolicyStore.AppKey(0, "a.sys");
+        MirrorPlan.UidResolver withSystem = new MirrorPlan.UidResolver() {
+            @Override
+            public int uidOf(String pkg) {
+                return uidOf(0, pkg);
+            }
+
+            @Override
+            public int uidOf(int userId, String pkg) {
+                return pkg.equals("a.sys") ? 1000 : r.uidOf(userId, pkg);
+            }
+
+            @Override
+            public java.util.Collection<PolicyStore.AppKey> installedApps() {
+                return java.util.List.of(systemApp, subApp);
+            }
+
+            @Override
+            public java.util.Collection<PolicyStore.AppKey> platformApps() {
+                return java.util.List.of();
+            }
+        };
+        check(MirrorPlan.uncoveredApps(PolicyStore.EMPTY.withDefaults(ISO), withSystem, null).equals(java.util.Set.of(subApp)),
+                "no permission is taken from a system uid");
+
+        // CMP-REV-37: the other processes read the file: before an apply can fail it gets a line for each app that it lacks
+        String made = MirrorPlan.holdingFile(s, r, PersonaFile.format(salt, Map.of(10102, 1), java.util.Set.of()));
+        check(made != null, "the file is given a line for a substituted app that it lacks");
+        PersonaFile holding = PersonaFile.parse(made);
+        check(holding.hasPersona(10101) && holding.placeOf(10101) == 0, "held without a place");
+        check(holding.hasPersona(20101), "with its SDK sandbox");
+        check(holding.placeOf(10102) == 1, "a line of the last apply stays");
+        check(!holding.hasPersona(10100) && !holding.hasPersona(10103), "no line for a blocked or a platform app");
+        String first = MirrorPlan.holdingFile(s, r, null);
+        check(first != null && PersonaFile.parse(first).hasPersona(10101), "without a file one is made");
+        check(MirrorPlan.holdingFile(s, r, PersonaFile.format(salt, Map.of(10101, 1), java.util.Set.of())) == null,
+                "nothing to add for a placed app");
+        check(MirrorPlan.holdingFile(s, r, made) == null, "nor for one that already has a line without a place");
+        check(PersonaFile.parse(MirrorPlan.holdingFile(PolicyStore.EMPTY.withDefaults(ISO), withSystem, null))
+                .hasPersona(10101), "a system uid gets no line, which the readers would refuse with the whole file");
+        Map<Integer, Integer> full = new java.util.HashMap<>();
+        for (int i = 0; full.size() < PersonaFile.MAX_LINES - 1; i++) {
+            full.put((1 + i / 10000) * 100000 + 10000 + i % 10000, 1);
+        }
+        boolean refused = false;
+        try {
+            MirrorPlan.holdingFile(s, r, PersonaFile.format(salt, full, java.util.Set.of()));
+        } catch (IllegalArgumentException e) {
+            refused = true;
+        }
+        check(refused, "a file that the readers would refuse is not made");
+        check(MirrorPlan.uncoveredApps(s, r, holding).equals(java.util.Set.of(subApp)),
+                "a line without a place leaves the permission to be taken");
+
+        // a second change while the first is not applied adds to what is held and gives nothing back
+        PolicyStore next = s.without(0, "a.blocked").without(0, "a.sub").withApp(0, "a.plain", blocks);
+        PolicyView twice = held.holding(next, r);
+        check(twice.positionWithheld(10102, places), "the second rule is held");
+        check(twice.positionWithheld(10100, places) && twice.hasPersona(10101), "what the first one took stays taken");
+
+        // an Isolated default reaches the apps without an entry, never a platform app
+        PolicyView isolated = nothing.holding(PolicyStore.EMPTY.withDefaults(ISO), r);
+        check(isolated.hasPersona(10102) && isolated.positionWithheld(10102, places), "an app under the Isolated default is held");
+        check(!isolated.hidden(10103), "a platform app is not");
+        PolicyView isolatedBlocked = nothing.holding(PolicyStore.EMPTY.withDefaults(ISO.withValue(Cls.LOCATION, Value.BLOCKED)), r);
+        check(isolatedBlocked.positionWithheld(10102, places) && !isolatedBlocked.hasPersona(10102),
+                "a blocking default withholds and makes no persona");
+    }
+
+    /** CMP-REV-27: one view answers for one state, so an app that both rules protect is protected in every view. */
+    private static void policyViews() {
+        Places places = Places.parse(PLACES);
+        long salt = 0xABCDEF0123456789L;
+        PersonaFile placed = PersonaFile.parse(PersonaFile.format(salt, Map.of(10100, 1), java.util.Set.of()));
+        PersonaFile placeless = PersonaFile.parse(PersonaFile.format(salt, Map.of(), java.util.Set.of(10100)));
+        PersonaFile gone = PersonaFile.parse(PersonaFile.format(salt, Map.of(10100, 99), java.util.Set.of()));
+
+        PolicyView before = new PolicyView(null, java.util.Set.of());
+        check(!before.hasPersona(10100) && !before.positionWithheld(10100, places), "no table: no persona, not withheld");
+
+        PolicyView withPlace = new PolicyView(placed, java.util.Set.of());
+        check(withPlace.place(10100, places).id == 1 && !withPlace.positionWithheld(10100, places),
+                "a persona with a place is served from it");
+        check(withPlace.place(10100, null) == null && withPlace.positionWithheld(10100, null),
+                "while the place data is not read the persona is given no position");
+        check(withPlace.hasPersona(10100), "and it keeps its persona");
+        check(withPlace.place(10101, places) == null && !withPlace.positionWithheld(10101, places), "another app");
+
+        PolicyView none = new PolicyView(placeless, java.util.Set.of());
+        check(none.hasPersona(10100) && none.positionWithheld(10100, places), "a placeless persona is given no position");
+        check(new PolicyView(gone, java.util.Set.of()).positionWithheld(10100, places), "nor is a place the data lacks");
+
+        PolicyView blocked = new PolicyView(null, java.util.Set.of(10100));
+        check(blocked.positionWithheld(10100, places) && blocked.positionWithheld(10100, null), "withheld by its rule");
+
+        // hidden: what two calls (withheld, then persona) could miss across a change is one answer of one view
+        for (PolicyView v : new PolicyView[] {withPlace, none, blocked}) {
+            check(v.hidden(10100), "hidden by a persona or by the rule");
+        }
+        check(!before.hidden(10100) && !withPlace.hidden(10101), "not hidden without either");
     }
 
     /** PS-11, ADR-466: an app of a Private Space without an entry is Isolated, whatever the default of the main user. */
@@ -465,6 +630,11 @@ public final class ProfilesTest {
 
     private static void placeBehaviour() {
         check(ISO.place == 0, "a policy starts Automatic");
+        PolicyStore set = PolicyStore.EMPTY.withApp("com.a.app", ISO);
+        check(set.withPlaceOf(0, "com.a.app", 7).policyOf("com.a.app").place == 7, "a substituted app takes a place");
+        check(throwsIllegal(() -> set.withApp("com.a.app", AppPolicy.PROTECTED).withPlaceOf(0, "com.a.app", 7)),
+                "an app whose location is no longer substituted takes no place");
+        check(throwsIllegal(() -> PolicyStore.EMPTY.withPlaceOf(0, "com.b.app", 7)), "nor does an app under Protected defaults");
         check(ISO.withPlace(7).place == 7, "a place is kept");
         check(throwsIllegal(() -> ISO.withPlace(-1)), "a negative place is refused");
         check(ISO.withPlace(7).withPlace(0).place == 0, "back to Automatic");
@@ -781,6 +951,10 @@ public final class ProfilesTest {
                 "and only the app with an entry is unresolved: the permissions of the apps without one are kept until place data is installed");
         check(MirrorPlan.locationWithheldAppIds(iso, r, salt, null, "NL", 52.37, 4.89, null, null).toString().equals("[10100, 10200]"),
                 "but the apps without an entry are withheld the position at delivery, which the store reports as substituted");
+        // CMP-AUD-04: the permissions are taken from the same apps that are withheld; photo locations have no other gate.
+        check(MirrorPlan.locationDeniedApps(iso, r, salt, null, "NL", 52.37, 4.89, null, null).equals(java.util.Set.of(
+                new PolicyStore.AppKey(0, "com.set.app"), new PolicyStore.AppKey(0, "com.free.app"))),
+                "without place data the permissions are taken from every Isolated app, with and without an entry");
         check(MirrorPlan.locationWithheldAppIds(PolicyStore.EMPTY.withDefaults(ISO).withApp("com.set.app", AppPolicy.PROTECTED), r, salt, null, "NL", 52.37, 4.89, null, null).toString().equals("[10200]"),
                 "an app with a Protected entry is not withheld by the rule for apps without one");
         check(MirrorPlan.locationWithheldAppIds(iso, r, salt, places, "NL", 52.37, 4.89, null, null).isEmpty(),

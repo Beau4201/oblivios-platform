@@ -753,7 +753,8 @@ Checked on 2026-12-23:
   reported.
 - Exit app: `run-host-checks.sh` passes, `run-mutations.py` kills 428 of 428 (the new one of `PS-REV-97` with them),
   `typecheck-remote.sh` compiles 62 files and fails on a planted error.
-- Not landed, not built, not run (ADR-500: no module build for this round).
+- Not built, not run (ADR-500: no module build for this round). The patches are not landed; the Exit app changes are on
+  the emulator tree since 2026-12-24, taken along by the Compartments landing.
 
 Callers that `selfcheck.py --verify` lists beyond the commit message:
 

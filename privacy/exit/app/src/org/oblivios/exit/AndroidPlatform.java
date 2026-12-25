@@ -23,7 +23,6 @@ import android.telephony.TelephonyManager;
 import android.view.View;
 import android.view.accessibility.AccessibilityManager;
 
-import com.android.internal.compartments.CompartmentsAppPolicy;
 import com.android.internal.compartments.CompartmentsPlace;
 
 import java.io.IOException;
@@ -33,6 +32,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -100,43 +100,28 @@ final class AndroidPlatform implements PlatformApi {
     }
 
     @Override
-    public Map<String, String> placeCountries() {
+    public Map<String, String> placeCountries(Set<String> torApps) {
         Map<String, String> out = new HashMap<>();
+        if (torApps.isEmpty()) {
+            return out;
+        }
         if (profiles == null || !profiles.available()) {
             profiles = ProfileClient.find();
         }
-        String[] configured = profiles.getConfiguredApps();
-        if (configured == null) {
-            return null; // unreadable now: the controller keeps what it sent, a failed read must not remove every country
-        }
-        for (String entry : configured) {
-            int slash = entry.indexOf('/');
-            int userId;
-            String pkg;
-            if (slash > 0 && slash + 1 < entry.length()) {
-                try {
-                    userId = Integer.parseInt(entry.substring(0, slash));
-                } catch (NumberFormatException e) {
-                    continue;
-                }
-                pkg = entry.substring(slash + 1);
-            } else {
-                userId = 0;
-                pkg = entry;
-            }
-            CompartmentsAppPolicy app = profiles.getAppForUser(userId, pkg);
-            if (app == null) {
-                return null;
-            }
-            if (app.location != ProfileRows.VALUE_SUBSTITUTE) {
-                continue;
-            }
+        // ObliviOS (ADR-208): asked for each app on Tor, not for the apps with an entry: an app without one has a persona too
+        // under an Isolated default or in a Private Space.
+        for (String key : torApps) {
+            int userId = Choices.userIdOfKey(key);
+            String pkg = Choices.packageOfKey(key);
             // the place the persona has now, also for an Automatic app (X5): the exit must follow the position it is given
             int id = profiles.getPersonaPlaceIdForUser(userId, pkg);
             if (id < 0) {
-                return null;
+                return null; // unreadable now: the controller keeps what it sent, a failed read must not remove every country
             }
             String country = id == 0 ? "" : countryOfPlace(id);
+            if (country == null) {
+                return null; // as above: the country of a place that the persona has could not be read
+            }
             if (ControlCodec.validCountry(country)) {
                 out.put(userId + "/" + pkg, country);
             }
@@ -144,14 +129,17 @@ final class AndroidPlatform implements PlatformApi {
         return out;
     }
 
-    /** The country of a place in capitals, "" when unknown. A place never changes, so it is asked once (X3). */
+    /** The country of a place in capitals, "" when it has none, null when the place could not be read. Asked once (X3). */
     private String countryOfPlace(int id) {
         String known = placeCountry.get(id);
         if (known != null) {
             return known;
         }
         CompartmentsPlace place = profiles.getPlace(id);
-        if (place == null || place.country == null) {
+        if (place == null) {
+            return null;
+        }
+        if (place.country == null) {
             return "";
         }
         String country = place.country.toUpperCase(Locale.ROOT);
@@ -313,7 +301,7 @@ final class AndroidPlatform implements PlatformApi {
         }
     }
 
-    /** ObliviOS (PS-24): user 0 is told nothing about an app of a Private Space (ADR-466). */
+    /** ObliviOS (ADR-462): user 0 is told nothing about an app of a Private Space (ADR-466). */
     private boolean inPrivateSpace(int userId) {
         return userId > 0 && contextAsUser(ctx, UserHandle.of(userId))
                 .getSystemService(UserManager.class).isPrivateProfile();
@@ -332,7 +320,7 @@ final class AndroidPlatform implements PlatformApi {
     }
 
     /**
-     * ObliviOS (PS-22, PS-REV-25): withholds a view tree from accessibility services via the hidden
+     * ObliviOS (ADR-462, ADR-482): withholds a view tree from accessibility services via the hidden
      * {@code View.setWithheldFromAccessibility(boolean)} API (ExitApp is hidden-API whitelisted).
      */
     static void setWithheldFromAccessibility(View view, boolean withheld) {

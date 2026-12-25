@@ -1,0 +1,237 @@
+From c6fe6fafb3f94c29fb500f944d38941363b18ea9 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 19:43:54 +0100
+Subject: [PATCH] settings: tell each notice's own change to the filter
+ (CMP-REV-12)
+
+Two changes within a second were compared as one, so a package whose entry had changed was told again for a neighbour's change. Each notice now carries what its change turned the list into what, and the filter reads it on the sending thread. The merge window goes.
+
+Consumers: isNotificationWithheld, registered in onCreate, reads the change of the notice being sent, else the latest of mAnnounced; MSG_NOTIFY_URI_CHANGED is sent by notifyForSettingsChange, maybeNotifyProfiles and notifySettingChangeForRunningUsers, the last also for notifyForConfigSettingsChangeLocked, and read by MyHandler alone; SettingsHardening.Announced has no other caller.
+Same pattern: mAnnounced was the one value that a notice read after the change.
+Doors: ContentService.dispatch asks on the sending thread; ContentObserverController.onChange asks on its own and gets the latest change.
+Kept: mSending is set around one send and removed in finally.
+Failures: a SecurityException of notifyChange is logged as before and the thread keeps nothing.
+Contracts: the object of MSG_NOTIFY_URI_CHANGED is a Notice. A job watching a list is not woken for a change that a second one follows before the job thread asks; it is told of no neighbour's.
+---
+ .../providers/settings/SettingsHardening.java | 44 ++++---------
+ .../providers/settings/SettingsProvider.java  | 64 ++++++++++++-------
+ 2 files changed, 56 insertions(+), 52 deletions(-)
+
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
+index 834f973..5a6148c 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
+@@ -122,48 +122,32 @@ final class SettingsHardening {
+     }
+ 
+     /**
+-     * ObliviOS (ADR-173): what the last change of a list setting turned into what, so that a
+-     * package is told of a change of its own entries and of no other.
++     * ObliviOS (ADR-173): what one change of a list setting turned into what, so that a package
++     * is told of a change of its own entries and of no other. Each notice carries its own change.
+      */
+     static final class Announced {
+-        /** A change this soon after the last one is compared together with it, so neither notice is lost. */
+-        private static final long MERGE_MS = 1000;
++        private final String before;
++        private final String after;
+ 
+-        /** The values of one merge window, the oldest first; an unchanged list has one. */
+-        private final String[] values;
+-        private final long at;
+-
+-        private Announced(long at, String... values) {
+-            this.at = at;
+-            this.values = values;
++        private Announced(String before, String after) {
++            this.before = before;
++            this.after = after;
+         }
+ 
+         /** The value that a hardened app was answered from, for a list not changed since boot. */
+         static Announced seen(String value) {
+-            return new Announced(0, value);
++            return new Announced(value, value);
+         }
+ 
+-        /** After a change to value at time at; last is null for a list nobody read or changed. */
+-        static Announced next(Announced last, String value, long at) {
+-            if (last == null) {
+-                return new Announced(at, null, value);
+-            }
+-            final int kept = at - last.at < MERGE_MS ? last.values.length : 1;
+-            final String[] values = new String[kept + 1];
+-            System.arraycopy(last.values, last.values.length - kept, values, 0, kept);
+-            values[kept] = value;
+-            return new Announced(at, values);
++        /** The change to value; last is null for a list nobody read or changed. */
++        static Announced next(Announced last, String value) {
++            return new Announced(last == null ? null : last.after, value);
+         }
+ 
+-        /** True if the entries of packageName differ between two values that follow each other. */
++        /** True if the change gave packageName other entries. */
+         boolean changedFor(String packageName) {
+-            for (int i = 1; i < values.length; i++) {
+-                if (!Objects.equals(ownEntries(values[i - 1], packageName),
+-                        ownEntries(values[i], packageName))) {
+-                    return true;
+-                }
+-            }
+-            return false;
++            return !Objects.equals(ownEntries(before, packageName),
++                    ownEntries(after, packageName));
+         }
+     }
+ 
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+index eca7e9c..e657aa6 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+@@ -104,7 +104,6 @@ import android.os.RemoteCallback;
+ import android.os.RemoteException;
+ import android.os.SELinux;
+ import android.os.ServiceManager;
+-import android.os.SystemClock;
+ import android.os.SystemConfigManager;
+ import android.os.SystemProperties;
+ import android.os.UserHandle;
+@@ -408,6 +407,18 @@ public class SettingsProvider extends ContentProvider {
+      */
+     private final Map<String, SettingsHardening.Announced> mAnnounced = new ConcurrentHashMap<>();
+ 
++    /**
++     * ObliviOS (ADR-173): the notice that the running thread is sending. The content service asks
++     * the filter on that thread, so the answer is about this change and not about a later one.
++     */
++    private final ThreadLocal<Notice> mSending = new ThreadLocal<>();
++
++    /**
++     * A notice of a change. list and change are the id of a list setting and what the change
++     * turned it into, null for any other setting.
++     */
++    private record Notice(Uri uri, String list, SettingsHardening.Announced change) {}
++
+     @GuardedBy("mLock")
+     private RemoteCallback mConfigMonitorCallback;
+ 
+@@ -2628,11 +2639,14 @@ public class SettingsProvider extends ContentProvider {
+         // ObliviOS (ADR-173): a change of a list setting is told to a package whose own entries
+         // changed. The path is table and key.
+         final List<String> path = uri.getPathSegments();
+-        final SettingsHardening.Announced list =
+-                path.size() == 2 && "secure".equals(path.get(0))
+-                        ? mAnnounced.get(resolveOwningUserIdForSecureSetting(userId, path.get(1))
+-                                + "/" + path.get(1))
+-                        : null;
++        final String id = path.size() == 2 && "secure".equals(path.get(0))
++                ? resolveOwningUserIdForSecureSetting(userId, path.get(1)) + "/" + path.get(1)
++                : null;
++        // A caller on another thread (the job scheduler) is answered from the latest change.
++        final Notice sending = mSending.get();
++        final SettingsHardening.Announced list = id == null ? null
++                : sending != null && id.equals(sending.list()) ? sending.change()
++                        : mAnnounced.get(id);
+         try {
+             final String[] packages = mPackageManager.getPackagesForUid(appUid);
+             if (packages != null) {
+@@ -4535,13 +4549,15 @@ public class SettingsProvider extends ContentProvider {
+             // Increment the generation first, so observers always see the new value
+             mGenerationRegistry.incrementGeneration(key, name);
+ 
+-            // ObliviOS (ADR-173): keep what a list turned into what, before the notice goes out.
++            // ObliviOS (ADR-173): what a list turned into what goes out with the notice of it.
++            String list = null;
++            SettingsHardening.Announced change = null;
+             if (isSecureSettingsKey(key) && SettingsHardening.isOwnEntryKey(name)
+                     && SettingsState.getDeviceIdFromKey(key) == Context.DEVICE_ID_DEFAULT) {
+-                final String id = SettingsState.getUserIdFromKey(key) + "/" + name;
+-                mAnnounced.put(id, SettingsHardening.Announced.next(mAnnounced.get(id),
+-                        mSettingsStates.get(key).getSettingLocked(name).getValue(),
+-                        SystemClock.elapsedRealtime()));
++                list = SettingsState.getUserIdFromKey(key) + "/" + name;
++                change = SettingsHardening.Announced.next(mAnnounced.get(list),
++                        mSettingsStates.get(key).getSettingLocked(name).getValue());
++                mAnnounced.put(list, change);
+             }
+ 
+             if (isGlobalSettingsKey(key) || isConfigSettingsKey(key)) {
+@@ -4554,16 +4570,16 @@ public class SettingsProvider extends ContentProvider {
+             } else {
+                 final int userId = SettingsState.getUserIdFromKey(key);
+                 final int deviceId = SettingsState.getDeviceIdFromKey(key);
+-                final Uri uri = getNotificationUriFor(key, name);
++                final Notice notice = new Notice(getNotificationUriFor(key, name), list, change);
+                 mHandler.obtainMessage(MyHandler.MSG_NOTIFY_URI_CHANGED,
+-                        userId, 0, uri).sendToTarget();
++                        userId, 0, notice).sendToTarget();
+                 if (isSecureSettingsKey(key)) {
+-                    maybeNotifyProfiles(SettingsState.getTypeFromKey(key), userId, deviceId, uri,
++                    maybeNotifyProfiles(SettingsState.getTypeFromKey(key), userId, deviceId, notice,
+                             name, sSecureCloneToManagedSettings);
+                 } else if (isSystemSettingsKey(key)) {
+-                    maybeNotifyProfiles(SettingsState.getTypeFromKey(key), userId, deviceId, uri,
++                    maybeNotifyProfiles(SettingsState.getTypeFromKey(key), userId, deviceId, notice,
+                             name, sSystemCloneToManagedSettings);
+-                    maybeNotifyProfiles(SETTINGS_TYPE_SYSTEM, userId, deviceId, uri, name,
++                    maybeNotifyProfiles(SETTINGS_TYPE_SYSTEM, userId, deviceId, notice, name,
+                             sSystemCloneFromParentOnDependency.keySet());
+                 }
+             }
+@@ -4598,8 +4614,8 @@ public class SettingsProvider extends ContentProvider {
+             mHandler.obtainMessage(MyHandler.MSG_NOTIFY_DATA_CHANGED).sendToTarget();
+         }
+ 
+-        private void maybeNotifyProfiles(int type, int userId, int deviceId, Uri uri, String name,
+-                Collection<String> keysCloned) {
++        private void maybeNotifyProfiles(int type, int userId, int deviceId, Notice notice,
++                String name, Collection<String> keysCloned) {
+             if (keysCloned.contains(name)) {
+                 for (int profileId : mUserManager.getProfileIdsWithDisabled(userId)) {
+                     // the notification for userId has already been sent.
+@@ -4608,7 +4624,7 @@ public class SettingsProvider extends ContentProvider {
+                         // Increment the generation first, so observers always see the new value
+                         mGenerationRegistry.incrementGeneration(key, name);
+                         mHandler.obtainMessage(MyHandler.MSG_NOTIFY_URI_CHANGED,
+-                                profileId, 0, uri).sendToTarget();
++                                profileId, 0, notice).sendToTarget();
+                     }
+                 }
+             }
+@@ -4618,13 +4634,13 @@ public class SettingsProvider extends ContentProvider {
+             // Important: No need to update generation for each user as there
+             // is a singleton generation entry for the global settings which
+             // is already incremented be the caller.
+-            final Uri uri = getNotificationUriFor(key, name);
++            final Notice notice = new Notice(getNotificationUriFor(key, name), null, null);
+             final List<UserInfo> users = mUserManager.getAliveUsers();
+             for (int i = 0; i < users.size(); i++) {
+                 final int userId = users.get(i).id;
+                 if (mUserManager.isUserRunning(UserHandle.of(userId))) {
+                     mHandler.obtainMessage(MyHandler.MSG_NOTIFY_URI_CHANGED,
+-                            userId, 0, uri).sendToTarget();
++                            userId, 0, notice).sendToTarget();
+                 }
+             }
+         }
+@@ -4727,12 +4743,16 @@ public class SettingsProvider extends ContentProvider {
+                 switch (msg.what) {
+                     case MSG_NOTIFY_URI_CHANGED -> {
+                         final int userId = msg.arg1;
+-                        Uri uri = (Uri) msg.obj;
++                        final Notice notice = (Notice) msg.obj;
++                        final Uri uri = notice.uri();
++                        mSending.set(notice);
+                         try {
+                             // ObliviOS (ADR-173): no sync, which an app's sync adapter would see.
+                             getContext().getContentResolver().notifyChange(uri, null, false, userId);
+                         } catch (SecurityException e) {
+                             Slog.w(LOG_TAG, "Failed to notify for " + userId + ": " + uri, e);
++                        } finally {
++                            mSending.remove();
+                         }
+                         if (DEBUG) {
+                             Slog.v(LOG_TAG, "Notifying for " + userId + ": " + uri);
+-- 
+2.47.3
+

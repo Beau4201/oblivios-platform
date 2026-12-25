@@ -1,0 +1,73 @@
+From afe7d39417d81d7fd6a1c79463d7b96d95cf033b Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 20:30:46 +0100
+Subject: [PATCH] sensorservice: read no mode file while events are sent
+ (CMP-REV-32)
+
+sendEvents asked for the table with table(), which reads the file again
+once a second has passed. The service calls sendEvents under mLock, so the
+refresh taken before the lock did not hold across the second boundary.
+sendEvents now takes cached(), which never looks at the file. The dynamic
+sensor reconnect path, the one caller without a refresh, takes one.
+
+Consumers: SensorEventConnection::sendEvents is cached()'s one caller; it
+is reached from threadLoop, processRuntimeSensorEvents and enable(), each
+with table() before mLock, and from handleDeviceReconnection through
+sendEventsToAllClients, which now calls table() first without a lock.
+Same pattern: SensorDirectConnection::configureChannel keeps table(): it
+holds neither mLock nor its connection lock at that line.
+Kept: no new field or file. Before a first read cached() gives the table of
+the status quo, as table() does; a failed read keeps the last table.
+---
+ services/sensorservice/SensorEventConnection.cpp | 5 +++--
+ services/sensorservice/SensorModeSource.h        | 4 ++++
+ services/sensorservice/SensorService.cpp         | 2 ++
+ 3 files changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/services/sensorservice/SensorEventConnection.cpp b/services/sensorservice/SensorEventConnection.cpp
+index 1926a11..71e7c1d 100644
+--- a/services/sensorservice/SensorEventConnection.cpp
++++ b/services/sensorservice/SensorEventConnection.cpp
+@@ -327,8 +327,9 @@ status_t SensorService::SensorEventConnection::sendEvents(
+     std::unique_ptr<sensors_event_t[]> sanitizedBuffer;
+ 
+     int count = 0;
+-    // ObliviOS (ADR-208): read before the lock, table() opens the file once a second
+-    const auto modes = sensorModeSource().table();
++    // ObliviOS (ADR-208): the service can call this under its mLock, so no file is read here; each caller of
++    // sendEvents refreshes the table with table() before it takes that lock
++    const auto modes = sensorModeSource().cached();
+     Mutex::Autolock _l(mConnectionLock);
+     // ObliviOS (ADR-167, ADR-208): every app gets the uncalibrated sensors without the bias estimate,
+     // which identifies the device. On top of that the user's profile of the app decides whether it gets
+diff --git a/services/sensorservice/SensorModeSource.h b/services/sensorservice/SensorModeSource.h
+index bb460c2..a2f16a2 100644
+--- a/services/sensorservice/SensorModeSource.h
++++ b/services/sensorservice/SensorModeSource.h
+@@ -63,6 +63,10 @@ public:
+         return std::atomic_load(&mTable);
+     }
+ 
++    // The table that was read last, without a look at the file: for code that can run under a service lock. Never null.
++    // Each caller of that code calls table() before it takes the lock.
++    std::shared_ptr<const SensorModeTable> cached() const { return std::atomic_load(&mTable); }
++
+ private:
+     static constexpr off_t kMaxFileBytes = 256 * 1024;
+ 
+diff --git a/services/sensorservice/SensorService.cpp b/services/sensorservice/SensorService.cpp
+index 0c314d0..baed9d2 100644
+--- a/services/sensorservice/SensorService.cpp
++++ b/services/sensorservice/SensorService.cpp
+@@ -1162,6 +1162,8 @@ void SensorService::handleDeviceReconnection(SensorDevice& device) {
+                 mMapFlushEventsToConnections[0] = nullptr;
+ 
+                 disconnectDynamicSensor(handle, activeConnections);
++                // ObliviOS (ADR-208): sendEvents looks at no file; this path holds no lock here
++                sensorModeSource().table();
+                 sendEventsToAllClients(activeConnections, 1);
+             } else {
+                 ALOGE("Failed to find mDynamicMetaSensorHandle during init.");
+-- 
+2.47.3
+

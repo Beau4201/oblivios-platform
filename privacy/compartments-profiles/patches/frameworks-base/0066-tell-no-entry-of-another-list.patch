@@ -1,0 +1,45 @@
+From bbe20ab21dab8e95e596951b22dc5a1149a09e8c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 20:25:56 +0100
+Subject: [PATCH] settings: a notice of another list tells no entry
+ (CMP-REV-30)
+
+A change of a virtual device carries no list. On the sending thread the
+filter then answered from the latest change of the default device, and could
+tell an app of a change that was not its own. It now answers from the notice
+alone there.
+
+Consumers: isNotificationWithheld is the SettingsNotificationFilter answer
+that onCreate registers: ContentService on the sending thread,
+ContentObserverController on its own. The latter keeps the latest change; a
+job that watches a list can miss a wake-up when a second change follows before
+it asks. That is not fixed here.
+Same pattern: no other reader of mSending.
+Tests: none, no host test reaches the provider.
+---
+ .../com/android/providers/settings/SettingsProvider.java   | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+index e657aa6..ac7b288 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+@@ -2642,11 +2642,12 @@ public class SettingsProvider extends ContentProvider {
+         final String id = path.size() == 2 && "secure".equals(path.get(0))
+                 ? resolveOwningUserIdForSecureSetting(userId, path.get(1)) + "/" + path.get(1)
+                 : null;
+-        // A caller on another thread (the job scheduler) is answered from the latest change.
++        // A caller on another thread (the job scheduler) is answered from the latest change. On the sending thread a notice that
++        // is not about this list (a virtual device's) tells no entry, rather than the latest change of the default device.
+         final Notice sending = mSending.get();
+         final SettingsHardening.Announced list = id == null ? null
+-                : sending != null && id.equals(sending.list()) ? sending.change()
+-                        : mAnnounced.get(id);
++                : sending == null ? mAnnounced.get(id)
++                        : id.equals(sending.list()) ? sending.change() : null;
+         try {
+             final String[] packages = mPackageManager.getPackagesForUid(appUid);
+             if (packages != null) {
+-- 
+2.47.3
+

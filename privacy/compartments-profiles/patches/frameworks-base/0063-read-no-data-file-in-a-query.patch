@@ -1,0 +1,73 @@
+From b4c125f3d8f7cbee67e1d18e9877c8dc335320a5 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 20:25:17 +0100
+Subject: [PATCH] compartments: read no data file while a query is answered
+ (CMP-REV-26)
+
+personaFor runs under the ActivityManager lock (coreSettingsFor), and read
+the place and the cell data there when they were not read yet. The queries of
+CompartmentsInternal now use only what is loaded and post the load. Until
+then an app with a persona is withheld and placeless, and its operator is
+empty on a track that is not kept. An app that attaches in that window stays
+placeless until its process restarts.
+
+Consumers: answerFor and personaFor (coreSettingsFor, resolveForCompartments,
+personaResult, personaLocation, persona, personaOf), loadedPlaces
+(locationWithheld, answerFor), personaView (answerFor). places() stays
+blocking for searchPlaces, getPlace, requirePersonaPossible,
+placesForAutomatic and writeSensorFile, none under a lock that a query takes;
+operatorOf keeps placesForAutomatic, systemReady and mReadCells.
+Same pattern: no other query of CompartmentsInternal reads a file.
+Failures: a failed read is posted again by the next query; hasCallbacks keeps
+one read in the queue.
+Tests: none, no host test reaches the policy service.
+---
+ .../CompartmentsPolicyService.java             | 18 ++++++++++++------
+ 1 file changed, 12 insertions(+), 6 deletions(-)
+
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+index d3e18d7..122024b 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+@@ -124,6 +124,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+     private volatile boolean mPlacesRead;
+     private volatile Places mPlaces;
+     private final Runnable mReadPlaces = this::places;
++    private final Runnable mReadCells = () -> operatorOf(0);
+     // Its own lock: the cells are the larger file, and a caller that needs only the places (or the other way round) must not wait
+     // for the parse of the other (the first read of the cells once held mPlacesLock under the ActivityManager lock for 15 s).
+     private final Object mCellsLock = new Object();
+@@ -1256,8 +1257,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+                 return Answer.NONE;
+             }
+             PolicyView view = mView;
+-            int placeId = view.persona == null ? 0 : view.persona.placeOf(uid);
+-            Places places = placeId == 0 ? null : places();
++            Places places = loadedPlaces(view, uid);
+             Places.Place place = view.place(uid, places);
+             return new Answer(view.positionWithheld(uid, places), view.hasPersona(uid),
+                     place == null ? null : personaView(uid, place));
+@@ -1266,10 +1266,16 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         private PersonaView personaView(int uid, Places.Place place) {
+             Track t = mTracks.get(uid);
+             if (t == null || t.placeId != place.id) {
+-                // ObliviOS (ADR-208): the cell data is read outside the lock that compute holds on the map
+-                Track made = new Track(place.id, new PersonaTrack(place.lat, place.lon), operatorOf(place.id));
+-                // a track made after a failed read of the cell data is not kept
+-                t = !mCellsRead ? made
++                // ObliviOS (ADR-208): asked under system_server locks, so the cell data is not read here: without it the operator
++                // is empty and the track is not kept. The flag is read before the data that it covers.
++                boolean cellsRead = mCellsRead;
++                if (!cellsRead && !mHandler.hasCallbacks(mReadCells)) {
++                    mHandler.post(mReadCells);
++                }
++                CellSubset cells = mCells;
++                Track made = new Track(place.id, new PersonaTrack(place.lat, place.lon),
++                        cells == null ? "" : cells.operatorFor(place.id));
++                t = !cellsRead ? made
+                         : mTracks.compute(uid, (keyUid, old) -> old != null && old.placeId == place.id ? old : made);
+             }
+             return new PersonaView(place.id, place.lat, place.lon, place.timeZone, place.country, place.mcc, t.operator, t.track);
+-- 
+2.47.3
+

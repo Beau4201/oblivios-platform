@@ -180,7 +180,7 @@ public final class Choices {
         return Collections.unmodifiableSet(out);
     }
 
-    /** ObliviOS (PS-24): the choices of a removed user go with it; true when there was one. Never for user 0. */
+    /** ObliviOS (ADR-462): the choices of a removed user go with it; true when there was one. Never for user 0. */
     public boolean forgetUser(int userId) {
         if (userId <= 0) {
             throw new IllegalArgumentException("only a removed user is forgotten");
@@ -191,7 +191,7 @@ public final class Choices {
     }
 
     /**
-     * ObliviOS (AP-07): forgets Tor/Open/override choices for one uninstalled {@code (userId, pkg)} copy. Never for user 0
+     * ObliviOS (ADR-371): forgets Tor/Open/override choices for one uninstalled {@code (userId, pkg)} copy. Never for user 0
      * (AP-REV-16): a recycled user id exists only above 0, and the choice of an owner app must survive an uninstall and a
      * reinstall, or an app set to Tor would take the default exit without a notice.
      */
@@ -228,7 +228,7 @@ public final class Choices {
         return s != null && s.contains(company);
     }
 
-    /** False when the choice was not taken (bad user/package, company below 1, or the table is full). */
+    /** False when the choice was not taken (bad user/package, company below 1, or the app or the table is full). */
     public boolean setShowsAddress(int userId, String pkg, int company, boolean show) {
         String key = keyOf(userId, pkg);
         if (key == null) {
@@ -256,6 +256,11 @@ public final class Choices {
             return true;
         }
         if (!showsAddressKey(key, company) && shownCount() >= MAX_SHOWN) {
+            return false;
+        }
+        // ObliviOS (ADR-188): the wire takes this many for one app; a longer list cannot be sent and would stop the exit.
+        Set<Integer> mine = shown.get(key);
+        if (mine != null && !mine.contains(company) && mine.size() >= ControlCodec.MAX_OVERRIDES) {
             return false;
         }
         shown.computeIfAbsent(key, k -> new TreeSet<>()).add(company);

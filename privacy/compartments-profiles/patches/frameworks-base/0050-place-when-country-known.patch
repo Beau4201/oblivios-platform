@@ -1,0 +1,68 @@
+From 26357d86d72b858101739ca83bea971bbb249c10 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 15:59:49 +0100
+Subject: [PATCH 3/4] compartments: place Automatic apps when the country
+ becomes known (CMP-AUD-13)
+
+After a boot without a network, or with the SIM still locked, the country is
+empty, so an app new to Automatic got no place and no location permission, and
+nothing asked again before an unrelated policy change or a reboot. A receiver
+for the network country and the SIM application state applies the mirrors
+again when the country is known and differs from the one the table was made
+for. An app that had a place keeps it.
+
+A process already running keeps its placeless view (UTC, hidden radio values)
+until it starts again; nothing real reaches it.
+
+No host run reaches the service (broadcasts and TelephonyManager): read only.
+
+Consumers: applyPersona alone writes mCountry and the receiver alone reads it; systemReady is called at the system-services-ready boot phase only; reapply is the boot and package path, unchanged.
+Same pattern: the other inputs of the table are watched already (packages, users, profiles) or come with a fix (registerFixListener).
+---
+ .../compartments/CompartmentsPolicyService.java  | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+index 233ef0a..aabd06e 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+@@ -134,6 +134,8 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+ 
+     /** The persona table that was last made; the services of this process read it, the others read the file. */
+     private volatile PersonaFile mPersona;
++    /** The country that the persona table was last made for; "" while the phone's country is not known. */
++    private volatile String mCountry = "";
+     private final ConcurrentHashMap<Integer, Track> mTracks = new ConcurrentHashMap<>();
+     /** App ids that are given no position at delivery (P4); set with the persona table, before the permissions are taken. */
+     private volatile Set<Integer> mWithheld = Collections.emptySet();
+@@ -574,6 +576,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+     private void applyPersona(PolicyStore previous, PolicyStore next) {
+         Places places = placesForAutomatic();
+         String country = realCountry();
++        mCountry = country;
+         double lat = mRealLat;
+         double lon = mRealLon;
+         PersonaFile last = mPersona;
+@@ -844,6 +847,19 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+                 }
+             }
+         }, userRemoved, null, handler);
++        // ObliviOS (ADR-208): the country is often not known at boot (no network yet, SIM still locked); an Automatic app gets
++        // its place when it is
++        IntentFilter country = new IntentFilter(TelephonyManager.ACTION_NETWORK_COUNTRY_CHANGED);
++        country.addAction(TelephonyManager.ACTION_SIM_APPLICATION_STATE_CHANGED);
++        mContext.registerReceiverForAllUsers(new BroadcastReceiver() {
++            @Override
++            public void onReceive(Context context, Intent intent) {
++                String now = realCountry();
++                if (!now.isEmpty() && !now.equals(mCountry)) {
++                    reapply();
++                }
++            }
++        }, country, null, handler);
+         registerFixListener();
+         reapply();
+         // read the place and cell data on the handler thread, so that no Binder call has to parse them (P24)
+-- 
+2.47.3
+

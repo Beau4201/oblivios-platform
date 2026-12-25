@@ -1,0 +1,44 @@
+From 87786382372f95ad8afd6fb89ab52b3cea9baa46 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 22:02:45 +0100
+Subject: [PATCH] compartments: say what the written table holds after a
+ restart (CMP-REV-38)
+
+Comments only.
+
+Consumers: none, no code line changes.
+Same pattern: the other comments of mWritten and of the holding file were read and hold.
+---
+ .../server/compartments/CompartmentsPolicyService.java   | 9 +++++----
+ 1 file changed, 5 insertions(+), 4 deletions(-)
+
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+index 1b32dd3..8d491b1 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+@@ -142,7 +142,8 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+     private volatile PolicyView mView = new PolicyView(null, Collections.emptySet()).holdingAll();
+     /**
+      * The table of the last apply that was written to the persona file, which the other processes read, and its text; both null
+-     * without one. A holding file ({@link #writeHoldingFile}) adds lines to the file and changes neither. Guarded by mLock.
++     * without one. A holding file ({@link #writeHoldingFile}) adds lines to the file and changes neither; after a restart they
++     * are the file as it was found, which may be a holding file. Guarded by mLock.
+      */
+     private PersonaFile mWritten;
+     private String mWrittenText;
+@@ -606,9 +607,9 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+     }
+ 
+     /**
+-     * The telephony, Wi-Fi and Bluetooth code read the persona file and not the view of this process: when the persona could
+-     * not be applied, a substituted app that the file on disk does not cover keeps no location permission until a file that
+-     * does is written. The caller holds mLock.
++     * The telephony, Wi-Fi, Bluetooth and UWB code read the persona file and not the view of this process: when the persona
++     * could not be applied, a substituted app that the last table gives no place keeps no location permission until an apply
++     * gives it one. The caller holds mLock.
+      */
+     private void takeFromUncovered(PolicyStore next) {
+         try {
+-- 
+2.47.3
+
