@@ -161,6 +161,10 @@ public final class TripwireDecoy {
         Locale locale = Locale.getDefault();
         // the region is part of the key: after a change to a region without a pack the real data stays (ADR-470)
         String key = kind + ":" + seed + ":" + LocalDate.now(ZoneOffset.UTC) + ":" + simCountry + ":" + zone + ":" + locale;
+        if (phonebook != null) {
+            // a second language alone, or a provider that has not followed a change yet, files names another way
+            key += ":" + phonebook.labels().get();
+        }
         SQLiteDatabase db = sDatabases.get(key);
         if (db == null) {
             Optional<TripwirePersona> persona = TripwirePersonaFactory.make(seed,

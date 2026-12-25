@@ -13,7 +13,6 @@ import android.provider.ContactsContract.Data;
 import android.provider.ContactsContract.PhoneLookup;
 import android.provider.ContactsContract.ProviderStatus;
 import android.provider.ContactsContract.RawContacts;
-import java.text.Normalizer;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -87,7 +86,7 @@ public final class DecoyRows {
             row.put(Contacts.CONTACT_LAST_UPDATED_TIMESTAMP, contact.changed().toEpochMilli());
             zero(row, PERSON_ZEROS);
             row.put("display_name_source", STRUCTURED_NAME_SOURCE);
-            viewColumns(row, id, contact);
+            viewColumns(row, id, contact, phonebook);
             contacts.add(row);
 
             Map<String, Object> rawRow = new LinkedHashMap<>();
@@ -97,7 +96,7 @@ public final class DecoyRows {
             rawRow.put("display_name_alt", contact.label());
             rawRow.put("sort_key", contact.label());
             rawRow.put("sort_key_alt", contact.label());
-            phonebook(rawRow, contact.label());
+            phonebook(rawRow, contact.label(), phonebook);
             rawRow.put(RawContacts.DELETED, 0L);
             zero(rawRow, PERSON_ZEROS);
             zero(rawRow, "dirty", "aggregation_mode", "raw_contact_is_read_only", "metadata_dirty");
@@ -108,7 +107,7 @@ public final class DecoyRows {
             Map<String, Object> name = dataRow(id, key, contact.label(), StructuredName.CONTENT_ITEM_TYPE);
             name.put(Data._ID, 2 * id - 1);
             name.put(Data.DATA1, contact.label());
-            viewColumns(name, id, contact);
+            viewColumns(name, id, contact, phonebook);
             data.add(name);
 
             Map<String, Object> phone = dataRow(id, key, contact.label(), Phone.CONTENT_ITEM_TYPE);
@@ -116,7 +115,7 @@ public final class DecoyRows {
             phone.put(Data.DATA1, number.stored());
             phone.put(Data.DATA2, (long) Phone.TYPE_HOME);
             phone.put(Data.DATA4, number.e164());
-            viewColumns(phone, id, contact);
+            viewColumns(phone, id, contact, phonebook);
             data.add(phone);
 
             Map<String, Object> found = new LinkedHashMap<>();
@@ -152,29 +151,26 @@ public final class DecoyRows {
 
     // Columns that the contacts view fills for every person and the data view joins (ContactsDatabaseHelper): a row
     // without them is not a real one. The raw contact that gives the name has the contact's id.
-    private static void viewColumns(Map<String, Object> row, long id, Contact contact) {
+    private static void viewColumns(Map<String, Object> row, long id, Contact contact, Phonebook phonebook) {
         row.put("name_raw_contact_id", id);
         row.put("display_name_alt", contact.label());
         row.put("sort_key", contact.label());
         row.put("sort_key_alt", contact.label());
         row.put("in_default_directory", 1L);
         row.put("contact_last_updated_timestamp", contact.changed().toEpochMilli());
-        phonebook(row, contact.label());
+        phonebook(row, contact.label(), phonebook);
     }
 
-    // The phonetic and phonebook columns of the real views. Only a Latin first letter gets a label: the buckets of the
-    // other scripts depend on the locale (ContactLocaleUtils), and no label is better than a wrong one.
-    private static void phonebook(Map<String, Object> row, String label) {
+    // The phonetic and phonebook columns of the real views, filed as the provider files a real person by its sort key
+    // (ContactsDatabaseHelper.updateRawContactDisplayName).
+    private static void phonebook(Map<String, Object> row, String sortKey, Phonebook phonebook) {
         row.put("phonetic_name_style", 0L);
-        String first = Normalizer.normalize(label, Normalizer.Form.NFD).substring(0, 1).toUpperCase(Locale.ROOT);
-        if (!first.matches("[A-Z]")) {
-            return;
-        }
-        long bucket = first.charAt(0) - 'A' + 1;
-        row.put("phonebook_label", first);
-        row.put("phonebook_label_alt", first);
-        row.put("phonebook_bucket", bucket);
-        row.put("phonebook_bucket_alt", bucket);
+        int bucket = phonebook.bucket().applyAsInt(sortKey);
+        String label = phonebook.label().apply(bucket);
+        row.put("phonebook_label", label);
+        row.put("phonebook_label_alt", label);
+        row.put("phonebook_bucket", (long) bucket);
+        row.put("phonebook_bucket_alt", (long) bucket);
     }
 
     private static Map<String, Object> dataRow(long contactId, String key, String label, String mimeType) {

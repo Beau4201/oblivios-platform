@@ -71,6 +71,8 @@ MUTANTS = (
     ("contact id from zero", "long id = i + 1L;\n            String key", "long id = i;\n            String key"),
     ("no number flag", "row.put(Contacts.HAS_PHONE_NUMBER, 1L);", "row.put(Contacts.HAS_PHONE_NUMBER, 0L);"),
     ("normalized number is the stored one", "phone.put(Data.DATA4, number.e164());", "phone.put(Data.DATA4, number.stored());"),
+    ("bucket counted from A", "phonebook.bucket().applyAsInt(sortKey)", "sortKey.charAt(0) - 'A' + 1"),
+    ("label is the first letter", "phonebook.label().apply(bucket)", "sortKey.substring(0, 1)"),
     ("two data rows share an id", "phone.put(Data._ID, 2 * id);", "phone.put(Data._ID, 2 * id - 1);"),
     ("outgoing shown as incoming", "case OUTGOING -> Calls.OUTGOING_TYPE;", "case OUTGOING -> Calls.INCOMING_TYPE;"),
     ("duration in ms", "row.put(Calls.DURATION, (long) call.durationSeconds());",
