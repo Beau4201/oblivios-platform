@@ -1,0 +1,71 @@
+From 2082e6c488717304594470750c2dbb3243e20f87 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 18:12:39 +0100
+Subject: [PATCH] tripwire: never write the decoy over a photo of the camera
+ (TW3-REV-74)
+
+The name of the decoy is that of the current second, chosen when no file has
+it. The record is written to disk next, and only then was the file opened,
+with FileOutputStream, which empties a file that is there. A camera app that
+wrote a photo of that second in between lost it.
+
+The file is now created only when none is there. When there is one, it is a
+photo of the owner: the decoy is forgotten, that photo is shown with a row of
+its own, and the next opening of the page plants.
+
+Consumers: plant is called by configure only, for a word that arms; that call
+is posted to the background thread and its answer is read by nobody.
+Same pattern: plant is the only place of the class that writes a file of the
+volume; delete reads the file again right before, under the database lock.
+Kept: no new field or file.
+Failures: when the record cannot be cleared either, its path stays on disk,
+as after any other failed plant, and the next start takes what lies there for
+the decoy. Any other failure to write is handled as before.
+Tests: media-bait/test/real.py of oblivios-platform, attack:photoOfTheCamera
+and attack:photosOfTheCamera.
+---
+ src/com/android/providers/media/TripwireBait.java | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+index d6b5316..8cc4a74 100644
+--- a/src/com/android/providers/media/TripwireBait.java
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -52,15 +52,16 @@ import com.android.providers.media.util.FileUtils;
+ import com.android.providers.media.util.SQLiteQueryBuilder;
+ 
+ import java.io.File;
+-import java.io.FileOutputStream;
+ import java.io.IOException;
+ import java.io.InputStream;
+ import java.io.OutputStream;
+ import java.math.BigInteger;
+ import java.nio.file.AccessDeniedException;
++import java.nio.file.FileAlreadyExistsException;
+ import java.nio.file.Files;
+ import java.nio.file.NoSuchFileException;
+ import java.nio.file.Paths;
++import java.nio.file.StandardOpenOption;
+ import java.security.MessageDigest;
+ import java.security.NoSuchAlgorithmException;
+ import java.security.SecureRandom;
+@@ -651,9 +652,15 @@ public final class TripwireBait {
+                 0xff000000 | random.nextInt(0x1000000), 0xff000000 | random.nextInt(0x1000000),
+                 Shader.TileMode.MIRROR));
+         new Canvas(bitmap).drawPaint(paint);
+-        try (OutputStream out = new FileOutputStream(file)) {
++        try (OutputStream out = Files.newOutputStream(file.toPath(), StandardOpenOption.CREATE_NEW)) {
+             // A compressed bitmap carries no EXIF: no place, no time of taking, no device.
+             bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out);
++        } catch (FileAlreadyExistsException e) {
++            // The camera took a photo since the name was chosen. It was left out for a moment, so it gets a new row. The
++            // next opening of the page plants.
++            forget();
++            leave(file.getPath(), file.getPath());
++            return;
+         } catch (IOException e) {
+             Log.w(TAG, "decoy picture not written", e);
+             // A half file that stays is still the decoy: it keeps its name, and remove() finds it.
+-- 
+2.47.3
+

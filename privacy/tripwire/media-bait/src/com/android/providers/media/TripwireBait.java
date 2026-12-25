@@ -52,15 +52,16 @@ import com.android.providers.media.util.FileUtils;
 import com.android.providers.media.util.SQLiteQueryBuilder;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.math.BigInteger;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -651,9 +652,15 @@ public final class TripwireBait {
                 0xff000000 | random.nextInt(0x1000000), 0xff000000 | random.nextInt(0x1000000),
                 Shader.TileMode.MIRROR));
         new Canvas(bitmap).drawPaint(paint);
-        try (OutputStream out = new FileOutputStream(file)) {
+        try (OutputStream out = Files.newOutputStream(file.toPath(), StandardOpenOption.CREATE_NEW)) {
             // A compressed bitmap carries no EXIF: no place, no time of taking, no device.
             bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out);
+        } catch (FileAlreadyExistsException e) {
+            // The camera took a photo since the name was chosen. It was left out for a moment, so it gets a new row. The
+            // next opening of the page plants.
+            forget();
+            leave(file.getPath(), file.getPath());
+            return;
         } catch (IOException e) {
             Log.w(TAG, "decoy picture not written", e);
             // A half file that stays is still the decoy: it keeps its name, and remove() finds it.
