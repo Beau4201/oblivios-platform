@@ -1,0 +1,47 @@
+From cbfa96f7e8c1ea86bec1f51f26dc3919d2bc851d Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 16:40:02 +0100
+Subject: [PATCH] app-profiles: skip an app slot in the install screen
+ (AP-AUD-30)
+
+An install request with a package: address looks for the package in every user of the device, with a context of the installer
+for each. An app slot does not hold the installer, so the installer crashed as soon as one slot existed. Such a user is skipped.
+It is not read through another package, as the uninstall screen does: the dialog would show the name and icon of an app that
+only a profile holds, to any app that may ask for an install.
+
+Doors: processPackageUri is the one place of the install screen that reads other users. An install from a file or by a session
+does not pass the loop.
+States: the owner, a secondary user and the decoy get the same answer with and without a slot. An app that only a slot holds is
+"not available", as an unknown one. A work profile, a clone and the Private Space hold the installer and are read as before.
+Failures: the new catch covers the context alone and leaves that user out, also one that goes during the loop; when no user
+is left the request is refused as before. Nothing is stored or half done.
+Consumers: processAppSnippet is the one caller and passes the stage on; the package may be null there already.
+Same pattern: PackageInstallerActivity and UninstallFinish have the same call and are of the old screens, which do not run on
+a phone with this SDK. The uninstall screen was closed by 0015 and 0050.
+No test: no test of the module builds InstallRepository on a host.
+---
+ .../packageinstaller/v2/model/InstallRepository.kt        | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/InstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/InstallRepository.kt
+index 7f2455b..0658125 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/InstallRepository.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/InstallRepository.kt
+@@ -702,7 +702,13 @@ class InstallRepository(private val context: Context) : EventResultPersister.Eve
+         when (scheme) {
+             SCHEME_PACKAGE -> {
+                 for (handle in userManager!!.getUserHandles(true)) {
+-                    val pmForUser = context.createContextAsUser(handle, 0).packageManager
++                    // ObliviOS (ADR-371): an app slot does not hold this installer. It is skipped, not read through
++                    // another package: this dialog must not show which app has a profile.
++                    val pmForUser = try {
++                        context.createContextAsUser(handle, 0).packageManager
++                    } catch (ignored: IllegalStateException) {
++                        continue
++                    }
+                     try {
+                         if (pmForUser.canPackageQuery(callingPackage!!, packageName)) {
+                             newPackageInfo = pmForUser.getPackageInfo(
+-- 
+2.47.3
+
