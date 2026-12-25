@@ -141,9 +141,8 @@ public final class TripwireBait {
 
     /** What this class asks of the media database. */
     interface Media {
-        /** Brings the row of this path in line with the file that is there, and answers its uri; null without a file. */
-        @Nullable
-        Uri scan(@NonNull File file);
+        /** Brings the row of this path in line with the file that is there; without a file it goes. */
+        void scan(@NonNull File file);
 
         /** The path of a row, or null. */
         @Nullable
@@ -450,7 +449,8 @@ public final class TripwireBait {
                 // A row that is there already may be one of an ordinary file, which was shown: also at the path that the
                 // picture had, when a copy was renamed over it and this process died before that row was dropped.
                 mMedia.drop(found);
-                scan(found);
+                // The new row is told to rowWritten, which keeps its id.
+                mMedia.scan(new File(found));
             }
             return sKnown.get();
         }
@@ -466,18 +466,6 @@ public final class TripwireBait {
             mMedia.drop(path);
         }
         mMedia.scan(new File(path));
-    }
-
-    /** The picture gets its row, and the id of that row is kept. */
-    private void scan(String path) {
-        Uri uri = mMedia.scan(new File(path));
-        long row = uri == null ? -1 : parseId(uri);
-        Known known = sKnown.get();
-        // A change since then is followed by itself.
-        if (row >= 0 && path.equals(known.path)) {
-            sKnown.compareAndSet(known, new Known(path, row, known.identity));
-        }
-        keep();
     }
 
     /** Puts what is known on disk. False when it is not there. */
@@ -673,14 +661,6 @@ public final class TripwireBait {
         }
         // Its content and its row are recorded as those of any photo that is found.
         look(null);
-    }
-
-    private static long parseId(Uri uri) {
-        try {
-            return Long.parseLong(uri.getLastPathSegment());
-        } catch (NumberFormatException e) {
-            return -1;
-        }
     }
 
     /** What the storage provider needs to keep the picture out of Files: its path, and what a rename leaves alone. */
