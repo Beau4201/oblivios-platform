@@ -18,8 +18,8 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | `0008-requests-ask-separation.patch` | Fix (`AP-REV-33`) | The write, trash, favorite and delete requests are applied as MediaProvider, without a dialog for a holder of `MANAGE_MEDIA`. A separated user's item is refused without a write grant. |
 | `0009-no-raw-mount-paths.patch` | Fix (`AP-REV-29`) | A path under `/data/media` or `/mnt` names no user that the separation reads, and the scanner takes it as the internal volume: no app passes one to the scan, trash or restore calls. |
 
-`0004` to `0009` are written and not landed. They were made on the emulator tree at `167fd3a0f`, after
-the Tripwire patches: on a tree without them the `ensureThumbnail` hunk of `0004` needs a manual merge.
+`0004` to `0009` landed on the emulator tree on 2026-12-25 (`167fd3a0f1c` to `d3ee739f8f9`), not built. They were made on
+`167fd3a0f`, after the Tripwire patches: on a tree without them the `ensureThumbnail` hunk of `0004` needs a manual merge.
 Checked: `javac` of `MediaProvider.java` against the emulator module jar, with a planted-error control.
 No run of any of the six behaviours.
 
