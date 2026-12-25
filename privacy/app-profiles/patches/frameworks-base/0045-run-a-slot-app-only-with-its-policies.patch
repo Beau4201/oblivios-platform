@@ -1,0 +1,660 @@
+From 5e674360d237696c4034d4e7f42b2ca28abf071e Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 06:26:15 +0100
+Subject: [PATCH] app-profiles: run a slot app only with its policies
+ (AP-AUD-19, AP-AUD-20)
+
+The boot took "the store names it" for "it has its policies". The store is
+written at once and the package manager writes the scopes up to ten seconds
+later, so a crash could leave a named profile without them (AP-AUD-20). And
+what still had to be done, a level to drop or an app to close, was known in
+memory only and lost with a restart (AP-AUD-19).
+
+An installation now carries a mark that it was given its policies, in the
+record that holds the scopes: both are written or lost together, and an
+uninstall takes both. Boot and the removal broadcast ask that one question.
+Without the mark the app is closed before it runs. This replaces the state
+"left out of the store", the note of our own uninstalls and the special case
+of a lost store of 0033 to 0037; a profile keeps its name when a step fails.
+
+Consumers: the ports hasInitialPolicies and noteInitialPolicies are used by
+startWithPolicies and createProfile. setPackageEnabledInSlot no longer takes
+back a switch-off of the owner. GosPackageStateFlag has no other reader of the
+new flag; no permission of GosPackageStatePermissions names it, so apps,
+Launcher and Settings neither see nor change it.
+Same pattern: Google Play and Settings in a slot get no policies, as before.
+Doors: createProfile, reconcileOnBoot, onPackageRemovedFromSlot. startSlots
+starts users and no app by itself; what runs there was judged at boot. The
+rest reads or writes names only: updateProfileMetadata, setSlotGmsEnabled,
+listProfiles, listProfilesForPackage, getProfile, getProfileInternal,
+listSlots, getActiveSlotUserIds, isAppSlotUser.
+States: new, cut off, reinstalled inside, scopes lost in a crash, store lost,
+mark not readable, switched off by us or by the owner.
+Kept: the mark goes with an uninstall and stays with an archive. A crash
+before the write loses it with the scopes; the app is then closed again and
+its level is the default.
+Failures: a step that fails, or a mark that cannot be read, switches the app
+off and changes no policy; the next boot tries again.
+---
+ .../content/pm/GosPackageStateFlag.java       |   4 +
+ .../appprofiles/AppProfilesController.java    |  98 +++-----
+ .../appprofiles/AppProfilesService.java       |  31 ++-
+ .../AppProfilesControllerTest.java            | 224 +++++++++++-------
+ 4 files changed, 207 insertions(+), 150 deletions(-)
+
+diff --git a/core/java/android/content/pm/GosPackageStateFlag.java b/core/java/android/content/pm/GosPackageStateFlag.java
+index ab6429f..2fe8f77 100644
+--- a/core/java/android/content/pm/GosPackageStateFlag.java
++++ b/core/java/android/content/pm/GosPackageStateFlag.java
+@@ -41,6 +41,9 @@ public interface GosPackageStateFlag {
+     /** @hide */ int ALLOW_CLIPBOARD_READ_NON_DEFAULT = 31;
+     /** @hide */ int ALLOW_CLIPBOARD_READ = 32;
+     /** @hide */ int SUPPRESS_CLIPBOARD_ACCESS_DENIAL_NOTIF = 33;
++    // ObliviOS (ADR-371): AppProfilesService gave this installation its initial scopes. Kept in the same record as the
++    // scopes, so that both are written or lost together. Numbered from the end, away from the next flag of upstream.
++    /** @hide */ int APP_PROFILE_POLICIES_GIVEN = 62;
+ 
+     /** @hide */
+     @IntDef(value = {
+@@ -74,6 +77,7 @@ public interface GosPackageStateFlag {
+             ALLOW_CLIPBOARD_READ_NON_DEFAULT,
+             ALLOW_CLIPBOARD_READ,
+             SUPPRESS_CLIPBOARD_ACCESS_DENIAL_NOTIF,
++            APP_PROFILE_POLICIES_GIVEN,
+     })
+     @Retention(RetentionPolicy.SOURCE)
+     @interface Enum {}
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index 392552f..a6ec4c7 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -6,7 +6,6 @@ import com.android.server.appprofiles.AppProfilesStore.SlotRecord;
+ import com.android.server.appprofiles.SlotAllocator.Allocation;
+ 
+ import java.util.ArrayList;
+-import java.util.Arrays;
+ import java.util.List;
+ import java.util.Locale;
+ import java.util.Map;
+@@ -57,9 +56,17 @@ public final class AppProfilesController {
+         void applyInitialContactsPolicy(String packageName, int slotUserId);
+         void applyInitialCompartmentsPolicy(String packageName, int slotUserId, int compartmentsProfile);
+         void removeCompartmentsPolicy(String packageName, int slotUserId);
++        /** {@code true} takes back a switch-off of this class only: an app that the owner disabled stays disabled. */
+         void setPackageEnabledInSlot(String packageName, int slotUserId, boolean enabled);
+         /** Throws when it cannot be read: nothing is changed on a guess. */
+         boolean isPackageInstalledInSlot(String packageName, int slotUserId);
++        /**
++         * Whether this installation was given its initial policies. The mark goes with an uninstall and is stored together
++         * with the scopes, so a new installation and scopes that a crash lost both read as false. Throws when it cannot be read.
++         */
++        boolean hasInitialPolicies(String packageName, int slotUserId);
++        /** Sets that mark and has it written with the scopes; the last step, after the policies and the start. */
++        void noteInitialPolicies(String packageName, int slotUserId);
+         void persistStore(byte[] encoded);
+         byte[] loadStore();
+         Map<Integer, Boolean> listLiveSlotsGms();
+@@ -78,11 +85,6 @@ public final class AppProfilesController {
+      */
+     private volatile AppProfilesStore mStore = AppProfilesStore.EMPTY;
+     private int mNextSlotNumber = 1;
+-    /**
+-     * ObliviOS (AP-AUD-10): the uninstalls started here whose broadcast has not come in, as "package@slot". A list, as
+-     * two of one package can be waiting (AP-AUD-14).
+-     */
+-    private final List<String> mOwnRemovals = new ArrayList<>();
+ 
+     public AppProfilesController(Ports ports) {
+         if (ports == null) {
+@@ -98,11 +100,9 @@ public final class AppProfilesController {
+     }
+ 
+     public synchronized void reconcileOnBoot() {
+-        byte[] raw = mPorts.loadStore();
+-        AppProfilesStore loaded = AppProfilesStore.decode(raw);
+         Map<Integer, Set<String>> installed = mPorts.listInstalledThirdPartyBySlot();
+         AppProfilesStore reconciled = AppProfilesStore.reconcile(
+-                loaded,
++                AppProfilesStore.decode(mPorts.loadStore()),
+                 mPorts.listLiveSlotsGms(),
+                 installed,
+                 mPorts::nextProfileId,
+@@ -115,18 +115,8 @@ public final class AppProfilesController {
+             }
+         }
+ 
+-        // ObliviOS (ADR-371): a package that a readable store does not name was never given its policies, a creation that a
+-        // restart cut off or an install inside the slot: it is closed before it is taken in, and left out until that holds.
+-        // With a lost store nothing is changed, so that the owner's choices stay. An empty store can decode to EMPTY too.
+-        if (loaded != AppProfilesStore.EMPTY || Arrays.equals(raw, AppProfilesStore.EMPTY.encode())) {
+-            for (AppProfileRecord rec : new ArrayList<>(reconciled.profiles())) {
+-                if (loaded.profileFor(rec.packageName, rec.slotUserId) != null) {
+-                    continue;
+-                }
+-                if (!closeInSlot(rec, false)) {
+-                    reconciled = reconciled.withoutProfile(rec.profileId);
+-                }
+-            }
++        for (AppProfileRecord rec : reconciled.profiles()) {
++            startWithPolicies(rec.packageName, rec.slotUserId);
+         }
+ 
+         follow(reconciled);
+@@ -135,22 +125,27 @@ public final class AppProfilesController {
+         }
+     }
+ 
+-    /** ObliviOS (ADR-371): gives a package of a slot the closed defaults and enables it. False leaves it disabled. */
+-    private boolean closeInSlot(AppProfileRecord rec, boolean wasRemoved) {
++    /**
++     * ObliviOS (ADR-371): an app of a slot runs only with its initial policies. One without the mark gets the closed defaults
++     * first: a creation that was cut off, an install inside the slot, or scopes that a crash lost. When a step fails, or the
++     * mark cannot be read, the app is switched off and keeps its profile, data and scopes; the next boot tries again.
++     */
++    private void startWithPolicies(String packageName, int slotUserId) {
+         try {
+-            // AP-AUD-14: Compartments keeps the entry of a package that is back before it saw the removal. With no
+-            // removal seen, an entry was set for this installation and stays; without one the app follows the
+-            // defaults, which are never Trusted.
+-            if (wasRemoved) {
+-                mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
++            boolean given = mPorts.hasInitialPolicies(packageName, slotUserId);
++            if (!given) {
++                // AP-AUD-14: Compartments keeps the entry of a package that is back before it saw the removal. Without one
++                // the app follows the defaults, which are never Trusted.
++                mPorts.removeCompartmentsPolicy(packageName, slotUserId);
++                mPorts.applyInitialStoragePolicy(packageName, slotUserId, false);
++                mPorts.applyInitialContactsPolicy(packageName, slotUserId);
++            }
++            mPorts.setPackageEnabledInSlot(packageName, slotUserId, true);
++            if (!given) {
++                mPorts.noteInitialPolicies(packageName, slotUserId);
+             }
+-            mPorts.applyInitialStoragePolicy(rec.packageName, rec.slotUserId, false);
+-            mPorts.applyInitialContactsPolicy(rec.packageName, rec.slotUserId);
+-            mPorts.setPackageEnabledInSlot(rec.packageName, rec.slotUserId, true);
+-            return true;
+         } catch (RuntimeException e) {
+-            switchOff(rec.packageName, rec.slotUserId); // it stays out of the store, so the next boot tries again
+-            return false;
++            switchOff(packageName, slotUserId);
+         }
+     }
+ 
+@@ -272,6 +267,7 @@ public final class AppProfilesController {
+             mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);
+             // AP-AUD-17: an earlier creation that failed can have switched it off, and an install does not switch it on.
+             mPorts.setPackageEnabledInSlot(packageName, slotUserId, true);
++            mPorts.noteInitialPolicies(packageName, slotUserId);
+ 
+             long profileId = nextUniqueId();
+             record = new AppProfileRecord(
+@@ -299,7 +295,7 @@ public final class AppProfilesController {
+         }
+         boolean gone = false;
+         try {
+-            gone = !wasThere && uninstallOwn(packageName, slotUserId);
++            gone = !wasThere && mPorts.uninstallPackageFromSlot(packageName, slotUserId);
+         } catch (RuntimeException ignored) {
+         }
+         if (!gone) {
+@@ -330,7 +326,7 @@ public final class AppProfilesController {
+         if (rec == null) {
+             throw new ServiceException(ERROR_NOT_FOUND, "Unknown profileId: " + profileId);
+         }
+-        if (!uninstallOwn(rec.packageName, rec.slotUserId)) {
++        if (!mPorts.uninstallPackageFromSlot(rec.packageName, rec.slotUserId)) {
+             throw new ServiceException(ERROR_UNINSTALL_FAILED,
+                     "Failed to uninstall " + rec.packageName + " from slot " + rec.slotUserId);
+         }
+@@ -371,43 +367,25 @@ public final class AppProfilesController {
+         return apps != null && apps.isEmpty();
+     }
+ 
+-    /** Uninstalls, and notes that the broadcast of this removal is ours (AP-AUD-10). */
+-    private boolean uninstallOwn(String packageName, int slotUserId) {
+-        String key = packageName + "@" + slotUserId;
+-        mOwnRemovals.add(key);
+-        boolean done = false;
+-        try {
+-            done = mPorts.uninstallPackageFromSlot(packageName, slotUserId);
+-        } finally {
+-            if (!done) {
+-                mOwnRemovals.remove(key);
+-            }
+-        }
+-        return done;
+-    }
+-
+     /**
+      * Synchronizes store and empty-slot teardown when a package is uninstalled from an APP_SLOT
+      * user outside {@link #deleteProfile} (for example Launcher uninstall or {@code pm uninstall}).
++     *
++     * @return true when the app is gone and its profile with it
+      */
+     public synchronized boolean onPackageRemovedFromSlot(int slotUserId, String packageName) {
+         if (slotUserId <= 0 || packageName == null) {
+             return false;
+         }
+-        // AP-AUD-10: this can be handled after the package has been added there again. What is installed decides what
+-        // happens to the profile; the note only tells our own installation, which has its policies, from another.
+-        boolean ours = mOwnRemovals.remove(packageName + "@" + slotUserId);
+         AppProfileRecord rec = mStore.profileFor(packageName, slotUserId);
+         if (rec == null) {
+             return false;
+         }
++        // AP-AUD-10: this can be handled after the package has been added there again. What is installed decides, and its
++        // mark tells an installation that was given its policies, ours, from one made inside the slot.
+         if (mPorts.isPackageInstalledInSlot(packageName, slotUserId)) {
+-            if (ours || closeInSlot(rec, true)) {
+-                return false;
+-            }
+-            // Left out of the store like a package the boot cannot close: the next boot takes it in again.
+-            follow(mStore.withoutProfile(rec.profileId));
+-            return true;
++            startWithPolicies(packageName, slotUserId);
++            return false;
+         }
+         mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
+         forget(rec);
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index 26cd157..89d6a3f 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -22,6 +22,7 @@ import android.content.pm.IPackageDeleteObserver;
+ import android.content.pm.IPackageManager;
+ import android.content.pm.PackageInfo;
+ import android.content.pm.PackageManager;
++import android.content.pm.PackageManagerInternal;
+ import android.content.pm.UserInfo;
+ import android.ext.PackageId;
+ import android.os.Binder;
+@@ -675,8 +676,15 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+ 
+         @Override
+         public void setPackageEnabledInSlot(String packageName, int slotUserId, boolean enabled) {
++            final IPackageManager ipm = AppGlobals.getPackageManager();
+             try {
+-                AppGlobals.getPackageManager().setApplicationEnabledSetting(packageName,
++                // DISABLED is the switch-off of this class; Settings writes DISABLED_USER for the owner, and that stays.
++                final int state = ipm.getApplicationEnabledSetting(packageName, slotUserId);
++                if (enabled ? state != PackageManager.COMPONENT_ENABLED_STATE_DISABLED
++                        : state == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER) {
++                    return;
++                }
++                ipm.setApplicationEnabledSetting(packageName,
+                         enabled ? PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+                                 : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                         0, slotUserId, mContext.getPackageName());
+@@ -698,6 +706,27 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+             }
+         }
+ 
++        @Override
++        public boolean hasInitialPolicies(String packageName, int slotUserId) {
++            return LocalServices.getService(PackageManagerInternal.class)
++                    .getGosPackageState(packageName, slotUserId)
++                    .hasFlag(GosPackageStateFlag.APP_PROFILE_POLICIES_GIVEN);
++        }
++
++        @Override
++        public void noteInitialPolicies(String packageName, int slotUserId) {
++            final boolean ok = GosPackageState.edit(packageName, slotUserId)
++                    .addFlag(GosPackageStateFlag.APP_PROFILE_POLICIES_GIVEN)
++                    .apply();
++            if (!ok) {
++                throw new IllegalStateException("Failed to note the initial policies of "
++                        + packageName + "@" + slotUserId);
++            }
++            // AP-AUD-20: queues the write of the mark and the scopes at once instead of in ten seconds. A crash before it
++            // loses all of them, and the next boot closes the app again.
++            LocalServices.getService(PackageManagerInternal.class).flushPackageRestrictions(slotUserId);
++        }
++
+         @Override
+         public boolean uninstallPackageFromSlot(String packageName, int slotUserId) {
+             final IPackageManager ipm = AppGlobals.getPackageManager();
+diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+index daa0a9c..51e4be0 100644
+--- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
++++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+@@ -54,6 +54,8 @@ public final class AppProfilesControllerTest {
+         final List<String> events = new ArrayList<>();
+         final List<String> createdSlotNames = new ArrayList<>();
+         final Set<Integer> unlistedSlots = new HashSet<>();
++        /** The installations that have their initial policies, as "package@slot". */
++        final Set<String> given = new HashSet<>();
+         boolean gmsInUser0 = false;
+         boolean failSlotCreate = false;
+         boolean failSlotStart = false;
+@@ -68,6 +70,8 @@ public final class AppProfilesControllerTest {
+         boolean failCompartmentsRemoval = false;
+         boolean failPersist = false;
+         boolean failEnable = false;
++        boolean failNote = false;
++        boolean failRead = false;
+         volatile CountDownLatch uninstallEntered;
+         volatile CountDownLatch uninstallRelease;
+         int nextSlotId = 11;
+@@ -101,6 +105,7 @@ public final class AppProfilesControllerTest {
+             if (failSlotRemove) return false;
+             liveSlots.remove(slotUserId);
+             slotApps.remove(slotUserId);
++            given.removeIf(k -> k.endsWith("@" + slotUserId));
+             return true;
+         }
+ 
+@@ -124,6 +129,7 @@ public final class AppProfilesControllerTest {
+             if (failUninstall) return false;
+             Set<String> s = slotApps.get(slotUserId);
+             if (s != null) s.remove(pkg);
++            given.remove(pkg + "@" + slotUserId);
+             return true;
+         }
+ 
+@@ -166,6 +172,32 @@ public final class AppProfilesControllerTest {
+             return s != null && s.contains(pkg);
+         }
+ 
++        /** Somebody else removes the app and installs it again. */
++        void reinstallInside(String pkg, int slotUserId) {
++            slotApps.get(slotUserId).add(pkg);
++            given.remove(pkg + "@" + slotUserId);
++        }
++
++        // No @Override on the next two: fails-before.py also compiles this with the controller of before them.
++        public boolean hasInitialPolicies(String pkg, int slotUserId) {
++            if (failRead) throw new IllegalStateException("read failed");
++            return isPackageInstalledInSlot(pkg, slotUserId) && given.contains(pkg + "@" + slotUserId);
++        }
++
++        public void noteInitialPolicies(String pkg, int slotUserId) {
++            events.add("note:" + pkg + "@" + slotUserId);
++            if (failNote) throw new IllegalStateException("note failed");
++            given.add(pkg + "@" + slotUserId);
++        }
++
++        /** The events that change a policy. */
++        List<String> policies() {
++            List<String> out = new ArrayList<>(events);
++            out.removeIf(e -> !e.startsWith("storage:") && !e.startsWith("contacts:") && !e.startsWith("compartments:")
++                    && !e.startsWith("removeCompartments:"));
++            return out;
++        }
++
+         @Override public void removeCompartmentsPolicy(String pkg, int slotUserId) {
+             events.add("removeCompartments:" + pkg + "@" + slotUserId);
+             if (failCompartmentsRemoval) throw new IllegalStateException("compartments removal failed");
+@@ -411,7 +443,8 @@ public final class AppProfilesControllerTest {
+         AppProfilesController afterBoot = new AppProfilesController(ports);
+         ports.events.clear();
+         afterBoot.reconcileOnBoot();
+-        check(ports.events.isEmpty(), "reconcile starts no slot: user 0 is still locked");
++        check(!ports.events.toString().contains("startSlot"), "reconcile starts no slot: user 0 is still locked");
++        ports.events.clear();
+         afterBoot.startSlots();
+         check(ports.events.equals(java.util.List.of("startSlot:11", "startSlot:12")), "every slot started");
+ 
+@@ -479,10 +512,6 @@ public final class AppProfilesControllerTest {
+         check(afterBoot.getProfile(0, "com.whatsapp", 11) != null, "its profile is kept");
+     }
+ 
+-    /**
+-     * AP-AUD-01: a restart between the install and the write of the store leaves a package in a slot that no record names.
+-     * It gets the initial policies before it is taken in; with a lost store the owner's choices are left alone.
+-     */
+     // AP-AUD-10: a removal broadcast can be handled after the package was added to the slot again, by us or from outside.
+     private static void removalHandledAfterReinstall() {
+         FakePorts ports = new FakePorts();
+@@ -494,112 +523,109 @@ public final class AppProfilesControllerTest {
+         ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, true, false, false, 1);
+         ctrl.deleteProfile(0, ctrl.getProfile(0, "com.whatsapp", 11).profileId);
+         ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, true, true, false, 1);
+-        // AP-AUD-14: two of our own uninstalls can wait for their broadcast
+-        ctrl.deleteProfile(0, ctrl.getProfile(0, "com.whatsapp", 11).profileId);
+-        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, true, true, false, 1);
+ 
+         ports.events.clear();
+-        check(!ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "the late broadcast of our uninstall changes nothing");
+-        check(!ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "and so does the second one");
+-        check(ports.events.isEmpty(), "and our new installation keeps the choices it was made with");
+-
+-        check(!ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "a reinstall from outside keeps the profile");
+-        check(ports.events.contains("storage:com.whatsapp@11:false") && ports.events.contains("contacts:com.whatsapp@11"),
+-                "and is closed again");
+-        int dropped = ports.events.indexOf("removeCompartments:com.whatsapp@11");
+-        check(dropped >= 0 && dropped < ports.events.indexOf("enabled:com.whatsapp@11:true"),
+-                "without the level of the installation that was removed");
++        check(!ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "the late broadcast of our uninstall drops nothing");
++        check(ports.policies().isEmpty(), "and our new installation keeps the choices it was made with");
+ 
+-        ports.failCompartmentsRemoval = true;
+         ports.events.clear();
+-        check(ctrl.onPackageRemovedFromSlot(11, "org.signal"), "a level that cannot be dropped leaves the app out");
+-        check(ports.events.contains("enabled:org.signal@11:false")
+-                && !ports.events.contains("enabled:org.signal@11:true"), "disabled");
+-        ports.failCompartmentsRemoval = false;
+-        ctrl.createProfile(0, "org.signal", "Other", (byte) 0, (byte) 0, true, false, false, 1);
+-
+-        ports.failStoragePolicy = true;
+-        ports.events.clear();
+-        check(ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "one that cannot be closed is left out");
+-        check(ports.events.contains("enabled:com.whatsapp@11:false"), "and is disabled");
+-        check(ctrl.getProfile(0, "com.whatsapp", 11) == null, "until a restart closes it");
+-        ports.failStoragePolicy = false;
++        ports.reinstallInside("com.whatsapp", 11);
++        check(!ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "a reinstall from outside keeps the profile");
++        check(ports.policies().equals(List.of("removeCompartments:com.whatsapp@11", "storage:com.whatsapp@11:false",
++                "contacts:com.whatsapp@11")), "and is closed, without the level of the installation that was removed");
++        int enabled = ports.events.indexOf("enabled:com.whatsapp@11:true");
++        check(enabled > ports.events.indexOf("contacts:com.whatsapp@11")
++                && enabled < ports.events.indexOf("note:com.whatsapp@11"), "before it runs; the mark comes last");
+ 
+         ports.slotApps.get(11).remove("org.signal");
+         check(ctrl.onPackageRemovedFromSlot(11, "org.signal"), "a removal that happened is synced");
+         check(ports.events.contains("removeCompartments:org.signal@11"), "with its compartments entry");
+     }
+ 
+-    private static void bootClosesAPackageThatCreationLeftOpen() {
++    /** AP-AUD-19: a step that fails is tried again at the next boot, whichever it was; the profile stays with its name. */
++    private static void aFailedStepIsTriedAgainAtTheNextBoot() {
++        for (String step : List.of("drop", "storage", "contacts", "enable", "note")) {
++            FakePorts ports = new FakePorts();
++            ports.user0Installed.add("com.whatsapp");
++            AppProfilesController ctrl = new AppProfilesController(ports);
++            ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 3);
++            ports.reinstallInside("com.whatsapp", 11);
++            ports.failCompartmentsRemoval = step.equals("drop");
++            ports.failStoragePolicy = step.equals("storage");
++            ports.failContactsPolicy = step.equals("contacts");
++            ports.failEnable = step.equals("enable");
++            ports.failNote = step.equals("note");
++            ports.events.clear();
++            ctrl.onPackageRemovedFromSlot(11, "com.whatsapp");
++            check(ports.events.get(ports.events.size() - 1).equals("enabled:com.whatsapp@11:false"),
++                    "an app is off after a failed " + step);
++
++            ports.failCompartmentsRemoval = ports.failStoragePolicy = ports.failContactsPolicy = false;
++            ports.failEnable = ports.failNote = false;
++            ports.events.clear();
++            ctrl = new AppProfilesController(ports);
++            ctrl.reconcileOnBoot();
++            int enabled = ports.events.indexOf("enabled:com.whatsapp@11:true");
++            int dropped = ports.events.indexOf("removeCompartments:com.whatsapp@11");
++            check(dropped >= 0 && dropped < enabled, "the level goes before it runs again, after a failed " + step);
++            check(ports.events.contains("storage:com.whatsapp@11:false")
++                    && ports.events.contains("contacts:com.whatsapp@11"), "closed, after a failed " + step);
++            check(ctrl.getProfile(0, "com.whatsapp", 11).label.equals("Work"), "with its name, after a failed " + step);
++        }
++    }
++
++    // AP-AUD-01 and 20: an installation without its policies, new or because a crash lost them, is closed before it runs.
++    private static void bootClosesWhatHasNoPolicies() {
+         FakePorts ports = new FakePorts();
+         ports.user0Installed.add("com.whatsapp");
++        ports.user0Installed.add("org.signal");
+         AppProfilesController ctrl = new AppProfilesController(ports);
+         ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true, false, 1);
+-        ports.slotApps.get(11).add("org.signal");
+-
+-        ports.events.clear();
+-        ports.failContactsPolicy = true;
+-        AppProfilesController afterBoot = new AppProfilesController(ports);
+-        afterBoot.reconcileOnBoot();
+-        check(afterBoot.getProfile(0, "org.signal", 11) == null, "a package without its policies is not taken in");
+-        check(ports.events.contains("enabled:org.signal@11:false"), "and cannot run meanwhile");
+-        check(!ports.events.contains("removeSlot:11"), "its slot stays");
+-
+-        ports.events.clear();
+-        ports.failContactsPolicy = false;
+-        ports.failEnable = true;
+-        afterBoot = new AppProfilesController(ports);
+-        afterBoot.reconcileOnBoot();
+-        check(afterBoot.getProfile(0, "org.signal", 11) == null, "a package that stays disabled is tried again");
++        ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, true, false, 1);
++        ports.slotApps.get(11).add("org.briar"); // a creation that was cut off, or an install inside the slot
++        ports.given.remove("org.signal@11"); // the package manager had not written the scopes
+ 
+         ports.events.clear();
+-        ports.failEnable = false;
+-        afterBoot = new AppProfilesController(ports);
+-        afterBoot.reconcileOnBoot();
+-        check(ports.events.contains("storage:org.signal@11:false"), "the taken in package gets closed storage");
+-        check(ports.events.contains("contacts:org.signal@11"), "and no contacts");
+-        check(!ports.events.toString().contains("com.whatsapp"), "a recorded profile is left as the owner set it");
+-        check(!ports.events.toString().contains("removeCompartments"), "and the entry of this installation stays");
+-        check(afterBoot.getProfile(0, "org.signal", 11) != null, "and is then taken in");
+-        check(ports.events.contains("enabled:org.signal@11:true"), "and runs again");
++        ctrl = new AppProfilesController(ports);
++        ctrl.reconcileOnBoot();
++        check(ports.events.contains("storage:org.signal@11:false") && ports.events.contains("contacts:org.signal@11"),
++                "a named profile whose scopes were lost is closed again");
++        check(ports.events.contains("storage:org.briar@11:false") && ports.events.contains("contacts:org.briar@11"),
++                "and so is an app that no profile names");
++        check(ctrl.getProfile(0, "org.briar", 11) != null, "which gets a profile");
++        check(!ports.policies().toString().contains("com.whatsapp"), "a profile with its policies is left as it is");
+ 
+         ports.events.clear();
+         ports.persisted = new byte[] { 1, 2, 3 };
+         new AppProfilesController(ports).reconcileOnBoot();
+-        check(ports.events.isEmpty(), "a lost store changes no policy");
+-    }
++        check(ports.policies().isEmpty(), "a lost store changes no policy");
+ 
+-    /** Slot 11 with a profile of com.whatsapp, and org.signal installed there but left out: it could not be closed. */
+-    private static AppProfilesController leftOutPackage(FakePorts ports) {
+-        ports.user0Installed.add("com.whatsapp");
+-        ports.user0Installed.add("org.signal");
+-        new AppProfilesController(ports).createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true,
+-                false, 1);
+-        ports.slotApps.get(11).add("org.signal");
+-        ports.failContactsPolicy = true;
+-        AppProfilesController ctrl = new AppProfilesController(ports);
+-        ctrl.reconcileOnBoot();
+-        ports.failContactsPolicy = false;
+         ports.events.clear();
+-        return ctrl;
+-    }
+-
+-    // AP-AUD-17: a left-out package is disabled; the profile made for it must run.
+-    private static void aProfileForALeftOutPackageStartsIt() {
+-        FakePorts ports = new FakePorts();
+-        leftOutPackage(ports).createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+-        check(ports.events.contains("enabled:org.signal@11:true"), "a profile made for a left-out package starts it");
++        ports.failRead = true;
++        new AppProfilesController(ports).reconcileOnBoot();
++        check(ports.policies().isEmpty(), "a mark that cannot be read changes no policy");
++        check(ports.events.contains("enabled:com.whatsapp@11:false"), "but the app is off");
++        ports.failRead = false;
++        new AppProfilesController(ports).reconcileOnBoot();
++        check(ports.events.contains("enabled:com.whatsapp@11:true") && ports.policies().isEmpty(),
++                "until the next boot, with the choices of the owner");
+     }
+ 
+-    // AP-AUD-18: removing the slot user of a left-out package would erase its data.
+-    private static void aSlotWithALeftOutPackageIsKept() {
++    // AP-AUD-18: removing the slot user of an app that has no profile would erase its data.
++    private static void aSlotWithAnAppIsKept() {
+         FakePorts ports = new FakePorts();
+-        AppProfilesController ctrl = leftOutPackage(ports);
+-        ctrl.deleteProfile(0, ctrl.getProfile(0, "com.whatsapp", 11).profileId);
+-        check(!ports.events.contains("removeSlot:11"), "a delete keeps a slot that holds a left-out package");
++        ports.user0Installed.add("com.whatsapp");
++        AppProfilesController ctrl = new AppProfilesController(ports);
++        AppProfileRecord wa = ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true, false, 1);
++        ports.slotApps.get(11).add("org.signal");
++        ctrl.deleteProfile(0, wa.profileId);
++        check(!ports.events.contains("removeSlot:11"), "a delete keeps a slot that holds an app without a profile");
+ 
+         ports = new FakePorts();
+-        ctrl = leftOutPackage(ports);
++        ports.user0Installed.add("com.whatsapp");
++        ctrl = new AppProfilesController(ports);
++        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true, false, 1);
++        ports.slotApps.get(11).add("org.signal");
+         ports.slotApps.get(11).remove("com.whatsapp");
+         ctrl.onPackageRemovedFromSlot(11, "com.whatsapp");
+         check(!ports.events.contains("removeSlot:11"), "and so does a removal from outside");
+@@ -607,15 +633,33 @@ public final class AppProfilesControllerTest {
+         ports = new FakePorts();
+         ports.user0Installed.add("com.whatsapp");
+         ctrl = new AppProfilesController(ports);
+-        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true, false, 1);
++        wa = ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true, false, 1);
+         ports.unlistedSlots.add(11);
+-        ctrl.deleteProfile(0, ctrl.getProfile(0, "com.whatsapp", 11).profileId);
++        ctrl.deleteProfile(0, wa.profileId);
+         check(!ports.events.contains("removeSlot:11"), "a slot that cannot be listed is not removed either");
+         new AppProfilesController(ports).reconcileOnBoot();
+         check(!ports.events.contains("removeSlot:11"), "and not at the next boot, when no profile names it");
+         ports.unlistedSlots.clear();
+         new AppProfilesController(ports).reconcileOnBoot();
+         check(ports.events.contains("removeSlot:11"), "one that is listed and empty is");
++
++        ports = new FakePorts();
++        ports.liveSlots.put(11, true);
++        ports.slotApps.put(11, new HashSet<>());
++        new AppProfilesController(ports).reconcileOnBoot();
++        check(!ports.events.contains("removeSlot:11"), "an empty slot with Google Play is kept");
++
++        ports = new FakePorts();
++        ports.user0Installed.add("com.whatsapp");
++        ports.user0Installed.add("org.signal");
++        ctrl = new AppProfilesController(ports);
++        wa = ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true, false, 1);
++        ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, true, false, 1);
++        ports.slotApps.get(11).remove("org.signal"); // the broadcast of this removal has not come in
++        ctrl.deleteProfile(0, wa.profileId);
++        check(!ports.events.contains("removeSlot:11"), "a slot is kept while a profile names it");
++        ctrl.onPackageRemovedFromSlot(11, "org.signal");
++        check(ports.events.contains("removeSlot:11"), "and goes with the last one");
+     }
+ 
+     // AP-AUD-24: a creation that fails takes back its own installation, never one that was there with its data.
+@@ -668,8 +712,10 @@ public final class AppProfilesControllerTest {
+                 "so the next write does not lose them");
+ 
+         ports.failPersist = true;
++        int told = ports.notifyCount;
+         ctrl.deleteProfile(0, wa.profileId);
+         check(ctrl.getProfile(0, "com.whatsapp", 11) == null, "a deleted profile is gone");
++        check(ports.notifyCount == told + 1, "and Settings and the launcher are told");
+         ctrl.deleteProfile(0, ctrl.getProfile(0, "org.signal", 11).profileId);
+         check(!ctrl.isAppSlotUser(11), "and so is its slot");
+         ports.failPersist = false;
+@@ -680,9 +726,9 @@ public final class AppProfilesControllerTest {
+     public static void main(String[] args) throws Exception {
+         theDeviceIsFollowedWithoutAWrite();
+         aFailedCreationKeepsAnAppThatWasThere();
+-        aSlotWithALeftOutPackageIsKept();
+-        aProfileForALeftOutPackageStartsIt();
+-        bootClosesAPackageThatCreationLeftOpen();
++        aSlotWithAnAppIsKept();
++        aFailedStepIsTriedAgainAtTheNextBoot();
++        bootClosesWhatHasNoPolicies();
+         removalHandledAfterReinstall();
+         bootKeepsASlotThatCouldNotBeListed();
+         readsDoNotWaitForAWrite();
+-- 
+2.47.3
+
