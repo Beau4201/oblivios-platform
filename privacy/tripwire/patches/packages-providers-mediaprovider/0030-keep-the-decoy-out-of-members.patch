@@ -1,0 +1,90 @@
+From c1e10b4a5ef56ab7bdc23d35cc7d5fe36d4e3f3f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:45:14 +0100
+Subject: [PATCH] tripwire: keep the decoy out of genre and playlist members
+ (TW3-REV-54)
+
+A decoy photo that was renamed to an audio extension is a row of the audio
+view, and the members of a genre and of a playlist are read from that view
+without the filter. Both have it now. In a playlist the file is named by
+audio_id, since _id is the row of the playlist.
+
+Consumers: getQueryBuilderInternal, called by getQueryBuilder and
+getQueryBuilderForUpsert for each uri; a match that is not in the list
+gets no condition, as before.
+Same pattern: the lists of artists, albums and genres are counted by views
+of their own. A photo renamed to audio adds an unknown entry there and no
+name or path; recorded as a limit.
+Doors: queries of genre and playlist members. A write to a playlist reads
+only audio_playlists_map and gets no condition.
+Tests: none, the provider has no host harness. The conditions were run on
+the table and view of DatabaseHelper in sqlite3: the member is left out by
+row and by path, and _id in place of audio_id is refused as ambiguous.
+---
+ .../providers/media/MediaProvider.java        | 34 ++++++++++++-------
+ 1 file changed, 22 insertions(+), 12 deletions(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 64cd33e..d5e76e7 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -7196,6 +7196,7 @@ public class MediaProvider extends ContentProvider {
+         // ObliviOS (ADR-472): the decoy photo of Tripwire is not in what another app is answered
+         String bait = TripwireBait.path();
+         if (bait != null || TripwireBait.rowId() >= 0 || TripwireBait.newRowId() >= 0) {
++            final String idColumn;
+             switch (match) {
+                 case IMAGES_MEDIA:
+                 case IMAGES_MEDIA_ID:
+@@ -7204,27 +7205,36 @@ public class MediaProvider extends ContentProvider {
+                 case VIDEO_MEDIA_ID:
+                 case AUDIO_MEDIA:
+                 case AUDIO_MEDIA_ID:
++                case AUDIO_GENRES_ID_MEMBERS:
++                case AUDIO_GENRES_ALL_MEMBERS:
+                 case FILES:
+                 case FILES_ID:
+                 // a moved photo may lie in Download/
+                 case DOWNLOADS:
+                 case DOWNLOADS_ID:
+-                    if (mTripwireBait.isHiddenFrom(mCallingIdentity.get().uid)) {
+-                        // no path while the photo was found nowhere
+-                        if (bait != null) {
+-                            appendWhereStandalone(qb, FileColumns.DATA + " IS NOT ?", bait);
+-                        }
+-                        // The row keeps its id through a rename, which changes the path before the new one is
+-                        // known here. The internal volume counts its ids by itself.
+-                        if (!MediaStore.VOLUME_INTERNAL.equals(volumeName)) {
+-                            appendWhereStandalone(qb, FileColumns._ID + " IS NOT ?", TripwireBait.rowId());
+-                            appendWhereStandalone(qb, FileColumns._ID + " IS NOT ?", TripwireBait.newRowId());
+-                        }
+-                    }
++                    idColumn = FileColumns._ID;
++                    break;
++                case AUDIO_PLAYLISTS_ID_MEMBERS:
++                case AUDIO_PLAYLISTS_ID_MEMBERS_ID:
++                    // the id of the file is not the id of the row here, and a write has no table of files
++                    idColumn = type == TYPE_QUERY ? Audio.Playlists.Members.AUDIO_ID : null;
+                     break;
+                 default:
++                    idColumn = null;
+                     break;
+             }
++            if (idColumn != null && mTripwireBait.isHiddenFrom(mCallingIdentity.get().uid)) {
++                // no path while the photo was found nowhere
++                if (bait != null) {
++                    appendWhereStandalone(qb, FileColumns.DATA + " IS NOT ?", bait);
++                }
++                // The row keeps its id through a rename, which changes the path before the new one is known here. The
++                // internal volume counts its ids by itself.
++                if (!MediaStore.VOLUME_INTERNAL.equals(volumeName)) {
++                    appendWhereStandalone(qb, idColumn + " IS NOT ?", TripwireBait.rowId());
++                    appendWhereStandalone(qb, idColumn + " IS NOT ?", TripwireBait.newRowId());
++                }
++            }
+         }
+ 
+         return qb;
+-- 
+2.47.3
+
