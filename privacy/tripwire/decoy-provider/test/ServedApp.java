@@ -34,11 +34,13 @@ import java.util.Map;
 /** An app that asks a real provider on this host, and the Tripwire service that says whether it is served the decoy. */
 public final class ServedApp {
     public static final long SEED = 7;
-    private static final int APP = 10123;
-    private static final String NAME = "org.example.app";
+    public static final int APP = 10123;
+    public static final String NAME = "org.example.app";
 
     /** How often the decoy told that it answered. */
     public static int sTold;
+    /** What it said was asked, the last time. */
+    public static int sChannel;
     /** What tells this app from another one; a test sets it back. */
     public static long sSeed;
     private static Binder sTripwire;
@@ -77,7 +79,10 @@ public final class ServedApp {
                 config.seed = sSeed;
                 return config;
             }
-            if (m.getName().equals("reportExternalTouch")) sTold++;
+            if (m.getName().equals("reportExternalTouch")) {
+                sTold++;
+                sChannel = (int) a[2];
+            }
             return m.getReturnType() == boolean.class ? (Object) false : m.getReturnType() == int.class ? (Object) 0 : null;
         });
         sTripwire = new Binder();

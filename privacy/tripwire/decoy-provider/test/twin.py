@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""The decoy people and messages beside the real contacts and MMS provider, on this host. PeopleTwinTest asks the real rows
-and the decoy the same questions and prints every column in which the answers differ (ADR-524); it and MessageTypesTest ask
-what a row is (ADR-530). It needs what media-bait/test/real.py needs.
+"""The decoy people, calls, calendar and messages beside the real providers of them, on this host. Each ...TwinTest asks the
+real rows and the decoy the same questions and prints every column in which the answers differ (ADR-524, ADR-533);
+PeopleTwinTest and MessageTypesTest ask what a row is (ADR-530). It needs what media-bait/test/real.py needs.
 
-  twin.py                  the tests of the people, and the first of the differences
-  twin.py all              the same with every difference
-  twin.py messages         the tests of the messages
-  twin.py [messages] <expression>   the tests with such a name only
+  twin.py              the tests of the people, and the first of the differences
+  twin.py <word>       those of another provider: calls, calendar, messages, or types (what a part of an MMS is)
+  twin.py ... all      the same with every difference
+  twin.py ... <expression>   the tests with such a name only
 
-TRIPWIRE_CONTACTS and TRIPWIRE_MESSAGES are the repositories with the patched ContactsProvider and TelephonyProvider;
-without them those of the tree are taken.
+TRIPWIRE_CONTACTS, TRIPWIRE_CALENDAR and TRIPWIRE_MESSAGES are the repositories with the patched ContactsProvider,
+CalendarProvider and TelephonyProvider; without them those of the tree are taken.
 """
 import os
 import pathlib
@@ -34,17 +34,29 @@ AAPT2 = real.TREE / "out-emulator/host/linux-x86/bin/aapt2"
 MANIFEST = """<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{package}">
 <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="37"/><application/></manifest>
 """
-#: per word: the module, the variable with its repository, the package, the test, and the upstream classes that it uses
+#: the code of the phone that writes a call: Telecom when it ends, the phone app when it shows it
+CALLERS = [real.OUT / "packages/modules/Telephony/telecom/service/service-telecom.impl/android_common_apex36/combined/service-telecom.jar",
+           real.OUT / "frameworks/base/telecom_flags_core_java_lib/android_common/javac/telecom_flags_core_java_lib.jar",
+           real.OUT / "packages/apps/Dialer/Dialer/android_common/javac/Dialer.jar",
+           real.OUT / "prebuilts/sdk/current/support/android-support-compat-nodeps/android_common/aar/classes.jar"]
+SMS_FLAGS = (real.OUT / "frameworks/opt/telephony/flags/com.android.internal.telephony.flags.telephony-flags-aconfig-java-export"
+             / "android_common_apex31/javac/com.android.internal.telephony.flags.telephony-flags-aconfig-java-export.jar")
+CONTACTS = ["SynchronousContactsProvider2", "SynchronousProfileProvider", "TestUtils"]
+#: per word: the module, the variable with its repository, the package, the test, what it uses of the other tests here, of
+#: the tests upstream, and of the rest of the phone
 PROVIDERS = {
-    "people": ("ContactsProvider", "TRIPWIRE_CONTACTS", "com.android.providers.contacts", "PeopleTwinTest",
-               ["SynchronousContactsProvider2", "SynchronousProfileProvider", "TestUtils"]),
-    "messages": ("TelephonyProvider", "TRIPWIRE_MESSAGES", "com.android.providers.telephony", "MessageTypesTest",
-                 ["MmsProviderTestable"]),
+    "people": ("ContactsProvider", "TRIPWIRE_CONTACTS", "com.android.providers.contacts", "PeopleTwinTest", [], CONTACTS, []),
+    "calls": ("ContactsProvider", "TRIPWIRE_CONTACTS", "com.android.providers.contacts", "CallsTwinTest", ["PeopleTwinTest"], CONTACTS, CALLERS),
+    "calendar": ("CalendarProvider", "TRIPWIRE_CALENDAR", "com.android.providers.calendar", "CalendarTwinTest", [], [], []),
+    "messages": ("TelephonyProvider", "TRIPWIRE_MESSAGES", "com.android.providers.telephony", "MessagesTwinTest", [], [], [SMS_FLAGS]),
+    "types": ("TelephonyProvider", "TRIPWIRE_MESSAGES", "com.android.providers.telephony", "MessageTypesTest", [],
+              ["MmsProviderTestable"], []),
 }
 
 #: the tests that take long run beside the others
-PARTS = ["everyAddress.*|sameAnswers.*|sameNames.*", "work.*|directory.*", "profile.*|nothing.*", "people.*|sameQuestions.*",
-         "(?!everyAddress|same|work|directory|profile|nothing|people).*"]
+PARTS = {"PeopleTwinTest": ["everyAddress.*|sameAnswers.*|sameNames.*", "work.*|directory.*", "profile.*|nothing.*", "people.*|sameQuestions.*",
+         "(?!everyAddress|same|work|directory|profile|nothing|people).*"],
+         "CallsTwinTest": ["everyAddress.*", "sameQuestions.*", "(?!everyAddress|sameQuestions).*"]}
 
 
 def resources(work, module, package):
@@ -67,7 +79,7 @@ class Provider:
     """One provider with our patches, and its test: built once, run as often as needed."""
 
     def __init__(self, which):
-        name, variable, self.package, self.test, self.helpers = PROVIDERS[which]
+        name, variable, self.package, self.test, self.others, self.helpers, self.phone = PROVIDERS[which]
         self.tree = real.TREE / "packages/providers" / name
         self.source = pathlib.Path(os.environ.get(variable, self.tree)) / "src"
         self.module = real.OUT / "packages/providers" / name / name / "android_common"
@@ -88,13 +100,14 @@ class Provider:
                    system=False)
         self.compile(self.work / "provider", self.source.rglob("*.java"))
         upstream = self.tree / "tests/src" / self.package.replace(".", "/")
-        real.javac(self.work / "tests", [HERE / f"{self.test}.java", HERE / "ServedApp.java", real.HERE / "real/Runs.java",
-                                         *(upstream / f"{helper}.java" for helper in self.helpers)],
-                   [self.work / "provider", self.people, real.ROBOLECTRIC, self.jars[0], real.CONTENT, real.ANDROID], system=False)
+        real.javac(self.work / "tests", [*(HERE / f"{test}.java" for test in (self.test, *self.others, "ServedApp", "Twin")),
+                                         real.HERE / "real/Runs.java", *(upstream / f"{helper}.java" for helper in self.helpers)],
+                   [self.work / "provider", self.people, real.ROBOLECTRIC, real.CONTENT, self.jars[0], real.ANDROID, *self.phone],
+                   system=False)
 
     def run_all(self):
-        """Every test, those of the people in PARTS at the same time."""
-        names = PARTS if self.test == "PeopleTwinTest" else [""]
+        """Every test, those with PARTS at the same time."""
+        names = PARTS.get(self.test, [""])
         with ThreadPoolExecutor(len(names)) as pool:
             parts = list(pool.map(lambda part: self.run(part[1], label=f"tmp{part[0]}"), enumerate(names)))
         lines = [line for part, _ in parts for line in part if not re.match(r"RESULT \d", line)]
@@ -107,9 +120,11 @@ class Provider:
         folder = self.work / label
         folder.mkdir(exist_ok=True)
         classes = [self.work / "resources", *LIBRARIES[:1], *before, self.work / "tests", self.work / "provider", self.people,
-                   real.ROBOLECTRIC, *self.jars, real.CONTENT, real.PROVIDER_FLAGS, real.WORK / "sdk" / real.SDK, *LIBRARIES[1:]]
-        # a run is mostly start-up: the first compiler and one collector take a quarter of the processor time
-        run = subprocess.run(["java", "-Xmx1g", "-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", f"-Djava.io.tmpdir={folder}", f"-Donly={only}", "-Drobolectric.offline=true",
+                   real.ROBOLECTRIC, real.CONTENT, *self.jars, real.PROVIDER_FLAGS, real.WORK / "sdk" / real.SDK, *LIBRARIES[1:], *self.phone]
+        # The jar of the provider has the persona of the tree in it, so CONTENT goes before it. A run is mostly start-up: the
+        # first compiler and one collector take a quarter of the processor time.
+        run = subprocess.run(["java", "-Xmx1g", "-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", f"-Djava.io.tmpdir={folder}",
+                              f"-Donly={only}", "-Drobolectric.offline=true",
                               f"-Drobolectric.dependency.dir={real.WORK / 'sdk'}", "-Drobolectric.logging=stderr",
                               *[f"--add-opens=java.base/{opened}=ALL-UNNAMED" for opened in real.OPENS],
                               "-cp", ":".join(map(str, classes)), "com.android.providers.media.Runs", f"{self.package}.{self.test}"],
@@ -123,7 +138,7 @@ def main():
     every = "all" in words
     only = next((word for word in words if word not in ("all", *PROVIDERS)), "")
     real.build()
-    provider = Provider("messages" if "messages" in words else "people")
+    provider = Provider(next((word for word in words if word in PROVIDERS), "people"))
     provider.build()
     lines, passed = provider.run(only) if only else provider.run_all()
     for line in lines if every or only else [*lines[:12], *(line for line in lines[12:] if line.startswith(("FAILED", "RESULT")))]:

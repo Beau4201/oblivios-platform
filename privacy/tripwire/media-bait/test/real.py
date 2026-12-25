@@ -9,7 +9,8 @@ build output of an emulator tree.
   TRIPWIRE_BARE=true real.py walk7   the same events on ordinary files only: what MediaProvider does by itself
 
 TRIPWIRE_MEDIA and TRIPWIRE_STORAGE are the repositories with the patched MediaProvider and frameworks/base; without them
-those of the tree are taken. TRIPWIRE_DECOY is another copy of decoy-provider/, for its sources.
+those of the tree are taken. TRIPWIRE_DECOY is another copy of decoy-provider/, for its sources, and DECOY_JAR
+another decoy-content-core.jar than the one of the tree.
 """
 import os
 import pathlib
@@ -39,7 +40,8 @@ STORE = MODULE / "apex/framework/framework-mediaprovider.impl/android_common/jav
 FLAGS = MODULE / "mediaprovider_flags_java_lib/android_common/javac/mediaprovider_flags_java_lib.jar"
 RESOURCES = MODULE / "MediaProvider/android_common/busybox/R.jar"
 PROVIDER_FLAGS = OUT / "frameworks/base/android.provider.flags-aconfig-java/android_common/javac/android.provider.flags-aconfig-java.jar"
-CONTENT = OUT / "vendor/oblivios/decoy-content/oblivios-decoy-content-prebuilt/android_common/combined/oblivios-decoy-content-prebuilt.jar"
+CONTENT = pathlib.Path(os.environ.get("DECOY_JAR", OUT / "vendor/oblivios/decoy-content/oblivios-decoy-content-prebuilt/android_common"
+                                      "/combined/oblivios-decoy-content-prebuilt.jar"))
 FRAMEWORK = [
     OUT / "frameworks/base/framework-minus-apex/android_common/combined/framework.jar",
     OUT / "frameworks/base/framework/android_common/turbine-combined/framework.jar",

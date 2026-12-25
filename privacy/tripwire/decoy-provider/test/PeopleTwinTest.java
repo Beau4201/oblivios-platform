@@ -14,7 +14,6 @@ import android.content.ContentProviderOperation;
 import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Context;
-import android.content.UriMatcher;
 import android.content.pm.GosPackageState;
 import android.content.pm.ProviderInfo;
 import android.content.pm.UserInfo;
@@ -24,7 +23,6 @@ import android.database.MatrixCursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
 import android.net.Uri;
-import android.os.Bundle;
 import android.os.UserHandle;
 import android.os.UserManager;
 import android.provider.ContactsContract;
@@ -46,6 +44,9 @@ import org.oblivios.decoy.content.TripwirePersonaFactory;
 import org.oblivios.decoy.content.country.Packs;
 import org.oblivios.decoy.content.surface.Contact;
 import org.oblivios.tripwire.decoy.ServedApp;
+import org.oblivios.tripwire.decoy.TripwireDecoy;
+import org.oblivios.tripwire.decoy.Twin;
+import org.oblivios.tripwire.decoy.Twin.Answer;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
@@ -178,35 +179,44 @@ public class PeopleTwinTest {
 
     private Real mProvider;
     private TripwirePersona mPersona;
-    private final TreeMap<String, String> mDifferent = new TreeMap<>();
-    private int mAsked;
-    private int mRows;
+    private Twin mTwin;
 
     @Before public void setUp() throws Exception {
+        ServedApp.install(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS);
+        mPersona = persona();
+        mProvider = people(mPersona);
+        mTwin = new Twin(mProvider, TIMES);
+    }
+
+    static TripwirePersona persona() {
+        return TripwirePersonaFactory.make(ServedApp.SEED, Packs.forDevice("nl", ZoneId.systemDefault(), Locale.getDefault()),
+                Instant.now()).orElseThrow();
+    }
+
+    /** The real provider with the people of the persona. */
+    static Real people(TripwirePersona persona) throws Exception {
         Users.sWork = false;
         Users.sParent = false;
-        ServedApp.install(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS);
-        mProvider = new Real();
+        Real provider = new Real();
         ProviderInfo info = new ProviderInfo();
         info.authority = "contacts;" + ContactsContract.AUTHORITY;
-        mProvider.attachInfoForTesting(RuntimeEnvironment.getApplication(), info);
-        mProvider.getContactDirectoryManagerForTest().scanAllPackages(true);
+        provider.attachInfoForTesting(RuntimeEnvironment.getApplication(), info);
+        provider.getContactDirectoryManagerForTest().scanAllPackages(true);
         FastScrollingIndexCache.getInstance(RuntimeEnvironment.getApplication()).invalidate();  // one for all tests of a run
-        mPersona = TripwirePersonaFactory.make(ServedApp.SEED, Packs.forDevice("nl", ZoneId.systemDefault(), Locale.getDefault()),
-                Instant.now()).orElseThrow();
-        for (Contact contact : mPersona.contacts()) add(contact);
+        for (Contact contact : persona.contacts()) add(provider, contact);
+        return provider;
     }
 
     /** One person of the persona, written on the day that it names and not on that of this test. */
-    private void add(Contact contact) throws Exception {
+    private static void add(Real provider, Contact contact) throws Exception {
         long before = System.currentTimeMillis();
-        add(contact.label(), contact.numbers().get(0).stored());
-        mProvider.getDatabaseHelper().getWritableDatabase().execSQL("UPDATE contacts SET contact_last_updated_timestamp = ?"
+        add(provider, contact.label(), contact.numbers().get(0).stored());
+        provider.getDatabaseHelper().getWritableDatabase().execSQL("UPDATE contacts SET contact_last_updated_timestamp = ?"
                 + " WHERE contact_last_updated_timestamp >= ?", new Object[] {contact.changed().toEpochMilli(), before});
     }
 
     /** One person, as the contacts app writes one: in one batch. */
-    private void add(String name, String number) throws Exception {
+    private static void add(Real provider, String name, String number) throws Exception {
         ArrayList<ContentProviderOperation> batch = new ArrayList<>();
         batch.add(ContentProviderOperation.newInsert(RawContacts.CONTENT_URI).withValues(new ContentValues()).build());
         batch.add(ContentProviderOperation.newInsert(Data.CONTENT_URI).withValueBackReference(Data.RAW_CONTACT_ID, 0)
@@ -214,79 +224,15 @@ public class PeopleTwinTest {
         batch.add(ContentProviderOperation.newInsert(Data.CONTENT_URI).withValueBackReference(Data.RAW_CONTACT_ID, 0)
                 .withValue(Data.MIMETYPE, Phone.CONTENT_ITEM_TYPE).withValue(Phone.NUMBER, number)
                 .withValue(Phone.TYPE, Phone.TYPE_HOME).build());
-        mProvider.applyBatch(batch);
+        provider.applyBatch(batch);
     }
-
-    /** One answer, as an app gets it: the columns, and the rows in the words of their columns. */
-    private record Answer(String fails, List<String> columns, List<Map<String, String>> rows, String extras) {}
 
     private Answer ask(boolean served, String uri, String[] projection, String selection, String[] args, String order) throws Exception {
-        return ServedApp.as(mProvider, served, () -> {
-            try (Cursor c = mProvider.query(Uri.parse(uri), projection, selection, args, order)) {
-                if (c == null) return new Answer("no cursor", List.of(), List.of(), "");
-                List<Map<String, String>> rows = new ArrayList<>();
-                while (c.moveToNext()) {
-                    Map<String, String> row = new LinkedHashMap<>();
-                    for (int i = 0; i < c.getColumnCount(); i++) {
-                        String type = switch (c.getType(i)) {
-                            case Cursor.FIELD_TYPE_NULL -> "";
-                            case Cursor.FIELD_TYPE_INTEGER -> "int ";
-                            case Cursor.FIELD_TYPE_STRING -> "text ";
-                            case Cursor.FIELD_TYPE_BLOB -> "blob ";
-                            default -> "other ";
-                        };
-                        row.put(c.getColumnName(i), type.isEmpty() ? "null" : TIMES.contains(c.getColumnName(i)) ? type + "time"
-                                : type + (type.equals("blob ") ? Arrays.toString(c.getBlob(i)) : String.valueOf(c.getString(i)).replaceAll("^vcards_[0-9_]+", "vcards_now")));
-                    }
-                    rows.add(row);
-                }
-                Bundle extras = c.getExtras();
-                StringBuilder all = new StringBuilder();
-                for (String key : new TreeSet<>(extras.keySet())) {
-                    Object value = extras.get(key);
-                    all.append(key).append('=').append(value instanceof Object[] a ? Arrays.toString(a) : value instanceof int[] n ? Arrays.toString(n) : value).append(' ');
-                }
-                return new Answer(null, List.of(c.getColumnNames()), rows, all.toString());
-            } catch (RuntimeException e) {
-                // the runtime of this host names the variable too, that of the phone does not
-                String message = String.valueOf(e.getMessage()).replaceAll("because \".*\" is null", "on null");
-                return new Answer("throws " + e.getClass().getSimpleName() + " " + message, List.of(), List.of(), "");
-            }
-        });
+        return mTwin.ask(served, uri, projection, selection, args, order);
     }
 
-    private void differ(String what, Object real, Object decoy) {
-        if (!Objects.equals(real, decoy)) mDifferent.putIfAbsent(what, ("real " + real + " | decoy " + decoy).replace("\n", ""));
-    }
-
-    /** The same question to both. */
     private void compare(String uri, String[] projection, String selection, String[] args, String order) throws Exception {
-        String label = uri + (projection == null ? "" : " " + projection.length + projection[0]) + (order == null ? "" : " by " + order);
-        int told = ServedApp.sTold;
-        Answer real = ask(false, uri, projection, selection, args, order);
-        Answer decoy = ask(true, uri, projection, selection, args, order);
-        if (ServedApp.sTold != told + 1) throw new AssertionError("the decoy answered " + (ServedApp.sTold - told) + " times: " + label);
-        mAsked++;
-        mRows += real.rows.size();
-        differ(label + " fails", real.fails, decoy.fails);
-        differ(label + " columns", new TreeSet<>(real.columns), new TreeSet<>(decoy.columns));
-        differ(label + " column order", real.columns, decoy.columns);
-        differ(label + " extras", real.extras, decoy.extras);
-        differ(label + " rows", real.rows.size(), decoy.rows.size());
-        for (int i = 0; i < Math.min(real.rows.size(), decoy.rows.size()); i++) {
-            for (String column : real.rows.get(i).keySet()) {
-                if (decoy.rows.get(i).containsKey(column)) {
-                    differ(label + " ." + column, real.rows.get(i).get(column), decoy.rows.get(i).get(column));
-                }
-            }
-        }
-    }
-
-    private void compared(int questions) {
-        System.out.println("PROBE " + mAsked + " questions, " + mRows + " real rows, " + mDifferent.size() + " differences");
-        mDifferent.forEach((what, how) -> System.out.println("PROBE " + what + ": " + how));
-        if (!mDifferent.isEmpty()) throw new AssertionError(mDifferent.size() + " differences");
-        assertTrue("only " + mAsked + " questions", mAsked >= questions);
+        mTwin.compare(uri, projection, selection, args, order);
     }
 
     private String value(boolean served, String path, String column, String name) throws Exception {
@@ -420,24 +366,24 @@ public class PeopleTwinTest {
         decoy.execSQL("DROP TABLE data");
         for (String path : List.of("contacts", "contacts/1", "data", "data/phones", "contacts/strequent")) {
             Answer answer = ask(true, NEW + path, null, null, null, null);
-            assertTrue(path + " " + answer, answer.fails != null && answer.fails.startsWith("throws SQLiteException"));
+            assertTrue(path + " " + answer, answer.fails() != null && answer.fails().startsWith("throws SQLiteException"));
             contactsMode();
         }
         assertThrows(SQLiteException.class, () -> type(true, ROW + email));
         contactsMode();
-        assertEquals(mPersona.contacts().size(), ask(false, NEW + "contacts", null, null, null, null).rows.size());
+        assertEquals(mPersona.contacts().size(), ask(false, NEW + "contacts", null, null, null, null).rows().size());
     }
 
     /** A decoy that cannot be made is no reason either; the next question tries again. */
     @Test public void unfinishedDecoyTellsNothingReal() throws Exception {
         mProvider.mBroken = true;
         Answer answer = ask(true, NEW + "contacts", null, null, null, null);
-        assertEquals("throws IllegalStateException broken", answer.fails);
+        assertEquals("throws IllegalStateException broken", answer.fails());
         contactsMode();
         assertEquals(0, ServedApp.decoys().size());
-        assertEquals(mPersona.contacts().size(), ask(false, NEW + "contacts", null, null, null, null).rows.size());
+        assertEquals(mPersona.contacts().size(), ask(false, NEW + "contacts", null, null, null, null).rows().size());
         mProvider.mBroken = false;
-        assertEquals(mPersona.contacts().size(), ask(true, NEW + "contacts", null, null, null, null).rows.size());
+        assertEquals(mPersona.contacts().size(), ask(true, NEW + "contacts", null, null, null, null).rows().size());
     }
 
     /** The thread of a served call is one of the real provider again. */
@@ -462,36 +408,15 @@ public class PeopleTwinTest {
         assertEquals("vnd.android.cursor.item/person", ServedApp.typeForNobody(mProvider, "content://contacts/people/1"));
     }
 
-    private static void addresses(UriMatcher node, String path, Set<String> found) {
-        String text = ReflectionHelpers.getField(node, "mText");
-        String here = text == null ? "" : path.isEmpty() ? text : path + "/" + text;
-        if (!here.isEmpty() && (int) ReflectionHelpers.getField(node, "mCode") != UriMatcher.NO_MATCH) found.add(here);
-        for (UriMatcher child : ReflectionHelpers.<List<UriMatcher>>getField(node, "mChildren")) addresses(child, here, found);
-    }
-
     /** Every address that the provider and its old API know, read from their matchers, with real values and with wrong ones. */
     private List<String> addresses() throws Exception {
         Set<String> known = new LinkedHashSet<>();
-        addresses(ReflectionHelpers.getStaticField(ContactsProvider2.class, "sUriMatcher"), "", known);
-        addresses(ReflectionHelpers.getStaticField(LegacyApiSupport.class, "sUriMatcher"), "", known);
+        Twin.addresses(ReflectionHelpers.getStaticField(ContactsProvider2.class, "sUriMatcher"), "", known);
+        Twin.addresses(ReflectionHelpers.getStaticField(LegacyApiSupport.class, "sUriMatcher"), "", known);
         assertTrue("only " + known.size() + " addresses", known.size() > 160);
         Contact who = mPersona.contacts().get(1);
-        List<String> texts = List.of(value(false, "contacts", "lookup", who.label()), who.label().substring(0, 3),
-                Uri.encode(who.numbers().get(0).stored()), "x", "profile", "");
-        List<String> ids = List.of("2", "4", "999999", String.valueOf(Profile.MIN_ID + 1));
-        List<String> all = new ArrayList<>();
-        for (String address : known) {
-            List<String> filled = List.of("content:/");
-            for (String part : address.split("/")) {
-                List<String> longer = new ArrayList<>();
-                for (String start : filled) {
-                    for (String value : part.equals("*") ? texts : part.equals("#") ? ids : List.of(part)) longer.add(start + "/" + value);
-                }
-                filled = longer;
-            }
-            all.addAll(filled);
-        }
-        return all;
+        return Twin.filled(known, List.of(value(false, "contacts", "lookup", who.label()), who.label().substring(0, 3),
+                Uri.encode(who.numbers().get(0).stored()), "x", "profile", ""), List.of("2", "4", "999999", String.valueOf(Profile.MIN_ID + 1)));
     }
 
     @Test public void everyAddressTheSameAnswer() throws Exception {
@@ -499,7 +424,8 @@ public class PeopleTwinTest {
             compare(uri, null, null, null, null);
             compare(uri, new String[] {"_id"}, "_id > ?", new String[] {"1"}, "_id DESC");
         }
-        compared(1000);
+        assertEquals(TripwireDecoy.CHANNEL_CONTACTS, ServedApp.sChannel);
+        mTwin.compared(1000);
     }
 
     @Test public void sameQuestionsSameAnswers() throws Exception {
@@ -542,7 +468,7 @@ public class PeopleTwinTest {
         compare(NEW + "contacts", new String[] {"_id"}, "1) OR (1", null, null);
         compare(NEW + "contacts", new String[] {"_id"}, null, null, "nothing");
         compare(NEW + "nothing", null, null, null, null);
-        compared(300);
+        mTwin.compared(300);
         // the time that the comparison leaves out: no contact is older than the database
         long oldest = mPersona.contacts().stream().mapToLong(c -> c.changed().toEpochMilli()).min().orElseThrow();
         assertEquals(oldest, ServedApp.as(mProvider, true, () -> {
@@ -571,26 +497,26 @@ public class PeopleTwinTest {
             if (locales.length == 1) assertNotEquals(language, dutch, ask(true, NEW + "contacts", null, null, null, "sort_key"));
         }
         // TW2-REV-39, open: a real person keeps the key of the language in which the row was written
-        assertTrue(mDifferent.keySet().removeIf(what -> what.endsWith(" .lookup")));
-        compared(40);
+        assertTrue(mTwin.different.keySet().removeIf(what -> what.endsWith(" .lookup")));
+        mTwin.compared(40);
         assertEquals("one decoy for each list of languages", 5, ServedApp.decoys().size());
     }
 
     private static int people(Answer letters) {
-        String counts = letters.extras.replaceAll(".*COUNTS=\\[([^]]*)].*", "$1");
+        String counts = letters.extras().replaceAll(".*COUNTS=\\[([^]]*)].*", "$1");
         return Arrays.stream(counts.split(", ")).mapToInt(Integer::parseInt).sum();
     }
 
     /** The letters of the list are kept for the next question: never those of the owner for a served app, nor the other way. */
     @Test public void lettersAreThoseOfTheOwnPeople() throws Exception {
-        add("Zz Owner", "0612345678");
+        add(mProvider, "Zz Owner", "0612345678");
         int real = mPersona.contacts().size() + 1;
         for (boolean first : new boolean[] {false, true}) {
             String uri = NEW + "contacts?" + LETTERS + "&first=" + first;
             for (boolean served : new boolean[] {first, !first, first, !first}) {
                 Answer letters = ask(served, uri, null, null, null, null);
-                assertEquals(uri + " " + served, served ? real - 1 : real, letters.rows.size());
-                assertEquals(uri + " " + served, letters.rows.size(), people(letters));
+                assertEquals(uri + " " + served, served ? real - 1 : real, letters.rows().size());
+                assertEquals(uri + " " + served, letters.rows().size(), people(letters));
             }
         }
     }
@@ -618,7 +544,7 @@ public class PeopleTwinTest {
                 int asked = Other.sAsked;
                 Answer answer = ask(served, uri, new String[] {"display_name"}, null, null, null);
                 assertEquals(path + " asks the directory", served ? asked : asked + 1, Other.sAsked);
-                if (served) assertEquals("no cursor", answer.fails);
+                if (served) assertEquals("no cursor", answer.fails());
             }
         }
         assertEquals(before, List.of(ask(true, NEW + "directories", null, null, null, null), ask(true, NEW + "directories/7", null, null, null, null),
@@ -641,8 +567,8 @@ public class PeopleTwinTest {
         int asked = Other.sAsked;
         Map<String, Answer> after = served();
         assertEquals("another provider is asked", asked, Other.sAsked);
-        before.forEach((uri, answer) -> differ(uri, answer, after.get(uri)));
-        compared(0);
+        before.forEach((uri, answer) -> mTwin.differ(uri, answer, after.get(uri)));
+        mTwin.compared(0);
     }
 
     /** The addresses on which another app is told what the served one may not know. */
@@ -650,7 +576,7 @@ public class PeopleTwinTest {
         List<String> found = new ArrayList<>();
         for (String uri : addresses()) {
             for (String more : List.of("", "?directory=" + Directory.ENTERPRISE_DIRECTORY_ID_BASE)) {
-                if (ask(false, uri + more, null, null, null, null).rows.toString().contains(SECRET)) found.add(uri + more);
+                if (ask(false, uri + more, null, null, null, null).rows().toString().contains(SECRET)) found.add(uri + more);
             }
         }
         return found;
@@ -668,8 +594,8 @@ public class PeopleTwinTest {
 
     @Test public void peopleOfTheOwnerStayHidden() throws Exception {
         Map<String, Answer> before = served();
-        add(SECRET, "+31" + SECRET + "11111");
-        add(SECRET, mPersona.contacts().get(1).numbers().get(0).stored());  // the same person, so the provider suggests
+        add(mProvider, SECRET, "+31" + SECRET + "11111");
+        add(mProvider, SECRET, mPersona.contacts().get(1).numbers().get(0).stored());  // the same person, so the provider suggests
         List<String> real = secrets();
         assertTrue("the owner answers on " + real, real.size() > 10 && real.contains("content://contacts/people")
                 && real.contains(NEW + "contacts/2/suggestions"));
@@ -703,23 +629,23 @@ public class PeopleTwinTest {
         List<Contact> people = new ArrayList<>(mPersona.contacts());
         for (Contact more : List.of(named(people.get(1).label(), people.get(2)), named("Zz Last", people.get(3)))) {
             people.add(more);
-            add(more);
+            add(mProvider, more);
         }
         decoy();
         Map.Entry<Object, Object> made = ((Map<Object, Object>) ServedApp.decoys()).entrySet().iterator().next();
         made.setValue(ReflectionHelpers.callConstructor(made.getValue().getClass(), ClassParameter.from(ContactsProvider2.class, mProvider),
                 ClassParameter.from(ContactsDatabaseHelper.class, mProvider.getDatabaseHelper()),
                 ClassParameter.from(GlobalSearchSupport.class, ReflectionHelpers.getField(mProvider, "mGlobalSearchSupport")),
-                ClassParameter.from(TripwirePersona.class, new TripwirePersona(people, List.of(), List.of(), List.of()))));
+                ClassParameter.from(TripwirePersona.class, new TripwirePersona("NL", people, List.of(), 0, List.of(), List.of()))));
         for (String uri : addresses()) compare(uri, null, null, null, null);
-        compared(700);
+        mTwin.compared(700);
     }
 
     /** The people were met at home, also when the phone is abroad at the first question. */
     @Test public void numbersAreOfTheCountryOfThePeople() throws Exception {
         mProvider.mCountry = "FR";
         List<String> wanted = mPersona.contacts().stream().map(c -> "text " + c.numbers().get(0).e164()).toList();
-        assertEquals(wanted, ask(true, NEW + "data/phones", new String[] {"data4"}, null, null, "_id").rows.stream().map(row -> row.get("data4")).toList());
+        assertEquals(wanted, ask(true, NEW + "data/phones", new String[] {"data4"}, null, null, "_id").rows().stream().map(row -> row.get("data4")).toList());
         assertEquals("the country of the phone, not one that it follows itself", "FR", helper().getCurrentCountryIso());
     }
 
@@ -740,7 +666,7 @@ public class PeopleTwinTest {
     @Test public void parentIsNotAskedForAServedApp() throws Exception {
         Answer before = ask(true, NEW + "contacts", null, null, null, null);
         Users.sParent = true;
-        assertEquals(0, ask(false, NEW + "contacts", null, null, null, null).rows.size());
+        assertEquals(0, ask(false, NEW + "contacts", null, null, null, null).rows().size());
         assertEquals(before, ask(true, NEW + "contacts", null, null, null, null));
     }
 
@@ -754,24 +680,7 @@ public class PeopleTwinTest {
     }
 
     private String database() {
-        StringBuilder all = new StringBuilder();
-        SQLiteDatabase db = mProvider.getDatabaseHelper().getReadableDatabase();
-        List<String> tables = new ArrayList<>();
-        try (Cursor c = db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name", null)) {
-            while (c.moveToNext()) tables.add(c.getString(0));
-        }
-        for (String table : tables) {
-            try (Cursor c = db.rawQuery("SELECT * FROM " + table, null)) {
-                while (c.moveToNext()) {
-                    all.append(table);
-                    for (int i = 0; i < c.getColumnCount(); i++) {
-                        all.append('|').append(c.getType(i) == Cursor.FIELD_TYPE_BLOB ? Arrays.toString(c.getBlob(i)) : c.getString(i));
-                    }
-                    all.append('\n');
-                }
-            }
-        }
-        return all.toString();
+        return Twin.database(mProvider.getDatabaseHelper().getReadableDatabase());
     }
 
     /** ADR-470: the decoy is written by the code of the provider, and nothing of it reaches the database of the owner. */
