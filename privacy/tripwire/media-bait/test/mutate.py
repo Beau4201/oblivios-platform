@@ -123,7 +123,7 @@ MUTANTS = [
 
     ("MediaProvider", "a new row is not told", "helper.postBlocking(() -> mTripwireBait.rowWritten(insertedRow.getId(), insertedRow.getPath(), null));", "", ["files", "attack"]),
     ("MediaProvider", "a changed row is not told", "helper.postBlocking(() -> mTripwireBait.rowWritten(newRow.getId(), null, oldRow.getPath()));", "", ["files", "attack"]),
-    ("MediaProvider", "a changed row is told late", "helper.postBlocking(() -> mTripwireBait.rowWritten(newRow", "helper.postBackground(() -> mTripwireBait.rowWritten(newRow", ["race:ownFile.*"]),
+    ("MediaProvider", "a changed row is told late", "helper.postBlocking(() -> mTripwireBait.rowWritten(newRow", "helper.postBackground(() -> mTripwireBait.rowWritten(newRow", ["attack:ownFileIsShown.*"]),
     ("MediaProvider", "a deleted row is not told", "helper.postBackground(() -> mTripwireBait.rowDeleted(deletedRow.getId()));", "", ["files", "attack"]),
     ("MediaProvider", "a row of an app is one of a scan", "FileColumns._MODIFIER + \"=? AND \" + FileColumns.SIZE + \"=?\"",
      "FileColumns._MODIFIER + \"<=? AND \" + FileColumns.SIZE + \"=?\"", ["attack:rowOfAnApp.*"]),
@@ -180,6 +180,9 @@ def run_mutant(numbered):
         failed = [line for line in lines if line.startswith("FAILED")]
         if failed:
             print(f"killed: {name}, {what} | {failed[0][:160]}", flush=True)
+            # The logs of 25 mutants were 3.7 GB, and /tmp is often in memory; those of a survivor stay to be read.
+            for done in [folder, *(real.WORK / "runs").glob(f"mutant{number}_*")]:
+                shutil.rmtree(done, ignore_errors=True)
             return None
         # A run that came to no end found nothing.
         broken += "" if passed else f"; {lines[-1]}"

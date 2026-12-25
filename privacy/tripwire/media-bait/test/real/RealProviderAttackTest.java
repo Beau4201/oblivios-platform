@@ -863,6 +863,18 @@ public class RealProviderAttackTest {
         assertEquals("nothing else is planted", List.of(), camera());
     }
 
+    /** An app that renames its file asks for it at once, and does not wait for a thread in the background. */
+    @Test public void ownFileIsShownAsSoonAsItIsRenamedOverThePhoto() throws Exception {
+        File photo = mHost.plant();
+        File own = mHost.file("Pictures/own2.jpg", new byte[] {4, 4});
+        mHost.beforeTheBackground(() -> {
+            mHost.rename(own, "DCIM/Camera/" + photo.getName());
+            assertTrue("shown", mHost.shown(photo));
+        });
+        isOwn(photo);
+        assertNull(mHost.path());
+    }
+
     /** The photo is renamed, and before the database tells it an own file lies at the new name: the row is that file's. */
     @Test public void ownFileTakesTheRowInTheMiddleOfARename() throws Exception {
         File photo = mHost.plant();

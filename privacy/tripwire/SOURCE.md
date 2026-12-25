@@ -93,6 +93,10 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `packages-providers-mediaprovider/0032-count-a-thumbnail-by-each-address.patch` | tripwire: count a thumbnail of the photo by each address (`TW3-REV-69`) | Images, videos, audio, files and downloads. Base: the tree with `0031`. Not landed. |
 | `packages-providers-mediaprovider/0033-look-at-the-files-after-a-start.patch` | tripwire: look at the files again after a start (`TW3-REV-70`) | The record of the photo is compared with the files when a volume is attached. Base: the tree with `0032`. Not landed. |
 | `packages-providers-mediaprovider/0034-drop-the-row-that-a-scan-left.patch` | tripwire: drop the row that a scan left for the photo (`TW3-REV-71`) | A row that a scan wrote after a rename had taken the photo away is dropped. Base: the tree with `0033`. Not landed. |
+| `packages-providers-mediaprovider/0035-drop-the-row-of-a-copy.patch` | tripwire: drop the row of a copy that took the place of the photo (`TW3-REV-72`) | A photo without a row never takes over the row that lies at its path. Base: the tree with `0034`. Not landed. |
+| `packages-providers-mediaprovider/0036-leave-no-row-for-a-file-that-went.patch` | tripwire: leave no row for a file that went during our own scan (`TW3-REV-73`) | The scan of the place that the photo left is done again when the file there went meanwhile. Base: the tree with `0035`. Not landed. |
+| `packages-providers-mediaprovider/0037-never-write-over-a-camera-photo.patch` | tripwire: never write the decoy over a photo of the camera (`TW3-REV-74`) | The file is created only when none is there. Base: the tree with `0036`. Not landed. |
+| `packages-providers-mediaprovider/0038-let-rowwritten-keep-the-row.patch` | tripwire: let rowWritten alone keep the row of the photo (`TW3-REV-72`) | Takes away code that `0035` left without an effect. Base: the tree with `0037`. Not landed. |
 | `frameworks-base/0061-never-take-a-folder-for-the-photo.patch` | tripwire: a folder is never the decoy photo (`TW3-REV-65`) | Files reads the file type with the number. Base: the tree with `0060`. Not landed. |
 | `frameworks-base/0062-do-not-ask-at-every-file.patch` | tripwire: do not ask for the decoy at every file (`TW3-REV-66`) | Before the first answer a failed question waits a tenth of a second. Base: the tree with `0061`. Not landed. |
 | `frameworks-base/0047-hide-the-decoy-photo-by-file-number.patch` | fix: hide the decoy photo in Files by its file number (`TW3-REV-37`) | `ExternalStorageProvider` compares the number and size where the path differs. Base: the tree with `0046`. Not landed. |
@@ -366,28 +370,28 @@ reaches `MediaProvider` or `ExternalStorageProvider`; the SQL of `-54` was tried
 landing, emulator, hardware. An Antigravity session read them on
 2026-12-25 and found `TW3-REV-58` to `-66` and `TW2-REV-35`.
 
-Repairs of those findings and of `TW3-REV-67` to `-71` (MediaProvider `0031` to `0034`, `frameworks-base` `0061` and `0062`,
+Repairs of those findings and of `TW3-REV-67` to `-74` (MediaProvider `0031` to `0038`, `frameworks-base` `0061` and `0062`,
 ContactsProvider `0010` with `decoy-provider/`). `0031` replaces the approach of the rounds before it, which closed one
 site at a time. `media-bait/test/real.py` runs the real `MediaProvider`, `ExternalStorageProvider` and their database on
 the host, in Robolectric against the classes of the emulator tree; it takes the place of `TripwireBaitTest`, whose
-stand-ins modelled calls that the provider never makes (`TW3-REV-67`). Checked on 2026-12-25: `DecoyFileTest: 44 cases
-passed`; `real.py` 11 of 11 groups: every collection asked in two worlds, the fixed cases, 38 attacks, 60 walks of 12
-events over MediaProvider and 1200 of 14 over Files with 0 problems, and the four tests that rename beside readers. One of
-them, `race:photoRenamed`, failed in three of four runs before `0034` and passed over the rows that a scan leaves for good;
+stand-ins modelled calls that the provider never makes (`TW3-REV-67`). Checked on 2026-12-25: `DecoyFileTest: 46 cases
+passed`; `real.py` 16 of 16 groups: every collection asked in two worlds, the fixed cases, 70 attacks, six times 60 walks
+of 12 events over MediaProvider and 1200 of 14 over Files with 0 problems, and the four tests that rename beside readers.
+One of them, `race:photoRenamed`, failed in three of four runs before `0034` and passed over the rows that a scan leaves for good;
 it asks for those now, left 235 of them after 628 renames without `0034`, and passes with it (`TW3-REV-71`).
 `decoy-provider/test/twin.py` fails with 395 differences (`TW2-REV-37`, open). `typecheck-bait-local.sh mp` and `esp` OK
-and, with `--probe`, FAILED. `fails-before.py` for `TW3-REV-58` to `-63` and `-65` to `-71`; no run reaches `-64`, two
-reads side by side that are one read now. The two mutants of `0034` are killed.
+and, with `--probe`, FAILED. `fails-before.py` for `TW3-REV-58` to `-63` and `-65` to `-74`; no run reaches `-64`, two
+reads side by side that are one read now.
 `selfcheck.py --verify` of the disposable commits still names two sites of the word `keep` in comments of `MediaProvider`,
 `buildFile` of `ExternalStorageProvider` (it asks `shouldHideInEveryListing`), and for the decoy rows a `Doors:` line and
 `createTable` of `DecoyRows`. Not run: the reader
 round, a module build, landing, emulator, hardware.
 
-The whole run of `media-bait/test/mutate.py` on the final tests (2026-12-25): 69 of 100 mutants killed, 27 survived, 3 do
-not compile and 1 no longer finds its text. An earlier version of this file said that a stopped run had no survivor; the
-script names survivors only at its end, so a stopped run says nothing about them. The survivors are listed in
-`docs/reviews/2026-12-24-tripwire-slice-3-review.md` of `oblivios-foundation` and are open: for each it is not known yet whether a test is missing, the mutant is tried on the wrong test, or it changes
-nothing.
+The whole run of `media-bait/test/mutate.py` on `0038` (2026-12-25): 103 of 104 mutants killed. The one that was left, a
+changed row that is told late, had been killed by a race test that failed by itself; it has a test since and is killed. In
+the whole run before it 69 of 100 were killed: how each of the other 31 was judged is in
+`docs/reviews/2026-12-24-tripwire-slice-3-review.md` of `oblivios-foundation`. The script names survivors only at its end,
+so a stopped run says nothing about them.
 
 Repair of `TW2-REV-36` (ContactsProvider `0011`, TelephonyProvider `0004`), checked on 2026-12-25 on the real
 `ContactsProvider2` and `MmsProvider` on the host: `twin.py '.*Types?.*|nobody.*'` 6 of 6 and `twin.py messages` 5 of 5,
@@ -401,10 +405,14 @@ Limits and assumptions:
 - A question that was built just before the photo got a new row, and runs just after, can show the photo once, until the
   next notification; the photo picker keeps it until its next full sync.
 - A scan that races with a rename leaves a row without a file until the next scan of its folder; the provider does this for
-  any file. For the photo that row is dropped in the background (`TW3-REV-71`), so it can be listed for a moment. It is
+  any file. A scan that the photo itself starts is done again when the file went meanwhile, so it leaves none
+  (`TW3-REV-73`). For the photo that row is dropped in the background (`TW3-REV-71`), so it can be listed for a moment. It is
   not when the photo is being written or was just removed by the switch: then its size is not known. The look for a file
   and the delete are two steps: another file of the same size that is written at that path and scanned in between is not
   listed until the next scan.
+- The name of the photo is that of the second in which the page opens. A camera app that adds a row of the same name in
+  that second, not as a pending item, and writes its file after the decoy was written, writes into the decoy: that photo
+  is then taken for the decoy. Read in source, not run. A file that is there already is never written over (`TW3-REV-74`).
 - Copies of the photo stay ordinary files while the photo is there, and the switch removes the one photo only. When the
   photo is gone, a file with its content is the photo again (`TW3-REV-61`), except below `Android/data` and `Android/obb`.
 - After a death of MediaProvider at the moment the photo took the row of a file that was shown, it is listed until the

@@ -243,10 +243,11 @@ final class RealProvider {
         return new RealProvider(false);
     }
 
-    /** Runs a step before the thread that plants and searches gets to anything that the step leaves for it. */
+    /** Runs a step before the thread that plants and searches, and that of the database, get to what the step leaves. */
     void beforeTheBackground(Step step) throws Exception {
         java.util.concurrent.CountDownLatch over = new java.util.concurrent.CountDownLatch(1);
         BackgroundThread.getHandler().post(() -> await(over));
+        BACKGROUND.execute(() -> await(over));
         sHeld = true;
         try {
             step.run();
