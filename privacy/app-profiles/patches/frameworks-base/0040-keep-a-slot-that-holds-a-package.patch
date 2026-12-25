@@ -1,0 +1,101 @@
+From 778050432ed02cafcaa5eda9acc23d94c132322a Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 05:43:32 +0100
+Subject: [PATCH 2/3] app-profiles: keep a slot that still holds a package
+ (AP-AUD-18)
+
+A package that could not be closed stays installed in its slot but is not in
+the store. Deleting or losing the last profile of that slot removed the slot
+user and with it that package's data.
+
+Consumers: holdsNoApp is called by deleteProfile and onPackageRemovedFromSlot
+and reads the port listInstalledThirdPartyBySlot, which leaves a slot it
+cannot list out of its answer.
+Same pattern: the boot removal of empty slots is not changed: reconcile takes
+every listed package into the store before it counts.
+Doors: a delete, a removal from outside, an unlistable slot.
+States: empty slot removed as before; one with any app is kept, and the next
+boot takes that app in.
+Kept: nothing new is stored.
+Failures: a slot that cannot be listed is kept.
+---
+ .../appprofiles/AppProfilesController.java    | 13 +++++++++--
+ .../AppProfilesControllerTest.java            | 23 +++++++++++++++++++
+ 2 files changed, 34 insertions(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index 832152c..9d68821 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -333,7 +333,7 @@ public final class AppProfilesController {
+         mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
+ 
+         AppProfilesStore next = mStore.withoutProfile(profileId);
+-        if (next.profilesInSlot(rec.slotUserId).isEmpty()
++        if (next.profilesInSlot(rec.slotUserId).isEmpty() && holdsNoApp(rec.slotUserId)
+                 && mPorts.stopAndRemoveSlotUser(rec.slotUserId)) {
+             next = next.withoutSlot(rec.slotUserId);
+         }
+@@ -343,6 +343,15 @@ public final class AppProfilesController {
+         mPorts.notifyProfilesChanged();
+     }
+ 
++    /**
++     * AP-AUD-18: whether the slot is known to hold no app. A package left out of the store is still installed there with
++     * its data, which removing the slot user would erase.
++     */
++    private boolean holdsNoApp(int slotUserId) {
++        Set<String> apps = mPorts.listInstalledThirdPartyBySlot().get(slotUserId);
++        return apps != null && apps.isEmpty();
++    }
++
+     /** Uninstalls, and notes that the broadcast of this removal is ours (AP-AUD-10). */
+     private boolean uninstallOwn(String packageName, int slotUserId) {
+         String key = packageName + "@" + slotUserId;
+@@ -386,7 +395,7 @@ public final class AppProfilesController {
+         }
+         mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
+         AppProfilesStore next = mStore.withoutProfile(rec.profileId);
+-        if (next.profilesInSlot(slotUserId).isEmpty()
++        if (next.profilesInSlot(slotUserId).isEmpty() && holdsNoApp(slotUserId)
+                 && mPorts.stopAndRemoveSlotUser(slotUserId)) {
+             next = next.withoutSlot(slotUserId);
+         }
+diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+index 2cfe600..479a48e 100644
+--- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
++++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+@@ -591,7 +591,30 @@ public final class AppProfilesControllerTest {
+         check(ports.events.contains("enabled:org.signal@11:true"), "a profile made for a left-out package starts it");
+     }
+ 
++    // AP-AUD-18: removing the slot user of a left-out package would erase its data.
++    private static void aSlotWithALeftOutPackageIsKept() {
++        FakePorts ports = new FakePorts();
++        AppProfilesController ctrl = leftOutPackage(ports);
++        ctrl.deleteProfile(0, ctrl.getProfile(0, "com.whatsapp", 11).profileId);
++        check(!ports.events.contains("removeSlot:11"), "a delete keeps a slot that holds a left-out package");
++
++        ports = new FakePorts();
++        ctrl = leftOutPackage(ports);
++        ports.slotApps.get(11).remove("com.whatsapp");
++        ctrl.onPackageRemovedFromSlot(11, "com.whatsapp");
++        check(!ports.events.contains("removeSlot:11"), "and so does a removal from outside");
++
++        ports = new FakePorts();
++        ports.user0Installed.add("com.whatsapp");
++        ctrl = new AppProfilesController(ports);
++        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true, false, 1);
++        ports.unlistedSlots.add(11);
++        ctrl.deleteProfile(0, ctrl.getProfile(0, "com.whatsapp", 11).profileId);
++        check(!ports.events.contains("removeSlot:11"), "a slot that cannot be listed is not removed either");
++    }
++
+     public static void main(String[] args) throws Exception {
++        aSlotWithALeftOutPackageIsKept();
+         aProfileForALeftOutPackageStartsIt();
+         bootClosesAPackageThatCreationLeftOpen();
+         removalHandledAfterReinstall();
+-- 
+2.47.3
+

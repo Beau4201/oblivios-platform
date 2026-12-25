@@ -591,7 +591,30 @@ public final class AppProfilesControllerTest {
         check(ports.events.contains("enabled:org.signal@11:true"), "a profile made for a left-out package starts it");
     }
 
+    // AP-AUD-18: removing the slot user of a left-out package would erase its data.
+    private static void aSlotWithALeftOutPackageIsKept() {
+        FakePorts ports = new FakePorts();
+        AppProfilesController ctrl = leftOutPackage(ports);
+        ctrl.deleteProfile(0, ctrl.getProfile(0, "com.whatsapp", 11).profileId);
+        check(!ports.events.contains("removeSlot:11"), "a delete keeps a slot that holds a left-out package");
+
+        ports = new FakePorts();
+        ctrl = leftOutPackage(ports);
+        ports.slotApps.get(11).remove("com.whatsapp");
+        ctrl.onPackageRemovedFromSlot(11, "com.whatsapp");
+        check(!ports.events.contains("removeSlot:11"), "and so does a removal from outside");
+
+        ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        ctrl = new AppProfilesController(ports);
+        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true, false, 1);
+        ports.unlistedSlots.add(11);
+        ctrl.deleteProfile(0, ctrl.getProfile(0, "com.whatsapp", 11).profileId);
+        check(!ports.events.contains("removeSlot:11"), "a slot that cannot be listed is not removed either");
+    }
+
     public static void main(String[] args) throws Exception {
+        aSlotWithALeftOutPackageIsKept();
         aProfileForALeftOutPackageStartsIt();
         bootClosesAPackageThatCreationLeftOpen();
         removalHandledAfterReinstall();

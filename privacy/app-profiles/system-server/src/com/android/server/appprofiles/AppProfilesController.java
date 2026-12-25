@@ -333,7 +333,7 @@ public final class AppProfilesController {
         mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
 
         AppProfilesStore next = mStore.withoutProfile(profileId);
-        if (next.profilesInSlot(rec.slotUserId).isEmpty()
+        if (next.profilesInSlot(rec.slotUserId).isEmpty() && holdsNoApp(rec.slotUserId)
                 && mPorts.stopAndRemoveSlotUser(rec.slotUserId)) {
             next = next.withoutSlot(rec.slotUserId);
         }
@@ -341,6 +341,15 @@ public final class AppProfilesController {
         mPorts.persistStore(encoded);
         mStore = next;
         mPorts.notifyProfilesChanged();
+    }
+
+    /**
+     * AP-AUD-18: whether the slot is known to hold no app. A package left out of the store is still installed there with
+     * its data, which removing the slot user would erase.
+     */
+    private boolean holdsNoApp(int slotUserId) {
+        Set<String> apps = mPorts.listInstalledThirdPartyBySlot().get(slotUserId);
+        return apps != null && apps.isEmpty();
     }
 
     /** Uninstalls, and notes that the broadcast of this removal is ours (AP-AUD-10). */
@@ -386,7 +395,7 @@ public final class AppProfilesController {
         }
         mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
         AppProfilesStore next = mStore.withoutProfile(rec.profileId);
-        if (next.profilesInSlot(slotUserId).isEmpty()
+        if (next.profilesInSlot(slotUserId).isEmpty() && holdsNoApp(slotUserId)
                 && mPorts.stopAndRemoveSlotUser(slotUserId)) {
             next = next.withoutSlot(slotUserId);
         }
