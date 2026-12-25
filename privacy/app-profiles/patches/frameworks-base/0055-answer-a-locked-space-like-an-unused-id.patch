@@ -1,0 +1,64 @@
+From c2fa2499f9f4e987b392e98c6d339031512b734b Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 17:24:07 +0100
+Subject: [PATCH] app-profiles: answer the id of a locked Private Space like an
+ unused id (AP-AUD-34)
+
+The uninstall screen asked only the user of the request when that was a profile of the own user, and the own user for every
+other id. For an app that the own user holds, the id of a locked Private Space gave "app not found" and an unused id gave
+"not allowed" with the name of the app, so the person at the screen learned that the space exists, and its id. With "all users"
+the id of the locked space even gave the question. A request that names a user who is not the own user or an open profile of it
+now gets the answer of an unknown package, before anything else is asked (ADR-529).
+
+Doors: EXTRA_USER is read here and in performPreUninstallChecks, which comes after it. Its "can't request uninstall for user"
+answer stays as upstream has it and is only reached when a profile goes between the two reads.
+States: a locked Private Space with and without the app, an unused id, a secondary user, the owner as named from the decoy: one
+answer. An open Private Space, a work or clone profile and a slot are asked as before. No user named: the own user. "All
+users" by an administrator: any user of the display list, after the same check of the named user.
+Failures: a lookup that fails is "does not hold"; a profile that is gone has no parent and gets the same answer.
+Consumers: mayNameTarget has one caller, performPreUninstallChecks, reached from UninstallLaunch.onCreate through
+UninstallViewModel. Launcher3 names the user of the icon, which is the own user or an open profile; Settings names none.
+Same pattern: isLockedPrivateSpace has no other caller. The install screen reads the own user only (AP-AUD-31).
+Lost: a request for a user that is no profile of the own user showed "not allowed" with the name of the app.
+No test: no test of the module builds UninstallRepository on a host. Type-checked with a planted error.
+---
+ .../v2/model/UninstallRepository.kt           | 20 ++++++++++---------
+ 1 file changed, 11 insertions(+), 9 deletions(-)
+
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+index 18c9fe6..45f51c4 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+@@ -210,18 +210,20 @@ class UninstallRepository(private val context: Context) {
+      * ObliviOS (ADR-529): whether this screen may say that the target exists. The lookup matches every user of the device with
+      * the rights of this installer, so a question or a refusal with its name would tell what a hidden or another user holds.
+      * The user that the request is about has to hold it, or any user when an administrator removes it for all. A locked
+-     * Private Space does not count. The answer to everything else is the one for an unknown package.
++     * Private Space does not count. The answer to everything else is the one for an unknown package, also to a request that
++     * names a user: the id of a locked Private Space answers like one that is not in use (AP-AUD-34).
+      */
+     private fun mayNameTarget(): Boolean {
+-        val me = Process.myUserHandle()
+-        val asked = intent.getParcelableExtra(Intent.EXTRA_USER, UserHandle::class.java)
+-        val users = when {
+-            intent.getBooleanExtra(Intent.EXTRA_UNINSTALL_ALL_USERS, false) && userManager!!.isAdminUser ->
+-                userManager.getUsersForUiDisplay(true).map { it.userHandle }
+-
+-            isProfileOfOrSame(userManager!!, me, asked) -> listOf(asked!!)
+-            else -> listOf(me)
++        val asked = intent.getParcelableExtra(Intent.EXTRA_USER, UserHandle::class.java) ?: Process.myUserHandle()
++        if (!isProfileOfOrSame(userManager!!, Process.myUserHandle(), asked) || isLockedPrivateSpace(asked)) {
++            return false
+         }
++        val users =
++            if (intent.getBooleanExtra(Intent.EXTRA_UNINSTALL_ALL_USERS, false) && userManager.isAdminUser) {
++                userManager.getUsersForUiDisplay(true).map { it.userHandle }
++            } else {
++                listOf(asked)
++            }
+         return users.any { holdsTargetPackage(it) && !isLockedPrivateSpace(it) }
+     }
+ 
+-- 
+2.47.3
+
