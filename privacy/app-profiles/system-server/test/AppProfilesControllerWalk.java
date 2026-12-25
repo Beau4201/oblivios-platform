@@ -532,7 +532,7 @@ public final class AppProfilesControllerWalk {
             return mApps.containsKey(key(pkg, slot));
         }
 
-        // No @Override on the next two: the walk also runs on the controller of before them.
+        // No @Override on the next three: the walk also runs on the controller of before them.
         public boolean hasInitialPolicies(String pkg, int slot) {
             throwIf(Op.FAIL_READ);
             App a = mApps.get(key(pkg, slot));
@@ -543,6 +543,12 @@ public final class AppProfilesControllerWalk {
             change();
             throwIf(Op.FAIL_NOTE);
             app(pkg, slot).noted = true; // on disk with the scopes at the next PM_WRITES, so a crash can lose both
+        }
+
+        public void forgetInitialPolicies(String pkg, int slot) {
+            change();
+            throwIf(Op.FAIL_NOTE);
+            app(pkg, slot).noted = false;
         }
 
         @Override

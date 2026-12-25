@@ -65,8 +65,10 @@ public final class AppProfilesController {
          * with the scopes, so a new installation and scopes that a crash lost both read as false. Throws when it cannot be read.
          */
         boolean hasInitialPolicies(String packageName, int slotUserId);
-        /** Sets that mark and has it written with the scopes; the last step, after the policies and the start. */
+        /** Sets that mark and has it written with the scopes; the last step, after everything that can fail. */
         void noteInitialPolicies(String packageName, int slotUserId);
+        /** Takes that mark away and has it written, before the policies of an installation that was there are replaced. */
+        void forgetInitialPolicies(String packageName, int slotUserId);
         void persistStore(byte[] encoded);
         byte[] loadStore();
         Map<Integer, Boolean> listLiveSlotsGms();
@@ -269,6 +271,10 @@ public final class AppProfilesController {
         AppProfileRecord record;
         AppProfilesStore next;
         try {
+            if (wasThere) {
+                // AP-AUD-38: until the last step the next boot must close the app, not start it with what this creation gave it.
+                mPorts.forgetInitialPolicies(packageName, slotUserId);
+            }
             mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);
             mPorts.applyInitialContactsPolicy(packageName, slotUserId);
             // AP-AUD-37: a new level keeps the place of an entry that is left of an earlier installation.
@@ -276,7 +282,6 @@ public final class AppProfilesController {
             mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);
             // AP-AUD-17: an earlier creation that failed can have switched it off, and an install does not switch it on.
             mPorts.setPackageEnabledInSlot(packageName, slotUserId, true);
-            mPorts.noteInitialPolicies(packageName, slotUserId);
 
             long profileId = nextUniqueId();
             record = new AppProfileRecord(
@@ -287,8 +292,10 @@ public final class AppProfilesController {
             next = next.withProfile(record);
             byte[] encoded = next.encode();
             mPorts.persistStore(encoded);
+            mPorts.noteInitialPolicies(packageName, slotUserId);
         } catch (RuntimeException e) {
             rollbackInstalledProfile(packageName, slotUserId, createdSlot, wasThere);
+            follow(mStore); // the written store can name the profile already
             throw e;
         }
         mStore = next;
