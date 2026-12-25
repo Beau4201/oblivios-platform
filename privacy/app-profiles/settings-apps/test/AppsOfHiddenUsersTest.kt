@@ -1,0 +1,399 @@
+package com.android.settings
+
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ApplicationInfo
+import android.content.pm.IPackageManager
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.content.pm.ParceledListSlice
+import android.content.pm.UserInfo
+import android.content.pm.UserProperties
+import android.os.HandlerThread
+import android.os.IUserManager
+import android.os.UserHandle
+import android.os.UserManager
+import android.util.SparseArray
+import com.android.settings.applications.AppCounter
+import com.android.settings.applications.appinfo.AppInfoDashboardFragment
+import com.android.settings.spa.app.appinfo.PackageInfoPresenter
+import com.android.settingslib.applications.ApplicationsState
+import com.android.settingslib.applications.HiddenUsers
+import com.android.settingslib.applications.InterestingConfigChanges
+import com.android.settingslib.spaprivileged.model.app.IPackageManagers
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Proxy
+import kotlin.coroutines.Continuation
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.Description
+import org.junit.runner.JUnitCore
+import org.junit.runner.Request
+import org.junit.runner.RunWith
+import org.junit.runner.manipulation.Filter
+import org.objenesis.ObjenesisStd
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowProcess
+
+const val OWNER = 0
+const val SECOND = 10
+const val SPACE = 11
+const val WORK = 12
+const val SLOT = 13
+val USERS = listOf(OWNER, SECOND, SPACE, WORK, SLOT)
+
+const val ANY_USER = PackageManager.MATCH_ANY_USER.toLong()
+const val GONE_TOO = PackageManager.MATCH_ARCHIVED_PACKAGES or PackageManager.MATCH_UNINSTALLED_PACKAGES.toLong()
+
+enum class Held { INSTALLED, ARCHIVED, DATA_LEFT }
+
+/** An app: the users that have it, and how. */
+data class App(val name: String, val held: Map<Int, Held>, val ofTheImage: Boolean = false)
+
+/** Every way in which the users can hold an app, each as an app of its own, and each also as an app of the image. */
+val EVERY_APP: List<App> = USERS.fold(listOf(mapOf<Int, Held>())) { all, user ->
+    all + Held.entries.flatMap { how -> all.map { it + (user to how) } }
+}.flatMap { held -> listOf(App("app$held", held), App("image$held", held, ofTheImage = true)) }.filter { it.ofTheImage || it.held.isNotEmpty() }
+
+/** The phone, as Settings of [own] sees it. */
+class Phone(val own: Int, val locked: Boolean, there: List<App>, private val users: List<Int> = USERS) {
+    val apps = there.map { it.copy(held = it.held.filterKeys(users::contains)) }.filter { it.ofTheImage || it.held.isNotEmpty() }
+        .associateBy { it.name }
+
+    /** The same phone, on which the users that are hidden now were never made. */
+    fun withoutHiddenUsers() = Phone(own, locked, apps.values.toList(), users.filter(::isShown))
+
+    fun parent(user: Int) = if (user == SECOND) SECOND else OWNER
+    fun isOfAnotherOwner(user: Int) = (user == SPACE || user == SLOT) && parent(user) != parent(own)
+    /** Whom Settings of [own] may tell of. */
+    fun isShown(user: Int) = !isOfAnotherOwner(user) && !(user == SPACE && locked)
+
+    fun info(user: Int) = UserInfo(user, "", null,
+        (if (user == OWNER || user == SECOND) UserInfo.FLAG_FULL or UserInfo.FLAG_ADMIN else UserInfo.FLAG_PROFILE) or
+            // With the space the other profiles are quiet too, and those stay on the screen.
+            (if (locked && user != OWNER && user != SECOND) UserInfo.FLAG_QUIET_MODE else 0),
+        when (user) {
+            OWNER -> UserManager.USER_TYPE_FULL_SYSTEM
+            SPACE -> UserManager.USER_TYPE_PROFILE_PRIVATE
+            WORK -> UserManager.USER_TYPE_PROFILE_MANAGED
+            SLOT -> UserManager.USER_TYPE_PROFILE_APP_SLOT
+            else -> UserManager.USER_TYPE_FULL_SECONDARY
+        })
+
+    /** The answer of ComputerEngine to Settings of [own], with the rules of AP-AUD-53 and AP-AUD-57. */
+    fun query(name: String, user: Int, flags: Long, list: Boolean = false): ApplicationInfo? {
+        val app = apps[name] ?: return null
+        val how = app.held[user]
+        // The gate does not hold for uid 1000, which Settings of user 0 has.
+        if (own != OWNER && !app.ofTheImage && how == null && app.held.keys.all { isOfAnotherOwner(it) }) return null
+        // A list without MATCH_ANY_USER passes over kept data while another user still has the app.
+        val matches = how == Held.INSTALLED || flags and ANY_USER != 0L || when {
+            app.ofTheImage && flags and PackageManager.MATCH_UNINSTALLED_PACKAGES.toLong() != 0L -> true
+            how == Held.DATA_LEFT && list && Held.INSTALLED in app.held.values -> false
+            else -> how != null && flags and GONE_TOO != 0L
+        }
+        return if (!matches) null else ApplicationInfo().apply {
+            packageName = name
+            uid = UserHandle.getUid(user, 10300)
+            enabled = true
+            isArchived = how == Held.ARCHIVED
+            if (how == Held.INSTALLED) this.flags = ApplicationInfo.FLAG_INSTALLED
+            if (app.ofTheImage) this.flags = this.flags or ApplicationInfo.FLAG_SYSTEM
+        }
+    }
+
+    fun list(user: Int, flags: Long) = apps.keys.mapNotNull { query(it, user, flags, list = true) }
+
+    private val base = RuntimeEnvironment.getApplication().baseContext
+    val context: Context = object : ContextWrapper(base) {
+        private val users = Users(this@Phone, base)
+        private val packages = Packages(this@Phone, base)
+        override fun getUserId() = own
+        override fun getPackageManager() = packages
+        override fun getSystemService(name: String): Any? =
+            if (name == Context.USER_SERVICE) users else throw AssertionError("not modelled: $name")
+    }
+    val userManager = context.getSystemService(UserManager::class.java)!!
+
+    fun alive() = users.map(::info)
+
+    val packageManagers = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(IPackageManagers::class.java)) { _, method, args ->
+        when (method.name to args.size) {
+            "isPackageInstalledAsUser" to 2 -> apps[args[0]]!!.held[args[1] as Int] == Held.INSTALLED
+            "getPackageInfoAsUser" to 3 -> query(args[0] as String, args[2] as Int, args[1] as Long)?.let {
+                PackageInfo().apply {
+                    packageName = it.packageName
+                    applicationInfo = it
+                }
+            }
+            else -> throw AssertionError("not modelled: ${method.name}")
+        }
+    } as IPackageManagers
+
+    val iPackageManager = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(IPackageManager::class.java)) { _, method, args ->
+        when (method.name) {
+            "getInstalledApplications" -> ParceledListSlice(list(args[1] as Int, args[0] as Long))
+            "getApplicationInfo" -> query(args[0] as String, args[2] as Int, args[1] as Long)
+            else -> throw AssertionError("not modelled: ${method.name}")
+        }
+    } as IPackageManager
+}
+
+class Users(private val phone: Phone, context: Context) : UserManager(context, refuse(IUserManager::class.java)) {
+    override fun getProfiles(userId: Int) = aliveUsers.filter { phone.parent(it.id) == phone.parent(userId) }
+    override fun getProfileIdsWithDisabled(userId: Int) = getProfiles(userId).map { it.id }.toIntArray()
+    override fun getAliveUsers() = phone.alive()
+    override fun getUserInfo(userId: Int) = aliveUsers.find { it.id == userId }
+    override fun isUserAdmin(userId: Int) = getUserInfo(userId)!!.isAdmin
+    override fun isSameProfileGroup(userId: Int, otherUserId: Int) = phone.parent(userId) == phone.parent(otherUserId)
+    override fun isQuietModeEnabled(userHandle: UserHandle) = getUserInfo(userHandle.identifier)?.isQuietModeEnabled ?: false
+    override fun getUserProperties(userHandle: UserHandle): UserProperties = UserProperties.Builder().setShowInQuietMode(
+        if (userHandle.identifier == SPACE) UserProperties.SHOW_IN_QUIET_MODE_HIDDEN else UserProperties.SHOW_IN_QUIET_MODE_DEFAULT
+    ).build()
+}
+
+class Packages(private val phone: Phone, context: Context) :
+    android.app.ApplicationPackageManager(context, refuse(IPackageManager::class.java)) {
+    override fun getInstalledApplicationsAsUser(flags: ApplicationInfoFlags, userId: Int) = phone.list(userId, flags.value)
+    override fun getApplicationInfoAsUser(packageName: String, flags: ApplicationInfoFlags, userId: Int) =
+        phone.query(packageName, userId, flags.value) ?: throw NameNotFoundException(packageName)
+    override fun getApplicationInfoAsUser(packageName: String, flags: Int, userId: Int) =
+        getApplicationInfoAsUser(packageName, ApplicationInfoFlags.of(flags.toLong()), userId)
+}
+
+fun <T> refuse(type: Class<T>): T = type.cast(Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, _ ->
+    if (method.name == "asBinder") android.os.Binder() else throw AssertionError("not modelled: ${type.simpleName}.${method.name}")
+})!!
+
+/** Settings tells of no app that only a user has whom it hides, and what a hidden user has changes no answer: ADR-534. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [37], manifest = Config.NONE, application = android.app.Application::class)
+class AppsOfHiddenUsersTest {
+    private fun everyPhone(check: (Phone, String) -> Unit) {
+        for (own in listOf(OWNER, SECOND)) for (locked in listOf(true, false)) {
+            ShadowProcess.setUid(UserHandle.getUid(own, 1000))
+            check(Phone(own, locked, EVERY_APP), "Settings of user $own, space locked: $locked")
+        }
+    }
+
+    /**
+     * Open, stock: the package manager lists an app of which a profile has only kept data as long as no user has it installed.
+     * So a hidden user who has it installed takes it out of the list of that profile. Those apps are left out here.
+     */
+    private fun everyPhoneButKeptData(check: (Phone, String) -> Unit) = everyPhone { phone, where ->
+        check(Phone(phone.own, phone.locked, phone.apps.values.filterNot { app ->
+            app.held.any { (user, how) -> how == Held.INSTALLED && !phone.isShown(user) } &&
+                app.held.none { (user, how) -> how == Held.INSTALLED && phone.isShown(user) } &&
+                app.held.any { (user, how) -> how == Held.DATA_LEFT && phone.isShown(user) && user != phone.own }
+        }), where)
+    }
+
+    private fun call(method: java.lang.reflect.Method, target: Any?, vararg args: Any?): Any? = try {
+        method.apply { isAccessible = true }.invoke(target, *args)
+    } catch (e: InvocationTargetException) {
+        throw e.targetException
+    }
+
+    private fun set(target: Any, type: Class<*>, vararg fields: Pair<String, Any?>) = fields.forEach { (name, value) ->
+        type.getDeclaredField(name).apply { isAccessible = true }.set(target, value)
+    }
+
+    private fun <T> bare(type: Class<T>) = ObjenesisStd().newInstance(type)
+
+    /** What the rule says of a user and of an app that go away while it is asked, or were never there. */
+    @Test
+    fun nothingIsToldOfAUserThatGoes() {
+        ShadowProcess.setUid(1000)
+        val phone = Phone(OWNER, true, EVERY_APP)
+        val going = object : ContextWrapper(phone.context) {}.let {
+            object : UserManager(it, refuse(IUserManager::class.java)) {
+                override fun isQuietModeEnabled(userHandle: UserHandle) = true
+                override fun getUserProperties(userHandle: UserHandle) = throw IllegalArgumentException("no such user")
+            }
+        }
+        assertEquals("a user that goes is hidden", true, HiddenUsers.isHidden(going, UserHandle.of(SPACE)))
+        assertEquals("an id that no user has is hidden", false, HiddenUsers.isHidden(phone.userManager, UserHandle.of(99)))
+        assertEquals("a name that no app has is hidden", false,
+            HiddenUsers(phone.context.packageManager, phone.userManager).hidesApp("org.nowhere"))
+    }
+
+    /** AP-AUD-52: "Uninstall for all users" of App Info. */
+    @Test
+    fun menuForAllUsersCountsNoHiddenUser() = everyPhone { phone, where ->
+        val menu = Class.forName("com.android.settings.spa.app.appinfo.AppInfoSettingsMoreOptionsKt").declaredMethods
+            .single { it.name == "isOtherUserHasInstallPackage" }
+        for (app in phone.apps.values.filter { it.held[phone.own] == Held.INSTALLED }) {
+            assertEquals("$where, ${app.name}: offered",
+                app.held.any { (user, how) -> user != phone.own && phone.isShown(user) && how == Held.INSTALLED },
+                call(menu, null, phone.query(app.name, phone.own, 0), phone.userManager, phone.packageManagers))
+        }
+    }
+
+    /** AP-AUD-52: the same item of the old page. */
+    @Test
+    fun oldMenuForAllUsersCountsNoHiddenUser() = everyPhone { phone, where ->
+        val page = bare(AppInfoDashboardFragment::class.java)
+        for (field in listOf("mUserManager" to phone.userManager, "mPm" to phone.context.packageManager)) {
+            generateSequence<Class<*>>(page.javaClass) { it.superclass }.first { type -> type.declaredFields.any { it.name == field.first } }
+                .let { set(page, it, field) }
+        }
+        val number = AppInfoDashboardFragment::class.java.getDeclaredMethod("getNumberOfUserWithPackageInstalled", String::class.java)
+        for (app in phone.apps.values) {
+            assertEquals("$where, ${app.name}: users", app.held.count { (user, how) -> phone.isShown(user) && how == Held.INSTALLED },
+                call(number, page, app.name))
+        }
+    }
+
+    private fun appInfo(phone: Phone, name: String): Boolean {
+        val page = bare(PackageInfoPresenter::class.java)
+        set(page, PackageInfoPresenter::class.java, "context" to phone.context, "packageName" to name, "userId" to phone.own,
+            "packageManagers" to phone.packageManagers)
+        return call(PackageInfoPresenter::class.java.getDeclaredMethod("getPackageInfo"), page) != null
+    }
+
+    /** AP-AUD-55: App Info opens for a name that comes from any app. */
+    @Test
+    fun appInfoOfAHiddenUserAnswersLikeAnUnknownApp() = everyPhone { phone, where ->
+        val without = phone.withoutHiddenUsers()
+        for (name in phone.apps.keys) assertEquals("$where, $name: told", appInfo(without, name), appInfo(phone, name))
+        assertEquals("$where: an app that does not exist", false, appInfo(phone, "org.nowhere"))
+    }
+
+    private fun count(phone: Phone): Int {
+        val counted = object : AppCounter(phone.context, phone.context.packageManager) {
+            override fun includeInCount(info: ApplicationInfo) = true
+            override fun onCountComplete(num: Int) {}
+        }
+        return call(AppCounter::class.java.getDeclaredMethod("doInBackground", Array<Void>::class.java), counted, null) as Int
+    }
+
+    /** The list "All apps" for one of its tabs: the real one. */
+    private fun list(phone: Phone, user: Int): List<String> {
+        val type = Class.forName("com.android.settingslib.spaprivileged.model.app.AppListRepositoryImplHelper")
+        val helper = type.getDeclaredConstructor(Context::class.java).apply { isAccessible = true }.newInstance(phone.context)
+        val load = type.declaredMethods.single { it.name == "getInstalledApplications" }
+        @Suppress("UNCHECKED_CAST")
+        val apps = runBlocking {
+            kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn<Any?> { done: Continuation<Any?> ->
+                call(load, helper, user, true, done)
+            }
+        } as List<ApplicationInfo>
+        return apps.map { it.packageName }.sorted()
+    }
+
+    private fun assertSameApps(where: String, expected: List<String>, actual: List<String>) {
+        val missing = expected - actual.toSet()
+        val added = actual - expected.toSet()
+        assertEquals("$where: ${missing.size} apps missing, as ${missing.firstOrNull()}, and ${added.size} added, as ${added.firstOrNull()}",
+            0 to 0, missing.size to added.size)
+    }
+
+    /** AP-AUD-56: an app that a hidden user has too stays in the list, and one that only a hidden user has is not there. */
+    @Test
+    fun listIsTheSameWithoutTheHiddenUsers() = everyPhoneButKeptData { phone, where ->
+        assertSameApps(where, list(phone.withoutHiddenUsers(), phone.own), list(phone, phone.own))
+    }
+
+    /** The profiles that are shown keep the rule of the list: an app that one of them has is not in the list of the owner. */
+    @Test
+    fun listLeavesTheAppsOfAShownProfileToItsTab() {
+        ShadowProcess.setUid(1000)
+        val phone = Phone(OWNER, false, EVERY_APP)
+        for (app in phone.apps.values) {
+            val other = app.held.any { (user, how) ->
+                user in listOf(SPACE, WORK, SLOT) && (how != Held.DATA_LEFT || Held.INSTALLED !in app.held.values)
+            }
+            assertEquals("${app.name}: listed", app.held[OWNER] == Held.INSTALLED || !other, app.name in list(phone, OWNER))
+        }
+    }
+
+    /** AP-AUD-54: "See all apps" of Settings. */
+    @Test
+    fun numberOfAppsIsThatOfTheList() = everyPhone { phone, where ->
+        val shown = USERS.filter { phone.parent(it) == phone.parent(phone.own) && phone.isShown(it) }
+        assertEquals(where, shown.sumOf { list(phone, it).size }, count(phone))
+    }
+
+    /** AP-AUD-54: the number does not say that there is a locked space. */
+    @Test
+    fun numberOfAppsIsTheSameWithoutTheHiddenUsers() = everyPhoneButKeptData { phone, where ->
+        assertEquals(where, count(phone.withoutHiddenUsers()), count(phone))
+    }
+
+    /** The old list, of which Storage is made: every app that it loads, after its loader has run. */
+    private fun oldList(phone: Phone, added: String? = null): List<String> {
+        val type = ApplicationsState::class.java
+        val state = bare(type)
+        val thread = HandlerThread("test")
+        thread.start()
+        val looper = thread.looper
+        thread.quit()
+        val entries = SparseArray<HashMap<String, ApplicationsState.AppEntry>>()
+        phone.userManager.getProfileIdsWithDisabled(phone.own).forEach { entries.put(it, HashMap()) }
+        val flags = (PackageManager.MATCH_DISABLED_COMPONENTS or PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS).toLong()
+        val known = ArrayList<ApplicationInfo>()
+        set(state, type, "mContext" to phone.context, "mPm" to phone.context.packageManager, "mIpm" to phone.iPackageManager,
+            "mUm" to phone.userManager, "mEntriesMap" to entries, "mAppEntries" to ArrayList<ApplicationsState.AppEntry>(),
+            "mApplications" to known, "mSystemModules" to HashMap<String, Boolean>(), "mSessions" to ArrayList<Any>(),
+            "mRebuildingSessions" to ArrayList<Any>(), "mActiveSessions" to ArrayList<Any>(), "mInterestingConfigChanges" to InterestingConfigChanges())
+        for ((name, value) in listOf("mAdminRetrieveFlags" to (flags or ANY_USER), "mRetrieveFlags" to flags)) {
+            type.getDeclaredField(name).apply { isAccessible = true }.let {
+                if (it.type == Int::class.java) it.setInt(state, value.toInt()) else it.setLong(state, value)
+            }
+        }
+        val receiver = Class.forName("${type.name}\$PackageIntentReceiver").declaredConstructors.single().apply { isAccessible = true }
+        set(state, type, "mPackageIntentReceiver" to receiver.newInstance(state), "mClonePackageIntentReceiver" to receiver.newInstance(state))
+        for (handler in listOf("Main", "Background")) {
+            val made = Class.forName("${type.name}\$${handler}Handler").declaredConstructors.single().apply { isAccessible = true }
+            set(state, type, "m${handler}Handler" to made.newInstance(state, looper))
+        }
+        if (added == null) {
+            call(type.getDeclaredMethod("doResumeIfNeededLocked"), state)
+        } else {
+            set(state, type, "mResumed" to true)
+            entries.toList().forEach { call(type.getDeclaredMethod("addPackage", String::class.java, Int::class.java), state, added, it) }
+        }
+        val loaded = type.getDeclaredField("mApplications").apply { isAccessible = true }.get(state) as List<*>
+        val all = loaded.map { it as ApplicationInfo }
+        // The loader makes an entry of each, and takes the owner's away for an app of a profile (MSG_LOAD_ENTRIES).
+        for (info in all) entries[UserHandle.getUserId(info.uid)][info.packageName] =
+            bare(ApplicationsState.AppEntry::class.java).also { it.info = info }
+        val background = type.getDeclaredField("mBackgroundHandler").apply { isAccessible = true }.get(state) as android.os.Handler
+        background.handleMessage(android.os.Message.obtain(null, 2))
+        return entries.toList().flatMap { user -> entries[user].keys.map { "$user:$it" } }.sorted()
+    }
+
+    private fun SparseArray<*>.toList() = (0 until size()).map(::keyAt)
+
+    /** AP-AUD-56, Storage: the same rule in the old list, when it loads and when an app comes. */
+    @Test
+    fun oldListIsTheSameWithoutTheHiddenUsers() = everyPhone { phone, where ->
+        assertSameApps(where, oldList(phone.withoutHiddenUsers()), oldList(phone))
+    }
+
+    @Test
+    fun oldListTakesInNoAppOfAHiddenUser() = everyPhone { phone, where ->
+        for (app in phone.apps.values.filter { it.held.size < 4 }) {
+            assertEquals("$where, ${app.name} comes", oldList(phone.withoutHiddenUsers(), app.name), oldList(phone, app.name))
+        }
+    }
+}
+
+/** Runs the tests whose name matches the first argument, or all of them. */
+fun main(args: Array<String>) {
+    val only = Regex(args.firstOrNull() ?: ".*")
+    val result = JUnitCore().run(Request.aClass(AppsOfHiddenUsersTest::class.java).filterWith(object : Filter() {
+        override fun shouldRun(test: Description) = !test.isTest || only.matches(test.methodName)
+        override fun describe() = only.pattern
+    }))
+    for (failure in result.failures) {
+        println("FAILED ${failure.description.methodName}: ${failure.exception.toString().lineSequence().first()}")
+        failure.exception.stackTrace.filter { it.className.startsWith("com.android.settings") }.take(6).forEach { println("    at $it") }
+        failure.exception.printStackTrace()
+    }
+    println("AppsOfHiddenUsersTest: ${result.runCount - result.failureCount} of ${result.runCount} passed")
+    System.exit(if (result.wasSuccessful() && result.runCount > 0) 0 else 1)
+}
