@@ -1,0 +1,32 @@
+From ddf23456addff8d2ce304604ef821c8de53a83b9 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 18:54:53 +0100
+Subject: [PATCH 5/5] app-profiles: name the creation that also closes an app
+ of a slot (AP-AUD-45)
+
+The comment of startWithPolicies named a boot and a late removal as the only ends of the open state of an app that was installed inside
+the slot. createProfile gives such an app the closed defaults as well. Comment only.
+
+Consumers: none, no code changed.
+Same pattern: takeOver is AP-AUD-44.
+No test: a comment.
+---
+ .../com/android/server/appprofiles/AppProfilesController.java   | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index 221b18d..aeb691b 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -160,7 +160,7 @@ public final class AppProfilesController {
+      * is switched off and keeps its profile, data and scopes; the next boot tries again.
+      *
+      * AP-AUD-40: this runs at a boot, and for a removal that is handled after the app is back. An app that is installed inside
+-     * the slot runs without the closed defaults until one of them.
++     * the slot runs without the closed defaults until one of them, or until createProfile makes a profile of it (AP-AUD-45).
+      */
+     private void startWithPolicies(String packageName, int slotUserId) {
+         try {
+-- 
+2.47.3
+

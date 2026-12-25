@@ -141,8 +141,9 @@ public final class AppProfilesController {
 
     /**
      * ObliviOS (ADR-531): marks a profile that a build before the mark made, so that it keeps the files, the contacts and the
-     * level that its owner chose. That build also named an app that was installed inside the slot, which has no policies. One
-     * that cannot be read or marked is closed like any other app without the mark.
+     * level that its owner chose. That build also named an app that was installed inside the slot, which has no policies. A
+     * profile whose owner switched both scopes off looks like such an app and is closed too (AP-AUD-44), as is one that cannot
+     * be read or marked.
      */
     private void takeOver(String packageName, int slotUserId) {
         try {
@@ -159,7 +160,7 @@ public final class AppProfilesController {
      * is switched off and keeps its profile, data and scopes; the next boot tries again.
      *
      * AP-AUD-40: this runs at a boot, and for a removal that is handled after the app is back. An app that is installed inside
-     * the slot runs without the closed defaults until one of them.
+     * the slot runs without the closed defaults until one of them, or until createProfile makes a profile of it (AP-AUD-45).
      */
     private void startWithPolicies(String packageName, int slotUserId) {
         try {
