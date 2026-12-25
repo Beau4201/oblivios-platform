@@ -45,6 +45,7 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | `0035-remember-own-removals.patch` | `AP-AUD-10` | The controller notes its own uninstalls. Replaced by `0036` for the decision. |
 | `0036-decide-removal-by-what-is-installed.patch` | `AP-AUD-10` | What is installed decides; the note only tells our own install from another, which is closed again. It left `AP-AUD-14`, closed by `0037`. |
 | `0037-drop-compartments-entry-on-reinstall.patch` | `AP-AUD-14` | A reinstall from outside that precedes the handling of the removal drops the Compartments entry of the earlier install before the package is closed; a drop that fails leaves the package disabled and out of the store. The own removals are a list, so two that wait for their broadcast are both told from an outside one. Open: a restart between such a reinstall and its handling, and a failed drop followed by a restart, keep the entry. |
+| `0038-drop-slot-sessions-on-parent-change-only.patch` | `AP-AUD-15` | `0032` took every user for a parent, so a change of one profile (a slot that unlocks or stops, a Private Space that locks) ended the autofill sessions of the other slots. Only a change of a parent drops them now. Written 2026-12-25; `AutofillManagerService.java` type-checked alone against `out-emulator`, a planted error fails. No test reaches it. Not landed, not built. |
 
 ## Apply
 

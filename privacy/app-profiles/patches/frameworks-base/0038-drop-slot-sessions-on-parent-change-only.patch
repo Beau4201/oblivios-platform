@@ -1,0 +1,44 @@
+From 1dab3dab5af04e925b882b55b1e5a8d60016d80c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 05:17:43 +0100
+Subject: [PATCH] app-profiles: drop slot autofill sessions on a parent change
+ only (AP-AUD-15)
+
+dropSlotServicesLocked took its user for a parent. The profile group of a
+profile holds its siblings, so one slot that unlocked or stopped, or a Private
+Space that locked, ended the autofill sessions of every other slot.
+
+No test reaches AutofillManagerService; type-checked with a planted error.
+
+Consumers: dropSlotServicesLocked is called by updateCachedServiceListLocked
+and by onServiceRemoved; for a parent both behave as before, for a profile
+they now drop no other object. getProfileParentId is UserManagerInternal's and
+checks no permission.
+Same pattern: none; this is the one walk of a profile group that the fix round
+adds.
+Doors: the two callers above are the only ways into the drop.
+States: parent drops its slots; slot, Private Space, work and clone profile
+drop nothing of the others; a user without a parent and without profiles has
+nothing to drop.
+---
+ .../com/android/server/autofill/AutofillManagerService.java   | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/services/autofill/java/com/android/server/autofill/AutofillManagerService.java b/services/autofill/java/com/android/server/autofill/AutofillManagerService.java
+index 8e0636a..42fa5de 100644
+--- a/services/autofill/java/com/android/server/autofill/AutofillManagerService.java
++++ b/services/autofill/java/com/android/server/autofill/AutofillManagerService.java
+@@ -618,6 +618,10 @@ public final class AutofillManagerService
+     // the parent reaches the slot's object: drop it, with its sessions, and let the next use make a new one.
+     @GuardedBy("mLock")
+     private void dropSlotServicesLocked(@UserIdInt int userId) {
++        // AP-AUD-15: the group of a profile holds its siblings too; only a change of the parent drops them.
++        if (mUm.getProfileParentId(userId) != userId) {
++            return;
++        }
+         for (int profileId : mUm.getProfileIds(userId, false)) {
+             final UserInfo info = profileId == userId ? null : mUm.getUserInfo(profileId);
+             if (info != null && info.isAppSlotProfile()) {
+-- 
+2.47.3
+
