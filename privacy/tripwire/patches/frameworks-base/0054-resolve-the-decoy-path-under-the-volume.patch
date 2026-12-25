@@ -1,0 +1,87 @@
+From 2bfe58f9122fb79c0bcb63d3785269b8870e715e Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 02:51:37 +0100
+Subject: [PATCH] tripwire: resolve the decoy path under the volume
+ (TW3-REV-50)
+
+getPathFromDocId resolves the relative part against "/", so a first
+segment that is a link there was compared as another path.
+
+Consumers: isTripwireDecoy, called by shouldHideDocument,
+shouldHideInEveryListing and isTrashSupported, which now pass the document
+id. A path that cannot be resolved throws; the first two answer hidden,
+isTrashSupported answers no. shouldBlockDirectoryFromTree and
+updateVolumesLocked are unchanged.
+Same pattern: isRestrictedPath is upstream code and reads the same
+resolved path as before.
+No run: no host harness for the provider; type-checked, with a planted
+error as the control.
+---
+ .../ExternalStorageProvider.java              | 24 ++++++++++++-------
+ 1 file changed, 16 insertions(+), 8 deletions(-)
+
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index 6d46dc4..1faa8dc 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -371,7 +371,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+             final RootInfo root = getRootFromDocId(documentId);
+             final String canonicalPath = getPathFromDocId(documentId);
+             return isRestrictedPath(root.rootId, canonicalPath)
+-                    || isTripwireDecoy(root.rootId, canonicalPath);
++                    || isTripwireDecoy(root.rootId, documentId);
+         } catch (Exception e) {
+             return true;
+         }
+@@ -385,8 +385,8 @@ public class ExternalStorageProvider extends FileSystemProvider {
+         }
+         try {
+             final String documentId = getDocIdForFile(file);
+-            return !isOnRemovableUsbStorage(documentId) && isTripwireDecoy(
+-                    getRootFromDocId(documentId).rootId, getPathFromDocId(documentId));
++            return !isOnRemovableUsbStorage(documentId)
++                    && isTripwireDecoy(getRootFromDocId(documentId).rootId, documentId);
+         } catch (Exception e) {
+             return true;
+         }
+@@ -429,16 +429,24 @@ public class ExternalStorageProvider extends FileSystemProvider {
+         return mDecoy;
+     }
+ 
+-    private boolean isTripwireDecoy(String rootId, String canonicalPath) {
+-        if (!ROOT_ID_PRIMARY_EMULATED.equalsIgnoreCase(rootId) || canonicalPath == null) {
++    private boolean isTripwireDecoy(String rootId, String documentId) {
++        if (!ROOT_ID_PRIMARY_EMULATED.equalsIgnoreCase(rootId)) {
+             return false;
+         }
+         final Decoy decoy = decoy();
+         if (decoy == null) {
+             return false;
+         }
+-        final String path = Paths.get(PRIMARY_EMULATED_STORAGE_PATH + UserHandle.myUserId(), canonicalPath)
+-                .toString();
++        // Resolved under the volume, as buildFile does: getPathFromDocId resolves against "/", where a first segment
++        // as "sdcard" is a link to another place.
++        final String path;
++        try {
++            path = new File(PRIMARY_EMULATED_STORAGE_PATH + UserHandle.myUserId(),
++                    documentId.substring(documentId.indexOf(':', 1) + 1)).getCanonicalPath();
++        } catch (IOException e) {
++            // Every caller answers as for the photo when this throws.
++            throw new IllegalStateException(e);
++        }
+         // The casefolded file system ignores invisible code points, so a name with them is the same file.
+         if (decoy.path().equalsIgnoreCase(normalizeAndFilterDefaultIgnorableCodepoints(path))) {
+             return true;
+@@ -841,7 +849,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+ 
+             final String canonicalPath = getPathFromDocId(documentId);
+             return !isRestrictedPath(root.rootId, canonicalPath)
+-                    && !isTripwireDecoy(root.rootId, canonicalPath);
++                    && !isTripwireDecoy(root.rootId, documentId);
+         } catch (Exception e) {
+             Log.e(TAG, "Failed to determine isTrashSupported for file " + file, e);
+             return false;
+-- 
+2.47.3
+
