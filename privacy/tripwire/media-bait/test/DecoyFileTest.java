@@ -68,7 +68,11 @@ public final class DecoyFileTest {
 
     public static void main(String[] args) throws IOException {
         storedFileIsTheAnswer();
-        storedFileWinsWhateverItIs();
+        anotherFileAtTheStoredPathIsNotThePhoto();
+        anotherFileAtTheStoredPathAndThePhotoElsewhere();
+        storedPhotoEditedInPlaceIsThePhoto();
+        storedPhotoWrittenAgainIsThePhoto();
+        withoutIdentityTheStoredFileIsTheAnswer();
         hintFindsAMovedPhoto();
         walkFindsAMovedPhoto();
         reusedNumberIsNotThePhoto();
@@ -90,8 +94,26 @@ public final class DecoyFileTest {
         is("storedFileIsTheAnswer walks", 0, disk.walks);
     }
 
-    private static void storedFileWinsWhateverItIs() throws IOException {
-        is("storedFileWinsWhateverItIs", STORED, find(new FakeDisk().with(STORED, 9, 5, "zz"), PHOTO));
+    private static void anotherFileAtTheStoredPathIsNotThePhoto() throws IOException {
+        is("anotherFileAtTheStoredPathIsNotThePhoto", null,
+                find(new FakeDisk().with(STORED, 9, 5, "zz"), PHOTO));
+    }
+
+    private static void anotherFileAtTheStoredPathAndThePhotoElsewhere() throws IOException {
+        is("anotherFileAtTheStoredPathAndThePhotoElsewhere", "/w",
+                find(new FakeDisk().with(STORED, 9, 100, "bb").with("/w", 7, 100, "aa"), PHOTO));
+    }
+
+    private static void storedPhotoEditedInPlaceIsThePhoto() throws IOException {
+        is("storedPhotoEditedInPlaceIsThePhoto", STORED, find(new FakeDisk().with(STORED, 7, 90, "cc"), PHOTO));
+    }
+
+    private static void storedPhotoWrittenAgainIsThePhoto() throws IOException {
+        is("storedPhotoWrittenAgainIsThePhoto", STORED, find(new FakeDisk().with(STORED, 8, 100, "aa"), PHOTO));
+    }
+
+    private static void withoutIdentityTheStoredFileIsTheAnswer() throws IOException {
+        is("withoutIdentityTheStoredFileIsTheAnswer", STORED, find(new FakeDisk().with(STORED, 9, 5, "zz"), null));
     }
 
     private static void hintFindsAMovedPhoto() throws IOException {

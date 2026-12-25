@@ -69,9 +69,14 @@ final class DecoyFile {
         if (!disk.mounted()) {
             throw new IOException("storage not mounted");
         }
-        // Whatever lies at the stored path is taken for the photo, as before.
-        if (stored != null && disk.stat(stored) != null) {
-            return stored;
+        // Another file may have been renamed to the stored path: the switch must not delete a file of the owner. With
+        // no identity, after a death between the write and the record, the path is all there is.
+        if (stored != null) {
+            Stat there = disk.stat(stored);
+            if (there != null && (identity == null || there.number == identity.number
+                    || (there.size == identity.size && identity.sha256.equals(disk.sha256(stored))))) {
+                return stored;
+            }
         }
         if (identity == null) {
             return null;

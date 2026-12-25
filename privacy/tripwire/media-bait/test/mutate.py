@@ -11,6 +11,9 @@ SOURCE = "src/com/android/providers/media/DecoyFile.java"
 
 MUTANTS = [
     ("no mounted check", "if (!disk.mounted()) {", "if (false) {"),
+    ("any file at the stored path", "(identity == null || there.number", "(true || there.number"),
+    ("the stored number is not enough", "|| there.number == identity.number\n", "|| false\n"),
+    ("stored digest not compared", "&& identity.sha256.equals(disk.sha256(stored))", ""),
     ("number not compared", "stat.number == mIdentity.number && ", ""),
     ("size not compared", "&& stat.size == mIdentity.size", ""),
     ("digest not compared", "&& mIdentity.sha256.equals(mDisk.sha256(path))", ""),
