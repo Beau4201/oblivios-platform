@@ -14,11 +14,15 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.SQLiteMode;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.IntFunction;
+import java.util.function.Supplier;
+import java.util.function.ToIntFunction;
 
 /** The decoy people are filed as the provider files a real person now, also when only the filing changed. */
 @RunWith(RobolectricTestRunner.class)
@@ -35,7 +39,12 @@ public class FilingTest {
         List<String> labels() { return List.of("A", "B"); }
     }
 
-    private static DecoyRows.Phonebook phonebook(Letters letters) { return new DecoyRows.Phonebook(letters::bucketOf, letters::label, letters); }
+    /** By reflection: before the repair of TW2-REV-35 the third part was the labels, and the test has to run there too. */
+    private static DecoyRows.Phonebook phonebook(Letters letters) throws Exception {
+        Constructor<?> parts = DecoyRows.Phonebook.class.getDeclaredConstructors()[0];
+        Object third = parts.getParameterTypes()[2] == Supplier.class ? (Supplier<List<String>>) letters::labels : letters;
+        return (DecoyRows.Phonebook) parts.newInstance((ToIntFunction<String>) letters::bucketOf, (IntFunction<String>) letters::label, third);
+    }
 
     @SuppressWarnings("unchecked")
     private static SQLiteDatabase database(DecoyRows.Phonebook phonebook) throws Exception {

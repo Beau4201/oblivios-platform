@@ -9,7 +9,7 @@ the storage provider behind Files, and the kept databases of the decoy people. R
   TRIPWIRE_BARE=true real.py walk7   the same events on ordinary files only: what MediaProvider does by itself
 
 TRIPWIRE_MEDIA and TRIPWIRE_STORAGE are the repositories with the patched MediaProvider and frameworks/base; without them
-those of the tree are taken.
+those of the tree are taken. TRIPWIRE_DECOY is another copy of decoy-provider/, for its sources.
 """
 import os
 import pathlib
@@ -27,6 +27,7 @@ OUT = TREE / "out-emulator/soong/.intermediates"
 WORK = pathlib.Path(os.environ.get("TRIPWIRE_WORK", f"/tmp/oblivios-tripwire-{os.getuid()}"))
 MEDIA = pathlib.Path(os.environ.get("TRIPWIRE_MEDIA", TREE / "packages/providers/MediaProvider"))
 STORAGE = pathlib.Path(os.environ.get("TRIPWIRE_STORAGE", TREE / "frameworks/base"))
+DECOY = pathlib.Path(os.environ.get("TRIPWIRE_DECOY", HERE.parent.parent / "decoy-provider"))
 SDK = "android-all-current-robolectric-r0.jar"
 JOBS = 3  # each holds up to 2 GB
 
@@ -118,7 +119,7 @@ def build():
             pool.submit(compile_media, WORK / "media", (MEDIA / "src/com/android/providers/media").rglob("*.java")),
             pool.submit(compile_storage, WORK / "storage",
                         [*(HERE / "real/stubs").glob("*.java"), STORAGE / FILE_PROVIDER, STORAGE / STORAGE_PROVIDER]),
-            pool.submit(compile_people, WORK / "people", [*(HERE.parent.parent / "decoy-provider/src").rglob("*.java"),
+            pool.submit(compile_people, WORK / "people", [*(DECOY / "src").rglob("*.java"),
                                                           *(WORK / "generated").rglob("*.java")]),
         ]:
             done.result()
