@@ -1,0 +1,88 @@
+From 8e936ad31a3fe5f12adbceba9c9ba7dd24c12312 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 06:28:05 +0100
+Subject: [PATCH] app-profiles: count the archived apps of a slot (AP-AUD-26)
+
+An archived app keeps its data and its scopes, but it is not installed. The
+archive of the last app of a slot was handled as a removal: the profile and
+the slot user went, and the data that the archive keeps with them. The three
+reads of the slot match archived apps now, so the profile stays, and the app
+has its scopes when it comes back.
+
+Consumers: listInstalledThirdPartyBySlot feeds the reconcile, holdsNoApp and
+the boot; isPackageInstalledInSlot the removal broadcast and createProfile;
+the read in uninstallPackageFromSlot decides whether there is something to
+delete.
+Same pattern: the reads for user 0, Google Play and Settings ask for apps that
+can run. Data kept by an uninstall with "keep data" is not matched: open.
+Doors: archive from App info, by the installer in the slot, by adb.
+States: archived before or after a restart, last app of the slot or not,
+profile deleted while archived.
+Kept: the package manager keeps the package state of an archived app.
+Failures: as before.
+
+No host test reaches the service.
+---
+ .../server/appprofiles/AppProfilesController.java      |  3 ++-
+ .../android/server/appprofiles/AppProfilesService.java | 10 ++++++----
+ 2 files changed, 8 insertions(+), 5 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index a6ec4c7..5304d6a 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -58,7 +58,7 @@ public final class AppProfilesController {
+         void removeCompartmentsPolicy(String packageName, int slotUserId);
+         /** {@code true} takes back a switch-off of this class only: an app that the owner disabled stays disabled. */
+         void setPackageEnabledInSlot(String packageName, int slotUserId, boolean enabled);
+-        /** Throws when it cannot be read: nothing is changed on a guess. */
++        /** An archived app counts: its data is there. Throws when it cannot be read: nothing is changed on a guess. */
+         boolean isPackageInstalledInSlot(String packageName, int slotUserId);
+         /**
+          * Whether this installation was given its initial policies. The mark goes with an uninstall and is stored together
+@@ -70,6 +70,7 @@ public final class AppProfilesController {
+         void persistStore(byte[] encoded);
+         byte[] loadStore();
+         Map<Integer, Boolean> listLiveSlotsGms();
++        /** Archived apps are listed too. A slot that cannot be listed is left out. */
+         Map<Integer, Set<String>> listInstalledThirdPartyBySlot();
+         void notifyProfilesChanged();
+         long nextProfileId();
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index 89d6a3f..d50282e 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -698,7 +698,8 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+         public boolean isPackageInstalledInSlot(String packageName, int slotUserId) {
+             try {
+                 return AppGlobals.getPackageManager().getPackageInfo(packageName,
+-                        PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE,
++                        PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE
++                                | PackageManager.MATCH_ARCHIVED_PACKAGES,
+                         slotUserId) != null;
+             } catch (RemoteException e) {
+                 // AP-AUD-16: not known. No answer is given, so the caller changes nothing.
+@@ -731,7 +732,7 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+         public boolean uninstallPackageFromSlot(String packageName, int slotUserId) {
+             final IPackageManager ipm = AppGlobals.getPackageManager();
+             try {
+-                if (ipm.getPackageInfo(packageName, 0, slotUserId) == null) {
++                if (ipm.getPackageInfo(packageName, PackageManager.MATCH_ARCHIVED_PACKAGES, slotUserId) == null) {
+                     return true;
+                 }
+                 final CountDownLatch latch = new CountDownLatch(1);
+@@ -915,8 +916,9 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+                 }
+                 final Set<String> pkgs = new HashSet<>();
+                 try {
+-                    final List<ApplicationInfo> apps = ipm.getInstalledApplications(0, info.id)
+-                            .getList();
++                    // AP-AUD-26: an archived app has its data and its scopes in the slot, so the slot is not empty.
++                    final List<ApplicationInfo> apps = ipm.getInstalledApplications(
++                            PackageManager.MATCH_ARCHIVED_PACKAGES, info.id).getList();
+                     for (ApplicationInfo ai : apps) {
+                         boolean isSystem = (ai.flags & (ApplicationInfo.FLAG_SYSTEM
+                                 | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
+-- 
+2.47.3
+

@@ -58,7 +58,7 @@ public final class AppProfilesController {
         void removeCompartmentsPolicy(String packageName, int slotUserId);
         /** {@code true} takes back a switch-off of this class only: an app that the owner disabled stays disabled. */
         void setPackageEnabledInSlot(String packageName, int slotUserId, boolean enabled);
-        /** Throws when it cannot be read: nothing is changed on a guess. */
+        /** An archived app counts: its data is there. Throws when it cannot be read: nothing is changed on a guess. */
         boolean isPackageInstalledInSlot(String packageName, int slotUserId);
         /**
          * Whether this installation was given its initial policies. The mark goes with an uninstall and is stored together
@@ -70,6 +70,7 @@ public final class AppProfilesController {
         void persistStore(byte[] encoded);
         byte[] loadStore();
         Map<Integer, Boolean> listLiveSlotsGms();
+        /** Archived apps are listed too. A slot that cannot be listed is left out. */
         Map<Integer, Set<String>> listInstalledThirdPartyBySlot();
         void notifyProfilesChanged();
         long nextProfileId();
