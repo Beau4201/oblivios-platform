@@ -80,7 +80,7 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `packages-providers-mediaprovider/0019-follow-the-decoy-after-the-transaction.patch` | tripwire: follow the decoy photo only after the transaction (`TW3-REV-37`) | A row trigger runs inside the transaction of a rename, before the file is moved, so the photo is looked up after the commit. Base: the tree with `0018`. Not landed. |
 | `packages-providers-mediaprovider/0020` to `0026` | tripwire: repairs of the delta review (`TW3-REV-42` to `-45`, `-47`) | Only the photo counts at its stored path; the walk moved into `DecoyFile` and skips `Android/data` and `obb`; a new scan is followed by its row id; video and audio queries leave it out; a new row is left out before it is told. Base: the tree with `0019`. Not landed. |
 | `packages-providers-mediaprovider/0027-tell-the-digest-of-the-decoy.patch` | tripwire: tell the digest of the decoy photo with its number (`TW3-REV-51`) | The path answer holds the digest. Lands with `frameworks-base/0055`. Base: the tree with `0026`. Not landed. |
-| `packages-providers-mediaprovider/0028-show-a-file-that-took-the-path.patch` | tripwire: show a file that took the path of the decoy photo (`TW3-REV-53`) | A photo that is nowhere has no path and no row any more, only its number, size and digest: what lies at its old path is shown and not reported, and the photo is recognised when it is back. Base: the tree with `0027`. Not landed. |
+| `packages-providers-mediaprovider/0028-show-a-file-that-took-the-path.patch` | tripwire: show a file that took the path of the decoy photo (`TW3-REV-53`) | A photo that is nowhere has no path and no row any more, only its number, size and digest: what lies at its old path is shown and not reported, and the photo is recognised when it is back with its file number; a copy of it is not (`TW3-REV-61`, open). Base: the tree with `0027`. Not landed. |
 | `packages-providers-mediaprovider/0029-look-for-the-photo-in-app-folders.patch` | tripwire: look for the decoy photo in the folders of apps (`TW3-REV-55`) | The walk enters `Android/data` and `obb`; what cannot be read there counts as not there. Base: the tree with `0028`. Not landed. |
 | `packages-providers-mediaprovider/0030-keep-the-decoy-out-of-members.patch` | tripwire: keep the decoy photo out of genre and playlist members (`TW3-REV-54`) | The three member queries have the filter of the audio queries. Base: the tree with `0029`. Not landed. |
 | `frameworks-base/0059-list-a-file-that-took-the-path.patch` | tripwire: list a file that took the path of the decoy photo (`TW3-REV-56`) | Files hides a file at the path only with the number, or the size and digest, of the photo. Base: the tree with `0058`. Not landed. |
@@ -353,7 +353,8 @@ tests PASSED` and 42 of 42 mutants killed, `check-contacts-decoy --mutate` 21 of
 `-55` and `TW2-REV-34`; `check-copies` OK; `typecheck-bait-local.sh mp` and `esp` OK and, with `--probe`, FAILED; the six
 patches applied in order give the files of their source repositories. No run for `-54`, `-56` and `-57`: no host test
 reaches `MediaProvider` or `ExternalStorageProvider`; the SQL of `-54` was tried in sqlite3. Not run: module build,
-landing, emulator, hardware. No reader other than the author has read these repairs.
+landing, emulator, hardware. An Antigravity session read them on
+2026-12-25; what it found (`TW3-REV-58` to `-66`, `TW2-REV-35`) is open in the review records of the Tripwire slices.
 
 Limits and assumptions:
 
@@ -373,8 +374,9 @@ Limits and assumptions:
   ADR-522). One that got the file number of the deleted photo cannot be told from a photo that was edited in place, and
   is taken for it. What cannot be read at the path stays hidden and counted. An open of a file of the same size at the
   path costs one digest on the calling thread.
-- The lists of artists, albums and genres count a photo that was renamed to an audio extension, without its name or path;
-  the members of a genre and of a playlist leave it out (`TW3-REV-54`).
+- The lists of artists, albums and genres show an entry for a photo that was renamed to an audio extension (an album named
+  after its folder, the unknown artist), without its file name or path (`TW3-REV-62`, open); the members of a genre and of
+  a playlist leave it out (`TW3-REV-54`).
 - A question of Files that MediaProvider does not answer leaves what is known and is asked again after
   `DECOY_PATH_TTL_MS` (`TW3-REV-52`). Before the first answer nothing is known, each file asks again (`TW3-REV-57`) and is
   listed as if there were no photo. Hiding everything until the first answer was rejected: every
