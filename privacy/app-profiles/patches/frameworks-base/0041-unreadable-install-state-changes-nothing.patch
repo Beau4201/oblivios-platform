@@ -1,0 +1,57 @@
+From e4decc98a5211d5d839b0a4371cd6f40c0ea2626 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 05:47:11 +0100
+Subject: [PATCH 3/3] app-profiles: change nothing when the install state
+ cannot be read (AP-AUD-16)
+
+The port answered "installed" when the package manager could not be asked, so
+a removal from outside was handled as a reinstall: the Compartments entry was
+removed and closed scopes were written without any reinstall seen.
+
+Consumers: isPackageInstalledInSlot is read by onPackageRemovedFromSlot alone,
+whose only caller is the removal receiver; it catches and logs.
+Same pattern: the other ports that cannot answer throw or leave the slot out.
+Doors: the removal broadcast of a slot package.
+States: package present, gone, own removal: a failed read changes no store and
+no policy.
+Kept: nothing new is stored.
+Failures: the exception reaches the receiver; the profile stays.
+---
+ .../android/server/appprofiles/AppProfilesController.java  | 2 +-
+ .../com/android/server/appprofiles/AppProfilesService.java | 7 +++----
+ 2 files changed, 4 insertions(+), 5 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index 9d68821..0d2fc64 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -58,7 +58,7 @@ public final class AppProfilesController {
+         void applyInitialCompartmentsPolicy(String packageName, int slotUserId, int compartmentsProfile);
+         void removeCompartmentsPolicy(String packageName, int slotUserId);
+         void setPackageEnabledInSlot(String packageName, int slotUserId, boolean enabled);
+-        /** True also when it cannot be read: nothing is dropped on a guess. */
++        /** Throws when it cannot be read: nothing is changed on a guess. */
+         boolean isPackageInstalledInSlot(String packageName, int slotUserId);
+         void persistStore(byte[] encoded);
+         byte[] loadStore();
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index 3c0ee44..b3f1c86 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -692,10 +692,9 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+                 return AppGlobals.getPackageManager().getPackageInfo(packageName,
+                         PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE,
+                         slotUserId) != null;
+-            } catch (RemoteException | RuntimeException e) {
+-                // Not known: keep the profile and its policies.
+-                Slog.w(TAG, "Failed to read " + packageName + "@" + slotUserId, e);
+-                return true;
++            } catch (RemoteException e) {
++                // AP-AUD-16: not known. No answer is given, so the caller changes nothing.
++                throw new IllegalStateException(e);
+             }
+         }
+ 
+-- 
+2.47.3
+

@@ -48,6 +48,7 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | `0038-drop-slot-sessions-on-parent-change-only.patch` | `AP-AUD-15` | `0032` took every user for a parent, so a change of one profile (a slot that unlocks or stops, a Private Space that locks) ended the autofill sessions of the other slots. Only a change of a parent drops them now. Written 2026-12-25; `AutofillManagerService.java` type-checked alone against `out-emulator`, a planted error fails. No test reaches it. Not landed, not built. |
 | `0039-start-the-package-of-a-new-profile.patch` | `AP-AUD-17` | A package left out of the store after a failed close stayed disabled when a profile was made for it again. `createProfile` sets the default enabled state after the policies, inside the block whose failure uninstalls. Host test; not landed, not built. |
 | `0040-keep-a-slot-that-holds-a-package.patch` | `AP-AUD-18` | A delete or a removal of the last profile of a slot removed the slot user also when a left-out package was still installed there. A delete or a removal now removes the slot only when its listing is there and empty. Open: the boot removal of empty slots still removes one that cannot be listed and has no profile. Host test; not landed, not built. |
+| `0041-unreadable-install-state-changes-nothing.patch` | `AP-AUD-16` | `isPackageInstalledInSlot` answered "installed" when it could not ask, and the removal was handled as a reinstall. It throws now and the receiver logs. `AppProfilesService` type-checked with a planted-error control; no test reaches it. Not landed, not built. |
 
 ## Apply
 

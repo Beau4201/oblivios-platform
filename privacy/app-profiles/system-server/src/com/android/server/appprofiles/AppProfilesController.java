@@ -58,7 +58,7 @@ public final class AppProfilesController {
         void applyInitialCompartmentsPolicy(String packageName, int slotUserId, int compartmentsProfile);
         void removeCompartmentsPolicy(String packageName, int slotUserId);
         void setPackageEnabledInSlot(String packageName, int slotUserId, boolean enabled);
-        /** True also when it cannot be read: nothing is dropped on a guess. */
+        /** Throws when it cannot be read: nothing is changed on a guess. */
         boolean isPackageInstalledInSlot(String packageName, int slotUserId);
         void persistStore(byte[] encoded);
         byte[] loadStore();
