@@ -271,6 +271,8 @@ public final class AppProfilesController {
             mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);
             mPorts.applyInitialContactsPolicy(packageName, slotUserId);
             mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);
+            // AP-AUD-17: a package left out of the store was disabled, and installing it again does not enable it.
+            mPorts.setPackageEnabledInSlot(packageName, slotUserId, true);
 
             long profileId = nextUniqueId();
             record = new AppProfileRecord(

@@ -569,7 +569,30 @@ public final class AppProfilesControllerTest {
         check(ports.events.isEmpty(), "a lost store changes no policy");
     }
 
+    /** Slot 11 with a profile of com.whatsapp, and org.signal installed there but left out: it could not be closed. */
+    private static AppProfilesController leftOutPackage(FakePorts ports) {
+        ports.user0Installed.add("com.whatsapp");
+        ports.user0Installed.add("org.signal");
+        new AppProfilesController(ports).createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true,
+                false, 1);
+        ports.slotApps.get(11).add("org.signal");
+        ports.failContactsPolicy = true;
+        AppProfilesController ctrl = new AppProfilesController(ports);
+        ctrl.reconcileOnBoot();
+        ports.failContactsPolicy = false;
+        ports.events.clear();
+        return ctrl;
+    }
+
+    // AP-AUD-17: a left-out package is disabled; the profile made for it must run.
+    private static void aProfileForALeftOutPackageStartsIt() {
+        FakePorts ports = new FakePorts();
+        leftOutPackage(ports).createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        check(ports.events.contains("enabled:org.signal@11:true"), "a profile made for a left-out package starts it");
+    }
+
     public static void main(String[] args) throws Exception {
+        aProfileForALeftOutPackageStartsIt();
         bootClosesAPackageThatCreationLeftOpen();
         removalHandledAfterReinstall();
         bootKeepsASlotThatCouldNotBeListed();

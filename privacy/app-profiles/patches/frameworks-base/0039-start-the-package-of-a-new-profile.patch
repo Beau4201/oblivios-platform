@@ -1,0 +1,75 @@
+From a0599ee7d1128a5f0ff45016969f2124ae495ae1 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 05:43:08 +0100
+Subject: [PATCH 1/3] app-profiles: start the package of a new profile
+ (AP-AUD-17)
+
+A package that could not be closed is disabled and left out of the store. A
+profile made for it later reuses that slot, and installing an installed
+package does not enable it.
+
+Consumers: setPackageEnabledInSlot is implemented by AppProfilesService and
+called by closeInSlot and now createProfile, inside the block whose failure
+uninstalls the package again.
+Same pattern: closeInSlot enables after its policies already.
+Doors: createProfile on a new and on a reused slot.
+States: a fresh install keeps the default state; a left-out one is enabled
+after its policies; a failed create uninstalls.
+Kept: nothing new is stored.
+Failures: a failed enable rolls the creation back.
+---
+ .../appprofiles/AppProfilesController.java    |  2 ++
+ .../AppProfilesControllerTest.java            | 23 +++++++++++++++++++
+ 2 files changed, 25 insertions(+)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index 253926a..832152c 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -271,6 +271,8 @@ public final class AppProfilesController {
+             mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);
+             mPorts.applyInitialContactsPolicy(packageName, slotUserId);
+             mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);
++            // AP-AUD-17: a package left out of the store was disabled, and installing it again does not enable it.
++            mPorts.setPackageEnabledInSlot(packageName, slotUserId, true);
+ 
+             long profileId = nextUniqueId();
+             record = new AppProfileRecord(
+diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+index d3417fa..2cfe600 100644
+--- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
++++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+@@ -569,7 +569,30 @@ public final class AppProfilesControllerTest {
+         check(ports.events.isEmpty(), "a lost store changes no policy");
+     }
+ 
++    /** Slot 11 with a profile of com.whatsapp, and org.signal installed there but left out: it could not be closed. */
++    private static AppProfilesController leftOutPackage(FakePorts ports) {
++        ports.user0Installed.add("com.whatsapp");
++        ports.user0Installed.add("org.signal");
++        new AppProfilesController(ports).createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true,
++                false, 1);
++        ports.slotApps.get(11).add("org.signal");
++        ports.failContactsPolicy = true;
++        AppProfilesController ctrl = new AppProfilesController(ports);
++        ctrl.reconcileOnBoot();
++        ports.failContactsPolicy = false;
++        ports.events.clear();
++        return ctrl;
++    }
++
++    // AP-AUD-17: a left-out package is disabled; the profile made for it must run.
++    private static void aProfileForALeftOutPackageStartsIt() {
++        FakePorts ports = new FakePorts();
++        leftOutPackage(ports).createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++        check(ports.events.contains("enabled:org.signal@11:true"), "a profile made for a left-out package starts it");
++    }
++
+     public static void main(String[] args) throws Exception {
++        aProfileForALeftOutPackageStartsIt();
+         bootClosesAPackageThatCreationLeftOpen();
+         removalHandledAfterReinstall();
+         bootKeepsASlotThatCouldNotBeListed();
+-- 
+2.47.3
+
