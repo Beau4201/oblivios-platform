@@ -1,0 +1,155 @@
+From df124b6ca10d6fe182d59331a17bcc1efd6d892b Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:56:03 +0100
+Subject: [PATCH] app-profiles: drop the Compartments entry of an outside
+ reinstall (AP-AUD-14)
+
+Compartments keeps an entry when the package is back before it handled the
+removal, so an app put into a slot again from outside took over the level of
+the installation before it. closeInSlot now removes the entry after a removal
+that was seen. The own removals are a list: two pending ones of a package
+counted as one, and the second broadcast was taken for an outside change.
+
+Consumers: closeInSlot is called by reconcileOnBoot, which keeps the entry as
+it was set for this installation, and by onPackageRemovedFromSlot, which drops
+it. removeCompartmentsPolicy also drops the Tripwire records of the package, as
+it does at a removal. mOwnRemovals is read by onPackageRemovedFromSlot and
+uninstallOwn.
+Same pattern: storage and contacts are set closed by the same method already.
+Doors: an outside uninstall and reinstall handled late.
+States: an own reinstall keeps the entry; an outside one drops it; a drop that
+fails leaves the package disabled and out of the store.
+Kept: the own removals are in memory only.
+Failures: closed, see States.
+Open: a restart between the outside reinstall and its handling, and a failed
+drop followed by a restart, keep the entry.
+---
+ .../appprofiles/AppProfilesController.java    | 22 ++++++++++++-------
+ .../AppProfilesControllerTest.java            | 18 +++++++++++++++
+ 2 files changed, 32 insertions(+), 8 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index 1ee9f80..253926a 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -6,7 +6,6 @@ import com.android.server.appprofiles.AppProfilesStore.SlotRecord;
+ import com.android.server.appprofiles.SlotAllocator.Allocation;
+ 
+ import java.util.ArrayList;
+-import java.util.HashSet;
+ import java.util.Arrays;
+ import java.util.List;
+ import java.util.Locale;
+@@ -79,8 +78,11 @@ public final class AppProfilesController {
+      */
+     private volatile AppProfilesStore mStore = AppProfilesStore.EMPTY;
+     private int mNextSlotNumber = 1;
+-    /** ObliviOS (AP-AUD-10): the uninstalls started here whose broadcast has not come in, as "package@slot". */
+-    private final Set<String> mOwnRemovals = new HashSet<>();
++    /**
++     * ObliviOS (AP-AUD-10): the uninstalls started here whose broadcast has not come in, as "package@slot". A list, as
++     * two of one package can be waiting (AP-AUD-14).
++     */
++    private final List<String> mOwnRemovals = new ArrayList<>();
+ 
+     public AppProfilesController(Ports ports) {
+         if (ports == null) {
+@@ -125,7 +127,7 @@ public final class AppProfilesController {
+                 if (loaded.profileFor(rec.packageName, rec.slotUserId) != null) {
+                     continue;
+                 }
+-                if (!closeInSlot(rec)) {
++                if (!closeInSlot(rec, false)) {
+                     reconciled = reconciled.withoutProfile(rec.profileId);
+                 }
+             }
+@@ -141,12 +143,16 @@ public final class AppProfilesController {
+     }
+ 
+     /** ObliviOS (ADR-371): gives a package of a slot the closed defaults and enables it. False leaves it disabled. */
+-    private boolean closeInSlot(AppProfileRecord rec) {
++    private boolean closeInSlot(AppProfileRecord rec, boolean wasRemoved) {
+         try {
++            // AP-AUD-14: Compartments keeps the entry of a package that is back before it saw the removal. With no
++            // removal seen, an entry was set for this installation and stays; without one the app follows the
++            // defaults, which are never Trusted.
++            if (wasRemoved) {
++                mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
++            }
+             mPorts.applyInitialStoragePolicy(rec.packageName, rec.slotUserId, false);
+             mPorts.applyInitialContactsPolicy(rec.packageName, rec.slotUserId);
+-            // Compartments needs no call: an entry goes with its package, so one that is there was set for this
+-            // installation, and without one the app follows the defaults, which are never Trusted.
+             mPorts.setPackageEnabledInSlot(rec.packageName, rec.slotUserId, true);
+             return true;
+         } catch (RuntimeException e) {
+@@ -366,7 +372,7 @@ public final class AppProfilesController {
+             return false;
+         }
+         if (mPorts.isPackageInstalledInSlot(packageName, slotUserId)) {
+-            if (ours || closeInSlot(rec)) {
++            if (ours || closeInSlot(rec, true)) {
+                 return false;
+             }
+             // Left out of the store like a package the boot cannot close: the next boot takes it in again.
+diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+index 280cef0..d3417fa 100644
+--- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
++++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+@@ -65,6 +65,7 @@ public final class AppProfilesControllerTest {
+         boolean failStoragePolicy = false;
+         boolean failContactsPolicy = false;
+         boolean failCompartmentsPolicy = false;
++        boolean failCompartmentsRemoval = false;
+         boolean failPersist = false;
+         boolean failEnable = false;
+         volatile CountDownLatch uninstallEntered;
+@@ -167,6 +168,7 @@ public final class AppProfilesControllerTest {
+ 
+         @Override public void removeCompartmentsPolicy(String pkg, int slotUserId) {
+             events.add("removeCompartments:" + pkg + "@" + slotUserId);
++            if (failCompartmentsRemoval) throw new IllegalStateException("compartments removal failed");
+         }
+ 
+         @Override public void persistStore(byte[] encoded) {
+@@ -492,14 +494,29 @@ public final class AppProfilesControllerTest {
+         ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, true, false, false, 1);
+         ctrl.deleteProfile(0, ctrl.getProfile(0, "com.whatsapp", 11).profileId);
+         ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, true, true, false, 1);
++        // AP-AUD-14: two of our own uninstalls can wait for their broadcast
++        ctrl.deleteProfile(0, ctrl.getProfile(0, "com.whatsapp", 11).profileId);
++        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, true, true, false, 1);
+ 
+         ports.events.clear();
+         check(!ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "the late broadcast of our uninstall changes nothing");
++        check(!ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "and so does the second one");
+         check(ports.events.isEmpty(), "and our new installation keeps the choices it was made with");
+ 
+         check(!ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "a reinstall from outside keeps the profile");
+         check(ports.events.contains("storage:com.whatsapp@11:false") && ports.events.contains("contacts:com.whatsapp@11"),
+                 "and is closed again");
++        int dropped = ports.events.indexOf("removeCompartments:com.whatsapp@11");
++        check(dropped >= 0 && dropped < ports.events.indexOf("enabled:com.whatsapp@11:true"),
++                "without the level of the installation that was removed");
++
++        ports.failCompartmentsRemoval = true;
++        ports.events.clear();
++        check(ctrl.onPackageRemovedFromSlot(11, "org.signal"), "a level that cannot be dropped leaves the app out");
++        check(ports.events.contains("enabled:org.signal@11:false")
++                && !ports.events.contains("enabled:org.signal@11:true"), "disabled");
++        ports.failCompartmentsRemoval = false;
++        ctrl.createProfile(0, "org.signal", "Other", (byte) 0, (byte) 0, true, false, false, 1);
+ 
+         ports.failStoragePolicy = true;
+         ports.events.clear();
+@@ -542,6 +559,7 @@ public final class AppProfilesControllerTest {
+         check(ports.events.contains("storage:org.signal@11:false"), "the taken in package gets closed storage");
+         check(ports.events.contains("contacts:org.signal@11"), "and no contacts");
+         check(!ports.events.toString().contains("com.whatsapp"), "a recorded profile is left as the owner set it");
++        check(!ports.events.toString().contains("removeCompartments"), "and the entry of this installation stays");
+         check(afterBoot.getProfile(0, "org.signal", 11) != null, "and is then taken in");
+         check(ports.events.contains("enabled:org.signal@11:true"), "and runs again");
+ 
+-- 
+2.47.3
+

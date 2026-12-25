@@ -65,6 +65,7 @@ public final class AppProfilesControllerTest {
         boolean failStoragePolicy = false;
         boolean failContactsPolicy = false;
         boolean failCompartmentsPolicy = false;
+        boolean failCompartmentsRemoval = false;
         boolean failPersist = false;
         boolean failEnable = false;
         volatile CountDownLatch uninstallEntered;
@@ -167,6 +168,7 @@ public final class AppProfilesControllerTest {
 
         @Override public void removeCompartmentsPolicy(String pkg, int slotUserId) {
             events.add("removeCompartments:" + pkg + "@" + slotUserId);
+            if (failCompartmentsRemoval) throw new IllegalStateException("compartments removal failed");
         }
 
         @Override public void persistStore(byte[] encoded) {
@@ -492,14 +494,29 @@ public final class AppProfilesControllerTest {
         ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, true, false, false, 1);
         ctrl.deleteProfile(0, ctrl.getProfile(0, "com.whatsapp", 11).profileId);
         ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, true, true, false, 1);
+        // AP-AUD-14: two of our own uninstalls can wait for their broadcast
+        ctrl.deleteProfile(0, ctrl.getProfile(0, "com.whatsapp", 11).profileId);
+        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, true, true, false, 1);
 
         ports.events.clear();
         check(!ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "the late broadcast of our uninstall changes nothing");
+        check(!ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "and so does the second one");
         check(ports.events.isEmpty(), "and our new installation keeps the choices it was made with");
 
         check(!ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "a reinstall from outside keeps the profile");
         check(ports.events.contains("storage:com.whatsapp@11:false") && ports.events.contains("contacts:com.whatsapp@11"),
                 "and is closed again");
+        int dropped = ports.events.indexOf("removeCompartments:com.whatsapp@11");
+        check(dropped >= 0 && dropped < ports.events.indexOf("enabled:com.whatsapp@11:true"),
+                "without the level of the installation that was removed");
+
+        ports.failCompartmentsRemoval = true;
+        ports.events.clear();
+        check(ctrl.onPackageRemovedFromSlot(11, "org.signal"), "a level that cannot be dropped leaves the app out");
+        check(ports.events.contains("enabled:org.signal@11:false")
+                && !ports.events.contains("enabled:org.signal@11:true"), "disabled");
+        ports.failCompartmentsRemoval = false;
+        ctrl.createProfile(0, "org.signal", "Other", (byte) 0, (byte) 0, true, false, false, 1);
 
         ports.failStoragePolicy = true;
         ports.events.clear();
@@ -542,6 +559,7 @@ public final class AppProfilesControllerTest {
         check(ports.events.contains("storage:org.signal@11:false"), "the taken in package gets closed storage");
         check(ports.events.contains("contacts:org.signal@11"), "and no contacts");
         check(!ports.events.toString().contains("com.whatsapp"), "a recorded profile is left as the owner set it");
+        check(!ports.events.toString().contains("removeCompartments"), "and the entry of this installation stays");
         check(afterBoot.getProfile(0, "org.signal", 11) != null, "and is then taken in");
         check(ports.events.contains("enabled:org.signal@11:true"), "and runs again");
 

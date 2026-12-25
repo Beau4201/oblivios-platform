@@ -6,7 +6,6 @@ import com.android.server.appprofiles.AppProfilesStore.SlotRecord;
 import com.android.server.appprofiles.SlotAllocator.Allocation;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -79,8 +78,11 @@ public final class AppProfilesController {
      */
     private volatile AppProfilesStore mStore = AppProfilesStore.EMPTY;
     private int mNextSlotNumber = 1;
-    /** ObliviOS (AP-AUD-10): the uninstalls started here whose broadcast has not come in, as "package@slot". */
-    private final Set<String> mOwnRemovals = new HashSet<>();
+    /**
+     * ObliviOS (AP-AUD-10): the uninstalls started here whose broadcast has not come in, as "package@slot". A list, as
+     * two of one package can be waiting (AP-AUD-14).
+     */
+    private final List<String> mOwnRemovals = new ArrayList<>();
 
     public AppProfilesController(Ports ports) {
         if (ports == null) {
@@ -125,7 +127,7 @@ public final class AppProfilesController {
                 if (loaded.profileFor(rec.packageName, rec.slotUserId) != null) {
                     continue;
                 }
-                if (!closeInSlot(rec)) {
+                if (!closeInSlot(rec, false)) {
                     reconciled = reconciled.withoutProfile(rec.profileId);
                 }
             }
@@ -141,12 +143,16 @@ public final class AppProfilesController {
     }
 
     /** ObliviOS (ADR-371): gives a package of a slot the closed defaults and enables it. False leaves it disabled. */
-    private boolean closeInSlot(AppProfileRecord rec) {
+    private boolean closeInSlot(AppProfileRecord rec, boolean wasRemoved) {
         try {
+            // AP-AUD-14: Compartments keeps the entry of a package that is back before it saw the removal. With no
+            // removal seen, an entry was set for this installation and stays; without one the app follows the
+            // defaults, which are never Trusted.
+            if (wasRemoved) {
+                mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
+            }
             mPorts.applyInitialStoragePolicy(rec.packageName, rec.slotUserId, false);
             mPorts.applyInitialContactsPolicy(rec.packageName, rec.slotUserId);
-            // Compartments needs no call: an entry goes with its package, so one that is there was set for this
-            // installation, and without one the app follows the defaults, which are never Trusted.
             mPorts.setPackageEnabledInSlot(rec.packageName, rec.slotUserId, true);
             return true;
         } catch (RuntimeException e) {
@@ -366,7 +372,7 @@ public final class AppProfilesController {
             return false;
         }
         if (mPorts.isPackageInstalledInSlot(packageName, slotUserId)) {
-            if (ours || closeInSlot(rec)) {
+            if (ours || closeInSlot(rec, true)) {
                 return false;
             }
             // Left out of the store like a package the boot cannot close: the next boot takes it in again.
