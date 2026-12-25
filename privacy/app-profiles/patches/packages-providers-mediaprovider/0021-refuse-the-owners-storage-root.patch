@@ -1,0 +1,74 @@
+From a56d9a963168b3a02678570aaf2a26fd462e4eef Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 06:40:20 +0100
+Subject: [PATCH] app-profiles: refuse a slot app the owner's storage root
+ (AP-AUD-22)
+
+The daemon asks about a storage root only when it is not the one of its own
+user, so a slot app got the inode, the link count and the time of the last
+top-level change of /storage/emulated/0. do_lookup refuses an app the root of
+a user that it is apart from, with the answer of an unused id (EACCES).
+
+Measured on emulator image 2026121801 with a static probe that runs as the
+slot app in its mount namespace: stat and an unsynced statx of
+/storage/emulated/0 succeed, a forced statx and opendir fail with ENOENT,
+/storage/emulated/11 (unused) gives EACCES for all four.
+
+Consumers: pf_lookup, which replies the error; pf_readdir_common calls
+do_lookup without validation and is refused earlier by is_app_accessible_path.
+Same pattern: every other operation of the daemon asks is_app_accessible_path
+for the node or its parent already; the owner's lookup of a slot root is
+refused by 0011.
+Doors: lookup by path, revalidation of a cached entry; an entry that another
+process left in the kernel cache is AP-AUD-23.
+States: slot running or stopped, a removed slot, a clone profile (not
+separated, unchanged), system uids and the provider itself (unchanged).
+Failures: when the provider throws, the wrapper answers "apart", so the lookup
+is refused.
+
+Without FUSE BPF the roots carry bind mounts of vold and a refused
+revalidation detaches them, so there the lookup answers as before: open.
+Syntax-checked with the module's own clang command and a planted error. Not
+run after the change: that needs a module build.
+---
+ jni/FuseDaemon.cpp                                 | 8 +++++++-
+ src/com/android/providers/media/MediaProvider.java | 4 ++--
+ 2 files changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/jni/FuseDaemon.cpp b/jni/FuseDaemon.cpp
+index 767e14b..bb10e1e 100644
+--- a/jni/FuseDaemon.cpp
++++ b/jni/FuseDaemon.cpp
+@@ -989,7 +989,13 @@ static node* do_lookup(fuse_req_t req, fuse_ino_t parent, const char* name,
+     logger.setVolumeFromPath(child_path);
+     logger.setCallingPackageUid(req->ctx.uid);
+ 
+-    if (validate_access && !is_user_accessible_path(req, fuse, child_path)) {
++    // ObliviOS (ADR-442, AP-AUD-22): is_user_accessible_path() does not ask about the root of the daemon's own user, and a
++    // slot is apart from that one too. The answer is the one of an unused id. Without FUSE BPF the roots hold bind mounts
++    // of vold, which a refused lookup detaches, so there this root still answers.
++    if (validate_access &&
++        (!is_user_accessible_path(req, fuse, child_path) ||
++         (fuse->bpf && fuse->IsRoot(parent_node) &&
++          !is_app_accessible_path(fuse, child_path, req->ctx.uid)))) {
+         *error_code = EACCES;
+         logger.setLogMetric(false);
+         return nullptr;
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 06e9bd2..5d8385e 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -2648,8 +2648,8 @@ public class MediaProvider extends ContentProvider {
+         }
+ 
+         // ObliviOS (ADR-442, AP-AUD-03): a slot shares media with its parent for the provider's sake only; an app looks up
+-        // no root of a user it is apart from. System uids are left as they are. Open (AP-AUD-22): the FUSE daemon asks only
+-        // for a user other than its own, so a slot app's lookup of the owner's root does not come here.
++        // no root of a user it is apart from. System uids are left as they are. The FUSE daemon asks here
++        // only for a user other than its own; a slot app's lookup of the owner's root it refuses itself (AP-AUD-22).
+         if (UserHandle.getAppId(uid) >= Process.FIRST_APPLICATION_UID && UserSeparation.isSeparated(
+                 callingUserId, pathUserId, mUserCache::isSeparatedUser)) {
+             return false;
+-- 
+2.47.3
+

@@ -18,7 +18,7 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | `0008-requests-ask-separation.patch` | Fix (`AP-REV-33`) | The write, trash, favorite and delete requests are applied as MediaProvider, without a dialog for a holder of `MANAGE_MEDIA`. A separated user's item is refused without a write grant. |
 | `0009-no-raw-mount-paths.patch` | Fix (`AP-REV-29`) | A path under `/data/media` or `/mnt` names no user that the separation reads, and the scanner takes it as the internal volume: no app passes one to the scan, trash or restore calls. |
 | `0010-keep-slot-audio-groups-from-others.patch` | `AP-AUD-02` | The artist, album and genre views name no group that only files of a separated user hold. `0010` to `0017`: base `d3ee739f8f9`, written 2026-12-25, apply in order, checked in a scratch clone; type-checked with `0018`, not reviewed, not landed, not built. The SQL runs only on an image. |
-| `0011-refuse-slot-root-lookup-across-users.patch` | `AP-AUD-03` | The lookup of a slot root from another user is refused. The kernel cache of names and `is_user_accessible_path` of `FuseDaemon` are not read. |
+| `0011-refuse-slot-root-lookup-across-users.patch` | `AP-AUD-03` | The lookup of a slot root from another user is refused. It left the owner's root and the kernel cache of names, closed by `0021` and `0022`. |
 | `0012-keep-a-removed-slot-separated.patch` | `AP-AUD-04` | A separated user stays separated while the process lives. |
 | `0013-count-audio-groups-over-visible-files.patch` | `AP-AUD-02` | Group counts cover visible files only. |
 | `0014-purge-removed-user-rows-at-start.patch` | `AP-AUD-04` | Rows of a removed user are purged at start. `0016` takes the purge at start out again and no later patch puts it back. |
@@ -27,7 +27,8 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | `0017-name-users-whose-rows-may-be-seen.patch` | `AP-AUD-04` | A row query names the users whose rows may be seen, so a removed slot stays hidden after a restart. The filter and the filtered audio views now apply to every app caller, also without a slot; the cost is not measured. It left the separated users as a list (`AP-AUD-12`), closed by `0019`. |
 | `0018-keep-removed-slot-items-out-of-reach.patch` | `AP-AUD-11` | The item gate and the track choice of an album thumbnail name the users whose items may be reached (`UserSeparation.mayReach`), and the gate is asked also with no slot known. `media-provider/test/run.sh`: 21 checks pass, the removed-slot check failed on the old rule; `test/mutate.py` 15 of 15 killed (its mutants of the rule before `0017` are replaced). `javac` of the four files that `0010` to `0018` change, against the emulator module jar: OK, a planted type error is reported. Not reviewed, not landed, not built; no test reaches `MediaProvider`. |
 | `0019-hold-each-separated-user-once.patch` | `AP-AUD-12` | The separated users are a set, so a refresh no longer adds an id a second time. `javac` of the four files of `0010` to `0019` against the emulator module jar: OK, a planted type error is reported. No run: `UserCache` needs the framework and has no host test. Not reviewed, not landed, not built. |
-| `0020-name-the-unchecked-root-lookup.patch` | `AP-AUD-22` | Comment only: the root lookup check of `0011` is not asked for the root of the daemon's own user, so a slot app's lookup of the owner's root does not come to it. Open, no code change: a refused root lookup can invalidate bind mounts, so it needs a run on an image. |
+| `0020-name-the-unchecked-root-lookup.patch` | `AP-AUD-22` | Comment only: the root lookup check of `0011` is not asked for the root of the daemon's own user, so a slot app's lookup of the owner's root does not come to it. Closed by `0021`. |
+| `0021-refuse-the-owners-storage-root.patch` | `AP-AUD-22` | The daemon refuses an app the storage root of a user that it is apart from, also the root of the daemon's own user, with the answer of an unused id. Measured before the fix on emulator image 2026121801: a slot app reads inode, link count and time of `/storage/emulated/0`; `media-provider/test/root-twin.sh` fails there. Only with FUSE BPF (`ro.fuse.bpf.is_running`): without it the roots carry bind mounts of `vold` that a refused lookup detaches, so there the lookup still answers (open; the phones are not read). Syntax-checked with the module's clang command and a planted error. Not run after the change, not reviewed, not landed, not built. |
 
 `0004` to `0009` landed on the emulator tree on 2026-12-25 (`167fd3a0f1c` to `d3ee739f8f9`), not built. They were made on
 `167fd3a0f`, after the Tripwire patches: on a tree without them the `ensureThumbnail` hunk of `0004` needs a manual merge.
@@ -43,5 +44,5 @@ MediaProvider runs under its own identity (named by the automated security revie
 ## Apply
 
 ```bash
-git -C packages/providers/MediaProvider am privacy/app-profiles/patches/packages-providers-mediaprovider/000*.patch
+git -C packages/providers/MediaProvider am privacy/app-profiles/patches/packages-providers-mediaprovider/00*.patch
 ```
