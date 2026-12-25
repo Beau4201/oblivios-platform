@@ -51,6 +51,7 @@ public final class TripwireBaitTest {
         fileWithTheRowOfADeletedPhotoIsShown();
         fileThatTookThePathOnDiskOnlyIsShown();
         lostPhotoIsRecognisedWhenItIsBack();
+        switchRemovesALostPhotoThatIsBackOnDiskOnly();
         switchLeavesTheFileThatTookThePath();
         armingAfterAReplacementPlantsAnotherPhoto();
         unreadableFileAtThePathStaysThePhoto();
@@ -193,6 +194,17 @@ public final class TripwireBaitTest {
         check(content.length == Files.size(away), "the photo that is back has its bytes");
         check(!t.hidden(photo), "the file that took the path stays shown");
         check(t.remove() && !Files.exists(away) && Files.exists(photo), "the switch removes the photo that is back only");
+    }
+
+    private static void switchRemovesALostPhotoThatIsBackOnDiskOnly() throws IOException {
+        TripwireBaitTest t = new TripwireBaitTest();
+        Path photo = t.plant();
+        Path outside = Files.move(photo, Files.createTempDirectory(t.mRoot.getParent(), "outside").resolve("kept.jpg"));
+        t.scan(photo.toFile());
+        t.idle();
+        check(TripwireBait.path() == null, "a photo that left the volume has no path");
+        Path back = t.renameOnDisk(outside, t.path("Pictures/a.jpg"));
+        check(t.remove() && !Files.exists(back), "the switch removes a lost photo that is back on disk only");
     }
 
     private static void switchLeavesTheFileThatTookThePath() throws IOException {
