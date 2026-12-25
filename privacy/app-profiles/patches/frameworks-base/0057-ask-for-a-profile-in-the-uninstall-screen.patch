@@ -1,6 +1,6 @@
-From 4003f4e8e539461e6fe1af2328ff0997fda6c481 Mon Sep 17 00:00:00 2001
+From d4597e1fd033aece69cfcbe1cb834e7249a2f20e Mon Sep 17 00:00:00 2001
 From: beau4201 <beau.ten.berge@gmail.com>
-Date: Fri, 25 Dec 2026 17:27:06 +0100
+Date: Fri, 25 Dec 2026 18:10:31 +0100
 Subject: [PATCH] app-profiles: ask before a profile is deleted in the
  uninstall screen itself (AP-AUD-36)
 
@@ -10,7 +10,7 @@ not, and numActivities and the window differ too. So an app with REQUEST_DELETE_
 question was open. The screen asks by itself now, in the words of Settings and with the name of the profile, so the same
 activity is on top for a profile, a refusal and an unknown app. After the yes it uninstalls the package in the slot with the
 right it has, DELETE_PACKAGES, as `pm uninstall` does; the service then drops the profile, its Compartments entry and an empty
-slot in onPackageRemovedFromSlot (ADR-530, which replaces the route of ADR-528).
+slot in onPackageRemovedFromSlot (ADR-532, which replaces the route of ADR-528).
 
 Doors: UninstallLaunch is the only activity that is started for a request, whichever answer it gives. onUninstallStageChange starts
 nothing any more. A tap on the app in the question does nothing for a slot: its App info cannot be started there.
@@ -55,13 +55,13 @@ index 0000000..b5459fd
 +</resources>
 diff --git a/packages/PackageInstaller/res/values/strings_app_profiles.xml b/packages/PackageInstaller/res/values/strings_app_profiles.xml
 new file mode 100644
-index 0000000..73c72c1
+index 0000000..38a1dc5
 --- /dev/null
 +++ b/packages/PackageInstaller/res/values/strings_app_profiles.xml
 @@ -0,0 +1,9 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<!-- SPDX-License-Identifier: Apache-2.0 -->
-+<!-- ObliviOS (ADR-530): the question before an App Profile is deleted, in the words of the one in Settings. -->
++<!-- ObliviOS (ADR-532): the question before an App Profile is deleted, in the words of the one in Settings. -->
 +<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
 +    <!-- The name of a profile: its label, then the app, "Work Messenger" -->
 +    <string name="app_profile_name" translatable="false">%2$s %1$s</string>
@@ -69,7 +69,7 @@ index 0000000..73c72c1
 +    <string name="message_delete_app_profile">Its account and app data are erased. This cannot be undone. Your first <xliff:g id="app">%1$s</xliff:g> stays.</string>
 +</resources>
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-index f3e2067..759053f 100644
+index f3e2067..8e7ed7f 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
 @@ -19,12 +19,14 @@ package com.android.packageinstaller.v2.model
@@ -99,7 +99,7 @@ index f3e2067..759053f 100644
      private var isClonedApp = false
      private var uninstallId = 0
      private var deleteFlags = 0
-+    /** ObliviOS (ADR-530): the App Profile that is asked about, null for every other uninstall. */
++    /** ObliviOS (ADR-532): the App Profile that is asked about, null for every other uninstall. */
 +    var appProfile: AppProfileInfo? = null
 +        private set
  
@@ -113,7 +113,7 @@ index f3e2067..759053f 100644
 -     * profile by its name and deletes it. What that question does not cover is refused: an archive keeps the data that it
 -     * erases, "all users" is more than one profile, a callback gets no answer from it, and an app of the slot without a
 -     * profile (Google Play) has none to delete.
-+     * ObliviOS (ADR-528, ADR-530): an app slot does not hold this installer, so the stock question, which reads the app in its
++     * ObliviOS (ADR-528, ADR-532): an app slot does not hold this installer, so the stock question, which reads the app in its
 +     * own user, cannot be asked there. This one names the App Profile. It is asked here and not by Settings: an app reads which
 +     * activity is on top of its task, and must not tell a profile from a refusal (AP-AUD-36). What the question does not cover
 +     * is refused: an archive keeps the data that it erases, "all users" is more than one profile, a callback gets the failure,
@@ -147,7 +147,7 @@ index f3e2067..759053f 100644
              return
          }
          val returnResult = intent.getBooleanExtra(Intent.EXTRA_RETURN_RESULT, false)
-+        // ObliviOS (ADR-530): the app that asked learns of a profile only when it is deleted. A failure is told to the owner,
++        // ObliviOS (ADR-532): the app that asked learns of a profile only when it is deleted. A failure is told to the owner,
 +        // and the app gets the result of a refusal.
 +        val keepsProfile = appProfile != null && status != PackageInstaller.STATUS_SUCCESS
  
@@ -169,7 +169,7 @@ index f3e2067..759053f 100644
  
          try {
 +            if (appProfile != null) {
-+                // ObliviOS (ADR-530): what the call below does, without a context of the slot. The service takes the profile
++                // ObliviOS (ADR-532): what the call below does, without a context of the slot. The service takes the profile
 +                // out of its list when the package is gone, and the slot with the last one.
 +                AppGlobals.getPackageManager().packageInstaller.uninstall(
 +                    VersionedPackage(packageName, PackageManager.VERSION_CODE_HIGHEST),
@@ -184,7 +184,7 @@ index f3e2067..759053f 100644
                  .packageManager.packageInstaller.uninstall(
                      VersionedPackage(packageName, PackageManager.VERSION_CODE_HIGHEST),
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt
-index 76e6a42..eea830f 100644
+index 76e6a42..589439f 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt
 @@ -33,15 +33,11 @@ sealed class UninstallStage(val stageCode: Int) {
@@ -207,7 +207,7 @@ index 76e6a42..eea830f 100644
      val userName: String? = null,
      val targetAppInfo: ApplicationInfo,
      val targetActivityInfo: ActivityInfo? = null,
-+    /** ObliviOS (ADR-530): the name of the App Profile that is deleted, as the home screen gives it. */
++    /** ObliviOS (ADR-532): the name of the App Profile that is deleted, as the home screen gives it. */
 +    val appProfileName: String? = null,
  ) : UninstallStage(STAGE_USER_ACTION_REQUIRED) {
  
@@ -231,7 +231,7 @@ index 76e6a42..eea830f 100644
                  context.getString(it)
              }
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt
-index 826056a..6bf8df1 100644
+index 826056a..a0f5f6d 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt
 @@ -35,7 +35,6 @@ import com.android.packageinstaller.R
@@ -269,7 +269,7 @@ index 826056a..6bf8df1 100644
          }
          val repository = uninstallViewModel!!.repository
 +        if (repository.appProfile != null) {
-+            // ObliviOS (ADR-530): Settings can be started in no app slot.
++            // ObliviOS (ADR-532): Settings can be started in no app slot.
 +            return
 +        }
          val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
