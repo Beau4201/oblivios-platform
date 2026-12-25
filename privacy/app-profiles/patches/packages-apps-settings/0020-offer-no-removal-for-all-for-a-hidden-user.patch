@@ -1,0 +1,90 @@
+From 4768c1ed9ff00963065bb3ffae2beabd264beb9e Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 20:23:42 +0100
+Subject: [PATCH] app-profiles: offer no removal for all because of a hidden
+ user (AP-AUD-52)
+
+The menu of App Info has "Uninstall for all users" when another user has the
+app too. shouldHideUser only knew the quiet mode, so for another administrator
+a Private Space of the owner that was open, or an App Profile of the owner, put
+the item there. The old page had no filter at all and counted a locked space for
+the owner as well.
+
+shouldHideUser now asks HiddenUsers of SettingsLib, the one rule of ADR-534, and
+the old page asks shouldHideUser.
+
+Consumers: shouldHideUser is asked by isOtherUserHasInstallPackage for every
+user; by getNumberOfUserWithPackageInstalled, new here; and by MainClear,
+TrustedCredentialsFragment, VpnSettings, UserAdapter and ProfileSelectDialog,
+which walk the profiles of their own user. For those isSameProfileGroup is true
+and the answer is that of the quiet mode, as before.
+Same pattern: the app lists (AP-AUD-56), the number of apps (AP-AUD-54) and App
+Info (AP-AUD-55) use the same rule.
+Doors: AppInfoSettingsMoreOptions and the menu of AppInfoDashboardFragment, the
+two places of the item.
+States: a space that is locked, open, stopping or gone; a slot in quiet mode or
+not; the owner and another administrator. What the item removes is unchanged.
+Kept: nothing is stored.
+Failures: a user that goes away during the question is hidden.
+Test: privacy/app-profiles/settings-apps/test, menuForAllUsersCountsNoHiddenUser
+and oldMenuForAllUsersCountsNoHiddenUser.
+---
+ src/com/android/settings/Utils.java                       | 8 ++++----
+ .../applications/appinfo/AppInfoDashboardFragment.java    | 5 +++++
+ 2 files changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/src/com/android/settings/Utils.java b/src/com/android/settings/Utils.java
+index 719c47c..0ec725e 100644
+--- a/src/com/android/settings/Utils.java
++++ b/src/com/android/settings/Utils.java
+@@ -132,6 +132,7 @@ import com.android.settings.dashboard.profileselector.ProfileSelectFragment.Prof
+ import com.android.settings.flags.Flags;
+ import com.android.settings.password.ChooseLockSettingsHelper;
+ import com.android.settings.password.ConfirmDeviceCredentialActivity;
++import com.android.settingslib.applications.HiddenUsers;
+ import com.android.settingslib.widget.ActionBarShadowController;
+ import com.android.settingslib.widget.AdaptiveIcon;
+ 
+@@ -1516,13 +1517,12 @@ public final class Utils extends com.android.settingslib.Utils {
+     }
+ 
+     /**
+-     * Returns true if the user should be hidden in Settings when it's in quiet mode.
++     * Returns true if the user should be hidden in Settings: when it's in quiet mode, or, for
++     * ObliviOS (ADR-534), when it is a Private Space or an App Profile of another owner.
+      */
+     public static boolean shouldHideUser(
+             @NonNull UserHandle userHandle, @NonNull UserManager userManager) {
+-        UserProperties userProperties = userManager.getUserProperties(userHandle);
+-        return userProperties.getShowInQuietMode() == UserProperties.SHOW_IN_QUIET_MODE_HIDDEN
+-                && userManager.isQuietModeEnabled(userHandle);
++        return HiddenUsers.isHidden(userManager, userHandle);
+     }
+ 
+     /**
+diff --git a/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java b/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
+index 33f4363..deaf084 100644
+--- a/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
++++ b/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
+@@ -58,6 +58,7 @@ import androidx.annotation.VisibleForTesting;
+ import com.android.settings.R;
+ import com.android.settings.SettingsActivity;
+ import com.android.settings.SettingsPreferenceFragment;
++import com.android.settings.Utils;
+ import com.android.settings.applications.manageapplications.ManageApplications;
+ import com.android.settings.applications.specialaccess.interactacrossprofiles.InteractAcrossProfilesDetailsPreferenceController;
+ import com.android.settings.applications.specialaccess.pictureinpicture.PictureInPictureDetailPreferenceController;
+@@ -727,6 +728,10 @@ public class AppInfoDashboardFragment extends DashboardFragment
+         int count = 0;
+ 
+         for (final UserInfo userInfo : userInfos) {
++            // ObliviOS (ADR-534): the menu tells of no hidden user.
++            if (Utils.shouldHideUser(userInfo.getUserHandle(), mUserManager)) {
++                continue;
++            }
+             try {
+                 // Use this API to check whether user has this package
+                 final ApplicationInfo info = mPm.getApplicationInfoAsUser(
+-- 
+2.47.3
+

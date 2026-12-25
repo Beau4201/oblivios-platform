@@ -1,0 +1,218 @@
+From 6a7058239ab8b8ae9c49c7c28ee6c29d9fea2211 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 20:22:40 +0100
+Subject: [PATCH] app-profiles: let a hidden user change nothing in the app
+ lists (AP-AUD-56)
+
+Both app lists of Settings ask for the apps of every user and then take out
+each app that the owner does not have and a profile has. A Private Space that
+is locked counted there. An app that a second user has too was "not installed
+for this user" without the space and gone with it, so anyone with the open
+phone could ask about any app by way of a second user. An app that the owner
+had archived left the owner's own list. The older list, behind Storage, asks
+no profile for archived apps, so it named an app that is only archived in the
+locked space.
+
+HiddenUsers holds the rule once: a Private Space that is locked, and every
+space and slot of another owner. What such a user has takes no app out of a
+list, and an app that only such users have is not in it.
+
+Consumers: getInstalledApplications of AppListRepository, whose result every
+list of the new pages shows; doResumeIfNeededLocked and addPackage of
+ApplicationsState, the two places that fill mApplications, from which its
+loader makes the entries and getEntry answers. They run from onResume of a
+session, addUser, onReceive for an app that comes, and invalidatePackage.
+MSG_LOAD_ENTRIES in handleMessage keeps its rule for profiles that are shown:
+no app of a hidden one comes there any more. The entry of an app of a locked
+space that a battery page asks for by user comes from getApplicationInfo, as it
+did before the list was loaded. isQuietModeEnabled, isSameProfileGroup and the
+package query are calls to the system under mEntriesMap, in the two methods
+that already make such calls there.
+Same pattern: the number of apps (AP-AUD-54), App Info (AP-AUD-55) and its menu
+(AP-AUD-52) decide the same in Settings, in commits of their own. AppCopyHelper
+and AppRestrictionsHelper pass over what is not installed for the user.
+Doors: All apps and every page with matchAnyUserForAdmin; Storage, Games and the
+other pages of ManageApplications.
+Kept: nothing is stored; the users are read each time a list is loaded. A space
+that is locked while a list is open leaves it with the next load: the size of
+the new set is smaller, so anyAppIsRemoved clears the entries.
+States: a space that is locked, stopping or being removed is quiet or has no
+record, and is hidden; one that is open, and a slot in quiet mode, are shown to
+their owner. No stop or lock of a user runs through this code.
+Failures: a user that goes away during the question is hidden; a query that
+finds nothing means that the user does not have the app.
+Left: the package manager lists an app of which a profile only has kept data
+while no user has it installed, a hidden one included.
+Test: privacy/app-profiles/settings-apps/test, every way in which five users can
+hold an app, against the same phone without the hidden users.
+---
+ .../model/app/AppListRepository.kt            |  9 ++-
+ .../applications/ApplicationsState.java       | 16 +++-
+ .../settingslib/applications/HiddenUsers.java | 74 +++++++++++++++++++
+ 3 files changed, 96 insertions(+), 3 deletions(-)
+ create mode 100644 packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
+
+diff --git a/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/model/app/AppListRepository.kt b/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/model/app/AppListRepository.kt
+index 9ccc90c..de0d052 100644
+--- a/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/model/app/AppListRepository.kt
++++ b/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/model/app/AppListRepository.kt
+@@ -28,6 +28,7 @@ import android.os.UserHandle
+ import android.os.UserManager
+ import android.util.Log
+ import com.android.internal.R
++import com.android.settingslib.applications.HiddenUsers
+ import com.android.settingslib.spaprivileged.framework.common.userManager
+ import java.util.concurrent.ConcurrentHashMap
+ import kotlinx.coroutines.Deferred
+@@ -120,10 +121,13 @@ internal class AppListRepositoryImplHelper(private val context: Context) {
+             packageManager.getInstalledApplicationsAsUser(regularFlags, userId)
+         } else {
+             coroutineScope {
++                // ObliviOS (ADR-534): what a hidden user has changes nothing here, and an app that only
++                // hidden users have is not there.
++                val hiddenUsers = HiddenUsers(packageManager, userManager)
+                 val deferredPackageNamesInChildProfiles =
+                     userManager
+                         .getProfileIdsWithDisabled(userId)
+-                        .filter { it != userId }
++                        .filter { it != userId && !hiddenUsers.hides(it) }
+                         .map {
+                             async {
+                                 packageManager
+@@ -143,7 +147,8 @@ internal class AppListRepositoryImplHelper(private val context: Context) {
+                 // 'not installed for this user' in the owner. This will prevent duplicates of work
+                 // only apps showing up in the personal profile.
+                 allInstalledApplications.filter {
+-                    it.installed || it.packageName !in packageNamesInChildProfiles
++                    it.installed || (it.packageName !in packageNamesInChildProfiles &&
++                        !hiddenUsers.hidesApp(it.packageName))
+                 }
+             }
+         }
+diff --git a/packages/SettingsLib/src/com/android/settingslib/applications/ApplicationsState.java b/packages/SettingsLib/src/com/android/settingslib/applications/ApplicationsState.java
+index df4f33d..e140e8c 100644
+--- a/packages/SettingsLib/src/com/android/settingslib/applications/ApplicationsState.java
++++ b/packages/SettingsLib/src/com/android/settingslib/applications/ApplicationsState.java
+@@ -298,17 +298,27 @@ public class ApplicationsState {
+ 
+         final List<ApplicationInfo> prevApplications = mApplications;
+         mApplications = new ArrayList<>();
++        // ObliviOS (ADR-534): a hidden user adds no app here and takes none away from the owner.
++        final HiddenUsers hiddenUsers = new HiddenUsers(mPm, mUm);
+         for (UserInfo user : mUm.getProfiles(UserHandle.myUserId())) {
+             try {
+                 // If this user is new, it needs a map created.
+                 if (mEntriesMap.indexOfKey(user.id) < 0) {
+                     mEntriesMap.put(user.id, new HashMap<>());
+                 }
++                if (hiddenUsers.hides(user.id)) {
++                    continue;
++                }
+                 @SuppressWarnings("unchecked")
+                 ParceledListSlice<ApplicationInfo> list =
+                         mIpm.getInstalledApplications(
+                                 getFlagsForApplicationInfo(user.id), user.id);
+-                mApplications.addAll(list.getList());
++                for (ApplicationInfo info : list.getList()) {
++                    if (hasFlag(info.flags, ApplicationInfo.FLAG_INSTALLED)
++                            || !hiddenUsers.hidesApp(info.packageName)) {
++                        mApplications.add(info);
++                    }
++                }
+             } catch (Exception e) {
+                 Log.e(TAG, "Error during doResumeIfNeededLocked", e);
+             }
+@@ -645,6 +655,10 @@ public class ApplicationsState {
+                 if (info == null) {
+                     return;
+                 }
++                final HiddenUsers hiddenUsers = new HiddenUsers(mPm, mUm);
++                if (hiddenUsers.hides(userId) || hiddenUsers.hidesApp(pkgName)) {
++                    return; // ObliviOS (ADR-534), as in doResumeIfNeededLocked
++                }
+                 if (!info.enabled) {
+                     if (info.enabledSetting
+                             != PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER) {
+diff --git a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
+new file mode 100644
+index 0000000..ba3f4c0
+--- /dev/null
++++ b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
+@@ -0,0 +1,74 @@
++package com.android.settingslib.applications;
++
++import android.annotation.NonNull;
++import android.content.pm.PackageManager;
++import android.content.pm.PackageManager.ApplicationInfoFlags;
++import android.content.pm.PackageManager.NameNotFoundException;
++import android.content.pm.UserInfo;
++import android.content.pm.UserProperties;
++import android.os.UserHandle;
++import android.os.UserManager;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * ObliviOS (ADR-534): the users of whom a screen tells its own user nothing, and the apps that only
++ * they have. A Private Space that is locked is such a user, and so is every Private Space and App
++ * Profile of another owner. The users are read once, when this is made.
++ */
++public final class HiddenUsers {
++    private final PackageManager mPm;
++    private final List<Integer> mHidden = new ArrayList<>();
++    private final List<Integer> mShown = new ArrayList<>();
++
++    public HiddenUsers(@NonNull PackageManager pm, @NonNull UserManager um) {
++        mPm = pm;
++        for (UserInfo user : um.getAliveUsers()) {
++            (isHidden(um, user.getUserHandle()) ? mHidden : mShown).add(user.id);
++        }
++    }
++
++    /** Whether the user is hidden from the user of this process. */
++    public static boolean isHidden(@NonNull UserManager um, @NonNull UserHandle user) {
++        try {
++            if (um.isQuietModeEnabled(user) && um.getUserProperties(user).getShowInQuietMode()
++                    == UserProperties.SHOW_IN_QUIET_MODE_HIDDEN) {
++                return true;
++            }
++        } catch (IllegalArgumentException e) {
++            return true; // removed since the first question
++        }
++        final UserInfo info = um.getUserInfo(user.getIdentifier());
++        return info != null && (info.isPrivateProfile() || info.isAppSlotProfile())
++                && !um.isSameProfileGroup(UserHandle.myUserId(), info.id);
++    }
++
++    public boolean hides(int userId) {
++        return mHidden.contains(userId);
++    }
++
++    /**
++     * Whether only hidden users have the app or its data. For the screen such an app does not
++     * exist. An app of the system image is never one: it is there for every user.
++     */
++    public boolean hidesApp(@NonNull String packageName) {
++        return isWithAny(mHidden, packageName) && !isWithAny(mShown, packageName);
++    }
++
++    private boolean isWithAny(List<Integer> users, String packageName) {
++        final ApplicationInfoFlags flags = ApplicationInfoFlags.of(
++                PackageManager.MATCH_UNINSTALLED_PACKAGES
++                        | PackageManager.MATCH_ARCHIVED_PACKAGES);
++        for (int user : users) {
++            try {
++                if (mPm.getApplicationInfoAsUser(packageName, flags, user) != null) {
++                    return true;
++                }
++            } catch (NameNotFoundException e) {
++                // the next user
++            }
++        }
++        return false;
++    }
++}
+-- 
+2.47.3
+

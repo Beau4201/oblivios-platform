@@ -1,0 +1,57 @@
+From 66367e546172ed1fb8e6a654fb3554883c66b4cb Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 20:15:08 +0100
+Subject: [PATCH] app-profiles: tell nothing of a space by an app of the image
+ (AP-AUD-57)
+
+com.android.privatespace is on the image and is only installed in a Private
+Space (preinstalled-packages-platform.xml). While there is no space nobody
+holds it, and the package manager still answers for it: MATCH_UNINSTALLED_
+PACKAGES adds MATCH_ANY_USER for a system app (generatePackageInfo). With a
+space, isHeldOnlyByHiddenProfiles (ADR-462) hid it. So an app with a queries
+line for that one name learned whether the phone has a Private Space, without
+a permission.
+
+A system app no longer counts there. It says nothing that the image does not
+say already, and its state for the user who is asked about is the same with
+and without the space.
+
+Consumers: isHeldOnlyByHiddenProfiles has one caller, shouldFilterApplication,
+the check of every package query.
+Same pattern: the app lists of Settings leave out the same app when a locked
+space holds it; that is AP-AUD-56. The uninstall screen does not offer a system
+app for another user.
+Doors: getPackageInfo, getApplicationInfo, the two lists and
+generateApplicationInfoFromSettings, all through shouldFilterApplication.
+Kept: nothing is stored.
+Failures: none is new.
+Test: privacy/app-profiles/package-manager/test, an app of the image in every
+set of six users, asked for by every kind of caller.
+---
+ .../core/java/com/android/server/pm/ComputerEngine.java    | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/ComputerEngine.java b/services/core/java/com/android/server/pm/ComputerEngine.java
+index cc5a324..52e9397 100644
+--- a/services/core/java/com/android/server/pm/ComputerEngine.java
++++ b/services/core/java/com/android/server/pm/ComputerEngine.java
+@@ -2559,11 +2559,14 @@ public class ComputerEngine implements Computer {
+     /**
+      * Whether {@code userId} holds nothing of the package and every user that does is a profile
+      * that {@code callingUid} may not know, or a copy of another owner. The users are only walked
+-     * for a package that {@code userId} does not hold.
++     * for a package that {@code userId} does not hold. A package of the system image never counts:
++     * it is answered for while nobody holds it, so its absence would tell of the profile, as with
++     * com.android.privatespace, which only a Private Space gets.
+      */
+     private boolean isHeldOnlyByHiddenProfiles(@NonNull PackageStateInternal ps, int callingUid,
+             @UserIdInt int userId) {
+-        if (isSystemOrRootOrShell(callingUid) || isHeld(ps.getUserStateOrDefault(userId))) {
++        if (isSystemOrRootOrShell(callingUid) || ps.isSystem()
++                || isHeld(ps.getUserStateOrDefault(userId))) {
+             return false;
+         }
+         final UserManagerInternal umi = mInjector.getUserManagerInternal();
+-- 
+2.47.3
+

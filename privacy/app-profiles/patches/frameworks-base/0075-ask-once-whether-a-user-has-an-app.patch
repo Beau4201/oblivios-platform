@@ -1,0 +1,51 @@
+From a3afe82700aa72b53583ab7ab9127969693835b9 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 20:28:49 +0100
+Subject: [PATCH] app-profiles: ask once whether a user has an app (AP-AUD-56)
+
+MATCH_UNINSTALLED_PACKAGES alone finds an archived app too: isAvailable of
+PackageUserStateUtils passes every state with it. The second flag did nothing.
+
+Consumers: isWithAny, asked by hidesApp for the hidden and for the shown users.
+Same pattern: none, this is the only question of HiddenUsers to the package
+manager.
+Doors: unchanged.
+Kept: nothing is stored.
+Failures: a package that the user does not have is a NameNotFoundException, as
+before.
+Test: privacy/app-profiles/settings-apps/test, all tests.
+---
+ .../com/android/settingslib/applications/HiddenUsers.java | 8 +++-----
+ 1 file changed, 3 insertions(+), 5 deletions(-)
+
+diff --git a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
+index ba3f4c0..0a0e604 100644
+--- a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
++++ b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
+@@ -2,7 +2,6 @@ package com.android.settingslib.applications;
+ 
+ import android.annotation.NonNull;
+ import android.content.pm.PackageManager;
+-import android.content.pm.PackageManager.ApplicationInfoFlags;
+ import android.content.pm.PackageManager.NameNotFoundException;
+ import android.content.pm.UserInfo;
+ import android.content.pm.UserProperties;
+@@ -57,12 +56,11 @@ public final class HiddenUsers {
+     }
+ 
+     private boolean isWithAny(List<Integer> users, String packageName) {
+-        final ApplicationInfoFlags flags = ApplicationInfoFlags.of(
+-                PackageManager.MATCH_UNINSTALLED_PACKAGES
+-                        | PackageManager.MATCH_ARCHIVED_PACKAGES);
+         for (int user : users) {
+             try {
+-                if (mPm.getApplicationInfoAsUser(packageName, flags, user) != null) {
++                // Finds an archived app and kept data too.
++                if (mPm.getApplicationInfoAsUser(packageName,
++                        PackageManager.MATCH_UNINSTALLED_PACKAGES, user) != null) {
+                     return true;
+                 }
+             } catch (NameNotFoundException e) {
+-- 
+2.47.3
+

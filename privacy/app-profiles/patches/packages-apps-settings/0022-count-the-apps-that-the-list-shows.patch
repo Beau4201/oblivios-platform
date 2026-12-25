@@ -1,0 +1,102 @@
+From 132d8b9adf3d6ec4a7ddb60cc4b324e488153916 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 20:26:49 +0100
+Subject: [PATCH] app-profiles: count the apps that the list shows (AP-AUD-54)
+
+"See all N apps" added up the profiles of the user with a locked Private Space
+among them, and counted each app that only a profile has for the owner too. The
+list behind it leaves both out. So the difference between the number and the
+list told that there is a locked space and how many apps it has.
+
+The count now takes the users and the apps of the list: no hidden user, and an
+app that the user does not have only when no profile that is shown has it and
+some user that is shown does.
+
+Consumers: doInBackground is run by AsyncTask and by executeInForeground; the
+number goes to onCountComplete by onPostExecute, unchanged. The three kinds of
+AppCounter (InstalledAppCounter in AppsPreferenceController and in
+ApplicationFeatureProviderImpl, and AppWithAdminGrantedPermissionsCounter)
+decide in includeInCount, which gets each app at most once per user as before.
+Same pattern: AppListRepositoryImplHelper and ApplicationsState (AP-AUD-56), the
+page (PackageInfoPresenter, AppLaunchApiScreen, AP-AUD-55) and the menu
+(shouldHideUser, AP-AUD-52) ask HiddenUsers too. AppLister names only apps that
+a policy installed or an administrator gave a permission. For AP-AUD-52 also
+read: shouldShowUninstallForAll, the one caller of
+getNumberOfUserWithPackageInstalled; and disableComponentsToHideSettings,
+shouldDisableKeyboardSettingsInDemoMode, shouldHideDreamsInDemoMode,
+shouldHideModesInDemoMode and shouldHideSupervisionInDemoMode, which hide a
+setting and no user.
+Doors: the summary of Apps and the button to all apps, both from this number.
+States: a space that is locked, open or gone; a slot; a work profile; another
+administrator. A space that is locked during the count is in it or not as a
+whole, because the users are read once.
+Kept: nothing is stored.
+Failures: a query that finds nothing means that the user does not have the app.
+Left: an app of which a profile only has kept data, see AP-AUD-56.
+Test: privacy/app-profiles/settings-apps/test, numberOfAppsIsThatOfTheList and
+numberOfAppsIsTheSameWithoutTheHiddenUsers.
+---
+ .../settings/applications/AppCounter.java     | 25 +++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+
+diff --git a/src/com/android/settings/applications/AppCounter.java b/src/com/android/settings/applications/AppCounter.java
+index 42bfaf3..c88ea04 100644
+--- a/src/com/android/settings/applications/AppCounter.java
++++ b/src/com/android/settings/applications/AppCounter.java
+@@ -27,8 +27,12 @@ import android.os.UserManager;
+ import androidx.annotation.NonNull;
+ 
+ import com.android.settings.flags.Flags;
++import com.android.settingslib.applications.HiddenUsers;
+ 
++import java.util.ArrayList;
++import java.util.HashSet;
+ import java.util.List;
++import java.util.Set;
+ 
+ public abstract class AppCounter extends AsyncTask<Void, Void, Integer> {
+ 
+@@ -43,7 +47,16 @@ public abstract class AppCounter extends AsyncTask<Void, Void, Integer> {
+     @Override
+     protected Integer doInBackground(Void... params) {
+         int count = 0;
++        // ObliviOS (ADR-534): this is the number of the list behind it. A hidden user does not count,
++        // and an app that the user does not have counts as in the list: not when a profile has it,
++        // which counts it itself, and not when only a hidden user has it.
++        final HiddenUsers hiddenUsers = new HiddenUsers(mPm, mUm);
++        final Set<String> counted = new HashSet<>();
++        final List<ApplicationInfo> ofOthers = new ArrayList<>();
+         for (UserInfo user : mUm.getProfiles(UserHandle.myUserId())) {
++            if (hiddenUsers.hides(user.id)) {
++                continue;
++            }
+             long flags = PackageManager.GET_DISABLED_COMPONENTS
+                     | PackageManager.GET_DISABLED_UNTIL_USED_COMPONENTS
+                     | (isArchivingEnabled() ? PackageManager.MATCH_ARCHIVED_PACKAGES : 0)
+@@ -53,11 +66,23 @@ public abstract class AppCounter extends AsyncTask<Void, Void, Integer> {
+             final List<ApplicationInfo> list =
+                     mPm.getInstalledApplicationsAsUser(infoFlags, user.id);
+             for (ApplicationInfo info : list) {
++                if ((flags & PackageManager.MATCH_ANY_USER) != 0
++                        && (info.flags & ApplicationInfo.FLAG_INSTALLED) == 0) {
++                    ofOthers.add(info);
++                    continue;
++                }
++                counted.add(info.packageName);
+                 if (includeInCount(info)) {
+                     count++;
+                 }
+             }
+         }
++        for (ApplicationInfo info : ofOthers) {
++            if (!counted.contains(info.packageName) && !hiddenUsers.hidesApp(info.packageName)
++                    && includeInCount(info)) {
++                count++;
++            }
++        }
+         return count;
+     }
+ 
+-- 
+2.47.3
+

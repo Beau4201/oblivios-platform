@@ -91,6 +91,23 @@ It made the result of `DeleteAppProfileActivity` the one of a refused uninstall,
 PackageInstaller forwarded it to the app that asked. That screen asks by itself since `frameworks-base` `0057` and forwards
 nothing, so the patch was taken out before it landed.
 
+## What Settings tells of a hidden user: patches `0020` to `0022` (2026-12-25)
+
+A hidden user is a locked Private Space, and each Private Space or slot of another owner (ADR-534). The three ask `HiddenUsers` of
+SettingsLib and do not compile without `frameworks-base` `0074`. Base `c1069a0a70f`; not landed, not built, not read by a reader.
+
+- `0020` (`AP-AUD-52`): "Uninstall for all users" in App Info was offered to another administrator because the owner's open Private
+  Space or a slot has the app; the older page counted a locked space for the owner as well. `Utils.shouldHideUser` asks the one
+  rule and the older page asks `shouldHideUser`. For the callers that walk their own profiles the answer is as before.
+- `0021` (`AP-AUD-55`): App Info opens for a package name that any app sends, and showed the owner an app that only the locked
+  space has. It shows nothing, as for an unknown name. `AppLaunchApiScreen` throws the exception of an unknown name; that file is
+  compiled by the host test and not run.
+- `0022` (`AP-AUD-54`): the number in "See all apps" counted a locked space, and an app that only a profile has twice. The
+  difference with the list told that there is a space and how many apps it has. It counts what the list shows.
+
+Host test `privacy/app-profiles/settings-apps/test/run.sh <Settings> <frameworks/base>` on the real classes (Robolectric): red on the
+code before each patch, `10 of 10` with all of them. Its `mutate.py` has never run.
+
 ## Apply
 
 ```bash

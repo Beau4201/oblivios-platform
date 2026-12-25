@@ -1,0 +1,163 @@
+From 1cbb66b132ff2f6b17b6179aa19fe1e92b9b52ad Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 19:54:40 +0100
+Subject: [PATCH] app-profiles: erase the data of a slot when its app leaves
+ (AP-AUD-50)
+
+The uninstall screen dropped the choice to keep the data, but only where it could see the slot. An administrator who is another
+user, and `pm uninstall -k`, which means every user without `--user`, left the data of a profile in its slot. The next profile of
+that app would have started with it. The package manager now decides it (ADR-534): an uninstall in a slot never keeps the data, and
+one for all users that keeps it takes the app out of each slot by itself first. The other users keep theirs as they asked.
+
+Doors: every uninstall that a person or an app can ask for ends in deletePackageX, by deletePackageVersionedInternal: the screen, an
+administrator, the installer API and the shell, for one user, a child profile, all users, and all users but those who block it.
+deletePackageLIF is also called for a volume that goes, for a system app that is scanned again and for a library; there the app is
+not uninstalled. mayDeletePackageLocked and executeDeletePackage serve an update. deleteExistingPackageAsUser and
+removeUnusedPackagesLPw do not ask to keep data.
+States: a slot that has the app, one that has only data that was left, one without a noted data directory, and one whose user blocks
+the uninstall, which keeps both. An archive keeps its data, since the app comes back to it. A slot in quiet mode, stopped or locked is
+no other case: installd finds the directory by its inode, as for each uninstall. An app of the system stays as upstream has it: it is
+no App Profile, and its uninstall takes back an update for all users at once.
+Kept: nothing new. No field, file or setting.
+Failures: the slots go after every check that can refuse the uninstall for any user, so a refused one takes nothing. A slot that fails
+after that stops the uninstall, the others keep the app and their data and the caller gets the code; the slots before it are empty.
+A crash in between leaves empty slots and the app with the others, never data without its app.
+Emitters: each slot gets its own PACKAGE_REMOVED before the others get theirs, as for an uninstall in that slot alone. No user is
+told twice.
+Consumers: deletePackageVersionedInternal hands on the code as before; removeUnusedPackagesLPw, SharedLibrariesImpl,
+InstantAppRegistry, PackageManagerService.deletePackageIfUnused and PackageInstallerSession never pass DELETE_KEEP_DATA and see no
+change. onPackageRemovedFromSlot of AppProfilesController drops the profile on the broadcast of the slot. getAppSlotsToClear and
+keepsNoData are called here only. UninstallRepository changes in a comment: UninstallLaunch.onCreate reads nothing else.
+Same pattern: createProfile still erases data without its app before an install, for what an older image left there.
+Test: SlotKeepsNoDataTest on the real DeletePackageHelper, RemovePackageHelper and PackageSetting, red on the code before it.
+Not landed, not built.
+---
+ .../v2/model/UninstallRepository.kt           |  4 +-
+ .../appprofiles/AppProfilesController.java    |  4 +-
+ .../server/pm/DeletePackageHelper.java        | 59 +++++++++++++++++++
+ 3 files changed, 63 insertions(+), 4 deletions(-)
+
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+index 19b446e..d09b957 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+@@ -524,8 +524,8 @@ class UninstallRepository(private val context: Context) {
+     /**
+      * ObliviOS (ADR-527): whether this uninstall takes a copy out of an app slot that this user may know of. Its data is then
+      * not kept: the slot goes with its last app, and a later profile of the app must not get what an earlier one left. For an
+-     * administrator who is another user than the owner the answer is no (AP-AUD-47). Data that is kept in a slot that way goes
+-     * with the slot, or right before a later profile of the app is made in it.
++     * administrator who is another user than the owner the answer is no (AP-AUD-47): the choice then holds for the other copies,
++     * and the package manager erases the data of the slot in any case (ADR-534).
+      */
+     private fun removesFromAppSlot(): Boolean =
+         usersOfUninstall().any { isAppSlot(it) && holdsTargetPackage(it) }
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index aeb691b..b63c79e 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -281,8 +281,8 @@ public final class AppProfilesController {
+ 
+         // An app that was installed inside the slot since the boot has no profile yet, but it has data.
+         boolean wasThere = !createdSlot && mPorts.isPackageInstalledInSlot(packageName, slotUserId);
+-        // ObliviOS (ADR-527): data without its app, as `pm uninstall -k` leaves it, is of a profile that is gone. An install
+-        // would hand it to this one, which joins two identities. The port does nothing when there is none.
++        // ObliviOS (ADR-527): data without its app, as `pm uninstall -k` left it before ADR-534, is of a profile that is gone.
++        // An install would hand it to this one, which joins two identities. The port does nothing when there is none.
+         if (!createdSlot && !wasThere && !mPorts.uninstallPackageFromSlot(packageName, slotUserId)) {
+             throw new ServiceException(ERROR_INSTALL_FAILED,
+                     "Failed to erase the data left of " + packageName + " in slot " + slotUserId);
+diff --git a/services/core/java/com/android/server/pm/DeletePackageHelper.java b/services/core/java/com/android/server/pm/DeletePackageHelper.java
+index f3bf2d1..8d2d02e 100644
+--- a/services/core/java/com/android/server/pm/DeletePackageHelper.java
++++ b/services/core/java/com/android/server/pm/DeletePackageHelper.java
+@@ -127,6 +127,10 @@ final class DeletePackageHelper {
+ 
+         final int removeUser = (deleteFlags & PackageManager.DELETE_ALL_USERS) != 0
+                 ? USER_ALL : userId;
++        // ObliviOS (ADR-534): an app slot keeps no data of an app that leaves it.
++        if (removeUser != USER_ALL && keepsNoData(userId, deleteFlags)) {
++            deleteFlags &= ~DELETE_KEEP_DATA;
++        }
+ 
+         final PackageSetting uninstalledPs;
+         final PackageSetting disabledSystemPs;
+@@ -139,6 +143,7 @@ final class DeletePackageHelper {
+         final SparseArray<TempUserState> priorUserStates;
+ 
+         final boolean isInstallerPackage;
++        final int[] appSlots;
+         /** enabled state of the uninstalled application */
+         synchronized (mPm.mLock) {
+             final Computer computer = mPm.snapshotComputer();
+@@ -245,6 +250,27 @@ final class DeletePackageHelper {
+             }
+ 
+             isInstallerPackage = mPm.mSettings.isInstallerPackage(packageName);
++            appSlots = removeUser == USER_ALL
++                    ? getAppSlotsToClear(uninstalledPs, allUsers, deleteFlags) : EMPTY_INT_ARRAY;
++        }
++
++        // ObliviOS (ADR-534): after every check that can refuse the uninstall, so that a refused one
++        // takes nothing, and before the other users, so that a crash leaves no data in a slot
++        // without its app.
++        for (int appSlot : appSlots) {
++            final int returnCode = deletePackageX(packageName, versionCode, appSlot,
++                    deleteFlags & ~PackageManager.DELETE_ALL_USERS, removedBySystem, callingUid);
++            if (returnCode != DELETE_SUCCEEDED) {
++                return returnCode;
++            }
++        }
++        if (appSlots.length > 0) {
++            synchronized (mPm.mLock) {
++                if (mPm.mPackages.get(packageName) == null) {
++                    // No other user had the app installed, and it went with the last slot.
++                    return DELETE_SUCCEEDED;
++                }
++            }
+         }
+ 
+         try (PackageManagerTracedLock installLock = mPm.mInstallLock.acquireLock()) {
+@@ -980,6 +1006,39 @@ final class DeletePackageHelper {
+         });
+     }
+ 
++    /**
++     * ObliviOS (ADR-534): whether the data goes although the caller asks to keep it. An app slot
++     * keeps no data of an app that leaves it: the next App Profile of the app would start with what
++     * an earlier one left there (AP-AUD-50). An archived app comes back to its own data.
++     */
++    private boolean keepsNoData(@UserIdInt int userId, int deleteFlags) {
++        if ((deleteFlags & (DELETE_KEEP_DATA | PackageManager.DELETE_ARCHIVE))
++                != DELETE_KEEP_DATA) {
++            return false;
++        }
++        final UserInfo user = mUserManagerInternal.getUserInfo(userId);
++        return user != null && user.isAppSlotProfile();
++    }
++
++    /**
++     * ObliviOS (ADR-534): the app slots that an uninstall for all users has to clear by themselves,
++     * because it keeps the data in the other users. An app of the system is no App Profile, and its
++     * uninstall takes back an update for every user at once.
++     */
++    private int[] getAppSlotsToClear(PackageSetting ps, int[] users, int deleteFlags) {
++        int[] slots = EMPTY_INT_ARRAY;
++        if (ps.isSystem()) {
++            return slots;
++        }
++        for (int user : users) {
++            final PackageUserState state = ps.readUserState(user);
++            if ((state.isInstalled() || state.dataExists()) && keepsNoData(user, deleteFlags)) {
++                slots = ArrayUtils.appendInt(slots, user);
++            }
++        }
++        return slots;
++    }
++
+     private boolean isOrphaned(@NonNull Computer snapshot, String packageName) {
+         final PackageStateInternal packageState = snapshot.getPackageStateInternal(packageName);
+         return packageState != null && packageState.getInstallSource().mIsOrphaned;
+-- 
+2.47.3
+
