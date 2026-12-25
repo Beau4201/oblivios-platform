@@ -34,10 +34,12 @@ import java.util.List;
 /** The class of MediaProvider itself, with its database, triggers and scanner, on files below /storage/emulated/0. */
 final class RealProvider {
     static final File ROOT = new File("/storage/emulated/0");
-    static final int GALLERY = 10201;
-    static final int SPY = 10202;
+    /** Robolectric draws the uid of this process between 10000 and 19999, and an open by itself does not count. */
+    private static final int UIDS = Process.myUid() < 15000 ? 15000 : 10000;
+    static final int GALLERY = UIDS + 201;
+    static final int SPY = UIDS + 202;
     static final int SHELL = Process.SHELL_UID;
-    private int mNextUid = 11000;
+    private int mNextUid = UIDS + 1000;
 
     private static final java.util.concurrent.Executor BACKGROUND =
             ReflectionHelpers.getStaticField(DatabaseHelper.class, "sBackgroundThreadExecutor");
@@ -182,11 +184,12 @@ final class RealProvider {
         }
     }
 
-    Bundle arm(boolean arm, boolean remove) {
+    /** The word of system_server, with the apps that the photo is kept from. */
+    Bundle arm(boolean arm, boolean remove, String... hidden) {
         Bundle extras = new Bundle();
         extras.putBoolean(TripwireBait.EXTRA_ARM, arm);
         extras.putBoolean(TripwireBait.EXTRA_REMOVE, remove);
-        extras.putStringArray(TripwireBait.EXTRA_HIDDEN, new String[0]);
+        extras.putStringArray(TripwireBait.EXTRA_HIDDEN, hidden);
         ShadowBinder.setCallingUid(Process.SYSTEM_UID);
         try {
             return provider.call(TripwireBait.METHOD_ARM, null, extras);
@@ -227,22 +230,38 @@ final class RealProvider {
                 throw new AssertionError("a background thread is dead or busy");
             }
         }
-        mDying = true;
+        sHeld = true;
         try {
             step.run();
         } finally {
             for (android.os.Handler thread : threads) {
                 thread.removeCallbacksAndMessages(null);
             }
+            sHeld = false;
             dead.countDown();
         }
         return new RealProvider(false);
     }
 
-    private boolean mDying;
+    /** Runs a step before the thread that plants and searches gets to anything that the step leaves for it. */
+    void beforeTheBackground(Step step) throws Exception {
+        java.util.concurrent.CountDownLatch over = new java.util.concurrent.CountDownLatch(1);
+        BackgroundThread.getHandler().post(() -> await(over));
+        sHeld = true;
+        try {
+            step.run();
+        } finally {
+            sHeld = false;
+            over.countDown();
+        }
+        idle();
+    }
+
+    /** While a background thread is held, nothing waits for it. The threads are those of the process, not of one provider. */
+    private static volatile boolean sHeld;
 
     void idle() {
-        for (int i = 0; i < 3 && !mDying; i++) {
+        for (int i = 0; i < 3 && !sHeld; i++) {
             provider.getDatabaseHelper(DatabaseHelper.EXTERNAL_DATABASE_NAME).get();
             for (java.util.concurrent.Executor thread : List.of(com.android.providers.media.util.ForegroundThread.getExecutor(), BACKGROUND, BackgroundThread.getExecutor())) {
                 java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
@@ -306,10 +325,16 @@ final class RealProvider {
 
     /** A scan of this file during which something happens once it has read the file: before or after it looks for the row. */
     void scanWhile(File file, Step before, Step after) {
+        scannedWhile(file, before, after, () -> scan(file));
+    }
+
+    /** As scanWhile, for a scan that the photo itself has started by this step. */
+    void scannedWhile(File file, Step before, Step after, Step scan) {
         lookedUp = file.getPath();
         beforeLookup = before;
         afterLookup = after;
-        scan(file);
+        run(scan);
+        idle();
         if (beforeLookup != null || afterLookup != null) {
             throw new AssertionError("the scan did not look for the row of " + file);
         }
@@ -363,41 +388,57 @@ final class RealProvider {
 
     /** Whether Tripwire hears of an open of this file by a new app. */
     boolean counts(File file) {
-        int uid = mNextUid++;
-        app("org.spy" + uid, uid, 0);
-        shadowOf((android.app.Application) context).clearBroadcastIntents();
-        provider.onFileOpenForFuse(file.getPath(), file.getPath(), uid, 0, 0, false, false, false);
-        return heard(uid);
+        return open(file, newApp(0)) > 0;
     }
 
-    /** Whether Tripwire hears of a new app that asks for the thumbnail of this row; what it is given does not count. */
+    /** An app that has asked nothing yet, with these flags. */
+    int newApp(int flags) {
+        int uid = mNextUid++;
+        app("org.spy" + uid, uid, flags);
+        return uid;
+    }
+
+    /** An open of this path through FUSE; how often Tripwire hears of it. */
+    int open(File file, int uid) {
+        return heard(uid, () -> provider.onFileOpenForFuse(file.getPath(), file.getPath(), uid, 0, 0, false, false, false));
+    }
+
+    /** Whether Tripwire hears of a new app that asks for the thumbnail of this row. */
     boolean countsThumbnail(Uri uri) throws Exception {
-        int uid = mNextUid++;
-        app("org.spy" + uid, uid, 0);
-        shadowOf((android.app.Application) context).clearBroadcastIntents();
-        ShadowBinder.setCallingUid(uid);
-        try {
-            as(uid, "org.spy" + uid, () -> {
-                Bundle opts = new Bundle();
-                opts.putParcelable(android.content.ContentResolver.EXTRA_SIZE, new android.graphics.Point(96, 96));
-                try {
-                    return provider.openTypedAssetFile(uri, "image/*", opts, null);
-                } catch (Exception | LinkageError notDecodedOnThisHost) {
-                    if (Boolean.getBoolean("trace")) System.out.println("PROBE " + uri + " " + notDecodedOnThisHost + " at " + notDecodedOnThisHost.getStackTrace()[0]);
-                    return null;
-                }
-            });
-        } finally {
-            ShadowBinder.setCallingUid(Process.myUid());
-        }
-        return heard(uid);
+        Bundle opts = new Bundle();
+        opts.putParcelable(android.content.ContentResolver.EXTRA_SIZE, new android.graphics.Point(96, 96));
+        return countsByRow(uri, () -> provider.openTypedAssetFile(uri, "image/*", opts, null));
     }
 
-    private boolean heard(int uid) {
-        boolean heard = false;
+    /** Whether Tripwire hears of a new app that opens this row. */
+    boolean countsOpen(Uri uri) throws Exception {
+        return countsByRow(uri, () -> provider.openFile(uri, "r"));
+    }
+
+    /** What the app is given does not count: this host has no decoder and no FUSE. */
+    private boolean countsByRow(Uri uri, java.util.concurrent.Callable<Object> ask) {
+        int uid = newApp(0);
+        return heard(uid, () -> {
+            ShadowBinder.setCallingUid(uid);
+            try {
+                as(uid, "org.spy" + uid, ask);
+            } catch (Exception | LinkageError notOnThisHost) {
+                if (Boolean.getBoolean("trace")) System.out.println("PROBE " + uri + " " + notOnThisHost + " at " + notOnThisHost.getStackTrace()[0]);
+            } finally {
+                ShadowBinder.setCallingUid(Process.myUid());
+            }
+        }) > 0;
+    }
+
+    private int heard(int uid, Step step) {
+        shadowOf((android.app.Application) context).clearBroadcastIntents();
+        run(step);
+        int heard = 0;
         for (android.content.Intent intent : shadowOf((android.app.Application) context).getBroadcastIntents()) {
-            heard |= "org.oblivios.action.TRIPWIRE_STORAGE_BAIT".equals(intent.getAction())
-                    && intent.getIntExtra("org.oblivios.extra.TARGET_UID", -1) == uid;
+            if ("org.oblivios.action.TRIPWIRE_STORAGE_BAIT".equals(intent.getAction())
+                    && intent.getIntExtra("org.oblivios.extra.TARGET_UID", -1) == uid) {
+                heard++;
+            }
         }
         idle();
         return heard;

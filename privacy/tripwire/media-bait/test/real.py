@@ -146,8 +146,9 @@ def build():
           system=False)
 
 
-def run(what, before=(), label=""):
-    """Runs one group on a disk of its own; the lines of the result, and whether it passed. Classes in before win."""
+def run(what, before=(), label="", first=False):
+    """Runs one group on a disk of its own; the lines of the result, and whether it passed. Classes in before win.
+    With first it ends at the first test that fails."""
     group, _, only = what.partition(":")
     seed = re.search(r"\d*$", group).group()
     group = group.removesuffix(seed) if seed else group
@@ -167,7 +168,7 @@ def run(what, before=(), label=""):
                "--symlink", "usr/lib64", "/lib64", "--ro-bind", "/etc", "/etc", "--proc", "/proc", "--dev", "/dev",
                "--ro-bind", "/home", "/home", "--bind", "/tmp", "/tmp", "--bind", str(WORK), str(WORK),
                "--bind", str(folder / "storage"), "/storage", "--chdir", str(folder / "tmp"),
-               "java", "-Xmx2g", f"-Djava.io.tmpdir={folder / 'tmp'}", f"-Donly={only or methods}",
+               "java", "-Xmx2g", f"-Djava.io.tmpdir={folder / 'tmp'}", f"-Donly={only or methods}", f"-Dfirst={str(first).lower()}",
                f"-Dseed={seed or 1}", f"-Dwalks={os.environ.get('TRIPWIRE_WALKS', 60)}",
                f"-Dbare={os.environ.get('TRIPWIRE_BARE', 'false')}", f"-Dtrace={os.environ.get('TRIPWIRE_TRACE', 'false')}",
                "-Drobolectric.offline=true", f"-Drobolectric.dependency.dir={WORK / 'sdk'}", "-Drobolectric.logging=stderr",

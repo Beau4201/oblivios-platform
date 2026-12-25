@@ -28,8 +28,15 @@ public final class HostOs {
     /** The file number of this path, when a run needs one that the disk of the host does not give out again. */
     public static final Map<String, Long> NUMBERS = new ConcurrentHashMap<>();
 
-    /** What another thread does while a method (an expression) looks at a file, once: a moment that a race would have to hit. */
-    public record Meanwhile(String method, Runnable run) {
+    /**
+     * What another thread does while a method (an expression) looks at a file or renames one, once: a moment that a race
+     * would have to hit. With after, right after the call instead of right before it.
+     */
+    public record Meanwhile(String method, boolean after, Runnable run) {
+        public Meanwhile(String method, Runnable run) {
+            this(method, false, run);
+        }
+
         boolean isIn(String running) {
             // Robolectric puts "$$robo$$..$" before the name.
             return running.matches("(.*\\$)?(" + method + ")");
@@ -38,9 +45,10 @@ public final class HostOs {
 
     public static volatile Meanwhile sMeanwhile;
 
-    private static void meanwhile() {
+    private static void meanwhile(boolean after) {
         Meanwhile task = sMeanwhile;
-        if (task == null || Arrays.stream(new Throwable().getStackTrace()).noneMatch(f -> task.isIn(f.getMethodName()))) {
+        if (task == null || task.after != after
+                || Arrays.stream(new Throwable().getStackTrace()).noneMatch(f -> task.isIn(f.getMethodName()))) {
             return;
         }
         sMeanwhile = null;
@@ -55,8 +63,10 @@ public final class HostOs {
 
     @Implementation
     protected static StructStat lstat(String path) throws ErrnoException {
-        meanwhile();
-        return read("lstat", path, LinkOption.NOFOLLOW_LINKS);
+        meanwhile(false);
+        StructStat stat = read("lstat", path, LinkOption.NOFOLLOW_LINKS);
+        meanwhile(true);
+        return stat;
     }
 
     @Implementation
@@ -91,6 +101,7 @@ public final class HostOs {
         } catch (IOException e) {
             throw errno("rename", e);
         }
+        meanwhile(true);
     }
 
     @Implementation

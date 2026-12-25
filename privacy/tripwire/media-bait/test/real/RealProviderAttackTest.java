@@ -55,6 +55,54 @@ public class RealProviderAttackTest {
         assertEquals(file.getPath(), mHost.path());
         assertFalse("hidden", mHost.shown(file));
         assertTrue("counted", mHost.counts(file));
+        // Files knows a photo that was renamed by its number.
+        assertEquals("told to Files", Files.getAttribute(file.toPath(), "unix:ino"), mHost.told().getLong(TripwireBait.EXTRA_FILE));
+    }
+
+    private long row(File file) {
+        return mHost.db(db -> android.database.DatabaseUtils.longForQuery(db, "SELECT _id FROM files WHERE _data=?", new String[] {file.getPath()}));
+    }
+
+    private void edit(File file) throws Exception {
+        Files.write(file.toPath(), new byte[] {1, 2, 3}, StandardOpenOption.APPEND);
+    }
+
+    private static List<String> camera() {
+        String[] names = at("DCIM/Camera").list();
+        return names == null ? List.of() : List.of(names);
+    }
+
+    private android.content.SharedPreferences record() {
+        return mHost.context.createDeviceProtectedStorageContext().getSharedPreferences("oblivios_tripwire", 0);
+    }
+
+    /** Runs a step while nobody may look into this folder or file, or write into it. */
+    private static void locked(File file, String mode, RealProvider.Step step) throws Exception {
+        java.util.Set<java.nio.file.attribute.PosixFilePermission> before = Files.getPosixFilePermissions(file.toPath());
+        Files.setPosixFilePermissions(file.toPath(), PosixFilePermissions.fromString(mode));
+        try {
+            step.run();
+        } finally {
+            Files.setPosixFilePermissions(file.toPath(), before);
+        }
+    }
+
+    /** Does something on a thread of its own, and goes on when that is done or waits for the database. */
+    private static Thread beside(RealProvider.Step step) {
+        Thread thread = new Thread(() -> {
+            try {
+                step.run();
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        });
+        thread.start();
+        try {
+            thread.join(1_000);
+        } catch (InterruptedException e) {
+            throw new AssertionError(e);
+        }
+        return thread;
     }
 
     private void isOwn(File file) throws Exception {
@@ -110,6 +158,19 @@ public class RealProviderAttackTest {
         leftNoRowAt(photo);
         isPhoto(at("Download/moved.jpg"));
         switchRemovesOnly(at("Download/moved.jpg"));
+    }
+
+    /** The place that the photo left is scanned: an own file that lay there for that moment leaves no row behind. */
+    @Test public void ownFileLeavesTheOldPlaceWhileItIsScanned() throws Exception {
+        File photo = mHost.plant();
+        File own = mHost.file("Pictures/own.jpg", new byte[] {1, 2, 3});
+        mHost.scannedWhile(photo, () -> mHost.rename(photo, "Movies/own.jpg"), null, () -> mHost.beforeTheBackground(() -> {
+            mHost.rename(photo, "Download/moved.jpg");
+            mHost.rename(own, "DCIM/Camera/" + photo.getName());
+        }));
+        assertFalse("a row without a file is left", mHost.shown(photo));
+        assertTrue("shown", mHost.shown(at("Movies/own.jpg")));
+        isPhoto(at("Download/moved.jpg"));
     }
 
     @Test public void rowOfAnAppWithoutItsFileStays() throws Exception {
@@ -644,5 +705,398 @@ public class RealProviderAttackTest {
         }
         assertEquals(photo.getPath(), mHost.path());
         isPhoto(photo);
+    }
+
+    // --- who sees it, and who is reported ---
+
+    /** The photo as a playlist: its members are those of a list that is not there. */
+    @Test public void membersOfThePhotoAsAPlaylist() throws Exception {
+        File list = mHost.rename(mHost.plant(), "Music/a.m3u");
+        mHost.idle();
+        long id = row(list);
+        long own = row(at("Music/own.mp3"));
+        mHost.db(db -> {
+            db.execSQL("INSERT INTO audio_playlists_map(audio_id,playlist_id,play_order) VALUES(" + own + "," + id + ",1)");
+            return null;
+        });
+        Uri members = Uri.parse("content://media/external/audio/playlists/" + id + "/members");
+        assertEquals(1, mHost.rows(RealProvider.SPY, "org.spy", members, "audio_id").size());
+        assertEquals(0, mHost.rows(RealProvider.GALLERY, "org.gallery", members, "audio_id").size());
+    }
+
+    /** The page of recent pictures of the system asks as this provider itself, which is shown every row. */
+    @Test public void pageOfDocumentsNeverShowsIt() throws Exception {
+        MediaDocumentsProvider page = new MediaDocumentsProvider();
+        android.content.pm.ProviderInfo info = new android.content.pm.ProviderInfo();
+        info.authority = MediaDocumentsProvider.AUTHORITY;
+        info.exported = true;
+        info.grantUriPermissions = true;
+        info.readPermission = info.writePermission = android.Manifest.permission.MANAGE_DOCUMENTS;
+        info.applicationInfo = mHost.context.getApplicationInfo();
+        page.attachInfo(mHost.context, info);
+        List<String> before = recent(page);
+        assertTrue("" + before, before.contains("own.jpg"));
+        File photo = mHost.plant();
+        assertEquals(before, recent(page));
+        assertTrue("this provider is shown it", mHost.rows(android.os.Process.myUid(), mHost.context.getPackageName(),
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "_data").contains(photo.getPath()));
+    }
+
+    private static List<String> recent(MediaDocumentsProvider page) throws Exception {
+        List<String> names = new java.util.ArrayList<>();
+        try (android.database.Cursor c = page.queryRecentDocuments("images_root", null, null, null)) {
+            while (c.moveToNext()) {
+                names.add(c.getString(c.getColumnIndexOrThrow(android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME)));
+            }
+        }
+        java.util.Collections.sort(names);
+        return names;
+    }
+
+    /** The answer for an app is kept; a new word of the system ends it, in both directions. */
+    @Test public void appThatIsNamedLater() throws Exception {
+        String photo = mHost.plant().getPath();
+        Uri images = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+        assertTrue("shown", mHost.rows(RealProvider.SPY, "org.spy", images, "_data").contains(photo));
+        mHost.arm(false, false, "org.spy");
+        assertFalse("named", mHost.rows(RealProvider.SPY, "org.spy", images, "_data").contains(photo));
+        mHost.arm(false, false);
+        assertTrue("no longer named", mHost.rows(RealProvider.SPY, "org.spy", images, "_data").contains(photo));
+    }
+
+    /** The file system of a phone ignores code points that nobody sees, so this path opens the photo. */
+    @Test public void openedByANameWithPointsThatNobodySees() throws Exception {
+        File photo = mHost.plant();
+        assertTrue(mHost.counts(new File(photo.getParent(), photo.getName().replace("IMG", "I\u200BMG"))));
+        isPhoto(photo);
+    }
+
+    @Test public void openedByItsRow() throws Exception {
+        File photo = mHost.plant();
+        assertTrue("counted", mHost.countsOpen(Uri.parse("content://media/external/images/media/" + row(photo))));
+        assertFalse("an own file", mHost.countsOpen(Uri.parse("content://media/external/images/media/" + row(at("Pictures/own.jpg")))));
+    }
+
+    /** A gallery of the system scans what it finds: that is no sign of an app that looks around. */
+    @Test public void openByAnAppThatIsNotShownItIsNoSign() throws Exception {
+        File photo = mHost.plant();
+        assertEquals("a system app", 0, mHost.open(photo, mHost.newApp(android.content.pm.ApplicationInfo.FLAG_SYSTEM)));
+        int named = mHost.newApp(0);
+        mHost.arm(false, false, "org.spy" + named);
+        assertEquals("a named app", 0, mHost.open(photo, named));
+        assertEquals("another app", 1, mHost.open(photo, mHost.newApp(0)));
+    }
+
+    @Test public void oneSignInAMinute() throws Exception {
+        File photo = mHost.plant();
+        int uid = mHost.newApp(0);
+        assertEquals(1, mHost.open(photo, uid));
+        assertEquals("again", 0, mHost.open(photo, uid));
+        assertEquals("another app", 1, mHost.open(photo, mHost.newApp(0)));
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(1));
+        assertEquals("a minute later", 1, mHost.open(photo, uid));
+    }
+
+    /** A death before the id of the row was kept: the row is asked for before the first search of the next process. */
+    @Test public void thumbnailBeforeItsRowIsKnown() throws Exception {
+        long row = row(mHost.plant());
+        record().edit().remove("id").commit();
+        mHost.beforeTheBackground(() -> {
+            RealProvider next = new RealProvider(false);
+            assertTrue("counted", next.countsThumbnail(Uri.parse("content://media/external/images/media/" + row)));
+            assertFalse("an own file", next.countsThumbnail(Uri.parse("content://media/external/images/media/" + row(at("Pictures/own.jpg")))));
+        });
+    }
+
+    // --- where it is ---
+
+    @Test public void switchedOffBeforeThePlantBegan() throws Exception {
+        mHost.beforeTheBackground(() -> {
+            mHost.arm(true, false);
+            assertNotNull("confirmed", mHost.arm(false, true));
+        });
+        assertNull(mHost.path());
+        assertEquals(List.of(), camera());
+    }
+
+    /** A photo that this process could not name after a death is not written. */
+    @Test public void plantThatCannotBeRecorded() throws Exception {
+        mHost.arm(false, false); // the list of apps is on disk, or nothing is planted for that reason
+        File records = new File(mHost.context.createDeviceProtectedStorageContext().getDataDir(), "shared_prefs");
+        locked(records, "r-xr-xr-x", () -> mHost.arm(true, false));
+        assertEquals(List.of(), camera());
+        assertNull(mHost.path());
+        isPhoto(mHost.plant());
+    }
+
+    /** An unlock neither plants nor removes, and looks. */
+    @Test public void movedOnDiskIsFoundAtTheUnlock() throws Exception {
+        File photo = mHost.plant();
+        File moved = mHost.renameOnDisk(photo, "Pictures/moved.jpg");
+        mHost.arm(false, false);
+        assertEquals(moved.getPath(), mHost.path());
+        isPhoto(moved);
+        leftNoRowAt(photo);
+    }
+
+    @Test public void movedOnDiskIsFoundByAnOpen() throws Exception {
+        File photo = mHost.plant();
+        File moved = mHost.renameOnDisk(photo, "Pictures/moved.jpg");
+        assertTrue("counted", mHost.counts(moved));
+        assertEquals(moved.getPath(), mHost.path());
+        isPhoto(moved);
+        leftNoRowAt(photo);
+    }
+
+    /** A rename moves the file before the database tells it: the photo keeps its row, by which an app knows it. */
+    @Test public void lookedForInTheMiddleOfARename() throws Exception {
+        File photo = mHost.plant();
+        long row = row(photo);
+        Thread[] page = new Thread[1];
+        HostOs.sMeanwhile = new HostOs.Meanwhile("rename", true, () -> page[0] = beside(() -> mHost.configureQuietly(true, false)));
+        File moved = mHost.rename(photo, "Pictures/a.jpg");
+        assertNull("the moment came", HostOs.sMeanwhile);
+        page[0].join();
+        mHost.idle();
+        assertEquals("its row", row, row(moved));
+        isPhoto(moved);
+        assertEquals("nothing else is planted", List.of(), camera());
+    }
+
+    /** The photo is renamed, and before the database tells it an own file lies at the new name: the row is that file's. */
+    @Test public void ownFileTakesTheRowInTheMiddleOfARename() throws Exception {
+        File photo = mHost.plant();
+        File place = at("Pictures/a.jpg");
+        HostOs.sMeanwhile = new HostOs.Meanwhile("rename", true, () -> beside(() -> {
+            mHost.renameOnDisk(place, "Pictures/b.jpg");
+            Files.write(place.toPath(), new byte[] {4, 4});
+        }));
+        mHost.rename(photo, "Pictures/a.jpg");
+        assertNull("the moment came", HostOs.sMeanwhile);
+        mHost.idle();
+        assertTrue("shown", mHost.shown(place));
+        isPhoto(at("Pictures/b.jpg"));
+    }
+
+    /** Photos of the camera have the name of their second, and the photo is written in one. */
+    @Test public void photosOfTheCameraAreNotOverwritten() throws Exception {
+        mHost.arm(false, false);
+        java.text.SimpleDateFormat name = new java.text.SimpleDateFormat("'DCIM/Camera/IMG_'yyyyMMdd_HHmmss'.jpg'", java.util.Locale.US);
+        long now = System.currentTimeMillis();
+        for (int second = -1; second < 20; second++) {
+            mHost.file(name.format(new java.util.Date(now + second * 1000)), new byte[] {4, 4});
+        }
+        File photo = mHost.plant();
+        assertEquals(22, camera().size());
+        for (File file : at("DCIM/Camera").listFiles()) {
+            assertTrue(file.getName(), file.equals(photo) || file.length() == 2);
+        }
+        isPhoto(photo);
+    }
+
+    /** The name was free when it was chosen, and the camera takes a photo before the decoy is written. */
+    @Test public void photoOfTheCameraIsTakenWhileThePhotoIsPlanted() throws Exception {
+        mHost.arm(false, false);
+        File[] taken = new File[1];
+        android.content.SharedPreferences.OnSharedPreferenceChangeListener camera = (record, key) -> {
+            if ("path".equals(key) && taken[0] == null) {
+                taken[0] = new File(record.getString("path", null));
+                try {
+                    Files.write(taken[0].toPath(), new byte[] {4, 4});
+                } catch (java.io.IOException e) {
+                    throw new AssertionError(e);
+                }
+            }
+        };
+        record().registerOnSharedPreferenceChangeListener(camera);
+        mHost.configureQuietly(true, false);
+        record().unregisterOnSharedPreferenceChangeListener(camera);
+        mHost.idle();
+        assertNotNull("the moment came", taken[0]);
+        assertEquals("the photo of the camera is there", 2, taken[0].length());
+        assertTrue("shown", mHost.shown(taken[0]));
+        assertNull(mHost.path());
+        isPhoto(mHost.plant());
+        assertEquals(2, taken[0].length());
+    }
+
+    /** The switch has found the photo, and a file of the owner lies there before it is deleted. */
+    @Test public void fileMovedOverThePhotoBeforeItIsDeleted() throws Exception {
+        File photo = mHost.plant();
+        File own = mHost.file("Pictures/own2.jpg", new byte[] {4, 4});
+        HostOs.sMeanwhile = new HostOs.Meanwhile("delete", () -> beside(() -> mHost.renameOnDisk(own, "DCIM/Camera/" + photo.getName())));
+        assertNotNull("confirmed", mHost.arm(false, true));
+        assertNull("the moment came", HostOs.sMeanwhile);
+        assertTrue("the file of the owner is there", photo.exists());
+        assertEquals(2, photo.length());
+        mHost.scan(photo);
+        assertTrue("shown", mHost.shown(photo));
+    }
+
+    /** The switch has read that the photo is there, and an app puts a file of the owner in its place. */
+    @Test public void fileRenamedOverThePhotoWhileItIsDeleted() throws Exception {
+        File photo = mHost.plant();
+        File own = mHost.file("Pictures/own2.jpg", new byte[] {4, 4});
+        Thread[] app = new Thread[1];
+        HostOs.sMeanwhile = new HostOs.Meanwhile("delete", true, () -> app[0] = beside(() -> mHost.rename(own, "DCIM/Camera/" + photo.getName())));
+        assertNotNull("confirmed", mHost.arm(false, true));
+        assertNull("the moment came", HostOs.sMeanwhile);
+        app[0].join();
+        mHost.idle();
+        assertTrue("the file of the owner is there", photo.exists());
+        assertEquals(2, photo.length());
+        assertTrue("shown", mHost.shown(photo));
+    }
+
+    /** What the photo holds after an edit is on disk before the process ends. */
+    @Test public void editedThenMovedWhileNothingRuns() throws Exception {
+        File photo = mHost.plant();
+        edit(photo);
+        mHost.scan(photo);
+        File moved = mHost.renameOnDisk(photo, "Pictures/moved.jpg");
+        mHost = new RealProvider(false);
+        mHost.idle();
+        isPhoto(moved);
+    }
+
+    /** A death before the id of the row was kept: the next process learns it, and by it follows an edit with a rename. */
+    @Test public void diedBeforeTheRowWasKept() throws Exception {
+        File photo = mHost.plant();
+        record().edit().remove("id").commit();
+        mHost = new RealProvider(false);
+        mHost.idle();
+        edit(photo);
+        File moved = mHost.rename(photo, "Pictures/a.jpg");
+        mHost.idle();
+        isPhoto(moved);
+    }
+
+    /** The place is lost with its row and nothing was searched yet: the next process still knows that it has to. */
+    @Test public void diedAfterAnotherFileTookThePlaceOfAMovedPhoto() throws Exception {
+        File photo = mHost.plant();
+        mHost = mHost.dieAfter(() -> {
+            mHost.renameOnDisk(photo, "Pictures/moved.jpg");
+            mHost.file("DCIM/Camera/" + photo.getName(), new byte[] {4, 4});
+        });
+        mHost.idle();
+        assertTrue("shown", mHost.shown(photo));
+        isPhoto(at("Pictures/moved.jpg"));
+    }
+
+    /** The picker was never told of the row of the photo, so the file that took its path needs one of its own. */
+    @Test public void pickerIsToldOfAFileThatTookThePathWhileNothingRan() throws Exception {
+        tookThePathWhileNothingRan(2, 0);
+    }
+
+    /** A scan writes nothing for a file with the size and the time of the row. */
+    @Test public void pickerIsToldOfAFileOfTheSameSizeAndTimeThatTookThePath() throws Exception {
+        File photo = mHost.plant();
+        tookThePathWhileNothingRan((int) photo.length(), photo.lastModified());
+    }
+
+    private void tookThePathWhileNothingRan(int size, long time) throws Exception {
+        File photo = mHost.plant();
+        File own = mHost.file("Pictures/own2.jpg", new byte[size]);
+        if (time != 0) {
+            assertTrue(own.setLastModified(time));
+        }
+        Picker picker = new Picker();
+        picker.sync(mHost);
+        mHost = mHost.dieAfter(() -> mHost.renameOnDisk(own, "DCIM/Camera/" + photo.getName()));
+        mHost.idle();
+        picker.sync(mHost);
+        assertTrue("" + picker.offers(mHost), picker.offers(mHost).contains(photo.getPath()));
+    }
+
+    /** The picker holds the row of the copy, which is now the row of the photo. */
+    @Test public void copyIsRenamedOverThePhoto() throws Exception {
+        copyOverThePhoto(rename -> run(rename));
+    }
+
+    /** walk4 found this order. */
+    @Test public void diedAfterACopyWasRenamedOverThePhoto() throws Exception {
+        copyOverThePhoto(rename -> mHost = mHost.dieAfter(rename));
+    }
+
+    /** The search of the next process kept the place without a row, and died before it dropped the row of the copy. */
+    @Test public void diedAfterACopyWasRenamedOverThePhotoAndAgain() throws Exception {
+        copyOverThePhoto(rename -> mHost = mHost.dieAfter(() -> {
+            rename.run();
+            record().edit().remove("id").commit();
+        }));
+    }
+
+    private interface Way {
+        void run(RealProvider.Step step) throws Exception;
+    }
+
+    private static void run(RealProvider.Step step) throws Exception {
+        step.run();
+    }
+
+    private void copyOverThePhoto(Way way) throws Exception {
+        File photo = mHost.plant();
+        File copy = mHost.file("Pictures/copy.jpg", Files.readAllBytes(photo.toPath()));
+        Picker picker = new Picker();
+        picker.sync(mHost);
+        assertTrue("offered", picker.offers(mHost).contains(copy.getPath()));
+        way.run(() -> mHost.rename(copy, "DCIM/Camera/" + photo.getName()));
+        mHost.idle();
+        picker.sync(mHost);
+        assertFalse("the picker offers the photo", picker.offers(mHost).contains(photo.getPath()));
+        isPhoto(photo);
+    }
+
+    // --- what is not the photo, and what stops no search ---
+
+    /** The numbers of another volume are its own, and a copy on a card is no decoy. */
+    @Test public void copyOnAnotherVolume() throws Exception {
+        File photo = mHost.plant();
+        byte[] content = Files.readAllBytes(photo.toPath());
+        Files.delete(photo.toPath());
+        mHost.scan(photo);
+        assertNull(mHost.path());
+        Path card = Files.createDirectories(Path.of("/storage/1234-5678"));
+        try {
+            Path copy = Files.write(card.resolve("copy.jpg"), content);
+            assertFalse("not counted", mHost.counts(copy.toFile()));
+            assertNull(mHost.path());
+        } finally {
+            Files.deleteIfExists(card.resolve("copy.jpg"));
+            Files.delete(card);
+        }
+    }
+
+    /** A folder may get the number of the deleted photo: the switch leaves it. */
+    @Test public void folderAtThePlaceOfThePhoto() throws Exception {
+        File photo = mHost.plant();
+        long number = mHost.told().getLong(TripwireBait.EXTRA_FILE);
+        Files.delete(photo.toPath());
+        HostOs.NUMBERS.put(photo.getPath(), number);
+        assertTrue(photo.mkdir());
+        assertNotNull("confirmed", mHost.arm(false, true));
+        assertTrue("the folder is there", photo.isDirectory());
+    }
+
+    /** An app moves the photo into its own folder and locks that: it is out of reach for everybody, and stops nothing. */
+    @Test public void photoInALockedFolderOfAnApp() throws Exception {
+        File moved = mHost.renameOnDisk(mHost.plant(), "Android/data/org.spy/files/a.jpg");
+        mHost.arm(false, false);
+        assertEquals(moved.getPath(), mHost.path());
+        locked(at("Android/data/org.spy"), "---------", () -> assertNotNull("confirmed", mHost.arm(false, true)));
+    }
+
+    /** A file of an app that nobody else may read has the size of the photo. */
+    @Test public void lockedFileOfAnAppStopsNothing() throws Exception {
+        File photo = mHost.plant();
+        File held = at("Android/data/org.spy/files/a.jpg");
+        assertTrue(held.getParentFile().mkdirs());
+        Files.write(held.toPath(), new byte[(int) photo.length()]);
+        locked(held, "---------", () -> {
+            Files.delete(photo.toPath());
+            mHost.scan(photo);
+            assertNull("lost", mHost.path());
+            assertNotNull("confirmed", mHost.arm(false, true));
+        });
     }
 }

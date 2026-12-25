@@ -103,6 +103,17 @@ public class FilesTest {
         isMissing(PHOTO, false);
     }
 
+    /** The number of a deleted photo is given out again, here to a file of the same size. */
+    @Test public void fileWithTheNumberOfTheDeletedPhoto() throws Exception {
+        sAnswer = told(mPhoto);
+        long number = sAnswer.getLong("file");
+        mPhoto.delete();
+        File own = file("DCIM/Camera/new.jpg", "not photo".getBytes());
+        HostOs.NUMBERS.put(own.getPath(), number);
+        lists("own.jpg", "new.jpg");
+        isMissing(CAMERA + "/new.jpg", false);
+    }
+
     @Test public void noAnswerIsNotAskedForEveryFile() throws Exception {
         for (int i = 0; i < 200; i++) file("DCIM/Camera/f" + i + ".jpg", ("" + i).getBytes());
         for (boolean fails : new boolean[] {true, false}) {

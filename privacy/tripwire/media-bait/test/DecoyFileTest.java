@@ -121,6 +121,7 @@ public final class DecoyFileTest {
         is("the photo before a copy", "/w", find(new FakeDisk().with(HINT, 8, 100, "aa").with("/w", 7, 100, "aa"), PHOTO));
         is("the photo before a copy at its place", "/w", find(new FakeDisk().with(KNOWN, 8, 100, "aa").with("/w", 7, 100, "aa"), PHOTO));
         is("the copy at its place before another", KNOWN, find(new FakeDisk().with("/w", 8, 100, "aa").with(KNOWN, 9, 100, "aa"), PHOTO));
+        is("the copy at its place, and another after it", KNOWN, find(new FakeDisk().with(KNOWN, 9, 100, "aa").with("/w", 8, 100, "aa"), PHOTO));
         is("a copy that an app holds", null, find(new FakeDisk().with("/private/w", 8, 100, "aa"), PHOTO));
     }
 
@@ -146,6 +147,7 @@ public final class DecoyFileTest {
         is("a copy beside the photo", false, DecoyFile.isPhoto(disk, PHOTO, KNOWN, "/copy", false));
         is("a copy without the photo", true, DecoyFile.isPhoto(disk, PHOTO, "/nowhere", "/copy", false));
         is("a copy, no place known", true, DecoyFile.isPhoto(disk, PHOTO, null, "/copy", false));
+        is("written again, at its place", true, DecoyFile.isPhoto(new FakeDisk().with(KNOWN, 8, 100, "aa"), PHOTO, KNOWN, KNOWN, true));
         is("edited, at a place", true, DecoyFile.isPhoto(disk, PHOTO, KNOWN, "/edited", true));
         is("edited, elsewhere", false, DecoyFile.isPhoto(disk, PHOTO, KNOWN, "/edited", false));
         is("no identity, elsewhere", false, DecoyFile.isPhoto(disk, null, KNOWN, "/copy", false));
