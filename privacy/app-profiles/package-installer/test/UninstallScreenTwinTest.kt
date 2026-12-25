@@ -6,6 +6,9 @@ import android.app.Notification
 import android.app.admin.DevicePolicyManager
 import android.app.appprofiles.AppProfileInfo
 import android.app.appprofiles.IAppProfilesService
+import android.app.usage.IStorageStatsManager
+import android.app.usage.StorageStats
+import android.app.usage.StorageStatsManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -28,10 +31,12 @@ import android.os.Build
 import android.os.IUserManager
 import android.os.UserHandle
 import android.os.UserManager
+import android.os.storage.StorageManager
 import com.android.packageinstaller.R
 import java.io.File
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
+import java.util.UUID
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -77,12 +82,13 @@ const val CALLER = "org.probe"
  * names the parent of a locked Private Space to the installer (`getProfileParent` has no gate for it), the display list of the
  * decoy is the decoy, and the installer's own package is in no app slot. What the screen asks and is not here fails the test.
  */
-class Phone(val base: Context, val own: Int, val users: List<TestUser>, val profiles: List<AppProfileInfo> = emptyList()) {
+class Phone(val base: Context, val own: Int, val users: List<TestUser>, var profiles: List<AppProfileInfo> = emptyList()) {
     val uninstalls = mutableListOf<List<Any?>>()
 
     fun user(id: Int) = users.find { it.id == id }
     fun isOwnOrOpenProfile(id: Int) = id == own || user(id)?.let { it.parent == own && !isLockedPrivate(it) } ?: false
     fun isLockedPrivate(user: TestUser) = user.type == UserManager.USER_TYPE_PROFILE_PRIVATE && user.locked
+    fun isSlotOfAnother(user: TestUser) = user.type == UserManager.USER_TYPE_PROFILE_APP_SLOT && user.parent != own
     fun shown(): List<TestUser> =
         if (user(own)!!.type == UserManager.USER_TYPE_FULL_OBLIVIOS_DECOY) listOf(user(own)!!) else users
 
@@ -103,6 +109,7 @@ class Phone(val base: Context, val own: Int, val users: List<TestUser>, val prof
         override fun getSystemService(name: String): Any? = when (name) {
             Context.USER_SERVICE -> userManager
             Context.DEVICE_POLICY_SERVICE -> policy
+            Context.STORAGE_STATS_SERVICE -> Sizes(this@Phone, this)
             else -> base.getSystemService(name)
         }
 
@@ -144,6 +151,14 @@ class Users(private val phone: Phone, private val id: Int, context: Context) :
     private fun group(user: Int) = phone.user(user)?.let { it.parent ?: it.id }
 }
 
+/** The data of an app has another size in each user, so that a sum tells which users are in it. */
+class Sizes(private val phone: Phone, context: Context) : StorageStatsManager(context, refuse(IStorageStatsManager::class.java)) {
+    override fun queryStatsForPackage(storageUuid: UUID, packageName: String, user: UserHandle): StorageStats {
+        if (packageName !in phone.user(user.identifier)!!.holds) throw PackageManager.NameNotFoundException(packageName)
+        return StorageStats().apply { dataBytes = 1L shl user.identifier }
+    }
+}
+
 class Packages(private val phone: Phone, context: Context) :
     android.app.ApplicationPackageManager(context, refuse(IPackageManager::class.java)) {
 
@@ -151,6 +166,8 @@ class Packages(private val phone: Phone, context: Context) :
         packageName = name
         nonLocalizedLabel = "label of $name"
         targetSdkVersion = Build.VERSION_CODES.CUR_DEVELOPMENT
+        storageUuid = StorageManager.UUID_DEFAULT
+        privateFlags = ApplicationInfo.PRIVATE_FLAG_HAS_FRAGILE_USER_DATA // the screen offers to keep the data
     }
 
     private fun known(name: String): ApplicationInfo {
@@ -226,21 +243,23 @@ fun <T> refuse(type: Class<T>): T = answer(type) { name, _ -> throw AssertionErr
 @Config(sdk = [37], application = android.app.Application::class, shadows = [Globals::class])
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 class UninstallScreenTwinTest {
-    private val packages = listOf("own", "chat", "both", "secret", "work", "second", "decoy", "slotonly", UNKNOWN)
+    private val packages = listOf("own", "chat", "both", "secret", "work", "second", "decoy", "slotonly", "wide", UNKNOWN)
     private val profile = AppProfileInfo(7, "chat", SLOT, "Work", 0, 0)
 
-    private fun phone(own: Int, locked: Boolean = true, admin: Boolean = true, admins: Map<Int, String> = emptyMap()): Phone {
+    /** The user [bare] holds nothing: the twin of a phone on which that user has a copy. */
+    private fun phone(own: Int, locked: Boolean = true, admin: Boolean = true, admins: Map<Int, String> = emptyMap(),
+            bare: Int? = null): Phone {
         fun user(id: Int, name: String, type: String, parent: Int?, vararg holds: String) = TestUser(
-            id, name, type, holds.toSet(), parent, locked = id == PRIVATE && locked,
+            id, name, type, if (id == bare) emptySet() else holds.toSet(), parent, locked = id == PRIVATE && locked,
             admin = id == OWNER || (id == own && admin), admins = setOfNotNull(admins[id])
         )
         val users = listOf(
-            user(OWNER, "Name of the owner", UserManager.USER_TYPE_FULL_SYSTEM, null, "own", "chat", "both"),
-            user(SECONDARY, "Name of the second", UserManager.USER_TYPE_FULL_SECONDARY, null, "chat", "second"),
-            user(PRIVATE, "Name of the space", UserManager.USER_TYPE_PROFILE_PRIVATE, OWNER, "both", "secret"),
-            user(WORK, "Name of work", UserManager.USER_TYPE_PROFILE_MANAGED, OWNER, "chat", "work"),
+            user(OWNER, "Name of the owner", UserManager.USER_TYPE_FULL_SYSTEM, null, "own", "chat", "both", "wide"),
+            user(SECONDARY, "Name of the second", UserManager.USER_TYPE_FULL_SECONDARY, null, "chat", "second", "wide"),
+            user(PRIVATE, "Name of the space", UserManager.USER_TYPE_PROFILE_PRIVATE, OWNER, "both", "secret", "wide"),
+            user(WORK, "Name of work", UserManager.USER_TYPE_PROFILE_MANAGED, OWNER, "chat", "work", "wide"),
             user(SLOT, "Name of the slot", UserManager.USER_TYPE_PROFILE_APP_SLOT, OWNER, "chat", "slotonly"),
-            user(DECOY, "Name of the decoy", UserManager.USER_TYPE_FULL_OBLIVIOS_DECOY, null, "chat", "decoy"),
+            user(DECOY, "Name of the decoy", UserManager.USER_TYPE_FULL_OBLIVIOS_DECOY, null, "chat", "decoy", "wide"),
         )
         return Phone(RuntimeEnvironment.getApplication(), own, users, listOf(profile)).also { phone ->
             ShadowProcess.setUid(UserHandle.getUid(own, 10123))
@@ -281,7 +300,7 @@ class UninstallScreenTwinTest {
         is UninstallAborted -> "refused: ${text(asked, stage.dialogTitleResource)} | ${text(asked, stage.dialogTextResource)}" +
             " | ${stage.appLabel} | result ${stage.activityResultCode}"
         is UninstallUserActionRequired -> "question: ${stage.getTitle(asked.context)} | ${stage.getMessage(asked.context)}" +
-            " | ${stage.getAppLabel(asked.context)} | ${text(asked, stage.positiveButtonResId)}"
+            " | ${stage.getAppLabel(asked.context)} | ${text(asked, stage.positiveButtonResId)} | keeps ${stage.appDataSize} bytes"
         else -> "another screen: ${stage.javaClass.simpleName}"
     }
 
@@ -332,10 +351,13 @@ class UninstallScreenTwinTest {
             val asked = phone.user(user ?: phone.own)!!
             val admin = phone.user(phone.own)!!.admin
             val may = if (all && admin) phone.shown().filter { !phone.isLockedPrivate(it) } else listOf(asked)
+            val holders = may.filter { name in it.holds }
+            // AP-AUD-47 came later and has its own test, so that this one still passes on the commit of AP-AUD-33.
+            if (holders.isNotEmpty() && holders.all { phone.isSlotOfAnother(it) }) continue
             val answer = screenOf(phone, name, user, all, flags)
             val unknown = screenOf(phone, UNKNOWN, user, all, flags)
             val where = "user $user, ${about(phone, name, all, flags)}"
-            if (may.none { name in it.holds }) {
+            if (holders.isEmpty()) {
                 assertEquals("a package of another user is told from an unknown one: $where", unknown, answer)
             } else if (asked.id != SLOT && (admin || !all)) {
                 assertTrue("an app that may be removed is not asked about: $where: $answer", answer.startsWith("question"))
@@ -356,6 +378,56 @@ class UninstallScreenTwinTest {
             assertEquals("the copy is not uninstalled in its slot, without its data",
                 listOf(listOf<Any?>("chat", asked.context.packageName, 0, SLOT)), phone.uninstalls)
         }
+    }
+
+    /** AP-AUD-43: the answer to a question deletes the profile that it named, and no later one of the same app in the same slot. */
+    @Test
+    fun questionDeletesOnlyTheProfileItNames() {
+        val renamed = AppProfileInfo(7, "chat", SLOT, "Renamed", 0, 0)
+        val madeAgain = AppProfileInfo(8, "chat", SLOT, "Work", 0, 0)
+        for ((now, deleted) in listOf(profile to true, renamed to true, madeAgain to false, null to false)) {
+            val phone = phone(OWNER)
+            val asked = ask(phone, "chat", SLOT, wantsResult = true)
+            phone.profiles = listOfNotNull(now)
+            asked.repository.initiateUninstall(false)
+            if (deleted) {
+                assertEquals("the profile that was named stays: ${now?.label}", 1, phone.uninstalls.size)
+                continue
+            }
+            assertEquals("a profile that the question did not name is deleted: ${now?.profileId}", emptyList<Any>(), phone.uninstalls)
+            val failed = asked.repository.uninstallResult.value as UninstallFailed
+            assertTrue("the owner is not told", "Work label of chat" in words(failed.uninstallNotification!!))
+            assertTrue("the app is told", !failed.returnResult && failed.resultIntent == null)
+        }
+    }
+
+    /** What the screen shows is the same with and without a copy of the app in the user [hidden]. */
+    private fun copyChangesNothing(own: Int, hidden: Int) {
+        for (admin in listOf(true, false)) for (name in packages) for (all in listOf(false, true)) {
+            assertEquals("the copy of $name in user $hidden changes the screen of user $own, all users $all",
+                screenOf(phone(own, admin = admin, bare = hidden), name, null, all, 0),
+                screenOf(phone(own, admin = admin), name, null, all, 0))
+        }
+    }
+
+    /** AP-AUD-46: a locked Private Space, and in the decoy every other user, are not in the size and not in a failure. */
+    @Test
+    fun copyInAHiddenUserChangesNothing() {
+        for (own in listOf(OWNER, SECONDARY)) copyChangesNothing(own, PRIVATE)
+        for (hidden in listOf(OWNER, SECONDARY, PRIVATE, WORK)) copyChangesNothing(DECOY, hidden)
+        fun size(locked: Boolean) = (ask(phone(OWNER, locked), "wide", null, all = true).stage as UninstallUserActionRequired).appDataSize
+        assertEquals("an open space is not in the size", size(true) + (1L shl PRIVATE), size(false))
+        val told = words((result(ask(phone(SECONDARY, admins = mapOf(PRIVATE to "wide")), "wide", null, all = true),
+            PackageInstaller.STATUS_FAILURE, PackageManager.DELETE_FAILED_DEVICE_POLICY_MANAGER) as UninstallFailed).uninstallNotification!!)
+        assertTrue("a failure names the locked space: $told", "Name of the space" !in told)
+    }
+
+    /** AP-AUD-47: another user than the owner sees nothing of a profile of the owner; the owner is not offered to keep its data. */
+    @Test
+    fun copyInASlotOfAnotherUserChangesNothing() {
+        for (own in listOf(SECONDARY, DECOY)) copyChangesNothing(own, SLOT)
+        val owner = ask(phone(OWNER), "chat", null, all = true).stage as UninstallUserActionRequired
+        assertEquals("the owner is offered to keep data that goes with the slot", 0L, owner.appDataSize)
     }
 
     /** ADR-528 (3): what the question does not cover is refused. */

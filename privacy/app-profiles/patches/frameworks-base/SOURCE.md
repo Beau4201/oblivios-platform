@@ -69,16 +69,23 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | `0059-mark-a-profile-after-its-store-is-written.patch` | `AP-AUD-38` | A creation that failed for an app that was in the slot already left the mark of `0045`, so the next boot started the app with the storage choice of that attempt. The mark goes before the first policy is replaced and is set as the last step, after the store; a failure writes the store without the profile again. Host test `aFailedCreationLeavesNoMark` (six steps, with and without an older mark), red on the code before it, and three mutants. `AppProfilesService` type-checked with a planted error. Not landed, not built. |
 | `0060-say-when-the-closed-defaults-come.patch` | `AP-AUD-40` | Comment only. `startWithPolicies` runs at a boot and for a removal that is handled late, so an app that is installed inside a slot runs without the closed defaults until then; the comment said otherwise. |
 | `0061-keep-the-policies-of-an-earlier-build.patch` | `AP-AUD-35` | A profile that a build before the mark of `0045` made lost its picked files and contacts, its shared-files choice and its level at the first boot. `app_profiles.bin` gets version 2, with the layout of 1; for a store of version 1 a profile that it names, with one of the two scopes on and not switched off, is marked before anything is closed (ADR-531). Host test `aProfileOfAnEarlierBuildKeepsItsPolicies`, red on the code before it, seven mutants, and the walk with an update from the earlier build (`FROM_OLD_BUILD`). `AppProfilesService` type-checked with a planted error. Not landed, not built. |
+| `0062-delete-only-the-profile-that-was-named.patch` | `AP-AUD-43` | Repairs `0057`: the question "Delete profile" was bound to the app and the slot, so an old question erased a newer profile of the same app in that slot. The screen reads the profile again right before the uninstall and refuses when the id is another one or there is none; the owner gets the notification of a failed uninstall. No lock spans the read and the uninstall. Host test `package-installer/test`, red on the code before it; type-checked against `out-emulator` with a planted error. Not landed, not built. |
+| `0063-count-no-hidden-user-in-an-uninstall-for-all.patch` | `AP-AUD-46` | The size of the kept data in the question for "all users" was summed over every user of the device (stock behaviour), a locked Private Space included, and in the decoy the owner. `shownUsers` is now the one list for the check of the target, the size and the search for the blocking user of `0056`: the display list without a locked Private Space. Left: the owner's list holds the decoy, so its data still counts in the owner's question, as ADR-529 accepts for the name of an app. Tested and type-checked as `0062`. Not landed, not built. |
+| `0064-tell-another-administrator-nothing-of-a-slot.patch` | `AP-AUD-47` | A secondary user who is an administrator learned from "all users" that the owner has a profile of an app: an app that only a slot holds was asked about by name, and the offer to keep the data went away (`0049`). `shownUsers` leaves out the slots of another user, and `removesFromAppSlot` reads that list. Left: data that such an administrator keeps stays in the slot too, until the slot goes or the next profile of the app is made in it. Tested and type-checked as `0062`. Not landed, not built. |
+| `0065-name-the-profile-that-a-takeover-closes.patch` | `AP-AUD-44` | Comment only. `takeOver` still closes a profile whose owner switched both scopes off (the limit of ADR-531). |
+| `0066-name-the-creation-that-closes-an-app.patch` | `AP-AUD-45` | Comment only. A creation also ends the open state of an app that was installed inside a slot. |
+| `0067-name-the-list-in-the-check-of-the-target.patch` | `AP-AUD-47` | Comment only. The check of the target asks the users of `shownUsers` for "all users" and not any user, as its comment said before `0064`. |
 
-## Open after the second delta review (2026-12-25)
+## Open after the third delta review (2026-12-25)
 
-The rows are in the App Profiles audit of the foundation repository. What stays after `0054` to `0061`:
+The rows are in the App Profiles audit of the foundation repository. What stays after `0054` to `0067`:
 
 - `0061`: a profile of an earlier build is closed when its owner had switched off both scopes, when its mark cannot be set, or
   when system_server dies between the first boot and the queued write of the marks (ADR-531). A build before `0061` reads a store
   of version 2 as empty: after a downgrade the profiles have fallback names.
 - A slot user that a failed creation could not remove is in no list, so it stays until the next boot, also when it is empty.
-- An app that is installed inside a slot runs without the closed defaults until the next boot (behaviour that `AP-AUD-40` names).
+- An app that is installed inside a slot runs without the closed defaults until the next boot or until a profile is made of it
+  (behaviour that `AP-AUD-40` and `45` name).
 
 ## Apply
 
