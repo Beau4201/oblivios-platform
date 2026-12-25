@@ -13,6 +13,7 @@ Design: ADR-449; the full record of the Tripwire patches is [`../../SOURCE.md`](
 | `0003` to `0009` | Slice 3 (ADR-472, ADR-510) and its review findings | Cache of who the photo is hidden from, path comparison, removal with the switch, the answer of the arm call, thumbnails, a stale cache answer and the order of planting; each row is in [`../../SOURCE.md`](../../SOURCE.md). Base: the tree with `0002`. Type-checked only; landed with `0002`. |
 | `0010` to `0014` | Review findings of the delta review (`TW3-REV-25`, `-26`, `-32` to `-34`) | The hidden apps are stored before the call is answered, a photo without a row is scanned, and the arm call and the plant answer to what is on disk; each row is in [`../../SOURCE.md`](../../SOURCE.md). Base: the tree with `0009`. Type-checked only; not landed. |
 | `0015` to `0019` | ADR-520 (`TW3-REV-37`, `-41`) | A renamed or moved photo is followed, hidden and counted, and a plant that was overtaken is dropped. Base: the tree with `0014`. `DecoyFile` has a host test, the rest is type-checked only; not landed. |
+| `0020` to `0027` | Delta review of 2026-12-25 (`TW3-REV-42` to `-45`, `-47`, `-51`; ADR-522) | Only the photo counts at its stored path, the walk skips `Android/data` and `obb`, a new scan is followed by its row id, video and audio queries leave it out, a new row is left out before it is told, and the path answer holds the digest (with `frameworks/base` `0055`). Base: the tree with `0019`. `DecoyFile` has a host test, the rest is type-checked only; not landed. |
 
 ## Apply
 

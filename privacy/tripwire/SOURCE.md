@@ -78,12 +78,16 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `packages-providers-mediaprovider/0017-follow-a-moved-decoy-photo.patch` | tripwire: follow a renamed or moved decoy photo (`TW3-REV-37`) | `TripwireBait` keeps the identity, finds the file before an arm or a removal and stores the new path. Base: the tree with `0016`. Not landed. |
 | `packages-providers-mediaprovider/0018-hide-and-count-the-decoy-by-row-and-number.patch` | tripwire: hide and count the decoy photo at any path (`TW3-REV-37`) | Queries also leave out its row id, downloads included; an open is counted by number and size. Base: the tree with `0017`. Not landed. |
 | `packages-providers-mediaprovider/0019-follow-the-decoy-after-the-transaction.patch` | tripwire: follow the decoy photo only after the transaction (`TW3-REV-37`) | A row trigger runs inside the transaction of a rename, before the file is moved, so the photo is looked up after the commit. Base: the tree with `0018`. Not landed. |
+| `packages-providers-mediaprovider/0020` to `0026` | tripwire: repairs of the delta review (`TW3-REV-42` to `-45`, `-47`) | Only the photo counts at its stored path; the walk moved into `DecoyFile` and skips `Android/data` and `obb`; a new scan is followed by its row id; video and audio queries leave it out; a new row is left out before it is told. Base: the tree with `0019`. Not landed. |
+| `packages-providers-mediaprovider/0027-tell-the-digest-of-the-decoy.patch` | tripwire: tell the digest of the decoy photo with its number (`TW3-REV-51`) | The path answer holds the digest. Lands with `frameworks-base/0055`. Base: the tree with `0026`. Not landed. |
 | `frameworks-base/0047-hide-the-decoy-photo-by-file-number.patch` | fix: hide the decoy photo in Files by its file number (`TW3-REV-37`) | `ExternalStorageProvider` compares the number and size where the path differs. Base: the tree with `0046`. Not landed. |
 | `frameworks-base/0048-set-the-ask-time-only-with-an-answer.patch` | fix: ask for the decoy photo again after a call without an answer (`TW3-REV-39`) | While MediaProvider gives no answer, each check asks again. Base: the tree with `0047`. Not landed. |
 | `frameworks-base/0049-keep-the-newer-answer-on-the-decoy-photo.patch` | fix: keep the newer answer on the decoy photo (`TW3-REV-40`) | The answer is stored under a short lock that is not held over the call. Base: the tree with `0048`. Not landed. |
 | `frameworks-base/0050-mark-no-app-of-a-user-marked-for-a-wipe.patch` | fix: mark no app of a user marked for a wipe (`TW3-REV-36`) | `PendingWipes`. Base: the tree with `0049`. Not landed. |
 | `frameworks-base/0051-say-what-status-the-clipboard-decoy-gets.patch` | fix: say what status the clipboard decoy gets (`TW2-REV-27`) | A comment of `ClipboardService`. Not landed. |
 | `frameworks-base/0052-say-what-is-written-when-no-channel-was-there.patch` | fix: say what is written when the old start had no channel (`TW3-REV-35`) | A comment of `UpdateLog`. Not landed. |
+| `frameworks-base/0053` to `0056`, `0058` | tripwire: repairs of the delta review (`TW3-REV-49` to `-52`) | Files leaves the photo out of the trash views, resolves its path under the volume, compares the digest (with MediaProvider `0027`) and waits after an unanswered question. Base: the tree with `0052`. Not landed. |
+| `frameworks-base/0057-say-when-the-clipboard-decoy-is-made-again.patch` | docs: say when the clipboard decoy is made again (`TW2-REV-31`) | A comment of `ClipboardService`. Not landed. |
 | `packages-providers-contactsprovider/0007-give-an-empty-cursor-for-every-uri.patch` | tripwire: an empty cursor for every URI of a served app (`TW2-REV-14`) | Base: the tree with `0006` of this project. Not landed. |
 | `packages-providers-contactsprovider/0008-answer-the-account-attributes-query.patch` | tripwire: answer the account attributes query of a served app (`TW2-REV-22`) | Base: the tree with `0007` of this project. Not landed. |
 | `packages-providers-mediaprovider/0006-answer-the-arm-call.patch` | tripwire: answer the arm call of system_server (`TW3-REV-12`) | The other half of `0028`. |
@@ -326,17 +330,34 @@ $J/java -ea -cp <out>:<jar> DecoyRowsTest
 `TripwireCoreTest: 37 tests PASSED` and `mutate.py PendingWipes.java` 10 of 10 killed
 (`TW3-REV-36`).
 
+Repairs after the delta review of 2026-12-25 (`TW3-REV-42` to `-52`, `TW2-REV-31` to `-33`; MediaProvider `0020` to
+`0027`, `frameworks-base` `0053` to `0058`; the decoy rows have no patch). Checked: `DecoyFileTest: 24 cases passed` and 13
+of 13 mutants killed; `DecoyRowsTest: 17 tests PASSED`; `fails-before` for `TW3-REV-42`, `-44`, `TW2-REV-32` and `-33`;
+`check-copies` OK; `typecheck-bait-local.sh mp` and `esp` OK and, with `--probe`, FAILED; MediaProvider `0010` to `0027`,
+`frameworks-base` `0053` to `0056` with `0058` and `0057` applied in order give the files of their source repositories byte
+for byte. No run for `-43`, `-45`, `-47`, `-49` to `-52` and `TW2-REV-31`: no test reaches `TripwireBait`, the providers or
+`ClipboardService`. MediaProvider `0027` and `frameworks-base` `0055` land together: without the digest in the answer Files
+hides a renamed photo by path only. Not run: module build, landing, emulator, hardware.
+
 Limits and assumptions:
 
 - Assumption, not measured: MediaProvider and `ExternalStorageProvider` see the same file number for the photo.
 - The walk reads the folders of apps because MediaProvider has the groups `ext_data_rw`, `ext_obb_rw` and `media_rw`
   (`ProcessList.java`) and vold makes `Android/data` group-readable (`system/vold/Utils.cpp`, `PrepareAndroidDirs`).
-- An app that takes the group rights off a folder of its own makes the walk fail there. While the photo is found at its
-  stored path or elsewhere this changes nothing; when it is not (the owner deleted it), no new photo is planted and the
+- The walk does not enter `Android/data` and `Android/obb` (`TW3-REV-44`): a photo there counts as removed, which deleting
+  it does too. Assumption, not measured: an app cannot rename the photo there across its bind mount.
+- A folder elsewhere that cannot be listed makes the walk fail: while the photo is not found, no new one is planted and the
   removal is not confirmed, so `system_server` keeps asking.
 - The walk runs under the lock of `TripwireBait`, and a removal runs on the calling thread. Its duration is not measured.
-- An open of another app costs one extra `lstat`; a file that cannot be examined is not counted by number.
-- A later file that gets the freed number with the same size would be hidden and counted as the photo.
+- An open of another app costs one extra `lstat`; a file that cannot be examined is not counted by number. An inserted row
+  costs one `lstat` on the committing thread while the switch is on. Not measured.
+- A later file that gets the freed number with the same size is counted as the photo at an open; MediaProvider leaves its
+  row out only until its digest is read, and Files compares the digest before it hides it (`TW3-REV-51`).
+- A new file with other content at the stored path is not the photo; it stays hidden by path until the next arm or switch
+  change (`TW3-REV-42`, ADR-522).
+- A query of a playlist, a genre or the album and artist views is not filtered (`TW3-REV-45`).
+- A question of Files that MediaProvider does not answer leaves the known path; before the first answer it knows none, and
+  it asks again after `DECOY_PATH_TTL_MS` (`TW3-REV-52`).
 - Accepted by the owner (ADR-520, `TW3-REV-38`): an app with write access to the folder of the photo can learn that its
   name is taken, because a create under that name gets a suffix and a move answers that it exists.
 
