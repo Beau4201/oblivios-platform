@@ -1,0 +1,40 @@
+From 17603f9ae44d112b6e730f8e6079f42fa4de43b0 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 17:33:31 +0100
+Subject: [PATCH] app-profiles: say when an app of a slot gets the closed
+ defaults (AP-AUD-40)
+
+The comment of startWithPolicies said that an app of a slot runs only with its initial policies, and named an install inside the
+slot. The method runs in reconcileOnBoot and for a removal that onPackageRemovedFromSlot handles after the app is back, so such
+an install runs without the closed defaults until one of them. The comment says so now. No code changes.
+
+Consumers: none.
+Same pattern: the comments of the other methods of the class were read against their callers; none claims more than the code does.
+No test: a comment. The host tests pass unchanged.
+---
+ .../server/appprofiles/AppProfilesController.java        | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index 1a3eee7..8c52c49 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -129,9 +129,12 @@ public final class AppProfilesController {
+     }
+ 
+     /**
+-     * ObliviOS (ADR-371): an app of a slot runs only with its initial policies. One without the mark gets the closed defaults
+-     * first: a creation that was cut off, an install inside the slot, or scopes that a crash lost. When a step fails, or the
+-     * mark cannot be read, the app is switched off and keeps its profile, data and scopes; the next boot tries again.
++     * ObliviOS (ADR-371): an app of a slot without the mark gets the closed defaults before it is started: a creation that was
++     * cut off, an install inside the slot, or scopes that a crash lost. When a step fails, or the mark cannot be read, the app
++     * is switched off and keeps its profile, data and scopes; the next boot tries again.
++     *
++     * AP-AUD-40: this runs at a boot, and for a removal that is handled after the app is back. An app that is installed inside
++     * the slot runs without the closed defaults until one of them.
+      */
+     private void startWithPolicies(String packageName, int slotUserId) {
+         try {
+-- 
+2.47.3
+

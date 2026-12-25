@@ -129,9 +129,12 @@ public final class AppProfilesController {
     }
 
     /**
-     * ObliviOS (ADR-371): an app of a slot runs only with its initial policies. One without the mark gets the closed defaults
-     * first: a creation that was cut off, an install inside the slot, or scopes that a crash lost. When a step fails, or the
-     * mark cannot be read, the app is switched off and keeps its profile, data and scopes; the next boot tries again.
+     * ObliviOS (ADR-371): an app of a slot without the mark gets the closed defaults before it is started: a creation that was
+     * cut off, an install inside the slot, or scopes that a crash lost. When a step fails, or the mark cannot be read, the app
+     * is switched off and keeps its profile, data and scopes; the next boot tries again.
+     *
+     * AP-AUD-40: this runs at a boot, and for a removal that is handled after the app is back. An app that is installed inside
+     * the slot runs without the closed defaults until one of them.
      */
     private void startWithPolicies(String packageName, int slotUserId) {
         try {
