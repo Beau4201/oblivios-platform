@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Mutation check of our part of UninstallRepository: every mutant must make a test of run.sh fail.
+Usage: mutate.py <frameworks/base with the patches>. About 20 s for each mutant."""
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = pathlib.Path(__file__).resolve().parent
+SOURCE = pathlib.Path(sys.argv[1]).resolve()
+PACKAGE = pathlib.Path("packages/PackageInstaller")
+MODEL = PACKAGE / "src/com/android/packageinstaller/v2/model"
+FILES = [MODEL / "UninstallRepository.kt", MODEL / "UninstallStages.kt", PACKAGE / "res/values/strings_app_profiles.xml"]
+
+#: what is broken, the text, how many times it stands there, which of them is changed, and its replacement
+MUTANTS = [
+    ("the target is not checked", "targetAppInfo == null || !mayNameTarget()", 1, 0, "targetAppInfo == null"),
+    ("a named locked space is asked", " || isLockedPrivateSpace(asked)", 1, 0, ""),
+    ("a user that is no profile is asked", "!isProfileOfOrSame(userManager!!, Process.myUserHandle(), asked) || ", 1, 0, ""),
+    ("a locked space counts for all users", " && !isLockedPrivateSpace(it)", 1, 0, ""),
+    ("an open space counts as locked", " && userManager!!.isQuietModeEnabled(userHandle)", 1, 0, ""),
+    ("all users needs no administrator", "EXTRA_UNINSTALL_ALL_USERS, false) && userManager.isAdminUser", 1, 0,
+     "EXTRA_UNINSTALL_ALL_USERS, false)"),
+    ("all users are all of the device", "userManager.getUsersForUiDisplay(true).map { it.userHandle }", 1, 0,
+     "userManager.getUserHandles(true)"),
+    ("a slot gets the stock question", "if (isAppSlot(uninstalledUser!!)) {", 1, 0, "if (false) {"),
+    ("all users is one profile", "!uninstallFromAllUsers && callback == null", 1, 0, "callback == null"),
+    ("a callback is taken", "!uninstallFromAllUsers && callback == null", 1, 0, "!uninstallFromAllUsers"),
+    ("an archive is taken", "&& (deleteFlags and PackageManager.DELETE_ARCHIVE) == 0\n        val profile", 1, 0,
+     "\n        val profile"),
+    ("the profile is not named", ".unicodeWrap(appLabel), profile.label", 1, 0, '.unicodeWrap(appLabel), ""'),
+    ("the owner's app is removed", "targetUser.identifier\n                )", 1, 0, "0\n                )"),
+    ("the data of a copy is kept", "&& removesFromAppSlot()\n        ) {", 1, 0, "&& false\n        ) {"),
+    ("the app learns of a failure", "val keepsProfile = appProfile != null", 1, 0, "val keepsProfile = false"),
+    ("the app does not learn that the copy is gone", "appProfile != null && status != PackageInstaller.STATUS_SUCCESS", 1, 0,
+     "appProfile != null"),
+    ("a failure is looked for in every user",
+     "        } else {\n            listOf(uninstalledUser!!)\n        }\n\n    /**\n     * @param myUserHandle", 1, 0,
+     "        } else {\n            userManager!!.getUserHandles(true)\n        }\n\n    /**\n     * @param myUserHandle"),
+    ("a failure for all is looked for in hidden users", "userManager!!.getUsersForUiDisplay(true).map { it.userHandle }", 1, 0,
+     "userManager!!.getUserHandles(true)"),
+]
+
+
+def run(source):
+    return subprocess.run(["bash", str(HERE / "run.sh"), str(source)], capture_output=True, text=True)
+
+
+if (base := run(SOURCE)).returncode:
+    print("BASELINE FAILS, no mutant counts\n" + base.stdout)
+    sys.exit(2)
+
+survived = 0
+for what, old, count, which, new in MUTANTS:
+    with tempfile.TemporaryDirectory() as d:
+        copy = pathlib.Path(d)
+        for file in FILES:
+            (copy / file).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(SOURCE / file, copy / file)
+        text = (copy / FILES[0]).read_text()
+        parts = text.split(old)
+        if len(parts) - 1 != count:
+            print(f"INVALID MUTANT (pattern count={len(parts) - 1}): {what}")
+            survived += 1
+            continue
+        (copy / FILES[0]).write_text(old.join(parts[:which + 1]) + new + old.join(parts[which + 1:]))
+        result = run(copy)
+        if result.returncode == 0:
+            print(f"SURVIVED: {what}")
+            survived += 1
+        elif "does not compile" in result.stdout or " passed" not in result.stdout:
+            print(f"INVALID MUTANT (no run): {what}\n{result.stdout[:600]}")
+            survived += 1
+
+print(f"{len(MUTANTS) - survived} of {len(MUTANTS)} mutants killed")
+sys.exit(1 if survived else 0)
