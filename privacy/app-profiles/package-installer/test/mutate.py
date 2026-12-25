@@ -17,7 +17,8 @@ FILES = [MODEL / "UninstallRepository.kt", MODEL / "UninstallStages.kt", PACKAGE
 MUTANTS = [
     ("the target is not checked", "targetAppInfo == null || !mayNameTarget()", 1, 0, "targetAppInfo == null"),
     ("a named locked space is asked", " || isLockedPrivateSpace(asked)", 1, 0, ""),
-    ("a user that is no profile is asked", "!isProfileOfOrSame(userManager!!, Process.myUserHandle(), asked) || ", 1, 0, ""),
+    ("a user that is no profile is asked", "!isProfileOfOrSame(userManager!!, Process.myUserHandle(), asked) || ", 1, 0,
+     "userManager!!.let { false } || "),
     ("a locked space counts for all users", " && !isLockedPrivateSpace(it)", 1, 0, ""),
     ("an open space counts as locked", " && userManager!!.isQuietModeEnabled(userHandle)", 1, 0, ""),
     ("all users needs no administrator", "EXTRA_UNINSTALL_ALL_USERS, false) && userManager.isAdminUser", 1, 0,
