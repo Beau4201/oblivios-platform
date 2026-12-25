@@ -30,6 +30,10 @@ import org.oblivios.tripwire.decoy.DecoyRoutes;
 import org.oblivios.tripwire.decoy.DecoyRows;
 
 public final class DecoyRowsTest {
+    // A device whose first language has another script: the letter A is not in the first bucket, and a label is no letter.
+    private static final DecoyRows.Phonebook PHONEBOOK =
+            new DecoyRows.Phonebook(key -> key.codePointAt(0), bucket -> "label " + bucket, List::of);
+
     private static int passed;
 
     public static void main(String[] args) {
@@ -57,7 +61,7 @@ public final class DecoyRowsTest {
     }
 
     private static void contactsAgreeAcrossTables(TripwirePersona p) {
-        Map<String, List<Map<String, Object>>> t = DecoyRows.contacts(p);
+        Map<String, List<Map<String, Object>>> t = DecoyRows.contacts(p, PHONEBOOK);
         List<Map<String, Object>> contacts = t.get("contacts");
         check(contacts.size() == p.contacts().size(), "one contacts row per contact");
         check(t.get("raw_contacts").size() == contacts.size(), "one raw contact per contact");
@@ -181,7 +185,7 @@ public final class DecoyRowsTest {
 
     private static void nothingNamesTheDecoy(TripwirePersona p) {
         for (Map<String, List<Map<String, Object>>> t
-                : List.of(DecoyRows.contacts(p), DecoyRows.calls(p), DecoyRows.calendar(p))) {
+                : List.of(DecoyRows.contacts(p, PHONEBOOK), DecoyRows.calls(p), DecoyRows.calendar(p))) {
             String all = t.values().stream().flatMap(List::stream).flatMap(r -> r.values().stream())
                     .map(String::valueOf).collect(Collectors.joining("|")).toLowerCase(Locale.ROOT);
             check(!all.contains("tripwire") && !all.contains("decoy") && !all.contains("oblivios"),
@@ -219,7 +223,7 @@ public final class DecoyRowsTest {
                 Map.entry("photo_id", 0L), Map.entry("add_for_all_users", 1L), Map.entry("is_business_call", 0L),
                 Map.entry("is_call_log_phone_account_migration_pending", 0L)));
         // CallLog.java names the column so, and the contacts provider projects no such column for a data row
-        for (List<Map<String, Object>> rows : List.of(DecoyRows.calls(p).get("calls"), DecoyRows.contacts(p).get("data"))) {
+        for (List<Map<String, Object>> rows : List.of(DecoyRows.calls(p).get("calls"), DecoyRows.contacts(p, PHONEBOOK).get("data"))) {
             for (Map<String, Object> row : rows) {
                 check(!row.containsKey("is_phone_account_migration_pending"), "a column that no real table has");
             }
@@ -235,18 +239,18 @@ public final class DecoyRowsTest {
                 "canModifyTimeZone", 1L, "maxReminders", 5L, "allowedReminders", "0,1"));
         Map<String, Object> person = Map.of("send_to_voicemail", 0L, "times_contacted", 0L, "pinned", 0L,
                 "starred", 0L);
-        always(DecoyRows.contacts(p), "contacts", person);
-        always(DecoyRows.contacts(p), "raw_contacts", person);
-        always(DecoyRows.contacts(p), "raw_contacts", Map.of("deleted", 0L, "dirty", 0L, "version", 1L,
+        always(DecoyRows.contacts(p, PHONEBOOK), "contacts", person);
+        always(DecoyRows.contacts(p, PHONEBOOK), "raw_contacts", person);
+        always(DecoyRows.contacts(p, PHONEBOOK), "raw_contacts", Map.of("deleted", 0L, "dirty", 0L, "version", 1L,
                 "aggregation_mode", 0L, "raw_contact_is_read_only", 0L));
         // 40 is DisplayNameSources.STRUCTURED_NAME: the decoy names come from a structured name row
-        always(DecoyRows.contacts(p), "raw_contacts", Map.of("metadata_dirty", 0L, "display_name_source", 40L));
-        always(DecoyRows.contacts(p), "contacts", Map.of("display_name_source", 40L));
-        always(DecoyRows.contacts(p), "data", person);
-        always(DecoyRows.contacts(p), "data", Map.of("is_read_only", 0L, "data_version", 0L,
+        always(DecoyRows.contacts(p, PHONEBOOK), "raw_contacts", Map.of("metadata_dirty", 0L, "display_name_source", 40L));
+        always(DecoyRows.contacts(p, PHONEBOOK), "contacts", Map.of("display_name_source", 40L));
+        always(DecoyRows.contacts(p, PHONEBOOK), "data", person);
+        always(DecoyRows.contacts(p, PHONEBOOK), "data", Map.of("is_read_only", 0L, "data_version", 0L,
                 "carrier_presence", 0L));
         // a data query gives these from the raw contact of the row, never NULL
-        always(DecoyRows.contacts(p), "data", Map.of("display_name_source", 40L, "version", 1L, "dirty", 0L));
+        always(DecoyRows.contacts(p, PHONEBOOK), "data", Map.of("display_name_source", 40L, "version", 1L, "dirty", 0L));
         passed++;
     }
 
@@ -269,7 +273,7 @@ public final class DecoyRowsTest {
             java.util.regex.Matcher column = java.util.regex.Pattern.compile("([a-z_0-9]+)(?:, -9\\))? = \\?").matcher(where);
             while (column.find()) {
                 String name = column.group(1);
-                check(DecoyRows.contacts(p).get(table).get(0).containsKey(name), path + " selects on " + name);
+                check(DecoyRows.contacts(p, PHONEBOOK).get(table).get(0).containsKey(name), path + " selects on " + name);
             }
         }
     }
@@ -296,9 +300,9 @@ public final class DecoyRowsTest {
         route(p, "phone_lookup/112", "phone_lookup", "number = ?", "112");
         // a contacts app shows its list only when the provider says it is ready
         route(p, "provider_status", "provider_status", null);
-        always(DecoyRows.contacts(p), "provider_status", Map.of("status", 0L));
-        check(DecoyRows.contacts(p).get("provider_status").size() == 1
-                && DecoyRows.contacts(p).get("provider_status").get(0).containsKey("database_creation_timestamp"),
+        always(DecoyRows.contacts(p, PHONEBOOK), "provider_status", Map.of("status", 0L));
+        check(DecoyRows.contacts(p, PHONEBOOK).get("provider_status").size() == 1
+                && DecoyRows.contacts(p, PHONEBOOK).get("provider_status").get(0).containsKey("database_creation_timestamp"),
                 "one status row with the columns of the real one");
         passed++;
     }

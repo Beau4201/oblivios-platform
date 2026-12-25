@@ -25,6 +25,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.StringJoiner;
 import java.util.TreeMap;
+import java.util.function.IntFunction;
+import java.util.function.Supplier;
+import java.util.function.ToIntFunction;
 import org.oblivios.decoy.content.TripwirePersona;
 import org.oblivios.decoy.content.surface.CalEvent;
 import org.oblivios.decoy.content.surface.Call;
@@ -47,6 +50,12 @@ public final class DecoyRows {
     // ContactsDatabaseHelper): apps filter on them, so a NULL or missing one drops every row or fails the query.
     private static final String[] PERSON_ZEROS = {"send_to_voicemail", "times_contacted", "pinned", "starred"};
 
+    /**
+     * How the contacts provider files a name in the list of people: the bucket of a sort key, the label of a bucket, and
+     * all labels, which change with the languages of the device.
+     */
+    public record Phonebook(ToIntFunction<String> bucket, IntFunction<String> label, Supplier<List<String>> labels) {}
+
     private DecoyRows() {}
 
     private static void zero(Map<String, Object> row, String... columns) {
@@ -55,7 +64,7 @@ public final class DecoyRows {
         }
     }
 
-    public static Map<String, List<Map<String, Object>>> contacts(TripwirePersona persona) {
+    public static Map<String, List<Map<String, Object>>> contacts(TripwirePersona persona, Phonebook phonebook) {
         List<Map<String, Object>> contacts = new ArrayList<>();
         List<Map<String, Object>> raw = new ArrayList<>();
         List<Map<String, Object>> data = new ArrayList<>();

@@ -27,7 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Function;
+import java.util.function.BiFunction;
 import org.oblivios.decoy.content.TripwirePersona;
 import org.oblivios.decoy.content.TripwirePersonaFactory;
 import org.oblivios.decoy.content.country.Packs;
@@ -55,13 +55,13 @@ public final class TripwireDecoy {
     /** The tables a provider serves. */
     public enum Kind {
         CONTACTS(DecoyRows::contacts),
-        CALLS(DecoyRows::calls),
-        MESSAGES(DecoyRows::messages),
-        CALENDAR(DecoyRows::calendar);
+        CALLS((persona, phonebook) -> DecoyRows.calls(persona)),
+        MESSAGES((persona, phonebook) -> DecoyRows.messages(persona)),
+        CALENDAR((persona, phonebook) -> DecoyRows.calendar(persona));
 
-        private final Function<TripwirePersona, Map<String, List<Map<String, Object>>>> mRows;
+        private final BiFunction<TripwirePersona, DecoyRows.Phonebook, Map<String, List<Map<String, Object>>>> mRows;
 
-        Kind(Function<TripwirePersona, Map<String, List<Map<String, Object>>>> rows) {
+        Kind(BiFunction<TripwirePersona, DecoyRows.Phonebook, Map<String, List<Map<String, Object>>>> rows) {
             mRows = rows;
         }
     }
@@ -107,6 +107,12 @@ public final class TripwireDecoy {
      */
     public static Optional<SQLiteDatabase> forCaller(Context context, Kind kind,
             Map<String, ? extends Collection<String>> columns, String... permissions) {
+        return forCaller(context, kind, null, columns, permissions);
+    }
+
+    /** As above, for {@link Kind#CONTACTS}, whose rows need the {@code phonebook} of the provider. */
+    public static Optional<SQLiteDatabase> forCaller(Context context, Kind kind, DecoyRows.Phonebook phonebook,
+            Map<String, ? extends Collection<String>> columns, String... permissions) {
         int uid = Binder.getCallingUid();
         if (uid == Process.myUid() || UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {
             return Optional.empty();
@@ -115,7 +121,8 @@ public final class TripwireDecoy {
         for (String permission : permissions) {
             if (context.checkCallingPermission(permission) == PackageManager.PERMISSION_GRANTED) {
                 TripwireDecoyConfig config = configFor(uid, SURFACE_PEOPLE);
-                return serves(config) ? database(context, kind, config.seed, columns) : Optional.empty();
+                return serves(config) ? database(context, kind, config.seed, phonebook, columns)
+                        : Optional.empty();
             }
         }
         return Optional.empty();
@@ -146,8 +153,8 @@ public final class TripwireDecoy {
      * stays (ADR-470). Any other failure is thrown, so that the query of a served app fails instead of reading the real
      * database. {@code columns} names, per table, what the provider may be asked for; it is fixed per kind.
      */
-    public static synchronized Optional<SQLiteDatabase> database(Context context, Kind kind, long seed,
-            Map<String, ? extends Collection<String>> columns) {
+    private static synchronized Optional<SQLiteDatabase> database(Context context, Kind kind, long seed,
+            DecoyRows.Phonebook phonebook, Map<String, ? extends Collection<String>> columns) {
         TelephonyManager phone = context.getSystemService(TelephonyManager.class);
         String simCountry = phone == null ? "" : phone.getSimCountryIso();
         ZoneId zone = ZoneId.systemDefault();
@@ -161,7 +168,7 @@ public final class TripwireDecoy {
             if (!persona.isPresent()) {
                 return Optional.empty();
             }
-            db = build(kind.mRows.apply(persona.get()), columns);
+            db = build(kind.mRows.apply(persona.get(), phonebook), columns);
             // not closed: a cursor may still read an old one; the collector closes it
             if (sDatabases.size() >= MAX_DATABASES) {
                 sDatabases.clear();
