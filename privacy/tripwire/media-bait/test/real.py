@@ -162,7 +162,7 @@ def run(what, before=(), label=""):
             FLAGS, PROVIDER_FLAGS, RESOURCES, PROVIDER, CONTENT, WORK / "sdk" / SDK]  # its ICU data is found by this name
     if group == "filing":
         jars = [jar for jar in jars if jar not in (RESOURCES, PROVIDER)]
-    command = ["bwrap", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
+    command = ["bwrap", "--die-with-parent", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
                "--symlink", "usr/lib64", "/lib64", "--ro-bind", "/etc", "/etc", "--proc", "/proc", "--dev", "/dev",
                "--ro-bind", "/home", "/home", "--bind", "/tmp", "/tmp", "--bind", str(WORK), str(WORK),
                "--bind", str(folder / "storage"), "/storage", "--chdir", str(folder / "tmp"),
@@ -173,7 +173,7 @@ def run(what, before=(), label=""):
                *[f"--add-opens=java.base/{package}=ALL-UNNAMED" for package in OPENS],
                "-cp", ":".join(map(str, jars)), MEDIA_CLASS + "Runs", test]
     log = folder / "out.txt"
-    limit = 60 + int(os.environ.get("TRIPWIRE_WALKS", 60))
+    limit = 60 + 2 * int(os.environ.get("TRIPWIRE_WALKS", 60))  # a walk takes about 2 s beside two other groups
     with open(log, "w", encoding="utf-8") as out:
         try:
             code = subprocess.run(command, stdout=out, stderr=subprocess.STDOUT, timeout=limit).returncode
