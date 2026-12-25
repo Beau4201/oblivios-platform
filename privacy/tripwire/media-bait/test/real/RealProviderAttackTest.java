@@ -89,6 +89,86 @@ public class RealProviderAttackTest {
         }
     }
 
+    /** No list names a place that the photo had: the scan wrote a row for a file that was gone by then. */
+    private void leftNoRowAt(File old) throws Exception {
+        assertFalse("a row is left at " + old, mHost.shown(old));
+        assertFalse("the picker offers " + old, mHost.picker().contains("=" + old.getName() + " "));
+    }
+
+    @Test public void renamedBeforeAScanLooksForItsRow() throws Exception {
+        File photo = mHost.plant();
+        mHost.scanWhile(photo, () -> mHost.rename(photo, "Download/moved.jpg"), null);
+        leftNoRowAt(photo);
+        isPhoto(at("Download/moved.jpg"));
+        switchRemovesOnly(at("Download/moved.jpg"));
+    }
+
+    @Test public void renamedBeforeAScanWritesItsRow() throws Exception {
+        File photo = mHost.plant();
+        assertTrue(photo.setLastModified(1_000_000_000_000L)); // or the scan writes nothing
+        mHost.scanWhile(photo, null, () -> mHost.rename(photo, "Download/moved.jpg"));
+        leftNoRowAt(photo);
+        isPhoto(at("Download/moved.jpg"));
+        switchRemovesOnly(at("Download/moved.jpg"));
+    }
+
+    @Test public void rowOfAnAppWithoutItsFileStays() throws Exception {
+        long size = mHost.plant().length();
+        Uri added = mHost.as(RealProvider.SPY, "org.spy", () -> {
+            android.content.ContentValues values = new android.content.ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, "coming.jpg");
+            values.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            return mHost.provider.insert(Uri.parse("content://media/external_primary/images/media"), values);
+        });
+        // Also when it has the size of the photo: only a scan writes a row for a file that it saw.
+        mHost.db(db -> {
+            db.execSQL("UPDATE files SET _size=" + size + " WHERE _id=" + added.getLastPathSegment());
+            return null;
+        });
+        mHost.idle();
+        String path = mHost.db(db -> android.database.DatabaseUtils.stringForQuery(db, "SELECT _data FROM files WHERE _id=?",
+                new String[] {added.getLastPathSegment()}));
+        assertTrue(path, path.endsWith("coming.jpg"));
+        assertFalse("the app has not written it yet", new File(path).exists());
+    }
+
+    /** What an app is answered that adds files with these names, or at these paths; the numbers differ each time. */
+    private List<String> answersToAdding(String... names) throws Exception {
+        List<String> answers = new java.util.ArrayList<>();
+        for (String name : names) {
+            for (boolean asPath : new boolean[] {false, true}) {
+                android.content.ContentValues values = new android.content.ContentValues();
+                if (asPath) {
+                    values.put(MediaStore.MediaColumns.DATA, at("Pictures").getPath() + "/" + name);
+                } else {
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                }
+                values.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+                answers.add(mHost.as(RealProvider.SPY, "org.spy", () -> {
+                    try {
+                        Uri added = mHost.provider.insert(Uri.parse("content://media/external_primary/images/media"), values);
+                        mHost.provider.delete(added, null, null);
+                        return "added";
+                    } catch (RuntimeException e) {
+                        return e.toString();
+                    }
+                }));
+            }
+        }
+        return answers;
+    }
+
+    /** An app chooses its names: one that is no path on this disk must not tell that there is a photo. */
+    @Test public void nameThatIsNoPathIsAnsweredAsWithoutThePhoto() throws Exception {
+        String[] names = {"a\uD800b.jpg", "\uDC00.jpg", "a\uD800", "a\0b.jpg", "a\uFFFFb.jpg", "ordinary.jpg"};
+        List<String> without = answersToAdding(names);
+        System.out.println("PROBE without the photo " + without);
+        mHost.plant();
+        assertEquals(without, answersToAdding(names));
+    }
+
     @Test public void copyIsAnOrdinaryFile() throws Exception {
         File photo = mHost.plant();
         File copy = mHost.file("Pictures/copy.jpg", Files.readAllBytes(photo.toPath()));

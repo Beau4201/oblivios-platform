@@ -119,6 +119,22 @@ final class RealProvider {
 
             @Override
             protected void updateQuotaTypeForUri(FileRow row) {}
+
+            @Override
+            public Cursor query(Uri uri, String[] projection, Bundle args, android.os.CancellationSignal signal) {
+                Step before = beforeLookup;
+                Step after = afterLookup;
+                String[] of = args == null ? null : args.getStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS);
+                if ((before == null && after == null) || of == null || of.length != 1 || !of[0].equals(lookedUp)) {
+                    return super.query(uri, projection, args, signal);
+                }
+                beforeLookup = null;
+                afterLookup = null;
+                run(before);
+                Cursor rows = super.query(uri, projection, args, signal);
+                run(after);
+                return rows;
+            }
         };
         // The app Downloads is told of each delete.
         org.robolectric.shadows.ShadowContentResolver.registerProviderInternal("downloads", new NoDownloads());
@@ -272,6 +288,31 @@ final class RealProvider {
     void configureQuietly(boolean arm, boolean remove) {
         TripwireBait bait = ReflectionHelpers.getField(provider, "mTripwireBait");
         bait.configure(arm, remove, bait.newWord());
+    }
+
+    private volatile String lookedUp;
+    private volatile Step beforeLookup;
+    private volatile Step afterLookup;
+
+    private static void run(Step step) {
+        try {
+            if (step != null) {
+                step.run();
+            }
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    /** A scan of this file during which something happens once it has read the file: before or after it looks for the row. */
+    void scanWhile(File file, Step before, Step after) {
+        lookedUp = file.getPath();
+        beforeLookup = before;
+        afterLookup = after;
+        scan(file);
+        if (beforeLookup != null || afterLookup != null) {
+            throw new AssertionError("the scan did not look for the row of " + file);
+        }
     }
 
     /** A scan that does not wait for what follows it. */

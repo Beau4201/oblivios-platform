@@ -99,9 +99,30 @@ public class RealProviderRaceTest {
         return photo;
     }
 
-    /** The row of the photo that is seen in this list and again later is a leak; without a file it is a ghost of a scan. */
+    /** When the photo lay at each path: from the start of the rename to it until the end of the rename away. */
+    private final java.util.concurrent.ConcurrentHashMap<String, long[]> mPlaces = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private File move(File photo, String to) {
+        mPlaces.put(new File(RealProvider.ROOT, to).getPath(), new long[] {System.nanoTime(), Long.MAX_VALUE});
+        File moved = mHost.rename(photo, to);
+        long[] left = mPlaces.get(photo.getPath());
+        if (left != null) left[1] = System.nanoTime();
+        return moved;
+    }
+
+    private boolean wasAt(String path, long from, long to) {
+        long[] place = mPlaces.get(path);
+        return place != null && place[0] <= to && place[1] >= from;
+    }
+
+    /**
+     * The row of the photo that is seen in this list and again later is a leak. A row that a scan leaves for a file that
+     * was renamed is no sight of the photo: any file gets one, and end() asks that none stays.
+     */
     private void galleryShows(String... always) throws Exception {
+        long from = System.nanoTime();
         java.util.Map<Long, String> shown = gallery();
+        long to = System.nanoTime();
         for (long id : shown.keySet()) {
             if (!shown.get(id).contains("/photo")) continue;
             boolean leak = false;
@@ -113,7 +134,7 @@ public class RealProviderRaceTest {
                 leak |= there && isPhoto(again);
             }
             if (there && leak) throw new AssertionError("the gallery is shown the photo in row " + id);
-            if (!there) mGlimpses.incrementAndGet();
+            if (!there && wasAt(shown.get(id), from, to)) mGlimpses.incrementAndGet();
         }
         for (String own : always) if (!shown.containsValue(RealProvider.ROOT + "/" + own)) throw new AssertionError("not shown: " + own);
         mLooks.incrementAndGet();
@@ -135,7 +156,7 @@ public class RealProviderRaceTest {
         int[] n = {0};
         String[] ends = {".jpg", ".png", ".mp4", ".mp3", ".pdf"};
         int turns = beside(() -> {
-            photo[0] = mHost.rename(photo[0], (n[0] % 2 == 0 ? "Download" : "Pictures") + "/photo" + n[0] + ends[n[0] % 5]);
+            photo[0] = move(photo[0], (n[0] % 2 == 0 ? "Download" : "Pictures") + "/photo" + n[0] + ends[n[0] % 5]);
             n[0]++;
         }, () -> galleryShows("Pictures/own.jpg"), this::pickerShows,
                 () -> mHost.provider.onFileOpenForFuse(photo[0].getPath(), photo[0].getPath(), RealProvider.SPY, 0, 0, false, false, false),
@@ -149,7 +170,7 @@ public class RealProviderRaceTest {
         int[] n = {0};
         int turns = beside(() -> {
             File old = photo[0];
-            photo[0] = mHost.rename(old, "Download/photo" + n[0] + ".jpg");
+            photo[0] = move(old, "Download/photo" + n[0] + ".jpg");
             File own = new File(RealProvider.ROOT, "Download/own.jpg");
             Files.write(own.toPath(), new byte[] {(byte) n[0], 2, 3});
             mHost.scanQuietly(own);
@@ -166,7 +187,7 @@ public class RealProviderRaceTest {
         File[] photo = {planted()};
         int[] n = {0};
         int turns = beside(() -> {
-            photo[0] = mHost.rename(photo[0], "Download/photo" + n[0] + ".jpg");
+            photo[0] = move(photo[0], "Download/photo" + n[0] + ".jpg");
             if (n[0]++ % 5 == 0) mHost.configureQuietly(true, false);
         }, () -> galleryShows(), this::pickerShows);
         try (java.util.stream.Stream<java.nio.file.Path> all = Files.walk(RealProvider.ROOT.toPath())) {
@@ -208,6 +229,8 @@ public class RealProviderRaceTest {
     private void end(File photo, int turns) throws Exception {
         if (!photo.getPath().equals(mHost.path())) throw new AssertionError("photo at " + photo + ", told " + mHost.path());
         if (!mHost.counts(photo)) throw new AssertionError("not counted");
+        long left = gallery().values().stream().filter(path -> path.contains("/photo")).count();
+        if (left > 0) throw new AssertionError(left + " rows are left at places that the photo had, after " + turns + " turns");
         mHost.scan(RealProvider.ROOT); // as the idle maintenance does
         if (gallery().values().stream().anyMatch(this::isPhoto) || mHost.picker().contains("=" + photo.getName())) throw new AssertionError("shown at the end");
         // One glimpse is a list that was made before the change and answered after it; a leak shows it each time.

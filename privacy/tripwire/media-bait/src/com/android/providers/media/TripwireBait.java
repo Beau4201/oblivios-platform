@@ -154,6 +154,9 @@ public final class TripwireBait {
          */
         void drop(@NonNull String path);
 
+        /** Drops this row when a scan wrote it, for a file of this size. */
+        void dropScanned(long row, long size);
+
         /**
          * Runs a short task in a transaction of its own. A rename moves the file inside one, before the new path can be
          * read here: in this task no rename is halfway, so the database and the disk tell the same.
@@ -711,6 +714,10 @@ public final class TripwireBait {
         if (path == null) {
             return;
         }
+        // Not when it cannot be told, and not for a folder.
+        if (Files.notExists(Paths.get(path))) {
+            BackgroundThread.getHandler().post(() -> dropLeftByScan(id, path));
+        }
         Known before;
         Known now;
         do {
@@ -742,6 +749,18 @@ public final class TripwireBait {
             // Kept on disk, and searched when it is no longer known where the photo is.
             follow(path);
         });
+    }
+
+    /**
+     * Drops the row that a scan wrote for the picture after a rename had taken the picture away. A scan reads the file
+     * before it looks for its row, so it can write one for a file that is gone, and that row would stay in the gallery
+     * until the next scan of its folder. A row that an app adds before it writes its file is not one of a scan.
+     */
+    private void dropLeftByScan(long id, String path) {
+        DecoyFile.Identity identity = sKnown.get().identity;
+        if (identity != null && Files.notExists(Paths.get(path))) {
+            mMedia.dropScanned(id, identity.size);
+        }
     }
 
     /**
