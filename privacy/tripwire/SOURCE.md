@@ -479,6 +479,9 @@ Not run: a module build, landing, emulator, hardware. Not read by a reader: `001
 
 Limits and assumptions:
 
+- Open, read in source and not run: a decoy that is dropped in the moment in which it is made, or in which an app writes a
+  file into it, can leave its folder on disk until the provider starts again and sweeps it (`TripwireDecoy.Kept.remove`,
+  `DecoyContext.folder`). It holds the decoy and what the app wrote, nothing of the owner.
 - Assumption, not measured: MediaProvider and `ExternalStorageProvider` see the same file number for the photo.
 - A question that was built just before the photo got a new row, and runs just after, can show the photo once, until the
   next notification; the photo picker keeps it until its next full sync.
