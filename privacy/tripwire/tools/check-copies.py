@@ -3,6 +3,7 @@
 """Verify byte-for-byte parity for Tripwire duplicated sources:
 1. The pure core Java files in system-server/src/ vs patches 0002 to 0010 applied.
 2. The 6 AIDL files in privacy/exit/app/src/com/android/internal/tripwire/ vs patches 0001, 0007 and 0009 applied.
+3. DecoyFile.java and TripwireBait.java in media-bait/src/ vs the MediaProvider patches applied.
 """
 import pathlib
 import subprocess
@@ -27,7 +28,17 @@ PATCH_0024 = ROOT / "patches" / "frameworks-base" / "0024-serve-one-decoy-answer
 PATCH_0025 = ROOT / "patches" / "frameworks-base" / "0025-skip-a-name-without-an-override-key.patch"
 PATCH_0026 = ROOT / "patches" / "frameworks-base" / "0026-keep-what-history-off-added-out-of-the-file.patch"
 PATCH_0027 = ROOT / "patches" / "frameworks-base" / "0027-keep-a-dismiss-of-a-closed-profile.patch"
+PATCH_0036 = ROOT / "patches" / "frameworks-base" / "0036-write-a-start-again-after-history-was-off.patch"
+PATCH_0037 = ROOT / "patches" / "frameworks-base" / "0037-drop-dismiss-marks-with-a-wiped-history.patch"
+PATCH_0041 = ROOT / "patches" / "frameworks-base" / "0041-drop-clear-marks-with-a-wiped-history.patch"
+PATCH_0043 = ROOT / "patches" / "frameworks-base" / "0043-say-what-is-written-of-a-forgotten-start.patch"
+PATCH_0050 = ROOT / "patches" / "frameworks-base" / "0050-mark-no-app-of-a-user-marked-for-a-wipe.patch"
+PATCH_0052 = ROOT / "patches" / "frameworks-base" / "0052-say-what-is-written-when-no-channel-was-there.patch"
 PATCH_0029 = ROOT / "patches" / "frameworks-base" / "0029-plant-the-decoy-photo-from-its-own-call.patch"
+PATCH_0031 = ROOT / "patches" / "frameworks-base" / "0031-tell-the-app-page-about-contact-scopes.patch"
+BAIT_RELS = ("src/com/android/providers/media/DecoyFile.java", "src/com/android/providers/media/TripwireBait.java")
+BAIT_SRC = ROOT / "media-bait"
+PATCHES_MP = ROOT / "patches" / "packages-providers-mediaprovider"
 CORE_REL = "services/core/java/com/android/server/tripwire"
 AIDL_REL = "core/java/com/android/internal/tripwire"
 
@@ -62,7 +73,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="tripwire-copies-") as td:
         for patch in (PATCH_0002, PATCH_0004, PATCH_0006, PATCH_0009, PATCH_0010,
                       PATCH_0011, PATCH_0012, PATCH_0013,
-                      PATCH_0014, PATCH_0024, PATCH_0025, PATCH_0026, PATCH_0027):
+                      PATCH_0014, PATCH_0024, PATCH_0025, PATCH_0026, PATCH_0027, PATCH_0036,
+                      PATCH_0037, PATCH_0041, PATCH_0043, PATCH_0050, PATCH_0052):
             subprocess.run(["git", "apply", *includes, str(patch)], cwd=td, check=True)
         for name in CORE_FILES:
             patched = pathlib.Path(td) / CORE_REL / name
@@ -73,7 +85,7 @@ def main():
 
     # 0001 adds the AIDL files and 0007 appends the clipboard switch to two of them
     with tempfile.TemporaryDirectory(prefix="tripwire-copies-aidl-") as td:
-        for patch in (PATCH_0001, PATCH_0007, PATCH_0009, PATCH_0029):
+        for patch in (PATCH_0001, PATCH_0007, PATCH_0009, PATCH_0029, PATCH_0031):
             subprocess.run(["git", "apply", f"--include={AIDL_REL}/*", str(patch)], cwd=td, check=True)
         for name in AIDL_FILES:
             patched = pathlib.Path(td) / AIDL_REL / name
@@ -82,11 +94,23 @@ def main():
             elif patched.read_bytes() != (EXIT_AIDL / name).read_bytes():
                 mismatches.append(f"{name}: differs between the frameworks-base patches and privacy/exit/app/src")
 
+    # every MediaProvider patch in order; one that holds neither file changes nothing here
+    with tempfile.TemporaryDirectory(prefix="tripwire-copies-media-") as td:
+        for patch in sorted(PATCHES_MP.glob("*.patch")):
+            if any(f" b/{rel}\n" in patch.read_text(encoding="utf-8") for rel in BAIT_RELS):
+                subprocess.run(["git", "apply", *(f"--include={rel}" for rel in BAIT_RELS), str(patch)], cwd=td, check=True)
+        for rel in BAIT_RELS:
+            name, patched = pathlib.Path(rel).name, pathlib.Path(td) / rel
+            if not patched.is_file():
+                mismatches.append(f"{name}: missing from the MediaProvider patches")
+            elif patched.read_bytes() != (BAIT_SRC / rel).read_bytes():
+                mismatches.append(f"{name}: differs between the MediaProvider patches and media-bait/src")
+
     if mismatches:
         for m in mismatches:
             print("FAIL:", m)
         sys.exit(1)
-    print(f"check-copies: OK ({len(CORE_FILES)} core files + {len(AIDL_FILES)} ExitApp AIDL files match byte-for-byte)")
+    print(f"check-copies: OK ({len(CORE_FILES)} core files + {len(AIDL_FILES)} ExitApp AIDL files + {len(BAIT_RELS)} MediaProvider files match byte-for-byte)")
 
 
 if __name__ == "__main__":

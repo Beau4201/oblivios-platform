@@ -1,0 +1,29 @@
+From fdebd476fe033e6becb510d3ecc3b3bf224da6b4 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 21:11:59 +0100
+Subject: [PATCH] tripwire: say what a later update writes of a forgotten start
+ (TW3-REV-29)
+
+---
+ .../core/java/com/android/server/tripwire/UpdateLog.java     | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/tripwire/UpdateLog.java b/services/core/java/com/android/server/tripwire/UpdateLog.java
+index 09f45fa..53c8680 100644
+--- a/services/core/java/com/android/server/tripwire/UpdateLog.java
++++ b/services/core/java/com/android/server/tripwire/UpdateLog.java
+@@ -93,8 +93,9 @@ public final class UpdateLog {
+     }
+ 
+     /**
+-     * History turned off: the channels and permissions of an entry stay in memory and are never written again. A later
+-     * update writes the entry with its own, and keeps the old version number it started from.
++     * History turned off: the channels and permissions of an entry stay in memory and are not written. A later update
++     * writes the entry with its own, and keeps the old version number it started from. As the start of the comparison it
++     * writes those of its channels that the old start had too (see add), so the file tells which of them that were.
+      */
+     public synchronized void forgetStored(int userId) {
+         Map<String, Entry> apps = mByUser.get(userId);
+-- 
+2.47.3
+

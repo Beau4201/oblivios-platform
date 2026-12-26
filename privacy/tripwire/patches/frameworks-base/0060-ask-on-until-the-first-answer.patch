@@ -1,0 +1,62 @@
+From bc6e483ed4761b9cf3e7f4a789abf4de798fb940 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:46:28 +0100
+Subject: [PATCH] tripwire: ask on until the first answer on the photo
+ (TW3-REV-57)
+
+A question without an answer was not repeated for a second, also before
+the first answer. The provider then knew of no photo, so a listing in that
+second showed it. The pause now holds only when an answer came before:
+what was known then is still left out.
+
+Consumers: decoy, called by isTripwireDecoy alone, which is called by
+shouldHideDocument, shouldHideInEveryListing and isTrashSupported.
+Same pattern: none, the search was for DECOY_PATH_TTL_MS.
+Kept: mDecoyPathAskedAt stays 0 until an answer and is set only with one;
+it is in memory, so a restart of the provider starts here again.
+Failures: while no question is answered, a file is still listed as if there
+were no photo. A call that fails costs one call per file until the first
+answer; the log gets one line a second.
+Tests: none, the provider has no host harness; type-checked.
+---
+ .../externalstorage/ExternalStorageProvider.java       | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index 30b360d..240b0e4 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -402,7 +402,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+ 
+     private volatile Decoy mDecoy;
+     private volatile long mDecoyPathAskedAt;
+-    // A question that got no answer is not asked again for every file of a listing.
++    // Once there was an answer, a question that got none is not asked again for every file of a listing.
+     private volatile long mDecoyAskFailedAt;
+     // Held over the store of an answer only, never over the call into MediaProvider. Two threads may both ask.
+     private final Object mDecoyStoreLock = new Object();
+@@ -410,7 +410,9 @@ public class ExternalStorageProvider extends FileSystemProvider {
+     private Decoy decoy() {
+         final long now = SystemClock.elapsedRealtime();
+         final boolean stale = mDecoyPathAskedAt == 0 || now - mDecoyPathAskedAt > DECOY_PATH_TTL_MS;
+-        if (stale && (mDecoyAskFailedAt == 0 || now - mDecoyAskFailedAt > DECOY_PATH_TTL_MS)) {
++        final boolean failedJustNow = mDecoyAskFailedAt != 0 && now - mDecoyAskFailedAt <= DECOY_PATH_TTL_MS;
++        // Before the first answer nothing is known to leave out, so each file asks again.
++        if (stale && (!failedJustNow || mDecoyPathAskedAt == 0)) {
+             try {
+                 final Bundle answer = getContext().getContentResolver()
+                         .call(MediaStore.AUTHORITY, "oblivios_tripwire_path", null, null);
+@@ -436,7 +438,9 @@ public class ExternalStorageProvider extends FileSystemProvider {
+             } catch (RuntimeException e) {
+                 // Stamped after the call: one that took long to fail would otherwise be asked again at once.
+                 mDecoyAskFailedAt = SystemClock.elapsedRealtime();
+-                Log.w(TAG, "no answer on the decoy path", e);
++                if (!failedJustNow) {
++                    Log.w(TAG, "no answer on the decoy path", e);
++                }
+             }
+         }
+         return mDecoy;
+-- 
+2.47.3
+

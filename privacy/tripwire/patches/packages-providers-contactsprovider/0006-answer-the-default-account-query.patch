@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 16:38:17 +0100
+Subject: [PATCH] fix: answer the default account query of a served app
+ (TW2-REV-10)
+
+call() answered every method of a served app with an empty bundle. The
+framework throws on that for the default account query, so a contacts
+app stopped at start. Answer "not set", which tells nothing real.
+
+Consumers: getDefaultAccountForNewContacts of ContactsContract is the
+only parser that needs a value in the bundle; an unserved app takes the
+path as before.
+Same pattern: the other call() methods stay empty; their framework
+parsers give an empty list or zero, and the URI pre-authorisation gives
+no URI.
+---
+ src/com/android/providers/contacts/ContactsProvider2.java | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
+index 81984b2..c7a79f0 100644
+--- a/src/com/android/providers/contacts/ContactsProvider2.java
++++ b/src/com/android/providers/contacts/ContactsProvider2.java
+@@ -2688,6 +2688,14 @@ public class ContactsProvider2 extends AbstractContactsProvider
+     public Bundle call(String method, String arg, Bundle extras) {
+         waitForAccess(mReadAccessLatch);
+         if (tripwireDecoy(READ_PERMISSION, WRITE_PERMISSION).isPresent()) {
++            // ObliviOS (ADR-470): the framework throws on an empty answer to this one query, and a contacts app asks it
++            // at start; "not set" tells nothing about the real accounts
++            if (DefaultAccount.QUERY_DEFAULT_ACCOUNT_FOR_NEW_CONTACTS_METHOD.equals(method)) {
++                Bundle account = new Bundle();
++                account.putInt(DefaultAccount.KEY_DEFAULT_ACCOUNT_STATE,
++                        DefaultAccountAndState.DEFAULT_ACCOUNT_STATE_NOT_SET);
++                return account;
++            }
+             return Bundle.EMPTY;
+         }
+         if (!areContactWritesEnabled()) {

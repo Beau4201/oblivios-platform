@@ -1,0 +1,373 @@
+From 0b4e5974b1e9e6d51825d6a95a6dd356abc46e85 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 20:35:56 +0100
+Subject: [PATCH] tripwire: answer a served app from a calendar of its decoy
+ (TW2-REV-41)
+
+A served app was answered from tables of our own. Held against a calendar that
+an app filled it differed in 3800 answers on 1224 questions: no column of the
+calendar beside an entry, empty texts for null, the zone UTC, empty cursors for
+reminders, colours and searches, and no error where the provider throws.
+
+TripwireCalendar is now a second calendar provider over a database in memory,
+one per served app, filled through its own insert and asked with the code that
+answers from the real calendar (ADR-533). It overrides what reaches outside a
+database: the alarms, the sync, the receiver of clock changes, the
+notifications, the accounts and the work profile.
+
+Consumers: TripwireCalendar.served is also asked by bulkInsert, update and
+delete, which only ask whether the app is served. written and applied are asked
+by insert and applyBatch; handleEmmaRequest names another method. getDatabaseHelper
+is called by onCreate of SQLiteContentProvider. initialize of CalendarProvider2
+calls registerReceiver, initCalendarAlarm and postInitialize, and the constructor
+of CalendarAlarmManager calls initializeWithContext. getWorkProfileUserId is
+called by queryWorkProfileProvider, for the enterprise addresses. scheduleSync is
+called by the helper, when it makes its tables and when it changes an old
+calendar, and by the provider when a calendar is written; notifyChange by the
+ends of the writes; getCallingPackageName by the writes of an entry, for its
+mutators, and by the check of the work profile. The constructor of
+CalendarDatabaseHelper with a context has the callers it had, getInstance and
+the tests. queryInternal, queryWorkProfileProvider, handleInstanceQuery,
+tokenizeSearchQuery, handleInstanceSearchQuery, handleEventDayQuery,
+upgradeToVersion62 and dropTables call query of a database or a builder. The
+inserts of calendarsInsert to extendedPropertiesInsert and handleInsertExceptionToRecurringEvent
+are those of the helper. fill and label are used in this change.
+Same pattern: the call log and the messages, TW2-REV-40 and -42, each in the
+repository of its provider.
+Doors: getType and isRecurrenceEvent tell nothing of a row to an app but its kind
+of address. bulkInsert, update and delete change nothing for a served app
+(ADR-474), and applyBatch is answered before insertInTransaction,
+updateInTransaction or deleteInTransaction runs. onCreate, shutdown,
+shouldSyncFor, onAccountsUpdated and dump are not reached by an app. There is no
+call and no openFile.
+Kept: mLast is written while the decoy is made and only read after. mContext and
+mCalendarAlarm are those of the second provider. sWritten counts the rows that
+served apps were told they wrote, from 0 after a restart; it is atomic.
+sInstancesProjectionMap is private again. A decoy lives in memory until the day,
+the zone, the languages or the country change, 32 are kept, or the process ends.
+States: Tripwire turned off: the next call gets the real calendar. A new zone
+makes a new decoy, so it needs no receiver. A device without a country pack gets
+the real calendar (ADR-470). The calendar app removed by the owner: the decoy has
+the name of the provider.
+Failures: NameNotFoundException of the calendar app takes the name of the
+provider. A decoy that cannot be made or asked throws to the app, and no real
+entry is told.
+Tests: decoy-provider/test/CalendarTwinTest in the package, on the real provider:
+9 tests, 1224 questions without a difference.
+---
+ AndroidManifest.xml                           |   5 +
+ .../calendar/CalendarDatabaseHelper.java      |   7 +-
+ .../providers/calendar/CalendarProvider2.java |  26 +--
+ .../providers/calendar/TripwireCalendar.java  | 154 +++++++++++++++---
+ 4 files changed, 153 insertions(+), 39 deletions(-)
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index ed1fc1a..1e0ed8b 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -46,6 +46,11 @@
+     <uses-permission android:name="org.oblivios.permission.READ_TRIPWIRE_DECOY_CONFIG" />
+     <uses-permission android:name="org.oblivios.permission.REPORT_TRIPWIRE" />
+ 
++    <!-- ObliviOS Tripwire (ADR-533): the decoy calendar has the name of the calendar app -->
++    <queries>
++        <package android:name="com.android.calendar" />
++    </queries>
++
+     <application android:label="@string/calendar_storage"
+                  android:allowBackup="false"
+                  android:icon="@drawable/app_icon"
+diff --git a/src/com/android/providers/calendar/CalendarDatabaseHelper.java b/src/com/android/providers/calendar/CalendarDatabaseHelper.java
+index b96dada..f5caa34 100644
+--- a/src/com/android/providers/calendar/CalendarDatabaseHelper.java
++++ b/src/com/android/providers/calendar/CalendarDatabaseHelper.java
+@@ -316,7 +316,12 @@ import java.util.TimeZone;
+      * {@link #getInstance(android.content.Context)} instead.
+      */
+     /* package */ CalendarDatabaseHelper(Context context) {
+-        super(context, DATABASE_NAME, null, DATABASE_VERSION);
++        // ObliviOS (ADR-533): the name moved to the caller, for the decoy calendar without a file
++        this(context, DATABASE_NAME);
++    }
++
++    CalendarDatabaseHelper(Context context, String name) {
++        super(context, name, null, DATABASE_VERSION);
+         if (LOGD) Log.d(TAG, "Creating OpenHelper");
+ 
+         mSyncState = new SyncStateContentProviderHelper();
+diff --git a/src/com/android/providers/calendar/CalendarProvider2.java b/src/com/android/providers/calendar/CalendarProvider2.java
+index 2f206c9..13fc6f2 100644
+--- a/src/com/android/providers/calendar/CalendarProvider2.java
++++ b/src/com/android/providers/calendar/CalendarProvider2.java
+@@ -887,7 +887,7 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+ 
+         // ObliviOS Tripwire (ADR-470): asked while the Binder caller is still known, and before the
+         // statistics, so that a failure leaves no operation open
+-        final Optional<SQLiteDatabase> decoy =
++        final Optional<TripwireCalendar> decoy =
+                 TripwireCalendar.served(this, Manifest.permission.READ_CALENDAR);
+ 
+         // Note don't use mCallingUid here. That's only used by mutation functions.
+@@ -896,10 +896,9 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+         mStats.incrementQueryStats(callingUid);
+         final long identity = clearCallingIdentityInternal();
+         try {
+-            return decoy.isPresent()
+-                    ? TripwireCalendar.query(decoy.get(), uri, projection, selection, selectionArgs,
+-                            sortOrder)
+-                    : queryInternal(uri, projection, selection, selectionArgs, sortOrder, callingUid);
++            // ObliviOS Tripwire (ADR-533): the decoy calendar answers with this same code
++            return (decoy.isPresent() ? decoy.get() : this)
++                    .queryInternal(uri, projection, selection, selectionArgs, sortOrder, callingUid);
+         } finally {
+             restoreCallingIdentityInternal(identity);
+             mStats.finishOperation(callingUid);
+@@ -2323,9 +2322,11 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+         // ObliviOS Tripwire (ADR-474): the operations of a served app are not applied, so none of
+         // them reaches insert, update or delete below. Read access counts too: the batch below
+         // queries under the provider's own identity, so an assert would test the real rows
+-        if (TripwireCalendar.served(this, Manifest.permission.READ_CALENDAR).isPresent()
+-                || TripwireCalendar.served(this, Manifest.permission.WRITE_CALENDAR).isPresent()) {
+-            return TripwireCalendar.applied(operations);
++        final Optional<TripwireCalendar> decoy =
++                TripwireCalendar.served(this, Manifest.permission.READ_CALENDAR)
++                        .or(() -> TripwireCalendar.served(this, Manifest.permission.WRITE_CALENDAR));
++        if (decoy.isPresent()) {
++            return decoy.get().applied(operations);
+         }
+         final int callingUid = Binder.getCallingUid();
+         mCallingUid.set(callingUid);
+@@ -2340,8 +2341,10 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+ 
+     @Override
+     public Uri insert(Uri uri, ContentValues values) {
+-        if (TripwireCalendar.served(this, Manifest.permission.WRITE_CALENDAR).isPresent()) {
+-            return TripwireCalendar.written(uri);
++        final Optional<TripwireCalendar> decoy =
++                TripwireCalendar.served(this, Manifest.permission.WRITE_CALENDAR);
++        if (decoy.isPresent()) {
++            return decoy.get().written(uri);
+         }
+         if (!applyingBatch()) {
+             mCallingUid.set(Binder.getCallingUid());
+@@ -4948,8 +4951,7 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+     private static final int ENTERPRISE_INSTANCES_SEARCH_BY_DAY = 40;
+ 
+     private static final UriMatcher sUriMatcher = new UriMatcher(UriMatcher.NO_MATCH);
+-    // ObliviOS Tripwire (ADR-470): read by TripwireCalendar, as the two maps below it are
+-    static final HashMap<String, String> sInstancesProjectionMap;
++    private static final HashMap<String, String> sInstancesProjectionMap;
+     private static final HashMap<String, String> sColorsProjectionMap;
+     protected static final HashMap<String, String> sCalendarsProjectionMap;
+     protected static final HashMap<String, String> sEventsProjectionMap;
+diff --git a/src/com/android/providers/calendar/TripwireCalendar.java b/src/com/android/providers/calendar/TripwireCalendar.java
+index c778c6d..14715da 100644
+--- a/src/com/android/providers/calendar/TripwireCalendar.java
++++ b/src/com/android/providers/calendar/TripwireCalendar.java
+@@ -4,70 +4,132 @@
+ 
+ package com.android.providers.calendar;
+ 
++import android.accounts.Account;
++import android.content.BroadcastReceiver;
+ import android.content.ContentProvider;
+ import android.content.ContentProviderOperation;
+ import android.content.ContentProviderResult;
+ import android.content.ContentUris;
+-import android.database.Cursor;
+-import android.database.MatrixCursor;
+-import android.database.sqlite.SQLiteDatabase;
++import android.content.ContentValues;
++import android.content.Context;
++import android.content.ContextWrapper;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
+ import android.net.Uri;
+ import android.os.Binder;
++import android.os.UserHandle;
++import android.provider.CalendarContract;
++import android.provider.CalendarContract.Calendars;
++import android.provider.CalendarContract.Events;
+ 
+-import org.oblivios.tripwire.decoy.DecoyRoutes;
++import org.oblivios.decoy.content.TripwirePersona;
++import org.oblivios.decoy.content.surface.CalEvent;
+ import org.oblivios.tripwire.decoy.TripwireDecoy;
+ 
+ import java.util.List;
+-import java.util.Map;
+ import java.util.Optional;
++import java.util.TimeZone;
+ import java.util.concurrent.atomic.AtomicLong;
+ 
+-/** ObliviOS Tripwire (ADR-470): what the calendar provider asks before it answers a caller. */
+-final class TripwireCalendar {
++/**
++ * ObliviOS Tripwire (ADR-470, ADR-533): the calendar of the decoy, a second calendar provider over a
++ * database in memory. It is filled as an app fills a calendar and asked with the code that answers
++ * from the real one, so both answer alike. It reaches nothing outside itself: no alarm, no sync, no
++ * receiver, no notification.
++ */
++final class TripwireCalendar extends CalendarProvider2 {
++    // the calendar app of the phone, which made the calendar and wrote the entries
++    private static final String APP = "com.android.calendar";
++    private static final int COLOR = 0xFF2952A3;
++
+     // the row ids a served app is told it has written
+-    private static final AtomicLong sWritten = new AtomicLong(1000);
++    private static final AtomicLong sWritten = new AtomicLong();
+ 
+-    private TripwireCalendar() {}
++    private long mLast;
++
++    private TripwireCalendar(Context context, TripwirePersona persona) {
++        attachInfo(new ContextWrapper(context) {
++            @Override
++            public Intent registerReceiver(BroadcastReceiver receiver, IntentFilter filter) {
++                return null;  // it would hold on to this decoy for good; a new time zone makes a new one
++            }
++        }, null);
++        fill(persona);
++    }
+ 
+     /**
+-     * The decoy tables that answer this caller in place of the calendar, or empty when the call goes on as
++     * The decoy calendar that answers this caller in place of the real one, or empty when the call goes on as
+      * today. Counts one served call. Asks the Binder caller, so a provider calls it before it clears its calling
+      * identity; under a cleared identity nothing is served.
+      */
+-    static Optional<SQLiteDatabase> served(ContentProvider provider, String permission) {
++    static Optional<TripwireCalendar> served(ContentProvider provider, String permission) {
+         // ObliviOS (ADR-470): the provider also queries itself under its own identity (TW2-REV-07)
+         String caller = TripwireDecoy.callingPackage(provider);
+         if (caller == null) {
+             return Optional.empty();
+         }
+-        Optional<SQLiteDatabase> decoy = TripwireDecoy.forCaller(provider.getContext(),
+-                TripwireDecoy.Kind.CALENDAR,
+-                Map.of("calendars", CalendarProvider2.sCalendarsProjectionMap.keySet(),
+-                        "events", CalendarProvider2.sEventsProjectionMap.keySet(),
+-                        "instances", CalendarProvider2.sInstancesProjectionMap.keySet()), permission);
++        Context context = provider.getContext();
++        Optional<TripwireCalendar> decoy = TripwireDecoy.forCaller(context, TripwireCalendar.class,
++                persona -> new TripwireCalendar(context, persona), permission);
+         if (decoy.isPresent()) {
+             TripwireDecoy.report(Binder.getCallingUid(), caller, TripwireDecoy.CHANNEL_CALENDAR);
+         }
+         return decoy;
+     }
+ 
+-    /** A served query: the routed decoy rows, or an empty cursor for a URI without a route. */
+-    static Cursor query(SQLiteDatabase decoy, Uri uri, String[] projection, String selection,
+-            String[] selectionArgs, String sortOrder) {
+-        DecoyRoutes.Route route = DecoyRoutes.calendar(uri.getPathSegments());
+-        if (route == null) {
+-            return new MatrixCursor(projection != null ? projection : new String[0]);
++    /** A calendar without an account, and the days off in it. */
++    private void fill(TripwirePersona persona) {
++        String name = label();
++        ContentValues calendar = new ContentValues();
++        calendar.put(Calendars.ACCOUNT_NAME, name);
++        calendar.put(Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL);
++        calendar.put(Calendars.OWNER_ACCOUNT, name);
++        calendar.put(Calendars.NAME, name);
++        calendar.put(Calendars.CALENDAR_DISPLAY_NAME, name);
++        calendar.put(Calendars.CALENDAR_COLOR, COLOR);
++        calendar.put(Calendars.CALENDAR_ACCESS_LEVEL, Calendars.CAL_ACCESS_OWNER);
++        calendar.put(Calendars.CALENDAR_TIME_ZONE, TimeZone.getDefault().getID());
++        calendar.put(Calendars.SYNC_EVENTS, 1);
++        calendar.put(Calendars.VISIBLE, 1);
++        long id = ContentUris.parseId(insert(Calendars.CONTENT_URI.buildUpon()
++                .appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
++                .appendQueryParameter(Calendars.ACCOUNT_NAME, name)
++                .appendQueryParameter(Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL)
++                .build(), calendar));
++        for (CalEvent event : persona.events()) {
++            ContentValues values = new ContentValues();
++            values.put(Events.CALENDAR_ID, id);
++            values.put(Events.TITLE, event.title());
++            values.put(Events.DTSTART, event.start().toEpochMilli());
++            values.put(Events.DTEND, event.end().toEpochMilli());
++            // every entry of the persona is a day off or more of them; the provider takes those in UTC
++            values.put(Events.EVENT_TIMEZONE, "UTC");
++            values.put(Events.ALL_DAY, 1);
++            mLast = ContentUris.parseId(insert(Events.CONTENT_URI, values));
+         }
+-        return TripwireDecoy.query(decoy, route, projection, selection, selectionArgs, sortOrder, null);
++    }
++
++    /** The name of the calendar app in the language of the phone, or of this provider where the owner removed that app. */
++    private String label() {
++        PackageManager packages = getContext().getPackageManager();
++        ApplicationInfo app;
++        try {
++            app = packages.getApplicationInfo(APP, 0);
++        } catch (PackageManager.NameNotFoundException e) {
++            app = getContext().getApplicationInfo();
++        }
++        return packages.getApplicationLabel(app).toString();
+     }
+ 
+     /** The success a served app is told after a write that changed nothing (ADR-474). */
+-    static Uri written(Uri uri) {
+-        return ContentUris.withAppendedId(uri, sWritten.incrementAndGet());
++    Uri written(Uri uri) {
++        return ContentUris.withAppendedId(uri, mLast + sWritten.incrementAndGet());
+     }
+ 
+     /** What a served app is told of a batch that changed nothing: a new row for an insert, one row otherwise. */
+-    static ContentProviderResult[] applied(List<ContentProviderOperation> operations) {
++    ContentProviderResult[] applied(List<ContentProviderOperation> operations) {
+         ContentProviderResult[] results = new ContentProviderResult[operations.size()];
+         for (int i = 0; i < results.length; i++) {
+             ContentProviderOperation operation = operations.get(i);
+@@ -76,4 +138,44 @@ final class TripwireCalendar {
+         }
+         return results;
+     }
++
++    @Override
++    protected CalendarDatabaseHelper getDatabaseHelper(Context context) {
++        return new CalendarDatabaseHelper(context, null /* in memory */) {
++            @Override
++            void scheduleSync(Account account, boolean uploadChangesOnly, String url) {}
++        };
++    }
++
++    @Override
++    protected void initCalendarAlarm() {
++        mCalendarAlarm = new CalendarAlarmManager(getContext()) {
++            @Override
++            protected void initializeWithContext(Context context) {
++                // no alarm manager: it sets no alarm. An entry with a reminder would need more: checkNextAlarm
++                // cancels the pending check of the real provider
++                mContext = context;
++            }
++        };
++    }
++
++    /** What the real provider does in a thread of its own, without the accounts: this calendar has none. */
++    @Override
++    protected void postInitialize() {
++        doUpdateTimezoneDependentFields();
++    }
++
++    @Override
++    protected void notifyChange(boolean syncToNetwork) {}
++
++    @Override
++    protected String getCallingPackageName() {
++        return APP;
++    }
++
++    /** The work profile holds the owner's calendar: a served app is told what a phone without one tells it. */
++    @Override
++    protected int getWorkProfileUserId() {
++        return UserHandle.USER_NULL;
++    }
+ }
+-- 
+2.47.3
+

@@ -1,0 +1,146 @@
+From 5cd18fa586ef6f5a679b9b7c874da1a9c81c0870 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 22:06:33 +0100
+Subject: [PATCH] tripwire: find the decoy photo as a file
+
+A rename or move of the photo or of its folder lost it, because it was known by
+its path only. DecoyFile answers where it is now from the file number, the size
+and the digest of what was written (ADR-520). It throws when that cannot be
+told, so that nothing is planted or reported as removed on a guess. The next
+commit gives it its caller.
+
+Consumers: none yet; find is new and TripwireBait calls it from the next commit.
+Same pattern: no other place looks for the file.
+Doors: none, a pure class without android imports.
+Kept: nothing. Failures: unmounted, an unreadable candidate or a failed walk
+throw.
+Tests: privacy/tripwire/media-bait/test in oblivios-platform.
+---
+ .../android/providers/media/DecoyFile.java    | 115 ++++++++++++++++++
+ 1 file changed, 115 insertions(+)
+ create mode 100644 src/com/android/providers/media/DecoyFile.java
+
+diff --git a/src/com/android/providers/media/DecoyFile.java b/src/com/android/providers/media/DecoyFile.java
+new file mode 100644
+index 0000000..1beb4bb
+--- /dev/null
++++ b/src/com/android/providers/media/DecoyFile.java
+@@ -0,0 +1,115 @@
++/*
++ * Copyright (C) 2026 ObliviOS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.providers.media;
++
++import java.io.IOException;
++import java.util.List;
++
++/**
++ * ObliviOS (ADR-520): where the decoy photo is now. It is known by the file number, the size and the digest of what was
++ * written, so that a rename or a move does not lose it.
++ */
++final class DecoyFile {
++    static final class Identity {
++        final long number;
++        final long size;
++        final String sha256;
++
++        Identity(long number, long size, String sha256) {
++            this.number = number;
++            this.size = size;
++            this.sha256 = sha256;
++        }
++    }
++
++    static final class Stat {
++        final long number;
++        final long size;
++
++        Stat(long number, long size) {
++            this.number = number;
++            this.size = size;
++        }
++    }
++
++    interface Disk {
++        boolean mounted();
++
++        /** Null when no regular file is there. */
++        Stat stat(String path) throws IOException;
++
++        String sha256(String path) throws IOException;
++
++        /** Every regular file of this size on the primary volume. */
++        List<String> ofSize(long size) throws IOException;
++    }
++
++    private DecoyFile() {}
++
++    /** Where the photo is now; null when it is nowhere. Throws when that cannot be told. */
++    static String find(Disk disk, Identity identity, String stored, List<String> hints) throws IOException {
++        if (!disk.mounted()) {
++            throw new IOException("storage not mounted");
++        }
++        // Whatever lies at the stored path is taken for the photo, as before.
++        if (stored != null && disk.stat(stored) != null) {
++            return stored;
++        }
++        if (identity == null) {
++            return null;
++        }
++        Search search = new Search(disk, identity);
++        for (String path : hints) {
++            if (search.isPhoto(path)) {
++                return path;
++            }
++        }
++        for (String path : disk.ofSize(identity.size)) {
++            if (search.isPhoto(path)) {
++                return path;
++            }
++        }
++        // A file that could not be read may be the photo: it is not said to be gone.
++        if (search.unread != null) {
++            throw search.unread;
++        }
++        return null;
++    }
++
++    private static final class Search {
++        private final Disk mDisk;
++        private final Identity mIdentity;
++        IOException unread;
++
++        Search(Disk disk, Identity identity) {
++            mDisk = disk;
++            mIdentity = identity;
++        }
++
++        boolean isPhoto(String path) {
++            try {
++                Stat stat = mDisk.stat(path);
++                // The digest keeps a reused file number from naming a file of the owner; it is read last.
++                return stat != null && stat.number == mIdentity.number && stat.size == mIdentity.size
++                        && mIdentity.sha256.equals(mDisk.sha256(path));
++            } catch (IOException e) {
++                unread = e;
++                return false;
++            }
++        }
++    }
++}
+-- 
+2.47.3
+

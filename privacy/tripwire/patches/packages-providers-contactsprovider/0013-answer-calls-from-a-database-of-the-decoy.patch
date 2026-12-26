@@ -1,0 +1,401 @@
+From 54208c76253e863fce10742cb5b5d9a58bda5c30 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 20:35:54 +0100
+Subject: [PATCH] tripwire: answer a served app from a call log of its decoy
+ (TW2-REV-40)
+
+A served app was answered from a table of our own. Held against calls that
+Telecom and the phone app wrote it differed in 648 answers on 134 questions: no
+SIM, no country, no place, no formatted number, every call already seen, other
+columns and no error where the provider throws.
+
+TripwireCallLog is now a call log database in memory, one per served app, and
+queryInternal is handed that database or the real one (ADR-533). The locations
+of calls come from an empty database in memory. A missing call picture has the
+words of the provider.
+
+Consumers: TripwireCallLog.served is also asked by delete of
+CallComposerLocationProvider and by bulkInsert, update and delete of
+CallLogProvider, which only ask whether the app is served. queryInternal of
+CallLogProvider is called by query alone; the ones in ContactsProvider2
+(deleteData, query, queryInternal) are its own method. examineEmptyCursorCause
+reads the cursor that it is given and no database. written is asked by insert of
+both providers; the word in ContactsProvider2 is another variable. The sites of
+served in ContactsProvider2 (getType among them) and TripwirePeople are local
+names of the people. insertInternal, copyEntriesFromCursor, updateDirectories
+and getPinyinNameLookupKeys call insert of a database, a set or a list.
+onCreate of ContactsProvider2 and ScopedContactsProvider and
+syncCallComposerPics, which opens pictures as the provider itself, do not change.
+query, person, log and write are used in this change.
+queryTripwireDecoy had one caller, query.
+Same pattern: the calendar and the messages, TW2-REV-41 and -42, each in the
+repository of its provider.
+Doors: getType of both providers answers from the address alone. update and
+delete of both, bulkInsert and applyBatch, whose operations come back to these
+methods as calls of the app, change nothing for a served app (ADR-474). call is
+for the uid of the provider. setMinMatchForTest, getMinMatchForTest,
+getCallLogDatabaseHelperForTest, setCallLogDatabaseHelperForTest and
+getBroadcastReceiverForTest are for tests; shutdown and dump tell an app nothing.
+VoicemailContentProvider gives an app without the system permission its own rows.
+Kept: mLast is final. sWritten counts the rows that served apps were told they
+wrote, from 0 after a restart; it is atomic. mDecoyHelper is made in onCreate and
+stays empty. A decoy lives in memory until the day, the SIM, the languages, the
+zone or the country change, 32 are kept, or the process ends; nothing is on disk.
+States: Tripwire turned off: the next call gets the real log. Without a SIM the
+calls name SIM 1, the number of the first one. A device without a country pack
+gets the real calls (ADR-470).
+Failures: a decoy that cannot be made or asked throws to the app, and no real
+call is told.
+Tests: decoy-provider/test/CallsTwinTest in the package, on the real providers:
+12 tests, 134 questions without a difference.
+---
+ .../CallComposerLocationProvider.java         |  21 +--
+ .../providers/contacts/CallLogProvider.java   |  54 +++-----
+ .../providers/contacts/TripwireCallLog.java   | 121 ++++++++++++++++--
+ 3 files changed, 137 insertions(+), 59 deletions(-)
+
+diff --git a/src/com/android/providers/contacts/CallComposerLocationProvider.java b/src/com/android/providers/contacts/CallComposerLocationProvider.java
+index c39f176..7ca8a9a 100644
+--- a/src/com/android/providers/contacts/CallComposerLocationProvider.java
++++ b/src/com/android/providers/contacts/CallComposerLocationProvider.java
+@@ -27,7 +27,6 @@ import android.content.ContentValues;
+ import android.content.Context;
+ import android.content.UriMatcher;
+ import android.database.Cursor;
+-import android.database.MatrixCursor;
+ import android.database.sqlite.SQLiteDatabase;
+ import android.database.sqlite.SQLiteOpenHelper;
+ import android.database.sqlite.SQLiteQueryBuilder;
+@@ -44,6 +43,7 @@ import com.android.providers.contacts.util.PccAwareUidComparator;
+ import com.android.providers.contacts.util.SelectionBuilder;
+ 
+ import java.util.Objects;
++import java.util.Optional;
+ 
+ public class CallComposerLocationProvider extends ContentProvider {
+     private static final String TAG = CallComposerLocationProvider.class.getSimpleName();
+@@ -82,10 +82,13 @@ public class CallComposerLocationProvider extends ContentProvider {
+     }
+ 
+     private OpenHelper mOpenHelper;
++    /** ObliviOS (ADR-533): no decoy call has a location, so a served app asks an empty table. */
++    private OpenHelper mDecoyHelper;
+ 
+     @Override
+     public boolean onCreate() {
+         mOpenHelper = new OpenHelper(getContext(), DB_NAME, null, VERSION);
++        mDecoyHelper = new OpenHelper(getContext(), null /* in memory */, null, VERSION);
+         return true;
+     }
+ 
+@@ -94,12 +97,6 @@ public class CallComposerLocationProvider extends ContentProvider {
+     public Cursor query(@NonNull Uri uri, @Nullable String[] projection, @Nullable String selection,
+             @Nullable String[] selectionArgs, @Nullable String sortOrder) {
+         enforceAccessRestrictions();
+-        // ObliviOS Tripwire (ADR-470): the decoy calls have no location
+-        if (TripwireCallLog.served(this, Manifest.permission.READ_CALL_LOG).isPresent()) {
+-            return new MatrixCursor(projection != null ? projection : new String[] {
+-                    CallLog.Locations._ID, CallLog.Locations.LATITUDE,
+-                    CallLog.Locations.LONGITUDE});
+-        }
+         final SQLiteQueryBuilder qb = new SQLiteQueryBuilder();
+         qb.setTables(TABLE_NAME);
+         qb.setStrict(true);
+@@ -117,7 +114,9 @@ public class CallComposerLocationProvider extends ContentProvider {
+                 throw new IllegalArgumentException("Provided URI is not supported for query.");
+         }
+ 
+-        final SQLiteDatabase db = mOpenHelper.getReadableDatabase();
++        final boolean served =
++                TripwireCallLog.served(this, Manifest.permission.READ_CALL_LOG).isPresent();
++        final SQLiteDatabase db = (served ? mDecoyHelper : mOpenHelper).getReadableDatabase();
+         return qb.query(db, projection, selectionBuilder.build(), selectionArgs, null,
+                 null, sortOrder, null);
+     }
+@@ -140,8 +139,10 @@ public class CallComposerLocationProvider extends ContentProvider {
+     @Override
+     public Uri insert(@NonNull Uri uri, @Nullable ContentValues values) {
+         enforceAccessRestrictions();
+-        if (TripwireCallLog.served(this, Manifest.permission.WRITE_CALL_LOG).isPresent()) {
+-            return TripwireCallLog.written(CallLog.Locations.CONTENT_URI);
++        Optional<TripwireCallLog> decoy =
++                TripwireCallLog.served(this, Manifest.permission.WRITE_CALL_LOG);
++        if (decoy.isPresent()) {
++            return decoy.get().written(CallLog.Locations.CONTENT_URI);
+         }
+         long id = mOpenHelper.getWritableDatabase().insert(TABLE_NAME, null, values);
+         return ContentUris.withAppendedId(CallLog.Locations.CONTENT_URI, id);
+diff --git a/src/com/android/providers/contacts/CallLogProvider.java b/src/com/android/providers/contacts/CallLogProvider.java
+index 3fa9b4a..c23098e 100644
+--- a/src/com/android/providers/contacts/CallLogProvider.java
++++ b/src/com/android/providers/contacts/CallLogProvider.java
+@@ -39,7 +39,6 @@ import android.content.OperationApplicationException;
+ import android.content.UriMatcher;
+ import android.database.Cursor;
+ import android.database.DatabaseUtils;
+-import android.database.MatrixCursor;
+ import android.database.sqlite.SQLiteDatabase;
+ import android.database.sqlite.SQLiteQueryBuilder;
+ import android.database.sqlite.SQLiteTokenizer;
+@@ -98,8 +97,6 @@ import java.util.Set;
+ import java.util.UUID;
+ import java.util.concurrent.CountDownLatch;
+ import java.util.stream.Collectors;
+-import org.oblivios.tripwire.decoy.DecoyRoutes;
+-import org.oblivios.tripwire.decoy.TripwireDecoy;
+ 
+ /**
+  * Call log content provider.
+@@ -488,36 +485,18 @@ public class CallLogProvider extends ContentProvider {
+ 
+         mStats.incrementQueryStats(callingUid);
+         try {
+-            Optional<SQLiteDatabase> decoy =
++            // ObliviOS (ADR-533): a served app is answered from the decoy calls
++            Optional<TripwireCallLog> decoy =
+                     TripwireCallLog.served(this, Manifest.permission.READ_CALL_LOG);
+-            return decoy.isPresent()
+-                    ? queryTripwireDecoy(decoy.get(), uri, projection, selection, selectionArgs,
+-                            sortOrder)
+-                    : queryInternal(uri, projection, selection, selectionArgs, sortOrder,
+-                            callingUid);
++            return queryInternal(decoy.isPresent() ? decoy.get() : mDbHelper, uri, projection,
++                    selection, selectionArgs, sortOrder, callingUid);
+         } finally {
+             mStats.finishOperation(callingUid);
+         }
+     }
+ 
+-    /**
+-     * ObliviOS Tripwire (ADR-470): only the routed decoy rows answer a served app, anything else
+-     * is an empty cursor.
+-     */
+-    private Cursor queryTripwireDecoy(SQLiteDatabase decoy, Uri uri, String[] projection,
+-            String selection, String[] selectionArgs, String sortOrder) {
+-        DecoyRoutes.Route route = DecoyRoutes.calls(uri.getPathSegments());
+-        if (route == null) {
+-            return new MatrixCursor(projection != null
+-                    ? projection : sCallsProjectionMap.keySet().toArray(new String[0]));
+-        }
+-        final int limit = getIntParam(uri, Calls.LIMIT_PARAM_KEY, 0);
+-        return TripwireDecoy.query(decoy, route, projection, selection, selectionArgs, sortOrder,
+-                limit > 0 ? getIntParam(uri, Calls.OFFSET_PARAM_KEY, 0) + "," + limit : null);
+-    }
+-
+-    private Cursor queryInternal(Uri uri, String[] projection, String selection,
+-            String[] selectionArgs, String sortOrder, int uid) {
++    private Cursor queryInternal(CallLogDatabaseHelper dbHelper, Uri uri, String[] projection,
++            String selection, String[] selectionArgs, String sortOrder, int uid) {
+         if (VERBOSE_LOGGING) {
+             Log.v(TAG, "query: uri=" + uri + "  projection=" + Arrays.toString(projection) +
+                     "  selection=[" + selection + "]  args=" + Arrays.toString(selectionArgs) +
+@@ -597,7 +576,7 @@ public class CallLogProvider extends ContentProvider {
+             limitClause = offset + "," + limit;
+         }
+ 
+-        final SQLiteDatabase db = mDbHelper.getReadableDatabase();
++        final SQLiteDatabase db = dbHelper.getReadableDatabase();
+         if (VERBOSE_LOGGING) {
+             Log.v(TAG, "projectionMap=" + qb.getProjectionMap()
+                     + ", projection=" + Arrays.toString(projection)
+@@ -770,8 +749,10 @@ public class CallLogProvider extends ContentProvider {
+ 
+         mStats.incrementInsertStats(callingUid, applyingBatch());
+         try {
+-            if (TripwireCallLog.served(this, Manifest.permission.WRITE_CALL_LOG).isPresent()) {
+-                return TripwireCallLog.written(uri);
++            Optional<TripwireCallLog> decoy =
++                    TripwireCallLog.served(this, Manifest.permission.WRITE_CALL_LOG);
++            if (decoy.isPresent()) {
++                return decoy.get().written(uri);
+             }
+             return insertInternal(uri, values);
+         } finally {
+@@ -892,20 +873,19 @@ public class CallLogProvider extends ContentProvider {
+                         + " a call composer picture with mode " + mode);
+         }
+ 
+-        // ADR-474: a served app reads no picture of a call, and what it writes goes nowhere
+-        if (TripwireCallLog.served(this, mode.equals("r")
++        // ObliviOS (ADR-474): what a served app writes goes nowhere, and no picture of a call is
++        // there for it
++        boolean served = TripwireCallLog.served(this, mode.equals("r")
+                 ? Manifest.permission.READ_CALL_LOG
+-                : Manifest.permission.WRITE_CALL_LOG).isPresent()) {
+-            if (mode.equals("r")) {
+-                throw new FileNotFoundException(uri.toString());
+-            }
++                : Manifest.permission.WRITE_CALL_LOG).isPresent();
++        if (served && mode.equals("w")) {
+             return ParcelFileDescriptor.open(new File("/dev/null"), modeInt);
+         }
+ 
+         try {
+             Path callComposerDir = getCallComposerPictureDirectory(getContext(), uri);
+             Path pictureFile = callComposerDir.resolve(uri.getLastPathSegment());
+-            if (Files.notExists(pictureFile)) {
++            if (served || Files.notExists(pictureFile)) {
+                 throw new FileNotFoundException(uri.toString()
+                         + " does not correspond to a valid file.");
+             }
+diff --git a/src/com/android/providers/contacts/TripwireCallLog.java b/src/com/android/providers/contacts/TripwireCallLog.java
+index ace4b98..65b8fc0 100644
+--- a/src/com/android/providers/contacts/TripwireCallLog.java
++++ b/src/com/android/providers/contacts/TripwireCallLog.java
+@@ -6,36 +6,67 @@ package com.android.providers.contacts;
+ 
+ import android.content.ContentProvider;
+ import android.content.ContentUris;
++import android.content.ContentValues;
++import android.content.Context;
+ import android.database.sqlite.SQLiteDatabase;
+ import android.net.Uri;
+ import android.os.Binder;
++import android.provider.CallLog.Calls;
++import android.provider.ContactsContract.CommonDataKinds.Phone;
++import android.provider.ContactsContract.Contacts;
++import android.telephony.PhoneNumberUtils;
++import android.telephony.SubscriptionManager;
+ 
++import com.android.providers.contacts.util.PhoneAccountHandleMigrationUtils;
++
++import org.oblivios.decoy.content.TripwirePersona;
++import org.oblivios.decoy.content.surface.Call;
++import org.oblivios.decoy.content.surface.CallType;
++import org.oblivios.decoy.content.surface.Contact;
+ import org.oblivios.tripwire.decoy.TripwireDecoy;
+ 
++import java.util.HashMap;
++import java.util.List;
+ import java.util.Map;
+ import java.util.Optional;
+ import java.util.concurrent.atomic.AtomicLong;
+ 
+-/** ObliviOS Tripwire (ADR-470): what the call log providers ask before they answer a caller. */
+-final class TripwireCallLog {
+-    // the row ids a served app is told it has written
+-    private static final AtomicLong sWritten = new AtomicLong(1000);
++/**
++ * ObliviOS Tripwire (ADR-470): what the call log providers ask before they answer a caller, and the
++ * decoy calls of one served app. These are a call log database of their own, in memory, and
++ * {@link CallLogProvider} answers the app from it with its own queries (ADR-533). So a column, a
++ * filter or an error cannot differ from a real one.
++ */
++final class TripwireCallLog extends CallLogDatabaseHelper {
++    // how many rows the served apps were told they have written
++    private static final AtomicLong sWritten = new AtomicLong();
++
++    /** The number of the newest call. */
++    private final long mLast;
+ 
+-    private TripwireCallLog() {}
++    private TripwireCallLog(Context context, int subscription, TripwirePersona persona) {
++        super(context, null /* in memory */);
++        mLast = persona.callsBefore() + persona.calls().size();
++        write(context, subscription, persona);
++    }
+ 
+     /**
+-     * The decoy tables that answer this caller in place of the call log, or empty when the call
++     * The decoy call log that answers this caller in place of the real one, or empty when the call
+      * goes on as today. Counts one served call.
+      */
+-    static Optional<SQLiteDatabase> served(ContentProvider provider, String permission) {
++    static Optional<TripwireCallLog> served(ContentProvider provider, String permission) {
+         // ObliviOS (ADR-470): the provider also queries itself under its own identity (TW2-REV-07)
+         String caller = TripwireDecoy.callingPackage(provider);
+         if (caller == null) {
+             return Optional.empty();
+         }
+-        Optional<SQLiteDatabase> decoy = TripwireDecoy.forCaller(provider.getContext(),
+-                TripwireDecoy.Kind.CALLS,
+-                Map.of("calls", CallLogProvider.sCallsProjectionMap.keySet()), permission);
++        // The calls were made with the SIM that is in the phone: an app may ask for its id anyway.
++        int id = SubscriptionManager.getDefaultSubscriptionId();
++        int subscription = SubscriptionManager.isValidSubscriptionId(id) ? id : 1;
++        Optional<TripwireCallLog> decoy = TripwireDecoy.forCaller(provider.getContext(),
++                List.of(TripwireCallLog.class, subscription),
++                persona -> new TripwireCallLog(provider.getContext(), subscription, persona),
++                permission);
+         if (decoy.isPresent()) {
+             TripwireDecoy.report(Binder.getCallingUid(), caller, TripwireDecoy.CHANNEL_CALL_LOG);
+         }
+@@ -43,7 +74,73 @@ final class TripwireCallLog {
+     }
+ 
+     /** The success a served app is told after a write that changed nothing (ADR-474). */
+-    static Uri written(Uri uri) {
+-        return ContentUris.withAppendedId(uri, sWritten.incrementAndGet());
++    Uri written(Uri uri) {
++        return ContentUris.withAppendedId(uri, mLast + sWritten.incrementAndGet());
++    }
++
++    private void write(Context context, int subscription, TripwirePersona persona) {
++        Map<String, ContentValues> people = new HashMap<>();
++        for (int i = 0; i < persona.contacts().size(); i++) {
++            people.putIfAbsent(persona.contacts().get(i).numbers().get(0).e164(),
++                    person(context, persona.country(), i + 1, persona.contacts().get(i)));
++        }
++        SQLiteDatabase db = getWritableDatabase();
++        db.beginTransaction();
++        try {
++            for (int i = 0; i < persona.calls().size(); i++) {
++                Call call = persona.calls().get(i);
++                ContentValues values = new ContentValues(people.get(call.number()));
++                values.put(Calls._ID, persona.callsBefore() + i + 1);
++                log(values, call, subscription);
++                db.insertOrThrow(Tables.CALLS, null, values);
++            }
++            db.setTransactionSuccessful();
++        } finally {
++            db.endTransaction();
++        }
++    }
++
++    /** What the provider computes for a number, and what the phone app adds when it shows a call. */
++    private static ContentValues person(Context context, String country, long id, Contact person) {
++        String number = person.numbers().get(0).e164();
++        ContentValues values = new ContentValues();
++        values.put(Calls.NUMBER, number);
++        // Of the country where the calls were made; the phone may be abroad now.
++        values.put(Calls.COUNTRY_ISO, country);
++        values.put(Calls.GEOCODED_LOCATION, DefaultCallLogInsertionHelper.getInstance(context)
++                .getGeocodedLocationFor(number, country));
++        values.put(Calls.CACHED_NORMALIZED_NUMBER, number);
++
++        StringBuilder key = new StringBuilder();
++        ContactLookupKey.appendToLookupKey(key, null, null, id, null, person.label());
++        values.put(Calls.CACHED_LOOKUP_URI, Contacts.getLookupUri(id, key.toString()).toString());
++        values.put(Calls.CACHED_NAME, person.label());
++        values.put(Calls.CACHED_NUMBER_TYPE, Phone.TYPE_HOME);
++        values.put(Calls.CACHED_MATCHED_NUMBER, person.numbers().get(0).stored());
++        values.put(Calls.CACHED_FORMATTED_NUMBER, PhoneNumberUtils.formatNumber(number, country));
++        return values;
++    }
++
++    /** What Telecom logs when a call ends; the owner has seen the missed ones. */
++    private static void log(ContentValues values, Call call, int subscription) {
++        boolean missed = call.type() == CallType.MISSED;
++        long date = call.at().toEpochMilli();
++        values.put(Calls.TYPE, missed ? Calls.MISSED_TYPE
++                : call.type() == CallType.INCOMING ? Calls.INCOMING_TYPE : Calls.OUTGOING_TYPE);
++        values.put(Calls.DATE, date);
++        values.put(Calls.DURATION, call.durationSeconds());
++        // The phone rang for a while first, and that is not in the duration.
++        values.put(Calls.LAST_MODIFIED,
++                date + call.durationSeconds() * 1000L + 5000 + Math.floorMod(date * 31, 25_000));
++        values.put(Calls.PHONE_ACCOUNT_COMPONENT_NAME,
++                PhoneAccountHandleMigrationUtils.TELEPHONY_COMPONENT_NAME);
++        values.put(Calls.PHONE_ACCOUNT_ID, String.valueOf(subscription));
++        // As of a SIM that does not know its number: the app may not learn the owner's here.
++        values.put(Calls.PHONE_ACCOUNT_ADDRESS, "");
++        values.put(Calls.NEW, missed ? 0 : 1);
++        if (missed) {
++            values.put(Calls.IS_READ, 1);
++            values.put(Calls.MISSED_REASON, Calls.USER_MISSED_NO_ANSWER);
++        }
+     }
+ }
+-- 
+2.47.3
+

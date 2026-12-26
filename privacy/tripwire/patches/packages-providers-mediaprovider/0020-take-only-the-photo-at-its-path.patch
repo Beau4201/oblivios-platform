@@ -1,0 +1,90 @@
+From e8315f9a91f2078ca6691e0ac32f7008d4336fd9 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 02:44:22 +0100
+Subject: [PATCH] tripwire: take only the decoy photo at its stored path
+ (TW3-REV-42)
+
+Any regular file at the stored path counted as the photo, so the switch
+deleted a file that was renamed over it. It now has to have the number of
+the photo, or its size and digest.
+
+Consumers: DecoyFile find, called by TripwireBait find only (configure,
+follow, remove), which already handle null and another path; the other
+"find" sites listed are unrelated matchers. forget: remove and configure.
+moveTo: configure and follow, records the identity again when the number
+of a rewritten photo differs. remove: configure only; the other "remove"
+sites are collections and prefs.
+Same pattern: noteOpen and the query filters hide by path, so a file
+renamed over the photo stays hidden until the next arm or switch.
+States: no identity after a death before the record: the path as before.
+Unmounted or unreadable: find throws, nothing is deleted or planted.
+Kept: forget removes path, row id, number, size and digest in one commit.
+Failures: a plant that fails after forget leaves no file hidden.
+---
+ src/com/android/providers/media/DecoyFile.java    | 11 ++++++++---
+ src/com/android/providers/media/TripwireBait.java | 13 ++++++++++++-
+ 2 files changed, 20 insertions(+), 4 deletions(-)
+
+diff --git a/src/com/android/providers/media/DecoyFile.java b/src/com/android/providers/media/DecoyFile.java
+index f892fd9..3371ecf 100644
+--- a/src/com/android/providers/media/DecoyFile.java
++++ b/src/com/android/providers/media/DecoyFile.java
+@@ -69,9 +69,14 @@ final class DecoyFile {
+         if (!disk.mounted()) {
+             throw new IOException("storage not mounted");
+         }
+-        // Whatever lies at the stored path is taken for the photo, as before.
+-        if (stored != null && disk.stat(stored) != null) {
+-            return stored;
++        // Another file may have been renamed to the stored path: the switch must not delete a file of the owner. With
++        // no identity, after a death between the write and the record, the path is all there is.
++        if (stored != null) {
++            Stat there = disk.stat(stored);
++            if (there != null && (identity == null || there.number == identity.number
++                    || (there.size == identity.size && identity.sha256.equals(disk.sha256(stored))))) {
++                return stored;
++            }
+         }
+         if (identity == null) {
+             return null;
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+index 7c9a53b..d01e46b 100644
+--- a/src/com/android/providers/media/TripwireBait.java
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -273,7 +273,9 @@ public final class TripwireBait {
+             if (found == null) {
+                 String stale = sPath;
+                 if (stale != null) {
+-                    // A delete that skipped the database left a row, and the next path is another one.
++                    // What lies there, if anything, is not the photo: a plant that fails must not leave it hidden. A
++                    // delete that skipped the database left a row, and the next path is another one.
++                    forget();
+                     mScan.apply(new File(stale));
+                 }
+                 plant();
+@@ -332,6 +334,10 @@ public final class TripwireBait {
+     private void moveTo(String found) {
+         String old = sPath;
+         if (found.equals(old)) {
++            // Written again with the same bytes, the photo has another number, and a rename is followed by it.
++            if (mIdentity != null && !hasNumberOfPicture(found)) {
++                record(new File(found));
++            }
+             return;
+         }
+         sPath = found;
+@@ -471,6 +477,11 @@ public final class TripwireBait {
+             // A move that skipped the database left a row at the stored path.
+             mScan.apply(new File(stored));
+         }
++        return forget();
++    }
++
++    /** No file is the decoy any more. False when that is not on disk. */
++    private boolean forget() {
+         sPath = null;
+         sRowId = -1;
+         mIdentity = null;
+-- 
+2.47.3
+

@@ -1,0 +1,47 @@
+From 4154650087ffca5914bfe1097be5741693247dd5 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 02:49:26 +0100
+Subject: [PATCH] tripwire: keep the decoy out of video and audio queries too
+ (TW3-REV-45)
+
+A rename to another extension gives the row another media type, and the
+video and audio queries did not leave it out.
+
+Consumers: the appendWhereStandalone filter of getQueryBuilderInternal,
+used by every query, update and delete of these matches; MediaProvider
+itself and hidden callers decide through isHiddenFrom as before.
+Same pattern: genre and playlist members and the album and artist views
+are not filtered: they need an id that a hidden app never had, and give no
+file name. ExternalDbFacade excludes by path and id for every type.
+No run: no host harness for the provider; type-checked, with a planted
+error as the control.
+---
+ src/com/android/providers/media/MediaProvider.java | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 02f2ad5..4308bea 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -7190,12 +7190,17 @@ public class MediaProvider extends ContentProvider {
+ 
+         filterGeolocationClauses(qb, extras, type);
+ 
+-        // ObliviOS (ADR-472): the decoy photo of Tripwire is in the images and the files only
++        // ObliviOS (ADR-472): the decoy photo of Tripwire is not in what another app is answered
+         String bait = TripwireBait.path();
+         if (bait != null) {
+             switch (match) {
+                 case IMAGES_MEDIA:
+                 case IMAGES_MEDIA_ID:
++                // a rename to another extension makes the row a video or an audio one
++                case VIDEO_MEDIA:
++                case VIDEO_MEDIA_ID:
++                case AUDIO_MEDIA:
++                case AUDIO_MEDIA_ID:
+                 case FILES:
+                 case FILES_ID:
+                 // a moved photo may lie in Download/
+-- 
+2.47.3
+

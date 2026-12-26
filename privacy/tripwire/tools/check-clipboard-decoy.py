@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Text and structure check of the clipboard decoy hooks (ADR-471, ADR-474).
 
-Usage: check-clipboard-decoy.py <frameworks/base checkout with 0004 to 0006 applied> [--mutate]
+Usage: check-clipboard-decoy.py <frameworks/base checkout with 0004 to 0006 and 0032 to 0034 applied> [--mutate]
 """
 import sys
 
@@ -10,6 +10,7 @@ from provider_check import before, run
 CS = "services/core/java/com/android/server/clipboard/ClipboardService.java"
 TS = "services/core/java/com/android/server/tripwire/TripwireService.java"
 TI = "services/core/java/com/android/server/tripwire/TripwireInternal.java"
+SPA = "services/accessibility/java/com/android/server/accessibility/SecurePasteAccessibility.java"
 
 
 def method(text, head):
@@ -22,7 +23,12 @@ def method(text, head):
 
 
 def helper(text):
-    start = text.find("private static ClipData tripwireDeniedRead(int uid, String pkg) {")
+    return member(text, "private ClipData tripwireDeniedRead(int uid, String pkg) {")
+
+
+def member(text, head):
+    """The body of a method of the service itself (4 spaces of indent)."""
+    start = text.find(head)
     end = text.find("\n    }\n", start)
     return text[start:end] if start >= 0 and end >= 0 else ""
 
@@ -47,7 +53,7 @@ def check(files):
          and "                    return tripwireDecoy;\n                }" in read,
          "a denied payload read asks for the decoy and returns it")
     need(read.count("tripwireDeniedRead(") == 2, "getPrimaryClip asks for the decoy at its two denial sites only")
-    need("return clipboard.primaryClip;" in read and read.count("noteTripwireClipboard(intendingUid, pkg, false);") == 1
+    need("return clipboard.primaryClip;" in read and read.count("noteTripwireClipboard(intendingUid, pkg);") == 1
          and before(read, "if (readAccess == ClipboardAccess.PayloadReadAccess.DENIED) {",
                     "return clipboard.primaryClip;"), "a read that is allowed returns the real clip")
     need(before(read, "tripwireDeniedRead(intendingUid, pkg)", "if (isDeviceLocked(intendingUserId, deviceId)) {"),
@@ -56,15 +62,28 @@ def check(files):
          and before(read, "final ClipData tripwireDecoy", "showAccessDeniedNotificationLocked("),
          "the denied notification still shows")
 
-    # the other reads, and every write, stay as they were
-    for name, head in (("getPrimaryClipDescription", "public ClipDescription getPrimaryClipDescription("),
-                       ("hasPrimaryClip", "public boolean hasPrimaryClip("),
-                       ("setPrimaryClip", "public void setPrimaryClip("),
+    # the three other questions of a refused app agree with getPrimaryClip (TW2-REV-12)
+    valid = "intendingDeviceId != DEVICE_ID_INVALID"
+    ask = "tripwireDeniedRead(intendingUid, callingPackage)"
+    described = method(cs, "public ClipDescription getPrimaryClipDescription(")
+    need(f"final ClipData tripwireDecoy = {valid}\n                        ? {ask} : null;\n"
+         "                return tripwireDecoy == null ? null : tripwireDecoy.getDescription();\n            }" in described,
+         "a refused app that is served gets the description of its decoy clip, any other app nothing")
+    for name, head in (("hasPrimaryClip", "public boolean hasPrimaryClip("),
+                       ("hasClipboardText", "public boolean hasClipboardText(")):
+        body = method(cs, head)
+        need(f"return {valid}\n                        && {ask} != null;\n            }}" in body,
+             f"{name} is true for a refused app that is served, else false")
+        need(before(body, ask, "isDeviceLocked(intendingUserId, deviceId)"),
+             f"{name} answers a locked device as getPrimaryClip does")
+        need("if (isDeviceLocked(intendingUserId, deviceId)) {\n                return false;\n            }" in body,
+             f"{name} still gives an allowed app nothing on a locked device")
+    for name, head in (("setPrimaryClip", "public void setPrimaryClip("),
                        ("clearPrimaryClip", "public void clearPrimaryClip(")):
         body = method(cs, head)
         need(body != "" and "tripwireDeniedRead(" not in body and "decoyClipText" not in body,
              f"{name} is not changed by the decoy")
-    need(cs.count("tripwireDeniedRead(") == 3, "the decoy helper is called at two sites only")
+    need(cs.count("tripwireDeniedRead(") == 6, "the decoy helper is called at the five refusals only")
 
     h = helper(cs)
     need(before(h, "UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID", "LocalServices.getService("),
@@ -76,10 +95,29 @@ def check(files):
     need(h.count("tw.recordTouch(") == 1 and "true, text != null, text != null);" in h
          and "CHANNEL_CLIPBOARD_SILENT" in h and before(h, "tw.getDecoyMode(", "tw.recordTouch("),
          "one count per read, a decoy hit only when a clip is returned")
-    need("return text == null ? null : ClipData.newPlainText(null, text);" in h,
+    need("if (text == null) {\n            return null;\n        }" in h and "return tripwireDecoyLocked(uid, text);" in h,
+         "no text, no decoy clip")
+    # TW2-REV-17, TW2-REV-21: a read under a paste from outside the app gets nothing and is counted
+    need("held = SystemClock.elapsedRealtime() < mTripwirePasteHolds.get(uid);" in h
+         and "!held && tw.getDecoyMode(" in h, "a held uid is not served, and its read is still counted")
+    need("mTripwirePasteHolds.put(uid,\n                        SystemClock.elapsedRealtime() + "
+         "ClipboardAccess.PASTE_GRANT_DISPATCH_TIMEOUT_MILLIS);" in cs, "a hold lasts as a paste grant may wait")
+    paste = files[SPA]
+    need(before(paste, "cmi.holdDecoyForPaste(targetConnection.getUid());", "mBoundServices"),
+         "every accessibility paste holds the target's decoy, also one that gets no grant")
+    # TW2-REV-16: the decoy is stamped and classified as a copied clip is, and stays one clip
+    made = member(cs, "private ClipData tripwireDecoyLocked(int uid, String text) {")
+    need("ClipData.newPlainText(null, text)" in made,
          "the decoy is plain text without a label, a URI or an Intent")
-    need("setPrimaryClip" not in h and "mPrimaryClip" not in h and "primaryClip =" not in h,
-         "the helper never writes the clipboard")
+    need("setTimestamp(now - Math.min(age, SystemClock.elapsedRealtime()));" in made, "a time, after the boot")
+    need(before(made, "clip.getDescription().setConfidenceScores(new ArrayMap<>());",
+                "startClassificationLocked(clip, userId, DEVICE_ID_DEFAULT);"),
+         "classified as a copied clip, from the first read on")
+    need("clipboard.tripwireDecoys.put(uid, clip);" in made, "one clip per uid")
+    need("tripwireDecoys.indexOfValue(clip)" not in cs,
+         "nothing is written to a decoy after it is handed out")
+    need("setPrimaryClip" not in h + made and "mPrimaryClip" not in h + made and "primaryClip =" not in h + made,
+         "the helpers never write the clipboard")
 
     need("String decoyClipText(int uid);" in ti and "@Nullable" in ti[ti.find("decoyClipText") - 120:ti.find("decoyClipText")],
          "TripwireInternal declares decoyClipText as nullable")
@@ -115,21 +153,29 @@ MUTANTS = (
     (CS, "if (UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {\n            return null;\n        }\n"
          "        final com.android.server.tripwire.TripwireInternal tw",
      "final com.android.server.tripwire.TripwireInternal tw"),
-    (CS, "if (tw == null) {\n            return null;\n        }\n        final String text",
-     "final String text"),
-    (CS, "// ObliviOS (ADR-449, TW-01): record background/unfocused metadata probes; foreground\n"
-         "                // TextView paste-toolbar checks pass clipboardAccessAllowed and stay uncounted here.\n"
-         "                if (intendingDeviceId != DEVICE_ID_INVALID) {\n"
-         "                    noteTripwireClipboard(intendingUid, callingPackage, true);\n"
-         "                }\n                return null;",
-     "// ObliviOS: description\n                if (intendingDeviceId != DEVICE_ID_INVALID) {\n"
-     "                    tripwireDeniedRead(intendingUid, callingPackage);\n                }\n                return null;"),
-    (CS, "// ObliviOS (ADR-449, TW-01): record background/unfocused presence probes.\n"
-         "                if (intendingDeviceId != DEVICE_ID_INVALID) {\n"
-         "                    noteTripwireClipboard(intendingUid, callingPackage, true);\n"
-         "                }\n                return false;",
-     "// ObliviOS: presence\n                if (intendingDeviceId != DEVICE_ID_INVALID) {\n"
-     "                    tripwireDeniedRead(intendingUid, callingPackage);\n                }\n                return false;"),
+    (CS, "if (tw == null) {\n            return null;\n        }\n        final boolean held;",
+     "final boolean held;"),
+    (CS, "held = SystemClock.elapsedRealtime() < mTripwirePasteHolds.get(uid);", "held = false;"),
+    (CS, "clip.getDescription().setConfidenceScores(new ArrayMap<>());", ""),
+    (CS, "SystemClock.elapsedRealtime() + ClipboardAccess.PASTE_GRANT_DISPATCH_TIMEOUT_MILLIS",
+     "SystemClock.elapsedRealtime()"),
+    (SPA, "cmi.holdDecoyForPaste(targetConnection.getUid());", ""),
+    (CS, "clip.getDescription().setTimestamp(now - Math.min(age, SystemClock.elapsedRealtime()));", ""),
+    (CS, "startClassificationLocked(clip, userId, DEVICE_ID_DEFAULT);", ""),
+    (CS, "clipboard.tripwireDecoys.put(uid, clip);", ""),
+    (CS, "            if (clipboard.primaryClip == clip) {\n",
+     "            if (clipboard.tripwireDecoys.indexOfValue(clip) >= 0) {\n                return;\n            }\n"
+     "            if (clipboard.primaryClip == clip) {\n"),
+    (CS, "return tripwireDecoy == null ? null : tripwireDecoy.getDescription();", "return null;"),
+    (CS, "final ClipData tripwireDecoy = intendingDeviceId != DEVICE_ID_INVALID\n"
+         "                        ? tripwireDeniedRead(intendingUid, callingPackage) : null;",
+     "final ClipData tripwireDecoy = tripwireDeniedRead(intendingUid, callingPackage);"),
+    (CS, "&& tripwireDeniedRead(intendingUid, callingPackage) != null;", "&& false;"),
+    (CS, "return intendingDeviceId != DEVICE_ID_INVALID\n"
+         "                        && tripwireDeniedRead(intendingUid, callingPackage) != null;",
+     "return tripwireDeniedRead(intendingUid, callingPackage) != null;"),
+    (CS, "if (isDeviceLocked(intendingUserId, deviceId)) {\n                return false;\n            }",
+     ""),
     (CS, "showAccessDeniedNotificationLocked(pkg, intendingUid, intendingUserId,\n                                intendingDeviceId, deviceId);\n                    }\n                    return tripwireDecoy;",
      "showAccessDeniedNotificationLocked(pkg, intendingUid, intendingUserId,\n                                intendingDeviceId, deviceId);\n                    }\n                    tw2(); return tripwireDecoy;"),
     (TS, "return seed == 0L ? null : ClipDecoy.text(", "return ClipDecoy.text("),
@@ -140,4 +186,4 @@ MUTANTS = (
 
 
 if __name__ == "__main__":
-    run("check-clipboard-decoy", __doc__, check, (CS, TS, TI), MUTANTS)
+    run("check-clipboard-decoy", __doc__, check, (CS, TS, TI, SPA), MUTANTS)

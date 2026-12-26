@@ -1,0 +1,89 @@
+From fb0742e6ae681bdbfda6611107ccc6ddd426ec39 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:46:27 +0100
+Subject: [PATCH] tripwire: list a file that took the path of the photo in
+ Files (TW3-REV-56)
+
+Files left out whatever lay at the path of the photo, so a file of the
+owner that was renamed over it was in no listing of Files. The path alone
+is no proof any more: the file there is the photo when it has its number,
+or its size and digest, as in MediaProvider. A photo that MediaProvider
+found nowhere is told with its number and no path, and is still left out
+when it turns up.
+
+Consumers: isTripwireDecoy, called by shouldHideDocument, by
+shouldHideInEveryListing, which both take a throw as hidden, and by
+isTrashSupported, which takes it as no trash: a file that took the path can
+now be put in the trash. normalizeAndFilterDefaultIgnorableCodepoints is
+called with the same path as before. decoy,
+called by isTripwireDecoy alone; it may now hold a null path.
+Same pattern: MediaProvider, TW3-REV-53. isRestrictedPath compares fixed
+folders and not the photo.
+Doors: shouldHideDocument, for a document and its metadata, and
+shouldHideInEveryListing, for a folder and a search, share the method.
+Kept: mDecoy, mDecoyPathAskedAt and mDecoyAskFailedAt are in memory as
+before.
+Failures: a path that is gone is not the photo; any other failure throws
+and hides the file, as before.
+Cost: one lstat for the file at the path, and its digest when only the
+size is the same.
+Tests: none, the provider has no host harness; type-checked, with a
+planted error as the control.
+---
+ .../ExternalStorageProvider.java              | 27 ++++++++++---------
+ 1 file changed, 15 insertions(+), 12 deletions(-)
+
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index c8248ae..30b360d 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -414,12 +414,13 @@ public class ExternalStorageProvider extends FileSystemProvider {
+             try {
+                 final Bundle answer = getContext().getContentResolver()
+                         .call(MediaStore.AUTHORITY, "oblivios_tripwire_path", null, null);
+-                // no answer is no word on the photo: a known path stays. With no photo the answer holds a null path.
++                // no answer is no word on the photo: what is known stays. With no photo the answer holds neither a path
++                // nor a number; a number alone is a photo that was found nowhere.
+                 if (answer != null) {
+                     final String path = answer.getString("path");
+-                    final Decoy told = path == null ? null
+-                            : new Decoy(path, answer.getLong("file", -1), answer.getLong("size", -1),
+-                                    answer.getString("sha256"));
++                    final long number = answer.getLong("file", -1);
++                    final Decoy told = path == null && number < 0 ? null
++                            : new Decoy(path, number, answer.getLong("size", -1), answer.getString("sha256"));
+                     // An answer to an older question than the stored one is dropped. The time is set after the answer,
+                     // so that no thread reads an old path as current, and it counts briefly: the photo may be planted,
+                     // under a new name as well, a moment later.
+@@ -460,18 +461,20 @@ public class ExternalStorageProvider extends FileSystemProvider {
+             throw new IllegalStateException(e);
+         }
+         // The casefolded file system ignores invisible code points, so a name with them is the same file.
+-        if (decoy.path().equalsIgnoreCase(normalizeAndFilterDefaultIgnorableCodepoints(path))) {
+-            return true;
+-        }
+-        // ObliviOS (ADR-520): a renamed or moved photo keeps its file number and size.
++        final boolean atPath = decoy.path() != null
++                && decoy.path().equalsIgnoreCase(normalizeAndFilterDefaultIgnorableCodepoints(path));
+         if (decoy.number() < 0) {
+-            return false;
++            return atPath;
+         }
+         try {
++            // ObliviOS (ADR-520): as MediaProvider knows it. A renamed or moved photo keeps its file number and size, one
++            // that was edited in place its path and number, one that was written again its path and content. Another file
++            // may have taken the path, and the number of a deleted photo is used again: the digest keeps a file of the
++            // owner in its listing.
+             final StructStat stat = Os.lstat(path);
+-            // The number of a deleted photo is used again: the digest keeps a file of the owner in its listing.
+-            return stat.st_ino == decoy.number() && stat.st_size == decoy.size()
+-                    && sha256(path).equals(decoy.sha256());
++            final boolean sameNumber = stat.st_ino == decoy.number();
++            return (atPath && sameNumber) || ((atPath || sameNumber) && stat.st_size == decoy.size()
++                    && sha256(path).equals(decoy.sha256()));
+         } catch (ErrnoException e) {
+             if (e.errno == OsConstants.ENOENT || e.errno == OsConstants.ENOTDIR) {
+                 return false;
+-- 
+2.47.3
+

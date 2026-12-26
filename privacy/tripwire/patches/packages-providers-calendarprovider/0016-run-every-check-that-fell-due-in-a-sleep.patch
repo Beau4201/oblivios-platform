@@ -1,0 +1,67 @@
+From feb9dd47ccda6f86d3d185856dd2eaa36569868b Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 20:52:11 +0100
+Subject: [PATCH] tripwire: run every check that fell due in a sleep
+ (TW2-REV-65)
+
+After a sleep in which more than a hundred alarms fell due, the first answer of a decoy missed the alerts after those. The
+bound on one go is now a time, 2 s, in which thousands of checks fit, and not a number.
+
+Consumers: runChecks tells the door, the thread and onPhoneChanged whether any check ran, as before.
+Same pattern: none, the other loops of the decoy go over a list.
+Doors: the call of an app and the thread of the process, one bound for both.
+Kept: nothing.
+Failures: what is left after 2 s waits for the thread or for the next call.
+States: a long sleep with many alarms, more checks than fit in the time.
+Tests: CalendarTwinTest.allAlertsOfALongSleepAreListed, manyChecksHoldNoCall.
+---
+ .../providers/calendar/TripwireCalendar.java      | 15 ++++++++-------
+ 1 file changed, 8 insertions(+), 7 deletions(-)
+
+diff --git a/src/com/android/providers/calendar/TripwireCalendar.java b/src/com/android/providers/calendar/TripwireCalendar.java
+index 6fa2544..b5d6844 100644
+--- a/src/com/android/providers/calendar/TripwireCalendar.java
++++ b/src/com/android/providers/calendar/TripwireCalendar.java
+@@ -61,8 +61,8 @@ final class TripwireCalendar extends CalendarProvider2 {
+     // as well: it keeps no more for one app
+     private static final int MAX_ALARMS = 500;
+     private static final long NEVER = Long.MAX_VALUE;
+-    // in one go: an app can ask for an alarm at every moment of a day, and the thread is not only for this
+-    private static final int MAX_CHECKS = 100;
++    // for the checks of one go: thousands can fall due in a sleep, a call waits for them and the thread is not only for this
++    private static final long MAX_TIME = 2 * DateUtils.SECOND_IN_MILLIS;
+ 
+     /** Those of this process; the collector takes a dropped one away. */
+     private static final Set<TripwireCalendar> sDecoys = Collections.newSetFromMap(new WeakHashMap<>());
+@@ -264,22 +264,23 @@ final class TripwireCalendar extends CalendarProvider2 {
+      * sleeps with it, so the call of an app comes first when that thread is late (TW2-REV-60).
+      */
+     private boolean runChecks() {
+-        int checks = 0;
++        boolean any = false;
+         synchronized (mSelf) {
+             // on its own identity, also in the call of an app
+             long identity = Binder.clearCallingIdentity();
+             try {
+-                while (checks < MAX_CHECKS && runNextCheck()) {
+-                    checks++;
++                long end = SystemClock.uptimeMillis() + MAX_TIME;
++                while (SystemClock.uptimeMillis() < end && runNextCheck()) {
++                    any = true;
+                 }
+             } finally {
+                 Binder.restoreCallingIdentity(identity);
+             }
+         }
+-        if (checks > 0) {
++        if (any) {
+             waitForCheck();
+         }
+-        return checks > 0;
++        return any;
+     }
+ 
+     private boolean runNextCheck() {
+-- 
+2.47.3
+

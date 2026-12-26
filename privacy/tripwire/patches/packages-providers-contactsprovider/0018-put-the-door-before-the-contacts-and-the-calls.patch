@@ -1,0 +1,1246 @@
+From bb687c92f0ed28efd63ec9d2606da310fc78884c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 05:22:03 +0100
+Subject: [PATCH] tripwire: put the door before the contacts and the calls
+ (ADR-535)
+
+A served app is answered by a second ContactsProvider2, CallLogProvider and
+CallComposerLocationProvider over databases in memory, so call and every write
+answer as the real ones do (TW2-REV-47, TW2-REV-48). The hooks in each method,
+the switch per thread and the handlers of 0016 and 0017 go.
+
+Consumers: hangDoor is called by the onCreate of the three providers; the
+seams for the letters, the aggregator and the helper by the provider itself.
+Same pattern: none is left, SearchIndexManager is that of upstream again.
+Doors: all of ContentInterface through the door; Contact Scopes wins.
+Kept: the fields of a decoy live as long as it does, in the process only.
+Tests: decoy-provider/test/twin.py door, people and calls.
+Not done: the mutants, and a reading of each site that selfcheck.py lists.
+---
+ .../CallComposerLocationProvider.java         |  27 +-
+ .../providers/contacts/CallLogProvider.java   |  42 +--
+ .../providers/contacts/ContactsProvider2.java | 230 +++--------------
+ .../contacts/FastScrollingIndexCache.java     |   3 +-
+ .../contacts/SearchIndexManager.java          |  18 +-
+ .../providers/contacts/TripwireCallLog.java   | 107 ++++----
+ .../providers/contacts/TripwirePeople.java    | 241 ++++++++++--------
+ 7 files changed, 254 insertions(+), 414 deletions(-)
+
+diff --git a/src/com/android/providers/contacts/CallComposerLocationProvider.java b/src/com/android/providers/contacts/CallComposerLocationProvider.java
+index 7ca8a9a..3b7fc83 100644
+--- a/src/com/android/providers/contacts/CallComposerLocationProvider.java
++++ b/src/com/android/providers/contacts/CallComposerLocationProvider.java
+@@ -18,7 +18,6 @@ package com.android.providers.contacts;
+ 
+ import static com.android.providers.contacts.util.DbQueryUtils.getEqualityClause;
+ 
+-import android.Manifest;
+ import android.annotation.NonNull;
+ import android.annotation.Nullable;
+ import android.content.ContentProvider;
+@@ -43,7 +42,6 @@ import com.android.providers.contacts.util.PccAwareUidComparator;
+ import com.android.providers.contacts.util.SelectionBuilder;
+ 
+ import java.util.Objects;
+-import java.util.Optional;
+ 
+ public class CallComposerLocationProvider extends ContentProvider {
+     private static final String TAG = CallComposerLocationProvider.class.getSimpleName();
+@@ -81,17 +79,20 @@ public class CallComposerLocationProvider extends ContentProvider {
+         sURIMatcher.addURI(CallLog.Locations.AUTHORITY, "/#", LOCATION_ID);
+     }
+ 
+-    private OpenHelper mOpenHelper;
+-    /** ObliviOS (ADR-533): no decoy call has a location, so a served app asks an empty table. */
+-    private OpenHelper mDecoyHelper;
++    private SQLiteOpenHelper mOpenHelper;
+ 
+     @Override
+     public boolean onCreate() {
+-        mOpenHelper = new OpenHelper(getContext(), DB_NAME, null, VERSION);
+-        mDecoyHelper = new OpenHelper(getContext(), null /* in memory */, null, VERSION);
++        // ObliviOS (ADR-535): an app that Tripwire serves is answered by a provider of its decoy
++        TripwireCallLog.hangDoor(this, decoy -> decoy.places);
++        mOpenHelper = newOpenHelper(DB_NAME);
+         return true;
+     }
+ 
++    protected SQLiteOpenHelper newOpenHelper(String name) {
++        return new OpenHelper(getContext(), name, null, VERSION);
++    }
++
+     @Nullable
+     @Override
+     public Cursor query(@NonNull Uri uri, @Nullable String[] projection, @Nullable String selection,
+@@ -114,9 +115,7 @@ public class CallComposerLocationProvider extends ContentProvider {
+                 throw new IllegalArgumentException("Provided URI is not supported for query.");
+         }
+ 
+-        final boolean served =
+-                TripwireCallLog.served(this, Manifest.permission.READ_CALL_LOG).isPresent();
+-        final SQLiteDatabase db = (served ? mDecoyHelper : mOpenHelper).getReadableDatabase();
++        final SQLiteDatabase db = mOpenHelper.getReadableDatabase();
+         return qb.query(db, projection, selectionBuilder.build(), selectionArgs, null,
+                 null, sortOrder, null);
+     }
+@@ -139,11 +138,6 @@ public class CallComposerLocationProvider extends ContentProvider {
+     @Override
+     public Uri insert(@NonNull Uri uri, @Nullable ContentValues values) {
+         enforceAccessRestrictions();
+-        Optional<TripwireCallLog> decoy =
+-                TripwireCallLog.served(this, Manifest.permission.WRITE_CALL_LOG);
+-        if (decoy.isPresent()) {
+-            return decoy.get().written(CallLog.Locations.CONTENT_URI);
+-        }
+         long id = mOpenHelper.getWritableDatabase().insert(TABLE_NAME, null, values);
+         return ContentUris.withAppendedId(CallLog.Locations.CONTENT_URI, id);
+     }
+@@ -152,9 +146,6 @@ public class CallComposerLocationProvider extends ContentProvider {
+     public int delete(@NonNull Uri uri, @Nullable String selection,
+             @Nullable String[] selectionArgs) {
+         enforceAccessRestrictions();
+-        if (TripwireCallLog.served(this, Manifest.permission.WRITE_CALL_LOG).isPresent()) {
+-            return 1;
+-        }
+         final int match = sURIMatcher.match(uri);
+         switch (match) {
+             case LOCATION_ID:
+diff --git a/src/com/android/providers/contacts/CallLogProvider.java b/src/com/android/providers/contacts/CallLogProvider.java
+index c23098e..ff2cfe3 100644
+--- a/src/com/android/providers/contacts/CallLogProvider.java
++++ b/src/com/android/providers/contacts/CallLogProvider.java
+@@ -21,7 +21,6 @@ import static com.android.providers.contacts.util.DbQueryUtils.getEqualityClause
+ import static com.android.providers.contacts.util.DbQueryUtils.getInequalityClause;
+ import static com.android.providers.contacts.util.PhoneAccountHandleMigrationUtils.TELEPHONY_COMPONENT_NAME;
+ 
+-import android.Manifest;
+ import android.annotation.NonNull;
+ import android.annotation.Nullable;
+ import android.app.AppOpsManager;
+@@ -73,7 +72,6 @@ import com.android.providers.contacts.util.NeededForTesting;
+ import com.android.providers.contacts.util.PccAwareUidComparator;
+ import com.android.providers.contacts.util.SelectionBuilder;
+ import com.android.providers.contacts.util.UserUtils;
+-import java.io.File;
+ 
+ import java.io.FileDescriptor;
+ import java.io.FileInputStream;
+@@ -92,7 +90,6 @@ import java.util.Arrays;
+ import java.util.HashSet;
+ import java.util.List;
+ import java.util.Locale;
+-import java.util.Optional;
+ import java.util.Set;
+ import java.util.UUID;
+ import java.util.concurrent.CountDownLatch;
+@@ -362,6 +359,8 @@ public class CallLogProvider extends ContentProvider {
+         }
+ 
+         setAppOps(AppOpsManager.OP_READ_CALL_LOG, AppOpsManager.OP_WRITE_CALL_LOG);
++        // ObliviOS (ADR-535): an app that Tripwire serves is answered by a provider of its decoy
++        TripwireCallLog.hangDoor(this, decoy -> decoy.calls);
+         if (Log.isLoggable(Constants.PERFORMANCE_TAG, Log.DEBUG)) {
+             Log.d(Constants.PERFORMANCE_TAG, getProviderName() + ".onCreate start");
+         }
+@@ -467,9 +466,6 @@ public class CallLogProvider extends ContentProvider {
+         mStats.incrementBatchStats(callingUid);
+         mApplyingBatch.set(true);
+         try {
+-            if (TripwireCallLog.served(this, Manifest.permission.WRITE_CALL_LOG).isPresent()) {
+-                return values.length;
+-            }
+             return super.bulkInsert(uri, values);
+         } finally {
+             mApplyingBatch.set(false);
+@@ -485,18 +481,14 @@ public class CallLogProvider extends ContentProvider {
+ 
+         mStats.incrementQueryStats(callingUid);
+         try {
+-            // ObliviOS (ADR-533): a served app is answered from the decoy calls
+-            Optional<TripwireCallLog> decoy =
+-                    TripwireCallLog.served(this, Manifest.permission.READ_CALL_LOG);
+-            return queryInternal(decoy.isPresent() ? decoy.get() : mDbHelper, uri, projection,
+-                    selection, selectionArgs, sortOrder, callingUid);
++            return queryInternal(uri, projection, selection, selectionArgs, sortOrder, callingUid);
+         } finally {
+             mStats.finishOperation(callingUid);
+         }
+     }
+ 
+-    private Cursor queryInternal(CallLogDatabaseHelper dbHelper, Uri uri, String[] projection,
+-            String selection, String[] selectionArgs, String sortOrder, int uid) {
++    private Cursor queryInternal(Uri uri, String[] projection, String selection,
++            String[] selectionArgs, String sortOrder, int uid) {
+         if (VERBOSE_LOGGING) {
+             Log.v(TAG, "query: uri=" + uri + "  projection=" + Arrays.toString(projection) +
+                     "  selection=[" + selection + "]  args=" + Arrays.toString(selectionArgs) +
+@@ -576,7 +568,7 @@ public class CallLogProvider extends ContentProvider {
+             limitClause = offset + "," + limit;
+         }
+ 
+-        final SQLiteDatabase db = dbHelper.getReadableDatabase();
++        final SQLiteDatabase db = mDbHelper.getReadableDatabase();
+         if (VERBOSE_LOGGING) {
+             Log.v(TAG, "projectionMap=" + qb.getProjectionMap()
+                     + ", projection=" + Arrays.toString(projection)
+@@ -749,11 +741,6 @@ public class CallLogProvider extends ContentProvider {
+ 
+         mStats.incrementInsertStats(callingUid, applyingBatch());
+         try {
+-            Optional<TripwireCallLog> decoy =
+-                    TripwireCallLog.served(this, Manifest.permission.WRITE_CALL_LOG);
+-            if (decoy.isPresent()) {
+-                return decoy.get().written(uri);
+-            }
+             return insertInternal(uri, values);
+         } finally {
+             mStats.finishOperation(callingUid);
+@@ -767,9 +754,6 @@ public class CallLogProvider extends ContentProvider {
+ 
+         mStats.incrementUpdateStats(callingUid, applyingBatch());
+         try {
+-            if (TripwireCallLog.served(this, Manifest.permission.WRITE_CALL_LOG).isPresent()) {
+-                return 1;
+-            }
+             return updateInternal(uri, values, selection, selectionArgs);
+         } finally {
+             mStats.finishOperation(callingUid);
+@@ -783,9 +767,6 @@ public class CallLogProvider extends ContentProvider {
+ 
+         mStats.incrementDeleteStats(callingUid, applyingBatch());
+         try {
+-            if (TripwireCallLog.served(this, Manifest.permission.WRITE_CALL_LOG).isPresent()) {
+-                return 1;
+-            }
+             return deleteInternal(uri, selection, selectionArgs);
+         } finally {
+             mStats.finishOperation(callingUid);
+@@ -873,19 +854,10 @@ public class CallLogProvider extends ContentProvider {
+                         + " a call composer picture with mode " + mode);
+         }
+ 
+-        // ObliviOS (ADR-474): what a served app writes goes nowhere, and no picture of a call is
+-        // there for it
+-        boolean served = TripwireCallLog.served(this, mode.equals("r")
+-                ? Manifest.permission.READ_CALL_LOG
+-                : Manifest.permission.WRITE_CALL_LOG).isPresent();
+-        if (served && mode.equals("w")) {
+-            return ParcelFileDescriptor.open(new File("/dev/null"), modeInt);
+-        }
+-
+         try {
+             Path callComposerDir = getCallComposerPictureDirectory(getContext(), uri);
+             Path pictureFile = callComposerDir.resolve(uri.getLastPathSegment());
+-            if (served || Files.notExists(pictureFile)) {
++            if (Files.notExists(pictureFile)) {
+                 throw new FileNotFoundException(uri.toString()
+                         + " does not correspond to a valid file.");
+             }
+diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
+index ef1c47f..c318c48 100644
+--- a/src/com/android/providers/contacts/ContactsProvider2.java
++++ b/src/com/android/providers/contacts/ContactsProvider2.java
+@@ -58,8 +58,6 @@ import android.content.SharedPreferences;
+ import android.content.SyncAdapterType;
+ import android.content.UriMatcher;
+ import android.content.pm.Flags;
+-import android.content.pm.GosPackageState;
+-import android.content.pm.GosPackageStateFlag;
+ import android.content.pm.PackageManager;
+ import android.content.pm.PackageManager.NameNotFoundException;
+ import android.content.pm.ProviderInfo;
+@@ -242,12 +240,11 @@ import java.util.HashSet;
+ import java.util.List;
+ import java.util.Locale;
+ import java.util.Map;
+-import java.util.Optional;
+ import java.util.Set;
+ import java.util.concurrent.CountDownLatch;
+-import java.util.concurrent.atomic.AtomicLong;
+ import java.util.function.Supplier;
+ import org.oblivios.tripwire.decoy.TripwireDecoy;
++import org.oblivios.tripwire.decoy.TripwireDoor;
+ 
+ /**
+  * Contacts content provider. The contract between this provider and applications
+@@ -279,8 +276,8 @@ public class ContactsProvider2 extends AbstractContactsProvider
+     private static final String ACCOUNT_STRING_SEPARATOR_OUTER = "\u0001";
+     private static final String ACCOUNT_STRING_SEPARATOR_INNER = "\u0002";
+ 
+-    private static final int BACKGROUND_TASK_INITIALIZE = 0;
+-    private static final int BACKGROUND_TASK_OPEN_WRITE_ACCESS = 1;
++    static final int BACKGROUND_TASK_INITIALIZE = 0;
++    static final int BACKGROUND_TASK_OPEN_WRITE_ACCESS = 1;
+     private static final int BACKGROUND_TASK_UPDATE_ACCOUNTS = 3;
+     private static final int BACKGROUND_TASK_UPDATE_LOCALE = 4;
+     private static final int BACKGROUND_TASK_UPGRADE_AGGREGATION_ALGORITHM = 5;
+@@ -831,9 +828,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
+             .build();
+ 
+     /** Contains just the contacts columns */
+-    // the row ids a served app is told it has written
+-    private final AtomicLong mTripwireWritten = new AtomicLong(1000);
+-
+     private static final ProjectionMap sContactsProjectionMap = ProjectionMap.builder()
+             .add(Contacts._ID)
+             .add(Contacts.HAS_PHONE_NUMBER)
+@@ -1514,9 +1508,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
+     // This variable keeps track of whether the current operation is intended for the profile DB.
+     private final ThreadLocal<Boolean> mInProfileMode = new ThreadLocal<Boolean>();
+ 
+-    // ObliviOS (ADR-533): the decoy that answers the current operation; null for the real people.
+-    private final ThreadLocal<TripwirePeople> mTripwirePeople = new ThreadLocal<>();
+-
+     // Depending on whether the action being performed is for the profile, we will use one of two
+     // database helper instances.
+     private final ThreadLocal<ContactsDatabaseHelper> mDbHelper =
+@@ -1709,6 +1700,14 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         }
+         super.onCreate();
+         setAppOps(AppOpsManager.OP_READ_CONTACTS, AppOpsManager.OP_WRITE_CONTACTS);
++        // ObliviOS (ADR-535): an app that Tripwire serves is answered by a provider of its decoy
++        TripwireDoor.hang(this, TripwireDecoy.CHANNEL_CONTACTS, READ_PERMISSION, WRITE_PERMISSION,
++                () -> {
++                    waitForAccess(mReadAccessLatch);
++                    return TripwirePeople.source(this, mContactsHelper);
++                },
++                (decoy, persona) -> new TripwirePeople(decoy, mContactsHelper, persona),
++                people -> people);
+         try {
+             return initialize();
+         } catch (RuntimeException e) {
+@@ -1731,11 +1730,22 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         return false;
+     }
+ 
++    // ObliviOS (ADR-535): one for the process, so the decoy people need another
++    protected FastScrollingIndexCache newFastScrollingIndexCache(Context context) {
++        return FastScrollingIndexCache.getInstance(context);
++    }
++
++    // ObliviOS (ADR-535): the decoy people keep lookup keys of one language
++    protected AbstractContactAggregator newContactAggregator(Context context, NameSplitter splitter) {
++        return new ContactAggregator2(this, mContactsHelper, createPhotoPriorityResolver(context),
++                splitter);
++    }
++
+     private boolean initialize() {
+         StrictMode.setThreadPolicy(
+                 new StrictMode.ThreadPolicy.Builder().detectAll().penaltyLog().build());
+ 
+-        mFastScrollingIndexCache = FastScrollingIndexCache.getInstance(getContext());
++        mFastScrollingIndexCache = newFastScrollingIndexCache(getContext());
+         mSubscriptionManager = getContext().getSystemService(SubscriptionManager.class);
+         mAppCloningDeviceConfigHelper = AppCloningDeviceConfigHelper.getInstance(getContext());
+         mContactsHelper = getDatabaseHelper();
+@@ -1844,8 +1854,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         mContactAggregator = (value == 0)
+                 ? new ContactAggregator(this, mContactsHelper,
+                         createPhotoPriorityResolver(context), mNameSplitter)
+-                : new ContactAggregator2(this, mContactsHelper,
+-                        createPhotoPriorityResolver(context), mNameSplitter);
++                : newContactAggregator(context, mNameSplitter);
+ 
+         mContactAggregator.setEnabled(ContactsProperties.aggregate_contacts().orElse(true));
+         mProfileAggregator = new ProfileAggregator(this, mProfileHelper,
+@@ -2493,11 +2502,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         if (ENABLE_TRANSACTION_LOG) {
+             Log.i(TAG, "switchToProfileMode", new RuntimeException("switchToProfileMode"));
+         }
+-        TripwirePeople decoy = mTripwirePeople.get();
+-        if (decoy != null) {
+-            switchToTripwire(decoy.profile(), true);
+-            return;
+-        }
+         mDbHelper.set(mProfileHelper);
+         mTransactionContext.set(mProfileTransactionContext);
+         mAggregator.set(mProfileAggregator);
+@@ -2505,18 +2509,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         mInProfileMode.set(true);
+     }
+ 
+-    /**
+-     * ObliviOS (ADR-533): as above on the decoy of a served app. A query uses neither a transaction
+-     * nor the photos: one that does fails, and does not reach those of the owner.
+-     */
+-    private void switchToTripwire(TripwirePeople.Mode mode, boolean profile) {
+-        mDbHelper.set(mode.helper());
+-        mTransactionContext.set(null);
+-        mAggregator.set(mode.aggregator());
+-        mPhotoStore.set(null);
+-        mInProfileMode.set(profile);
+-    }
+-
+     /**
+      * Switches the provider's thread-local context variables to prepare for performing
+      * a contacts operation.
+@@ -2525,11 +2517,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         if (ENABLE_TRANSACTION_LOG) {
+             Log.i(TAG, "switchToContactMode", new RuntimeException("switchToContactMode"));
+         }
+-        TripwirePeople decoy = mTripwirePeople.get();
+-        if (decoy != null) {
+-            switchToTripwire(decoy.contacts, false);
+-            return;
+-        }
+         mDbHelper.set(mContactsHelper);
+         mTransactionContext.set(mContactTransactionContext);
+         mAggregator.set(mContactAggregator);
+@@ -2575,11 +2562,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
+ 
+             mContactsHelper.validateContentValues(getCallingPackage(), values);
+ 
+-            if (tripwireDecoy(WRITE_PERMISSION).isPresent()) {
+-                // ADR-474: a plausible success that writes nothing
+-                resultUri = ContentUris.withAppendedId(uri, mTripwireWritten.incrementAndGet());
+-                return resultUri;
+-            }
+             if (!areContactWritesEnabled()) {
+                 // Returning fake uri since the insert was rejected
+                 Log.w(TAG, "Blocked insert with uri [" + uri + "]. Contact writes not enabled "
+@@ -2627,10 +2609,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
+             mContactsHelper.validateContentValues(getCallingPackage(), values);
+             mContactsHelper.validateSql(getCallingPackage(), selection);
+ 
+-            if (tripwireDecoy(WRITE_PERMISSION).isPresent()) {
+-                updates = 1;
+-                return updates;
+-            }
+             if (!areContactWritesEnabled()) {
+                 // Returning 0, no rows were updated as writes are disabled
+                 Log.w(TAG, "Blocked update with uri [" + uri + "]. Contact writes not enabled "
+@@ -2670,10 +2648,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
+ 
+             mContactsHelper.validateSql(getCallingPackage(), selection);
+ 
+-            if (tripwireDecoy(WRITE_PERMISSION).isPresent()) {
+-                deletes = 1;
+-                return deletes;
+-            }
+             if (!areContactWritesEnabled()) {
+                 // Returning 0, no rows were deleted as writes are disabled
+                 Log.w(TAG, "Blocked delete with uri [" + uri + "]. Contact writes not enabled "
+@@ -2711,23 +2685,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
+     @Override
+     public Bundle call(String method, String arg, Bundle extras) {
+         waitForAccess(mReadAccessLatch);
+-        if (tripwireDecoy(READ_PERMISSION, WRITE_PERMISSION).isPresent()) {
+-            // ObliviOS (ADR-470): the framework throws on an empty answer to this one query, and a contacts app asks it
+-            // at start; "not set" tells nothing about the real accounts
+-            if (DefaultAccount.QUERY_DEFAULT_ACCOUNT_FOR_NEW_CONTACTS_METHOD.equals(method)) {
+-                Bundle account = new Bundle();
+-                account.putInt(DefaultAccount.KEY_DEFAULT_ACCOUNT_STATE,
+-                        DefaultAccountAndState.DEFAULT_ACCOUNT_STATE_NOT_SET);
+-                return account;
+-            }
+-            // ObliviOS (ADR-470): ContactsContract.Settings throws on an empty answer to this one too; 0 is no attribute
+-            if (Settings.GET_ACCOUNT_ATTRIBUTES_METHOD.equals(method) && newAccountAttributesApiEnabled()) {
+-                Bundle attributes = new Bundle();
+-                attributes.putLong(Settings.KEY_ACCOUNT_ATTRIBUTES, 0L);
+-                return attributes;
+-            }
+-            return Bundle.EMPTY;
+-        }
+         if (!areContactWritesEnabled()) {
+             // Returning EMPTY Bundle since the call was rejected and no rows were affected
+             Log.w(TAG, "Blocked call to method [" + method + "], not enabled for the user");
+@@ -3316,9 +3273,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
+     @Override
+     public int bulkInsert(Uri uri, ContentValues[] values) {
+         waitForAccess(mWriteAccessLatch);
+-        if (tripwireDecoy(WRITE_PERMISSION).isPresent()) {
+-            return values.length;
+-        }
+         if (!areContactWritesEnabled()) {
+             // Returning 0, no rows were affected since writes are disabled
+             Log.w(TAG, "Blocked bulkInsert with uri [" + uri + "]. Contact writes not enabled "
+@@ -6326,12 +6280,8 @@ public class ContactsProvider2 extends AbstractContactsProvider
+ 
+         Cursor cursor = null;
+         try {
+-            Optional<TripwirePeople> decoy = tripwireDecoy(READ_PERMISSION);
+-            cursor = decoy.isPresent()
+-                    ? askTripwirePeople(decoy.get(), () -> queryInternal(uri, projection,
+-                            selection, selectionArgs, sortOrder, cancellationSignal))
+-                    : queryInternal(uri, projection, selection, selectionArgs, sortOrder,
+-                            cancellationSignal);
++            cursor = queryInternal(uri, projection, selection, selectionArgs, sortOrder,
++                    cancellationSignal);
+             if (cursor != null) {
+                 // Consuming the cursor allows the actual exception (if any) thrown to be
+                 // caught in the exception block below.
+@@ -6347,65 +6297,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         }
+     }
+ 
+-    /**
+-     * ObliviOS Tripwire (ADR-470): the decoy people that answer this caller in place of the
+-     * contacts, or empty when the call goes on as today. Counts one served call.
+-     */
+-    private Optional<TripwirePeople> tripwireDecoy(String... permissions) {
+-        if (mTripwirePeople.get() != null) {
+-            // The provider asks itself for a served app: this thread answers from the decoy already.
+-            return Optional.empty();
+-        }
+-        // ObliviOS (ADR-470): the provider also queries itself under its own identity (TW2-REV-07)
+-        String caller = TripwireDecoy.callingPackage(this);
+-        if (caller == null) {
+-            return Optional.empty();
+-        }
+-        // Filed under the letters of this device and matched by its rule for numbers, as the real
+-        // people are: when one of them changes, the app gets a new decoy.
+-        Optional<TripwirePeople> decoy = TripwireDecoy.forCaller(getContext(),
+-                List.of(ContactLocaleUtils.getInstance(),
+-                        mContactsHelper.getUseStrictPhoneNumberComparisonParameter()),
+-                persona -> new TripwirePeople(this, mContactsHelper, mGlobalSearchSupport,
+-                        persona),
+-                permissions);
+-        // Contact Scopes of an app wins (ADR-470 point 4). ScopedContactsProvider reads through
+-        // query() with the uid of the app but with no calling package, which the check above
+-        // leaves alone; the flag covers a call that reaches this provider directly
+-        if (decoy.isEmpty() || GosPackageState.get(caller, Binder.getCallingUserHandle())
+-                .hasFlag(GosPackageStateFlag.CONTACT_SCOPES_ENABLED)) {
+-            return Optional.empty();
+-        }
+-        TripwireDecoy.report(Binder.getCallingUid(), caller, TripwireDecoy.CHANNEL_CONTACTS);
+-        return decoy;
+-    }
+-
+-    /** What is asked of the decoy people. */
+-    private interface Question<T, E extends Exception> {
+-        T ask() throws E;
+-    }
+-
+-    /**
+-     * ObliviOS (ADR-533): asks {@code question} with the decoy people in place of the contacts and
+-     * the profile of the owner, and gives the thread back to these. What the provider asks itself on
+-     * the way is answered by the decoy too.
+-     */
+-    private <T, E extends Exception> T askTripwirePeople(TripwirePeople people,
+-            Question<T, E> question) throws E {
+-        mTripwirePeople.set(people);
+-        try {
+-            return question.ask();
+-        } finally {
+-            mTripwirePeople.remove();
+-            switchToContactMode();
+-        }
+-    }
+-
+-    /** ObliviOS (ADR-533): the work profile whose people may be asked too; none for a served app. */
+-    private int getCorpUserId() {
+-        return mTripwirePeople.get() != null ? -1 : UserUtils.getCorpUserId(getContext());
+-    }
+-
+     private Cursor queryInternal(Uri uri, String[] projection, String selection,
+             String[] selectionArgs, String sortOrder, CancellationSignal cancellationSignal) {
+         if (VERBOSE_LOGGING) {
+@@ -6460,9 +6351,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+      * Check if the query should be redirected to the parent profile's contacts provider.
+      */
+     private boolean shouldRedirectQueryToParentProvider() {
+-        // ObliviOS (ADR-533): the parent holds real people.
+-        return mTripwirePeople.get() == null &&
+-                isContactSharingEnabledForCloneProfile() &&
++        return isContactSharingEnabledForCloneProfile() &&
+                 UserUtils.shouldUseParentsContacts(getContext()) &&
+                 isAppAllowedToUseParentUsersContacts(getCallingPackage());
+     }
+@@ -6806,7 +6695,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+     protected Cursor queryCorpContactsProvider(Uri localUri, String[] projection,
+             String selection, String[] selectionArgs, String sortOrder,
+             CancellationSignal cancellationSignal) {
+-        final int corpUserId = getCorpUserId();
++        final int corpUserId = UserUtils.getCorpUserId(getContext());
+         if (corpUserId < 0) {
+             return createEmptyCursor(localUri, projection, isDataProjectionRestricted());
+         }
+@@ -6942,11 +6831,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
+      * Reads and caches directory information for the database.
+      */
+     private DirectoryInfo getDirectoryAuthority(String directoryId) {
+-        if (mTripwirePeople.get() != null) {
+-            // ObliviOS (ADR-533): the decoy has no directory of another app, and the cache below is
+-            // that of the owner.
+-            return null;
+-        }
+         synchronized (mDirectoryCache) {
+             if (!mDirectoryCacheValid) {
+                 mDirectoryCache.clear();
+@@ -8233,10 +8117,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+ 
+             case PROVIDER_STATUS: {
+                 final int providerStatus;
+-                if (mTripwirePeople.get() != null) {
+-                    // ObliviOS (ADR-533): the state of the real people is not told.
+-                    providerStatus = ProviderStatus.STATUS_NORMAL;
+-                } else if (mProviderStatus == STATUS_UPGRADING
++                if (mProviderStatus == STATUS_UPGRADING
+                         || mProviderStatus == STATUS_CHANGING_LOCALE) {
+                     providerStatus = ProviderStatus.STATUS_BUSY;
+                 } else if (mProviderStatus == STATUS_NORMAL) {
+@@ -8313,8 +8194,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+             }
+ 
+             default:
+-                TripwirePeople decoy = mTripwirePeople.get();
+-                return (decoy == null ? mLegacyApiSupport : decoy.legacy).query(
++                return mLegacyApiSupport.query(
+                         uri, projection, selection, selectionArgs, sortOrder, limit);
+         }
+ 
+@@ -8442,7 +8322,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         final Cursor primaryCursor = queryLocal(localUri, projection, selection, selectionArgs,
+                 sortOrder, Directory.DEFAULT, cancellationSignal);
+         try {
+-            final int managedUserId = getCorpUserId();
++            final int managedUserId = UserUtils.getCorpUserId(getContext());
+             if (managedUserId < 0) {
+                 // No managed profile or policy not allowed
+                 return primaryCursor;
+@@ -8485,7 +8365,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         final Cursor primaryCursor = queryLocal(localUri, projection, selection, selectionArgs,
+                 sortOrder, directoryId, null);
+         try {
+-            final int corpUserId = getCorpUserId();
++            final int corpUserId = UserUtils.getCorpUserId(getContext());
+             if (corpUserId < 0) {
+                 // No Corp user or policy not allowed
+                 return primaryCursor;
+@@ -8573,7 +8453,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+             throw new IllegalArgumentException("Directory id must be a local directory id");
+         }
+ 
+-        final int corpUserId = getCorpUserId();
++        final int corpUserId = UserUtils.getCorpUserId(getContext());
+         // Step 1. Look at the database on the current profile.
+         if (VERBOSE_LOGGING) {
+             Log.v(TAG, "queryCorpLookupIfNecessary: local query URI=" + localUri);
+@@ -8826,16 +8706,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
+             Log.w(TAG, "Unable to bundle extras.  Cursor is not AbstractCursor.");
+             return;
+         }
+-        if (mTripwirePeople.get() != null) {
+-            // ObliviOS (ADR-533): the cache does not know whose people an answer counts. As it does,
+-            // this fails on an order without letters.
+-            Bundle bundle = getFastScrollingIndexExtras(db, qb, selection, selectionArgs,
+-                    sortOrder, countExpression, cancellationSignal);
+-            ((AbstractCursor) cursor).setExtras(FastScrollingIndexCache.buildExtraBundle(
+-                    bundle.getStringArray(Contacts.EXTRA_ADDRESS_BOOK_INDEX_TITLES),
+-                    bundle.getIntArray(Contacts.EXTRA_ADDRESS_BOOK_INDEX_COUNTS)));
+-            return;
+-        }
+         Bundle b;
+         // Note even though FastScrollingIndexCache is thread-safe, we really need to put the
+         // put-get pair in a single synchronized block, so that even if multiple-threads request the
+@@ -9924,12 +9794,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
+     public AssetFileDescriptor openAssetFile(Uri uri, String mode) throws FileNotFoundException {
+         boolean success = false;
+         try {
+-            // ObliviOS (ADR-474): as the framework does, a mode without 'w' is a read (TW2-REV-08)
+-            Optional<TripwirePeople> decoy =
+-                    tripwireDecoy(mode.contains("w") ? WRITE_PERMISSION : READ_PERMISSION);
+-            if (decoy.isPresent()) {
+-                return askTripwirePeople(decoy.get(), () -> openAssetFile(uri, mode));
+-            }
+             if (!mode.equals("r") && !areContactWritesEnabled()) {
+                 Log.w(TAG, "Blocked openAssetFile with uri [" + uri + "]. Contact writes not "
+                         + "enabled for the user");
+@@ -10251,7 +10115,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+ 
+         final Uri remoteUri;
+         if (Directory.isEnterpriseDirectoryId(directoryId)) {
+-            final int corpUserId = getCorpUserId();
++            final int corpUserId = UserUtils.getCorpUserId(getContext());
+             if (corpUserId < 0) {
+                 // No corp profile or the currrent profile is not the personal.
+                 throw new FileNotFoundException(uri.toString());
+@@ -10311,7 +10175,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+             throw new IllegalArgumentException(
+                     "Photos retrieved by contact ID can only be read.");
+         }
+-        final int corpUserId = getCorpUserId();
++        final int corpUserId = UserUtils.getCorpUserId(getContext());
+         if (corpUserId < 0) {
+             // No corp profile or the current profile is not the personal.
+             throw new FileNotFoundException(uri.toString());
+@@ -10358,9 +10222,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+     private AssetFileDescriptor openDisplayPhotoForRead(
+             long photoFileId) throws FileNotFoundException {
+ 
+-        // ObliviOS (ADR-533): the decoy has no photos, and those here are of the owner.
+-        PhotoStore photos = mPhotoStore.get();
+-        PhotoStore.Entry entry = photos == null ? null : photos.get(photoFileId);
++        PhotoStore.Entry entry = mPhotoStore.get().get(photoFileId);
+         if (entry != null) {
+             try {
+                 return makeAssetFileDescriptor(
+@@ -10415,8 +10277,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         private final ParcelFileDescriptor mDescriptor;
+         private final long mRawContactId;
+         private final long mDataId;
+-        /** ObliviOS (ADR-474): a photo of a served app is read like any other and goes nowhere. */
+-        private final boolean mDecoy = mTripwirePeople.get() != null;
+         private PipeMonitor(long rawContactId, long dataId, ParcelFileDescriptor descriptor) {
+             mRawContactId = rawContactId;
+             mDataId = dataId;
+@@ -10428,7 +10288,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+             AutoCloseInputStream is = new AutoCloseInputStream(mDescriptor);
+             try {
+                 Bitmap b = BitmapFactory.decodeStream(is);
+-                if (b != null && !mDecoy) {
++                if (b != null) {
+                     waitForAccess(mWriteAccessLatch);
+                     PhotoProcessor processor =
+                             new PhotoProcessor(b, getMaxDisplayPhotoDim(), getMaxThumbnailDim());
+@@ -10536,11 +10396,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         if(uri.getBooleanQueryParameter(Contacts.QUERY_PARAMETER_VCARD_NO_PHOTO, false)) {
+             vcardconfig |= VCardConfig.FLAG_REFRAIN_IMAGE_EXPORT;
+         }
+-        // ObliviOS (ADR-533): for a served app the rows are asked on this thread, which answers from the
+-        // decoy. The provider asks as itself here, so on another one it would get those of the owner.
+-        final VCardComposer composer = mTripwirePeople.get() == null
+-                ? new VCardComposer(context, vcardconfig, false)
+-                : new VCardComposer(context, ContentResolver.wrap(this), vcardconfig, null, false);
++        final VCardComposer composer = new VCardComposer(context, vcardconfig, false);
+         Writer writer = null;
+         final Uri rawContactsUri;
+         if (mapsToProfileDb(uri)) {
+@@ -10621,11 +10477,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
+                 waitForAccess(mReadAccessLatch);
+ 
+                 long id = ContentUris.parseId(uri);
+-                // ObliviOS (ADR-530): a served app is told what the decoy holds under this id.
+-                Optional<TripwirePeople> decoy = tripwireDecoy(READ_PERMISSION);
+-                if (decoy.isPresent()) {
+-                    return decoy.get().contacts.helper().getDataMimeType(id);
+-                }
+                 if (ContactsContract.isProfileId(id)) {
+                     return mProfileHelper.getDataMimeType(id);
+                 } else {
+@@ -10679,11 +10530,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
+                 return ProviderStatus.CONTENT_TYPE;
+             default:
+                 waitForAccess(mReadAccessLatch);
+-                // ObliviOS (ADR-530): the old API reads this row too, and the decoy has none there
+-                if (LegacyApiSupport.isTypeOfRow(uri)
+-                        && tripwireDecoy(READ_PERMISSION).isPresent()) {
+-                    return null;
+-                }
+                 return mLegacyApiSupport.getType(uri);
+         }
+     }
+diff --git a/src/com/android/providers/contacts/FastScrollingIndexCache.java b/src/com/android/providers/contacts/FastScrollingIndexCache.java
+index 99da602..455317b 100644
+--- a/src/com/android/providers/contacts/FastScrollingIndexCache.java
++++ b/src/com/android/providers/contacts/FastScrollingIndexCache.java
+@@ -108,7 +108,8 @@ public class FastScrollingIndexCache {
+         return sSingleton;
+     }
+ 
+-    private FastScrollingIndexCache(SharedPreferences prefs) {
++    // ObliviOS (ADR-535): the decoy people have one of their own
++    FastScrollingIndexCache(SharedPreferences prefs) {
+         mPrefs = prefs;
+     }
+ 
+diff --git a/src/com/android/providers/contacts/SearchIndexManager.java b/src/com/android/providers/contacts/SearchIndexManager.java
+index 94c4b63..4f6a594 100644
+--- a/src/com/android/providers/contacts/SearchIndexManager.java
++++ b/src/com/android/providers/contacts/SearchIndexManager.java
+@@ -44,7 +44,6 @@ import com.google.common.annotations.VisibleForTesting;
+ import java.util.ArrayList;
+ import java.util.List;
+ import java.util.Set;
+-import java.util.function.Function;
+ import java.util.regex.Pattern;
+ 
+ /**
+@@ -246,7 +245,6 @@ public class SearchIndexManager {
+ 
+     private final ContactsProvider2 mContactsProvider;
+     private final ContactsDatabaseHelper mDbHelper;
+-    private final Function<String, DataRowHandler> mHandlers;
+     private StringBuilder mSb = new StringBuilder();
+     private IndexBuilder mIndexBuilder = new IndexBuilder();
+     private ContentValues mValues = new ContentValues();
+@@ -254,20 +252,8 @@ public class SearchIndexManager {
+     private int mMaxUpdateFilterContacts = MAX_UPDATE_FILTER_CONTACTS;
+ 
+     public SearchIndexManager(ContactsProvider2 contactsProvider) {
+-        this(contactsProvider, (ContactsDatabaseHelper) contactsProvider.getDatabaseHelper(),
+-                contactsProvider::getDataRowHandler);
+-    }
+-
+-    /**
+-     * ObliviOS (ADR-533): the index of another database, that of the decoy people, with the handlers
+-     * of its rows: the provider has none before its start is over, nor for a moment when the
+-     * languages change.
+-     */
+-    SearchIndexManager(ContactsProvider2 contactsProvider, ContactsDatabaseHelper dbHelper,
+-            Function<String, DataRowHandler> handlers) {
+         this.mContactsProvider = contactsProvider;
+-        mDbHelper = dbHelper;
+-        mHandlers = handlers;
++        mDbHelper = (ContactsDatabaseHelper) mContactsProvider.getDatabaseHelper();
+     }
+ 
+     public void updateIndex(boolean force) {
+@@ -449,7 +435,7 @@ public class SearchIndexManager {
+                     mIndexBuilder.reset();
+                 }
+                 String mimetype = cursor.getString(ContactIndexQuery.MIMETYPE);
+-                DataRowHandler dataRowHandler = mHandlers.apply(mimetype);
++                DataRowHandler dataRowHandler = mContactsProvider.getDataRowHandler(mimetype);
+                 if (dataRowHandler.hasSearchableData()) {
+                     dataRowHandler.appendSearchableData(mIndexBuilder);
+                     mIndexBuilder.commit();
+diff --git a/src/com/android/providers/contacts/TripwireCallLog.java b/src/com/android/providers/contacts/TripwireCallLog.java
+index 9551ab3..c8a0c8a 100644
+--- a/src/com/android/providers/contacts/TripwireCallLog.java
++++ b/src/com/android/providers/contacts/TripwireCallLog.java
+@@ -4,87 +4,108 @@
+ 
+ package com.android.providers.contacts;
+ 
++import android.Manifest;
+ import android.content.ContentProvider;
+-import android.content.ContentUris;
+ import android.content.ContentValues;
+ import android.content.Context;
++import android.content.pm.ProviderInfo;
+ import android.database.sqlite.SQLiteDatabase;
+-import android.net.Uri;
+-import android.os.Binder;
++import android.database.sqlite.SQLiteOpenHelper;
++import android.provider.CallLog;
+ import android.provider.CallLog.Calls;
+ import android.provider.ContactsContract.CommonDataKinds.Phone;
+ import android.provider.ContactsContract.Contacts;
+ import android.telephony.PhoneNumberUtils;
+ import android.telephony.SubscriptionManager;
+ 
++import com.android.providers.contacts.CallLogDatabaseHelper.Tables;
+ import com.android.providers.contacts.util.PhoneAccountHandleMigrationUtils;
+ 
+ import org.oblivios.decoy.content.TripwirePersona;
+ import org.oblivios.decoy.content.surface.Call;
+ import org.oblivios.decoy.content.surface.CallType;
+ import org.oblivios.decoy.content.surface.Contact;
++import org.oblivios.tripwire.decoy.DecoyContext;
+ import org.oblivios.tripwire.decoy.TripwireDecoy;
++import org.oblivios.tripwire.decoy.TripwireDoor;
+ 
+ import java.util.HashMap;
+ import java.util.List;
+ import java.util.Map;
+-import java.util.Optional;
+-import java.util.concurrent.atomic.AtomicLong;
++import java.util.function.Function;
+ 
+ /**
+- * ObliviOS Tripwire (ADR-470): what the call log providers ask before they answer a caller, and the
+- * decoy calls of one served app. These are a call log database of their own, in memory, and
+- * {@link CallLogProvider} answers the app from it with its own queries (ADR-533). So a column, a
+- * filter or an error cannot differ from a real one.
++ * ObliviOS (ADR-535): the call log providers of one served app: {@link CallLogProvider} and
++ * {@link CallComposerLocationProvider} over databases of their own, in memory. So a column, a filter,
++ * a write or an error cannot differ from a real one.
+  */
+-final class TripwireCallLog extends CallLogDatabaseHelper {
+-    // how many rows the served apps were told they have written
+-    private static final AtomicLong sWritten = new AtomicLong();
++final class TripwireCallLog {
++    final CallLogProvider calls;
++    final CallComposerLocationProvider places;
+ 
+-    /** The number of the newest call. */
+-    private final long mLast;
++    private TripwireCallLog(DecoyContext context, int subscription, TripwirePersona persona) {
++        Helper helper = new Helper(context);
++        write(helper.getWritableDatabase(), context, subscription, persona);
++        calls = new CallLogProvider() {
++            @Override
++            protected CallLogDatabaseHelper getDatabaseHelper(Context unused) {
++                return helper;
++            }
+ 
+-    private TripwireCallLog(Context context, int subscription, TripwirePersona persona) {
+-        super(context, null /* in memory */);
+-        mLast = persona.callsBefore() + persona.calls().size();
+-        write(context, subscription, persona);
++            /** No calls of another user and no account of the phone: the decoy is complete. */
++            @Override
++            protected void performBackgroundTask(int task, Object arg) {
++                mReadAccessLatch.countDown();
++            }
++        };
++        attach(context, calls, CallLog.AUTHORITY);
++        places = new CallComposerLocationProvider() {
++            @Override
++            protected SQLiteOpenHelper newOpenHelper(String name) {
++                SQLiteOpenHelper memory = super.newOpenHelper(null);
++                TripwireDecoy.bounded(memory.getWritableDatabase());
++                return memory;
++            }
++        };
++        attach(context, places, CallLog.Locations.AUTHORITY);
+     }
+ 
+-    /**
+-     * The decoy call log that answers this caller in place of the real one, or empty when the call
+-     * goes on as today. Counts one served call.
+-     */
+-    static Optional<TripwireCallLog> served(ContentProvider provider, String permission) {
+-        // ObliviOS (ADR-470): the provider also queries itself under its own identity (TW2-REV-07)
+-        String caller = TripwireDecoy.callingPackage(provider);
+-        if (caller == null) {
+-            return Optional.empty();
+-        }
+-        // The calls were made with the SIM that is in the phone: an app may ask for its id anyway.
++    private static void attach(DecoyContext context, ContentProvider provider, String authority) {
++        context.answer(provider, authority);
++        ProviderInfo info = new ProviderInfo();
++        info.authority = authority;
++        provider.attachInfo(context, info);
++    }
++
++    /** The door of the call log or of its places; an app that is served has one decoy for both. */
++    static void hangDoor(ContentProvider real,
++            Function<TripwireCallLog, ContentProvider> decoy) {
++        TripwireDoor.hang(real, TripwireDecoy.CHANNEL_CALL_LOG, Manifest.permission.READ_CALL_LOG,
++                Manifest.permission.WRITE_CALL_LOG,
++                () -> List.of(TripwireCallLog.class, subscription()),
++                (context, persona) -> new TripwireCallLog(context, subscription(), persona), decoy);
++    }
++
++    /** The calls were made with the SIM that is in the phone: an app may ask for its id anyway. */
++    private static int subscription() {
+         int id = SubscriptionManager.getDefaultSubscriptionId();
+-        int subscription = SubscriptionManager.isValidSubscriptionId(id) ? id : 1;
+-        Optional<TripwireCallLog> decoy = TripwireDecoy.forCaller(provider.getContext(),
+-                List.of(TripwireCallLog.class, subscription),
+-                persona -> new TripwireCallLog(provider.getContext(), subscription, persona),
+-                permission);
+-        if (decoy.isPresent()) {
+-            TripwireDecoy.report(Binder.getCallingUid(), caller, TripwireDecoy.CHANNEL_CALL_LOG);
+-        }
+-        return decoy;
++        return SubscriptionManager.isValidSubscriptionId(id) ? id : 1;
+     }
+ 
+-    /** The success a served app is told after a write that changed nothing (ADR-474). */
+-    Uri written(Uri uri) {
+-        return ContentUris.withAppendedId(uri, mLast + sWritten.incrementAndGet());
++    private static final class Helper extends CallLogDatabaseHelper {
++        Helper(Context context) {
++            super(context, null /* in memory */);
++        }
+     }
+ 
+-    private void write(Context context, int subscription, TripwirePersona persona) {
++    private static void write(SQLiteDatabase db, Context context, int subscription,
++            TripwirePersona persona) {
+         Map<String, ContentValues> people = new HashMap<>();
+         for (int i = 0; i < persona.contacts().size(); i++) {
+             people.putIfAbsent(persona.contacts().get(i).numbers().get(0).e164(),
+                     person(context, persona.country(), i + 1, persona.contacts().get(i)));
+         }
+-        SQLiteDatabase db = getWritableDatabase();
++        TripwireDecoy.bounded(db);
+         db.beginTransaction();
+         try {
+             for (int i = 0; i < persona.calls().size(); i++) {
+diff --git a/src/com/android/providers/contacts/TripwirePeople.java b/src/com/android/providers/contacts/TripwirePeople.java
+index 25f193b..81e2298 100644
+--- a/src/com/android/providers/contacts/TripwirePeople.java
++++ b/src/com/android/providers/contacts/TripwirePeople.java
+@@ -1,73 +1,106 @@
+ // SPDX-License-Identifier: Apache-2.0
+ package com.android.providers.contacts;
+ 
++import android.content.ContentProviderOperation;
+ import android.content.ContentValues;
+ import android.content.Context;
++import android.content.OperationApplicationException;
++import android.content.pm.GosPackageState;
++import android.content.pm.GosPackageStateFlag;
++import android.content.pm.ProviderInfo;
+ import android.database.sqlite.SQLiteDatabase;
+ import android.icu.util.ULocale;
++import android.os.Binder;
++import android.provider.ContactsContract;
+ import android.provider.ContactsContract.CommonDataKinds.Phone;
+ import android.provider.ContactsContract.CommonDataKinds.StructuredName;
+ import android.provider.ContactsContract.Data;
++import android.provider.ContactsContract.RawContacts;
+ import android.text.TextUtils;
+ 
+-import com.android.providers.contacts.ContactsDatabaseHelper.DataColumns;
+ import com.android.providers.contacts.ContactsDatabaseHelper.DbProperties;
+-import com.android.providers.contacts.ContactsDatabaseHelper.RawContactsColumns;
+-import com.android.providers.contacts.ContactsDatabaseHelper.Tables;
+ import com.android.providers.contacts.aggregation.AbstractContactAggregator;
+ import com.android.providers.contacts.aggregation.ContactAggregator2;
+-import com.android.providers.contacts.aggregation.ProfileAggregator;
+ import com.android.providers.contacts.util.PropertyUtils;
+ 
+ import org.oblivios.decoy.content.TripwirePersona;
+ import org.oblivios.decoy.content.surface.Contact;
++import org.oblivios.tripwire.decoy.DecoyContext;
++import org.oblivios.tripwire.decoy.TripwireDecoy;
+ 
+ import java.util.ArrayList;
+ import java.util.List;
+-import java.util.Map;
+ 
+ /**
+- * ObliviOS (ADR-533): the decoy people of one served app. They are a contacts database of their
+- * own, in memory, filled by the code that fills the real one, and {@link ContactsProvider2} answers
+- * the app from it with its own queries, as it answers for the profile of the owner from another
+- * database. So a row, a filter or an error cannot differ from a real one, and nothing of the decoy
+- * reaches the database of the owner (ADR-470).
++ * ObliviOS (ADR-535): the contacts provider of one served app. It is {@link ContactsProvider2} over
++ * databases of its own, in memory, and the people in them are written as an app writes them. So a
++ * row, a filter, a write or an error cannot differ from a real one, and nothing that the app asks or
++ * writes reaches the database of the owner.
+  */
+-final class TripwirePeople {
+-    /** What a query of the provider reads through, in its contacts or its profile mode. */
+-    record Mode(ContactsDatabaseHelper helper, AbstractContactAggregator aggregator) {}
+-
+-    final Mode contacts;
+-    /** The API from before {@code ContactsContract}, on the same people. */
+-    final LegacyApiSupport legacy;
+-
+-    private final ContactsProvider2 mProvider;
++final class TripwirePeople extends ContactsProvider2 {
+     private final ContactsDatabaseHelper mReal;
+-    private Mode mProfile;
++    private final TripwirePersona mPersona;
++    private boolean mFilled;
+ 
+-    TripwirePeople(ContactsProvider2 provider, ContactsDatabaseHelper real,
+-            GlobalSearchSupport search, TripwirePersona persona) {
+-        mProvider = provider;
++    TripwirePeople(DecoyContext context, ContactsDatabaseHelper real, TripwirePersona persona) {
+         mReal = real;
+-        List<Contact> people = persona.contacts();
+-        Context context = provider.getContext();
+-        // No contact is older than the database.
+-        ContactsDatabaseHelper helper = new Database(context, real,
+-                people.stream().mapToLong(p -> p.changed().toEpochMilli()).min().orElse(0));
+-        // Its own, as all that it hands to the code of the provider: a write may use the real one.
+-        NameSplitter splitter = helper.createNameSplitter();
+-        contacts = new Mode(helper, new ContactAggregator2(provider, helper,
+-                provider.createPhotoPriorityResolver(context), splitter) {
+-            @Override
+-            protected void appendLookupKey(StringBuilder sb, String accountTypeWithDataSet,
+-                    String accountName, long rawContactId, String sourceId, String displayName) {
+-                super.appendLookupKey(sb, accountTypeWithDataSet, accountName, rawContactId,
+-                        sourceId, displayName);
+-                keepLanguage(sb, displayName, persona.country());
+-            }
+-        });
+-        legacy = new LegacyApiSupport(context, helper, provider, search);
+-        write(people, splitter);
++        mPersona = persona;
++        context.answer(this, "contacts", ContactsContract.AUTHORITY);
++        ProviderInfo info = new ProviderInfo();
++        info.authority = "contacts;" + ContactsContract.AUTHORITY;
++        attachInfo(context, info);
++        try {
++            fill();
++        } catch (OperationApplicationException e) {
++            throw new IllegalStateException(e);
++        }
++        mFilled = true;
++    }
++
++    /**
++     * What a decoy depends on beside its persona. The people are filed under the letters of this
++     * device and matched by its rule for numbers, as the real ones are: when one of them changes, the
++     * app gets a new decoy. Null serves the real people: Contact Scopes of an app wins (ADR-470 point
++     * 4). ScopedContactsProvider asks the provider itself, past the door; the flag covers an app that
++     * comes to it directly.
++     */
++    static Object source(ContactsProvider2 provider, ContactsDatabaseHelper real) {
++        return GosPackageState.get(provider.getCallingPackage(), Binder.getCallingUserHandle())
++                .hasFlag(GosPackageStateFlag.CONTACT_SCOPES_ENABLED) ? null
++                : List.of(ContactLocaleUtils.getInstance(),
++                        real.getUseStrictPhoneNumberComparisonParameter());
++    }
++
++    /** Each person as an app on the phone writes one: a name and a number in one batch. */
++    private void fill() throws OperationApplicationException {
++        SQLiteDatabase db = TripwireDecoy.bounded(getDatabaseHelper().getWritableDatabase());
++        getContactDirectoryManagerForTest().insertLocalDirectories(db);
++        List<Long> changed = new ArrayList<>();
++        for (Contact person : mPersona.contacts()) {
++            ArrayList<ContentProviderOperation> batch = new ArrayList<>();
++            batch.add(ContentProviderOperation.newInsert(RawContacts.CONTENT_URI)
++                    .withValues(new ContentValues()).build());
++            batch.add(row(StructuredName.CONTENT_ITEM_TYPE)
++                    .withValue(StructuredName.DISPLAY_NAME, person.label()).build());
++            batch.add(row(Phone.CONTENT_ITEM_TYPE)
++                    .withValue(Phone.NUMBER, person.numbers().get(0).stored())
++                    // Else it is that of the country where the phone is now.
++                    .withValue(Phone.NORMALIZED_NUMBER, person.numbers().get(0).e164())
++                    .withValue(Phone.TYPE, Phone.TYPE_HOME).build());
++            applyBatch(batch);
++            // Now is when the app asked. It can also stand on an earlier contact of the same name,
++            // which the aggregator touches.
++            changed.add(person.changed().toEpochMilli());
++            db.execSQL("UPDATE contacts SET contact_last_updated_timestamp = ?"
++                    + " WHERE contact_last_updated_timestamp NOT IN ("
++                    + TextUtils.join(",", changed) + ")",
++                    new Object[] {person.changed().toEpochMilli()});
++        }
++    }
++
++    private static ContentProviderOperation.Builder row(String type) {
++        return ContentProviderOperation.newInsert(Data.CONTENT_URI)
++                .withValueBackReference(Data.RAW_CONTACT_ID, 0).withValue(Data.MIMETYPE, type);
+     }
+ 
+     /**
+@@ -82,79 +115,69 @@ final class TripwirePeople {
+                 NameNormalizer.compressingCollator(language.toLocale())));
+     }
+ 
+-    /** The profile of an owner who made none. */
+-    synchronized Mode profile() {
+-        if (mProfile == null) {
+-            Context context = mProvider.getContext();
+-            ContactsDatabaseHelper helper = new Database(context, mReal, 0);
+-            mProfile = new Mode(helper, new ProfileAggregator(mProvider, helper,
+-                    mProvider.createPhotoPriorityResolver(context), helper.createNameSplitter()));
+-        }
+-        return mProfile;
+-    }
+-
+-    /** Each person as an app on the phone writes one: a name and a number in one batch. */
+-    private void write(List<Contact> people, NameSplitter splitter) {
+-        Context context = mProvider.getContext();
+-        ContactsDatabaseHelper helper = contacts.helper;
+-        TransactionContext transaction = new TransactionContext(false);
+-        NameLookupBuilder lookup = new NameLookupBuilder(splitter) {
++    @Override
++    protected AbstractContactAggregator newContactAggregator(Context context, NameSplitter splitter) {
++        return new ContactAggregator2(this, getDatabaseHelper(),
++                createPhotoPriorityResolver(context), splitter) {
+             @Override
+-            protected void insertNameLookup(long rawContactId, long dataId, int lookupType,
+-                    String name) {
+-                helper.insertNameLookup(rawContactId, dataId, lookupType, name);
++            protected void appendLookupKey(StringBuilder sb, String accountTypeWithDataSet,
++                    String accountName, long rawContactId, String sourceId, String displayName) {
++                super.appendLookupKey(sb, accountTypeWithDataSet, accountName, rawContactId,
++                        sourceId, displayName);
++                if (!mFilled) {
++                    keepLanguage(sb, displayName, mPersona.country());
++                }
+             }
+         };
+-        DataRowHandler names = new DataRowHandlerForStructuredName(context, helper,
+-                contacts.aggregator, splitter, lookup);
+-        DataRowHandler phones = new DataRowHandlerForPhoneNumber(context, helper,
+-                contacts.aggregator);
+-        List<Long> changed = new ArrayList<>();
+-        SQLiteDatabase db = helper.getWritableDatabase();
+-        db.beginTransaction();
+-        try {
+-            new ContactDirectoryManager(mProvider).insertLocalDirectories(db);
+-            long account = helper.getOrCreateAccountIdInTransaction(AccountWithDataSet.LOCAL);
+-            for (Contact person : people) {
+-                ContentValues raw = new ContentValues();
+-                raw.put(RawContactsColumns.ACCOUNT_ID, account);
+-                long id = db.insertOrThrow(Tables.RAW_CONTACTS, null, raw);
+-                ContentValues name = row(id, StructuredName.CONTENT_ITEM_TYPE);
+-                name.put(StructuredName.DISPLAY_NAME, person.label());
+-                names.insert(db, transaction, id, name);
+-                ContentValues phone = row(id, Phone.CONTENT_ITEM_TYPE);
+-                phone.put(Phone.NUMBER, person.numbers().get(0).stored());
+-                // Else it is that of the country where the phone is now.
+-                phone.put(Phone.NORMALIZED_NUMBER, person.numbers().get(0).e164());
+-                phone.put(Phone.TYPE, Phone.TYPE_HOME);
+-                phones.insert(db, transaction, id, phone);
+-
+-                // What ContactsProvider2.onCommit does for the batch.
+-                contacts.aggregator.onRawContactInsert(transaction, db, id);
+-                db.execSQL("UPDATE raw_contacts SET dirty = 1, version = version + 1 WHERE _id = ?",
+-                        new Object[] {id});
+-                contacts.aggregator.aggregateInTransaction(transaction, db);
+-                // Now is when the app asked. It can also stand on an earlier contact of the same
+-                // name, which the aggregator touches.
+-                changed.add(person.changed().toEpochMilli());
+-                db.execSQL("UPDATE contacts SET contact_last_updated_timestamp = ?"
+-                        + " WHERE contact_last_updated_timestamp NOT IN ("
+-                        + TextUtils.join(",", changed) + ")",
+-                        new Object[] {person.changed().toEpochMilli()});
+-            }
+-            new SearchIndexManager(mProvider, helper, Map.of(StructuredName.CONTENT_ITEM_TYPE, names,
+-                    Phone.CONTENT_ITEM_TYPE, phones)::get).updateIndexForRawContacts(-1);
+-            db.setTransactionSuccessful();
+-        } finally {
+-            db.endTransaction();
++    }
++
++    @Override
++    protected FastScrollingIndexCache newFastScrollingIndexCache(Context context) {
++        return new FastScrollingIndexCache(context.getSharedPreferences("LetterCountCache", 0));
++    }
++
++    /**
++     * Only what makes a provider ready, on the thread that makes it: the other tasks clean up, or
++     * bring in what the phone holds.
++     */
++    @Override
++    protected void scheduleBackgroundTask(int task, Object arg) {
++        if (task == BACKGROUND_TASK_INITIALIZE || task == BACKGROUND_TASK_OPEN_WRITE_ACCESS) {
++            performBackgroundTask(task, arg);
+         }
+     }
+ 
+-    private ContentValues row(long rawContactId, String type) {
+-        ContentValues values = new ContentValues();
+-        values.put(Data.RAW_CONTACT_ID, rawContactId);
+-        values.put(DataColumns.MIMETYPE_ID, contacts.helper.getMimeTypeId(type));
+-        return values;
++    /** A decoy that is not ready is thrown away, and the next call makes a new one. */
++    @Override
++    protected boolean shouldThrowExceptionForInitializationError() {
++        return true;
++    }
++
++    /** The people of a parent profile are real ones. */
++    @Override
++    protected boolean isContactSharingEnabledForCloneProfile() {
++        return false;
++    }
++
++    @Override
++    public ContactsDatabaseHelper newDatabaseHelper(Context context) {
++        // No contact is older than the database.
++        return new Database(context, mReal, mPersona.contacts().stream()
++                .mapToLong(person -> person.changed().toEpochMilli()).min().orElse(0));
++    }
++
++    /** The profile of an owner who made none. */
++    @Override
++    public ProfileProvider newProfileProvider() {
++        return new ProfileProvider(this) {
++            @Override
++            protected ProfileDatabaseHelper newDatabaseHelper(Context context) {
++                ProfileDatabaseHelper helper =
++                        ProfileDatabaseHelper.getNewInstanceForTest(context, null /* in memory */);
++                TripwireDecoy.bounded(helper.getWritableDatabase());
++                return helper;
++            }
++        };
+     }
+ 
+     /** The schema of the real database, in memory: it tells nobody that it was made. */
+-- 
+2.47.3
+

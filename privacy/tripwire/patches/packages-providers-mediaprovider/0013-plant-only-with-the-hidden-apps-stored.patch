@@ -1,0 +1,30 @@
+From e8156bec308fdaa0aa5c910da519273e8df12e55 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 21:15:14 +0100
+Subject: [PATCH] tripwire: plant the photo only when the hidden apps are
+ stored (TW3-REV-33)
+
+Consumers: callInternal is called by MediaProvider.call only; system_server asks again when there is no answer.
+Same pattern: the removal runs whatever the list does.
+The sites that a self-check names for remove are other methods of that name; TripwireBait.remove is private and called by configure only (cleanMediaFilesForRemovedUser, computeAudioKeyValue, computeCommonPrefix, deleteInternal, detachVolume, ensureFileColumns, fixUnsupportedMimeTypesForAndroid15, getResultForMediaServiceV2Call, handleUpdatedRowForFuse, insertInternal, invalidateLocalCallingIdentityCache, maybeRemoveOwnerPackageForFuseRename, onCallingPackageChanged, onCreate, onReceive, onTransactStarted, openFileCommon, openTypedAssetFileCommon, openWithFuse, queryInternal, removeFromPendingOpenMap, updateInternal).
+---
+ src/com/android/providers/media/MediaProvider.java | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index b4d38a6..0ef3d16 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -7884,7 +7884,8 @@ public class MediaProvider extends ContentProvider {
+                     if (remove) {
+                         // here and not later: the answer says whether the picture is gone
+                         stored &= mTripwireBait.configure(arm, true);
+-                    } else {
++                    } else if (stored) {
++                        // a picture is planted only when the apps it is kept from are on disk
+                         BackgroundThread.getHandler().post(() -> mTripwireBait.configure(arm, false));
+                     }
+                 }
+-- 
+2.47.3
+

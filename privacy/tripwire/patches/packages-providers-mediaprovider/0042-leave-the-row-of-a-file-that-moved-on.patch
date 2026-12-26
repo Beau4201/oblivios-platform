@@ -1,0 +1,80 @@
+From 17a9a385a06c820b6ee50ec05efbf792863d311c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 19:21:05 +0100
+Subject: [PATCH] tripwire: leave the row of a file that moved on (TW3-REV-79)
+
+The clean-up of a late scan row found nothing at a path and then deleted
+by the number of the row. A rename in between moves the owner's file and
+that same row to another path, and the file left the gallery until the
+next scan. The row now goes only while it still has the path that was
+looked at, and look and delete are one transaction, which a rename waits
+for: a file that is back at its place keeps its row too.
+
+Consumers: dropScanned has one caller, dropLeftByScan, and one
+implementation. dropLeftByScan is only posted by rowWritten, for a path
+at which nothing lay; it waits for a transaction there and not in the
+call that wrote the row.
+Same pattern: notExists in rowWritten only decides whether to look
+again. notExists in scan is followed by a scan of the same path, which
+finds the row by that path.
+Doors: scan, pathOf, sizeOf and drop of TripwireMedia: the first three
+delete nothing by a number, drop deletes by the path. A move through
+MediaStore and one of a folder change the path of the row as well.
+Tests: rowThatMovedWithItsFileStays and rowOfAFileThatCameBackStays in
+RealProviderAttackTest of the package.
+---
+ src/com/android/providers/media/MediaProvider.java |  5 +++--
+ src/com/android/providers/media/TripwireBait.java  | 13 ++++++++-----
+ 2 files changed, 11 insertions(+), 7 deletions(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 7bb702c..14686de 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -2601,9 +2601,10 @@ public class MediaProvider extends ContentProvider {
+         }
+ 
+         @Override
+-        public void dropScanned(long row) {
++        public void dropScanned(long row, String path) {
+             drop(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY, row),
+-                    FileColumns._MODIFIER + "=?", Integer.toString(FileColumns._MODIFIER_MEDIA_SCAN));
++                    FileColumns._MODIFIER + "=? AND " + FileColumns.DATA + "=?",
++                    Integer.toString(FileColumns._MODIFIER_MEDIA_SCAN), path);
+         }
+ 
+         private void drop(Uri uri, String selection, String... args) {
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+index aba4040..7e06ed3 100644
+--- a/src/com/android/providers/media/TripwireBait.java
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -163,8 +163,8 @@ public final class TripwireBait {
+          */
+         void drop(@NonNull String path);
+ 
+-        /** Drops this row when a scan wrote it. */
+-        void dropScanned(long row);
++        /** Drops this row when a scan wrote it and it still has this path: a file that is moved takes its row along. */
++        void dropScanned(long row, @NonNull String path);
+ 
+         /**
+          * Runs a short task in a transaction of its own. A rename moves the file inside one, before the new path can be
+@@ -795,9 +795,12 @@ public final class TripwireBait {
+         if (!mMarks.contains(place(path)) && !mMarks.contains(size(mMedia.sizeOf(id)))) {
+             return;
+         }
+-        if (Files.notExists(Paths.get(path))) {
+-            mMedia.dropScanned(id);
+-        }
++        mMedia.<Void>alone(() -> {
++            if (Files.notExists(Paths.get(path))) {
++                mMedia.dropScanned(id, path);
++            }
++            return null;
++        });
+     }
+ 
+     /**
+-- 
+2.47.3
+

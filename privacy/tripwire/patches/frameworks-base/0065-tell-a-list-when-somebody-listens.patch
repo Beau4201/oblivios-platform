@@ -1,0 +1,54 @@
+From 9beaa5e9e24b3eee93f16e8981a26b558fbf8e4f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 06:20:33 +0100
+Subject: [PATCH] tripwire: tell a list of Files when somebody listens to it
+ (TW3-REV-77)
+
+A list that was made while the first answer came was told of it before its
+query had returned. An app listens to a list only after that, so nobody
+heard it and the photo stayed in the list. An answer right after the list
+was finished had the same gap. The lists are now told half a second later.
+
+Consumers: tellLists is called by decoy, on the first answer after a
+failure, and by toldOfDecoy, when that answer came while the list was made.
+Neither uses a result of it or needs it done before it returns.
+updateVolumes tells the same address by itself and is unchanged.
+Same pattern: no other list of this provider is told of the photo.
+States: the answer in the middle of a list, in the middle of a list that
+takes longer than the wait, and after the list.
+Failures: a process that ends within the half second takes its lists with
+it; the wait is one message and starts nothing else.
+Tests: answerInTheMiddleOfAList and answerInTheMiddleOfALongList in
+FilesTest, which fail without this.
+---
+ .../android/externalstorage/ExternalStorageProvider.java    | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index 65f0d6f..c6c4e7b 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -113,6 +113,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+     private static final long DECOY_PATH_TTL_MS = 1_000L;
+     private static final long DECOY_FIRST_ANSWER_WAIT_MS = 100L;
+     private static final long DECOY_LAST_WAIT_MS = 60_000L;
++    private static final long DECOY_LISTENING_AFTER_MS = 500L;
+ 
+     private static final String STORAGE_PATH = "/storage/";
+ 
+@@ -441,8 +442,11 @@ public class ExternalStorageProvider extends FileSystemProvider {
+         return list;
+     }
+ 
++    /** Not at once: an app listens to a list after it has it, and what the list is told before that is lost. */
+     private void tellLists() {
+-        getContext().getContentResolver().notifyChange(BASE_URI, null, false);
++        BackgroundThread.getHandler().postDelayed(
++                () -> getContext().getContentResolver().notifyChange(BASE_URI, null, false),
++                DECOY_LISTENING_AFTER_MS);
+     }
+ 
+     @Override
+-- 
+2.47.3
+

@@ -1,0 +1,95 @@
+From 692f1531248f7002bfadebbf2b4f42ad0a7a9a7a Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 02:52:31 +0100
+Subject: [PATCH] tripwire: compare the digest before a file counts as the
+ decoy (TW3-REV-51)
+
+A file number is used again after a delete, so another file of the same
+size was kept out of Files.
+
+Consumers: Decoy, built in decoy() only; isTripwireDecoy, called by
+shouldHideDocument, shouldHideInEveryListing and isTrashSupported, each of
+which catches the throw. The file is read only when number and size match.
+Same pattern: the path match stays first and reads nothing.
+Kept: the digest is in the same Decoy value as path and number, replaced
+together.
+Failures: a file that cannot be read answers as for the photo. An answer
+with no digest matches by path only.
+No run: no host harness for the provider; type-checked, with a planted
+error as the control.
+---
+ .../ExternalStorageProvider.java              | 27 ++++++++++++++++---
+ 1 file changed, 24 insertions(+), 3 deletions(-)
+
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index 1faa8dc..fd79c64 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -70,9 +70,13 @@ import java.io.File;
+ import java.io.FileDescriptor;
+ import java.io.FileNotFoundException;
+ import java.io.IOException;
++import java.io.InputStream;
+ import java.io.PrintWriter;
++import java.math.BigInteger;
+ import java.nio.file.Files;
+ import java.nio.file.Paths;
++import java.security.MessageDigest;
++import java.security.NoSuchAlgorithmException;
+ import java.text.Normalizer;
+ import java.util.Arrays;
+ import java.util.Collections;
+@@ -394,7 +398,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+ 
+     // ObliviOS (ADR-472): Files never lists the decoy photo of Tripwire; MediaProvider knows it.
+     // One value, so that a path is never read with the number of another photo.
+-    private record Decoy(String path, long number, long size) {}
++    private record Decoy(String path, long number, long size, String sha256) {}
+ 
+     private volatile Decoy mDecoy;
+     private volatile long mDecoyPathAskedAt;
+@@ -411,7 +415,8 @@ public class ExternalStorageProvider extends FileSystemProvider {
+                 if (answer != null) {
+                     final String path = answer.getString("path");
+                     final Decoy told = path == null ? null
+-                            : new Decoy(path, answer.getLong("file", -1), answer.getLong("size", -1));
++                            : new Decoy(path, answer.getLong("file", -1), answer.getLong("size", -1),
++                                    answer.getString("sha256"));
+                     // An answer to an older question than the stored one is dropped. The time is set after the answer,
+                     // so that no thread reads an old path as current, and it counts briefly: the photo may be planted,
+                     // under a new name as well, a moment later.
+@@ -457,7 +462,9 @@ public class ExternalStorageProvider extends FileSystemProvider {
+         }
+         try {
+             final StructStat stat = Os.lstat(path);
+-            return stat.st_ino == decoy.number() && stat.st_size == decoy.size();
++            // The number of a deleted photo is used again: the digest keeps a file of the owner in its listing.
++            return stat.st_ino == decoy.number() && stat.st_size == decoy.size()
++                    && sha256(path).equals(decoy.sha256());
+         } catch (ErrnoException e) {
+             if (e.errno == OsConstants.ENOENT || e.errno == OsConstants.ENOTDIR) {
+                 return false;
+@@ -467,6 +474,20 @@ public class ExternalStorageProvider extends FileSystemProvider {
+         }
+     }
+ 
++    /** As MediaProvider writes the digest of the decoy photo. */
++    private static String sha256(String path) {
++        try (InputStream in = Files.newInputStream(Paths.get(path))) {
++            final MessageDigest digest = MessageDigest.getInstance("SHA-256");
++            final byte[] buffer = new byte[8192];
++            for (int read = in.read(buffer); read != -1; read = in.read(buffer)) {
++                digest.update(buffer, 0, read);
++            }
++            return new BigInteger(1, digest.digest()).toString(16);
++        } catch (IOException | NoSuchAlgorithmException e) {
++            throw new IllegalStateException(e);
++        }
++    }
++
+     /**
+      * Based on the given root id and path, we restrict path access if file is Android/data or
+      * Android/obb or Android/sandbox or one of their subdirectories.
+-- 
+2.47.3
+

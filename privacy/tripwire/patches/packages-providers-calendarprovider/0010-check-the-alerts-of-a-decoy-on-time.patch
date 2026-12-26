@@ -1,0 +1,335 @@
+From 53a773bebb9a9ff121b94b5989607e5fbe775c35 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 19:31:35 +0100
+Subject: [PATCH] tripwire: check the alerts of a decoy on time (TW2-REV-60)
+
+The phone is woken for each check of the calendar, and looks again when
+its clock is set. The thread that waits for the checks of a decoy sleeps
+with the phone, and no decoy hears of the clock. An app that its own
+alarm wakes found the alerts of a real calendar and not those of its
+decoy.
+
+A call of an app now first runs the checks that fell due, each as at the
+time when it was due: it leaves out what is over by then, and the alerts
+that it lists are as old. CalendarAlarmManager gets a clock of its own
+for that, which is the system clock for the real provider. The receiver
+of the real provider passes a change of the clock on. An alarm that the
+clock passed goes off at the change, one that waited for the phone to
+wake up was due before. An app can ask before that receiver runs, so
+each look for due checks compares the clock first.
+
+Consumers: currentTimeMillis is asked by scheduleNextAlarmLocked, which only
+runScheduleNextAlarm calls; updateInTransactionInner and
+checkNextAlarmCheckRightNow name it in a comment. runChecks is called by the
+door before the call of the app, so outside a transaction, and by the
+thread that waits; both hold the lock of the checks and not that of the
+times while they use the database. runNextCheck, checkAlarms and
+followClock are called here only. insertInTransaction puts a time in an
+alert that a check lists and in nothing that an app adds, whose thread
+does not hold that lock. scheduleAlarm and waitForCheck: as before.
+onPhoneChanged is called by onReceive, for the three broadcasts that it
+hears. onCreate hangs the door, hangDoor, on the real provider only;
+initialize calls initCalendarAlarm for both.
+Same pattern: the other calls of checkNextAlarm, in
+insertInTransactionInner, deleteInTransactionInner, deleteEventInternal,
+handleUpdateEvents and updateInTransactionInner, are changes by the app,
+which the decoy has itself.
+Doors: getDatabaseHelper, postInitialize, getCallingPackageName and
+scheduleSync touch no time.
+Kept: mCheckTime is written under the lock of the checks, mClock under
+that of the times, sDecoys under its own; it holds its decoys weakly. All
+end with the process.
+Failures: a check that throws is logged as before, and the call of the
+app goes on. More than a hundred checks in one go wait for the next call
+or the thread.
+States: asleep before a check and past it, a clock set ahead, back, and
+while an alarm waits, a decoy that was dropped, a phone that is awake.
+Tests: alertIsListedWhileThePhoneSleeps, alertIsListedAfterTheClockWasSet,
+clockPassesAnAlarm, alarmInThePastGoesOffNow and manyAlarmsHoldNoCall in
+CalendarTwinTest.
+---
+ .../calendar/CalendarAlarmManager.java        |   9 +-
+ .../providers/calendar/CalendarProvider2.java |   2 +
+ .../providers/calendar/TripwireCalendar.java  | 139 +++++++++++++++---
+ 3 files changed, 127 insertions(+), 23 deletions(-)
+
+diff --git a/src/com/android/providers/calendar/CalendarAlarmManager.java b/src/com/android/providers/calendar/CalendarAlarmManager.java
+index c8daec2..fc9fd8d 100644
+--- a/src/com/android/providers/calendar/CalendarAlarmManager.java
++++ b/src/com/android/providers/calendar/CalendarAlarmManager.java
+@@ -196,6 +196,11 @@ public class CalendarAlarmManager {
+         rescheduleMissedAlarms(mContext.getContentResolver());
+     }
+ 
++    /** ObliviOS (ADR-535): a decoy can come late to a check, and then runs it as at the time when it was due. */
++    long currentTimeMillis() {
++        return System.currentTimeMillis();
++    }
++
+     /**
+      * This method runs in a background thread and schedules an alarm for the
+      * next calendar event, if necessary.
+@@ -253,7 +258,7 @@ public class CalendarAlarmManager {
+ 
+         Time time = new Time();
+ 
+-        final long currentMillis = System.currentTimeMillis();
++        final long currentMillis = currentTimeMillis();
+         final long start = currentMillis - SCHEDULE_ALARM_SLACK;
+         final long end = currentMillis + DateUtils.DAY_IN_MILLIS;
+ 
+@@ -306,7 +311,7 @@ public class CalendarAlarmManager {
+         // string query parameter to an int in myAlarmtime>=?, so the comparison
+         // will fail. This could be simplified if bug 2464440 is resolved.
+ 
+-        time.set(System.currentTimeMillis());
++        time.set(currentMillis);
+         time.normalize();
+         long localOffset = time.getGmtOffset() * 1000;
+ 
+diff --git a/src/com/android/providers/calendar/CalendarProvider2.java b/src/com/android/providers/calendar/CalendarProvider2.java
+index ba62e9d..df27c99 100644
+--- a/src/com/android/providers/calendar/CalendarProvider2.java
++++ b/src/com/android/providers/calendar/CalendarProvider2.java
+@@ -507,6 +507,8 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+             } else if (Intent.ACTION_TIME_CHANGED.equals(action)) {
+                 mCalendarAlarm.checkNextAlarm(false /* do not remove alarms */);
+             }
++            // ObliviOS (ADR-535): a decoy has no receiver, which would keep it, and looks when this one does
++            TripwireCalendar.onPhoneChanged();
+         }
+     };
+ 
+diff --git a/src/com/android/providers/calendar/TripwireCalendar.java b/src/com/android/providers/calendar/TripwireCalendar.java
+index 81f1beb..262e1dc 100644
+--- a/src/com/android/providers/calendar/TripwireCalendar.java
++++ b/src/com/android/providers/calendar/TripwireCalendar.java
+@@ -12,9 +12,12 @@ import android.content.Context;
+ import android.content.pm.ApplicationInfo;
+ import android.content.pm.PackageManager;
+ import android.content.pm.ProviderInfo;
++import android.net.Uri;
++import android.os.Binder;
+ import android.os.Handler;
+ import android.os.SystemClock;
+ import android.provider.CalendarContract;
++import android.provider.CalendarContract.CalendarAlerts;
+ import android.provider.CalendarContract.Calendars;
+ import android.provider.CalendarContract.Events;
+ import android.text.format.DateUtils;
+@@ -29,8 +32,14 @@ import org.oblivios.tripwire.decoy.TripwireDecoy;
+ import org.oblivios.tripwire.decoy.TripwireDoor;
+ 
+ import java.lang.ref.WeakReference;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++import java.util.Set;
+ import java.util.TimeZone;
+ import java.util.TreeSet;
++import java.util.WeakHashMap;
++import java.util.concurrent.ThreadLocalRandom;
+ 
+ /**
+  * ObliviOS (ADR-535): the calendar provider of one served app. It is {@link CalendarProvider2} over a
+@@ -48,9 +57,14 @@ final class TripwireCalendar extends CalendarProvider2 {
+     // in one go: an app can ask for an alarm at every moment of a day, and the thread is not only for this
+     private static final int MAX_CHECKS = 100;
+ 
++    /** Those of this process; the collector takes a dropped one away. */
++    private static final Set<TripwireCalendar> sDecoys = Collections.newSetFromMap(new WeakHashMap<>());
++
+     private boolean mFilled;
+     /** Held while checks run. They wait for the database, so nothing that has the database takes it. */
+     private final WeakReference<TripwireCalendar> mSelf = new WeakReference<>(this);
++    /** The time of the check that runs, by the clock of the phone. */
++    private long mCheckTime;
+     /** The times of the alarms that the phone would have, by its clock. Guards the times below. */
+     private final TreeSet<Long> mAlarms = new TreeSet<>();
+     /** When the check after a change is due, in the time since the start of the phone. */
+@@ -58,6 +72,8 @@ final class TripwireCalendar extends CalendarProvider2 {
+     private boolean mRemoveAlarms;
+     /** When that of {@link CalendarReceiver} is due, every six hours since the start of the phone. */
+     private long mRegularCheck = (SystemClock.elapsedRealtime() / CHECK_INTERVAL + 1) * CHECK_INTERVAL;
++    /** What the clock showed at the start of the phone, as it was set when the decoy last looked. */
++    private long mClock = System.currentTimeMillis() - SystemClock.elapsedRealtime();
+ 
+     private TripwireCalendar(DecoyContext context, TripwirePersona persona) {
+         context.answer(this, CalendarContract.AUTHORITY);
+@@ -68,14 +84,20 @@ final class TripwireCalendar extends CalendarProvider2 {
+         fill(persona);
+         mFilled = true;
+         // that of the phone was there before the app
+-        checkAlarms(false);
++        checkAlarms(System.currentTimeMillis(), false);
+         waitForCheck();
++        synchronized (sDecoys) {
++            sDecoys.add(this);
++        }
+     }
+ 
+     static void hangDoor(CalendarProvider2 real) {
+         TripwireDoor.hang(real, TripwireDecoy.CHANNEL_CALENDAR, Manifest.permission.READ_CALENDAR,
+                 Manifest.permission.WRITE_CALENDAR, () -> TripwireCalendar.class,
+-                TripwireCalendar::new, calendar -> calendar);
++                TripwireCalendar::new, calendar -> {
++                    calendar.runChecks();
++                    return calendar;
++                });
+     }
+ 
+     /** A calendar without an account, and the days off in it. */
+@@ -156,9 +178,14 @@ final class TripwireCalendar extends CalendarProvider2 {
+             @Override
+             public void scheduleAlarm(long alarmTime) {
+                 synchronized (mAlarms) {
+-                    mAlarms.add(Math.max(alarmTime, System.currentTimeMillis()));
++                    mAlarms.add(Math.max(alarmTime, mCheckTime));
+                 }
+             }
++
++            @Override
++            long currentTimeMillis() {
++                return mCheckTime;
++            }
+         };
+         // It reports a check that is late, as one is on a phone that slept. A clock that stands still
+         // has none.
+@@ -182,29 +209,48 @@ final class TripwireCalendar extends CalendarProvider2 {
+             handler.removeCallbacksAndMessages(self);
+             handler.postDelayed(() -> {
+                 TripwireCalendar calendar = self.get();
+-                if (calendar != null) {
+-                    calendar.runChecks();
++                if (calendar != null && !calendar.runChecks()) {
++                    calendar.waitForCheck();
+                 }
+             }, self, Math.max(wait, 0));
+         }
+     }
+ 
+-    /** Runs the checks that fell due, the oldest first. One can find alarms that are due as well. */
+-    private void runChecks() {
++    /**
++     * Runs the checks that fell due, the oldest first, and tells whether there were any. One can find
++     * alarms that are due as well. An alarm wakes the phone for a check, and the thread that waits here
++     * sleeps with it, so the call of an app comes first when that thread is late (TW2-REV-60).
++     */
++    private boolean runChecks() {
++        int checks = 0;
+         synchronized (mSelf) {
+-            for (int i = 0; i < MAX_CHECKS && runNextCheck(); i++) {}
++            // on its own identity, also in the call of an app
++            long identity = Binder.clearCallingIdentity();
++            try {
++                followClock();
++                while (checks < MAX_CHECKS && runNextCheck()) {
++                    checks++;
++                }
++            } finally {
++                Binder.restoreCallingIdentity(identity);
++            }
+         }
+-        waitForCheck();
++        if (checks > 0) {
++            waitForCheck();
++        }
++        return checks > 0;
+     }
+ 
+     private boolean runNextCheck() {
+         boolean removeAlarms = false;
++        long now = System.currentTimeMillis();
++        long late;
+         synchronized (mAlarms) {
+-            long now = SystemClock.elapsedRealtime();
+-            long check = now - mCheck;
+-            long regular = now - mRegularCheck;
+-            long alarm = mAlarms.isEmpty() ? -1 : System.currentTimeMillis() - mAlarms.first();
+-            long late = Math.max(Math.max(check, regular), alarm);
++            long elapsed = SystemClock.elapsedRealtime();
++            long check = elapsed - mCheck;
++            long regular = elapsed - mRegularCheck;
++            long alarm = mAlarms.isEmpty() ? -1 : now - mAlarms.first();
++            late = Math.max(Math.max(check, regular), alarm);
+             if (late < 0) {
+                 return false;
+             }
+@@ -217,16 +263,67 @@ final class TripwireCalendar extends CalendarProvider2 {
+                 mRegularCheck += CHECK_INTERVAL;
+             }
+         }
+-        checkAlarms(removeAlarms);
++        // no alarm of a phone is on time to the millisecond
++        checkAlarms(Math.min(now, now - late + 50 + ThreadLocalRandom.current().nextInt(250)), removeAlarms);
+         return true;
+     }
+ 
+-    /** What an app wrote can make it fail. That is no reason to end the process of the real provider. */
+-    private void checkAlarms(boolean removeAlarms) {
+-        try {
+-            mCalendarAlarm.runScheduleNextAlarm(removeAlarms, this);
+-        } catch (RuntimeException e) {
+-            Log.w(TAG, "no check of the alarms", e);
++    /**
++     * A check as at {@code time}, when it was due: it leaves out what is over by then, and tells when it was.
++     * What an app wrote can make it fail. That is no reason to end the process of the real provider.
++     */
++    private void checkAlarms(long time, boolean removeAlarms) {
++        synchronized (mSelf) {
++            mCheckTime = time;
++            try {
++                mCalendarAlarm.runScheduleNextAlarm(removeAlarms, this);
++            } catch (RuntimeException e) {
++                Log.w(TAG, "no check of the alarms", e);
++            }
++        }
++    }
++
++    /** An alert is as old as the check that lists it, and a check adds nothing else. */
++    @Override
++    protected Uri insertInTransaction(Uri uri, ContentValues values, boolean callerIsSyncAdapter) {
++        if (Thread.holdsLock(mSelf)) {
++            values.put(CalendarAlerts.CREATION_TIME, mCheckTime);
++        }
++        return super.insertInTransaction(uri, values, callerIsSyncAdapter);
++    }
++
++    /**
++     * The real provider heard that the clock was set, or of room on the disk, and looks for the next alarm.
++     * A decoy hears it from here: a receiver of its own would keep it when it is dropped.
++     */
++    static void onPhoneChanged() {
++        List<TripwireCalendar> decoys;
++        synchronized (sDecoys) {
++            decoys = new ArrayList<>(sDecoys);
++        }
++        for (TripwireCalendar decoy : decoys) {
++            decoy.mCalendarAlarm.checkNextAlarm(false);
++            decoy.waitForCheck();
++        }
++    }
++
++    /**
++     * The alarms that the clock passed when it was set go off now. One that waits for the phone to wake up was
++     * due before. An app can ask before the real provider hears of the clock.
++     */
++    private void followClock() {
++        synchronized (mAlarms) {
++            long now = System.currentTimeMillis();
++            long elapsed = SystemClock.elapsedRealtime();
++            long before = elapsed + mClock;
++            mClock = now - elapsed;
++            if (now > before) {
++                Set<Long> passed = mAlarms.subSet(before + 1, now + 1);
++                if (!passed.isEmpty()) {
++                    passed.clear();
++                    mAlarms.add(now);
++                }
++            }
+         }
+     }
+ 
+-- 
+2.47.3
+

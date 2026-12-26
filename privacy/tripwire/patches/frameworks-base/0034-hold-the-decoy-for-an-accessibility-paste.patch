@@ -1,0 +1,164 @@
+From dd98d4b18188d4b186cc8e6e608653a3b77255ab Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 19:30:43 +0100
+Subject: [PATCH] fix: give no clipboard decoy to an accessibility paste
+ (TW2-REV-17)
+
+An accessibility ACTION_PASTE into a window without the input focus gets
+no paste grant, so the read is refused and a served app put the decoy
+place name in the field. Each accessibility paste now holds the decoy of
+the target uid for as long as a paste grant may wait. A held read gets
+nothing and is not counted as a silent read.
+
+Consumers: holdDecoyForPaste is new on ClipboardManagerInternal; its one
+implementation is ClipboardInternalImpl, its one caller
+onPasteActionLocked. onPasteActionLocked keeps its one caller and grants
+in the same cases as before; it now asks for the target connection and
+the clipboard first. PASTE_GRANT_DISPATCH_TIMEOUT_MILLIS loses private
+only.
+Same pattern: the key, shortcut, input method and selection toolbar
+routes grant the focused target, so they read the real clip. A menu that
+runs in the app's own process has no grant: TW2-REV-18.
+Kept: mTripwirePasteHolds is memory only, uid to deadline, read and
+written under mLock; a stale entry is harmless and there is at most one
+per uid.
+Failures: no clipboard service or no target connection leaves the old
+behaviour and grants nothing.
+Not run: the tree has no clipboard unit test and no build was asked for.
+---
+ .../SecurePasteAccessibility.java             | 22 +++++++++----------
+ .../server/clipboard/ClipboardAccess.java     |  2 +-
+ .../clipboard/ClipboardManagerInternal.java   |  6 +++++
+ .../server/clipboard/ClipboardService.java    | 20 ++++++++++++++++-
+ 4 files changed, 36 insertions(+), 14 deletions(-)
+
+diff --git a/services/accessibility/java/com/android/server/accessibility/SecurePasteAccessibility.java b/services/accessibility/java/com/android/server/accessibility/SecurePasteAccessibility.java
+index 8e3422a..0e6f88c 100644
+--- a/services/accessibility/java/com/android/server/accessibility/SecurePasteAccessibility.java
++++ b/services/accessibility/java/com/android/server/accessibility/SecurePasteAccessibility.java
+@@ -20,6 +20,16 @@ final class SecurePasteAccessibility {
+     static void onPasteActionLocked(AbstractAccessibilityServiceConnection connection,
+             int callingUid, int userId, int windowId, AccessibilityUserState userState,
+             AccessibilityWindowManager windowManager) {
++        final AccessibilityWindowManager.RemoteAccessibilityConnection targetConnection =
++                windowManager.getConnectionLocked(userId, windowId);
++        final ClipboardManagerInternal cmi =
++                LocalServices.getService(ClipboardManagerInternal.class);
++        if (targetConnection == null || cmi == null) {
++            return;
++        }
++        // ObliviOS (ADR-471): every accessibility paste holds the target's decoy, also one that gets no grant.
++        cmi.holdDecoyForPaste(targetConnection.getUid());
++
+         if (!(connection instanceof AccessibilityServiceConnection realConnection)
+                 || connection instanceof ProxyAccessibilityServiceConnection
+                 || realConnection.mUserId != userId
+@@ -28,12 +38,6 @@ final class SecurePasteAccessibility {
+             return;
+         }
+ 
+-        final AccessibilityWindowManager.RemoteAccessibilityConnection targetConnection =
+-                windowManager.getConnectionLocked(userId, windowId);
+-        if (targetConnection == null) {
+-            return;
+-        }
+-
+         final AccessibilityWindowInfo targetWindowInfo =
+                 windowManager.findA11yWindowInfoByIdLocked(windowId);
+         final int targetUid = targetConnection.getUid();
+@@ -50,12 +54,6 @@ final class SecurePasteAccessibility {
+             return;
+         }
+ 
+-        final ClipboardManagerInternal cmi =
+-                LocalServices.getService(ClipboardManagerInternal.class);
+-        if (cmi == null) {
+-            return;
+-        }
+-
+         cmi.createPasteGrantForDisplay(targetUid, targetDisplayId);
+     }
+ }
+diff --git a/services/core/java/com/android/server/clipboard/ClipboardAccess.java b/services/core/java/com/android/server/clipboard/ClipboardAccess.java
+index d2967eb..054bd4b 100644
+--- a/services/core/java/com/android/server/clipboard/ClipboardAccess.java
++++ b/services/core/java/com/android/server/clipboard/ClipboardAccess.java
+@@ -41,7 +41,7 @@ final class ClipboardAccess {
+ 
+     // Callback return does not mean the toolkit has read the clipboard. Allow one normal
+     // unmultiplied input dispatch timeout for asynchronous delivery while bounding abandoned work.
+-    private static final long PASTE_GRANT_DISPATCH_TIMEOUT_MILLIS = 5000L;
++    static final long PASTE_GRANT_DISPATCH_TIMEOUT_MILLIS = 5000L;
+ 
+     // Clipboard clients such as Chromium-based browsers may read several representations. The
+     // first payload read starts this fixed window; later reads must not renew it.
+diff --git a/services/core/java/com/android/server/clipboard/ClipboardManagerInternal.java b/services/core/java/com/android/server/clipboard/ClipboardManagerInternal.java
+index d279712..615df98 100644
+--- a/services/core/java/com/android/server/clipboard/ClipboardManagerInternal.java
++++ b/services/core/java/com/android/server/clipboard/ClipboardManagerInternal.java
+@@ -43,4 +43,10 @@ public interface ClipboardManagerInternal {
+      *
+      */
+     void createPasteGrantForDisplay(int uid, int displayId);
++
++    /**
++     * ObliviOS (ADR-471): a paste from outside the app is under way for {@code uid}. For as long as a paste grant
++     * may wait, a refused read of that uid gets no decoy, so a decoy is never pasted into a field.
++     */
++    void holdDecoyForPaste(int uid);
+ }
+diff --git a/services/core/java/com/android/server/clipboard/ClipboardService.java b/services/core/java/com/android/server/clipboard/ClipboardService.java
+index 75936a5..d05b50c 100644
+--- a/services/core/java/com/android/server/clipboard/ClipboardService.java
++++ b/services/core/java/com/android/server/clipboard/ClipboardService.java
+@@ -201,6 +201,10 @@ public class ClipboardService extends SystemService {
+     @GuardedBy("mLock")
+     private final SparseLongArray mLastAccessDeniedNotificationTimes = new SparseLongArray();
+ 
++    /** ObliviOS (ADR-471): per uid until when a paste from outside the app holds its decoy. */
++    @GuardedBy("mLock")
++    private final SparseLongArray mTripwirePasteHolds = new SparseLongArray();
++
+     @GuardedBy("mLock")
+     private boolean mShowAccessNotifications =
+             ClipboardManager.DEVICE_CONFIG_DEFAULT_SHOW_ACCESS_NOTIFICATIONS;
+@@ -1017,6 +1021,14 @@ public class ClipboardService extends SystemService {
+                     : mVdmInternal.getDeviceIdForDisplayId(displayId);
+             mAccess.createPasteGrantForDevice(uid, deviceId);
+         }
++
++        @Override
++        public void holdDecoyForPaste(int uid) {
++            synchronized (mLock) {
++                mTripwirePasteHolds.put(uid,
++                        SystemClock.elapsedRealtime() + ClipboardAccess.PASTE_GRANT_DISPATCH_TIMEOUT_MILLIS);
++            }
++        }
+     }
+ 
+     @GuardedBy("mLock")
+@@ -1970,7 +1982,8 @@ public class ClipboardService extends SystemService {
+ 
+     /**
+      * ObliviOS (ADR-449, ADR-471): counts one silent denied read and returns the decoy clip of an app that is served
+-     * one, else null. A real paste never comes here, and nothing here writes the clipboard.
++     * one, else null. A read under a paste from outside the app gets nothing and is not counted; nothing here
++     * writes the clipboard.
+      */
+     private ClipData tripwireDeniedRead(int uid, String pkg) {
+         if (UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {
+@@ -1982,6 +1995,11 @@ public class ClipboardService extends SystemService {
+         if (tw == null) {
+             return null;
+         }
++        synchronized (mLock) {
++            if (SystemClock.elapsedRealtime() < mTripwirePasteHolds.get(uid)) {
++                return null;
++            }
++        }
+         final String text =
+                 tw.getDecoyMode(uid, com.android.server.tripwire.SurfaceCatalog.SURFACE_SECRETS)
+                 == com.android.server.tripwire.DecoyPolicy.DECOY_SUBSTITUTE ? tw.decoyClipText(uid) : null;
+-- 
+2.47.3
+

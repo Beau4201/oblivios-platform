@@ -1,0 +1,107 @@
+From 4788ff53877e93a47ae57f3214bd889168e99681 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 22:14:03 +0100
+Subject: [PATCH] tripwire: hide the decoy photo in Files by its file number
+ (TW3-REV-37)
+
+A rename or move changes the path MediaProvider stored, and Files may ask
+before MediaProvider knows the new one. The file number and size stay.
+
+Consumers: isTripwireDecoy is called by shouldHideDocument,
+shouldHideInEveryListing and isTrashSupported, each inside a catch that
+answers as for the photo; decoy replaces decoyPath and has one caller.
+Same pattern: the three checks of Files share the method.
+Kept: mDecoy is one volatile value in memory, asked again after a second.
+Failures: a file that cannot be examined answers as the photo; a missing
+one does not.
+Tests: none, no host harness for this class; type-checked with a control.
+---
+ .../ExternalStorageProvider.java              | 41 +++++++++++++++----
+ 1 file changed, 33 insertions(+), 8 deletions(-)
+
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index c31eb2d..dcccd76 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -54,6 +54,7 @@ import android.provider.Settings;
+ import android.system.ErrnoException;
+ import android.system.Os;
+ import android.system.OsConstants;
++import android.system.StructStat;
+ import android.text.TextUtils;
+ import android.util.ArrayMap;
+ import android.util.DebugUtils;
+@@ -392,11 +393,14 @@ public class ExternalStorageProvider extends FileSystemProvider {
+     }
+ 
+     // ObliviOS (ADR-472): Files never lists the decoy photo of Tripwire; MediaProvider knows it.
+-    private volatile String mDecoyPath;
++    // One value, so that a path is never read with the number of another photo.
++    private record Decoy(String path, long number, long size) {}
++
++    private volatile Decoy mDecoy;
+     private volatile long mDecoyPathAskedAt;
+ 
+     // No lock: it would be held over a call into MediaProvider. Two threads may both ask.
+-    private String decoyPath() {
++    private Decoy decoy() {
+         final long now = SystemClock.elapsedRealtime();
+         if (mDecoyPathAskedAt == 0 || now - mDecoyPathAskedAt > DECOY_PATH_TTL_MS) {
+             try {
+@@ -404,7 +408,9 @@ public class ExternalStorageProvider extends FileSystemProvider {
+                         .call(MediaStore.AUTHORITY, "oblivios_tripwire_path", null, null);
+                 // no answer is no word on the photo: a known path stays. With no photo the answer holds a null path.
+                 if (answer != null) {
+-                    mDecoyPath = answer.getString("path");
++                    final String path = answer.getString("path");
++                    mDecoy = path == null ? null
++                            : new Decoy(path, answer.getLong("file", -1), answer.getLong("size", -1));
+                 }
+             } catch (RuntimeException e) {
+                 Log.w(TAG, "no answer on the decoy path", e);
+@@ -413,18 +419,37 @@ public class ExternalStorageProvider extends FileSystemProvider {
+             // planted, under a new name as well, and MediaProvider may be up again, a moment later.
+             mDecoyPathAskedAt = now;
+         }
+-        return mDecoyPath;
++        return mDecoy;
+     }
+ 
+     private boolean isTripwireDecoy(String rootId, String canonicalPath) {
+         if (!ROOT_ID_PRIMARY_EMULATED.equalsIgnoreCase(rootId) || canonicalPath == null) {
+             return false;
+         }
+-        final String decoy = decoyPath();
++        final Decoy decoy = decoy();
++        if (decoy == null) {
++            return false;
++        }
++        final String path = Paths.get(PRIMARY_EMULATED_STORAGE_PATH + UserHandle.myUserId(), canonicalPath)
++                .toString();
+         // The casefolded file system ignores invisible code points, so a name with them is the same file.
+-        return decoy != null && decoy.equalsIgnoreCase(normalizeAndFilterDefaultIgnorableCodepoints(
+-                Paths.get(PRIMARY_EMULATED_STORAGE_PATH + UserHandle.myUserId(), canonicalPath)
+-                        .toString()));
++        if (decoy.path().equalsIgnoreCase(normalizeAndFilterDefaultIgnorableCodepoints(path))) {
++            return true;
++        }
++        // ObliviOS (ADR-520): a renamed or moved photo keeps its file number and size.
++        if (decoy.number() < 0) {
++            return false;
++        }
++        try {
++            final StructStat stat = Os.lstat(path);
++            return stat.st_ino == decoy.number() && stat.st_size == decoy.size();
++        } catch (ErrnoException e) {
++            if (e.errno == OsConstants.ENOENT || e.errno == OsConstants.ENOTDIR) {
++                return false;
++            }
++            // Every caller answers as for the photo when this throws.
++            throw new IllegalStateException(e);
++        }
+     }
+ 
+     /**
+-- 
+2.47.3
+

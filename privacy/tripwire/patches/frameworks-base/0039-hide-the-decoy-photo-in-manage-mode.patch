@@ -1,0 +1,102 @@
+From 27d77c0486d72c33b4a2832b952a2c9d27f4fb2f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 20:42:57 +0100
+Subject: [PATCH] tripwire: hide the decoy photo in the manage mode of Files
+ too (TW3-REV-23)
+
+The Files app lists external storage in manage mode, which leaves out
+shouldHideDocument, so the owner saw the decoy photo and could delete it.
+FileSystemProvider asks a second hook there and in the folder count.
+
+Consumers: queryChildDocumentsForManage (final, the only caller of the
+listing with includeHidden); visitFile in getDocumentMetadata, the count
+and size of a folder. FileSystemProvider has four subclasses in the tree;
+only ExternalStorageProvider overrides the hook, the others get false.
+Same pattern: querySearchDocuments and the normal listing already hide
+through shouldHideDocument. Not closed here: queryDocument, open and
+findDocumentPath for a caller that knows the document id; MTP.
+Doors: onCreate, enforceReadPermissionInner, enforceWritePermissionInner,
+updateVolumes, buildNotificationUri, buildTrashNotificationUri, queryRoots,
+ejectRoot, dump, getRelativePathFromRoot: no file of a folder.
+shouldHideDocument, isTrashSupported: already leave it out.
+getDocIdForFile, getFileForDocId, findDocumentPath, onDocIdChanged,
+onDocIdDeleted, call, shouldBlockDirectoryFromTree: need the id or path.
+querySearchDocuments: hidden. queryTrashDocuments: the trash folder only.
+preVisitDirectory, visitFileFailed, postVisitDirectory: count nothing.
+Failures: the new catch hides the file, as shouldHideDocument does.
+Tests: none reaches the providers. Type-checked against the emulator jars;
+with the old FileSystemProvider the override is refused.
+---
+ .../content/storage/FileSystemProvider.java       | 15 ++++++++++++++-
+ .../externalstorage/ExternalStorageProvider.java  | 15 +++++++++++++++
+ 2 files changed, 29 insertions(+), 1 deletion(-)
+
+diff --git a/core/java/com/android/internal/content/storage/FileSystemProvider.java b/core/java/com/android/internal/content/storage/FileSystemProvider.java
+index e34fc4e..c93525e 100644
+--- a/core/java/com/android/internal/content/storage/FileSystemProvider.java
++++ b/core/java/com/android/internal/content/storage/FileSystemProvider.java
+@@ -192,6 +192,10 @@ public abstract class FileSystemProvider extends DocumentsProvider {
+ 
+                     @Override
+                     public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
++                        // ObliviOS (ADR-472): a file that no listing shows is not counted either
++                        if (shouldHideInEveryListing(file.toFile())) {
++                            return FileVisitResult.CONTINUE;
++                        }
+                         treeCount.value += 1;
+                         treeSize.value += attrs.size();
+                         return FileVisitResult.CONTINUE;
+@@ -448,7 +452,8 @@ public abstract class FileSystemProvider extends DocumentsProvider {
+         }
+ 
+         for (File file : FileUtils.listFilesOrEmpty(parent)) {
+-            if (!includeHidden && shouldHideDocument(file)) continue;
++            // ObliviOS (ADR-472): the manage mode leaves the hide check out, but not this one
++            if (includeHidden ? shouldHideInEveryListing(file) : shouldHideDocument(file)) continue;
+ 
+             includeFile(result, null, file);
+         }
+@@ -877,6 +882,14 @@ public abstract class FileSystemProvider extends DocumentsProvider {
+      * privacy reasons.
+      * Such providers should override this method.
+      */
++    /**
++     * ObliviOS (ADR-472): a file that no listing and no folder count shows, the manage mode included.
++     * Search and the normal listing ask {@link #shouldHideDocument(String)}, which has to cover it too.
++     */
++    protected boolean shouldHideInEveryListing(@NonNull File file) {
++        return false;
++    }
++
+     protected boolean isTrashSupported(@NonNull File document)
+             throws FileNotFoundException {
+         return false;
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index 62d9608..96fce9e 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -377,6 +377,21 @@ public class ExternalStorageProvider extends FileSystemProvider {
+         }
+     }
+ 
++    // ObliviOS (ADR-472): the Files app lists external storage in manage mode, which skips the check above.
++    @Override
++    protected boolean shouldHideInEveryListing(@NonNull File file) {
++        if (file.isDirectory()) {
++            return false;
++        }
++        try {
++            final String documentId = getDocIdForFile(file);
++            return !isOnRemovableUsbStorage(documentId) && isTripwireDecoy(
++                    getRootFromDocId(documentId).rootId, getPathFromDocId(documentId));
++        } catch (Exception e) {
++            return true;
++        }
++    }
++
+     // ObliviOS (ADR-472): Files never lists the decoy photo of Tripwire; MediaProvider knows it.
+     private volatile String mDecoyPath;
+     private volatile long mDecoyPathAskedAt;
+-- 
+2.47.3
+

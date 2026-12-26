@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 16:02:18 +0100
+Subject: [PATCH 1/2] fix: serve no decoy to the provider's own calls in
+ contacts and call log (TW2-REV-07)
+
+getCallingPackage throws when the provider asks under its own identity.
+TripwireDecoy.callingPackage answers that case before it is asked.
+
+Consumers: ContactsProvider2.tripwireDecoy and TripwireCallLog.served; their
+callers are unchanged and a call from another uid gets the same answer.
+Same pattern: the calendar and messages wrappers, each committed in its
+provider.
+---
+ src/com/android/providers/contacts/ContactsProvider2.java | 3 ++-
+ src/com/android/providers/contacts/TripwireCallLog.java   | 3 ++-
+ 2 files changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
+index 255d4dd..72e2ed1 100644
+--- a/src/com/android/providers/contacts/ContactsProvider2.java
++++ b/src/com/android/providers/contacts/ContactsProvider2.java
+@@ -6314,7 +6314,8 @@ public class ContactsProvider2 extends AbstractContactsProvider
+      * contacts, or empty when the call goes on as today. Counts one served call.
+      */
+     private Optional<SQLiteDatabase> tripwireDecoy(String... permissions) {
+-        String caller = getCallingPackage();
++        // ObliviOS (ADR-470): the provider also queries itself under its own identity (TW2-REV-07)
++        String caller = TripwireDecoy.callingPackage(this);
+         if (caller == null) {
+             return Optional.empty();
+         }
+diff --git a/src/com/android/providers/contacts/TripwireCallLog.java b/src/com/android/providers/contacts/TripwireCallLog.java
+index 26f8481..ace4b98 100644
+--- a/src/com/android/providers/contacts/TripwireCallLog.java
++++ b/src/com/android/providers/contacts/TripwireCallLog.java
+@@ -28,7 +28,8 @@ final class TripwireCallLog {
+      * goes on as today. Counts one served call.
+      */
+     static Optional<SQLiteDatabase> served(ContentProvider provider, String permission) {
+-        String caller = provider.getCallingPackage();
++        // ObliviOS (ADR-470): the provider also queries itself under its own identity (TW2-REV-07)
++        String caller = TripwireDecoy.callingPackage(provider);
+         if (caller == null) {
+             return Optional.empty();
+         }

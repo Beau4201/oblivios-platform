@@ -1,0 +1,48 @@
+From fc8c82d8955c63d144c7a7df71692a665e7cb2e5 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 05:21:46 +0100
+Subject: [PATCH] tripwire: let a provider put a door before itself (ADR-535)
+
+Framework change on the path of every provider call: an @hide setter for the
+interface that ContentProvider.Transport calls. Only a provider calls it, on
+itself, and no app reaches it. Without a call nothing changes. It carries the
+repairs of TW2-REV-47 to TW2-REV-50.
+
+Consumers: TripwireDoor.hang of the decoy library, the only caller of
+setTransportInterface.
+Same pattern: none, no guard is added or removed.
+Doors: every method of Transport goes through mInterface but
+getTypeAnonymousAsync and rejectInsert; the providers keep the rule of ADR-530
+for a caller without a name.
+Tests: DoorTest of decoy-provider/test runs all methods; there is none here.
+Not done: the type-check on the emulator tree and a module build.
+---
+ core/java/android/content/ContentProvider.java | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/core/java/android/content/ContentProvider.java b/core/java/android/content/ContentProvider.java
+index 49a910b..c27ba34 100644
+--- a/core/java/android/content/ContentProvider.java
++++ b/core/java/android/content/ContentProvider.java
+@@ -1497,6 +1497,18 @@ public abstract class ContentProvider implements ContentInterface, ComponentCall
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-535): hands each call to {@code door} in place of this provider. The permissions
++     * of the caller are checked before, and its identity is that of this provider, as without it. A
++     * provider has this done in {@link #onCreate}: before that the logging above takes the place, and
++     * no call has come in yet.
++     *
++     * @hide
++     */
++    public final void setTransportInterface(@NonNull ContentInterface door) {
++        mTransport.mInterface = Objects.requireNonNull(door);
++    }
++
+     /**
+      * Implement this to initialize your content provider on startup.
+      * This method is called for all registered content providers on the
+-- 
+2.47.3
+

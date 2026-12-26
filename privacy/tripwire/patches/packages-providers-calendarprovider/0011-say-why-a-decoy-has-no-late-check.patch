@@ -1,0 +1,40 @@
+From 900013fdaf5473ae9fd415146b89dfbcfffc94e5 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 19:42:21 +0100
+Subject: [PATCH] tripwire: say why a decoy has no late check (TW2-REV-60)
+
+Since a call runs the checks that fell due, a decoy has none that is
+late. The clock that stands still is still needed: while a decoy is
+filled no check ran yet, and the provider reports that as a fault on a
+phone that was unlocked more than a quarter of an hour ago.
+
+Consumers: checkLastCheckTime, which query, insertInTransaction,
+deleteInTransaction and updateInTransaction ask; initialize calls
+initCalendarAlarm for the real provider and the decoy.
+Same pattern: none, the search was for getRealtimeMillis.
+Doors: getDatabaseHelper, postInitialize, getCallingPackageName and
+scheduleSync: unchanged.
+Tests: fillingIsNoFault in CalendarTwinTest; it fails without the clock.
+No code changes, only the comment.
+---
+ src/com/android/providers/calendar/TripwireCalendar.java | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/com/android/providers/calendar/TripwireCalendar.java b/src/com/android/providers/calendar/TripwireCalendar.java
+index 262e1dc..7852f8f 100644
+--- a/src/com/android/providers/calendar/TripwireCalendar.java
++++ b/src/com/android/providers/calendar/TripwireCalendar.java
+@@ -187,8 +187,8 @@ final class TripwireCalendar extends CalendarProvider2 {
+                 return mCheckTime;
+             }
+         };
+-        // It reports a check that is late, as one is on a phone that slept. A clock that stands still
+-        // has none.
++        // It reports a phone that was unlocked long ago and had no check, as a decoy that is being filled.
++        // A clock that stands still has no such phone.
+         mConfidenceChecker = new CalendarConfidenceChecker(getContext()) {
+             @Override
+             protected long getRealtimeMillis() {
+-- 
+2.47.3
+

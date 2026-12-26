@@ -272,6 +272,9 @@
     <string name="tripwire_decoys_title">Decoys for this app</string>
     <string name="tripwire_people_title">Contacts, calls, messages and calendar</string>
     <string name="tripwire_people_on_summary">The app reads invented data. Your own data is not changed.</string>
+    <string name="tripwire_people_scopes_summary">Contact Scopes is on, so the app reads the contacts you picked there. Calls, messages and calendar are invented.</string>
+    <string name="tripwire_people_scopes_title">Contact Scopes</string>
+    <string name="tripwire_people_scopes_link">Change the picked contacts in App info</string>
     <string name="tripwire_people_off_summary">The app sees the real data.</string>
     <string name="tripwire_people_unavailable_summary">Not available for this region. The app sees the real data.</string>
     <string name="tripwire_people_limits_title">What the app can notice</string>

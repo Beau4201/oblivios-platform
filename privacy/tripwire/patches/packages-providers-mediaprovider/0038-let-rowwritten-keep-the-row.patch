@@ -1,0 +1,124 @@
+From b700933633304029016c6eda38acd86a44847e98 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 18:12:51 +0100
+Subject: [PATCH] tripwire: let rowWritten alone keep the row of the photo
+ (TW3-REV-72)
+
+Since the search drops what lies at the path of a photo without a row, the
+scan that follows always writes a new row. The provider tells rowWritten of
+it before the scan returns, and that keeps its id, in memory and on disk. The
+code that read the id from the answer of the scan had no effect any more: no
+test failed without it. It goes, with parseId, and Media.scan answers
+nothing.
+
+Consumers: scan of TripwireMedia is called by leave, look and remove of
+TripwireBait; none used the answer but the method that goes. look is private:
+follow, remove and plant call it, and what they get is not changed. The other
+sites of these words are other methods: ContentUris.parseId in
+checkUriPermission, getThumbnailFile, invalidateThumbnailsInternal,
+updateInternal, resolvePlaylistMembersInternal, addPlaylistMembers,
+resolvePlaylistIndexes, ensureThumbnail and checkCallingPermissionGlobal;
+scans of a volume or file, or the word in a comment, in getAllowedVolumePaths,
+onDelete, onIdleMaintenance, getContentValuesForFuseRename,
+extendTrashedDirectoryUncheckedForFuse, renameFileForFuse, insertFile,
+insertInternal, callForBulkUpdateOemMetadataColumn,
+getOriginalMediaFormatFileDescriptor, updateInternal and isHiddenFrom; the
+word look in checkAccess, checkWorldReadAccess and
+checkLeadingPathComponentsWorldExecutable. Of the commit before this one:
+callInternal of MediaProvider posts the call that plants, and reads no answer.
+Same pattern: notExists in rowWritten and dropLeftByScan asks the same of the
+file of a row that a scan wrote; neither is changed.
+Doors: pathOf, drop and dropScanned of TripwireMedia are not changed.
+Kept: the id is written by keepPlace, which rowWritten calls for a new row.
+Failures: when the row cannot be added, the photo stays without one and is
+left out by its path, as before.
+Tests: media-bait/test/real.py of oblivios-platform, attack:diedBeforeTheRow,
+attack:diedAfterACopy and the walks.
+---
+ .../providers/media/MediaProvider.java        |  9 +++---
+ .../android/providers/media/TripwireBait.java | 28 +++----------------
+ 2 files changed, 9 insertions(+), 28 deletions(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index adcc8dd..9f758bc 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -2564,10 +2564,11 @@ public class MediaProvider extends ContentProvider {
+     /** ObliviOS (ADR-520): what the decoy photo asks of the media database, as this provider itself. */
+     private final class TripwireMedia implements TripwireBait.Media {
+         @Override
+-        public Uri scan(File file) {
+-            final Uri row = scanFileAsMediaProvider(file);
+-            // A file that was renamed while it was read got a row at the old path: a scan of a missing file removes it.
+-            return row != null && java.nio.file.Files.notExists(file.toPath()) ? scanFileAsMediaProvider(file) : row;
++        public void scan(File file) {
++            if (scanFileAsMediaProvider(file) != null && java.nio.file.Files.notExists(file.toPath())) {
++                // It was renamed while it was read, and got a row at the old path: a scan of a missing file removes it.
++                scanFileAsMediaProvider(file);
++            }
+         }
+ 
+         @Override
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+index 8cc4a74..8e1bd07 100644
+--- a/src/com/android/providers/media/TripwireBait.java
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -141,9 +141,8 @@ public final class TripwireBait {
+ 
+     /** What this class asks of the media database. */
+     interface Media {
+-        /** Brings the row of this path in line with the file that is there, and answers its uri; null without a file. */
+-        @Nullable
+-        Uri scan(@NonNull File file);
++        /** Brings the row of this path in line with the file that is there; without a file it goes. */
++        void scan(@NonNull File file);
+ 
+         /** The path of a row, or null. */
+         @Nullable
+@@ -450,7 +449,8 @@ public final class TripwireBait {
+                 // A row that is there already may be one of an ordinary file, which was shown: also at the path that the
+                 // picture had, when a copy was renamed over it and this process died before that row was dropped.
+                 mMedia.drop(found);
+-                scan(found);
++                // The new row is told to rowWritten, which keeps its id.
++                mMedia.scan(new File(found));
+             }
+             return sKnown.get();
+         }
+@@ -468,18 +468,6 @@ public final class TripwireBait {
+         mMedia.scan(new File(path));
+     }
+ 
+-    /** The picture gets its row, and the id of that row is kept. */
+-    private void scan(String path) {
+-        Uri uri = mMedia.scan(new File(path));
+-        long row = uri == null ? -1 : parseId(uri);
+-        Known known = sKnown.get();
+-        // A change since then is followed by itself.
+-        if (row >= 0 && path.equals(known.path)) {
+-            sKnown.compareAndSet(known, new Known(path, row, known.identity));
+-        }
+-        keep();
+-    }
+-
+     /** Puts what is known on disk. False when it is not there. */
+     private boolean keep() {
+         synchronized (mKnownStore) {
+@@ -675,14 +663,6 @@ public final class TripwireBait {
+         look(null);
+     }
+ 
+-    private static long parseId(Uri uri) {
+-        try {
+-            return Long.parseLong(uri.getLastPathSegment());
+-        } catch (NumberFormatException e) {
+-            return -1;
+-        }
+-    }
+-
+     /** What the storage provider needs to keep the picture out of Files: its path, and what a rename leaves alone. */
+     void describeTo(@NonNull Bundle result) {
+         // No lock: a search of the volume holds it for seconds and Files asks while it lists a folder.
+-- 
+2.47.3
+

@@ -1,0 +1,119 @@
+From e71e4248fdb0924422ed91533f0251753b5d7128 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 16:32:22 +0100
+Subject: [PATCH] tripwire: drop the row that a scan left for the photo
+ (TW3-REV-71)
+
+A scan reads a file before it looks for its row. When the photo is renamed
+in between, the scan adds a row at the old path, or its update puts the old
+path back in the row of the photo. The place that the photo left had been
+cleaned by then, so that row stayed in the gallery until the next scan of
+the folder: a name of the photo with no file behind it. The provider does
+this for any file; only the photo is kept out of sight.
+
+rowWritten, which hears of every row, now has such a row dropped, by its id
+and only when nothing is at its path, a scan wrote it and it has the size
+of the photo. A row that an app adds before it writes its file is not one
+of a scan and stays. A second scan of the path was tried first and left out:
+it kept the background thread busy for more than 20 seconds after 10 seconds
+of renames.
+
+Consumers: rowWritten is called by onInsert and onUpdate, both after the
+commit and before the change is told, as before. dropLeftByScan has one
+caller, rowWritten. dropScanned is a call of TripwireBait.Media, whose only
+implementer is TripwireMedia; drop keeps its callers look, leave and
+rowWritten and its delete, which both now share.
+Same pattern: the rows of ordinary files that a scan leaves are upstream
+behaviour and stay as they are.
+Doors: scan, pathOf and alone of TripwireMedia run as the provider itself,
+like dropScanned, and give nothing to an app.
+Failures: a path of which it cannot be told whether something is there keeps
+its row, which the next scan of the folder brings in line.
+Tests: media-bait/test/real.py of oblivios-platform, attack:renamedBefore,
+attack:rowOfAnApp and race:photoRenamed.
+---
+ .../providers/media/MediaProvider.java        | 18 ++++++++++++++----
+ .../android/providers/media/TripwireBait.java | 19 +++++++++++++++++++
+ 2 files changed, 33 insertions(+), 4 deletions(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index d88cbb7..58959c3 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -2583,15 +2583,25 @@ public class MediaProvider extends ContentProvider {
+ 
+         @Override
+         public void drop(String path) {
++            drop(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), FileColumns.DATA + "=?", path);
++        }
++
++        @Override
++        public void dropScanned(long row, long size) {
++            drop(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY, row),
++                    FileColumns._MODIFIER + "=? AND " + FileColumns.SIZE + "=?",
++                    Integer.toString(FileColumns._MODIFIER_MEDIA_SCAN), Long.toString(size));
++        }
++
++        private void drop(Uri uri, String selection, String... args) {
+             final LocalCallingIdentity token = clearLocalCallingIdentity();
+             try {
+                 final Bundle extras = new Bundle();
+-                extras.putString(QUERY_ARG_SQL_SELECTION, FileColumns.DATA + "=?");
+-                extras.putStringArray(QUERY_ARG_SQL_SELECTION_ARGS, new String[] {path});
++                extras.putString(QUERY_ARG_SQL_SELECTION, selection);
++                extras.putStringArray(QUERY_ARG_SQL_SELECTION_ARGS, args);
+                 extras.putInt(QUERY_ARG_MATCH_PENDING, MATCH_INCLUDE);
+                 extras.putInt(QUERY_ARG_MATCH_TRASHED, MATCH_INCLUDE);
+-                delete(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY).buildUpon()
+-                        .appendQueryParameter(MediaStore.PARAM_DELETE_DATA, "false").build(), extras);
++                delete(uri.buildUpon().appendQueryParameter(MediaStore.PARAM_DELETE_DATA, "false").build(), extras);
+             } finally {
+                 restoreLocalCallingIdentity(token);
+             }
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+index a017b0c..3eba382 100644
+--- a/src/com/android/providers/media/TripwireBait.java
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -154,6 +154,9 @@ public final class TripwireBait {
+          */
+         void drop(@NonNull String path);
+ 
++        /** Drops this row when a scan wrote it, for a file of this size. */
++        void dropScanned(long row, long size);
++
+         /**
+          * Runs a short task in a transaction of its own. A rename moves the file inside one, before the new path can be
+          * read here: in this task no rename is halfway, so the database and the disk tell the same.
+@@ -711,6 +714,10 @@ public final class TripwireBait {
+         if (path == null) {
+             return;
+         }
++        // Not when it cannot be told, and not for a folder.
++        if (Files.notExists(Paths.get(path))) {
++            BackgroundThread.getHandler().post(() -> dropLeftByScan(id, path));
++        }
+         Known before;
+         Known now;
+         do {
+@@ -744,6 +751,18 @@ public final class TripwireBait {
+         });
+     }
+ 
++    /**
++     * Drops the row that a scan wrote for the picture after a rename had taken the picture away. A scan reads the file
++     * before it looks for its row, so it can write one for a file that is gone, and that row would stay in the gallery
++     * until the next scan of its folder. A row that an app adds before it writes its file is not one of a scan.
++     */
++    private void dropLeftByScan(long id, String path) {
++        DecoyFile.Identity identity = sKnown.get().identity;
++        if (identity != null && Files.notExists(Paths.get(path))) {
++            mMedia.dropScanned(id, identity.size);
++        }
++    }
++
+     /**
+      * The primary volume is there, after a start of this process too, and nobody was told yet. What this process read
+      * from its settings may be older than the files: it may have died between a change and its record. Another file at
+-- 
+2.47.3
+

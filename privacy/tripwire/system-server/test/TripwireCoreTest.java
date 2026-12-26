@@ -137,10 +137,23 @@ public final class TripwireCoreTest {
         off.add(0, "a.b", UpdateLog.entry(1, 2, 100, Set.of(), then, first, first), then);
         off.forgetStored(0);
         off.add(0, "a.b", UpdateLog.entry(2, 3, 200, then, now, second, second), now);
-        UpdateLog.Entry written = off.snapshot(0, Map.of()).get("a.b");
+        UpdateLog.Entry written = off.snapshot(0, Map.of("a.b", second)).get("a.b");
         check(written != null, "an update after history is on again is written");
-        check(written.newPermissions.equals(List.of("a.SMS")) && written.storedFg == 0 && written.storedBg == 0,
+        check(written.newPermissions.equals(List.of("a.SMS")),
                 "what was kept with history off is not written later: " + written.newPermissions);
+        // the start of the comparison is what history holds again and the old start had, so findings survive a reboot.
+        // It tells which of the held channels the old start had too
+        check(written.storedFg == 1 && written.storedBg == 0, "a start is written again: " + written.storedFg);
+        check(Arrays.equals(HistoryCodec.decodeUpdates(HistoryCodec.encodeUpdates(Map.of("a.b", written)))
+                        .get("a.b").newChannels(second), new int[] {4}),
+                "a channel finding survives a reboot after history was off");
+        UpdateLog other = new UpdateLog();
+        other.add(0, "a.b", UpdateLog.entry(1, 2, 100, Set.of(), then, first, first), then);
+        other.forgetStored(0);
+        List<TripwireStore.ChannelCounters> only = List.of(counted(4, 1, 0));
+        other.add(0, "a.b", UpdateLog.entry(2, 3, 200, then, now, second, only), now);
+        check(other.snapshot(0, Map.of("a.b", only)).get("a.b").storedFg == 1 << 4,
+                "with none of the old channels held again, what history holds is the start");
         check(off.get(0, "a.b").newPermissions.equals(List.of("a.MIC", "a.SMS")), "the page still lists both");
         log.remove(0, "a.b");
         log.add(0, "a.b", UpdateLog.entry(2, 3, 200, then, now, second, second), now);
@@ -885,13 +898,26 @@ public final class TripwireCoreTest {
                     "a dismiss survives a reboot and clears no history");
             wipes.done(10);
             check(wipes.dismissedApps(10).isEmpty(), "done drops the dismiss marks");
+            wipes.markDismissed(10, "com.example.seen");
+            wipes.markUser(10);
+            check(wipes.dismissedApps(10).isEmpty(), "history off or clear all drops the package names of dismisses");
+            wipes.markApp(10, "com.example.cleared");
+            wipes.markApp(1, "com.example.other");
+            wipes.markUser(10);
+            check(wipes.markedApps(10).isEmpty(), "history off or clear all drops the package names of clears");
+            check(wipes.markedApps(1).equals(Set.of("com.example.other")), "and keeps those of another user");
+            wipes.done(1);
+            wipes.done(10);
             wipes.markUser(1);
             wipes.markApp(1, "com.example.one");
+            wipes.markDismissed(1, "com.example.one");
+            check(wipes.markedApps(1).isEmpty() && wipes.dismissedApps(1).isEmpty(),
+                    "a user marked for a wipe takes no package name again");
             wipes.markApp(10, "com.example.ten");
             // A new instance reads the same files: the marks survive a reboot (TW-03).
             PendingWipes reread = new PendingWipes(dir);
             check(reread.isUserMarked(1) && !reread.isUserMarked(10), "user mark is per user");
-            check(reread.markedApps(1).equals(Set.of("com.example.one")), "user 1 must not see user 10's app");
+            check(reread.markedApps(1).isEmpty(), "user 1 must not see user 10's app");
             check(reread.markedApps(10).equals(Set.of("com.example.ten")), "app mark kept for user 10");
             boolean rejected = false;
             try {

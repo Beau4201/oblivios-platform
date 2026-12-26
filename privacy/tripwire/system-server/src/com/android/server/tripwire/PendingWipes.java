@@ -22,11 +22,18 @@ public final class PendingWipes {
 
     public void markUser(int userId) throws IOException {
         new File(mDir, name(userId)).createNewFile();
+        // ObliviOS (ADR-449): a wiped history takes the clears and dismisses with it, and the package names they hold
+        forgetApps(userId);
+        forgetDismisses(userId);
     }
 
     public void markApp(int userId, String packageName) throws IOException {
         if (!SurfaceCatalog.validPackage(packageName)) {
             throw new IllegalArgumentException("invalid package name");
+        }
+        // the whole history of this user goes at the next load: no mark has to name an app
+        if (isUserMarked(userId)) {
+            return;
         }
         new File(mDir, name(userId) + "-" + packageName).createNewFile();
     }
@@ -35,6 +42,9 @@ public final class PendingWipes {
     public void markDismissed(int userId, String packageName) throws IOException {
         if (!SurfaceCatalog.validPackage(packageName)) {
             throw new IllegalArgumentException("invalid package name");
+        }
+        if (isUserMarked(userId)) {
+            return;
         }
         new File(mDir, dismissed(userId) + packageName).createNewFile();
     }
@@ -63,10 +73,18 @@ public final class PendingWipes {
 
     /** Drops every marker of {@code userId} once its history file reflects the clears. */
     public void done(int userId) {
+        forgetApps(userId);
+        new File(mDir, name(userId)).delete();
+        forgetDismisses(userId);
+    }
+
+    private void forgetApps(int userId) {
         for (String app : markedApps(userId)) {
             new File(mDir, name(userId) + "-" + app).delete();
         }
-        new File(mDir, name(userId)).delete();
+    }
+
+    private void forgetDismisses(int userId) {
         for (String app : dismissedApps(userId)) {
             new File(mDir, dismissed(userId) + app).delete();
         }

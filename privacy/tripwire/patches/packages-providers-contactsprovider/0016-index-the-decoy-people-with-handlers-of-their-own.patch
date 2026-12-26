@@ -1,0 +1,111 @@
+From 7e876c37b4b5ce0eda27095366f686d6b751917e Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 03:54:39 +0100
+Subject: [PATCH] tripwire: index the decoy people with handlers of their own
+ (TW2-REV-45)
+
+The index of the decoy asked the owner's provider for the handler of a row. That
+provider has none until its first background task is over, and for a moment when
+the languages change. An app that was served and asked in that time crashed the
+provider's call at a start, and got a decoy that no search finds at a change of
+the languages, for as long as that decoy lived. The index now takes the handlers
+that wrote the rows of the decoy (ADR-533).
+
+Consumers: the public constructor of SearchIndexManager keeps the handlers of the
+provider; its caller is ContactsProvider2. The constructor with three arguments is
+called by write of TripwirePeople only. buildAndInsertIndex is the one reader of
+the handlers. The rows of a decoy are names and phones, which the map holds.
+Same pattern: the aggregator, the old contacts API and the search suggestions of a
+decoy take nothing that a background task sets. The call log, the calendar and the
+messages of a decoy have no index of this kind.
+Doors: query, getType and openTypedAssetFile of a served app, each of which may be
+the first to make the decoy.
+Kept: nothing new; the handlers live as long as the index, which write drops.
+States: before the start is over, a change of the languages, a ready provider.
+Failures: a row of another kind has no handler and stops the making, which leaves
+no decoy behind, as before.
+Tests: firstQuestionOfANewProcess and decoyOfAChangeOfTheLanguagesCanBeSearched of
+PeopleTwinTest in the package decoy-provider.
+---
+ .../providers/contacts/SearchIndexManager.java  | 17 +++++++++++++----
+ .../providers/contacts/TripwirePeople.java      |  4 +++-
+ 2 files changed, 16 insertions(+), 5 deletions(-)
+
+diff --git a/src/com/android/providers/contacts/SearchIndexManager.java b/src/com/android/providers/contacts/SearchIndexManager.java
+index c357a2d..94c4b63 100644
+--- a/src/com/android/providers/contacts/SearchIndexManager.java
++++ b/src/com/android/providers/contacts/SearchIndexManager.java
+@@ -44,6 +44,7 @@ import com.google.common.annotations.VisibleForTesting;
+ import java.util.ArrayList;
+ import java.util.List;
+ import java.util.Set;
++import java.util.function.Function;
+ import java.util.regex.Pattern;
+ 
+ /**
+@@ -245,6 +246,7 @@ public class SearchIndexManager {
+ 
+     private final ContactsProvider2 mContactsProvider;
+     private final ContactsDatabaseHelper mDbHelper;
++    private final Function<String, DataRowHandler> mHandlers;
+     private StringBuilder mSb = new StringBuilder();
+     private IndexBuilder mIndexBuilder = new IndexBuilder();
+     private ContentValues mValues = new ContentValues();
+@@ -252,13 +254,20 @@ public class SearchIndexManager {
+     private int mMaxUpdateFilterContacts = MAX_UPDATE_FILTER_CONTACTS;
+ 
+     public SearchIndexManager(ContactsProvider2 contactsProvider) {
+-        this(contactsProvider, (ContactsDatabaseHelper) contactsProvider.getDatabaseHelper());
++        this(contactsProvider, (ContactsDatabaseHelper) contactsProvider.getDatabaseHelper(),
++                contactsProvider::getDataRowHandler);
+     }
+ 
+-    /** ObliviOS (ADR-533): the index of another database, that of the decoy people. */
+-    SearchIndexManager(ContactsProvider2 contactsProvider, ContactsDatabaseHelper dbHelper) {
++    /**
++     * ObliviOS (ADR-533): the index of another database, that of the decoy people, with the handlers
++     * of its rows: the provider has none before its start is over, nor for a moment when the
++     * languages change.
++     */
++    SearchIndexManager(ContactsProvider2 contactsProvider, ContactsDatabaseHelper dbHelper,
++            Function<String, DataRowHandler> handlers) {
+         this.mContactsProvider = contactsProvider;
+         mDbHelper = dbHelper;
++        mHandlers = handlers;
+     }
+ 
+     public void updateIndex(boolean force) {
+@@ -440,7 +449,7 @@ public class SearchIndexManager {
+                     mIndexBuilder.reset();
+                 }
+                 String mimetype = cursor.getString(ContactIndexQuery.MIMETYPE);
+-                DataRowHandler dataRowHandler = mContactsProvider.getDataRowHandler(mimetype);
++                DataRowHandler dataRowHandler = mHandlers.apply(mimetype);
+                 if (dataRowHandler.hasSearchableData()) {
+                     dataRowHandler.appendSearchableData(mIndexBuilder);
+                     mIndexBuilder.commit();
+diff --git a/src/com/android/providers/contacts/TripwirePeople.java b/src/com/android/providers/contacts/TripwirePeople.java
+index d780e66..25f193b 100644
+--- a/src/com/android/providers/contacts/TripwirePeople.java
++++ b/src/com/android/providers/contacts/TripwirePeople.java
+@@ -24,6 +24,7 @@ import org.oblivios.decoy.content.surface.Contact;
+ 
+ import java.util.ArrayList;
+ import java.util.List;
++import java.util.Map;
+ 
+ /**
+  * ObliviOS (ADR-533): the decoy people of one served app. They are a contacts database of their
+@@ -141,7 +142,8 @@ final class TripwirePeople {
+                         + TextUtils.join(",", changed) + ")",
+                         new Object[] {person.changed().toEpochMilli()});
+             }
+-            new SearchIndexManager(mProvider, helper).updateIndexForRawContacts(-1);
++            new SearchIndexManager(mProvider, helper, Map.of(StructuredName.CONTENT_ITEM_TYPE, names,
++                    Phone.CONTENT_ITEM_TYPE, phones)::get).updateIndexForRawContacts(-1);
+             db.setTransactionSuccessful();
+         } finally {
+             db.endTransaction();
+-- 
+2.47.3
+

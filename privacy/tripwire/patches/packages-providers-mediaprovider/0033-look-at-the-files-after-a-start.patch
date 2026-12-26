@@ -1,0 +1,195 @@
+From 4c66bd9f7d20723b25ab77e21b37c1ad88095b39 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 06:40:38 +0100
+Subject: [PATCH] tripwire: look at the files again after a start (TW3-REV-70)
+
+A change of the photo was kept in memory and reached the disk with the
+search that follows in the background. A process that died before that read
+the old path again: a file of the owner that had taken the path stayed out
+of the gallery until the next change, and a photo that had come back stayed
+an ordinary file.
+
+- attachVolume, which every volume passes before anybody is told of it, has
+  the photo compared with the file at its path. Another file there is shown
+  from then on, and the photo is looked up. This covers a death between a
+  rename on disk and the word of the database too.
+- A hook keeps a new place of the photo on disk at once. It does not when
+  the place is lost, nor when the photo took the row of a file that was
+  shown: the old record then makes the next start search, and that search
+  drops the row.
+- A volume whose root is missing is an unlisted one. It was read as an
+  empty one, and a photo that is not there on an empty volume is gone.
+
+Consumers: attached is called by attachVolume, which onCreate,
+insertInternal, MediaService and ExternalStorageServiceImpl call; the photo
+is made before the first of them. keep is called by look, scan, remove,
+forget and plant, as before; keepPlace by rowWritten and renumber; both
+write by write. rowWritten is called by onInsert and onUpdate, renumber by
+noteFile, visitFileFailed by postVisitDirectory. isTaken has one caller.
+Same names, other things: keep in the comments of getVolumePath,
+getCachedCallingIdentityForFuse, updateSpecialFormatColumn,
+ensureFileColumns, appendAccessCheckQuery, pruneThumbnails and
+ensureThumbnailSync is a word.
+Same pattern: every other change of sKnown is followed by keep in the same
+thread: look, scan, remove, forget, plant.
+Doors: getVolume, getVolumePath, resolveVolumeName, isVolumeAttached,
+recoverPublicVolume, onScanVolumeWorkStopped and attachInfo show no volume;
+detachVolume takes one away. visitFile and postVisitDirectory are unchanged.
+Kept: mKnownStore is held from the read of what is known to its write, by
+a hook and by a search, never with a query of the database inside.
+Failures: a file that cannot be read at the start leaves what was known.
+States: died after a rename over the photo, after a delete and a new file,
+in the middle of a rename, after a rename of the photo, after it came back,
+after it took the row of a file, with a copy left, after an edit.
+Tests: the died tests and theRootIsNotThereYet of media-bait/test/real, and
+the random run, which now also dies in the middle of any step. Four of them
+failed before; the photo picker of a stock provider goes wrong after such a
+death by itself, so there only the photo is looked for.
+---
+ .../android/providers/media/DecoyFile.java    |  4 +-
+ .../providers/media/MediaProvider.java        |  4 ++
+ .../android/providers/media/TripwireBait.java | 57 ++++++++++++++++++-
+ 3 files changed, 60 insertions(+), 5 deletions(-)
+
+diff --git a/src/com/android/providers/media/DecoyFile.java b/src/com/android/providers/media/DecoyFile.java
+index cec9547..efa380d 100644
+--- a/src/com/android/providers/media/DecoyFile.java
++++ b/src/com/android/providers/media/DecoyFile.java
+@@ -111,8 +111,8 @@ final class DecoyFile {
+ 
+             @Override
+             public FileVisitResult visitFileFailed(Path file, IOException e) {
+-                // An entry that vanished during the walk is no unlisted part of the volume.
+-                if (!(e instanceof NoSuchFileException)
++                // An entry that vanished during the walk is no unlisted part of the volume; the volume itself is.
++                if (!(e instanceof NoSuchFileException && !file.equals(root))
+                         && !(e instanceof AccessDeniedException && isInAppFolder(root, file))
+                         && file.toString().getBytes(StandardCharsets.UTF_8).length < PATH_MAX) {
+                     unlisted[0] = e;
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 3eb4696..d88cbb7 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -13713,6 +13713,10 @@ public class MediaProvider extends ContentProvider {
+         synchronized (mAttachedVolumes) {
+             mAttachedVolumes.add(volume);
+         }
++        // ObliviOS (ADR-520): before anybody is told of the volume, the decoy photo is what lies on it now
++        if (VOLUME_EXTERNAL_PRIMARY.equals(volumeName)) {
++            mTripwireBait.attached();
++        }
+ 
+         final ContentResolver resolver = getContext().getContentResolver();
+         final Uri uri = getBaseContentUri(volumeName);
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+index ddedaa1..a017b0c 100644
+--- a/src/com/android/providers/media/TripwireBait.java
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -167,6 +167,8 @@ public final class TripwireBait {
+     private final SparseLongArray mReported = new SparseLongArray();
+     private final SparseBooleanArray mHiddenUids = new SparseBooleanArray();
+     private final Object mHiddenStore = new Object();
++    /** Held from the read of what is known to its write, so that the last write is of the newest. */
++    private final Object mKnownStore = new Object();
+     private final AtomicLong mWords = new AtomicLong();
+     private final DecoyFile.Disk mDisk = new DeviceDisk();
+     private volatile Set<String> mHidden;
+@@ -477,7 +479,25 @@ public final class TripwireBait {
+ 
+     /** Puts what is known on disk. False when it is not there. */
+     private boolean keep() {
+-        Known known = sKnown.get();
++        synchronized (mKnownStore) {
++            return write(sKnown.get());
++        }
++    }
++
++    /**
++     * As keep, by a hook, which does not wait for a search: this process may die before the one that follows. A picture
++     * whose place is not known keeps its old one on disk, so that the next start searches for it.
++     */
++    private void keepPlace() {
++        synchronized (mKnownStore) {
++            Known known = sKnown.get();
++            if (known.path != null) {
++                write(known);
++            }
++        }
++    }
++
++    private boolean write(Known known) {
+         SharedPreferences.Editor edit = mPrefs.edit();
+         if (known.path == null) {
+             edit.remove(KEY_PATH);
+@@ -677,7 +697,7 @@ public final class TripwireBait {
+      * A row was added or updated. When its file is the picture, the row is left out of the queries from here on; when it
+      * is another file that took the path or the row of the picture, it is shown from here on. Called after the commit and
+      * before the change is told: an app and the photo picker look once when they are told, and a file that is still left
+-     * out then stays out of their list. It takes no lock, which a search holds for seconds.
++     * out then stays out of their list. It does not wait for a search, which holds its lock for seconds.
+      *
+      * @param told the path of the file; null for an update, whose trigger does not tell the new one
+      * @param left the path that the row had before an update; null for a row that was added
+@@ -706,13 +726,17 @@ public final class TripwireBait {
+             }
+         } while (!sKnown.compareAndSet(before, now));
+         final Known was = before;
++        // The row of an ordinary file became that of the picture.
+         final boolean shown = left != null && id != was.row && !left.equalsIgnoreCase(was.path) && id == now.row;
++        if (!shown) {
++            // Else a start after a death would not know that this row has to go: it searches instead, and drops it.
++            keepPlace();
++        }
+         BackgroundThread.getHandler().post(() -> {
+             if (was.path != null && !was.path.equalsIgnoreCase(path)) {
+                 leave(was.path, was.row < 0 ? null : mMedia.pathOf(was.row));
+             }
+             if (shown) {
+-                // The row of an ordinary file became that of the picture.
+                 mMedia.drop(path);
+             }
+             // Kept on disk, and searched when it is no longer known where the photo is.
+@@ -720,6 +744,32 @@ public final class TripwireBait {
+         });
+     }
+ 
++    /**
++     * The primary volume is there, after a start of this process too, and nobody was told yet. What this process read
++     * from its settings may be older than the files: it may have died between a change and its record. Another file at
++     * the path of the picture is shown from here on, and the picture is looked up.
++     */
++    void attached() {
++        final Known was = sKnown.get();
++        final boolean taken = isTaken(was) && sKnown.compareAndSet(was, new Known(null, -1, was.identity));
++        BackgroundThread.getHandler().post(() -> {
++            if (taken) {
++                leave(was.path, was.row < 0 ? null : mMedia.pathOf(was.row));
++            }
++            follow(taken ? was.path : null);
++        });
++    }
++
++    /** Whether another file lies at the path of the picture. False when that cannot be told. */
++    private boolean isTaken(Known known) {
++        try {
++            return known.path != null && mDisk.stat(known.path) != null
++                    && !DecoyFile.isPhoto(mDisk, known.identity, known.path, known.path, true);
++        } catch (IOException e) {
++            return false;
++        }
++    }
++
+     /** Whether the file at this path is the picture. When that cannot be told, what was known of the place stays true. */
+     private boolean isPicture(Known known, String path, boolean place) {
+         try {
+@@ -780,6 +830,7 @@ public final class TripwireBait {
+             DecoyFile.Stat stat = mDisk.stat(path);
+             if (stat != null && stat.number != identity.number && sKnown.compareAndSet(known, new Known(known.path,
+                     known.row, new DecoyFile.Identity(stat.number, identity.size, identity.sha256)))) {
++                keepPlace();
+                 BackgroundThread.getHandler().post(() -> follow(path));
+             }
+         } catch (IOException e) {
+-- 
+2.47.3
+

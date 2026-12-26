@@ -1,0 +1,53 @@
+From f999efe881dc5c1075cc970e3c96d87928a67c52 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 21:15:27 +0100
+Subject: [PATCH] tripwire: find the row id of the decoy photo again when it is
+ missing (TW3-REV-34)
+
+Consumers: noteRow is called by MediaProvider.openTypedAssetFileCommon on a thumbnail open; scan by plant and configure.
+Same pattern: noteOpen compares paths and needs no id.
+Kept: KEY_ID is written with commit on the worker thread; a missing id is asked for again on each read by row until a scan finds it.
+Failures: a scan that finds no row leaves the id missing.
+---
+ src/com/android/providers/media/TripwireBait.java | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+index ccda0a9..18f8a60 100644
+--- a/src/com/android/providers/media/TripwireBait.java
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -40,6 +40,7 @@ import android.util.Log;
+ import android.util.SparseBooleanArray;
+ import android.util.SparseLongArray;
+ 
++import com.android.modules.utils.BackgroundThread;
+ import com.android.modules.utils.build.SdkLevel;
+ import com.android.providers.media.util.FileUtils;
+ 
+@@ -221,7 +222,7 @@ public final class TripwireBait {
+     private void scan(File file) {
+         Uri uri = mScan.apply(file);
+         mId = uri == null ? -1 : parseId(uri);
+-        mPrefs.edit().putLong(KEY_ID, mId).apply();
++        mPrefs.edit().putLong(KEY_ID, mId).commit();
+     }
+ 
+     /**
+@@ -310,7 +311,13 @@ public final class TripwireBait {
+ 
+     /** As noteOpen, for a thumbnail that is asked for by its row. */
+     void noteRow(long id, int uid) {
+-        if (sPath != null && id == mId) {
++        if (sPath == null) {
++            return;
++        }
++        if (mId < 0) {
++            // A death before the id reached the disk: found again for the next read, this one is not counted.
++            BackgroundThread.getHandler().post(() -> configure(false, false));
++        } else if (id == mId) {
+             report(uid);
+         }
+     }
+-- 
+2.47.3
+

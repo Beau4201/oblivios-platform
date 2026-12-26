@@ -1,0 +1,43 @@
+From 77e6b299ee8e9996b411a9112f75c20fd7517454 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 21:22:23 +0100
+Subject: [PATCH] tripwire: give a moved file its row back (TW3-REV-82,
+ TW3-REV-83)
+
+MediaStore renames a file first and changes its row later. When the row at the old path goes in between, by a scan of that path
+(TW3-REV-82) or because the decoy photo leaves its place (TW3-REV-83), the update changes no row and nothing looks at the file
+again: a photo of the owner is on disk and not in the gallery until the next scan of its folder. A move that changed no row now
+scans the new place, whoever took the row (owner, ADR-537).
+
+Consumers: updateInternal has one caller, update, whose answer stays 0. updateAllowingReplace is unchanged.
+Same pattern: renames through the file system change the row in the transaction in which they move the file; the renewal of an
+expired trash item changes the row first and moves the file after it; the other two Os.rename calls are for thumbnails.
+Doors: every update that moves a file, also of MediaDocumentsProvider and PermissionActivity.
+Kept: nothing. The new row has no favourite mark, as after any scan.
+Failures: a file that is gone by then gets no row; a scan that fails leaves what was there before.
+States: alone, in a batch (the scan runs after the commit), the file deleted meanwhile, the photo itself moved.
+Tests: RealProviderAttackTest.rowOfAFileThatMediaStoreMoves*, photoThatMediaStoreMoves*, fileThatIsDeletedWhileMediaStoreMovesIt*.
+---
+ src/com/android/providers/media/MediaProvider.java | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index b255036..182fc27 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -10636,6 +10636,12 @@ public class MediaProvider extends ContentProvider {
+         count = updateAllowingReplace(qb, helper, values, userWhere, userWhereArgs,
+                 renameAfterPath);
+ 
++        if (count == 0 && renameAfterPath != null) {
++            // ObliviOS (ADR-537): the row went after the file moved, as a scan of the old path does; the file gets a new one.
++            final File moved = new File(renameAfterPath);
++            helper.postBlocking(() -> scanFileAsMediaProvider(moved));
++        }
++
+         // If the caller tried (and failed) to update metadata, the file on disk
+         // might have changed, to scan it to collect the latest metadata.
+         if (triggerInvalidate || triggerScan) {
+-- 
+2.47.3
+

@@ -1,0 +1,32 @@
+From 77574fc5a6fa182022e25094a1923864476a2598 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 02:53:16 +0100
+Subject: [PATCH] docs: say when the clipboard decoy is made again (TW2-REV-31)
+
+The comment left out the clipboard timeout.
+
+Consumers: none, a comment of tripwireDecoyLocked.
+Same pattern: none.
+---
+ .../java/com/android/server/clipboard/ClipboardService.java  | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/clipboard/ClipboardService.java b/services/core/java/com/android/server/clipboard/ClipboardService.java
+index 1a74a3f..ab27068 100644
+--- a/services/core/java/com/android/server/clipboard/ClipboardService.java
++++ b/services/core/java/com/android/server/clipboard/ClipboardService.java
+@@ -2006,8 +2006,9 @@ public class ClipboardService extends SystemService {
+     }
+ 
+     /**
+-     * ObliviOS (ADR-471): the decoy is stamped as a copied clip is and stays one clip while its text is the same. It
+-     * gets the classification status that a copied clip gets where nothing is found, and no scores or links.
++     * ObliviOS (ADR-471): the decoy is stamped as a copied clip is and stays one clip until its text changes or the
++     * clipboard timeout has passed. It gets the classification status that a copied clip gets where nothing is found,
++     * and no scores or links.
+      */
+     @GuardedBy("mLock")
+     private ClipData tripwireDecoyLocked(int uid, String text) {
+-- 
+2.47.3
+

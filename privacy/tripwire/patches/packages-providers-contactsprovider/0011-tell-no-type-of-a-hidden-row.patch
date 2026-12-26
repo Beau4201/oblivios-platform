@@ -1,0 +1,103 @@
+From 7e9a1335ce2c0cfb6f39618d8ddf2b4ad7e4507d Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 17:15:55 +0100
+Subject: [PATCH] tripwire: tell no app the type of a contact row that it may
+ not read (TW2-REV-36)
+
+getType reads the row for data/<id>, contact_methods/<id> and
+people/<id>/contact_methods/<id>. An app that Tripwire serves was told the
+type of the real row under such an id, and an app without READ_CONTACTS was
+told it through getTypeAnonymous, which hands to getType by default.
+
+A served app is now told what the decoy holds under the id, or null. An
+unnamed caller is told null, the answer for an unused id, whether Tripwire is
+on or off (ADR-530): an answer that changes with the switch would show it.
+
+Consumers: getTypeAnonymous is called by ContentProvider.Transport for a caller
+without the permission or a grant and by ActivityManager getMimeTypeFilterAsync;
+both take null as no type. isTypeOfRow is read by getType and getTypeAnonymous.
+getType: rewriteCorpDirectories and cursorToMatrixCursor call Cursor.getType, an
+unrelated method; openTypedAssetFile of the base class asks getType and now
+refuses a served app for a real row as for an unused one. The provider itself
+and the system, which ask for the share screen, are told the type as before.
+Same pattern: MmsProvider for mms/part/<id>, in its own commit. CallLogProvider,
+the voicemail tables, the call composer, the picker sessions, PeopleProvider
+and DumpFileProvider answer from the address alone; ProfileProvider hands to
+this getType.
+Doors: getType, getTypeAnonymous, openTypedAssetFile; getStreamTypes is not
+overridden and answers null. A query of a served app went to the decoy already.
+States: Tripwire off, or an app with a grant for the one row: the real type.
+Failures: a decoy that cannot be built or read throws, and no real type is told.
+Tests: PeopleTwinTest in the package decoy-provider, on the real provider.
+---
+ .../providers/contacts/ContactsProvider2.java | 25 +++++++++++++++++++
+ .../providers/contacts/LegacyApiSupport.java  |  6 +++++
+ 2 files changed, 31 insertions(+)
+
+diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
+index 6f0393f..a572d53 100644
+--- a/src/com/android/providers/contacts/ContactsProvider2.java
++++ b/src/com/android/providers/contacts/ContactsProvider2.java
+@@ -10558,6 +10558,16 @@ public class ContactsProvider2 extends AbstractContactsProvider
+                 waitForAccess(mReadAccessLatch);
+ 
+                 long id = ContentUris.parseId(uri);
++                // ObliviOS (ADR-530): a served app is told what the decoy holds under this id, as a query tells it;
++                // without the parameters of the URI, which the real answer does not look at
++                Optional<SQLiteDatabase> decoy = tripwireDecoy(READ_PERMISSION);
++                if (decoy.isPresent()) {
++                    try (Cursor c = queryTripwireDecoy(decoy.get(),
++                            ContentUris.withAppendedId(Data.CONTENT_URI, id),
++                            new String[] {Data.MIMETYPE}, null, null, null)) {
++                        return c.moveToFirst() ? c.getString(0) : null;
++                    }
++                }
+                 if (ContactsContract.isProfileId(id)) {
+                     return mProfileHelper.getDataMimeType(id);
+                 } else {
+@@ -10611,10 +10621,25 @@ public class ContactsProvider2 extends AbstractContactsProvider
+                 return ProviderStatus.CONTENT_TYPE;
+             default:
+                 waitForAccess(mReadAccessLatch);
++                // ObliviOS (ADR-530): the old API reads this row too, and the decoy has none there
++                if (LegacyApiSupport.isTypeOfRow(uri)
++                        && tripwireDecoy(READ_PERMISSION).isPresent()) {
++                    return null;
++                }
+                 return mLegacyApiSupport.getType(uri);
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-530): who may not read a row is not told what it holds, with or without
++     * Tripwire: the answer is that of an unused id.
++     */
++    @Override
++    public String getTypeAnonymous(Uri uri) {
++        return sUriMatcher.match(uri) == DATA_ID || LegacyApiSupport.isTypeOfRow(uri)
++                ? null : super.getTypeAnonymous(uri);
++    }
++
+     private static String[] getDefaultProjection(Uri uri, boolean restrictDataProjection) {
+         final int match = sUriMatcher.match(uri);
+         switch (match) {
+diff --git a/src/com/android/providers/contacts/LegacyApiSupport.java b/src/com/android/providers/contacts/LegacyApiSupport.java
+index 3120fae..be2e73b 100644
+--- a/src/com/android/providers/contacts/LegacyApiSupport.java
++++ b/src/com/android/providers/contacts/LegacyApiSupport.java
+@@ -2016,6 +2016,12 @@ public class LegacyApiSupport {
+         }
+     }
+ 
++    /** ObliviOS (ADR-530): whether {@link #getType} reads the row to answer, and does not know it from the URI. */
++    static boolean isTypeOfRow(Uri uri) {
++        final int match = sUriMatcher.match(uri);
++        return match == CONTACTMETHODS_ID || match == PEOPLE_CONTACTMETHODS_ID;
++    }
++
+     private String getContactMethodType(Uri url) {
+         String mime = null;
+ 
+-- 
+2.47.3
+

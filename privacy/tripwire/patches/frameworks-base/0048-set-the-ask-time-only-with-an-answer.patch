@@ -1,0 +1,42 @@
+From eee24461505b46f86914be935773cdd7b2fcee27 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 22:19:05 +0100
+Subject: [PATCH] tripwire: set the time of asking only with an answer
+ (TW3-REV-39)
+
+A call that got no answer counted as asked, so a photo not known yet stayed
+unknown for a second.
+
+Consumers: decoy is called by isTripwireDecoy only.
+Same pattern: no other cached answer in ExternalStorageProvider.
+Kept: no new field.
+Failures: while MediaProvider gives no answer, each check asks again.
+Tests: none, no host harness for this class; type-checked.
+---
+ .../android/externalstorage/ExternalStorageProvider.java    | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index dcccd76..912ad4e 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -411,13 +411,13 @@ public class ExternalStorageProvider extends FileSystemProvider {
+                     final String path = answer.getString("path");
+                     mDecoy = path == null ? null
+                             : new Decoy(path, answer.getLong("file", -1), answer.getLong("size", -1));
++                    // Set after the answer, so that no thread reads an old path as current. Kept only briefly: the photo
++                    // may be planted, under a new name as well, a moment later.
++                    mDecoyPathAskedAt = now;
+                 }
+             } catch (RuntimeException e) {
+                 Log.w(TAG, "no answer on the decoy path", e);
+             }
+-            // Set after the answer, so that no thread reads an old path as current. Kept only briefly: the photo may be
+-            // planted, under a new name as well, and MediaProvider may be up again, a moment later.
+-            mDecoyPathAskedAt = now;
+         }
+         return mDecoy;
+     }
+-- 
+2.47.3
+

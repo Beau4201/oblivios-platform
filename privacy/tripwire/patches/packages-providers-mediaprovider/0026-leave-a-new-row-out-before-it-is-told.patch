@@ -1,0 +1,153 @@
+From e1978c45839da419f549152aba48b4e720ca8a9c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 02:50:16 +0100
+Subject: [PATCH] tripwire: keep a new row of the photo out before it is told
+ (TW3-REV-47)
+
+The new row of a renamed photo was looked at on a background task that ran
+after the change notifications, so an app that was told of it could be
+answered with it. A row with the number and size of the photo is now left
+out from the commit on, until its content is read.
+
+Consumers: rowInserted, called by onInsert through postBlocking; one
+lstat on the committing thread, no lock and no call out. follow, now
+answers false when the disk cannot be read; rowChanged and noteOpen post
+it and drop the answer. newRowId, read by the filter of
+getQueryBuilderInternal and by ExternalDbFacade excludeDecoy, whose
+builders createMediaQueryBuilder and createMediaQueryBuilderForMediaSets
+take the extra condition; the parameter newRowId of
+handleUpdatedRowForFuse is another thing. forget clears the candidate.
+Same pattern: noteOpen learns of a move without a row and posts follow as
+before.
+Kept: sNewRowId is in memory only; after a restart the next event looks
+the photo up. A follow that fails keeps the row left out. One candidate at
+a time: a second new row replaces the first.
+Doors: the queries of the two filters; rowId answers as before.
+Failures: a stat that fails leaves no candidate, as before this change.
+No run: no host harness for the provider; type-checked, with a planted
+error as the control.
+---
+ .../providers/media/MediaProvider.java        |  6 ++--
+ .../android/providers/media/TripwireBait.java | 30 ++++++++++++++-----
+ .../photopicker/data/ExternalDbFacade.java    |  1 +
+ 3 files changed, 27 insertions(+), 10 deletions(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 4308bea..8769025 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -1142,8 +1142,9 @@ public class MediaProvider extends ContentProvider {
+             handleInsertedRowForFuse(insertedRow.getId());
+             // ObliviOS (ADR-520): a new row may be the decoy photo under another name
+             if (mTripwireBait != null && VOLUME_EXTERNAL_PRIMARY.equals(insertedRow.getVolumeName())) {
+-                // after the commit: a transaction changes the database before the file is at its new name
+-                helper.postBackground(() -> mTripwireBait.rowInserted(insertedRow.getPath()));
++                // after the commit: a transaction changes the database before the file is at its new name. Before the
++                // notifications: an app that is told of the row is not answered with it
++                helper.postBlocking(() -> mTripwireBait.rowInserted(insertedRow.getId(), insertedRow.getPath()));
+             }
+             acceptWithExpansion(helper::notifyInsert, insertedRow.getVolumeName(),
+                     insertedRow.getId(), insertedRow.getMediaType(), insertedRow.isDownload());
+@@ -7212,6 +7213,7 @@ public class MediaProvider extends ContentProvider {
+                         // known here. The internal volume counts its ids by itself.
+                         if (!MediaStore.VOLUME_INTERNAL.equals(volumeName)) {
+                             appendWhereStandalone(qb, FileColumns._ID + " IS NOT ?", TripwireBait.rowId());
++                            appendWhereStandalone(qb, FileColumns._ID + " IS NOT ?", TripwireBait.newRowId());
+                         }
+                     }
+                     break;
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+index 6f2765f..9fd308d 100644
+--- a/src/com/android/providers/media/TripwireBait.java
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -105,6 +105,8 @@ public final class TripwireBait {
+     @Nullable
+     private static volatile String sPath;
+     private static volatile long sRowId = -1;
++    /** The row of a file that may be the picture under a new name, until its content is read; -1 when none. */
++    private static volatile long sNewRowId = -1;
+ 
+     private final Context mContext;
+     private final Function<File, Uri> mScan;
+@@ -143,6 +145,11 @@ public final class TripwireBait {
+         return sPath == null ? -1 : sRowId;
+     }
+ 
++    /** The row of a file that may be the picture under a new name, or -1. */
++    public static long newRowId() {
++        return sPath == null ? -1 : sNewRowId;
++    }
++
+     /** While it is open, the queries of this thread are those of a platform screen, which never shows the picture. */
+     static AutoScope platformView() {
+         Boolean before = sPlatformView.get();
+@@ -293,17 +300,19 @@ public final class TripwireBait {
+     }
+ 
+     /**
+-     * The photo may have been renamed or moved: its new path is kept. Nothing changes when it is nowhere or cannot be
+-     * looked up. Call on a background thread.
++     * The photo may have been renamed or moved: its new path is kept. Nothing changes when it is nowhere. False when
++     * that cannot be looked up. Call on a background thread.
+      */
+-    synchronized void follow(@Nullable String hint) {
++    synchronized boolean follow(@Nullable String hint) {
+         try {
+             String found = find(hint);
+             if (found != null) {
+                 moveTo(found);
+             }
++            return true;
+         } catch (IOException e) {
+             Log.w(TAG, "decoy picture not followed", e);
++            return false;
+         }
+     }
+ 
+@@ -458,6 +467,7 @@ public final class TripwireBait {
+     private boolean forget() {
+         sPath = null;
+         sRowId = -1;
++        sNewRowId = -1;
+         mIdentity = null;
+         return mPrefs.edit().remove(KEY_PATH).remove(KEY_ID).remove(KEY_NUMBER).remove(KEY_SIZE).remove(KEY_SHA256)
+                 .commit();
+@@ -536,14 +546,18 @@ public final class TripwireBait {
+         }
+     }
+ 
+-    /** A file got a row: when it has the number of the picture, the picture is at this path. */
+-    void rowInserted(@Nullable String path) {
+-        if (mIdentity == null || path == null) {
++    /**
++     * A file got a row: when it has the number of the picture, the picture is at this path. Called after the commit and
++     * before the change is told: the row is left out of the queries from here on, and the content is read later.
++     */
++    void rowInserted(long id, @Nullable String path) {
++        if (mIdentity == null || path == null || !hasNumberOfPicture(path)) {
+             return;
+         }
++        sNewRowId = id;
+         BackgroundThread.getHandler().post(() -> {
+-            if (hasNumberOfPicture(path)) {
+-                follow(path);
++            if (follow(path) && sNewRowId == id) {
++                sNewRowId = -1;
+             }
+         });
+     }
+diff --git a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
+index 80b536b..8167662 100644
+--- a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
++++ b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
+@@ -793,6 +793,7 @@ public class ExternalDbFacade {
+                     MediaColumns.DATA + " IS NOT " + DatabaseUtils.sqlEscapeString(bait));
+             // ObliviOS (ADR-520): and by its row, whose id a rename does not change
+             qb.appendWhereStandalone(MediaColumns._ID + " IS NOT " + TripwireBait.rowId());
++            qb.appendWhereStandalone(MediaColumns._ID + " IS NOT " + TripwireBait.newRowId());
+         }
+     }
+ 
+-- 
+2.47.3
+

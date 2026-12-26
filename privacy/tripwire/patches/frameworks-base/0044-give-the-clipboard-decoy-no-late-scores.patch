@@ -1,0 +1,46 @@
+From 94ef11c9dfc247e94ff897109c9aacfbcc8ea0b7 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 21:12:21 +0100
+Subject: [PATCH] tripwire: give the clipboard decoy no scores after it is
+ handed out (TW2-REV-24)
+
+Consumers: startClassificationLocked is called for the primary clip and for a decoy; doClassification writes to the primary clip and the related profiles only.
+Same pattern: no other code writes to a stored decoy after tripwireDecoyLocked.
+Kept: tripwireDecoys holds the clip in memory per uid, unchanged; a restart makes a new one.
+---
+ .../android/server/clipboard/ClipboardService.java   | 12 +++---------
+ 1 file changed, 3 insertions(+), 9 deletions(-)
+
+diff --git a/services/core/java/com/android/server/clipboard/ClipboardService.java b/services/core/java/com/android/server/clipboard/ClipboardService.java
+index 4f832dd..75f2f48 100644
+--- a/services/core/java/com/android/server/clipboard/ClipboardService.java
++++ b/services/core/java/com/android/server/clipboard/ClipboardService.java
+@@ -1299,14 +1299,7 @@ public class ClipboardService extends SystemService {
+             if (clipboard == null) {
+                 return;
+             }
+-            // ObliviOS (ADR-471): a decoy clip gets the scores and links of a copied one; nobody is told.
+-            if (clipboard.tripwireDecoys.indexOfValue(clip) >= 0) {
+-                clip.getDescription().setConfidenceScores(confidences);
+-                if (!links.getLinks().isEmpty()) {
+-                    clip.getItemAt(0).setTextLinks(links);
+-                }
+-                return;
+-            }
++            // ObliviOS (ADR-471): a decoy clip is never the primary clip, so it keeps what it was handed out with.
+             if (clipboard.primaryClip == clip) {
+                 applyClassificationAndSendBroadcastLocked(
+                         clipboard, confidences, links, classifier);
+@@ -2031,7 +2024,8 @@ public class ClipboardService extends SystemService {
+             // Copied 1 to 20 minutes ago, never before the boot: a clipboard does not outlive it.
+             final long age = ThreadLocalRandom.current().nextLong(60_000L, 1_200_000L);
+             clip.getDescription().setTimestamp(now - Math.min(age, SystemClock.elapsedRealtime()));
+-            // Classified already, as a copied clip of this age is: the scores that follow change no status.
++            // Classified already, as a copied clip of this age is, and with no scores. The call sets the status that a
++            // copied clip gets where nothing is classified; what a run finds is not written to a decoy.
+             clip.getDescription().setConfidenceScores(new ArrayMap<>());
+             startClassificationLocked(clip, userId, DEVICE_ID_DEFAULT);
+             clipboard.tripwireDecoys.put(uid, clip);
+-- 
+2.47.3
+

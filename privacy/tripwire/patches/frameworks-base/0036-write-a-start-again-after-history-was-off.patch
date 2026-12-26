@@ -1,0 +1,59 @@
+From 5aa6aeb03f859f02931f69cc89b9f65c1f31b9c2 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 20:35:20 +0100
+Subject: [PATCH] fix: write a start of comparison again after history was off
+ (TW3-REV-19)
+
+Consumers: add has one caller, TripwireService.refreshBaseline, which calls forgetStored right after it while history is off, so the new start never reaches the file then. snapshot and HistoryCodec read storedFg and storedBg as before; restore, get, prune and remove do not use them. The other names the check lists for add are other classes' methods.
+Same pattern: forgetStored is the only writer of an empty start.
+Doors: the history file, written by flushHistoryForUserLocked. Kept: the start survives a restart through the history file. Failures: an unreadable file restores nothing, as before.
+---
+ .../android/server/tripwire/UpdateLog.java    | 19 +++++++++++++++++--
+ 1 file changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/tripwire/UpdateLog.java b/services/core/java/com/android/server/tripwire/UpdateLog.java
+index d1e3b90..09f45fa 100644
+--- a/services/core/java/com/android/server/tripwire/UpdateLog.java
++++ b/services/core/java/com/android/server/tripwire/UpdateLog.java
+@@ -92,7 +92,10 @@ public final class UpdateLog {
+                 mask(before, false), mask(persisted, true), mask(persisted, false), true);
+     }
+ 
+-    /** History turned off: what an entry holds stays in memory and is never written again. */
++    /**
++     * History turned off: the channels and permissions of an entry stay in memory and are never written again. A later
++     * update writes the entry with its own, and keeps the old version number it started from.
++     */
+     public synchronized void forgetStored(int userId) {
+         Map<String, Entry> apps = mByUser.get(userId);
+         if (apps != null) {
+@@ -118,13 +121,25 @@ public final class UpdateLog {
+         added.addAll(next.newPermissions);
+         // with nothing recorded before the first of them, the comparison starts at this one
+         Entry from = (old.seenFg | old.seenBg) == 0 ? next : old;
++        int storedFg = from.storedFg;
++        int storedBg = from.storedBg;
++        if (from == old && (storedFg | storedBg) == 0) {
++            // ObliviOS (ADR-449): forgotten with history off. The start is what history holds again and the old start
++            // had, else what it holds: without one, the findings would be gone after a restart
++            storedFg = next.storedFg & old.seenFg;
++            storedBg = next.storedBg & old.seenBg;
++            if ((storedFg | storedBg) == 0) {
++                storedFg = next.storedFg;
++                storedBg = next.storedBg;
++            }
++        }
+         // whether the entry is written follows this update; what of it may be written does not
+         // take back what an update with history off added
+         TreeSet<String> stored = new TreeSet<>(old.storedPermissions);
+         stored.retainAll(requested);
+         stored.addAll(next.storedPermissions);
+         put(userId, packageName, new Entry(old.oldVersion, next.newVersion, next.updatedSec,
+-                capped(added), from.seenFg, from.seenBg, from.storedFg, from.storedBg,
++                capped(added), from.seenFg, from.seenBg, storedFg, storedBg,
+                 next.persistable, capped(stored)));
+     }
+ 
+-- 
+2.47.3
+

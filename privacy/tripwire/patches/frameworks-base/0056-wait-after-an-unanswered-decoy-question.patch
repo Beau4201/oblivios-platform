@@ -1,0 +1,58 @@
+From 04d470854d71873d9eec63d883c1e6def1e0e487 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 02:52:38 +0100
+Subject: [PATCH] tripwire: wait after a question on the decoy that got no
+ answer (TW3-REV-52)
+
+With no answer the time of asking stayed unset, so every file of a listing
+asked MediaProvider again.
+
+Consumers: decoy(), called by isTripwireDecoy. mDecoyAskFailedAt, written
+and read in decoy() only.
+Same pattern: none, this is the only call into MediaProvider for the decoy.
+Kept: the failed time is in memory only; a known decoy stays, and an
+answer is still counted from its own time.
+Failures: no answer and a thrown call both wait DECOY_PATH_TTL_MS and try
+again.
+No run: no host harness for the provider; type-checked, with a planted
+error as the control.
+---
+ .../android/externalstorage/ExternalStorageProvider.java  | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index fd79c64..799610c 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -402,12 +402,15 @@ public class ExternalStorageProvider extends FileSystemProvider {
+ 
+     private volatile Decoy mDecoy;
+     private volatile long mDecoyPathAskedAt;
++    // A question that got no answer is not asked again for every file of a listing.
++    private volatile long mDecoyAskFailedAt;
+     // Held over the store of an answer only, never over the call into MediaProvider. Two threads may both ask.
+     private final Object mDecoyStoreLock = new Object();
+ 
+     private Decoy decoy() {
+         final long now = SystemClock.elapsedRealtime();
+-        if (mDecoyPathAskedAt == 0 || now - mDecoyPathAskedAt > DECOY_PATH_TTL_MS) {
++        final boolean stale = mDecoyPathAskedAt == 0 || now - mDecoyPathAskedAt > DECOY_PATH_TTL_MS;
++        if (stale && (mDecoyAskFailedAt == 0 || now - mDecoyAskFailedAt > DECOY_PATH_TTL_MS)) {
+             try {
+                 final Bundle answer = getContext().getContentResolver()
+                         .call(MediaStore.AUTHORITY, "oblivios_tripwire_path", null, null);
+@@ -426,8 +429,11 @@ public class ExternalStorageProvider extends FileSystemProvider {
+                             mDecoyPathAskedAt = now;
+                         }
+                     }
++                } else {
++                    mDecoyAskFailedAt = now;
+                 }
+             } catch (RuntimeException e) {
++                mDecoyAskFailedAt = now;
+                 Log.w(TAG, "no answer on the decoy path", e);
+             }
+         }
+-- 
+2.47.3
+

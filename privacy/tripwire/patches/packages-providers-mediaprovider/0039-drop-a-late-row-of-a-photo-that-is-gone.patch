@@ -1,0 +1,133 @@
+From 8f8ac5e30525a935ea75b236fcc7297a6bac1488 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 04:07:20 +0100
+Subject: [PATCH] tripwire: drop a late row of a photo that is gone
+ (TW3-REV-75)
+
+A scan that had read the photo when the switch went off wrote its row
+after the photo was forgotten, and the gallery kept a row without a file.
+What the photo was is now remembered in memory after the switch goes off
+and when another photo is planted, so that such a row is recognised by
+its size and by the mark of the scan.
+
+Consumers: rowWritten is called by onInsert and onUpdate after a commit
+and by nothing else, look only names it in a comment; it now reads the
+path of an updated row after a photo is gone too, as it did while there
+was one. dropLeftByScan is only posted by rowWritten. remove and plant
+are called by configure for callInternal, answers and order unchanged.
+letGo is called by remove, before both of its ways to forget, and by
+plant, before a photo that was found nowhere is replaced. renumber makes
+an identity of the same size, which is all that mGone is read for.
+Same pattern: notExists in scan of MediaProvider drops the row of a file
+that went while the photo itself was scanned; not changed.
+Doors: forget in plant after a failed write needs no letGo, as no content
+was known yet; its row is found by the search that follows.
+Kept: mGone is written under the lock of configure, read without it, and
+not on disk: a scan that could still write the row ends with the process.
+A row that was written right before the process died stays until the next
+scan of its folder, as that of any deleted file does.
+States: switch off; off and on again at once; a photo that an app deleted
+before another one is planted; no scan running.
+Failures: a path that cannot be told to be missing drops nothing.
+Tests: switchedOffBeforeAScanLooksForItsRow,
+switchedOffAndOnBeforeAScanLooksForItsRow,
+deletedAndPlantedAgainBeforeAScanLooksForItsRow and
+rowOfAnAppStaysAfterTheSwitchWentOff in RealProviderAttackTest.
+---
+ .../android/providers/media/TripwireBait.java | 34 +++++++++++++++----
+ 1 file changed, 28 insertions(+), 6 deletions(-)
+
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+index 8e1bd07..6f647cf 100644
+--- a/src/com/android/providers/media/TripwireBait.java
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -175,6 +175,12 @@ public final class TripwireBait {
+     private final AtomicLong mWords = new AtomicLong();
+     private final DecoyFile.Disk mDisk = new DeviceDisk();
+     private volatile Set<String> mHidden;
++    /**
++     * The picture that was known before this one or before the switch went off: a scan that had read it can still write
++     * its row. Not on disk, for such a scan ends with this process.
++     */
++    @Nullable
++    private volatile DecoyFile.Identity mGone;
+ 
+     TripwireBait(@NonNull Context context, @NonNull Media media) {
+         mContext = context;
+@@ -576,6 +582,7 @@ public final class TripwireBait {
+         try {
+             for (int turn = 0; turn < MAX_TURNS; turn++) {
+                 Known known = look(null);
++                letGo(known);
+                 if (known.path == null) {
+                     // Found nowhere, unless a row was written since: then it was on its way to another folder.
+                     if (sKnown.compareAndSet(known, Known.NOTHING)) {
+@@ -604,6 +611,13 @@ public final class TripwireBait {
+         }
+     }
+ 
++    /** Called before this picture is no longer the known one, so that a late row of it is recognised at any moment. */
++    private void letGo(Known known) {
++        if (known.identity != null) {
++            mGone = known.identity;
++        }
++    }
++
+     /** No file is the decoy any more. False when that is not on disk. */
+     private boolean forget() {
+         sKnown.set(Known.NOTHING);
+@@ -628,6 +642,7 @@ public final class TripwireBait {
+         // Known as the decoy before it exists, so that no hidden caller sees it in between. It is on disk before the file
+         // is: a picture that this process cannot name after it dies would stay in the gallery as one of the owner's. What
+         // was known of a photo that is nowhere goes with it.
++        letGo(sKnown.get());
+         sKnown.set(new Known(file.getAbsolutePath(), -1, null));
+         if (!keep()) {
+             Log.w(TAG, "decoy picture not recorded");
+@@ -692,8 +707,7 @@ public final class TripwireBait {
+      * @param left the path that the row had before an update; null for a row that was added
+      */
+     void rowWritten(long id, @Nullable String told, @Nullable String left) {
+-        if (sKnown.get().identity == null) {
+-            // No picture, or one that is being written: its path is left out, and the search that follows finds its row.
++        if (sKnown.get().identity == null && mGone == null) {
+             return;
+         }
+         String path = told != null ? told : mMedia.pathOf(id);
+@@ -704,6 +718,10 @@ public final class TripwireBait {
+         if (Files.notExists(Paths.get(path))) {
+             BackgroundThread.getHandler().post(() -> dropLeftByScan(id, path));
+         }
++        if (sKnown.get().identity == null) {
++            // No picture, or one that is being written: its path is left out, and the search that follows finds its row.
++            return;
++        }
+         Known before;
+         Known now;
+         do {
+@@ -738,14 +756,18 @@ public final class TripwireBait {
+     }
+ 
+     /**
+-     * Drops the row that a scan wrote for the picture after a rename had taken the picture away. A scan reads the file
++     * Drops the row that a scan wrote for the picture after a rename or the switch had taken the picture away. A scan reads the file
+      * before it looks for its row, so it can write one for a file that is gone, and that row would stay in the gallery
+      * until the next scan of its folder. A row that an app adds before it writes its file is not one of a scan.
+      */
+     private void dropLeftByScan(long id, String path) {
+-        DecoyFile.Identity identity = sKnown.get().identity;
+-        if (identity != null && Files.notExists(Paths.get(path))) {
+-            mMedia.dropScanned(id, identity.size);
++        if (!Files.notExists(Paths.get(path))) {
++            return;
++        }
++        for (DecoyFile.Identity identity : new DecoyFile.Identity[] {sKnown.get().identity, mGone}) {
++            if (identity != null) {
++                mMedia.dropScanned(id, identity.size);
++            }
+         }
+     }
+ 
+-- 
+2.47.3
+

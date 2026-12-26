@@ -1,0 +1,51 @@
+From 114cef27bc5d39b0beb421a2af88db9146d45e24 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 20:41:20 +0100
+Subject: [PATCH] tripwire: let a past alarm of a decoy wait as on the phone
+ (TW2-REV-63, TW2-REV-64)
+
+The alarm manager moves an alarm of an app to at least 5 s from now. The decoy let one whose time had passed go off at
+once: alerts of the past came all together, and a reminder with a fraction of a minute, whose alert each check makes
+again, kept the process at work without a pause.
+
+Consumers: mAlarms is read by waitForCheck, runNextCheck and followClock, which take a later time as any other.
+Same pattern: followClock lets an alarm that the clock passed go off now, as reevaluateRtcAlarms does.
+Doors: scheduleAlarm from both calls in CalendarAlarmManager, the alert that is listed and the row that was deleted.
+Kept: no new field.
+Failures: a check that fails after it asked for an alarm runs again 5 s later, not at once.
+States: awake, asleep (the 5 s are counted from the check that was due), clock set.
+Tests: CalendarTwinTest.pastAlertsComeOneByOne, fractionOfAMinuteIsNoLoop, alertsInAnyOrder.
+---
+ src/com/android/providers/calendar/TripwireCalendar.java | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/src/com/android/providers/calendar/TripwireCalendar.java b/src/com/android/providers/calendar/TripwireCalendar.java
+index f2e49db..723badf 100644
+--- a/src/com/android/providers/calendar/TripwireCalendar.java
++++ b/src/com/android/providers/calendar/TripwireCalendar.java
+@@ -53,6 +53,8 @@ final class TripwireCalendar extends CalendarProvider2 {
+     private static final int COLOR = 0xFF2952A3;
+     // of CalendarReceiver
+     private static final long CHECK_INTERVAL = 6 * DateUtils.HOUR_IN_MILLIS;
++    // of AlarmManagerService: the least time until an alarm of an app
++    private static final long MIN_FUTURITY = 5 * DateUtils.SECOND_IN_MILLIS;
+     private static final long NEVER = Long.MAX_VALUE;
+     // in one go: an app can ask for an alarm at every moment of a day, and the thread is not only for this
+     private static final int MAX_CHECKS = 100;
+@@ -183,11 +185,11 @@ final class TripwireCalendar extends CalendarProvider2 {
+                 }
+             }
+ 
+-            /** One whose time has passed goes off now. */
++            /** One whose time has passed goes off a moment later: a check that asks for one each time is no loop. */
+             @Override
+             public void scheduleAlarm(long alarmTime) {
+                 synchronized (mAlarms) {
+-                    mAlarms.add(Math.max(alarmTime, mCheckTime));
++                    mAlarms.add(Math.max(alarmTime, mCheckTime + MIN_FUTURITY));
+                 }
+             }
+ 
+-- 
+2.47.3
+

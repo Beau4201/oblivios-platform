@@ -1,0 +1,32 @@
+From 19d78a0315df2b5bd457428cac407af8c544f6d5 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 21:13:49 +0100
+Subject: [PATCH] tripwire: keep the known decoy path when MediaProvider does
+ not answer (TW3-REV-31)
+
+Consumers: decoyPath is read by isTripwireDecoy only.
+Same pattern: the exception path already keeps the known path.
+Kept: mDecoyPath is memory of the provider process, written by the binder threads that ask; volatile. A restart asks again. Two threads may finish out of order; the next ask, at most 1 s later, corrects it.
+---
+ .../com/android/externalstorage/ExternalStorageProvider.java | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index 766c5f8..c31eb2d 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -402,7 +402,10 @@ public class ExternalStorageProvider extends FileSystemProvider {
+             try {
+                 final Bundle answer = getContext().getContentResolver()
+                         .call(MediaStore.AUTHORITY, "oblivios_tripwire_path", null, null);
+-                mDecoyPath = answer == null ? null : answer.getString("path");
++                // no answer is no word on the photo: a known path stays. With no photo the answer holds a null path.
++                if (answer != null) {
++                    mDecoyPath = answer.getString("path");
++                }
+             } catch (RuntimeException e) {
+                 Log.w(TAG, "no answer on the decoy path", e);
+             }
+-- 
+2.47.3
+

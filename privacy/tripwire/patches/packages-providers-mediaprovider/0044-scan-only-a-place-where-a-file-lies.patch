@@ -1,0 +1,64 @@
+From ac72e476eb982089d673c9d959a3989c3f831a9d Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 20:47:49 +0100
+Subject: [PATCH] tripwire: scan only a place where a file lies (TW3-REV-81)
+
+When the photo leaves a place, that place is scanned, so that a file that took it is shown. A scan of a missing file drops
+the row at its path, also when an app is moving a file of the owner away from there through MediaStore, which changes the row
+after it moved the file; that file then left the gallery. The second scan of a file that went during the first did the same
+(TW3-REV-73): it goes, and such a row stays until the next scan of its folder.
+
+Consumers: look, leave and remove call scan; look only for a file that it found. remove had the scan drop the row of the
+deleted photo and now drops that row by its path, before a file that took the place is scanned.
+Same pattern: drop(path) in look, leave and rowWritten: each knows that the row is that of the photo or of a file it replaced.
+Doors: TripwireMedia.scan, the only scan that the decoy starts.
+Kept: nothing.
+Failures: a file that goes between the look and the scan has its row dropped, as by any scan.
+States: file there, gone before the scan, gone during it, on its way through MediaStore or the file system.
+Tests: RealProviderAttackTest.rowOfAFileThatMediaStoreMovesFromTheOldPlaceStays, ownFileLeavesTheOldPlaceWhileItIsScanned.
+---
+ src/com/android/providers/media/MediaProvider.java | 4 ++--
+ src/com/android/providers/media/TripwireBait.java  | 5 ++---
+ 2 files changed, 4 insertions(+), 5 deletions(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index ae38fc2..b255036 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -2565,8 +2565,8 @@ public class MediaProvider extends ContentProvider {
+     private final class TripwireMedia implements TripwireBait.Media {
+         @Override
+         public void scan(File file) {
+-            if (scanFileAsMediaProvider(file) != null && java.nio.file.Files.notExists(file.toPath())) {
+-                // It was renamed while it was read, and got a row at the old path: a scan of a missing file removes it.
++            // A scan of a missing file drops its row, and a move through MediaStore changes that row after it moved the file.
++            if (file.exists()) {
+                 scanFileAsMediaProvider(file);
+             }
+         }
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+index 4613cbd..e6725ef 100644
+--- a/src/com/android/providers/media/TripwireBait.java
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -141,7 +141,7 @@ public final class TripwireBait {
+ 
+     /** What this class asks of the media database. */
+     interface Media {
+-        /** Brings the row of this path in line with the file that is there; without a file it goes. */
++        /** Brings the row of this path in line with the file that is there. Without a file the row stays: it may be on its way. */
+         void scan(@NonNull File file);
+ 
+         /** The path of a row, or null. */
+@@ -580,8 +580,7 @@ public final class TripwireBait {
+                         return keep();
+                     }
+                 } else if (mMedia.<Boolean>alone(() -> delete(known))) {
+-                    // A scan of a file that is gone drops its row.
+-                    mMedia.scan(new File(known.path));
++                    leave(known.path, known.path);
+                     return forget();
+                 }
+             }
+-- 
+2.47.3
+

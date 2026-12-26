@@ -293,7 +293,7 @@ public final class TripwireAppActivity extends PageActivity {
             boolean region = TripwirePresenter.decoyRegionAvailable(AndroidPlatform.decoyCountry(ctx));
             if (!platformSigned && l.detail != null && l.detail.decoyModes != null
                     && l.detail.decoyModes.length == TripwirePresenter.SURFACE_COUNT) {
-                decoyRows(ctx, screen, l.detail.decoyModes, region);
+                decoyRows(ctx, screen, l.detail.decoyModes, region, l.detail.contactScopes);
             }
 
             if (!platformSigned && l.policy != null) {
@@ -396,13 +396,23 @@ public final class TripwireAppActivity extends PageActivity {
          * The decoy rows of this app: People and Clipboard, each a switch that writes an explicit mode. A region without the
          * country packs shows both as unavailable, and the app then sees the real data (ADR-470, ADR-471).
          */
-        private void decoyRows(Context ctx, PreferenceScreen screen, int[] modes, boolean region) {
+        private void decoyRows(Context ctx, PreferenceScreen screen, int[] modes, boolean region, boolean contactScopes) {
             PreferenceCategory cat = group(ctx, R.string.tripwire_decoys_title);
             screen.addPreference(cat);
-            cat.addPreference(decoyRow(ctx, TripwirePresenter.ICON_CONTACTS, R.string.tripwire_people_title,
-                    TripwirePresenter.decoyRowState(region, modes[TripwirePresenter.SURFACE_PEOPLE]),
-                    R.string.tripwire_people_on_summary, R.string.tripwire_people_off_summary,
+            int people = TripwirePresenter.decoyRowState(region, modes[TripwirePresenter.SURFACE_PEOPLE]);
+            boolean scoped = TripwirePresenter.contactScopesDecide(people, contactScopes);
+            cat.addPreference(decoyRow(ctx, TripwirePresenter.ICON_CONTACTS, R.string.tripwire_people_title, people,
+                    scoped ? R.string.tripwire_people_scopes_summary : R.string.tripwire_people_on_summary,
+                    R.string.tripwire_people_off_summary,
                     R.string.tripwire_people_unavailable_summary, TripwirePresenter.SURFACE_PEOPLE));
+            // design 5.3: the page links to the scopes that decide; App info holds them, for the owner's own apps
+            if (scoped && userId == 0) {
+                Preference scopes = row(ctx, R.drawable.ic_shield_24, R.string.tripwire_people_scopes_title);
+                scopes.setSummary(R.string.tripwire_people_scopes_link);
+                scopes.setIntent(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", pkg, null)));
+                cat.addPreference(scopes);
+            }
             cat.addPreference(decoyRow(ctx, TripwirePresenter.ICON_CLIPBOARD, R.string.tripwire_clipboard_title,
                     TripwirePresenter.decoyRowState(region, modes[TripwirePresenter.SURFACE_SECRETS]),
                     R.string.tripwire_clipboard_on_summary, R.string.tripwire_clipboard_off_summary,

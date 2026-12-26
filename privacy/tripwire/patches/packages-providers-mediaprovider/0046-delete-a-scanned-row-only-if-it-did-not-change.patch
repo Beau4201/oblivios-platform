@@ -1,0 +1,39 @@
+From 3ce9eb74d287bb8591da0842f621a2f78dc41b3c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 21:22:28 +0100
+Subject: [PATCH] tripwire: delete a scanned row only if it did not change
+ (TW3-REV-84)
+
+A scan asks which rows have no file and then deletes them by their number. It passes over a row that changed since the scan
+began, but only when it asks. A move through MediaStore that changes the row between that question and the delete loses it: the
+file is at its new place, scanned there already, and its row goes after that. The delete now has the condition of the question.
+Android has this window by itself; the scans that the decoy photo starts go through it as well (owner, ADR-537).
+
+Consumers: reconcileAndClean has one caller, runInternal; applyPending reads only the uri of a result, which a delete has not.
+Same pattern: this is the only newDelete in scan/. An insert or update of a scan is not a delete by number.
+Doors: scans of a file, a folder and a volume.
+Kept: nothing.
+Failures: a row that changed and has no file stays until the next scan, as when it changed before the question.
+Tests: RealProviderAttackTest.rowThatMediaStoreMovedBeforeAScanDeletesItStays.
+---
+ src/com/android/providers/media/scan/ModernMediaScanner.java | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/providers/media/scan/ModernMediaScanner.java b/src/com/android/providers/media/scan/ModernMediaScanner.java
+index d2f9deb..1966fe6 100644
+--- a/src/com/android/providers/media/scan/ModernMediaScanner.java
++++ b/src/com/android/providers/media/scan/ModernMediaScanner.java
+@@ -763,7 +763,9 @@ public class ModernMediaScanner implements MediaScanner {
+                     final Uri uri = MediaStore.Files.getContentUri(mVolumeName, id).buildUpon()
+                             .appendQueryParameter(MediaStore.PARAM_DELETE_DATA, "false")
+                             .build();
+-                    addPending(ContentProviderOperation.newDelete(uri).build());
++                    // ObliviOS (ADR-537): a move through MediaStore can have changed the row since the query above.
++                    addPending(ContentProviderOperation.newDelete(uri)
++                            .withSelection(generationClause, null).build());
+                     maybeApplyPending();
+                 }
+                 applyPending();
+-- 
+2.47.3
+

@@ -1,0 +1,70 @@
+From 314713682f3af17b3678c11d6a19bba8b72d944e Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 02:49:11 +0100
+Subject: [PATCH] tripwire: give a found decoy photo a row again (TW3-REV-43)
+
+A delete and a new scan give the photo a row with another id. The path was
+unchanged, so nothing looked at it, and the queries kept leaving out the
+old id while the new row was visible after a rename.
+
+Consumers: moveTo, called by configure and follow. record, called by
+moveTo, plant and configure. scan, called by moveTo, plant and configure.
+hasNumberOfPicture, called by moveTo, rowInserted and noteOpen. mRowPath
+and mScan are the provider's own row lookup and scan.
+Same pattern: none, these are the only writers of the stored row id.
+States: photo not found: nothing changes. A scan that fails leaves no id,
+and the next event or arm scans again.
+No run: TripwireBait has no host harness; type-checked, with a planted
+error as the control.
+---
+ .../android/providers/media/TripwireBait.java | 31 +++++++++++--------
+ 1 file changed, 18 insertions(+), 13 deletions(-)
+
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+index 04c301b..6f2765f 100644
+--- a/src/com/android/providers/media/TripwireBait.java
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -325,22 +325,27 @@ public final class TripwireBait {
+         return DecoyFile.find(mDisk, mIdentity, stored, hints);
+     }
+ 
+-    /** The photo is at another path than the stored one: that path is the decoy now, and gets its row. */
++    /** The photo was found at this path: that path is the decoy now, and has a row. */
+     private void moveTo(String found) {
+         String old = sPath;
+-        if (found.equals(old)) {
+-            // Written again with the same bytes, the photo has another number, and a rename is followed by it.
+-            if (mIdentity != null && !hasNumberOfPicture(found)) {
+-                record(new File(found));
+-            }
+-            return;
++        boolean moved = !found.equals(old);
++        if (moved) {
++            sPath = found;
++            sRowId = -1;
++            mPrefs.edit().putString(KEY_PATH, found).remove(KEY_ID).commit();
++        }
++        // Written again with the same bytes, the photo has another number, and a rename is followed by it.
++        if (mIdentity != null && !hasNumberOfPicture(found)) {
++            record(new File(found));
++        }
++        // A row that a delete and a new scan replaced has another id than the one that the queries leave out.
++        if (moved || sRowId < 0 || !found.equalsIgnoreCase(mRowPath.apply(sRowId))) {
++            scan(new File(found));
++        }
++        if (moved) {
++            // A move that skipped the database left a row at the old path.
++            mScan.apply(new File(old));
+         }
+-        sPath = found;
+-        sRowId = -1;
+-        mPrefs.edit().putString(KEY_PATH, found).remove(KEY_ID).commit();
+-        scan(new File(found));
+-        // A move that skipped the database left a row at the old path.
+-        mScan.apply(new File(old));
+     }
+ 
+     /** What is kept of the written file, so that it is found again under another name. */
+-- 
+2.47.3
+

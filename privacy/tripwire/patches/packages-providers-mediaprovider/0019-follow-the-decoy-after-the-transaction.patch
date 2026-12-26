@@ -1,0 +1,51 @@
+From 3e70b33f38684c98a8cb91e4c615fdcb78aa9c83 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 02:14:14 +0100
+Subject: [PATCH] tripwire: follow the decoy photo only after the transaction
+ (TW3-REV-37)
+
+A rename through FUSE updates the row inside a transaction and moves the file afterwards, and the row triggers run in between. rowChanged and rowInserted posted their search at once, so it could find the photo still at its old path and drop the event. They are now handed to the database helper, which runs them after the commit.
+
+Consumers: rowChanged is called by onUpdate and onDelete, rowInserted by onInsert, nothing else.
+Same pattern: noteOpen and noteRow also post to the background; they run on an open or a thumbnail, not inside a rename transaction.
+Failures: a transaction that is not successful drops the task, and nothing was moved.
+Tests: none, no host harness for MediaProvider code.
+---
+ src/com/android/providers/media/MediaProvider.java | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 96fe961..02f2ad5 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -1142,7 +1142,8 @@ public class MediaProvider extends ContentProvider {
+             handleInsertedRowForFuse(insertedRow.getId());
+             // ObliviOS (ADR-520): a new row may be the decoy photo under another name
+             if (mTripwireBait != null && VOLUME_EXTERNAL_PRIMARY.equals(insertedRow.getVolumeName())) {
+-                mTripwireBait.rowInserted(insertedRow.getPath());
++                // after the commit: a transaction changes the database before the file is at its new name
++                helper.postBackground(() -> mTripwireBait.rowInserted(insertedRow.getPath()));
+             }
+             acceptWithExpansion(helper::notifyInsert, insertedRow.getVolumeName(),
+                     insertedRow.getId(), insertedRow.getMediaType(), insertedRow.isDownload());
+@@ -1193,7 +1194,7 @@ public class MediaProvider extends ContentProvider {
+                     newRow.getOwnerPackageName());
+             // ObliviOS (ADR-520): a rename or a move of the decoy photo is followed
+             if (mTripwireBait != null && VOLUME_EXTERNAL_PRIMARY.equals(oldRow.getVolumeName())) {
+-                mTripwireBait.rowChanged(oldRow.getId());
++                helper.postBackground(() -> mTripwireBait.rowChanged(oldRow.getId()));
+             }
+             acceptWithExpansion(helper::notifyUpdate, oldRow.getVolumeName(), oldRow.getId(),
+                     oldRow.getMediaType(), isDownload);
+@@ -1282,7 +1283,7 @@ public class MediaProvider extends ContentProvider {
+                     deletedRow.getId());
+             // ObliviOS (ADR-520): the row also goes when a move is found by a scan
+             if (mTripwireBait != null && VOLUME_EXTERNAL_PRIMARY.equals(deletedRow.getVolumeName())) {
+-                mTripwireBait.rowChanged(deletedRow.getId());
++                helper.postBackground(() -> mTripwireBait.rowChanged(deletedRow.getId()));
+             }
+             acceptWithExpansion(helper::notifyDelete, deletedRow.getVolumeName(),
+                     deletedRow.getId(), deletedRow.getMediaType(), deletedRow.isDownload());
+-- 
+2.47.3
+

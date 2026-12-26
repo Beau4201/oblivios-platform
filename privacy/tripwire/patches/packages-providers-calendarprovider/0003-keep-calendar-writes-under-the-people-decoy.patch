@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 16:02:18 +0100
+Subject: [PATCH 1/2] fix: keep calendar writes working under the People decoy
+ (TW2-REV-07)
+
+The provider queries itself under a cleared Binder identity while an app
+writes. getCallingPackage then throws, so every app failed to write an event.
+
+Consumers: CalendarProvider2 query, bulkInsert, applyBatch, insert, update and
+delete ask TripwireCalendar.served. A call from another uid gets the same answer
+as before; a call under the provider's own identity now reads the real tables.
+Same pattern: the call log, contacts and messages wrappers, each committed in
+its provider.
+---
+ src/com/android/providers/calendar/TripwireCalendar.java | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/src/com/android/providers/calendar/TripwireCalendar.java b/src/com/android/providers/calendar/TripwireCalendar.java
+index 99310ac..c778c6d 100644
+--- a/src/com/android/providers/calendar/TripwireCalendar.java
++++ b/src/com/android/providers/calendar/TripwireCalendar.java
+@@ -32,10 +32,11 @@ final class TripwireCalendar {
+     /**
+      * The decoy tables that answer this caller in place of the calendar, or empty when the call goes on as
+      * today. Counts one served call. Asks the Binder caller, so a provider calls it before it clears its calling
+-     * identity.
++     * identity; under a cleared identity nothing is served.
+      */
+     static Optional<SQLiteDatabase> served(ContentProvider provider, String permission) {
+-        String caller = provider.getCallingPackage();
++        // ObliviOS (ADR-470): the provider also queries itself under its own identity (TW2-REV-07)
++        String caller = TripwireDecoy.callingPackage(provider);
+         if (caller == null) {
+             return Optional.empty();
+         }
