@@ -53,6 +53,8 @@ public final class ServedApp {
     public static int sTold;
     /** What it said was asked, the last time. */
     public static int sChannel;
+    /** Runs once in the next served call: the app has its decoy, which has not answered yet. */
+    public static Runnable sWhenTold;
     /** What tells this app from another one; a test sets it back. */
     public static long sSeed;
     private static Binder sTripwire;
@@ -78,6 +80,7 @@ public final class ServedApp {
     /** The app on a Dutch phone, with these permissions, before its first question. */
     public static void install(String... permissions) {
         sSeed = SEED;
+        sWhenTold = null;
         decoys().clear();
         Locale.setDefault(new Locale("nl", "NL"));
         Application context = RuntimeEnvironment.getApplication();
@@ -94,6 +97,9 @@ public final class ServedApp {
             if (m.getName().equals("reportExternalTouch")) {
                 sTold++;
                 sChannel = (int) a[2];
+                Runnable once = sWhenTold;
+                sWhenTold = null;
+                if (once != null) once.run();
             }
             return m.getReturnType() == boolean.class ? (Object) false : m.getReturnType() == int.class ? (Object) 0 : null;
         });
@@ -141,7 +147,8 @@ public final class ServedApp {
     public static void drop() {
         List<Object> dropped = new ArrayList<>(decoys().values());
         decoys().clear();
-        dropped.forEach(kept -> ReflectionHelpers.callInstanceMethod(kept, "remove"));
+        // the name before TW2-REV-62, on which the test runs too
+        dropped.forEach(kept -> ReflectionHelpers.callInstanceMethod(kept, kept instanceof AutoCloseable ? "close" : "remove"));
     }
 
     /** The folders of the decoys on the disk. */

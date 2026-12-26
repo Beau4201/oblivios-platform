@@ -279,6 +279,63 @@ public class RealProviderAttackTest {
         assertTrue("the row of the scan", mHost.shown(own));
     }
 
+    /** A place that the photo had, where a scan has just written the row of an own file that is not there at this moment. */
+    private File rowWithoutItsFile(Step then) throws Exception {
+        File place = mHost.plant();
+        mHost.rename(place, "Download/moved.jpg");
+        mHost.idle();
+        Files.write(place.toPath(), new byte[] {1, 2, 3});
+        File away = at("Download/away.tmp");
+        mHost.beforeTheBackground(() -> {
+            mHost.scanWhile(place, () -> Files.move(place.toPath(), away.toPath()), null);
+            assertTrue("the row of the scan", row(place) > 0);
+            then.run(place, away);
+        });
+        return place;
+    }
+
+    private interface Step {
+        void run(File place, File away) throws Exception;
+    }
+
+    /** TW3-REV-79: the owner's file is moved with its row before the row at the old place is cleaned up. */
+    @Test public void rowThatMovedWithItsFileStays() throws Exception {
+        File own = at("Pictures/own.jpg");
+        File place = rowWithoutItsFile((from, away) -> {
+            Files.move(away.toPath(), from.toPath());
+            long row = row(from);
+            mHost.rename(from, "Pictures/own.jpg");
+            assertEquals("the same row", row, row(own));
+        });
+        assertTrue(own.exists());
+        assertTrue("the moved file left the gallery", mHost.shown(own));
+        leftNoRowAt(place);
+        isPhoto(at("Download/moved.jpg"));
+    }
+
+    /** TW3-REV-79: a rename that is halfway has the file away from its place, and puts it back when it fails. */
+    @Test public void rowOfAFileThatCameBackStays() throws Exception {
+        Thread[] halfway = new Thread[1];
+        File place = rowWithoutItsFile((from, away) -> {
+            java.util.concurrent.CountDownLatch open = new java.util.concurrent.CountDownLatch(1);
+            halfway[0] = new Thread(() -> mHost.provider.getDatabaseHelper(DatabaseHelper.EXTERNAL_DATABASE_NAME).get().runWithTransaction(db -> {
+                open.countDown();
+                try {
+                    Thread.sleep(1_000); // the clean-up starts meanwhile
+                    return Files.move(away.toPath(), from.toPath());
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }));
+            halfway[0].start();
+            open.await();
+        });
+        halfway[0].join();
+        mHost.idle();
+        assertTrue(place.exists());
+        assertTrue("the file that came back left the gallery", mHost.shown(place));
+    }
+
     /** TW3-REV-78: renamed twice before anybody was told: the scan read the photo at a place that is never known. */
     @Test public void scannedAtAPlaceThatWasNeverTold() throws Exception {
         File photo = mHost.plant();

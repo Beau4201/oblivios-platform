@@ -163,8 +163,8 @@ public final class TripwireBait {
          */
         void drop(@NonNull String path);
 
-        /** Drops this row when a scan wrote it. */
-        void dropScanned(long row);
+        /** Drops this row when a scan wrote it and it still has this path: a file that is moved takes its row along. */
+        void dropScanned(long row, @NonNull String path);
 
         /**
          * Runs a short task in a transaction of its own. A rename moves the file inside one, before the new path can be
@@ -795,9 +795,12 @@ public final class TripwireBait {
         if (!mMarks.contains(place(path)) && !mMarks.contains(size(mMedia.sizeOf(id)))) {
             return;
         }
-        if (Files.notExists(Paths.get(path))) {
-            mMedia.dropScanned(id);
-        }
+        mMedia.<Void>alone(() -> {
+            if (Files.notExists(Paths.get(path))) {
+                mMedia.dropScanned(id, path);
+            }
+            return null;
+        });
     }
 
     /**

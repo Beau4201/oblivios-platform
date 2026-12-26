@@ -68,8 +68,10 @@ public class DoorTest {
     /** Tells what it was asked, and by whom. */
     private static final class Probe extends ContentProvider {
         final List<String> mAsked = new ArrayList<>();
+        boolean mFails;
 
         private <T> T told(String method, T answer) {
+            if (mFails) throw new IllegalStateException("asked");
             mAsked.add(method + " by " + getCallingPackageUnchecked());
             return answer;
         }
@@ -283,6 +285,109 @@ public class DoorTest {
         assertEquals("dropped after it was made", before, ServedApp.folders());
         write(mAround);
         assertEquals("a call that goes on", before, ServedApp.folders());
+    }
+
+    /** Whether a provider can write a file in the folder of its decoy. */
+    private static boolean writes(Context context) {
+        try {
+            return new File(context.getDir("parts", 0), "y" + System.nanoTime()).createNewFile();
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** TW2-REV-62: a call that runs on a decoy which is dropped meanwhile ends as any other, and the last one takes the files along. */
+    @Test public void callOnADroppedDecoyGoesOn() throws Exception {
+        shadowOf((Application) RuntimeEnvironment.getApplication()).grantPermissions(READ, WRITE);
+        List<String> before = ServedApp.folders();
+        Uri u = Uri.parse("content://x");
+        for (boolean made : new boolean[] {false, true}) {
+            String when = "made before: " + made;
+            whileMade(made ? null : ServedApp::drop);
+            ServedApp.Door asked = new ServedApp.Door(mReal);
+            if (made) ServedApp.as(mReal, true, () -> asked.getType(u));
+            ServedApp.sWhenTold = () -> {
+                if (made) ServedApp.drop();
+                assertTrue("a call that goes on can write, " + when, writes(mAround));
+            };
+            ServedApp.as(mReal, true, () -> asked.insert(u, null));
+            assertEquals("the call asked, " + when, null, ServedApp.sWhenTold);
+            assertEquals("its files, " + when, before, ServedApp.folders());
+        }
+
+        // two calls: the files are there until the last of them is over, also when that ends in an error
+        ServedApp.Door door = new ServedApp.Door(mReal);
+        java.util.concurrent.CountDownLatch dropped = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch over = new java.util.concurrent.CountDownLatch(1);
+        Thread[] first = new Thread[1];
+        ServedApp.as(mReal, true, () -> door.getType(u));
+        Context around = mAround;
+        boolean[] wrote = new boolean[1];
+        ServedApp.sWhenTold = () -> {
+            // the other call takes this decoy too, and ends first
+            first[0] = new Thread(() -> {
+                try {
+                    ServedApp.as(mReal, true, () -> door.getType(u));
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+                over.countDown();
+            });
+            first[0].start();
+            try {
+                assertTrue(over.await(20, java.util.concurrent.TimeUnit.SECONDS));
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+            ServedApp.drop();
+            wrote[0] = writes(around);
+            mDecoy.mFails = true;
+        };
+        assertEquals("throws IllegalStateException asked", ServedApp.answer(mReal, true, () -> door.getType(u)));
+        first[0].join();
+        assertTrue("a call that goes on can write after another one", wrote[0]);
+        assertEquals("after a call that failed", before, ServedApp.folders());
+    }
+
+    /** TW2-REV-61: a provider that goes on in a thread after its call has a path of the decoy, and writes there while the files go. */
+    @Test public void fileThatComesWhileTheFilesGoLeavesNoFolder() throws Exception {
+        shadowOf((Application) RuntimeEnvironment.getApplication()).grantPermissions(READ);
+        List<String> before = ServedApp.folders();
+        for (int round = 0; round < 20; round++) {
+            ServedApp.as(mReal, true, () -> new ServedApp.Door(mReal).getType(Uri.EMPTY));
+            File parts = mAround.getDir("parts", 0);
+            java.util.concurrent.CountDownLatch some = new java.util.concurrent.CountDownLatch(50);
+            Thread writer = new Thread(() -> {
+                try {
+                    for (int file = 0; !Thread.interrupted() && new File(parts, "x" + file).createNewFile(); file++) some.countDown();
+                } catch (IOException e) {
+                    // the folder is gone
+                }
+            });
+            writer.start();
+            assertTrue(some.await(20, java.util.concurrent.TimeUnit.SECONDS));
+            ServedApp.drop();
+            writer.join(3_000);
+            writer.interrupt(); // where the folder stays it would go on
+            writer.join();
+            assertEquals("a folder is left in round " + round, before, ServedApp.folders());
+        }
+    }
+
+    /** A call that got no decoy, for its maker failed, does not keep the one that is made after it. */
+    @Test public void failedCallKeepsNoFiles() throws Exception {
+        shadowOf((Application) RuntimeEnvironment.getApplication()).grantPermissions(READ);
+        List<String> before = ServedApp.folders();
+        whileMade(() -> {
+            throw new IllegalStateException("not made");
+        });
+        ServedApp.Door door = new ServedApp.Door(mReal);
+        assertEquals("throws IllegalStateException not made", ServedApp.answer(mReal, true, () -> door.getType(Uri.EMPTY)));
+        assertEquals("a decoy that was not made", before, ServedApp.folders());
+        ServedApp.as(mReal, true, () -> door.getType(Uri.EMPTY));
+        assertEquals(before.size() + 1, ServedApp.folders().size());
+        ServedApp.drop();
+        assertEquals("the one after it", before, ServedApp.folders());
     }
 
     /** TW2-REV-58: the call that drops the decoy of another app does not wait until it is made. */

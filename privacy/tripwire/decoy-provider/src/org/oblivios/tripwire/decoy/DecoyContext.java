@@ -54,7 +54,7 @@ public final class DecoyContext extends ContextWrapper {
     private final UserManager mUsers;
     private volatile Object mShared;
     private volatile boolean mFilled;
-    private volatile boolean mRemoved;
+    private boolean mRemoved;
 
     DecoyContext(Context phone) {
         super(phone);
@@ -97,22 +97,26 @@ public final class DecoyContext extends ContextWrapper {
         mFilled = true;
     }
 
-    /** The decoy is dropped, for good. An open file of it can still be read. */
-    void remove() {
+    /** The decoy is dropped, for good, and the last call on it is over. An open file of it can still be read. */
+    synchronized void remove() {
         mRemoved = true;
-        FileUtils.deleteContentsAndDir(mFolder);
+        // First under another name: a provider that goes on in a thread can have a path of it, and a file that comes
+        // between the list and the delete would keep the folder (TW2-REV-61).
+        File gone = new File(mFolder.getPath() + "~");
+        sFolders.add(gone);
+        // again when a file was on its way during the rename
+        for (int i = 0; i < 3 && (mFolder.renameTo(gone) || gone.exists()); i++) {
+            FileUtils.deleteContentsAndDir(gone);
+        }
+        sFolders.remove(gone);
         sFolders.remove(mFolder);
     }
 
-    /** A call that still runs on a dropped decoy finds no folder, and cannot write a file (TW2-REV-57). */
-    private File folder(String name) {
+    /** Work that a provider goes on with after the last call on a dropped decoy finds no folder (TW2-REV-57). */
+    private synchronized File folder(String name) {
         File folder = new File(mFolder, name);
         if (!mRemoved) {
             folder.mkdirs();
-            // removed meanwhile: whoever comes last removes it
-            if (mRemoved) {
-                FileUtils.deleteContentsAndDir(mFolder);
-            }
         }
         return folder;
     }

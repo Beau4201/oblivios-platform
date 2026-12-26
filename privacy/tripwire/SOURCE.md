@@ -122,6 +122,10 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `packages-providers-calendarprovider/0008-say-when-the-check-of-a-decoy-comes-late.patch` | tripwire: say when the check of a decoy comes late (`TW2-REV-55`) | A comment only. Base: the tree with `0007`. Not landed. |
 | `packages-providers-mediaprovider/0040-know-a-late-row-by-its-place.patch` | tripwire: know a late row of the photo by its place (`TW3-REV-78`) | Replaces the size of `0039`: a scan can have read a half-written photo or one before the last. Base: the tree with `0039`. Not landed; lands with `0041` only, because an app that renames the photo fast leaves rows with it that `0039` alone did not. |
 | `packages-providers-mediaprovider/0041-know-a-late-row-by-its-place-or-its-size.patch` | tripwire: know a late row by its place or its size (`TW3-REV-78`) | The photo can be renamed again before its place was told, and then only the size knows its row. The last 4096 places and sizes of the time of the process are kept, as numbers. Base: the tree with `0040`. Not landed. |
+| `packages-providers-mediaprovider/0042-leave-the-row-of-a-file-that-moved-on.patch` | tripwire: leave the row of a file that moved on (`TW3-REV-79`) | A late row is dropped only while it has the path that was looked at, and the look and the drop are one step under the lock of a rename. Base: the tree with `0041`. Not landed. |
+| `packages-providers-calendarprovider/0009-list-the-next-alert-when-one-goes-off.patch` | tripwire: list the next alert when one goes off (`TW2-REV-59`) | The decoy remembers the time of each alarm that the phone would set and checks again then. Base: the tree with `0008` of this project. Not landed. |
+| `packages-providers-calendarprovider/0010-check-the-alerts-of-a-decoy-on-time.patch` | tripwire: check the alerts of a decoy on time (`TW2-REV-60`) | A call of an app first runs the checks that fell due while the phone slept, each as at its own time, and the real provider passes a change of the clock on. `CalendarAlarmManager` gets a method for the time. Base: the tree with `0009`. Not landed. |
+| `packages-providers-calendarprovider/0011-say-why-a-decoy-has-no-late-check.patch` | tripwire: say why a decoy has no late check (`TW2-REV-60`) | A comment only. Base: the tree with `0010`. Not landed. |
 | `frameworks-base/0061-never-take-a-folder-for-the-photo.patch` | tripwire: a folder is never the decoy photo (`TW3-REV-65`) | Files reads the file type with the number. Base: the tree with `0060`. Not landed. |
 | `frameworks-base/0062-do-not-ask-at-every-file.patch` | tripwire: do not ask for the decoy at every file (`TW3-REV-66`) | Before the first answer a failed question waits a tenth of a second. Base: the tree with `0061`. Not landed. |
 | `frameworks-base/0047-hide-the-decoy-photo-by-file-number.patch` | fix: hide the decoy photo in Files by its file number (`TW3-REV-37`) | `ExternalStorageProvider` compares the number and size where the path differs. Base: the tree with `0046`. Not landed. |
@@ -187,7 +191,7 @@ Base `5c74ede4c457`, on top of `0001`. Landed.
 - The writes and batches of a served app stay in its decoy (`0006`, ADR-535), with the answers and errors of the real provider. The door asks who calls before the provider clears its calling identity.
 - The permission that makes an app served is `READ_CALENDAR` for a read and `WRITE_CALENDAR` for a write. `getType` is not hooked: it answers from the address alone.
 - `CalendarDatabaseHelper` gets a constructor that takes the name of the database, null for one in memory. The tests of `CalendarProvider` compile their own sources only, so they need no library.
-- The decoy provider overrides what reaches outside a database: the alarms, the sync, the receiver of clock changes, the notifications, the accounts and the work profile. A new Android release that adds another needs the same.
+- The decoy provider overrides what reaches outside a database: the alarms, the sync, the receiver of clock changes, the notifications, the accounts and the work profile. A new Android release that adds another needs the same. The checks that those alarms would start run in the decoy itself (`0007`, `0009`, `0010`): `CalendarAlarmManager.currentTimeMillis` gives the time of such a check, and the receiver of the real provider calls `TripwireCalendar.onPhoneChanged`.
 
 ## Clipboard decoy (`frameworks-base/0006-return-a-decoy-clip-on-a-silent-denied-read.patch`)
 
@@ -500,10 +504,24 @@ MediaProvider `0040` and `0041`, and the library), run on 2026-12-26 on the real
 - MediaProvider `0040` alone passed `attack` and failed `race:photoRenamed`, which the code before it passed. With `0041` that
   race passes three times of three, each run by itself.
 
-Not run: a module build, landing, emulator, hardware. A reader read these fixes on 2026-12-26 and left five findings open: the
-decoy calendar misses the next alert when a listed one falls due (`TW2-REV-59`) and checks late after a sleep or a change of the
-clock (`-60`); a call that still runs on a dropped decoy can leave a file (`-61`) or fail (`-62`); and the clean-up of a late row
-can take a file of the owner out of the gallery when it is renamed at that moment (`TW3-REV-79`).
+Not run: a module build, landing, emulator, hardware. A reader read these fixes on 2026-12-26 and found `TW2-REV-59` to `-62` and
+`TW3-REV-79`.
+
+The fixes of those five (CalendarProvider `0009` to `0011`, MediaProvider `0042`, and the library), run on 2026-12-26 on the real
+providers on the host, no reader has read them:
+
+- `twin.py`: `door` 11 of 11, `people` 38 of 38, `calls` 14 of 14, `calendar` 23 of 23, `messages` 19 of 19, `types` 6 of 6.
+- `twin_mutate.py`: 191 of 194 mutants killed in the full run; the three that were left, all of the calendar, are killed since by
+  tests that were added or extended, each run by itself.
+- `real.py`, on the code with `0042`: `attack` 86 of 86, `files` 5 of 5, `storage` 16 of 16, `world` 7 of 7, and `walk1`, `storagewalk1` and the
+  four tests of `race` each 1 of 1. `race:photoRenamed` failed once beside other runs on a loaded host (a background thread
+  was busy). By itself it passes three times of three, and with 24 busy processes beside it the code before and after `0042`
+  passes three times of three each, in the same time.
+- `media-bait/test/mutate.py`: 124 of 124 mutants killed.
+- `fails-before.py` for each of the five.
+- A sleep of the phone and a change of its clock are simulated by the clock of the test; no phone slept.
+
+Not run: a module build, landing, emulator, hardware.
 
 Limits and assumptions:
 
@@ -515,8 +533,9 @@ Limits and assumptions:
   (`TW3-REV-73`). For the photo that row is dropped in the background (`TW3-REV-71`), so it can be listed for a moment, also after
   the switch or a new photo took it away (`TW3-REV-75`). Such a row is known by a place or a size that a
   photo had in the time of the process, the last 4096 of them (`TW3-REV-78`). A photo that was half written when the scan read it,
-  at a place that it left before anybody was told, is missed until the next scan. The look for a file and the delete are two steps:
-  another file that is written at such a place, or with such a size, and scanned in between is not listed until the next scan.
+  at a place that it left before anybody was told, is missed until the next scan. The look for a file and the delete
+  are one step for a rename and for the row (`TW3-REV-79`). A file that is written there new between the two, and scanned into the same
+  row, is not listed until the next scan.
 - The name of the photo is that of the second in which the page opens. A camera app that adds a row of the same name in
   that second, not as a pending item, and writes its file after the decoy was written, writes into the decoy: that photo
   is then taken for the decoy. Read in source, not run. A file that is there already is never written over (`TW3-REV-74`).
@@ -559,11 +578,15 @@ Limits and assumptions:
   address, as the real provider gives). A process keeps up to 32 decoys, only of apps that the owner chose to serve.
 - Contact photos, parts of an MMS and pictures of calls lie in a folder of the decoy below `no_backup/store` of the provider, on
   the disk and not within the 16 MB. The folder goes with the decoy or when a provider starts, also when the decoy is dropped
-  while it is made or while an app writes into it (`TW2-REV-57`).
-- The alerts of a decoy calendar are listed as on a phone: 5 seconds after a change and every 6 hours since the start of the
-  phone (`TW2-REV-55`). A thread of the provider does it and not an alarm, so while the phone sleeps or the process is frozen it
-  comes later than for the real calendar. No alert of a decoy is marked as fired when its time comes, and a change of the
-  clock starts no check. Read in source, not run on a phone.
+  while it is made or while an app writes into it (`TW2-REV-57`): it goes after the last call that runs on it (`TW2-REV-62`),
+  under another name first, so that a thread that still writes finds no folder (`TW2-REV-61`). Three files on their way at
+  three moments of that removal, by threads that outlive their call, would leave it until the provider starts.
+- The alerts of a decoy calendar are listed as on a phone: 5 seconds after a change or after the clock was set, when a listed
+  alert goes off, and every 6 hours since the start of the phone (`TW2-REV-55`, `-59`, `-60`). No alarm is set for it: a thread of the
+  provider waits, and after a sleep the next call of the app runs what fell due first, at most a hundred checks in one call.
+  An app that waits for the notification of a new alert, and does not ask, hears it when the phone wakes up. No alert of a
+  decoy is marked as fired when its time comes, and in deep Doze the check of the phone itself can be later than that of the
+  decoy. Read in source, not run on a phone.
 - What still tells the decoy: `_data` of a part that the app wrote and the link of an open file name that folder; the SIM card
   is empty and refuses a message; the `person` of a message that the app wrote is never filled; no broadcast follows a write
   of the decoy.

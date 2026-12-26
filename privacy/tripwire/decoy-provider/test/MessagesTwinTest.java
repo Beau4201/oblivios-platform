@@ -506,6 +506,24 @@ public class MessagesTwinTest {
         assertEquals(before, Twin.database(real()));
     }
 
+    /** TW2-REV-62: the picture of a message is kept as on a phone while the decoy is dropped by the call of another app, and is gone with that call. */
+    @Test public void pictureOnADroppedDecoyIsKeptForTheCall() throws Exception {
+        appForMessages(true);
+        ContentProvider mms = mProviders.get("mms");
+        Map<Boolean, List<String>> answers = new LinkedHashMap<>();
+        for (boolean served : new boolean[] {true, false}) {
+            Uri message = ServedApp.as(mms, served, () -> app("mms").insert(Uri.parse("content://mms/inbox"), values("thread_id", 1, "m_type", 132)));
+            Uri parts = Uri.parse("content://mms/" + ContentUris.parseId(message) + "/part");
+            ArrayList<ContentProviderOperation> two = new ArrayList<>();
+            for (String name : List.of("a.jpg", "b.jpg")) two.add(ContentProviderOperation.newInsert(parts).withValues(values("ct", "image/jpeg", "cl", name)).build());
+            if (served) ServedApp.sWhenTold = ServedApp::drop;
+            answers.put(served, List.of(ServedApp.answer(mms, served, () -> app("mms").applyBatch(two)).replaceAll("\\d+", "n")));
+        }
+        assertEquals(answers.get(false), answers.get(true));
+        assertTrue(answers.toString(), answers.get(false).get(0).contains("content://mms/part/n"));
+        assertEquals("its files are gone", List.of(), ServedApp.folders());
+    }
+
     /**
      * TW2-REV-52: the app for messages of which the owner took the permission back still writes, for its role allows that and the providers
      * have no permission for a write. It reads no more, but for an item that somebody lets it read, and that is the real one (ADR-475).

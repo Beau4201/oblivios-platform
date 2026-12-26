@@ -18,7 +18,6 @@ import android.os.RemoteException;
 import java.io.FileNotFoundException;
 import java.util.ArrayList;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -89,22 +88,23 @@ public final class TripwireDoor<D> implements ContentInterface {
     private <T, E extends Exception> T ask(Question<T, E> question, String... permissions) throws RemoteException, E {
         // ObliviOS (ADR-470): the provider also queries itself under its own identity (TW2-REV-07)
         String app = TripwireDecoy.callingPackage(mReal);
-        Optional<D> served = app == null ? Optional.empty()
-                : TripwireDecoy.forCaller(mReal.getContext(), mSource, mMaker, permissions);
-        if (!served.isPresent()) {
-            return question.ask(mReal);
-        }
-        TripwireDecoy.report(Binder.getCallingUid(), app, mChannel);
-        ContentProvider decoy = mDecoy.apply(served.get());
-        ContentProvider.CallingIdentity caller = mReal.clearCallingIdentity();
-        decoy.restoreCallingIdentity(caller);
-        DecoyContext.sApp.set(app);
-        try {
-            return question.ask(decoy);
-        } finally {
-            DecoyContext.sApp.remove();
-            decoy.clearCallingIdentity();
-            mReal.restoreCallingIdentity(caller);
+        try (TripwireDecoy.Kept<D> served = app == null ? null
+                : TripwireDecoy.forCaller(mReal.getContext(), mSource, mMaker, permissions)) {
+            if (served == null) {
+                return question.ask(mReal);
+            }
+            TripwireDecoy.report(Binder.getCallingUid(), app, mChannel);
+            ContentProvider decoy = mDecoy.apply(served.decoy);
+            ContentProvider.CallingIdentity caller = mReal.clearCallingIdentity();
+            decoy.restoreCallingIdentity(caller);
+            DecoyContext.sApp.set(app);
+            try {
+                return question.ask(decoy);
+            } finally {
+                DecoyContext.sApp.remove();
+                decoy.clearCallingIdentity();
+                mReal.restoreCallingIdentity(caller);
+            }
         }
     }
 
