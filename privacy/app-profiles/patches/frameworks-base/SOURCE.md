@@ -87,8 +87,8 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 
 The host tests run with `package-installer/test/run.sh <frameworks/base>` (`0068` to `0070`),
 `package-manager/test/run.sh <frameworks/base>` (`0071` to `0073`) and `settings-apps/test/run.sh <Settings> <frameworks/base>`
-(`0074` to `0076` and `packages-apps-settings` `0020` to `0023`); a last argument picks tests by name. `mutate.py` beside each breaks the
-code in one place at a time and expects a red test: 36 of 36, 27 of 27 and 38 of 38 `[measured]` 2026-12-26.
+(`0074` to `0076` and `packages-apps-settings` `0020` to `0025`); a last argument picks tests by name. `mutate.py` beside each breaks the
+code in one place at a time and expects a red test: 36 of 36, 27 of 27 and 45 of 45 `[measured]` 2026-12-26.
 
 ## Open after the fourth round (2026-12-25)
 

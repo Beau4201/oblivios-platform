@@ -31,6 +31,7 @@ failed() {
 java=() kotlin=()
 for f in "$APP"/{Utils.java,applications/{AppCounter.java,appinfo/AppInfoDashboardFragment.java,intentpicker/AppLaunchApiScreen.kt}} \
     "$APP"/{applications/appinfo/AppButtonsPreferenceController.java,network/VpnPreferenceController.java} \
+    "$APP"/{applications/RunningState.java,deviceinfo/StorageWizardMoveConfirm.java,deviceinfo/StorageWizardMigrateConfirm.java} \
     "$APP"/wifi/{WifiUtils.java,WifiEntryPreference.java,WifiConfigController2.java,details2/WifiDetailPreferenceController2.java} \
     "$APP"/spa/app/appinfo/{PackageInfoPresenter.kt,AppInfoSettingsMoreOptions.kt} \
     "$LIB"/src/com/android/settingslib/applications/{ApplicationsState.java,HiddenUsers.java} \

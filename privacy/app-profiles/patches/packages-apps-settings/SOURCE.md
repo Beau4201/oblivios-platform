@@ -91,10 +91,10 @@ It made the result of `DeleteAppProfileActivity` the one of a refused uninstall,
 PackageInstaller forwarded it to the app that asked. That screen asks by itself since `frameworks-base` `0057` and forwards
 nothing, so the patch was taken out before it landed.
 
-## What Settings tells of a hidden user: patches `0020` to `0023` (2026-12-25, 2026-12-26)
+## What Settings tells of a hidden user: patches `0020` to `0025` (2026-12-25, 2026-12-26)
 
-A hidden user is a locked Private Space, and each Private Space or slot of another owner (ADR-534). The four ask `HiddenUsers` of
-SettingsLib and do not compile without `frameworks-base` `0074`, and `0023` not without `0076`. Base `c1069a0a70f`; not landed, not built, not read by a reader.
+A hidden user is a locked Private Space, and each Private Space or slot of another owner (ADR-534). The six ask `HiddenUsers` of
+SettingsLib and do not compile without `frameworks-base` `0074`, and `0023` and `0025` not without `0076`. Base `c1069a0a70f`; not landed, not built, not read by a reader.
 
 - `0020` (`AP-AUD-52`): "Uninstall for all users" in App Info was offered to another administrator because the owner's open Private
   Space or a slot has the app; the older page counted a locked space for the owner as well. `Utils.shouldHideUser` asks the one
@@ -112,9 +112,15 @@ SettingsLib and do not compile without `frameworks-base` `0074`, and `0023` not 
   `WifiDetailPreferenceController2` are compiled by the host test and not run. Three mocks of the upstream test
   `AppInfoDashboardFragmentTest` follow the new call; that test was not run. A page that is open when the space is locked keeps its
   text until it is shown again.
+- `0024` (`AP-AUD-59`): the wizards that move an app or all data to adopted storage asked for the lock of a hidden user by name. They
+  ask nothing for that user. Left: a locked space makes the move of all data fail, and that of an app that the space has too, with
+  the text "Not enough storage space."; the owner opens the space and tries again. That there is a failure without a lack of
+  storage can be noticed.
+- `0025` (`AP-AUD-60`): "Running services" of the developer options listed the open space or a slot of another owner by name. What
+  runs for a hidden user is in no row, count or total of apps; its memory is part of "System" or "Used".
 
 Host test `privacy/app-profiles/settings-apps/test/run.sh <Settings> <frameworks/base>` on the real classes (Robolectric): red on the
-code before each patch, `15 of 15` with all of them, and `mutate.py` kills 38 of 38 `[measured]` 2026-12-26.
+code before each patch, `17 of 17` with all of them, and `mutate.py` kills 45 of 45 `[measured]` 2026-12-26.
 
 ## Apply
 

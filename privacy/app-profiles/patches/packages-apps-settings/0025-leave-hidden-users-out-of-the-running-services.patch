@@ -1,0 +1,113 @@
+From 22fa0eb6d2ed172249417297103c3fa2da203673 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 03:55:36 +0100
+Subject: [PATCH] fix(app-profiles): leave hidden users out of the running
+ services (AP-AUD-60)
+
+"Running services" of the developer options showed the open Private Space or a
+running slot of another owner by name and icon. The page now drops what runs for
+a user that is not in HiddenUsers.getShownUsers where the lists of services and
+processes come in. A skipped row alone would leave a gap: the total of the cached
+processes is the sum of their rows, and a process that serves an app of another
+user is counted in the row of that app. The memory of a hidden user is now part
+of "System" or "Used", which is what is left of the whole.
+
+Consumers: update is called by handleMessage of the background thread, every two
+seconds while the page is open, so the questions about the users are off the main
+thread. updateSize, and the update in AppInfoSettingsMoreOptions and getConfig of
+WifiConfigController2, only share the word. RunningServiceDetails and
+RunningProcessesView read the lists and totals that update leaves, so the detail
+page finds no item of a hidden user either.
+Same pattern: every use of a user's name or picture in Settings was read. Battery
+usage makes no row for a user, because its query covers all users; the accounts
+page leaves out slots and a space; the storage wizards are AP-AUD-59.
+Doors: the running and the cached list, the detail page and the three totals.
+States: the space locked while the page is open: gone at the next update, also
+while its processes still stop. With the decoy in front only its own processes
+are listed. A work profile is shown or left out as before.
+Kept: nothing new is kept between two updates.
+Failures: no list of processes counts as an empty one, as before. The list of
+processes is copied, because ActivityManager may hold it in a cache.
+Left: ActivityManager gives at most 100 services, those of hidden users included.
+Test: runningServicesTellOfNoHiddenUser in settings-apps/test.
+---
+ .../settings/applications/RunningState.java   | 29 +++++++++++++++++--
+ 1 file changed, 27 insertions(+), 2 deletions(-)
+
+diff --git a/src/com/android/settings/applications/RunningState.java b/src/com/android/settings/applications/RunningState.java
+index 21243e3..cc926b1 100644
+--- a/src/com/android/settings/applications/RunningState.java
++++ b/src/com/android/settings/applications/RunningState.java
+@@ -40,11 +40,13 @@ import android.os.RemoteException;
+ import android.os.UserHandle;
+ import android.os.UserManager;
+ import android.text.format.Formatter;
++import android.util.ArraySet;
+ import android.util.Log;
+ import android.util.SparseArray;
+ 
+ import com.android.settings.R;
+ import com.android.settingslib.Utils;
++import com.android.settingslib.applications.HiddenUsers;
+ import com.android.settingslib.applications.InterestingConfigChanges;
+ 
+ import java.util.ArrayList;
+@@ -53,6 +55,7 @@ import java.util.Comparator;
+ import java.util.HashMap;
+ import java.util.Iterator;
+ import java.util.List;
++import java.util.Set;
+ 
+ /**
+  * Singleton for retrieving and monitoring the state about all running
+@@ -907,6 +910,13 @@ public class RunningState {
+ 
+         boolean changed = false;
+ 
++        // ObliviOS (ADR-534): what runs for a hidden user is in no row and in no total, because the
++        // total of the cached processes is the sum of their rows.
++        final Set<Integer> shownUsers = new ArraySet<>();
++        for (UserInfo user : HiddenUsers.getShownUsers(mUm)) {
++            shownUsers.add(user.id);
++        }
++
+         // Retrieve list of services, filtering out anything that definitely
+         // won't be shown in the UI.
+         List<ActivityManager.RunningServiceInfo> services
+@@ -914,6 +924,12 @@ public class RunningState {
+         int NS = services != null ? services.size() : 0;
+         for (int i = 0; i < NS; i++) {
+             ActivityManager.RunningServiceInfo si = services.get(i);
++            if (!shownUsers.contains(UserHandle.getUserId(si.uid))) {
++                services.remove(i);
++                i--;
++                NS--;
++                continue;
++            }
+             // We are not interested in services that have not been started
+             // and don't have a known client, because
+             // there is nothing the user can do about them.
+@@ -936,9 +952,18 @@ public class RunningState {
+ 
+         // Retrieve list of running processes, organizing them into a sparse
+         // array for easy retrieval.
+-        List<ActivityManager.RunningAppProcessInfo> processes
++        List<ActivityManager.RunningAppProcessInfo> processesOfAllUsers
+                 = am.getRunningAppProcesses();
+-        final int NP = processes != null ? processes.size() : 0;
++        // A copy, the list can come from a cache of ActivityManager.
++        final List<ActivityManager.RunningAppProcessInfo> processes = new ArrayList<>();
++        if (processesOfAllUsers != null) {
++            for (ActivityManager.RunningAppProcessInfo pi : processesOfAllUsers) {
++                if (shownUsers.contains(UserHandle.getUserId(pi.uid))) {
++                    processes.add(pi);
++                }
++            }
++        }
++        final int NP = processes.size();
+         mTmpAppProcesses.clear();
+         for (int i = 0; i < NP; i++) {
+             ActivityManager.RunningAppProcessInfo pi = processes.get(i);
+-- 
+2.47.3
+

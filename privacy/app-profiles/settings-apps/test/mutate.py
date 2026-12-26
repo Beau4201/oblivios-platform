@@ -61,6 +61,20 @@ MUTANTS = [
      "HiddenUsers.getShownUsers(userManager)", "userManager.getUsersForUiDisplay(true)"),
     (APP + "wifi/WifiUtils.java", "the owner of a network counts all",
      "HiddenUsers.getShownUsers(userManager)", "userManager.getUsersForUiDisplay(true)"),
+    (APP + "deviceinfo/StorageWizardMoveConfirm.java", "the move of an app asks for a hidden user",
+     "HiddenUsers.isHidden(userManager, user.getUserHandle())", "false"),
+    (APP + "deviceinfo/StorageWizardMoveConfirm.java", "the move of an app asks for nobody",
+     "HiddenUsers.isHidden(userManager, user.getUserHandle())", "true"),
+    (APP + "deviceinfo/StorageWizardMigrateConfirm.java", "the move of all data asks for a hidden user",
+     "HiddenUsers.isHidden(userManager, user.getUserHandle())", "false"),
+    (APP + "deviceinfo/StorageWizardMigrateConfirm.java", "the move of all data asks for nobody",
+     "HiddenUsers.isHidden(userManager, user.getUserHandle())", "true"),
+    (APP + "applications/RunningState.java", "the running services list every user",
+     "HiddenUsers.getShownUsers(mUm)", "mUm.getUsers()"),
+    (APP + "applications/RunningState.java", "a service of a hidden user is listed",
+     "!shownUsers.contains(UserHandle.getUserId(si.uid))", "false"),
+    (APP + "applications/RunningState.java", "a process of a hidden user counts",
+     "shownUsers.contains(UserHandle.getUserId(pi.uid))", "true"),
 ]
 
 

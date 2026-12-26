@@ -1,0 +1,77 @@
+From 8f1df25324de2e8fd631e644feed61b436be1056 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 03:54:00 +0100
+Subject: [PATCH] fix(app-profiles): ask for no hidden user in the storage
+ wizards (AP-AUD-59)
+
+The wizards that move an app or all data to adopted storage asked for the lock
+of each closed user by name, a locked Private Space and one of another owner
+too. They now ask nothing for a user that HiddenUsers hides. The system refuses
+a move that needs the data of such a user, and Settings shows the text that it
+shows for every failure it does not name. Nothing is moved then.
+
+Consumers: onNavigateNext runs from the button and from onActivityResult after a
+right answer, in both wizards; it comes to the hidden user again and passes it.
+Same pattern: shouldHideUser asks the same rule for the menus of App Info. There
+is no shared point for the two wizards, the loop stands in each.
+Doors: onCreate, onNavigateBack and onActivityResult name no user.
+States: the space locked: no question. Open: nothing to ask. A user without a
+lock is opened without a question, hidden or not. A second user is asked for by
+name, and with the general text in the decoy (ADR-068). No stop of a user is in
+this path; a space that is locked during the wizard is seen by the next question.
+Failures: a user that goes counts as hidden, and the wizard goes on.
+Test: storageWizardsAskForNoHiddenUser in settings-apps/test.
+---
+ .../settings/deviceinfo/StorageWizardMigrateConfirm.java     | 5 +++++
+ .../settings/deviceinfo/StorageWizardMoveConfirm.java        | 5 +++++
+ 2 files changed, 10 insertions(+)
+
+diff --git a/src/com/android/settings/deviceinfo/StorageWizardMigrateConfirm.java b/src/com/android/settings/deviceinfo/StorageWizardMigrateConfirm.java
+index c42e05f..5c098b8 100644
+--- a/src/com/android/settings/deviceinfo/StorageWizardMigrateConfirm.java
++++ b/src/com/android/settings/deviceinfo/StorageWizardMigrateConfirm.java
+@@ -34,6 +34,7 @@ import com.android.internal.widget.LockPatternUtils;
+ import com.android.settings.R;
+ import com.android.settings.overlay.FeatureFactory;
+ import com.android.settings.password.ChooseLockSettingsHelper;
++import com.android.settingslib.applications.HiddenUsers;
+ 
+ import java.util.List;
+ import java.util.Objects;
+@@ -113,6 +114,10 @@ public class StorageWizardMigrateConfirm extends StorageWizardBase {
+                     Log.d(TAG, "Unsecured user " + user.id + " is currently locked; attempting "
+                             + "automatic unlock");
+                     lpu.unlockUserKeyIfUnsecured(user.id);
++                } else if (HiddenUsers.isHidden(userManager, user.getUserHandle())) {
++                    // ObliviOS (ADR-534): the question would tell of this user. The system refuses
++                    // the move while its data is locked, and Settings shows its general failure.
++                    continue;
+                 } else {
+                     Log.d(TAG, "Secured user " + user.id + " is currently locked; requesting "
+                             + "manual unlock");
+diff --git a/src/com/android/settings/deviceinfo/StorageWizardMoveConfirm.java b/src/com/android/settings/deviceinfo/StorageWizardMoveConfirm.java
+index ead402f..d6073e2 100644
+--- a/src/com/android/settings/deviceinfo/StorageWizardMoveConfirm.java
++++ b/src/com/android/settings/deviceinfo/StorageWizardMoveConfirm.java
+@@ -36,6 +36,7 @@ import com.android.internal.util.Preconditions;
+ import com.android.internal.widget.LockPatternUtils;
+ import com.android.settings.R;
+ import com.android.settings.password.ChooseLockSettingsHelper;
++import com.android.settingslib.applications.HiddenUsers;
+ 
+ import java.util.List;
+ 
+@@ -96,6 +97,10 @@ public class StorageWizardMoveConfirm extends StorageWizardBase {
+                     Log.d(TAG, "Unsecured user " + user.id + " is currently locked; attempting "
+                             + "automatic unlock");
+                     lpu.unlockUserKeyIfUnsecured(user.id);
++                } else if (HiddenUsers.isHidden(userManager, user.getUserHandle())) {
++                    // ObliviOS (ADR-534): the question would tell of this user. The system refuses
++                    // a move that needs its data, and Settings then shows its general failure.
++                    continue;
+                 } else {
+                     Log.d(TAG, "Secured user " + user.id + " is currently locked; requesting "
+                             + "manual unlock");
+-- 
+2.47.3
+

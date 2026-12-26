@@ -1,5 +1,8 @@
 package com.android.settings
 
+import android.app.Activity
+import android.app.ActivityManager
+import android.app.IActivityManager
 import android.app.admin.DevicePolicyManager
 import android.app.admin.IDevicePolicyManager
 import android.content.Context
@@ -12,6 +15,7 @@ import android.content.pm.ParceledListSlice
 import android.content.pm.Signature
 import android.content.pm.UserInfo
 import android.content.pm.UserProperties
+import android.graphics.drawable.Drawable
 import android.net.IVpnManager
 import android.net.VpnManager
 import android.net.wifi.WifiConfiguration
@@ -19,11 +23,17 @@ import android.os.HandlerThread
 import android.os.IUserManager
 import android.os.UserHandle
 import android.os.UserManager
+import android.os.storage.StorageManager
+import android.os.storage.VolumeInfo
 import android.util.SparseArray
 import com.android.internal.net.VpnConfig
+import com.android.internal.widget.LockPatternUtils
 import com.android.settings.applications.AppCounter
 import com.android.settings.applications.appinfo.AppButtonsPreferenceController
 import com.android.settings.applications.appinfo.AppInfoDashboardFragment
+import com.android.settings.deviceinfo.StorageWizardBase
+import com.android.settings.deviceinfo.StorageWizardMigrateConfirm
+import com.android.settings.deviceinfo.StorageWizardMoveConfirm
 import com.android.settings.network.VpnPreferenceController
 import com.android.settings.spa.app.appinfo.PackageInfoPresenter
 import com.android.settings.wifi.WifiEntryPreference
@@ -48,7 +58,11 @@ import org.junit.runner.manipulation.Filter
 import org.objenesis.ObjenesisStd
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
 import org.robolectric.shadows.ShadowProcess
 
 const val OWNER = 0
@@ -87,7 +101,7 @@ class Phone(val own: Int, val locked: Boolean, there: List<App>, private val use
     /** Whom Settings of [own] may tell of. */
     fun isShown(user: Int) = !isOfAnotherOwner(user) && !(user == SPACE && locked)
 
-    fun info(user: Int) = UserInfo(user, "", null,
+    fun info(user: Int) = UserInfo(user, "user $user", null,
         when (user) {
             DECOY -> UserInfo.FLAG_FULL
             in FULL_USERS -> UserInfo.FLAG_FULL or UserInfo.FLAG_ADMIN
@@ -211,6 +225,129 @@ class SharedNetwork : WifiEntry(TODO(), TODO(), TODO(), false) {
         shared = true
         creatorUid = UserHandle.getUid(SPACE, 1000)
     }
+}
+
+/** What the storage wizards ask of the system, and what they did: AP-AUD-59. */
+object Storage {
+    var closed = setOf<Int>()
+    var withLock = true
+    val asked = ArrayList<Pair<Int, String>>()
+    val openedWithoutLock = ArrayList<Int>()
+}
+
+/** The system takes the move, or refuses it. */
+class Moved : RuntimeException()
+
+@Implements(StorageManager::class)
+class ShadowStorage {
+    companion object {
+        @JvmStatic @Implementation fun isFileEncrypted() = true
+        @JvmStatic @Implementation fun isCeStorageUnlocked(userId: Int) = userId !in Storage.closed
+    }
+}
+
+@Implements(LockPatternUtils::class)
+class ShadowLocks {
+    @Implementation fun isSecure(userId: Int) = Storage.withLock
+    @Implementation fun unlockUserKeyIfUnsecured(userId: Int) { Storage.openedWithoutLock += userId }
+}
+
+/** The question for the lock of a user. */
+@Implements(className = "com.android.settings.password.ChooseLockSettingsHelper\$Builder")
+class ShadowQuestion {
+    @RealObject lateinit var question: Any
+    @Implementation fun __constructor__(activity: Activity) {}
+    @Implementation fun show(): Boolean {
+        fun read(name: String) = question.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(question)
+        return Storage.asked.add(read("mUserId") as Int to read("mDescription").toString())
+    }
+}
+
+/** A name and a picture without the resources of Settings. */
+@Implements(className = "com.android.settingslib.Utils")
+class ShadowNames {
+    companion object {
+        @JvmStatic @Implementation fun getUserIcon(context: Context, um: UserManager, user: UserInfo): Drawable? = null
+        @JvmStatic @Implementation fun getUserLabel(context: Context, info: UserInfo): String? = info.name
+    }
+}
+
+class Mover : android.app.ApplicationPackageManager(RuntimeEnvironment.getApplication().baseContext, refuse(IPackageManager::class.java)) {
+    override fun getApplicationLabel(info: ApplicationInfo) = "app"
+    override fun movePackage(packageName: String, vol: VolumeInfo) = throw Moved()
+    override fun movePrimaryStorage(vol: VolumeInfo) = throw Moved()
+}
+
+class Words : android.content.res.Resources(RuntimeEnvironment.getApplication().assets, null, null) {
+    override fun getText(id: Int): CharSequence = "unlock ^1"
+}
+
+/** Each of [users] runs a service, an app in front, a cached app and one that serves the service of [own]: AP-AUD-60. */
+object Running {
+    var own = OWNER
+    var users = listOf<Int>()
+    fun uid(user: Int) = UserHandle.getUid(user, 10300)
+
+    fun processes() = users.flatMapTo(ArrayList()) { user ->
+        fun process(name: String, id: Int, importance: Int, reason: Int = 0, of: Int = 0) =
+            ActivityManager.RunningAppProcessInfo("$name of $user", id + user, arrayOf("app")).also {
+                it.uid = uid(user)
+                it.importance = importance
+                it.importanceReasonCode = reason
+                it.importanceReasonPid = of
+            }
+        listOf(process("service", 100, 300, 1), process("front", 200, 100), process("cached", 300, 400), process("helper", 400, 300, 2, 100 + own))
+    }
+
+    fun services() = users.mapTo(ArrayList()) { user ->
+        ActivityManager.RunningServiceInfo().also {
+            it.service = android.content.ComponentName("app", "app.Service")
+            it.process = "service of $user"
+            it.pid = 100 + user
+            it.uid = uid(user)
+            it.started = true
+        }
+    }
+}
+
+@Implements(ActivityManager::class)
+class ShadowRunning {
+    companion object {
+        @JvmStatic @Implementation fun getService(): IActivityManager = Proxy.newProxyInstance(IActivityManager::class.java.classLoader,
+            arrayOf(IActivityManager::class.java)) { _, method, args ->
+            if (method.name == "getProcessPss") (args[0] as IntArray).map { it.toLong() }.toLongArray()
+            else throw AssertionError("not modelled: ${method.name}")
+        } as IActivityManager
+    }
+    @Implementation fun getRunningServices(maxNum: Int): List<ActivityManager.RunningServiceInfo> = Running.services()
+    @Implementation fun getRunningAppProcesses(): List<ActivityManager.RunningAppProcessInfo> = Running.processes()
+}
+
+class Labels : android.app.ApplicationPackageManager(RuntimeEnvironment.getApplication().baseContext, refuse(IPackageManager::class.java)) {
+    override fun getPackagesForUid(uid: Int) = arrayOf("app")
+    override fun getApplicationInfo(packageName: String, flags: Int) = ApplicationInfo().apply {
+        uid = -1
+        nonLocalizedLabel = packageName
+    }
+}
+
+/** The two wizards, made without a constructor. */
+class MoveApp : StorageWizardMoveConfirm() {
+    lateinit var phone: Phone
+    override fun getSystemServiceName(type: Class<*>) = phone.context.getSystemServiceName(type)
+    override fun getSystemService(name: String): Any? = phone.context.getSystemService(name)
+    override fun getPackageManager() = Mover()
+    override fun getContentResolver() = phone.context.contentResolver
+    override fun getResources() = Words()
+}
+
+class MoveAll : StorageWizardMigrateConfirm() {
+    lateinit var phone: Phone
+    override fun getSystemServiceName(type: Class<*>) = phone.context.getSystemServiceName(type)
+    override fun getSystemService(name: String): Any? = phone.context.getSystemService(name)
+    override fun getPackageManager() = Mover()
+    override fun getContentResolver() = phone.context.contentResolver
+    override fun getResources() = Words()
 }
 
 /** Settings tells of no app that only a user has whom it hides, and what a hidden user has changes no answer: ADR-534. */
@@ -377,6 +514,95 @@ class AppsOfHiddenUsersTest {
         }
         assertEquals("$where: VPNs", shown.size, call(VpnPreferenceController::class.java.getDeclaredMethod("getNumberOfNonLegacyVpn",
             UserManager::class.java, VpnManager::class.java), bare(VpnPreferenceController::class.java), phone.userManager, everyUserHasOne))
+    }
+
+    /**
+     * AP-AUD-59: the wizards that move an app or all data ask for the lock of each closed user in turn. Of a hidden one they ask
+     * nothing and leave the answer to the system. A user without a lock is opened without a question, hidden or not.
+     */
+    @Test
+    @Config(shadows = [ShadowStorage::class, ShadowLocks::class, ShadowQuestion::class],
+        instrumentedPackages = ["com.android.settings.password.ChooseLockSettingsHelper"])
+    fun storageWizardsAskForNoHiddenUser() = everySetOfUsers { phone, _, where ->
+        val app = bare(MoveApp::class.java).also { it.phone = phone }
+        field(app, "mApp", ApplicationInfo())
+        field(app, "mPackageName", "app")
+        val all = bare(MoveAll::class.java).also { it.phone = phone }
+        // A profile of the user in front is open with the space; of another user nothing is.
+        val closed = phone.alive().map { it.id }.filter { it != phone.own && (phone.locked || phone.parent(it) != phone.parent(phone.own)) }
+        for ((what, next) in listOf<Pair<StorageWizardBase, () -> Unit>>(app to { app.onNavigateNext(null) }, all to { all.onNavigateNext(null) })) {
+            field(what, "mVolume", bare(VolumeInfo::class.java))
+            for (withLock in listOf(true, false)) {
+                Storage.closed = closed.toSet()
+                Storage.withLock = withLock
+                Storage.asked.clear()
+                Storage.openedWithoutLock.clear()
+                var moved = false
+                for (turn in 0..closed.size) if (!moved) {
+                    try { next() } catch (e: Moved) { moved = true }
+                    // The person gives the lock that was asked for.
+                    Storage.closed -= Storage.asked.map { it.first }.toSet()
+                }
+                val text = "$where, ${what.javaClass.simpleName}, with a lock: $withLock"
+                assertEquals("$text: asks for the lock of",
+                    if (withLock) closed.filter(phone::isShown).map { it to if (phone.own == DECOY) "unlock ^1" else "unlock user $it" } else listOf(),
+                    Storage.asked.toList())
+                assertEquals("$text: opens without a question", if (withLock) listOf() else closed, Storage.openedWithoutLock.toList())
+                assertEquals("$text: the system is asked to move", true, moved)
+            }
+        }
+    }
+
+    /** What "Running services" shows of [phone], after it was open while the space was too. */
+    private fun runningServices(phone: Phone): Map<String, Any?> {
+        fun read(target: Any, name: String): Any? = generateSequence<Class<*>>(target.javaClass) { it.superclass }
+            .first { type -> type.declaredFields.any { it.name == name } }.getDeclaredField(name).apply { isAccessible = true }.get(target)
+        fun number(target: Any, name: String) = (read(target, name) as Collection<*>).size
+        val before = Phone(phone.own, false, listOf(), phone.alive().map { it.id })
+        val context = object : ContextWrapper(phone.context) {
+            private val activities = RuntimeEnvironment.getApplication().getSystemService(ActivityManager::class.java)
+            private val labels = Labels()
+            private val words = Words()
+            override fun getApplicationContext() = this
+            override fun getPackageManager() = labels
+            override fun getResources() = words
+            override fun getSystemServiceName(type: Class<*>) =
+                if (type == ActivityManager::class.java) Context.ACTIVITY_SERVICE else super.getSystemServiceName(type)
+            override fun getSystemService(name: String): Any? =
+                if (name == Context.ACTIVITY_SERVICE) activities else super.getSystemService(name)
+        }
+        val type = Class.forName("com.android.settings.applications.RunningState")
+        val state = type.getDeclaredConstructor(Context::class.java).apply { isAccessible = true }.newInstance(context)
+        (read(state, "mBackgroundThread") as HandlerThread).quit()
+        // As for the main user, who can have a work profile. For another user upstream leaves the row of the work profile out.
+        field(state, "mHideManagedProfiles", false)
+        Running.own = phone.own
+        Running.users = phone.alive().map { it.id }
+        Shadows.shadowOf(RuntimeEnvironment.getApplication().packageManager).addServiceIfNotPresent(Running.services().first().service)
+        val update = type.getDeclaredMethod("update", Context::class.java, ActivityManager::class.java)
+        for (now in listOf(before, phone)) {
+            field(state, "mUm", now.userManager)
+            call(update, state, context, context.getSystemService(ActivityManager::class.java))
+        }
+        val lists = listOf("mMergedItems", "mUserBackgroundItems").associateWith { list ->
+            (read(state, list) as List<*>).map { row ->
+                listOf(read(row!!, "mUserId"), read(row, "mUser")?.let { read(it, "mLabel") }, read(row, "mSize"),
+                    number(row, "mOtherProcesses"), number(row, "mServices"), number(row, "mChildren")).joinToString()
+            }
+        }
+        return lists + listOf("mBackgroundProcessMemory", "mForegroundProcessMemory", "mServiceProcessMemory", "mNumBackgroundProcesses",
+            "mNumForegroundProcesses", "mNumServiceProcesses").associateWith { read(state, it) }
+    }
+
+    /** AP-AUD-60: "Running services" of the developer options names each user for whom something runs, and adds up the memory. */
+    @Test
+    @Config(shadows = [ShadowNames::class, ShadowRunning::class], instrumentedPackages = ["com.android.settingslib.Utils"])
+    fun runningServicesTellOfNoHiddenUser() = everySetOfUsers { phone, shown, where ->
+        val told = runningServices(phone)
+        for (list in listOf("mMergedItems", "mUserBackgroundItems")) {
+            assertEquals("$where: users in $list", shown.map { "$it" }.toSet(), (told[list] as List<*>).map { "$it".substringBefore(",") }.toSet())
+        }
+        assertEquals("$where: against a phone without the hidden users", runningServices(Phone(phone.own, phone.locked, listOf(), shown)), told)
     }
 
     private fun appInfo(phone: Phone, name: String): Boolean {
