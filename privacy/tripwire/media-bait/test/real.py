@@ -82,7 +82,8 @@ def javac(out, sources, classpath, system=True):
 
 
 def compile_media(out, sources, before=()):
-    javac(out, sources, [*before, STORE, FLAGS, *FRAMEWORK, RESOURCES, PROVIDER])
+    javac(out, ["--patch-module", f"java.base={WORK / 'annotation'}", *sources],
+          [*before, STORE, FLAGS, *FRAMEWORK, RESOURCES, PROVIDER])
 
 
 def compile_storage(out, sources, before=()):
@@ -108,8 +109,10 @@ def build():
         if not needed.exists():
             raise SystemExit(f"no build output at {needed}")
     WORK.mkdir(parents=True, exist_ok=True)
-    for name in ["media", "storage", "framework", "people", "tests", "generated", "resources"]:
+    for name in ["media", "storage", "framework", "people", "tests", "generated", "resources", "annotation"]:
         shutil.rmtree(WORK / name, ignore_errors=True)
+    # An annotation of the framework in a package that the system modules have too.
+    javac(WORK / "annotation", [TREE / "frameworks/base/core/java/android/annotation/SuppressLint.java"], [], system=False)
     config = WORK / "resources/com/android/tools"
     config.mkdir(parents=True)
     module = MODULE / "MediaProvider/android_common"
