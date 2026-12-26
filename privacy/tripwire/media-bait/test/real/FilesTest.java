@@ -134,6 +134,103 @@ public class FilesTest {
         lists("own.jpg");
     }
 
+    /** A list on the screen: Files asks again when its cursor is told, and only then. */
+    private final class Shown implements AutoCloseable {
+        final Cursor cursor;
+        int told;
+
+        Shown(Cursor cursor) {
+            this.cursor = cursor;
+            cursor.registerContentObserver(new android.database.ContentObserver(null) {
+                @Override public void onChange(boolean self) { told++; }
+            });
+        }
+
+        @Override public void close() { cursor.close(); }
+    }
+
+    private List<Shown> onTheScreen() throws Exception {
+        file(".trash-storage/.trashed-9999999999-old.jpg", "old".getBytes());
+        return List.of(new Shown(mHost.files.queryChildDocumentsForManage(CAMERA, null, (String) null)),
+                new Shown(mHost.files.queryChildDocuments(CAMERA, null, (String) null)),
+                new Shown(mHost.files.querySearchDocuments("primary", null, search())),
+                new Shown(mHost.files.queryTrashDocuments("primary", null, null, null)));
+    }
+
+    /** TW3-REV-76: lists that were made before the first answer are told when it comes, without another question to Files. */
+    @Test public void firstAnswerRefreshesTheListsOnTheScreen() throws Exception {
+        for (boolean fails : new boolean[] {true, false}) {
+            mHost.start();
+            sThrows = fails;
+            sAnswer = null;
+            List<Shown> lists = onTheScreen();
+            RealFiles.background(50);
+            sThrows = false;
+            sAnswer = told(mPhoto);
+            for (Shown list : lists) if (list.told != 0) throw new AssertionError("told before the answer");
+            RealFiles.background(1000);
+            for (Shown list : lists) if (list.told == 0) throw new AssertionError("list " + lists.indexOf(list) + " keeps the photo, throws " + fails);
+            lists("own.jpg");
+            int before = lists.get(0).told;
+            RealFiles.background(200_000);
+            if (lists.get(0).told != before) throw new AssertionError("told again");
+            for (Shown list : lists) list.close();
+        }
+    }
+
+    /** The answer comes while the list is made: it is told too. Each file is the photo once, as the disk says which is listed first. */
+    @Test public void answerInTheMiddleOfAList() throws Exception {
+        List<File> photos = new ArrayList<>();
+        for (int i = 0; i < 20; i++) photos.add(file("DCIM/Camera/f" + i + ".jpg", ("" + i).getBytes()));
+        int kept = 0;
+        for (File photo : photos) {
+            mHost.start();
+            sThrows = true;
+            RealFiles.sAfterAsking = () -> {
+                later(101);
+                sThrows = false;
+                sAnswer = told(photo);
+                return null;
+            };
+            try (Shown list = new Shown(mHost.files.queryChildDocumentsForManage(CAMERA, null, (String) null))) {
+                boolean holds = false;
+                while (list.cursor.moveToNext()) {
+                    holds |= photo.getName().equals(list.cursor.getString(list.cursor.getColumnIndexOrThrow("_display_name")));
+                }
+                RealFiles.background(1000);
+                if (holds) kept++;
+                if (holds && list.told == 0) throw new AssertionError("keeps the photo");
+            }
+        }
+        if (kept == 0) throw new AssertionError("no list was made before the answer");
+    }
+
+    /** Without an answer the questions end, and with the answer that there is no photo nothing is refreshed. */
+    @Test public void noAnswerEver() throws Exception {
+        sThrows = true;
+        List<Shown> lists = onTheScreen();
+        sAsked = 0;
+        RealFiles.background(600_000);
+        if (sAsked < 5 || sAsked > 12) throw new AssertionError("asked " + sAsked + " times");
+        int asked = sAsked;
+        RealFiles.background(6_000_000);
+        if (sAsked != asked) throw new AssertionError("asked without an end");
+        mHost.listed(CAMERA, true);
+        sThrows = false;
+        sAnswer = new Bundle();
+        RealFiles.background(1000);
+        for (Shown list : lists) if (list.told != 0) throw new AssertionError("told of no photo");
+    }
+
+    /** The first list of a process that gets its answer is not made twice. */
+    @Test public void answeredListIsNotRefreshed() throws Exception {
+        sAnswer = told(mPhoto);
+        for (Shown list : onTheScreen()) {
+            RealFiles.background(1000);
+            if (list.told != 0) throw new AssertionError("told");
+        }
+    }
+
     @Test public void noAnswerKeepsWhatIsKnown() throws Exception {
         sAnswer = told(mPhoto);
         lists("own.jpg");

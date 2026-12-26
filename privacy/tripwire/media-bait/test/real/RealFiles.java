@@ -37,6 +37,8 @@ final class RealFiles {
     static Bundle sAnswer;
     static boolean sThrows;
     static int sAsked;
+    /** Runs once, right after the next question. */
+    static java.util.concurrent.Callable<?> sAfterAsking;
 
     @org.robolectric.annotation.Implements(android.os.storage.StorageManager.class)
     public static final class NoVolumes extends org.robolectric.shadows.ShadowStorageManager {
@@ -55,8 +57,19 @@ final class RealFiles {
         @Override public Bundle call(String method, String arg, Bundle extras) {
             if (!"oblivios_tripwire_path".equals(method)) return null;
             sAsked++;
-            if (sThrows) throw new IllegalStateException("not up yet");
-            return sAnswer;
+            boolean fails = sThrows;
+            Bundle answer = sAnswer;
+            if (sAfterAsking != null) {
+                java.util.concurrent.Callable<?> after = sAfterAsking;
+                sAfterAsking = null;
+                try {
+                    after.call();
+                } catch (Exception e) {
+                    throw new AssertionError(e);
+                }
+            }
+            if (fails) throw new IllegalStateException("not up yet");
+            return answer;
         }
         @Override public Cursor query(Uri u, String[] p, String s, String[] a, String o) { return null; }
         @Override public String getType(Uri u) { return null; }
@@ -71,6 +84,7 @@ final class RealFiles {
         sAnswer = null;
         sThrows = false;
         sAsked = 0;
+        sAfterAsking = null;
         HostOs.NUMBERS.clear();
         clear();
         later(60_000);
@@ -96,6 +110,7 @@ final class RealFiles {
         ReflectionHelpers.setField(root, "path", ROOT);
         ReflectionHelpers.setField(root, "visiblePath", ROOT);
         ReflectionHelpers.setField(root, "docId", "primary:");
+        ReflectionHelpers.setField(root, "volumeName", "external_primary");
         ArrayMap<String, Object> roots = ReflectionHelpers.getField(files, "mRoots");
         roots.put("primary", root);
     }
@@ -107,6 +122,12 @@ final class RealFiles {
     }
 
     static void later(long ms) { ShadowSystemClock.advanceBy(Duration.ofMillis(ms)); }
+
+    /** This time goes by, and what the provider does by itself in it is done. */
+    static void background(long ms) {
+        org.robolectric.Shadows.shadowOf(com.android.internal.os.BackgroundThread.get().getLooper()).idleFor(Duration.ofMillis(ms));
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+    }
 
     static File file(String name, byte[] content) throws Exception {
         File file = new File(ROOT, name);

@@ -160,6 +160,51 @@ public class RealProviderAttackTest {
         switchRemovesOnly(at("Download/moved.jpg"));
     }
 
+    /** TW3-REV-75: the switch goes off while a scan has read the photo, which then writes the row of a file that is gone. */
+    @Test public void switchedOffBeforeAScanLooksForItsRow() throws Exception {
+        File photo = mHost.plant();
+        mHost.scanWhile(photo, () -> assertNotNull("confirmed", mHost.arm(false, true)), null);
+        leftNoRowAt(photo);
+        assertNull(mHost.path());
+    }
+
+    /** As above, and the switch goes on again: what is known by then is another photo. */
+    @Test public void switchedOffAndOnBeforeAScanLooksForItsRow() throws Exception {
+        File photo = mHost.rename(mHost.plant(), "Pictures/first.jpg");
+        edit(photo); // on this host every planted photo has the same size
+        mHost.scan(photo);
+        mHost.idle();
+        mHost.scanWhile(photo, () -> {
+            assertNotNull("confirmed", mHost.arm(false, true));
+            mHost.plant();
+        }, null);
+        leftNoRowAt(photo);
+        isPhoto(new File(mHost.path()));
+    }
+
+    /** An app deletes the photo while a scan has read it, and the owner opens the page, which plants another one. */
+    @Test public void deletedAndPlantedAgainBeforeAScanLooksForItsRow() throws Exception {
+        File photo = mHost.rename(mHost.plant(), "Pictures/first.jpg");
+        edit(photo);
+        mHost.scan(photo);
+        mHost.idle();
+        mHost.scanWhile(photo, () -> {
+            assertTrue(photo.delete());
+            mHost.plant();
+        }, null);
+        leftNoRowAt(photo);
+        isPhoto(new File(mHost.path()));
+    }
+
+    /** After the switch went off, a row that an app adds before it writes its file stays, also one of the size of the photo. */
+    @Test public void rowOfAnAppStaysAfterTheSwitchWentOff() throws Exception {
+        long size = mHost.plant().length();
+        assertNotNull("confirmed", mHost.arm(false, true));
+        String path = added(size);
+        assertTrue(path, path.endsWith("coming.jpg"));
+        assertFalse("the app has not written it yet", new File(path).exists());
+    }
+
     /** The place that the photo left is scanned: an own file that lay there for that moment leaves no row behind. */
     @Test public void ownFileLeavesTheOldPlaceWhileItIsScanned() throws Exception {
         File photo = mHost.plant();
@@ -174,7 +219,13 @@ public class RealProviderAttackTest {
     }
 
     @Test public void rowOfAnAppWithoutItsFileStays() throws Exception {
-        long size = mHost.plant().length();
+        String path = added(mHost.plant().length());
+        assertTrue(path, path.endsWith("coming.jpg"));
+        assertFalse("the app has not written it yet", new File(path).exists());
+    }
+
+    /** The path of a row that an app adds for a file of this size, which it has not written yet. */
+    private String added(long size) throws Exception {
         Uri added = mHost.as(RealProvider.SPY, "org.spy", () -> {
             android.content.ContentValues values = new android.content.ContentValues();
             values.put(MediaStore.MediaColumns.DISPLAY_NAME, "coming.jpg");
@@ -188,10 +239,8 @@ public class RealProviderAttackTest {
             return null;
         });
         mHost.idle();
-        String path = mHost.db(db -> android.database.DatabaseUtils.stringForQuery(db, "SELECT _data FROM files WHERE _id=?",
+        return mHost.db(db -> android.database.DatabaseUtils.stringForQuery(db, "SELECT _data FROM files WHERE _id=?",
                 new String[] {added.getLastPathSegment()}));
-        assertTrue(path, path.endsWith("coming.jpg"));
-        assertFalse("the app has not written it yet", new File(path).exists());
     }
 
     /** What an app is answered that adds files with these names, or at these paths; the numbers differ each time. */

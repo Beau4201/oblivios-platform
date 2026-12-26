@@ -1,0 +1,165 @@
+From 45315ba9491402b9d42f4349d3df81eacf403284 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 04:10:26 +0100
+Subject: [PATCH] tripwire: tell the lists of Files of the first answer
+ (TW3-REV-76)
+
+When the first question on the photo got no answer, the files of the next
+100 ms were listed with the photo between them. Nobody asked again until
+another list was made, and a list on the screen was never told. The
+provider now asks on in the background, and a list that was made without
+an answer is told when there is one, so that Files asks for it again.
+
+Consumers: decoy is read by isTripwireDecoy, whose answer is unchanged,
+and by askOnForDecoy; buildFile names it in a comment only.
+queryChildDocuments, which the two public lists of FileSystemProvider
+call, querySearchDocuments and queryTrashDocuments give their cursor
+through toldOfDecoy. tellLists is called by decoy on the first answer
+after a failure and by toldOfDecoy when that answer came while the list
+was made. DocumentsUI registers on the cursor (DirectoryLoader), which
+hears BASE_URI and all under it from then on, its own folder included.
+Same pattern: these are the three lists that leave the photo out.
+Doors: shouldHideDocument, shouldHideInEveryListing, isTrashSupported and
+getFileForDocId answer for one file at one moment. A folder count and an
+open by id in the 100 ms after a failure still take the photo for a file:
+nothing keeps that answer, and hiding every file until the first answer
+was rejected before. onCreate, updateVolumes, queryRoots, getDocIdForFile,
+findDocumentPath, getRelativePathFromRoot, shouldBlockDirectoryFromTree,
+buildNotificationUri, buildTrashNotificationUri, onDocIdChanged,
+onDocIdDeleted, ejectRoot, call, dump, enforceReadPermissionInner and
+enforceWritePermissionInner show no list of files.
+Kept: mDecoyAskedOn is true while the background asks, and is not on disk.
+States: no answer ever, by null and by an exception; a failure after an
+answer, which keeps what is known and starts nothing; the answer that
+there is no photo, which tells nobody; an answer in the middle of a list.
+Failures: the time between two questions doubles from 200 ms and they end
+after 100 seconds; the next list that gets no answer starts them again.
+Tests: firstAnswerRefreshesTheListsOnTheScreen, answerInTheMiddleOfAList,
+noAnswerEver and answeredListIsNotRefreshed in FilesTest.
+---
+ .../ExternalStorageProvider.java              | 60 ++++++++++++++++++-
+ 1 file changed, 58 insertions(+), 2 deletions(-)
+
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index 9e7d848..65f0d6f 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -64,6 +64,7 @@ import android.util.Pair;
+ import com.android.internal.annotations.GuardedBy;
+ import com.android.internal.annotations.VisibleForTesting;
+ import com.android.internal.content.FileSystemProvider;
++import com.android.internal.os.BackgroundThread;
+ import com.android.internal.util.IndentingPrintWriter;
+ 
+ import java.io.File;
+@@ -84,6 +85,7 @@ import java.util.List;
+ import java.util.Locale;
+ import java.util.Objects;
+ import java.util.UUID;
++import java.util.concurrent.atomic.AtomicBoolean;
+ import java.util.stream.Collectors;
+ 
+ /**
+@@ -110,6 +112,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+     private static final String PRIMARY_EMULATED_STORAGE_PATH = "/storage/emulated/";
+     private static final long DECOY_PATH_TTL_MS = 1_000L;
+     private static final long DECOY_FIRST_ANSWER_WAIT_MS = 100L;
++    private static final long DECOY_LAST_WAIT_MS = 60_000L;
+ 
+     private static final String STORAGE_PATH = "/storage/";
+ 
+@@ -407,6 +410,48 @@ public class ExternalStorageProvider extends FileSystemProvider {
+     private volatile long mDecoyAskFailedAt;
+     // Held over the store of an answer only, never over the call into MediaProvider. Two threads may both ask.
+     private final Object mDecoyStoreLock = new Object();
++    // Whether the background asks until the first answer.
++    private final AtomicBoolean mDecoyAskedOn = new AtomicBoolean();
++
++    /** Asks in the background after this time, and again after twice that, until there is an answer or no more hope of one. */
++    private void askOnForDecoy(long wait) {
++        if (mDecoyPathAskedAt != 0 || wait > DECOY_LAST_WAIT_MS) {
++            // Without an answer the next list starts again.
++            mDecoyAskedOn.set(false);
++            return;
++        }
++        BackgroundThread.getHandler().postDelayed(() -> {
++            decoy();
++            askOnForDecoy(wait * 2);
++        }, wait);
++    }
++
++    /**
++     * A list that was made without an answer on the photo can hold it. Such a list is told of the first answer, and an
++     * app that shows it then asks for a new one: of itself it hears of its own folder only, and a search of nothing.
++     */
++    private Cursor toldOfDecoy(boolean unanswered, Cursor list) {
++        if (unanswered && mDecoyAskFailedAt != 0) {
++            list.setNotificationUri(getContext().getContentResolver(), BASE_URI);
++            if (mDecoy != null) {
++                // The answer came while the list was made.
++                tellLists();
++            }
++        }
++        return list;
++    }
++
++    private void tellLists() {
++        getContext().getContentResolver().notifyChange(BASE_URI, null, false);
++    }
++
++    @Override
++    protected Cursor queryChildDocuments(String documentId, String[] projection, String sortOrder,
++            boolean includeHidden) throws FileNotFoundException {
++        final boolean unanswered = mDecoyPathAskedAt == 0;
++        return toldOfDecoy(unanswered,
++                super.queryChildDocuments(documentId, projection, sortOrder, includeHidden));
++    }
+ 
+     private Decoy decoy() {
+         final long now = SystemClock.elapsedRealtime();
+@@ -435,6 +480,9 @@ public class ExternalStorageProvider extends FileSystemProvider {
+                             mDecoyPathAskedAt = now;
+                         }
+                     }
++                    if (!answered && mDecoyAskFailedAt != 0 && told != null) {
++                        tellLists();
++                    }
+                 } else {
+                     mDecoyAskFailedAt = SystemClock.elapsedRealtime();
+                 }
+@@ -443,6 +491,10 @@ public class ExternalStorageProvider extends FileSystemProvider {
+                 mDecoyAskFailedAt = SystemClock.elapsedRealtime();
+                 Log.w(TAG, "no answer on the decoy path", e);
+             }
++            if (mDecoyPathAskedAt == 0 && mDecoyAskedOn.compareAndSet(false, true)) {
++                // After the time in which a failed question is not asked again.
++                askOnForDecoy(2 * DECOY_FIRST_ANSWER_WAIT_MS);
++            }
+         }
+         return mDecoy;
+     }
+@@ -918,7 +970,9 @@ public class ExternalStorageProvider extends FileSystemProvider {
+         }
+ 
+         File trashDir = new File(rootInfo.visiblePath, DIRECTORY_TRASH_STORAGE);
+-        return queryTrashDocuments(trashDir, rootInfo.volumeName, projection);
++        final boolean unanswered = mDecoyPathAskedAt == 0;
++        return toldOfDecoy(unanswered,
++                queryTrashDocuments(trashDir, rootInfo.volumeName, projection));
+     }
+ 
+     @Override
+@@ -1010,7 +1064,9 @@ public class ExternalStorageProvider extends FileSystemProvider {
+                 : root.path;
+         }
+ 
+-        return querySearchDocuments(parent, projection, Collections.emptySet(), queryArgs);
++        final boolean unanswered = mDecoyPathAskedAt == 0;
++        return toldOfDecoy(unanswered,
++                querySearchDocuments(parent, projection, Collections.emptySet(), queryArgs));
+     }
+ 
+     @Override
+-- 
+2.47.3
+

@@ -8,8 +8,8 @@ build output of an emulator tree.
   real.py attack:died.*          the tests of one group whose name matches
   TRIPWIRE_BARE=true real.py walk7   the same events on ordinary files only: what MediaProvider does by itself
 
-TRIPWIRE_MEDIA and TRIPWIRE_STORAGE are the repositories with the patched MediaProvider and frameworks/base; without them
-those of the tree are taken. TRIPWIRE_DECOY is another copy of decoy-provider/, for its sources, and DECOY_JAR
+TRIPWIRE_MEDIA and TRIPWIRE_STORAGE are the repositories with the patched MediaProvider and frameworks/base, and
+TRIPWIRE_DOOR the one with the patched ContentProvider; without them those of the tree are taken. TRIPWIRE_DECOY is another copy of decoy-provider/, for its sources, and DECOY_JAR
 another decoy-content-core.jar than the one of the tree.
 """
 import os
@@ -28,6 +28,7 @@ OUT = TREE / "out-emulator/soong/.intermediates"
 WORK = pathlib.Path(os.environ.get("TRIPWIRE_WORK", f"/tmp/oblivios-tripwire-{os.getuid()}"))
 MEDIA = pathlib.Path(os.environ.get("TRIPWIRE_MEDIA", TREE / "packages/providers/MediaProvider"))
 STORAGE = pathlib.Path(os.environ.get("TRIPWIRE_STORAGE", TREE / "frameworks/base"))
+DOOR = pathlib.Path(os.environ.get("TRIPWIRE_DOOR", TREE / "frameworks/base"))
 DECOY = pathlib.Path(os.environ.get("TRIPWIRE_DECOY", HERE.parent.parent / "decoy-provider"))
 SDK = "android-all-current-robolectric-r0.jar"
 JOBS = 3  # each holds up to 2 GB
@@ -89,7 +90,12 @@ def compile_storage(out, sources, before=()):
 
 
 def compile_people(out, sources, before=()):
-    javac(out, sources, [*before, CONTENT, *FRAMEWORK])
+    # The library sets the door of a provider, which the framework of the tree may not have yet.
+    javac(WORK / "framework", [DOOR / CONTENT_PROVIDER], FRAMEWORK)
+    javac(out, sources, [*before, CONTENT, WORK / "framework", *FRAMEWORK])
+
+
+CONTENT_PROVIDER = "core/java/android/content/ContentProvider.java"
 
 
 STORAGE_PROVIDER = "packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java"
@@ -102,7 +108,7 @@ def build():
         if not needed.exists():
             raise SystemExit(f"no build output at {needed}")
     WORK.mkdir(parents=True, exist_ok=True)
-    for name in ["media", "storage", "people", "tests", "generated", "resources"]:
+    for name in ["media", "storage", "framework", "people", "tests", "generated", "resources"]:
         shutil.rmtree(WORK / name, ignore_errors=True)
     config = WORK / "resources/com/android/tools"
     config.mkdir(parents=True)
@@ -124,7 +130,7 @@ def build():
                                                           *(WORK / "generated").rglob("*.java")]),
         ]:
             done.result()
-    # The base class of the storage provider is part of the framework: it goes into a copy of it.
+    # The base classes of the providers are part of the framework: they go into a copy of it.
     sdk = WORK / "sdk" / SDK
     if not sdk.exists() or sdk.stat().st_mtime < ANDROID.stat().st_mtime:
         sdk.parent.mkdir(exist_ok=True)
@@ -132,13 +138,13 @@ def build():
         # The native SQLite and the letters of a language need the ICU data, which the build adds in a later step.
         with zipfile.ZipFile(sdk, "a") as jar:
             jar.write(ICU, f"icu/{ICU.name}")
-    base = [file.relative_to(WORK / "storage").as_posix()
-            for file in sorted((WORK / "storage/com/android/internal/content").glob("FileSystemProvider*.class"))]
+    base = [(out, file.relative_to(out).as_posix())
+            for out, names in [(WORK / "storage", "com/android/internal/content/storage/FileSystemProvider*.class"),
+                               (WORK / "framework", "android/content/ContentProvider*.class")] for file in sorted(out.glob(names))]
     with zipfile.ZipFile(sdk) as jar:
-        old = [jar.read(name) if name in jar.NameToInfo else None for name in base]
-    if old != [(WORK / "storage" / name).read_bytes() for name in base]:
-        subprocess.run(["jar", "uf0", str(sdk), *[a for name in base for a in ("-C", str(WORK / "storage"), name)]],
-                       check=True)
+        old = [jar.read(name) if name in jar.NameToInfo else None for _, name in base]
+    if old != [(out / name).read_bytes() for out, name in base]:
+        subprocess.run(["jar", "uf0", str(sdk), *[a for out, name in base for a in ("-C", str(out), name)]], check=True)
     upstream = MEDIA / "tests/src/com/android/providers/media"
     upstream = upstream if upstream.is_dir() else TREE / "packages/providers/MediaProvider/tests/src/com/android/providers/media"
     javac(WORK / "tests", [*(HERE / "real").glob("*.java"), PRIVACY.parent / "test-support/StateWalk.java", upstream / "TestConfigStore.java",
