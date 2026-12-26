@@ -389,8 +389,7 @@ and, with `--probe`, FAILED. `fails-before.py` for `TW3-REV-58` to `-63` and `-6
 reads side by side that are one read now.
 `selfcheck.py --verify` of the disposable commits still names two sites of the word `keep` in comments of `MediaProvider`,
 `buildFile` of `ExternalStorageProvider` (it asks `shouldHideInEveryListing`), and for the decoy rows a `Doors:` line and
-`createTable` of `DecoyRows`. Not run: the reader
-round, a module build, landing, emulator, hardware.
+`createTable` of `DecoyRows`. Not run: a module build, landing, emulator, hardware.
 
 The whole run of `media-bait/test/mutate.py` on `0038` (2026-12-25): 103 of 104 mutants killed. The one that was left, a
 changed row that is told late, had been killed by a race test that failed by itself; it has a test since and is killed. In
@@ -429,8 +428,8 @@ Repair of `TW2-REV-40` to `-43` (ContactsProvider `0013`, CalendarProvider `0005
 groups in one run beside three other heavy runs, where `race:photoRenamed` ran into its time limit (`a background thread is
 dead or busy`), and that group passed alone. The patches applied in order on the files of the emulator tree give the files
 of their source repositories. `DecoyRows`, `DecoyRoutes`, their test and the three text checks of the providers are removed
-with the code that they checked. Not run: the time and memory on a phone, a module build, landing, emulator, hardware, the
-reader round.
+with the code that they checked. Not run: the time and memory on a phone, a module build, landing, emulator, hardware. The
+reader of the round found `TW2-REV-45` to `-50`, `TW3-REV-75` and `-76` (2026-12-26), all open.
 
 Limits and assumptions:
 
@@ -440,7 +439,8 @@ Limits and assumptions:
 - A scan that races with a rename leaves a row without a file until the next scan of its folder; the provider does this for
   any file. A scan that the photo itself starts is done again when the file went meanwhile, so it leaves none
   (`TW3-REV-73`). For the photo that row is dropped in the background (`TW3-REV-71`), so it can be listed for a moment. It is
-  not when the photo is being written or was just removed by the switch: then its size is not known. The look for a file
+  not when the photo is being written or was just removed by the switch: then its size is not known, and the row stays
+  until the next scan of the folder (`TW3-REV-75`, open). The look for a file
   and the delete are two steps: another file of the same size that is written at that path and scanned in between is not
   listed until the next scan.
 - The name of the photo is that of the second in which the page opens. A camera app that adds a row of the same name in
@@ -472,14 +472,20 @@ Limits and assumptions:
   by the address of an album is not counted, because that address names no file.
 - A question of Files that MediaProvider does not answer leaves what is known and is asked again after
   `DECOY_PATH_TTL_MS` (`TW3-REV-52`), before the first answer after a tenth of a second (`TW3-REV-66`). Until the first
-  answer the photo is listed. Hiding everything until then was rejected: every listing of Files would be empty.
+  answer the photo is listed (`TW3-REV-76`, open). Hiding everything until then was rejected: every listing of Files would be empty.
 - Accepted by the owner (ADR-520, `TW3-REV-38`): an app with write access to the folder of the photo can learn that its
   name is taken, because a create under that name gets a suffix and a move answers that it exists.
 - The time and memory of a decoy with 500 calls, of the second calendar provider and of the second message providers are not
   measured on a phone. The first question of a served app also waits for the decoys of other apps that are being made in that
   process: `TripwireDecoy` makes them under one lock, the calendar's question for the name of the calendar app included.
-- A write of a served app says that it changed something and changes nothing, also at an address that the real provider
-  refuses (ADR-474). A thread that a served app of the messages makes is in the database of the decoy only and is gone after
+- Open: the first question of a served app in a new process of the contacts provider can fail, because the decoy is made
+  before the provider is ready; one made during a change of the languages can have an empty search (`TW2-REV-45`).
+- A write of a served app says that it changed something and changes nothing (ADR-474), also at an address or with a column
+  that the real provider refuses, and a new message gets another form of address than a real one. Such an app can tell the
+  decoy (`TW2-REV-48` to `-50`, open).
+- A decoy person cannot be opened as a vCard, and `call` of the contacts provider answers an empty bundle also to a method
+  that does not exist: a served app can tell the decoy by either (`TW2-REV-46`, `-47`, open).
+- A thread that a served app of the messages makes is in the database of the decoy only and is gone after
   the next day or a restart of the provider.
 - The notifications of the real calls, entries and messages still reach the observers of a served app: it learns that
   something changed, not what. Read in source, not run.
