@@ -508,7 +508,7 @@ Not run: a module build, landing, emulator, hardware. A reader read these fixes 
 `TW3-REV-79`.
 
 The fixes of those five (CalendarProvider `0009` to `0011`, MediaProvider `0042`, and the library), run on 2026-12-26 on the real
-providers on the host, no reader has read them:
+providers on the host. A reader read them that day and left six findings open, `TW2-REV-63` to `-67` and `TW3-REV-80`:
 
 - `twin.py`: `door` 11 of 11, `people` 38 of 38, `calls` 14 of 14, `calendar` 23 of 23, `messages` 19 of 19, `types` 6 of 6.
 - `twin_mutate.py`: 191 of 194 mutants killed in the full run; the three that were left, all of the calendar, are killed since by
@@ -537,7 +537,8 @@ Limits and assumptions:
   the switch or a new photo took it away (`TW3-REV-75`). Such a row is known by a place or a size that a
   photo had in the time of the process, the last 4096 of them (`TW3-REV-78`). A photo that was half written when the scan read it,
   at a place that it left before anybody was told, is missed until the next scan. The look for a file and the delete
-  are one step for a rename and for the row (`TW3-REV-79`). A file that is written there new between the two, and scanned into the same
+  are one step for a rename through the file system and for the row (`TW3-REV-79`), but not for a move through MediaStore,
+  which can lose the row of a file of the owner until the next scan (`TW3-REV-80`, open). A file that is written there new between the two, and scanned into the same
   row, is not listed until the next scan.
 - The name of the photo is that of the second in which the page opens. A camera app that adds a row of the same name in
   that second, not as a pending item, and writes its file after the decoy was written, writes into the decoy: that photo
@@ -589,7 +590,10 @@ Limits and assumptions:
   provider waits, and after a sleep the next call of the app runs what fell due first, at most a hundred checks in one call.
   An app that waits for the notification of a new alert, and does not ask, hears it when the phone wakes up. No alert of a
   decoy is marked as fired when its time comes, and in deep Doze the check of the phone itself can be later than that of the
-  decoy. Read in source, not run on a phone.
+  decoy. Read in source, not run on a phone. Open: the decoy does not wait the 5 seconds that the alarm manager puts before an
+  alarm whose time has passed, so past alerts come at once (`TW2-REV-64`) and a reminder with a fraction of a minute makes it check
+  without pause (`TW2-REV-63`); more than a hundred due checks (`-65`), a clock that is set back after a sleep (`-66`), and
+  the number of times that it keeps (`-67`).
 - What still tells the decoy: `_data` of a part that the app wrote and the link of an open file name that folder; the SIM card
   is empty and refuses a message; the `person` of a message that the app wrote is never filled; no broadcast follows a write
   of the decoy.
