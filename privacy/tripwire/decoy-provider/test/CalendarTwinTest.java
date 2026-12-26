@@ -31,6 +31,7 @@ import android.provider.CalendarContract.Events;
 import android.provider.CalendarContract.ExtendedProperties;
 import android.provider.CalendarContract.Reminders;
 
+import com.android.internal.os.BackgroundThread;
 import com.android.providers.calendar.enterprise.CrossProfileCalendarHelper;
 
 import org.junit.Before;
@@ -50,9 +51,12 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.SQLiteMode;
 import org.robolectric.shadows.ShadowContentResolver;
+import org.robolectric.shadows.ShadowSystemClock;
 import org.robolectric.shadows.ShadowUserManager;
 import org.robolectric.util.ReflectionHelpers;
 
+import java.lang.ref.WeakReference;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -64,6 +68,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TimeZone;
 import java.util.TreeMap;
+import java.util.concurrent.CountDownLatch;
 
 /**
  * The days off of one persona twice: in the real calendar, written by an app into a calendar of the phone itself, and served
@@ -124,6 +129,8 @@ public class CalendarTwinTest {
         ShadowContentResolver.registerProviderInternal(CalendarContract.AUTHORITY, mProvider);
         mCalendar = calendar(NAME);
         for (CalEvent event : mPersona.events()) event(mCalendar, event.title(), event.start().toEpochMilli(), event.end().toEpochMilli());
+        // the phone did this long ago
+        mProvider.mCalendarAlarm.runScheduleNextAlarm(false, mProvider);
         mTwin = new Twin(mProvider, Set.of());
     }
 
@@ -426,6 +433,143 @@ public class CalendarTwinTest {
         assertEquals("text " + ServedApp.NAME, ask(true, "events/" + added.getLastPathSegment(), "mutators").rows().get(0).get("mutators"));
         assertEquals(events + 1, ask(true, "events").rows().size());
         assertEquals(events, ask(false, "events").rows().size());
+    }
+
+    private static void idle(Duration time) {
+        shadowOf(BackgroundThread.get().getLooper()).idleFor(time);
+    }
+
+    /** TW2-REV-55: 5 seconds after a change the phone looks for the next alarm and lists it, and so does the decoy, which sets no alarm. */
+    @Test public void sameAlerts() throws Exception {
+        Twin twin = new Twin(mProvider, Set.of("creationTime"));
+        ServedApp.Door app = new ServedApp.Door(mProvider);
+        AlarmManager alarms = mContext.getSystemService(AlarmManager.class);
+        long hour = 3_600_000;
+        long start = System.currentTimeMillis() + 3 * hour;
+        int today = mPersona.events().size() + 1;
+        int later = today + 1;
+        Uri events = Events.CONTENT_URI;
+        Uri event = ContentUris.withAppendedId(events, today);
+        Uri reminders = Reminders.CONTENT_URI;
+        ContentValues soon = values("calendar_id", 1, "title", "a", "dtstart", start, "dtend", start + hour, "eventTimezone", "UTC");
+        ContentValues far = values("calendar_id", 1, "title", "b", "dtstart", start + 100 * hour, "dtend", start + 101 * hour, "eventTimezone", "UTC");
+        Map<String, ServedApp.Call<Object>> steps = new LinkedHashMap<>();
+        List<Integer> listed = new ArrayList<>();
+        steps.put("an event", () -> app.insert(events, new ContentValues(soon)));
+        listed.add(0);
+        steps.put("a reminder", () -> app.insert(reminders, values("event_id", today, "minutes", 10, "method", 1)));
+        listed.add(1);
+        steps.put("an event of next week", () -> app.insert(events, new ContentValues(far)));
+        listed.add(1);
+        steps.put("its reminder", () -> app.insert(reminders, values("event_id", later, "minutes", 10, "method", 1)));
+        listed.add(1);
+        steps.put("another time", () -> app.update(reminders, values("minutes", 30), "event_id = " + today, null));
+        listed.add(1);
+        steps.put("a second reminder at the same time", () -> app.insert(reminders, values("event_id", today, "minutes", 30, "method", 1)));
+        listed.add(1);
+        steps.put("moved by the account", () -> app.update(account(event, NAME), values("dtstart", start + hour, "dtend", start + 2 * hour), null, null));
+        listed.add(1);
+        steps.put("a hidden calendar", () -> app.update(ContentUris.withAppendedId(Calendars.CONTENT_URI, 1), values("visible", 0), null, null));
+        listed.add(0);
+        steps.put("a calendar that is shown", () -> app.update(ContentUris.withAppendedId(Calendars.CONTENT_URI, 1), values("visible", 1), null, null));
+        listed.add(1);
+        steps.put("a mark on the alert", () -> app.update(Uri.parse(CALENDAR + "calendar_alerts"), values("notifyTime", 7), null, null));
+        listed.add(1);
+        steps.put("all again", () -> app.update(Uri.parse(CALENDAR + "schedule_alarms_remove"), null, null, null)); // without the mark
+        listed.add(1);
+        steps.put("all again while a check waits", () -> {
+            app.update(Uri.parse(CALENDAR + "calendar_alerts"), values("notifyTime", 7), null, null);
+            app.update(ContentUris.withAppendedId(Calendars.CONTENT_URI, 1), values("visible", 1), null, null); // asks for the check
+            return app.update(Uri.parse(CALENDAR + "schedule_alarms_remove"), null, null, null);
+        });
+        listed.add(1);
+        steps.put("no reminder", () -> app.delete(reminders, "event_id = " + today, null));
+        listed.add(1); // the provider keeps the alert until its event goes
+        steps.put("a reminder in a batch", () -> app.applyBatch(new ArrayList<>(List.of(
+                ContentProviderOperation.newInsert(reminders).withValues(values("event_id", today, "minutes", 5, "method", 1)).build()))));
+        listed.add(1);
+        steps.put("no event", () -> app.delete(event, null, null));
+        listed.add(0);
+        List<Integer> rows = new ArrayList<>();
+        for (String step : steps.keySet()) {
+            int set = shadowOf(alarms).getScheduledAlarms().size();
+            String decoy = ServedApp.answer(mProvider, true, steps.get(step));
+            idle(Duration.ofMillis(4_900));
+            if (step.equals("a reminder")) assertEquals("before the phone looks", 0, ask(true, "calendar_alerts").rows().size());
+            idle(Duration.ofSeconds(5));
+            assertEquals("an alarm for the decoy after " + step, set, shadowOf(alarms).getScheduledAlarms().size());
+            assertEquals(step, ServedApp.answer(mProvider, false, steps.get(step)), decoy);
+            // what the alarm, the broadcast and the job of the phone come to
+            if (mProvider.mCalendarAlarm.mNextAlarmCheckScheduled.get()) mProvider.mCalendarAlarm.runScheduleNextAlarm(step.startsWith("all again"), mProvider);
+            Answer real = twin.ask(false, CALENDAR + "calendar_alerts", null, null, null, null);
+            assertEquals("alerts after " + step, real, twin.ask(true, CALENDAR + "calendar_alerts", null, null, null, null));
+            rows.add(real.rows().size());
+            twin.compare(CALENDAR + "calendar_alerts/by_instance", null, null, null, null);
+            twin.compare(CALENDAR + "instances/when/" + (start - 30 * hour) + "/" + (start + 30 * hour), null, null, null, "_id");
+        }
+        assertEquals(listed, rows);
+        twin.compared(2 * steps.size());
+    }
+
+    /** The phone also looks every 6 hours, for what came near without a change; the decoy as well, as long as it is there. */
+    @Test public void alertsAreListedEverySixHours() throws Exception {
+        // the provider reads the clock of the host, which does not move with that of the test: what is listed is removed
+        long start = System.currentTimeMillis() + 3 * 3_600_000;
+        ServedApp.Door app = new ServedApp.Door(mProvider);
+        Uri event = ServedApp.as(mProvider, true, () -> app.insert(Events.CONTENT_URI,
+                values("calendar_id", 1, "title", "a", "dtstart", start, "dtend", start + 3_600_000, "eventTimezone", "UTC")));
+        // else each question asks the system when the user was unlocked
+        assertTrue("a check before the app", ((CalendarProvider2) ServedApp.made().get(0)).mConfidenceChecker.mPrefs.contains("last_check_boot_count"));
+        ServedApp.as(mProvider, true, () -> app.insert(Reminders.CONTENT_URI, values("event_id", event.getLastPathSegment(), "minutes", 10, "method", 1)));
+        idle(Duration.ofSeconds(5));
+        for (int check = 0; check < 3; check++) {
+            assertEquals("listed at check " + check, 1, ask(true, "calendar_alerts").rows().size());
+            ((CalendarProvider2) ServedApp.made().get(0)).getWritableDatabase().execSQL("DELETE FROM CalendarAlerts");
+            // made just after the start of the phone, so the checks are at 6 and at 12 hours
+            idle(Duration.ofMinutes(350));
+            assertEquals("before check " + (check + 1), 0, ask(true, "calendar_alerts").rows().size());
+            idle(Duration.ofMinutes(check == 0 ? 15 : 10));
+        }
+        WeakReference<Object> decoy = new WeakReference<>(ServedApp.made().get(0));
+        ServedApp.drop();
+        ShadowContentResolver.reset(); // it keeps the provider of each insert
+        for (int i = 0; i < 100 && decoy.get() != null; i++) {
+            System.gc();
+            Thread.sleep(20);
+        }
+        assertEquals("the check keeps a dropped decoy", null, decoy.get());
+        idle(Duration.ofHours(6));
+    }
+
+    /** The first question after a phone slept for a day comes before the check, which a decoy does not report as a fault. */
+    @Test public void sleepIsNoFault() throws Exception {
+        assertEquals(null, ask(true, "events").fails());
+        CountDownLatch awake = new CountDownLatch(1);
+        BackgroundThread.getHandler().post(() -> {
+            try {
+                awake.await();
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        ShadowSystemClock.advanceBy(Duration.ofHours(25));
+        try {
+            assertEquals(null, ask(true, "events").fails());
+            assertFalse("a late check is reported", ((CalendarProvider2) ServedApp.made().get(0)).mConfidenceChecker.mPrefs.contains("last_wtf_realtime"));
+        } finally {
+            awake.countDown();
+        }
+    }
+
+    /** What an app does to its decoy does not end the process, where the calendar of the owner is too. */
+    @Test public void brokenDecoyEndsNoProcess() throws Exception {
+        assertEquals(null, ask(true, "events").fails());
+        ServedApp.as(mProvider, true, () -> new ServedApp.Door(mProvider).delete(ContentUris.withAppendedId(Events.CONTENT_URI, 1), null, null));
+        ((CalendarProvider2) ServedApp.made().get(0)).getWritableDatabase().execSQL("DROP TABLE CalendarAlerts");
+        idle(Duration.ofSeconds(5));
+        idle(Duration.ofHours(12));
+        assertTrue("the thread of the process is there", BackgroundThread.get().isAlive());
+        assertEquals(mPersona.events().size(), ask(false, "events").rows().size());
     }
 
     /** TW2-REV-07: a batch asserts on the rows of the decoy, also of an app with one of the two permissions. */

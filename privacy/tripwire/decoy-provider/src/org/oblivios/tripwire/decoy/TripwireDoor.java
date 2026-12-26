@@ -17,8 +17,10 @@ import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
 import java.io.FileNotFoundException;
 import java.util.ArrayList;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -32,7 +34,9 @@ public final class TripwireDoor<D> implements ContentInterface {
     private final ContentProvider mReal;
     private final int mChannel;
     private final String mRead;
+    /** Null where a write needs no permission: then {@link #mWriter} tells who may write. */
     private final String mWrite;
+    private final Predicate<String> mWriter;
     private final Supplier<Object> mSource;
     private final TripwireDecoy.Maker<D> mMaker;
     private final Function<D, ? extends ContentProvider> mDecoy;
@@ -41,12 +45,13 @@ public final class TripwireDoor<D> implements ContentInterface {
         T ask(ContentInterface provider) throws RemoteException, E;
     }
 
-    private TripwireDoor(ContentProvider real, int channel, String read, String write, Supplier<Object> source,
-            TripwireDecoy.Maker<D> maker, Function<D, ? extends ContentProvider> decoy) {
+    private TripwireDoor(ContentProvider real, int channel, String read, String write, Predicate<String> writer,
+            Supplier<Object> source, TripwireDecoy.Maker<D> maker, Function<D, ? extends ContentProvider> decoy) {
         mReal = real;
         mChannel = channel;
         mRead = read;
         mWrite = write;
+        mWriter = writer;
         mSource = source;
         mMaker = maker;
         mDecoy = decoy;
@@ -59,11 +64,25 @@ public final class TripwireDoor<D> implements ContentInterface {
      */
     public static <D> void hang(ContentProvider real, int channel, String read, String write, Supplier<Object> source,
             TripwireDecoy.Maker<D> maker, Function<D, ? extends ContentProvider> decoy) {
+        hang(real, new TripwireDoor<>(real, channel, read, Objects.requireNonNull(write), null, source, maker, decoy));
+    }
+
+    /**
+     * As above, for a provider without a write permission, whose writes the framework checks by an app op alone. A write
+     * that comes to the door has passed that check, so it is not asked again (TW2-REV-52). {@code writer} tells whether a
+     * package may write, for a call that the framework did not check.
+     */
+    public static <D> void hang(ContentProvider real, int channel, String read, Predicate<String> writer,
+            Supplier<Object> source, TripwireDecoy.Maker<D> maker, Function<D, ? extends ContentProvider> decoy) {
+        hang(real, new TripwireDoor<>(real, channel, read, null, Objects.requireNonNull(writer), source, maker, decoy));
+    }
+
+    private static void hang(ContentProvider real, TripwireDoor<?> door) {
         if (real.getContext() instanceof DecoyContext) {
             return;
         }
         DecoyContext.sweep(real.getContext());
-        real.setTransportInterface(new TripwireDoor<>(real, channel, read, write, source, maker, decoy));
+        real.setTransportInterface(door);
     }
 
     /** Asks the provider that answers this caller, as the caller. {@code permissions}: those of the call, any of them. */
@@ -92,6 +111,17 @@ public final class TripwireDoor<D> implements ContentInterface {
     /** As the framework does, a mode without 'w' is a read (TW2-REV-08). */
     private String permissionOf(String mode) {
         return mode.contains("w") ? mWrite : mRead;
+    }
+
+    /** The permissions of a call that can read and write, any of them. {@code checked}: it has a write, which was let through. */
+    private String[] readOrWrite(boolean checked) {
+        if (mWriter != null && !checked) {
+            String app = TripwireDecoy.callingPackage(mReal);
+            if (app == null || !mWriter.test(app)) {
+                return new String[] {mRead};
+            }
+        }
+        return new String[] {mRead, mWrite};
     }
 
     @Override
@@ -173,11 +203,12 @@ public final class TripwireDoor<D> implements ContentInterface {
     @Override
     public ContentProviderResult[] applyBatch(String authority, ArrayList<ContentProviderOperation> operations)
             throws RemoteException, OperationApplicationException {
-        return ask(provider -> provider.applyBatch(authority, operations), mRead, mWrite);
+        return ask(provider -> provider.applyBatch(authority, operations),
+                readOrWrite(operations.stream().anyMatch(ContentProviderOperation::isWriteOperation)));
     }
 
     @Override
     public Bundle call(String authority, String method, String arg, Bundle extras) throws RemoteException {
-        return ask(provider -> provider.call(authority, method, arg, extras), mRead, mWrite);
+        return ask(provider -> provider.call(authority, method, arg, extras), readOrWrite(false));
     }
 }

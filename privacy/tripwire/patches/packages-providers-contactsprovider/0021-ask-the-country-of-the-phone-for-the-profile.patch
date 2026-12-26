@@ -1,0 +1,62 @@
+From aef473fbc59e5cbfff17bcfa7ce105ab15a86ac9 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 16:18:19 +0100
+Subject: [PATCH] tripwire: let the profile of the decoy ask the country of the
+ phone (TW2-REV-56)
+
+The database of the profile made its own country monitor, which registers a
+listener that the system keeps. Each decoy left one behind, with the decoy and
+its data. It now asks the monitor of the real provider, as the people do.
+
+Consumers: ProfileDatabaseHelper: getInstance and getNewInstanceForTest make it
+as before; ContactsProvider2 gets the one of a decoy from newProfileProvider.
+getCurrentCountryIso: the lookup of a normalized number in ContactsDatabaseHelper
+and its handlers, which get the same country as before.
+Same pattern: the helper of the people was closed before. The calls share
+DefaultCallLogInsertionHelper, which the real provider makes in onCreate before
+an app is served. No other class makes a CountryMonitor.
+Kept: nothing new; the constructor is package-private for this one caller.
+Tests: PeopleTwinTest.nothingOfTheDecoyWaitsForACountry of the package.
+---
+ .../providers/contacts/ProfileDatabaseHelper.java      |  3 ++-
+ src/com/android/providers/contacts/TripwirePeople.java | 10 ++++++++--
+ 2 files changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/src/com/android/providers/contacts/ProfileDatabaseHelper.java b/src/com/android/providers/contacts/ProfileDatabaseHelper.java
+index 7cb0ff7..e956b8c 100644
+--- a/src/com/android/providers/contacts/ProfileDatabaseHelper.java
++++ b/src/com/android/providers/contacts/ProfileDatabaseHelper.java
+@@ -46,7 +46,8 @@ public class ProfileDatabaseHelper extends ContactsDatabaseHelper {
+         return new ProfileDatabaseHelper(context, filename, false, /* isTestInstance=*/ true);
+     }
+ 
+-    private ProfileDatabaseHelper(
++    // ObliviOS (ADR-535): not private, for the profile of a decoy
++    ProfileDatabaseHelper(
+             Context context, String databaseName, boolean optimizationEnabled,
+             boolean isTestInstance) {
+         super(context, databaseName, optimizationEnabled, isTestInstance);
+diff --git a/src/com/android/providers/contacts/TripwirePeople.java b/src/com/android/providers/contacts/TripwirePeople.java
+index 6d69bc6..9ba03ce 100644
+--- a/src/com/android/providers/contacts/TripwirePeople.java
++++ b/src/com/android/providers/contacts/TripwirePeople.java
+@@ -183,8 +183,14 @@ final class TripwirePeople extends ContactsProvider2 {
+         return new ProfileProvider(this) {
+             @Override
+             protected ProfileDatabaseHelper newDatabaseHelper(Context context) {
+-                ProfileDatabaseHelper helper =
+-                        ProfileDatabaseHelper.getNewInstanceForTest(context, null /* in memory */);
++                ProfileDatabaseHelper helper = new ProfileDatabaseHelper(
++                        context, null /* in memory */, false, true) {
++                    /** As in {@link Database}: its own monitor would register a listener. */
++                    @Override
++                    public String getCurrentCountryIso() {
++                        return mReal.getCurrentCountryIso();
++                    }
++                };
+                 TripwireDecoy.bounded(helper.getWritableDatabase());
+                 return helper;
+             }
+-- 
+2.47.3
+

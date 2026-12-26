@@ -54,6 +54,7 @@ public final class DecoyContext extends ContextWrapper {
     private final UserManager mUsers;
     private volatile Object mShared;
     private volatile boolean mFilled;
+    private volatile boolean mRemoved;
 
     DecoyContext(Context phone) {
         super(phone);
@@ -96,15 +97,23 @@ public final class DecoyContext extends ContextWrapper {
         mFilled = true;
     }
 
-    /** The decoy is dropped. An open file of it can still be read. */
+    /** The decoy is dropped, for good. An open file of it can still be read. */
     void remove() {
+        mRemoved = true;
         FileUtils.deleteContentsAndDir(mFolder);
         sFolders.remove(mFolder);
     }
 
+    /** A call that still runs on a dropped decoy finds no folder, and cannot write a file (TW2-REV-57). */
     private File folder(String name) {
         File folder = new File(mFolder, name);
-        folder.mkdirs();
+        if (!mRemoved) {
+            folder.mkdirs();
+            // removed meanwhile: whoever comes last removes it
+            if (mRemoved) {
+                FileUtils.deleteContentsAndDir(mFolder);
+            }
+        }
         return folder;
     }
 
@@ -283,12 +292,6 @@ public final class DecoyContext extends ContextWrapper {
         @Override
         public UserInfo getProfileParent(int userId) {
             return null;
-        }
-
-        /** Not known: the calendar then does not report that its check of the alarms is late, which a decoy never runs. */
-        @Override
-        public long getUserUnlockRealtime() {
-            return 0;
         }
     }
 

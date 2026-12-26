@@ -102,10 +102,11 @@ public final class TripwireDecoy {
     /**
      * The decoy that answers the Binder caller, or empty: the call then goes on as today. The provider itself and the
      * system are never served. {@code permissions} are those the call needs, any of them: an app without one is here only
-     * through a grant for the one item the owner picked, and that choice wins (owner, 2026-12-17). {@code source} is what
-     * the decoy depends on beside the persona: another one gives a new decoy, and null serves this caller the real data. A
-     * decoy is kept until the next day, a restart or the turn of {@link #MAX_DECOYS} others, for every app with the same
-     * seed, and what an app writes into it is kept as long (ADR-535).
+     * through a grant for the one item the owner picked, and that choice wins (owner, 2026-12-17). Null stands for a call
+     * that was let through by something else than a permission. {@code source} is what the decoy depends on beside the
+     * persona: another one gives a new decoy, and null serves this caller the real data. A decoy is kept until the next
+     * day, a restart or the turn of {@link #MAX_DECOYS} others, for every app with the same seed, and what an app writes
+     * into it is kept as long (ADR-535).
      */
     static <T> Optional<T> forCaller(Context context, Supplier<Object> source, Maker<T> maker, String... permissions) {
         int uid = Binder.getCallingUid();
@@ -114,7 +115,7 @@ public final class TripwireDecoy {
         }
         // the permission first: an app without one must not cost a call into system_server per query
         for (String permission : permissions) {
-            if (context.checkCallingPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+            if (permission == null || context.checkCallingPermission(permission) == PackageManager.PERMISSION_GRANTED) {
                 TripwireDecoyConfig config = configFor(uid, SURFACE_PEOPLE);
                 Object from = serves(config) ? source.get() : null;
                 return from == null ? Optional.empty() : decoy(context, from, config.seed, maker);
@@ -185,8 +186,9 @@ public final class TripwireDecoy {
 
     /** One decoy and its surroundings; both are null until it is made. */
     private static final class Kept {
-        Object decoy;
-        private DecoyContext mContext;
+        volatile Object decoy;
+        private volatile DecoyContext mContext;
+        private volatile boolean mDropped;
 
         /** On its own identity, as the start of a provider: what the decoy asks itself is no call of the app. */
         void make(Context phone, Maker<?> maker, TripwirePersona persona) {
@@ -201,15 +203,23 @@ public final class TripwireDecoy {
             } finally {
                 Binder.restoreCallingIdentity(identity);
                 StrictMode.setThreadPolicy(policy);
-                if (mContext == null) {
+                // also one that was dropped before it was made: it answers the call that waits for it, and no other
+                if (mContext == null || mDropped) {
                     context.remove();
                 }
             }
         }
 
-        synchronized void remove() {
-            if (mContext != null) {
-                mContext.remove();
+        /**
+         * Without the lock, which the app that waits for this decoy holds while it is made: the app that drops it would
+         * wait as long (TW2-REV-58). Here the mark is set before the context is read, and {@link #make} does it the
+         * other way round, so one of them removes the folder.
+         */
+        void remove() {
+            mDropped = true;
+            DecoyContext context = mContext;
+            if (context != null) {
+                context.remove();
             }
         }
     }

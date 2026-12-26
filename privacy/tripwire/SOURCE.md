@@ -114,6 +114,13 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `packages-providers-mediaprovider/0039-drop-a-late-row-of-a-photo-that-is-gone.patch` | tripwire: drop a late row of a photo that is gone (`TW3-REV-75`) | The photo that the switch or a new one took away is remembered until the process ends, so that the row which a running scan still writes for it is dropped. Base: the tree with `0038`. Not landed. |
 | `frameworks-base/0063-tell-the-lists-of-the-first-answer.patch` | tripwire: tell the lists of Files of the first answer (`TW3-REV-76`) | After a first question without an answer Files asks on in the background, and the lists that were made meanwhile are told when the answer comes. Base: the tree with `0062`. Not landed. |
 | `frameworks-base/0065-tell-a-list-when-somebody-listens.patch` | tripwire: tell a list of Files when somebody listens to it (`TW3-REV-77`) | An app listens to a list after the query has returned, so a list that was told before that kept the photo. The lists are told half a second later. Base: the tree with `0063`; it does not touch what `0064` changes. Not landed. |
+| `packages-providers-telephonyprovider/0008-serve-the-app-for-messages-without-read-sms.patch` | tripwire: serve the app for messages without READ_SMS too (`TW2-REV-52`) | The providers have no write permission in the manifest, so a write that the framework let through by the app-op is served without asking for one again. Lands with the library of the same commit. Base: the tree with `0007` of this project. Not landed. |
+| `packages-providers-telephonyprovider/0009-leave-what-waits-for-the-owner-alone.patch` | tripwire: leave what waits for a message of the owner alone (`TW2-REV-53`) | An update in a decoy no longer reaches `MessageUpgradeController`, which knows a message by its number alone. Base: the tree with `0008`. Not landed. |
+| `packages-providers-contactsprovider/0020-start-no-sync-for-a-group-of-the-decoy.patch` | tripwire: start no sync for a group of the decoy (`TW2-REV-54`) | `requestSync` does nothing in a decoy. Base: the tree with `0019`. Not landed. |
+| `packages-providers-contactsprovider/0021-ask-the-country-of-the-phone-for-the-profile.patch` | tripwire: let the profile of the decoy ask the country of the phone (`TW2-REV-56`) | Its own monitor registered a listener that kept the decoy. The constructor of `ProfileDatabaseHelper` is package-private for it. Base: the tree with `0020`. Not landed. |
+| `packages-providers-calendarprovider/0007-list-the-alerts-of-the-decoy.patch` | tripwire: list the alerts of the decoy as the phone does (`TW2-REV-55`) | The check that fills `calendar_alerts` runs in a thread of the provider, sets no alarm and ends no process. Lands with the library of the same commit. Base: the tree with `0006` of this project. Not landed. |
+| `packages-providers-mediaprovider/0040-know-a-late-row-by-its-place.patch` | tripwire: know a late row of the photo by its place (`TW3-REV-78`) | Replaces the size of `0039`: a scan can have read a half-written photo or one before the last. Base: the tree with `0039`. Not landed; lands with `0041` only, because an app that renames the photo fast leaves rows with it that `0039` alone did not. |
+| `packages-providers-mediaprovider/0041-know-a-late-row-by-its-place-or-its-size.patch` | tripwire: know a late row by its place or its size (`TW3-REV-78`) | The photo can be renamed again before its place was told, and then only the size knows its row. The last 4096 places and sizes of the time of the process are kept, as numbers. Base: the tree with `0040`. Not landed. |
 | `frameworks-base/0061-never-take-a-folder-for-the-photo.patch` | tripwire: a folder is never the decoy photo (`TW3-REV-65`) | Files reads the file type with the number. Base: the tree with `0060`. Not landed. |
 | `frameworks-base/0062-do-not-ask-at-every-file.patch` | tripwire: do not ask for the decoy at every file (`TW3-REV-66`) | Before the first answer a failed question waits a tenth of a second. Base: the tree with `0061`. Not landed. |
 | `frameworks-base/0047-hide-the-decoy-photo-by-file-number.patch` | fix: hide the decoy photo in Files by its file number (`TW3-REV-37`) | `ExternalStorageProvider` compares the number and size where the path differs. Base: the tree with `0046`. Not landed. |
@@ -166,7 +173,7 @@ Base `511aa6a0c863`, on top of `0001`. Landed. It covers `SmsProvider`, `MmsSmsP
 - `query` of a served app is the query of a second provider of each kind on one empty database in memory (`0005`, ADR-533), for every URI and under the name of the app: an app for messages sees more than another one, as on a phone without messages. The SIM card of the owner reads as empty. Asking `mms-sms/threadID` makes a thread, as on a phone, in the database of the decoy only: after the next day or a restart of the provider the numbers start again. Before `0005` five URIs were answered from tables of our own and the others with an empty cursor.
 - The persona holds no message (no message text has a source, ADR-470 point 3), so there is no message to serve.
 - The writes, the parts of an MMS and `call` of a served app stay in its decoy (`0007`, ADR-535), with the answers of the real providers. A message for the SIM card is refused as by a full card, and a delete there succeeds and touches nothing. `MmsSmsDatabaseHelper.getInstanceForCe` and `getInstanceForDe` give the decoy's database to whatever works for the decoy.
-- The permission that makes an app served is `READ_SMS`, also for a write: the providers declare no write permission in the manifest, and all three set `OP_WRITE_SMS` as the write app-op in `onCreate` (read in the build tree), which the platform gives the default SMS app; ADR-475 serves that app only by a per-app choice.
+- The permission that makes an app served is `READ_SMS` for a read. The providers declare no write permission in the manifest, and all three set `OP_WRITE_SMS` as the write app-op in `onCreate` (read in the build tree), which the platform gives the default SMS app, also when the owner takes `READ_SMS` back. A write that comes to the door has passed that check, so it is served without asking for a permission again (`TW2-REV-52`); a `call` and a batch without a write are served when the app may write by `ProviderUtil.isAccessRestricted`. ADR-475 serves that app only by a per-app choice.
 - `SmsChangesProvider` (`sms-changes`) is not hooked: it answers nothing outside an automotive build (`isAutoFeatureSet`) and no row of messages. `getType` answers from the address alone, but for an MMS part: there a served app is told the type of a part of its decoy, and `0006` tells `*/*` to a caller without a name, the system among them (`TW2-REV-36`, `TW2-REV-38`, ADR-530).
 - `TelephonyProviderTests` shares the sources of the provider, so its `static_libs` link the library too, and both apps (`TelephonyProvider` and `TelephonyProviderHsum`) link it.
 - Every query of an app now asks `system_server` for its decoy mode (also here the cost is not measured, plan Task 11). The provider runs in `com.android.phone` as `radio`, which `0002-provider-find-rules` of `system/sepolicy` lets find the service; the privapp allowlist entry of the telephony package is not read here.
@@ -474,23 +481,38 @@ Finished later on 2026-12-26, on the last state of the tests and the sources, wi
   about a grant; and `ScopedContactsProvider`, which takes the local provider, because Contact Scopes wins.
 - `tools/check-contacts-decoy.py` read the hooks that `0018` removed and is deleted; `twin.py door` and `people` cover it.
 
-Not run: a module build, landing, emulator, hardware. Not read by a reader: `0018`, `0019`, CalendarProvider `0006`, TelephonyProvider `0007`,
-`frameworks-base` `0063` to `0065`, MediaProvider `0039` and the library.
+Not run: a module build, landing, emulator, hardware. The reader of 2026-12-26 read these patches and the library and found
+`TW2-REV-52` to `-58` and `TW3-REV-78`.
+
+The fixes of those eight (TelephonyProvider `0008` and `0009`, ContactsProvider `0020` and `0021`, CalendarProvider `0007`,
+MediaProvider `0040` and `0041`, and the library), run on 2026-12-26 on the real providers on the host:
+
+- `twin.py`: `door` 8 of 8, `people` 38 of 38, `calls` 14 of 14, `calendar` 15 of 15, `messages` 18 of 18, `types` 6 of 6.
+- `twin_mutate.py`: 169 of 173 mutants killed in the full run; the four that were left, all of the calendar, are killed since
+  by steps that were added to `CalendarTwinTest`, each run by itself.
+- `media-bait/test/mutate.py`: 121 of 122 mutants killed in the full run. The one that was left is the second look of a scan
+  that the photo itself starts: since `0041` its row is also known by its place. It is still needed when that place is no longer
+  kept; `ownFileLeavesAForgottenPlaceWhileItIsScanned` tests that and kills it.
+- `real.py`, on the code with `0041`: `attack` 84 of 84, `files` 5 of 5, `storage` 16 of 16, `world` 7 of 7, and `walk1`, `storagewalk1` and the
+  four tests of `race` each 1 of 1.
+- `fails-before.py` for each of the eight, for `TW3-REV-78` on each of its two patches.
+- MediaProvider `0040` alone passed `attack` and failed `race:photoRenamed`, which the code before it passed. With `0041` that
+  race passes three times of three, each run by itself.
+
+Not run: a module build, landing, emulator, hardware. Not read by a reader: these fixes.
 
 Limits and assumptions:
 
-- Open, read in source and not run: a decoy that is dropped in the moment in which it is made, or in which an app writes a
-  file into it, can leave its folder on disk until the provider starts again and sweeps it (`TripwireDecoy.Kept.remove`,
-  `DecoyContext.folder`). It holds the decoy and what the app wrote, nothing of the owner.
 - Assumption, not measured: MediaProvider and `ExternalStorageProvider` see the same file number for the photo.
 - A question that was built just before the photo got a new row, and runs just after, can show the photo once, until the
   next notification; the photo picker keeps it until its next full sync.
 - A scan that races with a rename leaves a row without a file until the next scan of its folder; the provider does this for
   any file. A scan that the photo itself starts is done again when the file went meanwhile, so it leaves none
   (`TW3-REV-73`). For the photo that row is dropped in the background (`TW3-REV-71`), so it can be listed for a moment, also after
-  the switch or a new photo took it away (`TW3-REV-75`). It is not while the photo is being written, when its size is not
-  known yet: the search that follows finds that row. The look for a file and the delete are two steps: another file of the same size that is written at that path and scanned in between is not
-  listed until the next scan.
+  the switch or a new photo took it away (`TW3-REV-75`). Such a row is known by a place or a size that a
+  photo had in the time of the process, the last 4096 of them (`TW3-REV-78`). A photo that was half written when the scan read it,
+  at a place that it left before anybody was told, is missed until the next scan. The look for a file and the delete are two steps:
+  another file that is written at such a place, or with such a size, and scanned in between is not listed until the next scan.
 - The name of the photo is that of the second in which the page opens. A camera app that adds a row of the same name in
   that second, not as a pending item, and writes its file after the decoy was written, writes into the decoy: that photo
   is then taken for the decoy. Read in source, not run. A file that is there already is never written over (`TW3-REV-74`).
@@ -526,15 +548,18 @@ Limits and assumptions:
 - Accepted by the owner (ADR-520, `TW3-REV-38`): an app with write access to the folder of the photo can learn that its
   name is taken, because a create under that name gets a suffix and a move answers that it exists.
 - The time and memory of a decoy with 500 calls, of the second calendar provider and of the second message providers are not
-  measured on a phone. The first question of a served app also waits for the decoys of other apps that are being made in that
-  process: `TripwireDecoy` makes them under one lock, the calendar's question for the name of the calendar app included.
+  measured on a phone. Each decoy is made under a lock of its own, so an app waits for no decoy of another one (`TW2-REV-58`).
 - What a served app writes is gone after the next day, a restart of the provider, 32 newer decoys, or a change of the languages,
   the SIM country or the time zone (ADR-535).
 - A database of a decoy holds 16 MB; a write beyond it gets the error of a phone without room (for a text message a null
   address, as the real provider gives). A process keeps up to 32 decoys, only of apps that the owner chose to serve.
 - Contact photos, parts of an MMS and pictures of calls lie in a folder of the decoy below `no_backup/store` of the provider, on
-  the disk and not within the 16 MB. The folder goes with the decoy or when a provider starts; one of a decoy that was dropped
-  while it was being made can stay until that start.
+  the disk and not within the 16 MB. The folder goes with the decoy or when a provider starts, also when the decoy is dropped
+  while it is made or while an app writes into it (`TW2-REV-57`).
+- The alerts of a decoy calendar are listed as on a phone: 5 seconds after a change and every 6 hours since the start of the
+  phone (`TW2-REV-55`). A thread of the provider does it and not an alarm, so while the phone sleeps or the process is frozen it
+  comes later than for the real calendar. No alert of a decoy is marked as fired when its time comes, and a change of the
+  clock starts no check. Read in source, not run on a phone.
 - What still tells the decoy: `_data` of a part that the app wrote and the link of an open file name that folder; the SIM card
   is empty and refuses a message; the `person` of a message that the app wrote is never filled; no broadcast follows a write
   of the decoy.

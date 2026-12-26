@@ -137,6 +137,13 @@ public final class ServedApp {
         return decoys().values().stream().map(kept -> ReflectionHelpers.<Object>getField(kept, "decoy")).filter(Objects::nonNull).toList();
     }
 
+    /** Drops every decoy, as the change of the day does. */
+    public static void drop() {
+        List<Object> dropped = new ArrayList<>(decoys().values());
+        decoys().clear();
+        dropped.forEach(kept -> ReflectionHelpers.callInstanceMethod(kept, "remove"));
+    }
+
     /** The folders of the decoys on the disk. */
     public static List<String> folders() {
         String[] folders = new File(RuntimeEnvironment.getApplication().getNoBackupFilesDir(), "store").list();

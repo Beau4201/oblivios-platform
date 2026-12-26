@@ -20,6 +20,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.SharedPreferences;
+import android.content.SyncAdapterType;
 import android.content.pm.GosPackageState;
 import android.content.pm.GosPackageStateFlag;
 import android.content.pm.ProviderInfo;
@@ -30,6 +31,9 @@ import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
+import android.location.Country;
+import android.location.CountryDetector;
+import android.location.ICountryDetector;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.LocaleList;
@@ -77,6 +81,7 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter;
 import java.io.File;
 import java.io.OutputStream;
 import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -819,6 +824,61 @@ public class PeopleTwinTest {
         assertTrue(!ask(true, NEW + "contacts", null, null, null, null).toString().contains("Nieuw"));
         ServedApp.sSeed--;
         assertTrue(ask(true, NEW + "contacts", null, null, null, null).toString().contains("Nieuw"));
+    }
+
+    /** TW2-REV-54: a group of the decoy can be one of an account that the phone has; a change of it starts no sync of that account. */
+    @Test public void groupOfTheAppStartsNoSync() throws Exception {
+        accounts();
+        Account[] accounts = {new Account("me", "org.example.own"), new Account("you", "org.example.own")};
+        shadowOf(AccountManager.get(RuntimeEnvironment.getApplication())).addAccount(accounts[1]);
+        ShadowContentResolver.setSyncAdapterTypes(new SyncAdapterType[0]);
+        Uri groups = ContactsContract.Groups.CONTENT_URI;
+        Uri adapter = groups.buildUpon().appendQueryParameter(ContactsContract.CALLER_IS_SYNCADAPTER, "true")
+                .appendQueryParameter("account_name", "me").appendQueryParameter("account_type", "org.example.own").build();
+        ContentValues sync = values("should_sync", "1");
+        ContentValues moved = values("should_sync", "1", "account_name", "you", "account_type", "org.example.own");
+        List<ServedApp.Call<Object>> changes = List.of(() -> app().update(groups, new ContentValues(sync), "title = 'g'", null),
+                () -> app().update(adapter, new ContentValues(sync), "title = 'g'", null),
+                () -> app().applyBatch(new ArrayList<>(List.of(ContentProviderOperation.newUpdate(groups).withValues(sync).withSelection("title = 'g'", null).build()))),
+                () -> app().update(groups, new ContentValues(moved), "title = 'g'", null));
+        List<String> decoy = new ArrayList<>();
+        for (boolean served : new boolean[] {true, false}) {
+            ServedApp.as(mProvider, served, () -> app().insert(groups, values("title", "g", "account_name", "me", "account_type", "org.example.own")));
+            int before = syncs(accounts);
+            List<String> answers = new ArrayList<>();
+            for (ServedApp.Call<Object> change : changes) answers.add(ServedApp.answer(mProvider, served, change));
+            assertEquals(served ? "a sync for the decoy" : "each of them starts one", served ? 0 : changes.size(), syncs(accounts) - before);
+            if (served) decoy.addAll(answers); else assertEquals(answers, decoy);
+        }
+        assertEquals("1", decoy.get(0));
+    }
+
+    /** TW2-REV-56: a number in the profile of a decoy gets the country of the phone, and nothing of the decoy waits for the next country. */
+    @Test public void nothingOfTheDecoyWaitsForACountry() throws Exception {
+        List<Object> waiting = new ArrayList<>();
+        ICountryDetector phone = (ICountryDetector) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {ICountryDetector.class}, (proxy, method, args) -> {
+            if (method.getName().equals("addCountryListener")) waiting.add(args[0]);
+            return method.getName().equals("detectCountry") ? new Country("NL", Country.COUNTRY_SOURCE_SIM) : null;
+        });
+        shadowOf((Application) RuntimeEnvironment.getApplication()).setSystemService(Context.COUNTRY_DETECTOR, new CountryDetector(phone));
+        Uri raw = Profile.CONTENT_RAW_CONTACTS_URI;
+        ContentValues number = values("mimetype", Phone.CONTENT_ITEM_TYPE, "data1", "020 123 4567", "data2", "1");
+        List<List<Object>> numbers = new ArrayList<>();
+        for (boolean served : new boolean[] {true, false}) {
+            Uri person = ServedApp.as(mProvider, served, () -> app().insert(raw, new ContentValues()));
+            Uri data = Uri.withAppendedPath(person, "data");
+            ServedApp.as(mProvider, served, () -> app().insert(data, new ContentValues(number)));
+            ServedApp.as(mProvider, served, () -> app().update(data, values("data1", "020 123 4568"), "mimetype = '" + Phone.CONTENT_ITEM_TYPE + "'", null));
+            ServedApp.as(mProvider, served, () -> app().applyBatch(new ArrayList<>(List.of(ContentProviderOperation.newInsert(data).withValues(number).build()))));
+            numbers.add(ask(served, NEW + "profile/data", new String[] {"data4"}, null, null, "_id").rows().stream().map(row -> (Object) row.get("data4")).toList());
+            assertEquals(served ? "a listener keeps the decoy" : "the real profile follows the country", served ? 0 : 1, waiting.size());
+        }
+        assertEquals(numbers.get(1), numbers.get(0));
+        assertEquals(List.of("text +31201234568", "text +31201234567"), numbers.get(0));
+    }
+
+    private static int syncs(Account... accounts) {
+        return Arrays.stream(accounts).mapToInt(account -> ShadowContentResolver.getStatus(account, ContactsContract.AUTHORITY, true).syncRequests).sum();
     }
 
     /** The thread of a served call is one of the real provider again. */

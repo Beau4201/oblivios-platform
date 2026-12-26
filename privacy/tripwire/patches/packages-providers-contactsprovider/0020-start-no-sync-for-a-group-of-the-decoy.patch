@@ -1,0 +1,78 @@
+From df3e244ea298ef44b9a30edfeed8a40bc5336325 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 16:12:09 +0100
+Subject: [PATCH] tripwire: start no sync for a group of the decoy (TW2-REV-54)
+
+A served app that marked a group of its decoy to be synced started a sync of
+an account of the phone. The provider asks the sync framework by a static
+call, which goes past the surroundings of the decoy.
+
+Consumers: requestSync: updateGroups only, which both branches of
+updateInTransaction and the old API (LegacyApiSupport.update) go through; the
+count that they get stays the same.
+Same pattern: closed before in ContactsDatabaseHelper.postOnCreate and
+CalendarDatabaseHelper.scheduleSync; no other static call to the sync
+framework in the three providers (search for ContentResolver.request, set,
+cancel, add and remove).
+Doors: newContactAggregator, newFastScrollingIndexCache, scheduleBackgroundTask,
+shouldThrowExceptionForInitializationError, areContactWritesEnabled,
+isContactSharingEnabledForCloneProfile, newDatabaseHelper and newProfileProvider
+start no sync; the profile has no groups of its own.
+Tests: PeopleTwinTest.groupOfTheAppStartsNoSync of the package.
+---
+ .../android/providers/contacts/ContactsProvider2.java  | 10 +++++++++-
+ src/com/android/providers/contacts/TripwirePeople.java |  5 +++++
+ 2 files changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
+index c318c48..7e5458b 100644
+--- a/src/com/android/providers/contacts/ContactsProvider2.java
++++ b/src/com/android/providers/contacts/ContactsProvider2.java
+@@ -5301,12 +5301,20 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         // i.e. requestSync only takes Account, not AccountWithDataSet.
+         if (flagIsSet(updatedValues, Groups.SHOULD_SYNC)) {
+             for (Account account : affectedAccounts) {
+-                ContentResolver.requestSync(account, ContactsContract.AUTHORITY, new Bundle());
++                requestSync(account);
+             }
+         }
+         return returnCount;
+     }
+ 
++    /**
++     * ObliviOS (ADR-535): it goes to the system past the context, so a decoy, whose accounts are those
++     * of the phone, leaves it out (TW2-REV-54).
++     */
++    protected void requestSync(Account account) {
++        ContentResolver.requestSync(account, ContactsContract.AUTHORITY, new Bundle());
++    }
++
+     private int updateSettings(ContentValues values, String selection, String[] selectionArgs) {
+         final SQLiteDatabase db = mDbHelper.get().getWritableDatabase();
+ 
+diff --git a/src/com/android/providers/contacts/TripwirePeople.java b/src/com/android/providers/contacts/TripwirePeople.java
+index de683b7..6d69bc6 100644
+--- a/src/com/android/providers/contacts/TripwirePeople.java
++++ b/src/com/android/providers/contacts/TripwirePeople.java
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: Apache-2.0
+ package com.android.providers.contacts;
+ 
++import android.accounts.Account;
+ import android.content.ContentProviderOperation;
+ import android.content.ContentValues;
+ import android.content.Context;
+@@ -147,6 +148,10 @@ final class TripwirePeople extends ContactsProvider2 {
+         }
+     }
+ 
++    /** The owner's people did not change. */
++    @Override
++    protected void requestSync(Account account) {}
++
+     /** A decoy that is not ready is thrown away, and the next call makes a new one. */
+     @Override
+     protected boolean shouldThrowExceptionForInitializationError() {
+-- 
+2.47.3
+

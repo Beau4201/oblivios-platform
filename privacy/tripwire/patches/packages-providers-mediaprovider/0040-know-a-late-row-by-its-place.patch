@@ -1,0 +1,198 @@
+From 7c5b0a006752adc484d60874d723c495872f6a18 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 16:26:16 +0100
+Subject: [PATCH] tripwire: know a late row of the photo by its place
+ (TW3-REV-78)
+
+A scan can write the row of a photo that is gone by then. Such a row was known
+by the size of the photo that went last. A scan that had read a half-written
+photo, one whose writing failed or one before the last wrote a row of another
+size, which stayed in the gallery without a file until the next scan. The size
+is no longer looked at: the row is dropped when it lies at one of the last 64
+places of the photo in the time of this process, no file is there, and a scan
+wrote it.
+
+Consumers: rowWritten: onInsert and onUpdate of MediaProvider, after the commit.
+dropLeftByScan, on the background thread: rowWritten. dropScanned: dropLeftByScan
+only. write: keep and keepPlace, which every change of the place goes through.
+plant and remove: configure, from callInternal; letGo is gone with its callers.
+Same pattern: notExists in TripwireMedia.scan is the scan that the photo itself
+starts, closed in TW3-REV-73.
+Doors: scan, pathOf and drop of TripwireMedia did not change.
+Kept: mPlaces is in memory, for a scan ends with its process; the place that is
+on disk is added at the start. It is written under mKnownStore by keep and
+keepPlace, read by any thread, and bounded because an app can rename the photo
+without end. The switch does not clear it: a scan can still be running.
+States: photo being written, writing failed, written, edited, renamed, switched
+off, on and off again, process restarted. A row that an app adds at an old place
+before it writes its file is not one of a scan and stays.
+Tests: RealProviderAttackTest of the package.
+---
+ .../providers/media/MediaProvider.java        |  5 +-
+ .../android/providers/media/TripwireBait.java | 53 +++++++++++--------
+ 2 files changed, 32 insertions(+), 26 deletions(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 9f758bc..d383bb7 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -2590,10 +2590,9 @@ public class MediaProvider extends ContentProvider {
+         }
+ 
+         @Override
+-        public void dropScanned(long row, long size) {
++        public void dropScanned(long row) {
+             drop(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY, row),
+-                    FileColumns._MODIFIER + "=? AND " + FileColumns.SIZE + "=?",
+-                    Integer.toString(FileColumns._MODIFIER_MEDIA_SCAN), Long.toString(size));
++                    FileColumns._MODIFIER + "=?", Integer.toString(FileColumns._MODIFIER_MEDIA_SCAN));
+         }
+ 
+         private void drop(Uri uri, String selection, String... args) {
+diff --git a/src/com/android/providers/media/TripwireBait.java b/src/com/android/providers/media/TripwireBait.java
+index 6f647cf..c767588 100644
+--- a/src/com/android/providers/media/TripwireBait.java
++++ b/src/com/android/providers/media/TripwireBait.java
+@@ -67,9 +67,12 @@ import java.security.NoSuchAlgorithmException;
+ import java.security.SecureRandom;
+ import java.text.SimpleDateFormat;
+ import java.util.Arrays;
++import java.util.Collections;
+ import java.util.Date;
++import java.util.LinkedHashMap;
+ import java.util.List;
+ import java.util.Locale;
++import java.util.Map;
+ import java.util.Random;
+ import java.util.Set;
+ import java.util.concurrent.atomic.AtomicLong;
+@@ -109,6 +112,9 @@ public final class TripwireBait {
+     /** How often a search starts again when something changes under it; the change is followed by itself later. */
+     private static final int MAX_TURNS = 3;
+ 
++    /** An app can rename the picture without end. */
++    private static final int MAX_PLACES = 64;
++
+     /**
+      * What is known of the picture at one moment. It is never changed, only replaced as a whole, so that no reader mixes
+      * the path of one moment with the row or the content of another. A picture that was found nowhere has an identity and
+@@ -154,8 +160,8 @@ public final class TripwireBait {
+          */
+         void drop(@NonNull String path);
+ 
+-        /** Drops this row when a scan wrote it, for a file of this size. */
+-        void dropScanned(long row, long size);
++        /** Drops this row when a scan wrote it. */
++        void dropScanned(long row);
+ 
+         /**
+          * Runs a short task in a transaction of its own. A rename moves the file inside one, before the new path can be
+@@ -176,11 +182,17 @@ public final class TripwireBait {
+     private final DecoyFile.Disk mDisk = new DeviceDisk();
+     private volatile Set<String> mHidden;
+     /**
+-     * The picture that was known before this one or before the switch went off: a scan that had read it can still write
+-     * its row. Not on disk, for such a scan ends with this process.
++     * Where a picture was in the time of this process, the last of them: a scan that had read it can still write its row
++     * when it is gone. The row is known by its place and not by its size, for the scan can have read a half-written file
++     * (TW3-REV-78). Not on disk, for such a scan ends with this process.
+      */
+-    @Nullable
+-    private volatile DecoyFile.Identity mGone;
++    private final Set<String> mPlaces = Collections.synchronizedSet(Collections.newSetFromMap(
++            new LinkedHashMap<String, Boolean>(16, 0.75f, true) {
++                @Override
++                protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
++                    return size() > MAX_PLACES;
++                }
++            }));
+ 
+     TripwireBait(@NonNull Context context, @NonNull Media media) {
+         mContext = context;
+@@ -190,6 +202,9 @@ public final class TripwireBait {
+         String sha256 = mPrefs.getString(KEY_SHA256, null);
+         sKnown.set(new Known(mPrefs.getString(KEY_PATH, null), mPrefs.getLong(KEY_ID, -1), sha256 == null ? null
+                 : new DecoyFile.Identity(mPrefs.getLong(KEY_NUMBER, -1), mPrefs.getLong(KEY_SIZE, -1), sha256)));
++        if (mPrefs.contains(KEY_PATH)) {
++            mPlaces.add(place(mPrefs.getString(KEY_PATH, null)));
++        }
+         mHidden = new ArraySet<>(mPrefs.getStringSet(KEY_HIDDEN, Set.of()));
+     }
+ 
+@@ -494,12 +509,18 @@ public final class TripwireBait {
+         }
+     }
+ 
++    /** The volume does not tell upper from lower case. */
++    private static String place(String path) {
++        return path.toLowerCase(Locale.ROOT);
++    }
++
+     private boolean write(Known known) {
+         SharedPreferences.Editor edit = mPrefs.edit();
+         if (known.path == null) {
+             edit.remove(KEY_PATH);
+         } else {
+             edit.putString(KEY_PATH, known.path);
++            mPlaces.add(place(known.path));
+         }
+         if (known.row < 0) {
+             edit.remove(KEY_ID);
+@@ -582,7 +603,6 @@ public final class TripwireBait {
+         try {
+             for (int turn = 0; turn < MAX_TURNS; turn++) {
+                 Known known = look(null);
+-                letGo(known);
+                 if (known.path == null) {
+                     // Found nowhere, unless a row was written since: then it was on its way to another folder.
+                     if (sKnown.compareAndSet(known, Known.NOTHING)) {
+@@ -611,13 +631,6 @@ public final class TripwireBait {
+         }
+     }
+ 
+-    /** Called before this picture is no longer the known one, so that a late row of it is recognised at any moment. */
+-    private void letGo(Known known) {
+-        if (known.identity != null) {
+-            mGone = known.identity;
+-        }
+-    }
+-
+     /** No file is the decoy any more. False when that is not on disk. */
+     private boolean forget() {
+         sKnown.set(Known.NOTHING);
+@@ -642,7 +655,6 @@ public final class TripwireBait {
+         // Known as the decoy before it exists, so that no hidden caller sees it in between. It is on disk before the file
+         // is: a picture that this process cannot name after it dies would stay in the gallery as one of the owner's. What
+         // was known of a photo that is nowhere goes with it.
+-        letGo(sKnown.get());
+         sKnown.set(new Known(file.getAbsolutePath(), -1, null));
+         if (!keep()) {
+             Log.w(TAG, "decoy picture not recorded");
+@@ -707,7 +719,7 @@ public final class TripwireBait {
+      * @param left the path that the row had before an update; null for a row that was added
+      */
+     void rowWritten(long id, @Nullable String told, @Nullable String left) {
+-        if (sKnown.get().identity == null && mGone == null) {
++        if (sKnown.get().identity == null && mPlaces.isEmpty()) {
+             return;
+         }
+         String path = told != null ? told : mMedia.pathOf(id);
+@@ -761,13 +773,8 @@ public final class TripwireBait {
+      * until the next scan of its folder. A row that an app adds before it writes its file is not one of a scan.
+      */
+     private void dropLeftByScan(long id, String path) {
+-        if (!Files.notExists(Paths.get(path))) {
+-            return;
+-        }
+-        for (DecoyFile.Identity identity : new DecoyFile.Identity[] {sKnown.get().identity, mGone}) {
+-            if (identity != null) {
+-                mMedia.dropScanned(id, identity.size);
+-            }
++        if (mPlaces.contains(place(path)) && Files.notExists(Paths.get(path))) {
++            mMedia.dropScanned(id);
+         }
+     }
+ 
+-- 
+2.47.3
+

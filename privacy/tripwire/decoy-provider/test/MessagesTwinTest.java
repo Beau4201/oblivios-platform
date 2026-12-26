@@ -10,6 +10,7 @@ import android.app.AppOpsManager;
 import android.app.Application;
 import android.content.ComponentName;
 import android.content.ContentProvider;
+import android.content.ContentProviderOperation;
 import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
@@ -23,6 +24,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.os.UserHandle;
+import android.telephony.MessageUpgradeController;
 import android.telephony.SmsManager;
 import android.telephony.SmsMessage;
 import android.telephony.SubscriptionInfo;
@@ -67,7 +69,8 @@ import java.util.TreeSet;
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 37, application = Application.class,
-        shadows = {ServedApp.Services.class, MessagesTwinTest.SimCard.class, MessagesTwinTest.SimOfTheUser.class, MessagesTwinTest.SmsApp.class})
+        shadows = {ServedApp.Services.class, MessagesTwinTest.SimCard.class, MessagesTwinTest.SimOfTheUser.class, MessagesTwinTest.SmsApp.class,
+                MessagesTwinTest.Waiting.class})
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 public class MessagesTwinTest {
@@ -112,6 +115,19 @@ public class MessagesTwinTest {
         }
     }
 
+    /** Sends what waits for the result of a message that the app for messages took over; the phone finds that by the number of the message alone. */
+    @Implements(MessageUpgradeController.class)
+    public static class Waiting {
+        static final List<String> sSent = new ArrayList<>();
+
+        @Implementation protected static void dispatchSmsPendingIntentsIfUpgraded(Context context, int user, Uri message, ContentValues values) {
+            sSent.add(message.toString());
+        }
+        @Implementation protected static void dispatchMmsPendingIntentsIfUpgraded(Context context, int user, Uri message, ContentValues values) {
+            sSent.add(message.toString());
+        }
+    }
+
     private Application mContext;
     private final Map<String, ContentProvider> mProviders = new LinkedHashMap<>();
     private final Map<String, Twin> mTwins = new LinkedHashMap<>();
@@ -119,6 +135,7 @@ public class MessagesTwinTest {
     @Before public void setUp() {
         SimCard.sMessages = List.of();
         SimCard.sWritten = 0;
+        Waiting.sSent.clear();
         ServedApp.install(Manifest.permission.READ_SMS);
         mContext = RuntimeEnvironment.getApplication();
         appForMessages(false);
@@ -487,6 +504,77 @@ public class MessagesTwinTest {
         assertEquals("deleted_count=0 part_file_count=0 part_table_entry_count=0 ", call(true, "garbage_collect", null));
         assertEquals(SECRET, Files.readString(file.toPath()));
         assertEquals(before, Twin.database(real()));
+    }
+
+    /**
+     * TW2-REV-52: the app for messages of which the owner took the permission back still writes, for its role allows that and the providers
+     * have no permission for a write. It reads no more, but for an item that somebody lets it read, and that is the real one (ADR-475).
+     */
+    @Test public void appForMessagesWithoutThePermissionWritesItsDecoy() throws Exception {
+        appForMessages(true);
+        shadowOf(mContext).denyPermissions(Manifest.permission.READ_SMS);
+        File file = owner();
+        String before = Twin.database(real());
+        for (String uri : List.of("content://sms", "content://sms/1", "content://sms/icc_subId/1", "content://mms", "content://mms/1", "content://mms/part/1",
+                "content://mms-sms/conversations", "content://mms-sms/conversations/1")) {
+            Uri u = Uri.parse(uri);
+            ContentProvider provider = mProviders.get(u.getAuthority());
+            ServedApp.Door app = app(u.getAuthority());
+            ContentValues row = values("read", 1, "address", PERSON);
+            Map<String, ServedApp.Call<Object>> writes = new LinkedHashMap<>();
+            writes.put("insert", () -> app.insert(u, new ContentValues(row)));
+            writes.put("bulkInsert", () -> app.bulkInsert(u, new ContentValues[] {new ContentValues(row)}));
+            writes.put("update", () -> app.update(u, new ContentValues(row), null, null));
+            for (String mode : List.of("w", "rw", "rwt")) {
+                writes.put("openFile " + mode, () -> app.openFile(u, mode));
+                writes.put("openAssetFile " + mode, () -> app.openAssetFile(u, mode));
+            }
+            writes.put("applyBatch", () -> app.applyBatch(new ArrayList<>(List.of(ContentProviderOperation.newDelete(u).build()))));
+            writes.put("delete", () -> app.delete(u, null, null));
+            for (Map.Entry<String, ServedApp.Call<Object>> write : writes.entrySet()) {
+                int told = ServedApp.sTold;
+                ServedApp.answer(provider, true, write.getValue());
+                String what = write.getKey() + " " + uri;
+                assertEquals("a write of the served app reached the owner: " + what, before, Twin.database(real()));
+                assertEquals("a file of the owner: " + what, SECRET, Files.readString(file.toPath()));
+                assertEquals("the SIM card of the owner: " + what, 0, SimCard.sWritten);
+                assertEquals(what, told + 1, ServedApp.sTold);
+            }
+        }
+        File left = new File(mContext.getDir("parts", 0), "PART_2");
+        Files.writeString(left.toPath(), SECRET);
+        assertTrue(call(true, "garbage_collect", "delete").startsWith("deleted_count=0 part_file_count=0 "));
+        assertTrue("a file of the owner", left.exists());
+        ServedApp.answer(mProviders.get("mms-sms"), true, () -> app("mms-sms").applyBatch(new ArrayList<>(List.of(
+                ContentProviderOperation.newCall(Uri.parse("content://mms-sms"), "garbage_collect", "delete").build()))));
+        assertTrue("a file of the owner, by a batch", left.exists());
+        assertEquals("a file", opened(true, "content://mms/part/1", "r"));
+
+        appForMessages(false);
+        int told = ServedApp.sTold;
+        assertEquals("nothing", call(true, "garbage_collect", "delete"));
+        assertEquals("Tripwire is not asked about an app that neither reads nor writes", told, ServedApp.sTold);
+        assertTrue(left.exists());
+    }
+
+    /** TW2-REV-53: a message of the decoy can have the number of one of the owner that waits for its result. */
+    @Test public void resultOfAMessageOfTheOwnerStaysItsOwn() throws Exception {
+        appForMessages(true);
+        owner();
+        List<ContentValues> rows = List.of(values("_id", 1, "address", PERSON, "body", "x", "type", 1), values("_id", 1, "thread_id", 1, "m_type", 132));
+        List<String> updates = List.of("content://sms/1", "content://sms", "content://sms/inbox", "content://mms/1", "content://mms", "content://mms/inbox");
+        assertEquals("content://sms/1", ServedApp.answer(mProviders.get("sms"), true,
+                () -> app("sms").insert(Uri.parse("content://sms"), new ContentValues(rows.get(0)))));
+        assertEquals("content://mms/1", ServedApp.answer(mProviders.get("mms"), true,
+                () -> app("mms").insert(Uri.parse("content://mms/inbox"), new ContentValues(rows.get(1)))));
+        for (boolean served : new boolean[] {true, false}) {
+            for (String uri : updates) {
+                Uri u = Uri.parse(uri);
+                String changed = ServedApp.answer(mProviders.get(u.getAuthority()), served, () -> app(u.getAuthority()).update(u, values("read", 1), null, null));
+                assertEquals(served + " " + uri, "1", changed);
+            }
+            assertEquals(served ? "the decoy sent what waits for a message of the owner" : "the real providers send it", served ? List.of() : updates, Waiting.sSent);
+        }
     }
 
     /** The SIM card of the owner is no part of the decoy: it is empty, and takes no message. */
