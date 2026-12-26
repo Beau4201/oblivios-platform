@@ -77,11 +77,18 @@ public class MessageTypesTest {
         assertNotEquals("another app", opened(false, mPart, "text/plain"), opened(false, mPart, "image/jpeg"));
     }
 
-    /** The provider itself, which the framework asks for a share screen, while an app is served. */
-    @Test public void providerKeepsTheTypeWhileAnAppIsServed() throws Exception {
-        assertEquals("*/*", type(true, mPart));
-        assertEquals("image/jpeg", mProvider.getType(Uri.parse(mPart)));
-        assertEquals("image/jpeg", type(false, mPart));
+    /** TW2-REV-38: the system asks for an intent of any app, which sees what is started; before, while and after one is served. */
+    @Test public void systemIsToldNoTypeOfARealPart() throws Exception {
+        for (boolean served : new boolean[] {false, true, false}) {
+            assertEquals(served ? "*/*" : "image/jpeg", type(served, mPart));
+            assertEquals(ServedApp.typeForSystem(mProvider, UNUSED), ServedApp.typeForSystem(mProvider, mPart));
+        }
+        assertEquals("vnd.android-dir/mms", ServedApp.typeForSystem(mProvider, "content://mms/inbox"));
+        assertEquals("vnd.android/mms", ServedApp.typeForSystem(mProvider, "content://mms/1"));
+    }
+
+    @Test public void neighbourKeepsTheTypeOfAPart() throws Exception {
+        assertEquals("image/jpeg", ServedApp.asNeighbour(mProvider, () -> mProvider.getType(Uri.parse(mPart))));
     }
 
     @Test public void nobodyIsToldNoRealPart() throws Exception {

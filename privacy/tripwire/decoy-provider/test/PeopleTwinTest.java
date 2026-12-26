@@ -333,13 +333,26 @@ public class PeopleTwinTest {
         }
     }
 
-    /** The provider itself, which the framework asks for a share screen, and an app after Tripwire was turned off. */
-    @Test public void othersKeepTheTypeWhileAnAppIsServed() throws Exception {
+    /** TW2-REV-38: the system asks for an intent of any app, which sees what is started; before, while and after one is served. */
+    @Test public void systemIsToldNoTypeOfARow() throws Exception {
         long email = addEmail();
-        assertEquals(null, type(true, ROW + email));
-        assertEquals(Email.CONTENT_ITEM_TYPE, mProvider.getType(Uri.parse(ROW + email)));
-        assertEquals("vnd.android.cursor.item/email", mProvider.getType(Uri.parse(OLD_ROW + email)));
-        assertEquals(Email.CONTENT_ITEM_TYPE, type(false, ROW + email));
+        String person = value(false, "raw_contacts", "_id", mPersona.contacts().get(0).label());
+        List<String> wrong = new ArrayList<>();
+        for (boolean served : new boolean[] {false, true, false}) {
+            assertEquals(served ? null : Email.CONTENT_ITEM_TYPE, type(served, ROW + email));
+            for (String uri : List.of(ROW + email, OLD_ROW + email, "content://contacts/people/" + person + "/contact_methods/" + email)) {
+                String type = ServedApp.typeForSystem(mProvider, uri);
+                if (type != null) wrong.add(uri + " " + type);
+            }
+        }
+        assertEquals(List.of(), wrong);
+        assertEquals(Contacts.CONTENT_ITEM_TYPE, ServedApp.typeForSystem(mProvider, NEW + "contacts/1"));
+        assertEquals("vnd.android.cursor.item/person", ServedApp.typeForSystem(mProvider, "content://contacts/people/1"));
+    }
+
+    @Test public void neighbourKeepsTheTypeOfARow() throws Exception {
+        long email = addEmail();
+        assertEquals(Email.CONTENT_ITEM_TYPE, ServedApp.asNeighbour(mProvider, () -> mProvider.getType(Uri.parse(ROW + email))));
     }
 
     /** The database that the decoy answers from; the first question makes it. */

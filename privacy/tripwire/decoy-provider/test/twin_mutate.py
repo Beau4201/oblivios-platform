@@ -45,12 +45,15 @@ MUTANTS = [
      "                        && tripwireDecoy(READ_PERMISSION).isPresent()) {", "if (LegacyApiSupport.isTypeOfRow(uri)) {"),
     ("people", CONTACTS, TYPES, "a served app is told no type by the old way", "if (LegacyApiSupport.isTypeOfRow(uri)\n"
      "                        && tripwireDecoy", "if (tripwireDecoy"),
-    ("people", CONTACTS, TYPES, "an unnamed caller is told the row", "sUriMatcher.match(uri) == DATA_ID || LegacyApiSupport",
-     "LegacyApiSupport"),
-    ("people", CONTACTS, TYPES, "an unnamed caller is told the row by the old way",
-     "sUriMatcher.match(uri) == DATA_ID || LegacyApiSupport.isTypeOfRow(uri)", "sUriMatcher.match(uri) == DATA_ID"),
-    ("people", CONTACTS, TYPES, "an unnamed caller is told no type at all", "? null : super.getTypeAnonymous(uri)",
-     "? null : null"),
+    ("people", CONTACTS, TYPES, "the system is told the row", "(match == DATA_ID || LegacyApiSupport.isTypeOfRow(uri))",
+     "LegacyApiSupport.isTypeOfRow(uri)"),
+    ("people", CONTACTS, TYPES, "the system is told the row by the old way", "(match == DATA_ID || LegacyApiSupport.isTypeOfRow(uri))",
+     "match == DATA_ID"),
+    ("people", CONTACTS, TYPES, "the system is told no type at all",
+     "getCallingPackage() == null && (match == DATA_ID || LegacyApiSupport.isTypeOfRow(uri))", "getCallingPackage() == null"),
+    ("people", CONTACTS, TYPES, "a neighbour is told no row", "getCallingPackage() == null && (match",
+     "TripwireDecoy.callingPackage(this) == null && (match"),
+    ("people", CONTACTS, TYPES, "no app is told a row", "getCallingPackage() == null && (match == DATA_ID", "(match == DATA_ID"),
     ("people", OLD_API, TYPES, "contact_methods/# is no row", "match == CONTACTMETHODS_ID || match", "match"),
     ("people", OLD_API, TYPES, "people/#/contact_methods/# is no row", " || match == PEOPLE_CONTACTMETHODS_ID;", ";"),
 
@@ -216,14 +219,14 @@ MUTANTS = [
       for provider, file, channel in (("people", CONTACTS, "CONTACTS"), ("calls", CALLS, "CALL_LOG"), ("calendar", CALENDAR, "CALENDAR"),
                                       ("messages", MESSAGES, "MESSAGES"))),
 
-    ("types", MMS, TYPES, "a served app is told the real part", "if (TripwireMessages.served(this).isPresent()) {\n"
-     "                    return \"*/*\";", "if (false) {\n                    return \"*/*\";"),
-    ("types", MMS, TYPES, "nobody is told a part", "if (TripwireMessages.served(this).isPresent()) {\n"
-     "                    return \"*/*\";", "if (true) {\n                    return \"*/*\";"),
-    ("types", MMS, TYPES, "an unnamed caller is told the part", "sURLMatcher.match(uri) == MMS_PART_ID ? \"*/*\" : super",
-     "super"),
-    ("types", MMS, TYPES, "an unnamed caller is told no type at all", "\"*/*\" : super.getTypeAnonymous(uri)",
-     "\"*/*\" : \"*/*\""),
+    ("types", MMS, TYPES, "a served app is told the real part", "getCallingPackage() == null || TripwireMessages.served(this).isPresent()",
+     "getCallingPackage() == null"),
+    ("types", MMS, TYPES, "the system is told the part", "getCallingPackage() == null || TripwireMessages.served(this).isPresent()",
+     "TripwireMessages.served(this).isPresent()"),
+    ("types", MMS, TYPES, "a neighbour is told no part", "getCallingPackage() == null || TripwireMessages",
+     "org.oblivios.tripwire.decoy.TripwireDecoy.callingPackage(this) == null || TripwireMessages"),
+    ("types", MMS, TYPES, "no app is told a part", "if (getCallingPackage() == null || TripwireMessages.served(this).isPresent()) {",
+     "if (true) {"),
 
     *(("messages", file, "messagesOf.*", f"the {what} of the owner answer", f"ask(this, decoy.get().{name}, ", "ask(this, this, ")
       for file, what, name in ((SMS, "text messages", "sms"), (MMS, "MMS messages", "mms"), (THREADS, "conversations", "both"))),

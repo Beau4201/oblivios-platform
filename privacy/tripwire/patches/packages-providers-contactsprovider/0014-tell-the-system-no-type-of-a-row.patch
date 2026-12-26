@@ -1,0 +1,87 @@
+From d930581972d0ccaf37c80ae619bcadb76aaec9ae Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 03:10:48 +0100
+Subject: [PATCH] tripwire: tell the system no type of a contact row
+ (TW2-REV-38)
+
+The system asks getType for the intent of any app: for the share screen, the
+open-with screen, a shortcut and a start in a task fragment. The transport clears
+the name of a caller with GET_ANY_PROVIDER_TYPE, and a caller without a name was
+told the type of the real row. An app with one activity per type saw which of
+them was started, and so learned the kind of a row that it may not read.
+
+The check for a caller without a name moves from getTypeAnonymous into getType,
+which both the anonymous question and that of the system reach (ADR-530, amended
+by the owner on 2026-12-26). The answer is null, that of an unused id, with
+Tripwire on or off.
+
+Consumers: getType is called by ContentProvider.Transport, openTypedAssetFile of
+the base class (keeps the name of the caller) and ProfileProvider (hands to it).
+getTypeAnonymous is no longer overridden: the default hands to getType, without a
+name. isTypeOfRow is static and read by getType only; the LegacyApiSupport objects
+of initForDefaultLocale and TripwirePeople do not matter to it. The Contacts app
+states the type itself (QuickContactActivity, DataAction). testEmailCrud asks in
+the process of the provider, so without a name, and now expects null.
+Same pattern: MmsProvider for mms/part/<id>, in its own commit. CallLogProvider,
+the voicemail tables, the call composer, the picker sessions, PeopleProvider and
+DumpFileProvider answer from the address alone.
+Doors: getType, getTypeAnonymous, openTypedAssetFile.
+States: before, while and after an app is served the system is told null; an app
+with the uid of the provider has a name and is told the type.
+Failures: none added; the check reads no database.
+Tests: PeopleTwinTest in the package decoy-provider, on the real provider.
+testEmailCrud is not run: it needs a module build.
+---
+ .../providers/contacts/ContactsProvider2.java   | 17 +++++++----------
+ .../contacts/LegacyContactsProviderTest.java    |  3 ++-
+ 2 files changed, 9 insertions(+), 11 deletions(-)
+
+diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
+index 9e8b189..ec721cd 100644
+--- a/src/com/android/providers/contacts/ContactsProvider2.java
++++ b/src/com/android/providers/contacts/ContactsProvider2.java
+@@ -10568,6 +10568,13 @@ public class ContactsProvider2 extends AbstractContactsProvider
+     @Override
+     public String getType(Uri uri) {
+         final int match = sUriMatcher.match(uri);
++        // ObliviOS (ADR-530): a caller without a name is one that may not read the row, or the system,
++        // which asks for an intent of any app. Neither is told what the row holds, with or without
++        // Tripwire: the answer is that of an unused id. Not TripwireDecoy.callingPackage, which has no
++        // name for an app with the uid of this provider; the provider does not ask itself for a type.
++        if (getCallingPackage() == null && (match == DATA_ID || LegacyApiSupport.isTypeOfRow(uri))) {
++            return null;
++        }
+         switch (match) {
+             case CONTACTS:
+                 return Contacts.CONTENT_TYPE;
+@@ -10670,16 +10677,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         }
+     }
+ 
+-    /**
+-     * ObliviOS (ADR-530): who may not read a row is not told what it holds, with or without
+-     * Tripwire: the answer is that of an unused id.
+-     */
+-    @Override
+-    public String getTypeAnonymous(Uri uri) {
+-        return sUriMatcher.match(uri) == DATA_ID || LegacyApiSupport.isTypeOfRow(uri)
+-                ? null : super.getTypeAnonymous(uri);
+-    }
+-
+     private static String[] getDefaultProjection(Uri uri, boolean restrictDataProjection) {
+         final int match = sUriMatcher.match(uri);
+         switch (match) {
+diff --git a/tests/src/com/android/providers/contacts/LegacyContactsProviderTest.java b/tests/src/com/android/providers/contacts/LegacyContactsProviderTest.java
+index 87eed2a..2bd2f80 100644
+--- a/tests/src/com/android/providers/contacts/LegacyContactsProviderTest.java
++++ b/tests/src/com/android/providers/contacts/LegacyContactsProviderTest.java
+@@ -258,7 +258,8 @@ public class LegacyContactsProviderTest extends BaseContactsProvider2Test {
+         values.put(ContactMethods.ISPRIMARY, 1);
+         Uri emailUri1 = mResolver.insert(ContactMethods.CONTENT_URI, values);
+ 
+-        assertEquals(ContactMethods.CONTENT_EMAIL_ITEM_TYPE, mResolver.getType(emailUri1));
++        // ObliviOS (ADR-530): asked in the process of the provider, so without a name
++        assertNull(mResolver.getType(emailUri1));
+ 
+         assertStoredValues(ContactMethods.CONTENT_URI,
+                 ContactMethods._ID + "=" + ContentUris.parseId(emailUri1), null, values);

@@ -94,8 +94,18 @@ public final class ServedApp {
     /** What the app gets, from the real rows or from the decoy. */
     public static <T> T as(ContentProvider provider, boolean served, Call<T> call) throws Exception {
         sServed = served;
-        ShadowBinder.setCallingUid(APP);
-        AttributionSource app = new AttributionSource.Builder(APP).setPackageName(NAME).build();
+        return as(provider, APP, NAME, call);
+    }
+
+    /** What an app with the uid of the provider gets, as the MMS service has that of the messages. */
+    public static <T> T asNeighbour(ContentProvider provider, Call<T> call) throws Exception {
+        shadowOf(RuntimeEnvironment.getApplication().getPackageManager()).setPackagesForUid(Process.myUid(), "org.example.neighbour");
+        return as(provider, Process.myUid(), "org.example.neighbour", call);
+    }
+
+    private static <T> T as(ContentProvider provider, int uid, String name, Call<T> call) throws Exception {
+        ShadowBinder.setCallingUid(uid);
+        AttributionSource app = new AttributionSource.Builder(uid).setPackageName(name).build();
         Object before = ReflectionHelpers.callInstanceMethod(ContentProvider.class, provider, "setCallingAttributionSource",
                 ClassParameter.from(AttributionSource.class, app));
         try {
@@ -109,10 +119,22 @@ public final class ServedApp {
 
     /** The type that the activity manager hands to an app which cannot reach the provider: the provider is told no name. */
     public static String typeForNobody(ContentProvider provider, String uri) throws Exception {
+        return typeForSystem(uri, answer -> provider.getIContentProvider().getTypeAnonymousAsync(Uri.parse(uri), answer));
+    }
+
+    /** The type that the system finds for an intent of any app: for a share screen, a shortcut or a start in a task fragment. */
+    public static String typeForSystem(ContentProvider provider, String uri) throws Exception {
+        AttributionSource system = new AttributionSource.Builder(Process.SYSTEM_UID).setPackageName("android").build();
+        return typeForSystem(uri, answer -> provider.getIContentProvider().getTypeAsync(system, Uri.parse(uri), answer));
+    }
+
+    private interface Question { void ask(RemoteCallback answer) throws Exception; }
+
+    private static String typeForSystem(String uri, Question question) throws Exception {
         Bundle[] answer = new Bundle[1];
         ShadowBinder.setCallingUid(Process.SYSTEM_UID);
         try {
-            provider.getIContentProvider().getTypeAnonymousAsync(Uri.parse(uri), new RemoteCallback(result -> answer[0] = result));
+            question.ask(new RemoteCallback(result -> answer[0] = result));
         } finally {
             ShadowBinder.setCallingUid(Process.myUid());
         }
