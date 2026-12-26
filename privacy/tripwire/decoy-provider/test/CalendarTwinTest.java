@@ -367,7 +367,7 @@ public class CalendarTwinTest {
         writes.put("batch", () -> app.applyBatch(batch(rows.get(2), 12345)));
         int changed = sameWrites(writes);
         for (String uri : uris) mTwin.compare(uri, null, null, null, null);
-        assertTrue(ask(true, CALENDAR + "events").rows().size() > 5);
+        assertTrue(ask(true, "events").rows().size() > 5);
         writes.clear();
         for (String uri : uris) writes.put("delete " + uri, () -> app.delete(Uri.parse(uri), null, null));
         changed += sameWrites(writes);
