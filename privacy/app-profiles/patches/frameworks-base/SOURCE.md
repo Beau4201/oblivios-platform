@@ -83,16 +83,16 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | `0073-tell-nothing-of-a-space-by-an-app-of-the-image.patch` | `AP-AUD-57` | Repairs `private-space` `0068`: `com.android.privatespace` is in the image and installed only in a Private Space. Without a space the package manager answers for it; with one the gate hid it, so any app that names it in `<queries>` learned that there is a space. An app of the image never counts as held only by a hidden user. Same host test, red on the code before it. Not landed, not built. |
 | `0074-let-a-hidden-user-change-nothing-in-the-app-lists.patch` | `AP-AUD-56` | In both app lists of SettingsLib (`AppListRepository`, `ApplicationsState`) a locked Private Space decided what the owner saw: an app that a second user and the space hold was missing, one that the owner had archived too, and the older list named an app that only the space has archived. New class `HiddenUsers` holds the rule once: a locked Private Space, and each space and slot of another owner, takes no app out of a list and puts none in. Host test `settings-apps/test`: every way in which five users can hold an app, against the same phone without the hidden users; red on the code before it. Not landed, not built. |
 | `0075-ask-once-whether-a-user-has-an-app.patch` | `AP-AUD-56` | `HiddenUsers` asks with one flag; the second did nothing. Same host test. Not landed, not built. |
+| `0076-give-the-users-that-a-screen-may-count.patch` | `AP-AUD-58` | `HiddenUsers.getShownUsers` gives the users that a screen may count: `getUsersForUiDisplay` without a hidden user. That list itself leaves users out only while the decoy is in front. Used by `packages-apps-settings` `0023`, which does not compile without it. Not landed, not built. |
 
 The host tests run with `package-installer/test/run.sh <frameworks/base>` (`0068` to `0070`),
 `package-manager/test/run.sh <frameworks/base>` (`0071` to `0073`) and `settings-apps/test/run.sh <Settings> <frameworks/base>`
-(`0074`, `0075` and `packages-apps-settings` `0020` to `0022`); a last argument picks tests by name. `mutate.py` beside each breaks the
-code in one place at a time and expects a red test. Not finished: the mutants of `ComputerEngine` and of `settings-apps` have
-never run, and those of `package-installer` not since the assertion for the one that survived (35 of 36) was changed.
+(`0074` to `0076` and `packages-apps-settings` `0020` to `0023`); a last argument picks tests by name. `mutate.py` beside each breaks the
+code in one place at a time and expects a red test: 36 of 36, 27 of 27 and 38 of 38 `[measured]` 2026-12-26.
 
 ## Open after the fourth round (2026-12-25)
 
-No reader has read `0068` to `0075`. The rows are in the App Profiles audit of the foundation repository. What stays after `0054` to `0075`:
+No reader has read `0068` to `0076`. The rows are in the App Profiles audit of the foundation repository. What stays after `0054` to `0076`:
 
 - `0061`: a profile of an earlier build is closed when its owner had switched off both scopes, when its mark cannot be set, or
   when system_server dies between the first boot and the queued write of the marks (ADR-531). A build before `0061` reads a store

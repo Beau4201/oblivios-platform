@@ -91,10 +91,10 @@ It made the result of `DeleteAppProfileActivity` the one of a refused uninstall,
 PackageInstaller forwarded it to the app that asked. That screen asks by itself since `frameworks-base` `0057` and forwards
 nothing, so the patch was taken out before it landed.
 
-## What Settings tells of a hidden user: patches `0020` to `0022` (2026-12-25)
+## What Settings tells of a hidden user: patches `0020` to `0023` (2026-12-25, 2026-12-26)
 
-A hidden user is a locked Private Space, and each Private Space or slot of another owner (ADR-534). The three ask `HiddenUsers` of
-SettingsLib and do not compile without `frameworks-base` `0074`. Base `c1069a0a70f`; not landed, not built, not read by a reader.
+A hidden user is a locked Private Space, and each Private Space or slot of another owner (ADR-534). The four ask `HiddenUsers` of
+SettingsLib and do not compile without `frameworks-base` `0074`, and `0023` not without `0076`. Base `c1069a0a70f`; not landed, not built, not read by a reader.
 
 - `0020` (`AP-AUD-52`): "Uninstall for all users" in App Info was offered to another administrator because the owner's open Private
   Space or a slot has the app; the older page counted a locked space for the owner as well. `Utils.shouldHideUser` asks the one
@@ -104,9 +104,17 @@ SettingsLib and do not compile without `frameworks-base` `0074`. Base `c1069a0a7
   compiled by the host test and not run.
 - `0022` (`AP-AUD-54`): the number in "See all apps" counted a locked space, and an app that only a profile has twice. The
   difference with the list told that there is a space and how many apps it has. It counts what the list shows.
+- `0023` (`AP-AUD-58`): "Add account" told the account app that the phone has several users when the only other one is a locked
+  space. The same count switched off the uninstall button of an archived app, offered the removal for all users on the old App Info
+  page, marked a Wi-Fi network as shared or as somebody else's, showed the fields for sharing and chose the words of the VPN row.
+  All take the users that the screen may tell of; the account app hears of no open space, slot or decoy either. With only a locked
+  space beside the owner, the owner may edit and share a network that the space made. `WifiConfigController2` and
+  `WifiDetailPreferenceController2` are compiled by the host test and not run. Three mocks of the upstream test
+  `AppInfoDashboardFragmentTest` follow the new call; that test was not run. A page that is open when the space is locked keeps its
+  text until it is shown again.
 
 Host test `privacy/app-profiles/settings-apps/test/run.sh <Settings> <frameworks/base>` on the real classes (Robolectric): red on the
-code before each patch, `10 of 10` with all of them. Its `mutate.py` has never run.
+code before each patch, `15 of 15` with all of them, and `mutate.py` kills 38 of 38 `[measured]` 2026-12-26.
 
 ## Apply
 

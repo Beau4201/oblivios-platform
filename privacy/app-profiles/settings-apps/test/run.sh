@@ -30,12 +30,16 @@ failed() {
 # The build moves the flags to another package (jarjar), and so does this. A class that the sources do not have is that of the build.
 java=() kotlin=()
 for f in "$APP"/{Utils.java,applications/{AppCounter.java,appinfo/AppInfoDashboardFragment.java,intentpicker/AppLaunchApiScreen.kt}} \
+    "$APP"/{applications/appinfo/AppButtonsPreferenceController.java,network/VpnPreferenceController.java} \
+    "$APP"/wifi/{WifiUtils.java,WifiEntryPreference.java,WifiConfigController2.java,details2/WifiDetailPreferenceController2.java} \
     "$APP"/spa/app/appinfo/{PackageInfoPresenter.kt,AppInfoSettingsMoreOptions.kt} \
     "$LIB"/src/com/android/settingslib/applications/{ApplicationsState.java,HiddenUsers.java} \
     "$LIB"/SpaPrivileged/src/com/android/settingslib/spaprivileged/model/app/AppListRepository.kt; do
     [ -e "$f" ] || continue
     to=$OUT/src/${f##*/}
-    sed -E 's/(^|[^.a-zA-Z])(android\.[a-z.]+\.Flags)\b/\1com.android.internal.hidden_from_bootclasspath.\2/g' "$f" > "$to"
+    # The Java of the host has no Inet4Address.ANY.
+    sed -E -e 's/(^|[^.a-zA-Z])(android\.[a-z.]+\.Flags)\b/\1com.android.internal.hidden_from_bootclasspath.\2/g' \
+        -e 's/\bInet4Address\.ANY\b/android.net.InetAddresses.parseNumericAddress("0.0.0.0")/' "$f" > "$to"
     case $f in *.java) java+=("$to") ;; *) kotlin+=("$to") ;; esac
 done
 if [ ${#java[@]} -gt 0 ]; then

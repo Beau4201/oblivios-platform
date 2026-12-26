@@ -1,0 +1,58 @@
+From 62e58407f72b08d4059ee91a9bccae29770d455a Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 03:26:45 +0100
+Subject: [PATCH] app-profiles: give the users that a screen may count
+ (AP-AUD-58)
+
+getUsersForUiDisplay leaves users out only while the decoy is in front, so a
+screen that took its size counted a locked Private Space. getShownUsers is that
+list without the hidden users, by the rule that is here already.
+
+Not in UserManagerService: its list follows the user in front and not the user
+of the process, and the storage pages and SystemUI take it too.
+
+Consumers: getShownUsers is new; Settings calls it in the commit of the same
+finding there.
+Same pattern: isHidden is asked by HiddenUsers itself and by
+Settings Utils.shouldHideUser. isHiddenModule and getHiddenSystemModules are
+about modules of the system and not about users.
+Doors: hides and hidesApp answer from the users that were read once; isHidden
+answers for one user. All three have the same rule.
+States: a space that is locked, open or gone; a slot; another owner; the decoy
+in front, which gets itself only.
+Kept: nothing is stored.
+Failures: a user that goes during the count is hidden, as isHidden says.
+Test: privacy/app-profiles/settings-apps/test, the five tests of AP-AUD-58.
+---
+ .../settingslib/applications/HiddenUsers.java     | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
+index 0a0e604..3a2e9ad 100644
+--- a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
++++ b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
+@@ -43,6 +43,21 @@ public final class HiddenUsers {
+                 && !um.isSameProfileGroup(UserHandle.myUserId(), info.id);
+     }
+ 
++    /**
++     * The users that a screen may count or name. While the decoy of Duress Unlock is in front that
++     * is the decoy alone. Only a profile is ever hidden, so the others cost no further question.
++     */
++    @NonNull
++    public static List<UserInfo> getShownUsers(@NonNull UserManager um) {
++        final List<UserInfo> shown = new ArrayList<>();
++        for (UserInfo user : um.getUsersForUiDisplay(true /* excludeDying */)) {
++            if (!user.isProfile() || !isHidden(um, user.getUserHandle())) {
++                shown.add(user);
++            }
++        }
++        return shown;
++    }
++
+     public boolean hides(int userId) {
+         return mHidden.contains(userId);
+     }
+-- 
+2.47.3
+

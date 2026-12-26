@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Mutation check of the rule for hidden users in Settings and SettingsLib (ADR-534): every mutant must make a test of run.sh fail.
 Usage: mutate.py <packages/apps/Settings with the patches> <frameworks/base with the patches>. About 20 s for each mutant.
-AppLaunchApiScreen is compiled by run.sh and not run, so it has no mutant."""
+AppLaunchApiScreen, WifiConfigController2 and WifiDetailPreferenceController2 are compiled by run.sh and not run, so they have no mutant."""
 import pathlib
 import shutil
 import subprocess
@@ -44,6 +44,23 @@ MUTANTS = [
     (APP + "applications/AppCounter.java", "an app of a hidden user counts", " && !hiddenUsers.hidesApp(info.packageName)", ""),
     (APP + "applications/AppCounter.java", "an app of others counts at once", "ofOthers.add(info);\n                    continue;", ""),
     (APP + "applications/AppCounter.java", "an app of others never counts", "ofOthers.add(info);\n", ""),
+    (RULE, "a hidden user is in the number of users", "!user.isProfile() || !isHidden(um, user.getUserHandle())", "true"),
+    (RULE, "no profile is in the number of users", "!user.isProfile() || !isHidden(um, user.getUserHandle())", "!user.isProfile()"),
+    (RULE, "the decoy is told of the owner", "um.getUsersForUiDisplay(true /* excludeDying */)", "um.getAliveUsers()"),
+    (APP + "Utils.java", "an account app is told of an open space", "!user.isPrivateProfile() && ", ""),
+    (APP + "Utils.java", "an account app is told of a slot", " && !user.isAppSlotProfile()", ""),
+    (APP + "Utils.java", "an account app is told of the decoy",
+     "\n                        && !UserManager.USER_TYPE_FULL_OBLIVIOS_DECOY.equals(user.userType)", ""),
+    (APP + "applications/appinfo/AppButtonsPreferenceController.java", "the uninstall button counts all",
+     "HiddenUsers.getShownUsers(mUserManager)", "mUserManager.getUsers()"),
+    (APP + "applications/appinfo/AppInfoDashboardFragment.java", "the old menu of an archived app counts all",
+     "HiddenUsers.getShownUsers(mUserManager)", "mUserManager.getUsers()"),
+    (APP + "network/VpnPreferenceController.java", "the VPN of a hidden user counts",
+     "HiddenUsers.getShownUsers(userManager)", "userManager.getUsers()"),
+    (APP + "wifi/WifiEntryPreference.java", "the shared badge counts all",
+     "HiddenUsers.getShownUsers(userManager)", "userManager.getUsersForUiDisplay(true)"),
+    (APP + "wifi/WifiUtils.java", "the owner of a network counts all",
+     "HiddenUsers.getShownUsers(userManager)", "userManager.getUsersForUiDisplay(true)"),
 ]
 
 

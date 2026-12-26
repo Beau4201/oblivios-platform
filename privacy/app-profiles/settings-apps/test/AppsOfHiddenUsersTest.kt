@@ -1,5 +1,7 @@
 package com.android.settings
 
+import android.app.admin.DevicePolicyManager
+import android.app.admin.IDevicePolicyManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ApplicationInfo
@@ -7,20 +9,31 @@ import android.content.pm.IPackageManager
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.ParceledListSlice
+import android.content.pm.Signature
 import android.content.pm.UserInfo
 import android.content.pm.UserProperties
+import android.net.IVpnManager
+import android.net.VpnManager
+import android.net.wifi.WifiConfiguration
 import android.os.HandlerThread
 import android.os.IUserManager
 import android.os.UserHandle
 import android.os.UserManager
 import android.util.SparseArray
+import com.android.internal.net.VpnConfig
 import com.android.settings.applications.AppCounter
+import com.android.settings.applications.appinfo.AppButtonsPreferenceController
 import com.android.settings.applications.appinfo.AppInfoDashboardFragment
+import com.android.settings.network.VpnPreferenceController
 import com.android.settings.spa.app.appinfo.PackageInfoPresenter
+import com.android.settings.wifi.WifiEntryPreference
+import com.android.settings.wifi.WifiUtils
 import com.android.settingslib.applications.ApplicationsState
 import com.android.settingslib.applications.HiddenUsers
 import com.android.settingslib.applications.InterestingConfigChanges
 import com.android.settingslib.spaprivileged.model.app.IPackageManagers
+import com.android.settingslib.widget.ActionButtonsPreference
+import com.android.wifitrackerlib.WifiEntry
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
 import kotlin.coroutines.Continuation
@@ -44,6 +57,9 @@ const val SPACE = 11
 const val WORK = 12
 const val SLOT = 13
 val USERS = listOf(OWNER, SECOND, SPACE, WORK, SLOT)
+/** The decoy of Duress Unlock, only in the tests of the number of users. */
+const val DECOY = 14
+val FULL_USERS = listOf(OWNER, SECOND, DECOY)
 
 const val ANY_USER = PackageManager.MATCH_ANY_USER.toLong()
 const val GONE_TOO = PackageManager.MATCH_ARCHIVED_PACKAGES or PackageManager.MATCH_UNINSTALLED_PACKAGES.toLong()
@@ -66,16 +82,21 @@ class Phone(val own: Int, val locked: Boolean, there: List<App>, private val use
     /** The same phone, on which the users that are hidden now were never made. */
     fun withoutHiddenUsers() = Phone(own, locked, apps.values.toList(), users.filter(::isShown))
 
-    fun parent(user: Int) = if (user == SECOND) SECOND else OWNER
+    fun parent(user: Int) = if (user in FULL_USERS) user else OWNER
     fun isOfAnotherOwner(user: Int) = (user == SPACE || user == SLOT) && parent(user) != parent(own)
     /** Whom Settings of [own] may tell of. */
     fun isShown(user: Int) = !isOfAnotherOwner(user) && !(user == SPACE && locked)
 
     fun info(user: Int) = UserInfo(user, "", null,
-        (if (user == OWNER || user == SECOND) UserInfo.FLAG_FULL or UserInfo.FLAG_ADMIN else UserInfo.FLAG_PROFILE) or
-            // With the space the other profiles are quiet too, and those stay on the screen.
-            (if (locked && user != OWNER && user != SECOND) UserInfo.FLAG_QUIET_MODE else 0),
         when (user) {
+            DECOY -> UserInfo.FLAG_FULL
+            in FULL_USERS -> UserInfo.FLAG_FULL or UserInfo.FLAG_ADMIN
+            else -> UserInfo.FLAG_PROFILE
+        } or
+            // With the space the other profiles are quiet too, and those stay on the screen.
+            (if (locked && user !in FULL_USERS) UserInfo.FLAG_QUIET_MODE else 0),
+        when (user) {
+            DECOY -> UserManager.USER_TYPE_FULL_OBLIVIOS_DECOY
             OWNER -> UserManager.USER_TYPE_FULL_SYSTEM
             SPACE -> UserManager.USER_TYPE_PROFILE_PRIVATE
             WORK -> UserManager.USER_TYPE_PROFILE_MANAGED
@@ -146,6 +167,9 @@ class Users(private val phone: Phone, context: Context) : UserManager(context, r
     override fun getProfiles(userId: Int) = aliveUsers.filter { phone.parent(it.id) == phone.parent(userId) }
     override fun getProfileIdsWithDisabled(userId: Int) = getProfiles(userId).map { it.id }.toIntArray()
     override fun getAliveUsers() = phone.alive()
+    override fun getUsers() = phone.alive()
+    override fun getUsersForUiDisplay(excludeDying: Boolean) = aliveUsers.filter { phone.own != DECOY || it.id == DECOY }
+    override fun isAdminUser() = isUserAdmin(phone.own)
     override fun getUserInfo(userId: Int) = aliveUsers.find { it.id == userId }
     override fun isUserAdmin(userId: Int) = getUserInfo(userId)!!.isAdmin
     override fun isSameProfileGroup(userId: Int, otherUserId: Int) = phone.parent(userId) == phone.parent(otherUserId)
@@ -167,6 +191,27 @@ class Packages(private val phone: Phone, context: Context) :
 fun <T> refuse(type: Class<T>): T = type.cast(Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, _ ->
     if (method.name == "asBinder") android.os.Binder() else throw AssertionError("not modelled: ${type.simpleName}.${method.name}")
 })!!
+
+/** Made without a constructor, for the uninstall button of [AppButtonsPreferenceController]. */
+class Page : SettingsActivity() {
+    override fun getResources(): android.content.res.Resources = RuntimeEnvironment.getApplication().resources
+}
+
+class Buttons(context: Context) : ActionButtonsPreference(context) {
+    var uninstall: Boolean? = null
+    override fun setButton2Enabled(isEnabled: Boolean): ActionButtonsPreference {
+        uninstall = isEnabled
+        return this
+    }
+}
+
+/** Made without a constructor. */
+class SharedNetwork : WifiEntry(TODO(), TODO(), TODO(), false) {
+    override fun getWifiConfiguration() = ObjenesisStd().newInstance(WifiConfiguration::class.java).apply {
+        shared = true
+        creatorUid = UserHandle.getUid(SPACE, 1000)
+    }
+}
 
 /** Settings tells of no app that only a user has whom it hides, and what a hidden user has changes no answer: ADR-534. */
 @RunWith(RobolectricTestRunner::class)
@@ -245,6 +290,93 @@ class AppsOfHiddenUsersTest {
             assertEquals("$where, ${app.name}: users", app.held.count { (user, how) -> phone.isShown(user) && how == Held.INSTALLED },
                 call(number, page, app.name))
         }
+    }
+
+    /** AP-AUD-58: every set of users, on a phone where the user in front has archived one app. */
+    private fun everySetOfUsers(check: (Phone, List<Int>, String) -> Unit) {
+        val sets = (USERS + DECOY).fold(listOf(listOf<Int>())) { all, user -> all + all.map { it + user } }
+        for (own in FULL_USERS) for (locked in listOf(true, false)) for (users in sets.filter { OWNER in it && own in it }) {
+            ShadowProcess.setUid(UserHandle.getUid(own, 1000))
+            val phone = Phone(own, locked, listOf(App("app", mapOf(own to Held.ARCHIVED))), users)
+            check(phone, if (own == DECOY) listOf(DECOY) else users.filter(phone::isShown),
+                "user $own in front of $users, space locked: $locked")
+        }
+    }
+
+    private fun field(target: Any, name: String, value: Any?) {
+        val type = generateSequence<Class<*>>(target.javaClass) { it.superclass }.first { type -> type.declaredFields.any { it.name == name } }
+        set(target, type, name to value)
+    }
+
+    private fun entry(phone: Phone) = bare(ApplicationsState.AppEntry::class.java).also { it.info = phone.query("app", phone.own, GONE_TOO)!! }
+
+    private fun packageInfo(phone: Phone) = PackageInfo().apply {
+        packageName = "app"
+        applicationInfo = entry(phone).info
+    }
+
+    /** No administrator, no owner of the device or of a profile. */
+    private fun policy(phone: Phone) = DevicePolicyManager(phone.context,
+        Proxy.newProxyInstance(javaClass.classLoader, arrayOf(IDevicePolicyManager::class.java)) { _, method, _ ->
+            when (method.name) {
+                "packageHasActiveAdmins", "isUninstallInQueue" -> false
+                "getDeviceOwnerUserId" -> UserHandle.USER_NULL
+                "getProfileOwnerAsUser" -> null
+                else -> throw AssertionError("not modelled: ${method.name}")
+            }
+        } as IDevicePolicyManager)
+
+    /** An app that takes accounts is told of users that anyone may know of, also when the space is open: it is not the owner. */
+    @Test
+    fun accountAppIsToldOfOrdinaryUsersOnly() = everySetOfUsers { phone, _, where ->
+        assertEquals("$where: the account app is told of several users",
+            phone.own != DECOY && phone.alive().count { it.id in listOf(OWNER, SECOND, WORK) } > 1, Utils.hasMultipleUsers(phone.context))
+    }
+
+    @Test
+    fun uninstallButtonCountsNoHiddenUser() = everySetOfUsers { phone, shown, where ->
+        val lib = com.android.settingslib.Utils::class.java
+        set(lib, lib, "sSystemSignature" to arrayOf<Signature?>(null), *listOf("sPermissionControllerPackageName",
+            "sServicesSystemSharedLibPackageName", "sSharedSystemSharedLibPackageName", "sPackageInstallerPackageName",
+            "sDefaultWebViewPackageName").map { it to "of the system" }.toTypedArray())
+        val page = bare(AppButtonsPreferenceController::class.java)
+        val buttons = bare(Buttons::class.java)
+        for ((name, value) in listOf("mAppEntry" to entry(phone), "mPackageInfo" to packageInfo(phone), "mPackageName" to "app",
+            "mUserManager" to phone.userManager, "mPm" to phone.context.packageManager, "mDpm" to policy(phone), "mActivity" to bare(Page::class.java),
+            "mButtonsPref" to buttons, "mHomePackages" to HashSet<String>(), "mContext" to phone.context, "mUserId" to phone.own)) field(page, name, value)
+        call(AppButtonsPreferenceController::class.java.getDeclaredMethod("updateUninstallButton"), page)
+        assertEquals("$where: the uninstall button is on", shown.size < 2, buttons.uninstall)
+    }
+
+    @Test
+    fun oldMenuOfAnArchivedAppCountsNoHiddenUser() = everySetOfUsers { phone, shown, where ->
+        val page = bare(AppInfoDashboardFragment::class.java)
+        for ((name, value) in listOf("mPackageInfo" to packageInfo(phone), "mPackageName" to "app", "mUserManager" to phone.userManager,
+            "mPm" to phone.context.packageManager, "mDpm" to policy(phone))) field(page, name, value)
+        assertEquals("$where: the old menu offers the removal for all", phone.own != DECOY && shown.size > 1,
+            call(AppInfoDashboardFragment::class.java.getDeclaredMethod("shouldShowUninstallForAll", ApplicationsState.AppEntry::class.java),
+                page, entry(phone)))
+    }
+
+    /** A network that another user made, on a page of the user in front. */
+    @Test
+    fun sharedNetworkCountsNoHiddenUser() = everySetOfUsers { phone, shown, where ->
+        val network = bare(SharedNetwork::class.java)
+        assertEquals("$where: the network is somebody else's", shown.size > 1, !WifiUtils.isCurrentUserNetworkOwner(network, phone.context))
+        val row = bare(WifiEntryPreference::class.java)
+        field(row, "mContext", phone.context)
+        field(row, "mWifiEntry", network)
+        assertEquals("$where: the network is marked as shared", shown.size > 1,
+            call(WifiEntryPreference::class.java.getDeclaredMethod("displaySharedIcon"), row))
+    }
+
+    @Test
+    fun numberOfVpnsCountsNoHiddenUser() = everySetOfUsers { phone, shown, where ->
+        val everyUserHasOne = object : VpnManager(phone.context, refuse(IVpnManager::class.java)) {
+            override fun getVpnConfig(userId: Int) = VpnConfig()
+        }
+        assertEquals("$where: VPNs", shown.size, call(VpnPreferenceController::class.java.getDeclaredMethod("getNumberOfNonLegacyVpn",
+            UserManager::class.java, VpnManager::class.java), bare(VpnPreferenceController::class.java), phone.userManager, everyUserHasOne))
     }
 
     private fun appInfo(phone: Phone, name: String): Boolean {
