@@ -164,6 +164,11 @@ of "patch 00NN" use the landed numbers, mapped here:
 | `frameworks/base` | `0003` a recycled segmented-button row gets its own button styling back (`AIR-AUD-26`), authored on `frameworks/base` `b1aa45c41e52` | `3f2bbb0fdb`, landed 2026-12-24 |
 | `packages/apps/Settings` | `0001` | `0001` |
 
+The hashes above are those of the phones' build tree. The local emulator tree has the same work since 2026-12-26
+(`git am -3` on `oblivios-phase-c-emulator`, the patch ids equal to the files here): `packages/modules/Bluetooth` `0008` to
+`0020` end at `0896cda1823b`, `frameworks/base` `0003` is `a238fd66a37e`, and `vendor/oblivios/airpods` is a copy of this
+package from commit `20361c5f` (`69a6b45`).
+
 The squashed `0001` of `packages/modules/Bluetooth` does not contain the interop feature and the
 unscoped SDP hooks of the first landed patch: the fourth landed patch removed them, so they are not in
 the end state.
