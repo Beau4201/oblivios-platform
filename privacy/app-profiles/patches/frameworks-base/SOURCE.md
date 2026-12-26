@@ -101,12 +101,12 @@ beside each breaks the code in one place at a time and expects a red test: 36 of
 ## Open after the fourth round (2026-12-26)
 
 A reader has read `0068` to `0076` and found `AP-AUD-61` to `64`, and `0077` to `0081` and found `AP-AUD-78` to `80`; `0082` to `0084`
-repair these three, and no reader has read them. The rows are in the App Profiles audit of the foundation repository. What stays after
+repair these three; a reader has read them and found `AP-AUD-83`, open. The rows are in the App Profiles audit of the foundation repository. What stays after
 `0054` to `0084`:
 
 - `0081`: that some admin has set the rule can still be seen in the padlock, because the rule holds for the whole phone.
-- `0084`: a list that was read before the removal of a user can hold the name of an app that only that user had, until it loads again
-  (`hidesApp` asks the package manager, which no longer knows the app).
+- `0084` (`AP-AUD-83`): a list that is read during the removal of a user, or was read before it, can hold the name of an app that only that
+  user had, until it loads again: `hidesApp` asks the hidden users that it knows, and a user that is going is not among them.
 - `0061`: a profile of an earlier build is closed when its owner had switched off both scopes, when its mark cannot be set, or
   when system_server dies between the first boot and the queued write of the marks (ADR-531). A build before `0061` reads a store
   of version 2 as empty: after a downgrade the profiles have fallback names.

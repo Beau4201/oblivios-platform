@@ -157,7 +157,7 @@ screen was not measured.
 
 ## Repairs of the sixth reading: patches `0039` to `0041` (2026-12-26)
 
-Base: the state after `0038`. Not landed, not built, not read by a reader.
+Base: the state after `0038`. Not landed, not built. A reader has read them on 2026-12-26 and found no defect in them.
 
 - `0039` (`AP-AUD-81`, repairs `0037`): the page of trusted credentials makes its groups once, and a load only fills their lists. Before it, the
   load put a group for the locked space back, and a work profile or slot with a higher id lost its certificates on that page. A load that
