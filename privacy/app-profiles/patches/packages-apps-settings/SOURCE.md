@@ -170,7 +170,7 @@ Base: the state after `0038`. A reader has read them on 2026-12-26 and found no 
   that patch and without this one the row of the removed users is gone.
 
 Host test `privacy/app-profiles/settings-apps/test/run.sh <Settings> <frameworks/base>` on the real classes (Robolectric): red on the
-code before each patch, `60 of 60` with all of them, and `mutate.py` kills all 101 `[measured]` 2026-12-26 (24 of them with `frameworks-base` `0085`, 77 before it). It has all sets of users with
+code before each patch, `61 of 61` with all of them, and `mutate.py` kills all 101 `[measured]` 2026-12-26 (24 of them with `frameworks-base` `0085`, 77 before it). It has all sets of users with
 the owner, a second user and the decoy in front, the space locked and open. The upstream tests of these pages, which mock `UserManager`,
 were not run: a mock that has no answer for `getUserInfo` now makes that user hidden.
 

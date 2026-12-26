@@ -399,7 +399,7 @@ class AppsOfHiddenUsersTest {
 
     private fun <T> bare(type: Class<T>) = ObjenesisStd().newInstance(type)
 
-    /** What the rule says of a user and of an app that go away while it is asked, or were never there. */
+    /** What the rule says of a user that goes away while it is asked, or was never there. */
     @Test
     fun nothingIsToldOfAUserThatGoes() {
         ShadowProcess.setUid(1000)
@@ -413,7 +413,13 @@ class AppsOfHiddenUsersTest {
         assertEquals("a user that goes is hidden", true, HiddenUsers.isHidden(going, UserHandle.of(SPACE)))
         // AP-AUD-62: quiet mode answers "no" for an id that no user has, as for one that went a moment ago.
         assertEquals("an id that no user has is hidden", true, HiddenUsers.isHidden(phone.userManager, UserHandle.of(99)))
-        // AP-AUD-83: the only user that had the app went after the rule was made, so nobody has it any more.
+    }
+
+    /** AP-AUD-83: the only user that had the app went after the rule was made, so nobody has it any more. */
+    @Test
+    fun appThatNobodyHasIsNotTold() {
+        ShadowProcess.setUid(1000)
+        val phone = Phone(OWNER, true, EVERY_APP)
         assertEquals("an app that nobody has is hidden", true,
             HiddenUsers(phone.context.packageManager, phone.userManager).hidesApp("org.nowhere"))
     }
