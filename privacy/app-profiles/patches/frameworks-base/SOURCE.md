@@ -97,10 +97,13 @@ beside each breaks the code in one place at a time and expects a red test: 36 of
 
 ## Open after the fourth round (2026-12-26)
 
-A reader has read `0068` to `0076` and found `AP-AUD-61` to `69`; nobody but the author has read `0077` to `0081`. The rows are in the App
-Profiles audit of the foundation repository. What stays after `0054` to `0081`:
+A reader has read `0068` to `0076` and found `AP-AUD-61` to `64`, and `0077` to `0081` and found `AP-AUD-78` to `80`, for which no fix is
+written. The rows are in the App Profiles audit of the foundation repository. What stays after `0054` to `0081`:
 
-- `0081`: that some admin has set the rule can still be seen in the padlock, because the rule holds for the whole phone.
+- `0081`: that some admin has set the rule can still be seen in the padlock, because the rule holds for the whole phone. Beside an admin of
+  the owner the padlock then names neither (`AP-AUD-78`), and the question for the password quality can still name a profile owner in a
+  locked Private Space (`AP-AUD-79`).
+- `0078`: `HiddenUsers.hides` still answers "shown" for a user that was removed before the object was made (`AP-AUD-80`).
 
 - `0061`: a profile of an earlier build is closed when its owner had switched off both scopes, when its mark cannot be set, or
   when system_server dies between the first boot and the queued write of the marks (ADR-531). A build before `0061` reads a store

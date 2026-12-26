@@ -121,9 +121,10 @@ SettingsLib and do not compile without `frameworks-base` `0074`, and `0023` and 
 
 ## Every page that asks for profiles: patches `0026` to `0038` (2026-12-26)
 
-The reader of `0020` to `0025` found six more pages of this kind (`AP-AUD-64` to `69`); the author then read every place in Settings and
-SettingsLib that asks for profiles or for all users, and found `AP-AUD-70` to `76`. All of it is behaviour of AOSP. Base `c1069a0a70f`; `0027`,
-`0028` and `0038` do not compile without `frameworks-base` `0080`. Not landed, not built, read by nobody but the author.
+The reader of `0020` to `0025` found one more page of this kind (`AP-AUD-64`); the author then read every place in Settings and
+SettingsLib that asks for profiles or for all users, and found `AP-AUD-65` to `76`. All of it is behaviour of AOSP. Base `c1069a0a70f`; `0027`,
+`0028` and `0038` do not compile without `frameworks-base` `0080`. Not landed, not built. A reader has read
+them and found `AP-AUD-81` in `0037` and `AP-AUD-82` in `0038`; no fix is written, and `0037` does not land without that of `81`.
 
 - `0026` (`AP-AUD-64`): Memory of the developer options named the apps of a locked space, of a slot of another owner and of a removed user.
 - `0027` (`AP-AUD-65`): the title of the accounts and the switch for automatic sync had the form for several profiles because of a
@@ -140,6 +141,7 @@ SettingsLib that asks for profiles or for all users, and found `AP-AUD-70` to `7
 - `0035` (`AP-AUD-73`): the notification log showed title and text of dismissed notifications of a locked space.
 - `0036` (`AP-AUD-74`): the developer options named the mock location app of a hidden user.
 - `0037` (`AP-AUD-75`): the page of trusted credentials made a group for a locked space, and so gave the owner's certificates a heading.
+  Open (`AP-AUD-81`): the result of the load still has that group, so a work profile or slot with a higher id loses its certificates there.
 
 `settings-apps/test/profile-sites.tsv` holds every file that asks for profiles, for all users or for what all users did, each with a
 decision and its reason: 115 files. `profile_sites.py` compares it with the source, so a new place in a later AOSP fails until somebody
@@ -150,7 +152,7 @@ comes back to the screen, and keeps such a page out of the pictures of recent ap
 not visible, and the broadcast reaches a process in the background late. `PrivateSpacePages` watches every page from the start of
 `SettingsApplication`; the setup of the space is left out, because it locks the space itself. After the
 removal of the space such a page closes too, so Settings closes when the owner removes the space there. What stays: the card of a
-process that has ended stays in recent apps, without a picture; and a page can be seen for a moment before it closes. How it looks on a
+process that has ended stays in recent apps, without a picture, and can open its page again (`AP-AUD-82`); and a page can be seen for a moment before it closes. How it looks on a
 screen was not measured.
 
 Host test `privacy/app-profiles/settings-apps/test/run.sh <Settings> <frameworks/base>` on the real classes (Robolectric): red on the
