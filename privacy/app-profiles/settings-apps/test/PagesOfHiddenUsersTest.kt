@@ -25,17 +25,26 @@ import android.content.pm.UserInfo
 import android.net.INetworkPolicyManager
 import android.net.NetworkPolicyManager
 import android.nfc.cardemulation.ApduServiceInfo
+import android.content.pm.StringParceledListSlice
+import android.database.DataSetObservable
 import android.nfc.cardemulation.CardEmulation
 import android.os.Bundle
+import android.os.IUserManager
+import android.os.RemoteException
 import android.os.UserHandle
 import android.os.UserManager
+import android.security.IKeyChainService
+import android.security.KeyChain
 import android.service.notification.StatusBarNotification
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.BaseAdapter
+import android.widget.BaseExpandableListAdapter
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentHostCallback
@@ -55,15 +64,21 @@ import com.android.settings.nfc.PaymentBackend
 import com.android.settings.notification.BundleManageAppsPreferenceController
 import com.android.settings.notification.NotificationBackend
 import com.android.settings.notification.SummarizationManageAppsPreferenceController
+import com.android.settings.notification.app.AppNotificationSettings
 import com.android.settings.notification.history.NotificationStation
 import com.android.settings.privacy.EnableContentCaptureWithServiceSettingsPreferenceController
 import com.android.settings.users.AutoSyncDataPreferenceController
 import com.android.settings.users.AutoSyncPersonalDataPreferenceController
 import com.android.internal.widget.LockPatternUtils
 import com.android.settingslib.AppItem
+import com.android.settingslib.RestrictedLockUtils
 import com.android.settingslib.RestrictedLockUtilsInternal
+import com.android.settingslib.applications.HiddenUsers
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
+import java.security.KeyStore
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -145,7 +160,33 @@ class ShadowOneLock {
     @Implementation fun isSeparateProfileChallengeEnabled(userId: Int) = false
 }
 
-/** Each page of Settings that walks the profiles, or that asks a service for every user: AP-AUD-64 to AP-AUD-76. */
+/** Each user has one certificate, or the service fails. */
+@Implements(KeyChain::class)
+class ShadowCertificates {
+    companion object {
+        var fails = false
+        private val certificate = (TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+            .apply { init(null as KeyStore?) }.trustManagers.first() as X509TrustManager).acceptedIssuers.first().encoded
+
+        @JvmStatic @Implementation
+        fun bindAsUser(context: Context, user: UserHandle): KeyChain.KeyChainConnection {
+            val service = Proxy.newProxyInstance(IKeyChainService::class.java.classLoader, arrayOf(IKeyChainService::class.java)) { _, method, _ ->
+                if (fails) throw RemoteException()
+                when (method.name) {
+                    "getSystemCaAliases", "getUserCaAliases" -> StringParceledListSlice(listOf("root"))
+                    "getEncodedCaCertificate" -> certificate
+                    "containsCaAlias" -> true
+                    else -> throw AssertionError("not modelled: ${method.name}")
+                }
+            }
+            return ObjenesisStd().newInstance(KeyChain.KeyChainConnection::class.java).also {
+                KeyChain.KeyChainConnection::class.java.getDeclaredField("mService").apply { isAccessible = true }.set(it, service)
+            }
+        }
+    }
+}
+
+/** Each page of Settings that walks the profiles, or that asks a service for every user: AP-AUD-64 to AP-AUD-82. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37], manifest = Config.NONE, application = android.app.Application::class)
 class PagesOfHiddenUsersTest {
@@ -200,6 +241,9 @@ class PagesOfHiddenUsersTest {
                 nonLocalizedLabel = name
                 sourceDir = "/"
             }
+            override fun getPackagesForUid(uid: Int) = if (phone.alive().any { it.id == UserHandle.getUserId(uid) }) arrayOf("app") else null
+            override fun getPackageInfo(name: String, flags: Int) = PackageInfo().apply { packageName = name }
+            override fun getPackageInfoAsUser(name: String, flags: PackageInfoFlags, userId: Int) = getPackageInfo(name, 0)
             override fun getDefaultActivityIcon() = android.graphics.drawable.ColorDrawable()
             override fun getPackagesHoldingPermissions(permissions: Array<String>, flags: Int) = listOf<PackageInfo>()
             override fun resolveActivity(intent: Intent, flags: Int) = ResolveInfo().apply {
@@ -308,8 +352,8 @@ class PagesOfHiddenUsersTest {
 
     // AP-AUD-67
 
-    private fun dataUse(phone: Phone, users: List<Int>, restricted: List<Int>): List<String> {
-        val context = context(phone, Context.NETWORK_POLICY_SERVICE to { it: Context ->
+    private fun dataUse(phone: Phone, users: List<Int>, restricted: List<Int>, manager: UserManager = phone.userManager): List<String> {
+        val context = context(phone, Context.USER_SERVICE to { _ -> manager }, Context.NETWORK_POLICY_SERVICE to { it: Context ->
             NetworkPolicyManager(it, service(INetworkPolicyManager::class.java,
                 "getUidsWithPolicy" to { _ -> restricted.map(::uidOf).toIntArray() }))
         })
@@ -338,6 +382,37 @@ class PagesOfHiddenUsersTest {
         ShadowProcess.setUid(1000)
         val phone = Phone(OWNER, true, listOf(), listOf(OWNER, SPACE))
         assertEquals("rows", true, dataUse(phone, listOf(99), listOf()).any { it.startsWith("${NetworkStats.Bucket.UID_REMOVED} ") })
+    }
+
+    // AP-AUD-80
+
+    /** A user that is not in the set went before the rule was made, and 99 was never there. */
+    @Test
+    fun userThatIsNoLongerThereIsHidden() = everySetOfUsers { phone, where ->
+        val hidden = HiddenUsers(phone.context.packageManager, phone.userManager)
+        for (user in USERS + DECOY + 99) {
+            assertEquals("$where: user $user is hidden", !(user in ids(phone) && phone.isShown(user)), hidden.hides(user))
+        }
+        assertEquals("$where: what is for all users is hidden", false, hidden.hides(UserHandle.USER_ALL))
+    }
+
+    /** The space goes after the page has read the profiles: what it used is that of a removed user, as after the removal. */
+    @Test
+    fun dataUseOfAProfileThatGoesIsThatOfARemovedUser() {
+        ShadowProcess.setUid(1000)
+        val before = Phone(OWNER, true, listOf(), listOf(OWNER, SPACE))
+        val after = Phone(OWNER, true, listOf(), listOf(OWNER))
+        val going = object : UserManager(after.context, refuse(IUserManager::class.java)) {
+            override fun getUserProfiles() = before.userManager.userProfiles
+            override fun getUsers() = after.userManager.users
+            override fun getUsersForUiDisplay(excludeDying: Boolean) = after.userManager.getUsersForUiDisplay(excludeDying)
+            override fun getUserInfo(userId: Int) = after.userManager.getUserInfo(userId)
+            override fun isQuietModeEnabled(user: UserHandle) = after.userManager.isQuietModeEnabled(user)
+            override fun isSameProfileGroup(userId: Int, otherUserId: Int) = after.userManager.isSameProfileGroup(userId, otherUserId)
+        }
+        val rows = listOf("${NetworkStats.Bucket.UID_REMOVED} ${AppItem.CATEGORY_APP} ${100 + SPACE} false", "1000 ${AppItem.CATEGORY_APP} 8 false")
+        assertEquals("rows of data use after the space has gone", rows, dataUse(after, listOf(SPACE), listOf(SPACE)))
+        assertEquals("rows of data use while the space goes", rows, dataUse(after, listOf(SPACE), listOf(SPACE), going))
     }
 
     // AP-AUD-68, AP-AUD-70 and AP-AUD-74
@@ -426,6 +501,138 @@ class PagesOfHiddenUsersTest {
         make(inner("AdapterData\$AliasLoader"), groups)
         val shown = groups.javaClass.getDeclaredField("mCertHoldersByUserId").apply { isAccessible = true }.get(groups) as android.util.SparseArray<*>
         assertEquals("$where: groups of certificates", phone.shownProfiles.sorted(), (0 until shown.size()).map(shown::keyAt))
+    }
+
+    // AP-AUD-81
+
+    @Test
+    @Config(shadows = [ShadowCertificates::class])
+    fun certificatesStayWithTheirProfileAfterEachLoad() = certificates(lastLoadFails = false)
+
+    @Test
+    @Config(shadows = [ShadowCertificates::class])
+    fun sectionsStayAfterALoadThatFails() = certificates(lastLoadFails = true)
+
+    /** The sections of the page after each load, while the space is locked, opened and locked again, and a slot goes. */
+    private fun certificates(lastLoadFails: Boolean) = everySetOfUsers { first, where ->
+        var phone = first
+        // Only the space is quiet, so that the others keep their certificates while it is locked.
+        val users = object : UserManager(first.context, refuse(IUserManager::class.java)) {
+            override fun getUserProfiles() = phone.userManager.userProfiles
+            override fun getUserInfo(userId: Int) = phone.userManager.getUserInfo(userId)
+            override fun getUserProperties(user: UserHandle) = phone.userManager.getUserProperties(user)
+            override fun isSameProfileGroup(userId: Int, otherUserId: Int) = phone.userManager.isSameProfileGroup(userId, otherUserId)
+            override fun isQuietModeEnabled(user: UserHandle) = user.identifier == SPACE && phone.locked
+            override fun isUserUnlocked(userId: Int) = userId in ids(phone) && !isQuietModeEnabled(UserHandle.of(userId))
+        }
+        fun inner(name: String) = Class.forName("com.android.settings.TrustedCredentialsFragment\$$name")
+        fun make(type: Class<*>, vararg args: Any?) =
+            type.declaredConstructors.first { it.parameterCount == args.size }.apply { isAccessible = true }.newInstance(*args)
+        for (tab in Class.forName("com.android.settings.TrustedCredentialsSettings\$Tab").enumConstants) {
+            phone = first
+            val view = FrameLayout(RuntimeEnvironment.getApplication())
+            view.addView(ProgressBar(view.context).also { it.id = R.id.progress })
+            view.addView(View(view.context).also { it.id = R.id.content })
+            val page = bare(TrustedCredentialsFragment::class.java)
+            fields(page, "mUserManager" to users, "mAliasLoaders" to android.util.ArraySet<Any>(), "mTrustAllCaUserId" to UserHandle.USER_NULL,
+                "mKeyChainConnectionByProfileId" to android.util.SparseArray<Any>(), "mFragmentView" to view,
+                "mHost" to bare(Host::class.java).also { fields(it, "activity" to bare(PageOfReset::class.java)) })
+            val groups = bare(inner("GroupAdapter")) as BaseExpandableListAdapter
+            fields(groups, "this$0" to page, "mDataSetObservable" to DataSetObservable())
+            val data = make(inner("AdapterData"), page, tab, groups)
+            fields(groups, "mData" to data)
+
+            fun startLoad() = make(inner("AdapterData\$AliasLoader"), data).also { call(it, "onPreExecute") }
+            var load = startLoad()
+            // The page makes its sections now, before the load is ready.
+            val sections = (0 until groups.groupCount).map { (groups.getGroup(it) as UserHandle).identifier to make(inner("ChildAdapter"), page, groups, it) as BaseAdapter }
+            assertEquals("$where: sections", first.userManager.userProfiles.map { it.identifier }.filter { it != SPACE || !first.locked }, sections.map { it.first })
+            fun users(section: BaseAdapter) =
+                (0 until section.count).map { (section.getItem(it) as TrustedCredentialsFragment.CertHolder).mProfileId }
+
+            fun loaded(what: String) {
+                call(load, "onPostExecute", call(load, "doInBackground", arrayOfNulls<Void>(0)))
+                for ((user, section) in sections) {
+                    val has = !ShadowCertificates.fails && user in ids(phone) && (user != SPACE || !phone.locked)
+                    assertEquals("$where, $what: certificates in the section of user $user", if (has) listOf(user) else listOf(), users(section))
+                }
+                assertEquals("$where, $what: users of the sections", sections.map { it.first },
+                    sections.indices.map { (groups.getGroup(it) as UserHandle).identifier })
+            }
+            loaded("after the first load")
+            for (locked in listOf(!first.locked, first.locked)) {
+                phone = Phone(first.own, locked, listOf(), ids(first))
+                load = startLoad()
+                for ((user, section) in sections) assertEquals("$where, while it loads: others in the section of user $user", listOf<Int>(), users(section) - user)
+                loaded("space locked: $locked")
+            }
+            phone = Phone(first.own, first.locked, listOf(), ids(first) - SLOT)
+            load = startLoad()
+            loaded("without the slot")
+            ShadowCertificates.fails = lastLoadFails
+            if (lastLoadFails) try {
+                load = startLoad()
+                loaded("after a load that failed")
+            } finally {
+                ShadowCertificates.fails = false
+            }
+        }
+    }
+
+    // AP-AUD-82
+
+    /** The uid of the page comes from its saved state or from any app. */
+    @Test
+    fun notificationPageOfAHiddenUserAnswersLikeAnUnknownId() = everySetOfUsers { phone, where ->
+        val context = context(phone)
+        val page = bare(AppNotificationSettings::class.java)
+        fields(page, "mContext" to context, "mPm" to context.packageManager)
+        for (user in ids(phone) + 99) assertEquals("$where: the page of the app of user $user opens", user != 99 && phone.isShown(user),
+            call(page, "findPackageInfo", "app", uidOf(user)) != null)
+    }
+
+    // AP-AUD-78 and AP-AUD-79
+
+    /** Every set of profiles of the user in front that have an admin. */
+    private fun everySetOfAdmins(check: (Phone, List<Int>, String) -> Unit) = everySetOfUsers { phone, where ->
+        phone.userManager.getProfiles(phone.own).fold(listOf(listOf<Int>())) { all, user -> all + all.map { it + user.id } }
+            .forEach { check(phone, it, "$where, admins in $it") }
+    }
+
+    private fun adminOf(user: Int) = ComponentName("app of $user", "Admin")
+
+    private fun assertAdmin(where: String, user: Int?, told: RestrictedLockUtils.EnforcedAdmin?) =
+        assertEquals("$where: the admin that is named", user?.let { adminOf(it) to it } ?: (null to null), told!!.component to told.user?.identifier)
+
+    /** The padlock is that of the phone without the space, but for a rule that only the space has. */
+    @Test
+    @Config(shadows = [ShadowOneLock::class])
+    fun adminBesideAHiddenOneIsNamed() = everySetOfAdmins { phone, admins, where ->
+        val context = context(phone, Context.DEVICE_POLICY_SERVICE to { inner ->
+            object : DevicePolicyManager(inner, refuse(IDevicePolicyManager::class.java)) {
+                override fun getActiveAdminsAsUser(userId: Int) = if (userId in admins) listOf(adminOf(userId)) else null
+                override fun getMaximumTimeToLock(asked: ComponentName?, userHandle: Int) = 1000L
+            }
+        })
+        val told = RestrictedLockUtilsInternal.checkIfMaximumTimeToLockIsSet(context)
+        assertEquals("$where: a padlock", admins.isNotEmpty(), told != null)
+        if (told != null) assertAdmin(where, admins.filter(phone::isShown).singleOrNull(), told)
+    }
+
+    /** The complexity of the lock is for the whole phone; the page names the first owner of a profile. */
+    @Test
+    @Config(shadows = [ShadowOneLock::class])
+    fun complexityNamesNoAdminOfAHiddenProfile() = everySetOfAdmins { phone, admins, where ->
+        val context = context(phone, Context.DEVICE_POLICY_SERVICE to { inner ->
+            object : DevicePolicyManager(inner, refuse(IDevicePolicyManager::class.java)) {
+                override fun getAggregatedPasswordComplexityForUser(userId: Int) = PASSWORD_COMPLEXITY_HIGH
+                override fun getDeviceOwnerUser(): UserHandle? = null
+                override fun getProfileOwnerAsUser(userId: Int) = if (userId in admins) adminOf(userId) else null
+            }
+        })
+        if (admins.isNotEmpty()) {
+            assertAdmin(where, admins.firstOrNull(phone::isShown), RestrictedLockUtilsInternal.checkIfPasswordQualityIsSet(context, phone.own))
+        }
     }
 
     // AP-AUD-76

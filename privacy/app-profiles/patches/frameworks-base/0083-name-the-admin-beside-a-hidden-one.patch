@@ -1,0 +1,70 @@
+From 94888c3160c3639a5f71ccb068077c4bfbc4bb42 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 15:46:06 +0100
+Subject: [PATCH] fix: AP-AUD-78 name the admin beside a hidden one
+
+An admin in a locked Private Space that sets the same rule for the lock as an
+admin of the owner made the padlock answer for several admins, where it named
+the one of the owner before the space was there. The difference told of the
+space. A hidden admin is now only remembered: it counts when no other admin
+has the rule, so that the setting stays closed.
+
+Consumers: checkForLockSetting is asked by checkIfKeyguardFeaturesDisabled,
+checkIfMaximumTimeToLockIsSet and, for a rule on the old quality of the lock,
+checkIfPasswordQualityIsSet. Their callers know a named admin, the answer for
+several, and null.
+Same pattern: checkIfPasswordQualityIsSet is AP-AUD-79; the second place in
+this method is for a managed profile, which is never hidden. The other places
+with the word: isHidden of HiddenUsers is the rule and serves getShownUsers and
+getShownProfiles; getHiddenSystemModules, isHiddenModule and ApplicationsState
+mean a module, getApplicationHiddenSettingAsUser an app.
+Doors: of the other methods of the class only getManagedProfileId, which looks
+for a managed profile, and isAdminInCurrentUserOrProfile, which gets the admin
+from its caller, walk the profiles.
+States: admin of the owner and of a locked space: that of the owner; only of
+the space: closed without a name; of two shown users: several, as before;
+space open: as upstream.
+Failures: a profile that is removed meanwhile counts as hidden.
+Test: adminBesideAHiddenOneIsNamed, for every set of profiles and admins.
+---
+ .../settingslib/RestrictedLockUtilsInternal.java    | 13 ++++++++-----
+ 1 file changed, 8 insertions(+), 5 deletions(-)
+
+diff --git a/packages/SettingsLib/src/com/android/settingslib/RestrictedLockUtilsInternal.java b/packages/SettingsLib/src/com/android/settingslib/RestrictedLockUtilsInternal.java
+index c444254..a82944f 100644
+--- a/packages/SettingsLib/src/com/android/settingslib/RestrictedLockUtilsInternal.java
++++ b/packages/SettingsLib/src/com/android/settingslib/RestrictedLockUtilsInternal.java
+@@ -866,6 +866,9 @@ public class RestrictedLockUtilsInternal extends RestrictedLockUtils {
+         }
+         final LockPatternUtils lockPatternUtils = new LockPatternUtils(context);
+         EnforcedAdmin enforcedAdmin = null;
++        // ObliviOS (ADR-534): an admin in a hidden profile is not told of beside another one. Its rule
++        // holds, so when there is no other the setting stays closed, as for several admins.
++        boolean isAdminHidden = false;
+         // Return all admins for this user and the profiles that are visible from this
+         // user that do not use a separate work challenge.
+         for (UserInfo userInfo : UserManager.get(context).getProfiles(userId)) {
+@@ -879,10 +882,9 @@ public class RestrictedLockUtilsInternal extends RestrictedLockUtils {
+             for (ComponentName admin : admins) {
+                 if (!isSeparateProfileChallengeEnabled) {
+                     if (check.isEnforcing(dpm, admin, userInfo.id)) {
+-                        // ObliviOS (ADR-534): the rule of an admin in a hidden profile holds, so
+-                        // the setting stays closed, but as for several admins none is named.
+-                        if (enforcedAdmin == null
+-                                && !HiddenUsers.isHidden(UserManager.get(context), user)) {
++                        if (HiddenUsers.isHidden(UserManager.get(context), user)) {
++                            isAdminHidden = true;
++                        } else if (enforcedAdmin == null) {
+                             enforcedAdmin = new EnforcedAdmin(admin, user);
+                         } else {
+                             return EnforcedAdmin.MULTIPLE_ENFORCED_ADMIN;
+@@ -908,7 +910,8 @@ public class RestrictedLockUtilsInternal extends RestrictedLockUtils {
+                 }
+             }
+         }
+-        return enforcedAdmin;
++        return enforcedAdmin == null && isAdminHidden
++                ? EnforcedAdmin.MULTIPLE_ENFORCED_ADMIN : enforcedAdmin;
+     }
+ 
+     public static EnforcedAdmin getDeviceOwner(Context context) {

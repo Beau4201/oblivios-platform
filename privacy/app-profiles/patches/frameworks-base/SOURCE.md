@@ -89,22 +89,24 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | `0079-hide-every-other-user-from-the-decoy.patch` | `AP-AUD-63` | Repairs `0074`: with the decoy of Duress Unlock in front the owner counted as a shown user, so App Info told of apps that only a real user has; the app lists did not. `HiddenUsers` hides everybody who is not in `getUsersForUiDisplay` and not in the own group, a user that is being removed too. `isHidden` stays the rule for one user: the storage wizards ask for the owner in the decoy with the general text (ADR-068). Not landed, not built. |
 | `0080-give-the-profiles-that-a-screen-may-count.patch` | `AP-AUD-65` | `HiddenUsers.getShownProfiles`: the own profiles without a hidden one. Used by `packages-apps-settings` `0027`, `0028` and `0038`, which do not compile without it. Not landed, not built. |
 | `0081-name-no-admin-of-a-hidden-profile.patch` | `AP-AUD-76` | A device admin in a locked Private Space can set the time to the lock, the quality of the lock and what the lock screen shows, for the whole phone, and Settings of the owner gave its name to the padlock. The rule holds and the padlock stays; the answer is that for several admins, which names none. Not landed, not built. |
+| `0082-name-no-owner-of-a-hidden-profile-for-the-lock.patch` | `AP-AUD-79` | The question for the quality of the lock names the first profile owner that is not in a hidden profile. When only a hidden one is there, the answer is that for several admins and not an exception. Host test `settings-apps/test`. Not landed, not built. |
+| `0083-name-the-admin-beside-a-hidden-one.patch` | `AP-AUD-78` | Repairs `0081`: beside an admin of the owner with the same rule, a hidden one made the padlock name neither, where it names the owner's without the space. A hidden admin counts only when no other has the rule. Same host test. Not landed, not built. |
+| `0084-hide-a-user-that-went-before-the-rule.patch` | `AP-AUD-80` | Repairs `0078`: `HiddenUsers.hides` answers "hidden" for each id that is not known as shown, also of a user that was removed before the object was made. Negative ids, for all users, are shown. Goes with `packages-apps-settings` `0041`, which keeps the row of the removed users in data use. Same host test. Not landed, not built. |
 
 The host tests run with `package-installer/test/run.sh <frameworks/base>` (`0068` to `0070`),
 `package-manager/test/run.sh <frameworks/base>` (`0071` to `0073`, `0077`) and `settings-apps/test/run.sh <Settings> <frameworks/base>`
-(`0074` to `0076`, `0078` to `0081` and `packages-apps-settings` `0020` to `0038`); a last argument picks tests by name. `mutate.py`
-beside each breaks the code in one place at a time and expects a red test: 36 of 36, 30 of 30 and 86 of 86 `[measured]` 2026-12-26.
+(`0074` to `0076`, `0078` to `0084` and `packages-apps-settings` `0020` to `0041`); a last argument picks tests by name. `mutate.py`
+beside each breaks the code in one place at a time and expects a red test: 36 of 36, 30 of 30 and 99 of 99 `[measured]` 2026-12-26.
 
 ## Open after the fourth round (2026-12-26)
 
-A reader has read `0068` to `0076` and found `AP-AUD-61` to `64`, and `0077` to `0081` and found `AP-AUD-78` to `80`, for which no fix is
-written. The rows are in the App Profiles audit of the foundation repository. What stays after `0054` to `0081`:
+A reader has read `0068` to `0076` and found `AP-AUD-61` to `64`, and `0077` to `0081` and found `AP-AUD-78` to `80`; `0082` to `0084`
+repair these three, and no reader has read them. The rows are in the App Profiles audit of the foundation repository. What stays after
+`0054` to `0084`:
 
-- `0081`: that some admin has set the rule can still be seen in the padlock, because the rule holds for the whole phone. Beside an admin of
-  the owner the padlock then names neither (`AP-AUD-78`), and the question for the password quality can still name a profile owner in a
-  locked Private Space (`AP-AUD-79`).
-- `0078`: `HiddenUsers.hides` still answers "shown" for a user that was removed before the object was made (`AP-AUD-80`).
-
+- `0081`: that some admin has set the rule can still be seen in the padlock, because the rule holds for the whole phone.
+- `0084`: a list that was read before the removal of a user can hold the name of an app that only that user had, until it loads again
+  (`hidesApp` asks the package manager, which no longer knows the app).
 - `0061`: a profile of an earlier build is closed when its owner had switched off both scopes, when its mark cannot be set, or
   when system_server dies between the first boot and the queued write of the marks (ADR-531). A build before `0061` reads a store
   of version 2 as empty: after a downgrade the profiles have fallback names.

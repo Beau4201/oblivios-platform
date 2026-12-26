@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Mutation check of the rule for hidden users in Settings and SettingsLib (ADR-534): every mutant must make a test of run.sh fail.
 Usage: mutate.py <packages/apps/Settings with the patches> <frameworks/base with the patches> [a regular expression for "file: what"].
-AppLaunchApiScreen, WifiConfigController2 and WifiDetailPreferenceController2 are compiled by run.sh and not run, so they have no mutant."""
+AppLaunchApiScreen, WifiConfigController2 and WifiDetailPreferenceController2 are compiled by run.sh and not run, so they have no mutant.
+The empty list that a load gives a profile without an answer has none either: every reader takes null for empty."""
 import os
 import pathlib
 import re
@@ -31,8 +32,13 @@ MUTANTS = [
     (RULE, "a user behind the decoy loses its profiles", "\n                    && !um.isSameProfileGroup(UserHandle.myUserId(), user.id)", ""),
     (RULE, "a user that is being removed is told of", "for (UserInfo user : um.getUsers()) {", "for (UserInfo user : um.getUsersForUiDisplay(true)) {"),
     (RULE, "a hidden profile counts", "shown.removeIf(user -> isHidden(um, user.getUserHandle()));", ""),
-    (LOCK, "the admin of a hidden profile is named",
-     "\n                                && !HiddenUsers.isHidden(UserManager.get(context), user)", ""),
+    (RULE, "a user that went before is shown", "userId >= 0 && !mShown.contains(userId)", "mHidden.contains(userId)"),
+    (RULE, "what is for all users is hidden", "userId >= 0 && ", ""),
+    (LOCK, "the admin of a hidden profile is named", "if (HiddenUsers.isHidden(UserManager.get(context), user)) {", "if (false) {"),
+    (LOCK, "a rule that only a hidden admin has opens the setting", "isAdminHidden = true;", ""),
+    (LOCK, "an admin beside a hidden one is not named", "enforcedAdmin == null && isAdminHidden", "isAdminHidden"),
+    (LOCK, "the owner of a hidden profile is named", "if (!HiddenUsers.isHidden(UserManager.get(context), user)) {", "if (true) {"),
+    (LOCK, "a complexity that only a hidden owner has crashes", "isOwnerHidden = true;", ""),
     (APP + "applications/ProcStatsData.java", "Memory has a process of a hidden user",
      "!shownUsers.contains(UserHandle.getUserId(pkgUids.keyAt(iu)))", "false"),
     (APP + "accounts/AccountPreferenceController.java", "the title of the accounts counts a hidden profile",
@@ -49,6 +55,10 @@ MUTANTS = [
      "if (hiddenUsers.hides(UserHandle.getUserId(uid))) continue", ""),
     (APP + "datausage/lib/AppDataUsageRepository.kt", "data use names a hidden user",
      "uid >= Process.FIRST_APPLICATION_UID && hiddenUsers.hides(userId)", "false"),
+    (APP + "datausage/lib/AppDataUsageRepository.kt", "data use of a removed user is lost",
+     "isHidden && context.userManager.getUserInfo(userId) != null", "isHidden"),
+    (APP + "datausage/lib/AppDataUsageRepository.kt", "data use names a profile that went a moment ago",
+     "userId in profileIds && !isHidden", "userId in profileIds"),
     (APP + "applications/appops/AppOpsState.java", "the background check has an app of a hidden user",
      "hiddenUsers.hides(UserHandle.getUserId(pkgOps.getUid()))", "false"),
     (APP + "language/OnDeviceRecognitionPreferenceController.java", "speech asks for a hidden profile",
@@ -71,6 +81,14 @@ MUTANTS = [
      "\n                        && !hiddenUsers.hides(UserHandle.getUserId(packageOp.getUid()))", ""),
     (APP + "TrustedCredentialsFragment.java", "a hidden profile has a group of certificates",
      "if (Utils.shouldHideUser(profile, mUserManager)) {", "if (false) {"),
+    (APP + "TrustedCredentialsFragment.java", "a load that fails takes the sections away",
+     "int n = mCertHoldersByUserId.size();",
+     "if (certHolders.size() == 0) mCertHoldersByUserId.clear();\n                int n = mCertHoldersByUserId.size();"),
+    (APP + "TrustedCredentialsFragment.java", "a load takes the certificates by position",
+     "certHolders.get(\n                            mCertHoldersByUserId.keyAt(i), new ArrayList<>())", "i < certHolders.size() ? certHolders.valueAt(i) : new ArrayList<>()"),
+    (APP + "notification/app/NotificationSettings.java", "the notification page opens for a hidden user",
+     "new HiddenUsers(mPm, UserManager.get(mContext)).hides(UserHandle.getUserId(uid))", "false"),
+    (APP + "spa/app/appinfo/PackageInfoPresenter.kt", "App Info opens for a hidden user", "hiddenUsers.hides(userId) || ", ""),
     (RULE, "a space of another owner is shown", "(info.isPrivateProfile() || info.isAppSlotProfile())", "info.isAppSlotProfile()"),
     (RULE, "a slot of another owner is shown", "(info.isPrivateProfile() || info.isAppSlotProfile())", "info.isPrivateProfile()"),
     (RULE, "a work profile of another owner is hidden", "(info.isPrivateProfile() || info.isAppSlotProfile())", "info.isProfile()"),
@@ -130,9 +148,10 @@ MUTANTS = [
     (PAGES, "a page from before the space opened stays", "mOnScreen.forEach(this::seesSpace);", ""),
     (PAGES, "a page that comes back stays", "} else if (mSawSpace.contains(activity)) {", "} else if (false) {"),
     (PAGES, "every page closes", "} else if (mSawSpace.contains(activity)) {", "} else {"),
-    (PAGES, "a page that is made again stays", "if (mRecreated) {", "if (false) {"),
-    (PAGES, "every page after one that is made again closes", "        mRecreated = false;", ""),
-    (PAGES, "the page after one that was closed closes", " && activity.isChangingConfigurations()", ""),
+    (PAGES, "a page that is made again stays", "savedInstanceState != null && savedInstanceState.getBoolean(SAW_SPACE)", "false"),
+    (PAGES, "every page that is made again closes", " && savedInstanceState.getBoolean(SAW_SPACE)", ""),
+    (PAGES, "a page does not say in its state that it saw the space", "outState.putBoolean(SAW_SPACE, true);", ""),
+    (PAGES, "every page says in its state that it saw the space", "if (mSawSpace.contains(activity)) {\n            outState", "if (true) {\n            outState"),
     (PAGES, "a page that was left counts as seen", "mOnScreen.remove(activity);", ""),
     (PAGES, "recent apps have a picture", "activity.setRecentsScreenshotEnabled(false);", ""),
     (PAGES, "the setup closes itself", "!(activity instanceof PrivateSpaceSetupActivity) && ", ""),

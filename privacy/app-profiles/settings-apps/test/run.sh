@@ -42,6 +42,7 @@ for f in "$APP"/{Utils.java,applications/{AppCounter.java,appinfo/AppInfoDashboa
     "$APP"/{language/OnDeviceRecognition,privacy/EnableContentCaptureWithServiceSettings,development/MockLocationApp}PreferenceController.java \
     "$APP"/notification/{{Bundle,Summarization}ManageApps,modes/ZenModePrioritySenders}PreferenceController.java \
     "$APP"/{SettingsApplication.java,privatespace/PrivateSpacePages.java,notification/history/NotificationStation.java} \
+    "$APP"/notification/app/NotificationSettings.java \
     "$APP"/spa/app/appinfo/{PackageInfoPresenter.kt,AppInfoSettingsMoreOptions.kt} \
     "$LIB"/src/com/android/settingslib/{RestrictedLockUtilsInternal.java,applications/{ApplicationsState.java,HiddenUsers.java}} \
     "$LIB"/SpaPrivileged/src/com/android/settingslib/spaprivileged/model/app/AppListRepository.kt; do

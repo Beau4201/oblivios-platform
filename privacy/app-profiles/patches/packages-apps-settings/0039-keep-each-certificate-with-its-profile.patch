@@ -1,0 +1,79 @@
+From ce87a6ac979b174424ebfbea70673300a133510c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 15:46:05 +0100
+Subject: [PATCH] fix: AP-AUD-81 keep each certificate with its profile
+
+The page of trusted credentials made its sections without the locked Private
+Space, and the first load put a group for it back. Each section keeps the
+position of its group, so the sections after the space showed the
+certificates of the profile before them, or none. The groups are now made
+once, with the page, and a load only fills their lists.
+
+Consumers: GroupAdapter makes the AdapterData, after onCreate has the user
+manager; onDestroy reads its connections, which are as they were.
+executeInForeground of AppCounter only has the same method name. The switch
+that trusts all certificates of a user asks for its list and already takes
+null for an answer.
+Same pattern: ChildAdapter is the only class that keeps a position; it reads
+through GroupAdapter.
+Doors: onPreExecute and onProgressUpdate touch the views only;
+doInBackground still answers for every profile, and an answer without a
+section is dropped.
+States: the space locked, opened and locked again while the page is there, a
+profile that goes: the sections stay, and what is gone has an empty one; a
+profile that comes has no section until the page is opened again, as before.
+Failures: a load that fails leaves each section empty, where a tap on a
+heading had no group to read.
+Test: certificatesStayWithTheirProfileAfterEachLoad and
+sectionsStayAfterALoadThatFails.
+---
+ .../settings/TrustedCredentialsFragment.java  | 21 ++++++++++---------
+ 1 file changed, 11 insertions(+), 10 deletions(-)
+
+diff --git a/src/com/android/settings/TrustedCredentialsFragment.java b/src/com/android/settings/TrustedCredentialsFragment.java
+index 8ebca52..62e474d 100644
+--- a/src/com/android/settings/TrustedCredentialsFragment.java
++++ b/src/com/android/settings/TrustedCredentialsFragment.java
+@@ -700,6 +700,14 @@ public class TrustedCredentialsFragment extends ObservableFragment
+         private AdapterData(Tab tab, GroupAdapter adapter) {
+             mAdapter = adapter;
+             mTab = tab;
++            // ObliviOS (ADR-534): a hidden profile has no group. The groups are made once, because each
++            // section of the page keeps the position of its group; a load only fills them.
++            for (UserHandle profile : mUserManager.getUserProfiles()) {
++                if (Utils.shouldHideUser(profile, mUserManager)) {
++                    continue;
++                }
++                mCertHoldersByUserId.put(profile.getIdentifier(), new ArrayList<>());
++            }
+         }
+ 
+         private class AliasLoader extends AsyncTask<Void, Integer, SparseArray<List<CertHolder>>> {
+@@ -710,13 +718,6 @@ public class TrustedCredentialsFragment extends ObservableFragment
+             AliasLoader() {
+                 mContext = getActivity();
+                 mAliasLoaders.add(this);
+-                List<UserHandle> profiles = mUserManager.getUserProfiles();
+-                for (UserHandle profile : profiles) {
+-                    if (Utils.shouldHideUser(profile, mUserManager)) {
+-                        continue; // ObliviOS (ADR-534): the headings follow the number of groups
+-                    }
+-                    mCertHoldersByUserId.put(profile.getIdentifier(), new ArrayList<>());
+-                }
+             }
+ 
+             private boolean shouldSkipProfile(UserHandle userHandle) {
+@@ -812,10 +813,10 @@ public class TrustedCredentialsFragment extends ObservableFragment
+ 
+             @Override
+             protected void onPostExecute(SparseArray<List<CertHolder>> certHolders) {
+-                mCertHoldersByUserId.clear();
+-                int n = certHolders.size();
++                int n = mCertHoldersByUserId.size();
+                 for (int i = 0; i < n; ++i) {
+-                    mCertHoldersByUserId.put(certHolders.keyAt(i), certHolders.valueAt(i));
++                    mCertHoldersByUserId.setValueAt(i, certHolders.get(
++                            mCertHoldersByUserId.keyAt(i), new ArrayList<>()));
+                 }
+                 mAdapter.notifyDataSetChanged();
+                 mProgressBar.setVisibility(View.GONE);

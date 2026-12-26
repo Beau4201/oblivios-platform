@@ -627,9 +627,9 @@ class AppsOfHiddenUsersTest {
         assertEquals("$where: against a phone without the hidden users", runningServices(Phone(phone.own, phone.locked, listOf(), shown)), told)
     }
 
-    private fun appInfo(phone: Phone, name: String): Boolean {
+    private fun appInfo(phone: Phone, name: String, user: Int = phone.own): Boolean {
         val page = bare(PackageInfoPresenter::class.java)
-        set(page, PackageInfoPresenter::class.java, "context" to phone.context, "packageName" to name, "userId" to phone.own,
+        set(page, PackageInfoPresenter::class.java, "context" to phone.context, "packageName" to name, "userId" to user,
             "packageManagers" to phone.packageManagers)
         return call(PackageInfoPresenter::class.java.getDeclaredMethod("getPackageInfo"), page) != null
     }
@@ -640,6 +640,17 @@ class AppsOfHiddenUsersTest {
         val without = phone.withoutHiddenUsers()
         for (name in phone.apps.keys) assertEquals("$where, $name: told", appInfo(without, name), appInfo(phone, name))
         assertEquals("$where: an app that does not exist", false, appInfo(phone, "org.nowhere"))
+    }
+
+    /** AP-AUD-82: the user of the page comes from outside too. Everybody has the app here, so only the user makes a difference. */
+    @Test
+    fun appInfoForAHiddenUserAnswersLikeAnUnknownId() {
+        for (own in FULL_USERS) for (locked in listOf(true, false)) {
+            ShadowProcess.setUid(UserHandle.getUid(own, 1000))
+            val phone = Phone(own, locked, listOf(App("app", (USERS + DECOY).associateWith { Held.INSTALLED })), USERS + DECOY)
+            for (user in USERS + DECOY + 99) assertEquals("Settings of user $own, space locked: $locked, the app of user $user: told",
+                user != 99 && phone.isShown(user), appInfo(phone, "app", user))
+        }
     }
 
     /** AP-AUD-63: the same in the decoy, for an app that only a real user has. */

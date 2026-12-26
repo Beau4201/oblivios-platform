@@ -124,7 +124,7 @@ SettingsLib and do not compile without `frameworks-base` `0074`, and `0023` and 
 The reader of `0020` to `0025` found one more page of this kind (`AP-AUD-64`); the author then read every place in Settings and
 SettingsLib that asks for profiles or for all users, and found `AP-AUD-65` to `76`. All of it is behaviour of AOSP. Base `c1069a0a70f`; `0027`,
 `0028` and `0038` do not compile without `frameworks-base` `0080`. Not landed, not built. A reader has read
-them and found `AP-AUD-81` in `0037` and `AP-AUD-82` in `0038`; no fix is written, and `0037` does not land without that of `81`.
+them and found `AP-AUD-81` in `0037` and `AP-AUD-82` in `0038`; `0039` and `0040` repair them, and `0037` does not land without `0039`.
 
 - `0026` (`AP-AUD-64`): Memory of the developer options named the apps of a locked space, of a slot of another owner and of a removed user.
 - `0027` (`AP-AUD-65`): the title of the accounts and the switch for automatic sync had the form for several profiles because of a
@@ -141,7 +141,7 @@ them and found `AP-AUD-81` in `0037` and `AP-AUD-82` in `0038`; no fix is writte
 - `0035` (`AP-AUD-73`): the notification log showed title and text of dismissed notifications of a locked space.
 - `0036` (`AP-AUD-74`): the developer options named the mock location app of a hidden user.
 - `0037` (`AP-AUD-75`): the page of trusted credentials made a group for a locked space, and so gave the owner's certificates a heading.
-  Open (`AP-AUD-81`): the result of the load still has that group, so a work profile or slot with a higher id loses its certificates there.
+  The result of the load still had that group (`AP-AUD-81`); `0039` repairs it.
 
 `settings-apps/test/profile-sites.tsv` holds every file that asks for profiles, for all users or for what all users did, each with a
 decision and its reason: 115 files. `profile_sites.py` compares it with the source, so a new place in a later AOSP fails until somebody
@@ -152,11 +152,25 @@ comes back to the screen, and keeps such a page out of the pictures of recent ap
 not visible, and the broadcast reaches a process in the background late. `PrivateSpacePages` watches every page from the start of
 `SettingsApplication`; the setup of the space is left out, because it locks the space itself. After the
 removal of the space such a page closes too, so Settings closes when the owner removes the space there. What stays: the card of a
-process that has ended stays in recent apps, without a picture, and can open its page again (`AP-AUD-82`); and a page can be seen for a moment before it closes. How it looks on a
+process that has ended stays in recent apps, without a picture, and its page closes when it is opened (`0040`); and a page can be seen for a moment before it closes. How it looks on a
 screen was not measured.
 
+## Repairs of the sixth reading: patches `0039` to `0041` (2026-12-26)
+
+Base: the state after `0038`. Not landed, not built, not read by a reader.
+
+- `0039` (`AP-AUD-81`, repairs `0037`): the page of trusted credentials makes its groups once, and a load only fills their lists. Before it, the
+  load put a group for the locked space back, and a work profile or slot with a higher id lost its certificates on that page. A load that
+  fails leaves empty sections; a profile that comes while the page is there has no section until the page is opened again, as in AOSP.
+- `0040` (`AP-AUD-82`, repairs `0038`): the mark on a page that saw the open space goes into the saved state of the page, so a page that the
+  system makes again after its process has ended closes too. That state also serves a page that is made again for a new configuration. App Info
+  and the pages for the notifications of one app take the user from that state or from an intent; for a hidden user they answer as for an id
+  that nobody has. Does not compile without `frameworks-base` `0074`.
+- `0041` (`AP-AUD-80`): data use counts a profile that goes while the page loads as a removed user. It goes with `frameworks-base` `0084`: with
+  that patch and without this one the row of the removed users is gone.
+
 Host test `privacy/app-profiles/settings-apps/test/run.sh <Settings> <frameworks/base>` on the real classes (Robolectric): red on the
-code before each patch, `46 of 46` with all of them, and `mutate.py` kills 86 of 86 `[measured]` 2026-12-26. It has all sets of users with
+code before each patch, `59 of 59` with all of them, and `mutate.py` kills 99 of 99 `[measured]` 2026-12-26. It has all sets of users with
 the owner, a second user and the decoy in front, the space locked and open. The upstream tests of these pages, which mock `UserManager`,
 were not run: a mock that has no answer for `getUserInfo` now makes that user hidden.
 
