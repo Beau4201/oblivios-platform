@@ -549,7 +549,7 @@ accepted (ADR-538), and `TW3-REV-82`, `-83`, which are repaired below:
 - `fails-before.py` for each of the eight.
 
 The repairs of `TW3-REV-82` to `-84` (MediaProvider `0045` and `0046`, ADR-537), run on 2026-12-26 on the real provider on the host.
-No reader has read them:
+A reader read them that day and left three findings open, `TW3-REV-85` to `-87`:
 
 - `real.py`: `attack` 85 of 85 (five are new), `files` 5 of 5, `storage` 16 of 16, `world` 7 of 7, and `walk1`, `storagewalk1` and three of
   the four tests of `race` each 1 of 1. `race:photoRenamed` failed once, on a wait of 20 s for the background thread after 1325
@@ -572,7 +572,10 @@ Limits and assumptions:
   and dropped the row of a file of the owner that an app was moving through MediaStore (`TW3-REV-79`, `-80`, `-81`). So the
   decoy drops the row of the photo only, by its path, and scans a place only when a file lies there.
 - A file whose row goes while an app moves it through MediaStore, by a scan of Android, by one of the decoy (`TW3-REV-82`) or by
-  that drop (`TW3-REV-83`), gets a new row at the end of the move (ADR-537): it has another number and no favourite mark.
+  that drop (`TW3-REV-83`), gets a new row at the end of the move (ADR-537): it has another number, no favourite mark and, outside the folders of apps,
+  no owner app (`TW3-REV-86`). Open: a move that fails after the rename, in a batch or by an exception or a death of the process,
+  gets no such row (`TW3-REV-85`), and a scan can delete the row of an expired trashed or pending file while idle maintenance
+  gives it a new date (`TW3-REV-87`). Both are in Android without the decoy too.
 - The name of the photo is that of the second in which the page opens. A camera app that adds a row of the same name in
   that second, not as a pending item, and writes its file after the decoy was written, writes into the decoy: that photo
   is then taken for the decoy. Read in source, not run. A file that is there already is never written over (`TW3-REV-74`).
