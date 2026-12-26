@@ -1,0 +1,108 @@
+From 6e7e0b0cfcea07f58873ab41de0943107ee77530 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 05:26:20 +0100
+Subject: [PATCH] fix(app-profiles): ask for no choice among one profile (AP-AUD-69)
+
+Three pages and the list to switch between profiles counted the profiles first
+and took the hidden ones out afterwards. With a locked Private Space they showed
+a question with one answer, which a phone without one does not show.
+
+Consumers: the lists are made for each call and are changed in place; the
+positions of the answers are read from the same list after the change.
+Same pattern: the tiles of the main page take the hidden ones out before they
+count.
+Doors: speech recognition, content capture, the contacts of a mode, and every
+page with the list of createUserSpinnerAdapter.
+States: locked: the page opens for the own user at once. Open: the question.
+Kept: nothing.
+Failures: a profile that goes in between is hidden.
+Test: nobodyIsAskedToChooseAmongOneProfile and listOfProfilesIsThereForSeveral.
+---
+ src/com/android/settings/dashboard/profileselector/UserAdapter.java | 2 ++
+ .../settings/language/OnDeviceRecognitionPreferenceController.java  | 6 +++++-
+ .../modes/ZenModePrioritySendersPreferenceController.java           | 3 +++
+ ...EnableContentCaptureWithServiceSettingsPreferenceController.java | 3 +++
+ 4 files changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/settings/dashboard/profileselector/UserAdapter.java b/src/com/android/settings/dashboard/profileselector/UserAdapter.java
+index 775b45b..52149b0 100644
+--- a/src/com/android/settings/dashboard/profileselector/UserAdapter.java
++++ b/src/com/android/settings/dashboard/profileselector/UserAdapter.java
+@@ -183,6 +183,8 @@ public class UserAdapter extends BaseAdapter {
+      */
+     public static UserAdapter createUserSpinnerAdapter(UserManager userManager, Context context) {
+         List<UserHandle> userProfiles = userManager.getUserProfiles();
++        // ObliviOS (ADR-534): before the count, because a list of one tells of a hidden profile.
++        updateUserHandlesIfNeeded(userManager, userProfiles);
+         if (userProfiles.size() < 2) {
+             return null;
+         }
+diff --git a/src/com/android/settings/language/OnDeviceRecognitionPreferenceController.java b/src/com/android/settings/language/OnDeviceRecognitionPreferenceController.java
+index d0dec64..858bc2f 100644
+--- a/src/com/android/settings/language/OnDeviceRecognitionPreferenceController.java
++++ b/src/com/android/settings/language/OnDeviceRecognitionPreferenceController.java
+@@ -32,6 +32,7 @@ import com.android.internal.R;
+ import com.android.settings.core.BasePreferenceController;
+ import com.android.settings.dashboard.profileselector.ProfileSelectDialog;
+ import com.android.settings.dashboard.profileselector.UserAdapter;
++import com.android.settingslib.applications.HiddenUsers;
+ 
+ import java.lang.ref.WeakReference;
+ import java.util.ArrayList;
+@@ -79,7 +80,10 @@ public class OnDeviceRecognitionPreferenceController extends BasePreferenceContr
+     }
+ 
+     private void show(Preference preference) {
+-        final List<UserHandle> userHandles = UserManager.get(mContext).getEnabledProfiles();
++        final UserManager userManager = UserManager.get(mContext);
++        final List<UserHandle> userHandles = userManager.getEnabledProfiles();
++        // ObliviOS (ADR-534): a question with one answer would tell of a hidden profile.
++        userHandles.removeIf(user -> HiddenUsers.isHidden(userManager, user));
+ 
+         // Only a single profile is installed. Proceed with its settings.
+         if (userHandles.size() == 1) {
+diff --git a/src/com/android/settings/notification/modes/ZenModePrioritySendersPreferenceController.java b/src/com/android/settings/notification/modes/ZenModePrioritySendersPreferenceController.java
+index 254bbfd..d458fba 100644
+--- a/src/com/android/settings/notification/modes/ZenModePrioritySendersPreferenceController.java
++++ b/src/com/android/settings/notification/modes/ZenModePrioritySendersPreferenceController.java
+@@ -51,6 +51,7 @@ import com.android.settings.R;
+ import com.android.settings.core.SubSettingLauncher;
+ import com.android.settings.dashboard.profileselector.ProfileSelectDialog;
+ import com.android.settings.notification.app.ConversationListSettings;
++import com.android.settingslib.applications.HiddenUsers;
+ import com.android.settingslib.notification.modes.ZenMode;
+ import com.android.settingslib.notification.modes.ZenModesBackend;
+ import com.android.settingslib.widget.SelectorWithWidgetPreference;
+@@ -298,6 +299,8 @@ class ZenModePrioritySendersPreferenceController
+                 ? preferredIntent : FALLBACK_CONTACTS_INTENT;
+ 
+         List<UserHandle> userProfiles = mUserManager.getEnabledProfiles();
++        // ObliviOS (ADR-534): a question with one answer would tell of a hidden profile.
++        userProfiles.removeIf(user -> HiddenUsers.isHidden(mUserManager, user));
+         if (userProfiles.size() <= 1) {
+             mContext.startActivity(intent);
+             return;
+diff --git a/src/com/android/settings/privacy/EnableContentCaptureWithServiceSettingsPreferenceController.java b/src/com/android/settings/privacy/EnableContentCaptureWithServiceSettingsPreferenceController.java
+index 46aed3c..04da84e 100644
+--- a/src/com/android/settings/privacy/EnableContentCaptureWithServiceSettingsPreferenceController.java
++++ b/src/com/android/settings/privacy/EnableContentCaptureWithServiceSettingsPreferenceController.java
+@@ -31,6 +31,7 @@ import com.android.settings.R;
+ import com.android.settings.core.TogglePreferenceController;
+ import com.android.settings.dashboard.profileselector.ProfileSelectDialog;
+ import com.android.settings.utils.ContentCaptureUtils;
++import com.android.settingslib.applications.HiddenUsers;
+ 
+ import java.util.List;
+ 
+@@ -93,6 +94,8 @@ public final class EnableContentCaptureWithServiceSettingsPreferenceController
+     private void show(Preference preference) {
+         final UserManager userManager = UserManager.get(mContext);
+         final List<UserHandle> userHandles = userManager.getEnabledProfiles();
++        // ObliviOS (ADR-534): a question with one answer would tell of a hidden profile.
++        userHandles.removeIf(user -> HiddenUsers.isHidden(userManager, user));
+         final Intent intent = preference.getIntent().addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK);
+         if (userHandles.size() == 1) {
+             mContext.startActivityAsUser(intent, userHandles.get(0));
+-- 
+2.47.3
+

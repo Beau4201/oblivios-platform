@@ -5,6 +5,7 @@ import com.android.server.appprofiles.AppProfilesController.Ports;
 import com.android.server.appprofiles.AppProfilesController.ServiceException;
 import com.android.server.appprofiles.AppProfilesStore.AppProfileRecord;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -19,6 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.zip.CRC32C;
 
 /** Host unit tests for {@link AppProfilesController}. */
 public final class AppProfilesControllerTest {
@@ -54,6 +56,14 @@ public final class AppProfilesControllerTest {
         final List<String> events = new ArrayList<>();
         final List<String> createdSlotNames = new ArrayList<>();
         final Set<Integer> unlistedSlots = new HashSet<>();
+        /** The installations that have their initial policies, as "package@slot". */
+        final Set<String> given = new HashSet<>();
+        /** The installations with scopes of a build before the mark, as "package@slot". */
+        final Set<String> ofEarlierBuild = new HashSet<>();
+        boolean failEarlierRead = false;
+        /** Data that an uninstall kept, and the apps that were installed over such data, as "package@slot". */
+        final Set<String> keptData = new HashSet<>();
+        final Set<String> onKeptData = new HashSet<>();
         boolean gmsInUser0 = false;
         boolean failSlotCreate = false;
         boolean failSlotStart = false;
@@ -65,7 +75,11 @@ public final class AppProfilesControllerTest {
         boolean failStoragePolicy = false;
         boolean failContactsPolicy = false;
         boolean failCompartmentsPolicy = false;
+        boolean failCompartmentsRemoval = false;
         boolean failPersist = false;
+        boolean failEnable = false;
+        boolean failNote = false;
+        boolean failRead = false;
         volatile CountDownLatch uninstallEntered;
         volatile CountDownLatch uninstallRelease;
         int nextSlotId = 11;
@@ -99,6 +113,7 @@ public final class AppProfilesControllerTest {
             if (failSlotRemove) return false;
             liveSlots.remove(slotUserId);
             slotApps.remove(slotUserId);
+            given.removeIf(k -> k.endsWith("@" + slotUserId));
             return true;
         }
 
@@ -106,10 +121,13 @@ public final class AppProfilesControllerTest {
             events.add("install:" + pkg + "@" + slotUserId);
             if (failInstall) return false;
             slotApps.computeIfAbsent(slotUserId, k -> new HashSet<>()).add(pkg);
+            if (keptData.remove(pkg + "@" + slotUserId)) onKeptData.add(pkg + "@" + slotUserId);
             return true;
         }
 
         @Override public boolean uninstallPackageFromSlot(String pkg, int slotUserId) {
+            // As the service: nothing is done, and nothing can fail, when the slot holds neither the app nor its data.
+            if (!isPackageInstalledInSlot(pkg, slotUserId) && !keptData.contains(pkg + "@" + slotUserId)) return true;
             events.add("uninstall:" + pkg + "@" + slotUserId);
             if (uninstallRelease != null) {
                 uninstallEntered.countDown();
@@ -122,6 +140,8 @@ public final class AppProfilesControllerTest {
             if (failUninstall) return false;
             Set<String> s = slotApps.get(slotUserId);
             if (s != null) s.remove(pkg);
+            given.remove(pkg + "@" + slotUserId);
+            keptData.remove(pkg + "@" + slotUserId);
             return true;
         }
 
@@ -154,8 +174,55 @@ public final class AppProfilesControllerTest {
             if (failCompartmentsPolicy) throw new IllegalStateException("compartments policy failed");
         }
 
+        @Override public void setPackageEnabledInSlot(String pkg, int slotUserId, boolean enabled) {
+            events.add("enabled:" + pkg + "@" + slotUserId + ":" + enabled);
+            if (enabled && failEnable) throw new IllegalStateException("enable failed");
+        }
+
+        @Override public boolean isPackageInstalledInSlot(String pkg, int slotUserId) {
+            Set<String> s = slotApps.get(slotUserId);
+            return s != null && s.contains(pkg);
+        }
+
+        /** Somebody else removes the app and installs it again. */
+        void reinstallInside(String pkg, int slotUserId) {
+            slotApps.get(slotUserId).add(pkg);
+            given.remove(pkg + "@" + slotUserId);
+        }
+
+        // No @Override on the next four: fails-before.py also compiles this with the controller of before them.
+        public boolean hasPoliciesOfEarlierBuild(String pkg, int slotUserId) {
+            if (failEarlierRead) throw new IllegalStateException("read failed");
+            return ofEarlierBuild.contains(pkg + "@" + slotUserId);
+        }
+
+        public void forgetInitialPolicies(String pkg, int slotUserId) {
+            events.add("forget:" + pkg + "@" + slotUserId);
+            given.remove(pkg + "@" + slotUserId);
+        }
+
+        public boolean hasInitialPolicies(String pkg, int slotUserId) {
+            if (failRead) throw new IllegalStateException("read failed");
+            return isPackageInstalledInSlot(pkg, slotUserId) && given.contains(pkg + "@" + slotUserId);
+        }
+
+        public void noteInitialPolicies(String pkg, int slotUserId) {
+            events.add("note:" + pkg + "@" + slotUserId);
+            if (failNote) throw new IllegalStateException("note failed");
+            given.add(pkg + "@" + slotUserId);
+        }
+
+        /** The events that change a policy. */
+        List<String> policies() {
+            List<String> out = new ArrayList<>(events);
+            out.removeIf(e -> !e.startsWith("storage:") && !e.startsWith("contacts:") && !e.startsWith("compartments:")
+                    && !e.startsWith("removeCompartments:"));
+            return out;
+        }
+
         @Override public void removeCompartmentsPolicy(String pkg, int slotUserId) {
             events.add("removeCompartments:" + pkg + "@" + slotUserId);
+            if (failCompartmentsRemoval) throw new IllegalStateException("compartments removal failed");
         }
 
         @Override public void persistStore(byte[] encoded) {
@@ -301,6 +368,7 @@ public final class AppProfilesControllerTest {
         check(ports.events.contains("compartments:org.signal@11:2"), "compartments isolated applied");
 
         // Delete 1 of 2 profiles -> slot 11 stays intact.
+        ports.events.clear();
         ctrl.deleteProfile(0, wa.profileId);
         check(ports.events.contains("uninstall:com.whatsapp@11"), "wa uninstalled");
         check(ports.events.contains("removeCompartments:com.whatsapp@11"), "wa compartments cleared");
@@ -398,7 +466,8 @@ public final class AppProfilesControllerTest {
         AppProfilesController afterBoot = new AppProfilesController(ports);
         ports.events.clear();
         afterBoot.reconcileOnBoot();
-        check(ports.events.isEmpty(), "reconcile starts no slot: user 0 is still locked");
+        check(!ports.events.toString().contains("startSlot"), "reconcile starts no slot: user 0 is still locked");
+        ports.events.clear();
         afterBoot.startSlots();
         check(ports.events.equals(java.util.List.of("startSlot:11", "startSlot:12")), "every slot started");
 
@@ -466,7 +535,420 @@ public final class AppProfilesControllerTest {
         check(afterBoot.getProfile(0, "com.whatsapp", 11) != null, "its profile is kept");
     }
 
+    // AP-AUD-10: a removal broadcast can be handled after the package was added to the slot again, by us or from outside.
+    private static void removalHandledAfterReinstall() {
+        FakePorts ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        ports.user0Installed.add("org.signal");
+        ports.gmsInUser0 = true;
+        AppProfilesController ctrl = new AppProfilesController(ports);
+        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, true, false, false, 1);
+        ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, true, false, false, 1);
+        ctrl.deleteProfile(0, ctrl.getProfile(0, "com.whatsapp", 11).profileId);
+        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, true, true, false, 1);
+
+        ports.events.clear();
+        check(!ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "the late broadcast of our uninstall drops nothing");
+        check(ports.policies().isEmpty(), "and our new installation keeps the choices it was made with");
+
+        ports.events.clear();
+        ports.reinstallInside("com.whatsapp", 11);
+        check(!ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "a reinstall from outside keeps the profile");
+        check(ports.policies().equals(List.of("removeCompartments:com.whatsapp@11", "storage:com.whatsapp@11:false",
+                "contacts:com.whatsapp@11")), "and is closed, without the level of the installation that was removed");
+        int enabled = ports.events.indexOf("enabled:com.whatsapp@11:true");
+        check(enabled > ports.events.indexOf("contacts:com.whatsapp@11")
+                && enabled < ports.events.indexOf("note:com.whatsapp@11"), "before it runs; the mark comes last");
+
+        ports.slotApps.get(11).remove("org.signal");
+        check(ctrl.onPackageRemovedFromSlot(11, "org.signal"), "a removal that happened is synced");
+        check(ports.events.contains("removeCompartments:org.signal@11"), "with its compartments entry");
+    }
+
+    /** AP-AUD-19: a step that fails is tried again at the next boot, whichever it was; the profile stays with its name. */
+    private static void aFailedStepIsTriedAgainAtTheNextBoot() {
+        for (String step : List.of("drop", "storage", "contacts", "enable", "note")) {
+            FakePorts ports = new FakePorts();
+            ports.user0Installed.add("com.whatsapp");
+            AppProfilesController ctrl = new AppProfilesController(ports);
+            ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 3);
+            ports.reinstallInside("com.whatsapp", 11);
+            ports.failCompartmentsRemoval = step.equals("drop");
+            ports.failStoragePolicy = step.equals("storage");
+            ports.failContactsPolicy = step.equals("contacts");
+            ports.failEnable = step.equals("enable");
+            ports.failNote = step.equals("note");
+            ports.events.clear();
+            ctrl.onPackageRemovedFromSlot(11, "com.whatsapp");
+            check(ports.events.get(ports.events.size() - 1).equals("enabled:com.whatsapp@11:false"),
+                    "an app is off after a failed " + step);
+
+            ports.failCompartmentsRemoval = ports.failStoragePolicy = ports.failContactsPolicy = false;
+            ports.failEnable = ports.failNote = false;
+            ports.events.clear();
+            ctrl = new AppProfilesController(ports);
+            ctrl.reconcileOnBoot();
+            int enabled = ports.events.indexOf("enabled:com.whatsapp@11:true");
+            int dropped = ports.events.indexOf("removeCompartments:com.whatsapp@11");
+            check(dropped >= 0 && dropped < enabled, "the level goes before it runs again, after a failed " + step);
+            check(ports.events.contains("storage:com.whatsapp@11:false")
+                    && ports.events.contains("contacts:com.whatsapp@11"), "closed, after a failed " + step);
+            check(ctrl.getProfile(0, "com.whatsapp", 11).label.equals("Work"), "with its name, after a failed " + step);
+        }
+    }
+
+    // AP-AUD-01 and 20: an installation without its policies, new or because a crash lost them, is closed before it runs.
+    private static void bootClosesWhatHasNoPolicies() {
+        FakePorts ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        ports.user0Installed.add("org.signal");
+        AppProfilesController ctrl = new AppProfilesController(ports);
+        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true, false, 1);
+        ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, true, false, 1);
+        ports.slotApps.get(11).add("org.briar"); // a creation that was cut off, or an install inside the slot
+        ports.given.remove("org.signal@11"); // the package manager had not written the scopes
+
+        ports.events.clear();
+        ctrl = new AppProfilesController(ports);
+        ctrl.reconcileOnBoot();
+        check(ports.events.contains("storage:org.signal@11:false") && ports.events.contains("contacts:org.signal@11"),
+                "a named profile whose scopes were lost is closed again");
+        check(ports.events.contains("storage:org.briar@11:false") && ports.events.contains("contacts:org.briar@11"),
+                "and so is an app that no profile names");
+        check(ctrl.getProfile(0, "org.briar", 11) != null, "which gets a profile");
+        check(!ports.policies().toString().contains("com.whatsapp"), "a profile with its policies is left as it is");
+
+        ports.events.clear();
+        ports.persisted = new byte[] { 1, 2, 3 };
+        new AppProfilesController(ports).reconcileOnBoot();
+        check(ports.policies().isEmpty(), "a lost store changes no policy");
+
+        ports.events.clear();
+        ports.failRead = true;
+        new AppProfilesController(ports).reconcileOnBoot();
+        check(ports.policies().isEmpty(), "a mark that cannot be read changes no policy");
+        check(ports.events.contains("enabled:com.whatsapp@11:false"), "but the app is off");
+        ports.failRead = false;
+        new AppProfilesController(ports).reconcileOnBoot();
+        check(ports.events.contains("enabled:com.whatsapp@11:true") && ports.policies().isEmpty(),
+                "until the next boot, with the choices of the owner");
+    }
+
+    // AP-AUD-18: removing the slot user of an app that has no profile would erase its data.
+    private static void aSlotWithAnAppIsKept() {
+        FakePorts ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        AppProfilesController ctrl = new AppProfilesController(ports);
+        AppProfileRecord wa = ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true, false, 1);
+        ports.slotApps.get(11).add("org.signal");
+        ctrl.deleteProfile(0, wa.profileId);
+        check(!ports.events.contains("removeSlot:11"), "a delete keeps a slot that holds an app without a profile");
+
+        ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        ctrl = new AppProfilesController(ports);
+        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true, false, 1);
+        ports.slotApps.get(11).add("org.signal");
+        ports.slotApps.get(11).remove("com.whatsapp");
+        ctrl.onPackageRemovedFromSlot(11, "com.whatsapp");
+        check(!ports.events.contains("removeSlot:11"), "and so does a removal from outside");
+
+        ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        ctrl = new AppProfilesController(ports);
+        wa = ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true, false, 1);
+        ports.unlistedSlots.add(11);
+        ctrl.deleteProfile(0, wa.profileId);
+        check(!ports.events.contains("removeSlot:11"), "a slot that cannot be listed is not removed either");
+        new AppProfilesController(ports).reconcileOnBoot();
+        check(!ports.events.contains("removeSlot:11"), "and not at the next boot, when no profile names it");
+        ports.unlistedSlots.clear();
+        new AppProfilesController(ports).reconcileOnBoot();
+        check(ports.events.contains("removeSlot:11"), "one that is listed and empty is");
+
+        ports = new FakePorts();
+        ports.liveSlots.put(11, true);
+        ports.slotApps.put(11, new HashSet<>());
+        new AppProfilesController(ports).reconcileOnBoot();
+        check(!ports.events.contains("removeSlot:11"), "an empty slot with Google Play is kept");
+
+        ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        ports.user0Installed.add("org.signal");
+        ctrl = new AppProfilesController(ports);
+        wa = ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true, false, 1);
+        ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, true, false, 1);
+        ports.slotApps.get(11).remove("org.signal"); // the broadcast of this removal has not come in
+        ctrl.deleteProfile(0, wa.profileId);
+        check(!ports.events.contains("removeSlot:11"), "a slot is kept while a profile names it");
+        ctrl.onPackageRemovedFromSlot(11, "org.signal");
+        check(ports.events.contains("removeSlot:11"), "and goes with the last one");
+    }
+
+    // AP-AUD-38: the next boot must not take the policies of a creation that failed for ones that were given.
+    private static void aFailedCreationLeavesNoMark() {
+        for (String step : List.of("storage", "contacts", "compartments", "enable", "persist", "note")) {
+            for (boolean marked : new boolean[] {false, true}) {
+                FakePorts ports = new FakePorts();
+                ports.user0Installed.add("org.signal");
+                ports.user0Installed.add("com.whatsapp");
+                AppProfilesController ctrl = new AppProfilesController(ports);
+                ctrl.createProfile(0, "org.signal", "Own", (byte) 0, (byte) 0, false, false, false, 1);
+                ports.slotApps.get(11).add("com.whatsapp");
+                if (marked) ports.given.add("com.whatsapp@11");
+
+                ports.failStoragePolicy = step.equals("storage");
+                ports.failContactsPolicy = step.equals("contacts");
+                ports.failCompartmentsPolicy = step.equals("compartments");
+                ports.failEnable = step.equals("enable");
+                ports.failPersist = step.equals("persist");
+                ports.failNote = step.equals("note");
+                checkThrows(IllegalStateException.class,
+                        () -> ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true, false, 1),
+                        "a creation tells that it failed at " + step);
+                check(ports.slotApps.get(11).contains("com.whatsapp"), "an app that was there stays");
+                check(ctrl.getProfile(0, "com.whatsapp", 11) == null, "without a profile");
+
+                ports.failStoragePolicy = ports.failContactsPolicy = ports.failCompartmentsPolicy = false;
+                ports.failEnable = ports.failPersist = ports.failNote = false;
+                ports.events.clear();
+                AppProfilesController next = new AppProfilesController(ports);
+                next.reconcileOnBoot();
+                int closed = ports.events.indexOf("storage:com.whatsapp@11:false");
+                check(closed >= 0 && closed < ports.events.indexOf("enabled:com.whatsapp@11:true"),
+                        "the boot after a creation that failed at " + step + " closes the app before it starts");
+                check(!next.getProfile(0, "com.whatsapp", 11).label.equals("Work"),
+                        "a creation that failed at " + step + " leaves no name in the written store");
+            }
+        }
+    }
+
+    /** The store as a build before the mark wrote it: the same layout with version 1. */
+    private static byte[] ofEarlierBuild(byte[] stored) {
+        byte[] out = stored.clone();
+        out[4] = 1;
+        CRC32C crc = new CRC32C();
+        crc.update(out, 0, out.length - 4);
+        ByteBuffer.wrap(out).putInt(out.length - 4, (int) crc.getValue());
+        return out;
+    }
+
+    // AP-AUD-35: a build before the mark gave a new profile its policies, and its owner has chosen since.
+    private static void aProfileOfAnEarlierBuildKeepsItsPolicies() {
+        for (String failing : List.of("", "read", "persist")) {
+            FakePorts ports = new FakePorts();
+            ports.user0Installed.addAll(List.of("com.whatsapp", "org.signal"));
+            AppProfilesController old = new AppProfilesController(ports);
+            old.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true, false, 1);
+            old.createProfile(0, "org.signal", "Play", (byte) 0, (byte) 0, false, false, false, 1);
+            // org.signal was named by the old build after an install inside the slot; org.briar is of a creation that was cut off
+            ports.slotApps.get(11).add("org.briar");
+            ports.ofEarlierBuild.addAll(List.of("com.whatsapp@11", "org.briar@11"));
+            ports.given.clear();
+            ports.persisted = ofEarlierBuild(ports.persisted);
+
+            ports.events.clear();
+            ports.failEarlierRead = failing.equals("read");
+            ports.failPersist = failing.equals("persist");
+            AppProfilesController ctrl = new AppProfilesController(ports);
+            ctrl.reconcileOnBoot();
+            check(ctrl.getProfile(0, "com.whatsapp", 11).label.equals("Work"), "the store of an earlier build is read");
+            boolean closed = ports.policies().stream().anyMatch(e -> e.contains("com.whatsapp@"));
+            check(closed == failing.equals("read"), closed ? "a profile of an earlier build loses what its owner chose"
+                    : "a profile of an earlier build that cannot be read is closed");
+            check(ports.events.contains("enabled:com.whatsapp@11:true"), "a profile of an earlier build starts");
+            check(ports.policies().contains("storage:org.signal@11:false"), "an app that the earlier build only named is closed");
+            check(ports.policies().contains("storage:org.briar@11:false"), "a creation that was cut off is closed");
+
+            ports.failEarlierRead = ports.failPersist = false;
+            ports.events.clear();
+            new AppProfilesController(ports).reconcileOnBoot();
+            check(ports.policies().isEmpty(), "the next boot changes no policy");
+
+            ports.given.clear();
+            ports.events.clear();
+            new AppProfilesController(ports).reconcileOnBoot();
+            check(ports.policies().contains("storage:com.whatsapp@11:false"),
+                    "a store of this build takes nothing over: scopes without the mark are closed");
+        }
+    }
+
+    // AP-AUD-39: the last app that leaves a slot can be one that no profile names.
+    private static void aSlotGoesWithAnAppThatHadNoProfile() {
+        for (boolean play : new boolean[] {false, true}) {
+            FakePorts ports = new FakePorts();
+            ports.gmsInUser0 = true;
+            ports.user0Installed.add("com.whatsapp");
+            AppProfilesController ctrl = new AppProfilesController(ports);
+            AppProfileRecord wa = ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, play, false, false, 1);
+            ports.slotApps.get(11).add("org.signal");
+            ports.slotApps.get(11).add("org.briar");
+            ctrl.deleteProfile(0, wa.profileId);
+
+            ports.slotApps.get(11).remove("org.briar");
+            int told = ports.notifyCount;
+            check(!ctrl.onPackageRemovedFromSlot(11, "org.briar"), "an app without a profile takes none with it");
+            check(ctrl.isAppSlotUser(11) && ports.notifyCount == told, "a slot that still holds an app stays");
+
+            ports.failSlotRemove = true;
+            ports.slotApps.get(11).remove("org.signal");
+            ctrl.onPackageRemovedFromSlot(11, "org.signal");
+            check(ctrl.isAppSlotUser(11), "a slot user that cannot be removed stays in the list");
+
+            ports.failSlotRemove = false;
+            ctrl.onPackageRemovedFromSlot(11, "org.signal");
+            check(ctrl.isAppSlotUser(11) == play, play ? "an empty slot with Google Play is kept, as at boot"
+                    : "a slot goes when the last app that leaves it had no profile");
+            check(ports.liveSlots.containsKey(11) == play && ports.notifyCount == (play ? told : told + 1),
+                    "with its user, and Settings and the launcher are told");
+            ctrl.onPackageRemovedFromSlot(11, "org.signal");
+            ports.slotApps.put(99, new HashSet<>());
+            ctrl.onPackageRemovedFromSlot(99, "org.signal");
+            check(ports.notifyCount == (play ? told : told + 1) && !ports.events.contains("removeSlot:99"),
+                    "a removal in a slot that is not in the list changes nothing");
+        }
+    }
+
+    // AP-AUD-24: a creation that fails takes back its own installation, never one that was there with its data.
+    private static void aFailedCreationKeepsAnAppThatWasThere() {
+        FakePorts ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        ports.user0Installed.add("org.signal");
+        AppProfilesController ctrl = new AppProfilesController(ports);
+        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        ports.slotApps.get(11).add("org.signal");
+        ports.failStoragePolicy = true;
+        ports.events.clear();
+        checkThrows(IllegalStateException.class,
+                () -> ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1),
+                "a creation for an app that is in the slot already can fail");
+        check(!ports.events.contains("uninstall:org.signal@11"), "it does not erase the data of that app");
+        check(ports.events.contains("enabled:org.signal@11:false"), "but the app cannot run without its policies");
+
+        ports.slotApps.get(11).remove("org.signal");
+        ports.failUninstall = true;
+        ports.events.clear();
+        checkThrows(IllegalStateException.class,
+                () -> ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1),
+                "a creation can fail with an uninstall that fails too");
+        check(ports.events.contains("enabled:org.signal@11:false"), "what stays installed cannot run either");
+        ports.failStoragePolicy = false;
+        ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        check(ports.events.contains("enabled:org.signal@11:true"), "until a profile is made for it");
+    }
+
+    // AP-AUD-27: data that `pm uninstall -k` leaves in a slot is of the profile that is gone, never of the next one.
+    private static void aNewProfileStartsWithoutKeptData() {
+        FakePorts ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        ports.user0Installed.add("org.signal");
+        AppProfilesController ctrl = new AppProfilesController(ports);
+        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        ports.slotApps.get(11).remove("com.whatsapp");
+        ports.keptData.add("com.whatsapp@11");
+        ctrl.onPackageRemovedFromSlot(11, "com.whatsapp");
+
+        ports.failUninstall = true;
+        ports.events.clear();
+        ServiceException ex = null;
+        try {
+            ctrl.createProfile(0, "com.whatsapp", "Private", (byte) 0, (byte) 0, false, false, false, 1);
+        } catch (ServiceException e) {
+            ex = e;
+        }
+        check(!ports.onKeptData.contains("com.whatsapp@11"),
+                "a new profile starts without the data that an uninstall kept");
+        check(ex != null && ex.errorCode == AppProfilesController.ERROR_INSTALL_FAILED,
+                "no profile is made while that data cannot be erased");
+        check(!ports.events.contains("install:com.whatsapp@11") && !ports.events.contains("removeSlot:11"),
+                "nothing is installed then, and the slot stays");
+
+        ports.failUninstall = false;
+        ctrl.createProfile(0, "com.whatsapp", "Private", (byte) 0, (byte) 0, false, false, false, 1);
+        check(ports.onKeptData.isEmpty() && ports.keptData.isEmpty(), "the data goes before the app comes");
+
+        ports.slotApps.get(11).add("org.briar");
+        ports.user0Installed.add("org.briar");
+        ports.events.clear();
+        ctrl.createProfile(0, "org.briar", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        check(!ports.events.contains("uninstall:org.briar@11"), "an app that is in the slot keeps its data");
+    }
+
+    // AP-AUD-25: what is already so on the device is taken over when the store cannot be written.
+    private static void theDeviceIsFollowedWithoutAWrite() {
+        FakePorts ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        ports.user0Installed.add("org.signal");
+        new AppProfilesController(ports).createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        ports.failPersist = true;
+        AppProfilesController ctrl = new AppProfilesController(ports);
+        try {
+            ctrl.reconcileOnBoot();
+        } catch (IllegalStateException e) {
+            // the check below says what is missing
+        }
+        AppProfileRecord wa = ctrl.getProfile(0, "com.whatsapp", 11);
+        check(wa != null && wa.label.equals("Work"), "a boot that cannot write knows the profiles");
+
+        ports.failPersist = false;
+        ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        check(AppProfilesStore.decode(ports.persisted).profileFor("com.whatsapp", 11).label.equals("Work"),
+                "so the next write does not lose them");
+
+        ports.failPersist = true;
+        int told = ports.notifyCount;
+        ctrl.deleteProfile(0, wa.profileId);
+        check(ctrl.getProfile(0, "com.whatsapp", 11) == null, "a deleted profile is gone");
+        check(ports.notifyCount == told + 1, "and Settings and the launcher are told");
+        ctrl.deleteProfile(0, ctrl.getProfile(0, "org.signal", 11).profileId);
+        check(!ctrl.isAppSlotUser(11), "and so is its slot");
+        ports.failPersist = false;
+        check(ctrl.createProfile(0, "com.whatsapp", "New", (byte) 0, (byte) 0, false, false, false, 1).slotUserId == 12,
+                "and no profile is made in a slot that is gone");
+    }
+
+    // AP-AUD-37: a Compartments write that fails keeps no profile of an app that is gone, and leaves nothing for a later one.
+    private static void aProfileGoesWithoutTheCompartmentsWrite() {
+        FakePorts ports = new FakePorts();
+        ports.user0Installed.add("com.whatsapp");
+        ports.user0Installed.add("org.signal");
+        AppProfilesController ctrl = new AppProfilesController(ports);
+        AppProfileRecord wa = ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+        ports.failCompartmentsRemoval = true;
+        int told = ports.notifyCount;
+        try {
+            ctrl.deleteProfile(0, wa.profileId);
+        } catch (IllegalStateException e) {
+            // the check below says what is wrong
+        }
+        check(ctrl.getProfile(0, "com.whatsapp", 11) == null, "a deleted profile does not wait for the Compartments write");
+        check(ports.notifyCount == told + 1, "and Settings and the launcher are told");
+        ports.slotApps.get(11).remove("org.signal");
+        check(ctrl.onPackageRemovedFromSlot(11, "org.signal"), "nor does one whose app was removed from outside");
+        check(!ctrl.isAppSlotUser(11), "and the empty slot goes");
+
+        ports.failCompartmentsRemoval = false;
+        ports.events.clear();
+        ctrl.createProfile(0, "com.whatsapp", "New", (byte) 0, (byte) 0, false, false, false, 1);
+        int dropped = ports.events.indexOf("removeCompartments:com.whatsapp@12");
+        check(dropped >= 0 && dropped < ports.events.indexOf("compartments:com.whatsapp@12:1"),
+                "a new profile takes nothing of an entry that is left");
+    }
+
     public static void main(String[] args) throws Exception {
+        aSlotGoesWithAnAppThatHadNoProfile();
+        aFailedCreationLeavesNoMark();
+        aProfileOfAnEarlierBuildKeepsItsPolicies();
+        aProfileGoesWithoutTheCompartmentsWrite();
+        aNewProfileStartsWithoutKeptData();
+        theDeviceIsFollowedWithoutAWrite();
+        aFailedCreationKeepsAnAppThatWasThere();
+        aSlotWithAnAppIsKept();
+        aFailedStepIsTriedAgainAtTheNextBoot();
+        bootClosesWhatHasNoPolicies();
+        removalHandledAfterReinstall();
         bootKeepsASlotThatCouldNotBeListed();
         readsDoNotWaitForAWrite();
         startSlotsStartsEverySlotAfterBoot();
@@ -529,10 +1011,8 @@ public final class AppProfilesControllerTest {
             check(ctrl.getProfile(0, "com.whatsapp", 11).label.equals("Work"), "label unchanged on persist failure");
 
             ports.gmsInUser0 = true;
-            checkThrows(IllegalStateException.class,
-                    () -> ctrl.setSlotGmsEnabled(0, 11, true),
-                    "setSlotGmsEnabled persist failure propagates");
-            check(!ctrl.listSlots(0).get(0).gmsEnabled, "gmsEnabled unchanged on persist failure");
+            check(ctrl.setSlotGmsEnabled(0, 11, true) == AppProfilesController.RESULT_OK
+                    && ctrl.listSlots(0).get(0).gmsEnabled, "a slot that has Google Play is known as one");
         }
 
         // AP-10: MAX_PROFILES checked upfront before creating/reusing any slot.
@@ -600,9 +1080,12 @@ public final class AppProfilesControllerTest {
             ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
             check(!ctrl.onPackageRemovedFromSlot(11, "com.unknown.pkg"), "unknown pkg returns false");
             check(!ctrl.onPackageRemovedFromSlot(0, "com.whatsapp"), "slot 0 returns false");
+            ports.slotApps.get(11).remove("com.whatsapp");
+            ports.events.clear();
             check(ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "external uninstall synced");
             check(ports.events.contains("removeCompartments:com.whatsapp@11"), "external uninstall clears compartments");
             check(ctrl.isAppSlotUser(11) && ctrl.listProfiles(0).size() == 1, "slot stays alive with remaining app");
+            ports.slotApps.get(11).remove("org.signal");
             check(ctrl.onPackageRemovedFromSlot(11, "org.signal"), "last external uninstall removes slot");
             check(!ctrl.isAppSlotUser(11) && ctrl.listProfiles(0).isEmpty(), "empty slot removed on external uninstall");
         }

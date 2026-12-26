@@ -1,0 +1,197 @@
+From 9bd3ed92142b0d286c1bd9163e28fa644ba62e38 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:29:06 +0100
+Subject: [PATCH] app-profiles: remember our own removals instead of asking
+ what is installed (AP-AUD-10)
+
+The installed check cannot tell our reinstall from one made from outside,
+which then kept its record and was never closed. The controller notes the
+uninstalls it starts and drops the one broadcast that each of them sends.
+
+Consumers: Ports loses isPackageInstalledInSlot (one implementation, one
+fake). onPackageRemovedFromSlot has one caller, the package receiver.
+Kept: mOwnRemovals is in memory; after a restart the boot reconcile reads
+what is installed. A removal that sends no broadcast leaves a note that
+drops one later removal until then.
+Same pattern: rollbackInstalledProfile uses the same uninstall.
+---
+ .../appprofiles/AppProfilesController.java    | 30 +++++++++++++++----
+ .../appprofiles/AppProfilesService.java       | 13 --------
+ .../AppProfilesControllerTest.java            | 25 +++++++++++-----
+ 3 files changed, 42 insertions(+), 26 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index 5a7ed3e..6847495 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -6,6 +6,7 @@ import com.android.server.appprofiles.AppProfilesStore.SlotRecord;
+ import com.android.server.appprofiles.SlotAllocator.Allocation;
+ 
+ import java.util.ArrayList;
++import java.util.HashSet;
+ import java.util.Arrays;
+ import java.util.List;
+ import java.util.Locale;
+@@ -58,7 +59,6 @@ public final class AppProfilesController {
+         void applyInitialCompartmentsPolicy(String packageName, int slotUserId, int compartmentsProfile);
+         void removeCompartmentsPolicy(String packageName, int slotUserId);
+         void setPackageEnabledInSlot(String packageName, int slotUserId, boolean enabled);
+-        boolean isPackageInstalledInSlot(String packageName, int slotUserId);
+         void persistStore(byte[] encoded);
+         byte[] loadStore();
+         Map<Integer, Boolean> listLiveSlotsGms();
+@@ -77,6 +77,8 @@ public final class AppProfilesController {
+      */
+     private volatile AppProfilesStore mStore = AppProfilesStore.EMPTY;
+     private int mNextSlotNumber = 1;
++    /** ObliviOS (AP-AUD-10): the uninstalls started here whose broadcast has not come in, as "package@slot". */
++    private final Set<String> mOwnRemovals = new HashSet<>();
+ 
+     public AppProfilesController(Ports ports) {
+         if (ports == null) {
+@@ -278,7 +280,7 @@ public final class AppProfilesController {
+         } catch (RuntimeException ignored) {
+         }
+         try {
+-            mPorts.uninstallPackageFromSlot(packageName, slotUserId);
++            uninstallOwn(packageName, slotUserId);
+         } catch (RuntimeException ignored) {
+         }
+         if (createdSlot) {
+@@ -306,7 +308,7 @@ public final class AppProfilesController {
+         if (rec == null) {
+             throw new ServiceException(ERROR_NOT_FOUND, "Unknown profileId: " + profileId);
+         }
+-        if (!mPorts.uninstallPackageFromSlot(rec.packageName, rec.slotUserId)) {
++        if (!uninstallOwn(rec.packageName, rec.slotUserId)) {
+             throw new ServiceException(ERROR_UNINSTALL_FAILED,
+                     "Failed to uninstall " + rec.packageName + " from slot " + rec.slotUserId);
+         }
+@@ -323,6 +325,21 @@ public final class AppProfilesController {
+         mPorts.notifyProfilesChanged();
+     }
+ 
++    /** Uninstalls, and notes that the broadcast of this removal is ours (AP-AUD-10). */
++    private boolean uninstallOwn(String packageName, int slotUserId) {
++        String key = packageName + "@" + slotUserId;
++        mOwnRemovals.add(key);
++        boolean done = false;
++        try {
++            done = mPorts.uninstallPackageFromSlot(packageName, slotUserId);
++        } finally {
++            if (!done) {
++                mOwnRemovals.remove(key);
++            }
++        }
++        return done;
++    }
++
+     /**
+      * Synchronizes store and empty-slot teardown when a package is uninstalled from an APP_SLOT
+      * user outside {@link #deleteProfile} (for example Launcher uninstall or {@code pm uninstall}).
+@@ -331,9 +348,12 @@ public final class AppProfilesController {
+         if (slotUserId <= 0 || packageName == null) {
+             return false;
+         }
++        // AP-AUD-10: the broadcast of our own uninstall can be handled after the package was added there again.
++        if (mOwnRemovals.remove(packageName + "@" + slotUserId)) {
++            return false;
++        }
+         AppProfileRecord rec = mStore.profileFor(packageName, slotUserId);
+-        if (rec == null || mPorts.isPackageInstalledInSlot(packageName, slotUserId)) {
+-            // The second case: the removal was handled after the package had been installed there again (AP-AUD-10).
++        if (rec == null) {
+             return false;
+         }
+         mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index 3c0ee44..d0d1588 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -686,19 +686,6 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+             }
+         }
+ 
+-        @Override
+-        public boolean isPackageInstalledInSlot(String packageName, int slotUserId) {
+-            try {
+-                return AppGlobals.getPackageManager().getPackageInfo(packageName,
+-                        PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE,
+-                        slotUserId) != null;
+-            } catch (RemoteException | RuntimeException e) {
+-                // Not known: keep the profile and its policies.
+-                Slog.w(TAG, "Failed to read " + packageName + "@" + slotUserId, e);
+-                return true;
+-            }
+-        }
+-
+         @Override
+         public boolean uninstallPackageFromSlot(String packageName, int slotUserId) {
+             final IPackageManager ipm = AppGlobals.getPackageManager();
+diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+index 912dd39..1abf13d 100644
+--- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
++++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+@@ -67,7 +67,6 @@ public final class AppProfilesControllerTest {
+         boolean failCompartmentsPolicy = false;
+         boolean failPersist = false;
+         boolean failEnable = false;
+-        final Set<String> stillInstalled = new HashSet<>();
+         volatile CountDownLatch uninstallEntered;
+         volatile CountDownLatch uninstallRelease;
+         int nextSlotId = 11;
+@@ -161,10 +160,6 @@ public final class AppProfilesControllerTest {
+             if (enabled && failEnable) throw new IllegalStateException("enable failed");
+         }
+ 
+-        @Override public boolean isPackageInstalledInSlot(String pkg, int slotUserId) {
+-            return stillInstalled.contains(pkg + "@" + slotUserId);
+-        }
+-
+         @Override public void removeCompartmentsPolicy(String pkg, int slotUserId) {
+             events.add("removeCompartments:" + pkg + "@" + slotUserId);
+         }
+@@ -481,6 +476,22 @@ public final class AppProfilesControllerTest {
+      * AP-AUD-01: a restart between the install and the write of the store leaves a package in a slot that no record names.
+      * It gets the initial policies before it is taken in; with a lost store the owner's choices are left alone.
+      */
++    // AP-AUD-10: the broadcast for our own uninstall can be handled after the package was added to the slot again.
++    private static void ownRemovalDoesNotTakeTheNewProfile() {
++        FakePorts ports = new FakePorts();
++        ports.user0Installed.add("com.whatsapp");
++        ports.user0Installed.add("org.signal");
++        ports.gmsInUser0 = true;
++        AppProfilesController ctrl = new AppProfilesController(ports);
++        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, true, false, false, 1);
++        ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, true, false, false, 1);
++        ctrl.deleteProfile(0, ctrl.getProfile(0, "com.whatsapp", 11).profileId);
++        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, true, false, false, 1);
++        check(ctrl.getProfile(0, "com.whatsapp", 11) != null, "the package is back in the same slot");
++        check(!ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "the late broadcast of our uninstall is ignored");
++        check(ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "a removal that is not ours is synced");
++    }
++
+     private static void bootClosesAPackageThatCreationLeftOpen() {
+         FakePorts ports = new FakePorts();
+         ports.user0Installed.add("com.whatsapp");
+@@ -521,6 +532,7 @@ public final class AppProfilesControllerTest {
+ 
+     public static void main(String[] args) throws Exception {
+         bootClosesAPackageThatCreationLeftOpen();
++        ownRemovalDoesNotTakeTheNewProfile();
+         bootKeepsASlotThatCouldNotBeListed();
+         readsDoNotWaitForAWrite();
+         startSlotsStartsEverySlotAfterBoot();
+@@ -654,9 +666,6 @@ public final class AppProfilesControllerTest {
+             ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+             check(!ctrl.onPackageRemovedFromSlot(11, "com.unknown.pkg"), "unknown pkg returns false");
+             check(!ctrl.onPackageRemovedFromSlot(0, "com.whatsapp"), "slot 0 returns false");
+-            ports.stillInstalled.add("com.whatsapp@11");
+-            check(!ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "a late removal of a package installed again is ignored");
+-            ports.stillInstalled.clear();
+             check(ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "external uninstall synced");
+             check(ports.events.contains("removeCompartments:com.whatsapp@11"), "external uninstall clears compartments");
+             check(ctrl.isAppSlotUser(11) && ctrl.listProfiles(0).size() == 1, "slot stays alive with remaining app");
+-- 
+2.47.3
+

@@ -1,0 +1,35 @@
+From c06095af16f92ad80ac450ebd2ef0412a0cadf33 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 18:54:52 +0100
+Subject: [PATCH 4/5] app-profiles: name the profile that a takeover still
+ closes (AP-AUD-44)
+
+The comment of takeOver said that a profile of an earlier build keeps what its owner chose. One whose owner switched both scopes off
+has nothing that tells it from an app installed inside the slot, and is closed (the limit of ADR-531). Comment only.
+
+Consumers: none, no code changed.
+Same pattern: startWithPolicies is AP-AUD-45.
+No test: a comment.
+---
+ .../android/server/appprofiles/AppProfilesController.java    | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index 1048e12..221b18d 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -141,8 +141,9 @@ public final class AppProfilesController {
+ 
+     /**
+      * ObliviOS (ADR-531): marks a profile that a build before the mark made, so that it keeps the files, the contacts and the
+-     * level that its owner chose. That build also named an app that was installed inside the slot, which has no policies. One
+-     * that cannot be read or marked is closed like any other app without the mark.
++     * level that its owner chose. That build also named an app that was installed inside the slot, which has no policies. A
++     * profile whose owner switched both scopes off looks like such an app and is closed too (AP-AUD-44), as is one that cannot
++     * be read or marked.
+      */
+     private void takeOver(String packageName, int slotUserId) {
+         try {
+-- 
+2.47.3
+

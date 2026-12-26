@@ -1,0 +1,89 @@
+From a568000036b3e26aa42324dfd1fcd763f1bdd6f1 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 05:10:21 +0100
+Subject: [PATCH] app-profiles: keep data in a slot for a stored archive only (AP-AUD-61)
+
+Any app can ask for an uninstall with the flags to archive and to keep
+data. The exemption of ADR-534 now asks for the archive that
+PackageArchiver stored, and drops both flags where there is none, so that
+nobody is told of an archive.
+
+Consumers: keepsNoData has two callers, deletePackageX and
+getAppSlotsToClear, both under mLock; deleteFlags of deletePackageX is read
+after the change by the update check (DELETE_SYSTEM_APP), the freezer,
+deletePackageLIF and the broadcast.
+Same pattern: the archive flag is also read by deletePackageLIF and
+RemovePackageHelper, which get the flags of this method.
+States: slot with an archive, without one, with kept data only; the owner,
+a second user and a Private Space as before.
+Doors: deleteExistingPackageAsUser, deletePackageVersionedInternal,
+executeDeletePackage and removeUnusedPackagesLPw all end in deletePackageX,
+which now holds the check. mayDeletePackageLocked and isHeld only read. The
+three outside callers of deletePackageLIF replace an install, take away a
+volume or a library, and pass no archive flag.
+Failures: an uninstall that is refused after the change takes nothing.
+Test: flagsOfAnArchiveKeepNothingInASlotWithoutOne in package-manager/test.
+---
+ .../com/android/server/pm/DeletePackageHelper.java | 24 ++++++++++++++--------
+ 1 file changed, 15 insertions(+), 9 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/DeletePackageHelper.java b/services/core/java/com/android/server/pm/DeletePackageHelper.java
+index 8d2d02e..d6591e6 100644
+--- a/services/core/java/com/android/server/pm/DeletePackageHelper.java
++++ b/services/core/java/com/android/server/pm/DeletePackageHelper.java
+@@ -127,10 +127,6 @@ final class DeletePackageHelper {
+ 
+         final int removeUser = (deleteFlags & PackageManager.DELETE_ALL_USERS) != 0
+                 ? USER_ALL : userId;
+-        // ObliviOS (ADR-534): an app slot keeps no data of an app that leaves it.
+-        if (removeUser != USER_ALL && keepsNoData(userId, deleteFlags)) {
+-            deleteFlags &= ~DELETE_KEEP_DATA;
+-        }
+ 
+         final PackageSetting uninstalledPs;
+         final PackageSetting disabledSystemPs;
+@@ -152,6 +148,10 @@ final class DeletePackageHelper {
+                 Slog.w(TAG, "Not removing non-existent package " + packageName);
+                 return PackageManager.DELETE_FAILED_INTERNAL_ERROR;
+             }
++            // ObliviOS (ADR-534): an app slot keeps no data of an app that leaves it.
++            if (removeUser != USER_ALL && keepsNoData(uninstalledPs, userId, deleteFlags)) {
++                deleteFlags &= ~(DELETE_KEEP_DATA | PackageManager.DELETE_ARCHIVE);
++            }
+ 
+             if (versionCode != PackageManager.VERSION_CODE_HIGHEST
+                     && uninstalledPs.getVersionCode() != versionCode) {
+@@ -1009,11 +1009,16 @@ final class DeletePackageHelper {
+     /**
+      * ObliviOS (ADR-534): whether the data goes although the caller asks to keep it. An app slot
+      * keeps no data of an app that leaves it: the next App Profile of the app would start with what
+-     * an earlier one left there (AP-AUD-50). An archived app comes back to its own data.
++     * an earlier one left there (AP-AUD-50). An archived app comes back to its own data. The flag of
++     * an archive is no proof of one, because any app can ask for it: PackageArchiver stores the
++     * archive before it uninstalls the app (AP-AUD-61).
+      */
+-    private boolean keepsNoData(@UserIdInt int userId, int deleteFlags) {
+-        if ((deleteFlags & (DELETE_KEEP_DATA | PackageManager.DELETE_ARCHIVE))
+-                != DELETE_KEEP_DATA) {
++    private boolean keepsNoData(PackageSetting ps, @UserIdInt int userId, int deleteFlags) {
++        if ((deleteFlags & DELETE_KEEP_DATA) == 0) {
++            return false;
++        }
++        if ((deleteFlags & PackageManager.DELETE_ARCHIVE) != 0
++                && ps.readUserState(userId).getArchiveState() != null) {
+             return false;
+         }
+         final UserInfo user = mUserManagerInternal.getUserInfo(userId);
+@@ -1032,7 +1037,8 @@ final class DeletePackageHelper {
+         }
+         for (int user : users) {
+             final PackageUserState state = ps.readUserState(user);
+-            if ((state.isInstalled() || state.dataExists()) && keepsNoData(user, deleteFlags)) {
++            if ((state.isInstalled() || state.dataExists())
++                    && keepsNoData(ps, user, deleteFlags)) {
+                 slots = ArrayUtils.appendInt(slots, user);
+             }
+         }
+-- 
+2.47.3
+

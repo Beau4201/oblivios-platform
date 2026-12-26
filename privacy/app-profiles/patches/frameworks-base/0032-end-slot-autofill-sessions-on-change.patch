@@ -1,0 +1,55 @@
+From 3d8686a28e04a44dacba4bdfbff610eacb068745 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:15:38 +0100
+Subject: [PATCH] app-profiles: end slot autofill sessions on a parent change
+ (AP-AUD-05)
+
+A slot uses the parent's autofill service, but a change of that service reached
+only the parent. Drop the slot objects and their sessions with it.
+
+Consumers: onServiceRemoved and updateCachedServiceListLocked are called by the
+infra master service for settings, package and user events.
+Same pattern: augmented autofill and field classification are not delegated.
+States: service changed, removed, package updated; secondary users have no slots.
+No test reaches this; type-check and a device run remain.
+---
+ .../autofill/AutofillManagerService.java      | 23 +++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/services/autofill/java/com/android/server/autofill/AutofillManagerService.java b/services/autofill/java/com/android/server/autofill/AutofillManagerService.java
+index a408fcb..8e0636a 100644
+--- a/services/autofill/java/com/android/server/autofill/AutofillManagerService.java
++++ b/services/autofill/java/com/android/server/autofill/AutofillManagerService.java
+@@ -601,6 +601,29 @@ public final class AutofillManagerService
+         }
+         mDisabledInfoCache.remove(userId);
+         mAutofillCompatState.removeCompatibilityModeRequests(userId);
++        dropSlotServicesLocked(userId);
++    }
++
++    @GuardedBy("mLock")
++    @Override // from AbstractMasterSystemService
++    protected List<AutofillManagerServiceImpl> updateCachedServiceListLocked(@UserIdInt int userId,
++            boolean disabled) {
++        final List<AutofillManagerServiceImpl> services =
++                super.updateCachedServiceListLocked(userId, disabled);
++        dropSlotServicesLocked(userId);
++        return services;
++    }
++
++    // ObliviOS (ADR-452, AP-AUD-05): an App Profiles slot uses the autofill service of its parent, and no change of
++    // the parent reaches the slot's object: drop it, with its sessions, and let the next use make a new one.
++    @GuardedBy("mLock")
++    private void dropSlotServicesLocked(@UserIdInt int userId) {
++        for (int profileId : mUm.getProfileIds(userId, false)) {
++            final UserInfo info = profileId == userId ? null : mUm.getUserInfo(profileId);
++            if (info != null && info.isAppSlotProfile()) {
++                removeCachedServiceListLocked(profileId);
++            }
++        }
+     }
+ 
+     @Override // from AbstractMasterSystemService
+-- 
+2.47.3
+

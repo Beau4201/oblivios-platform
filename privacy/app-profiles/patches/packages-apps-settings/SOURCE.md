@@ -23,8 +23,9 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`), ADR-456 (`2026-12-15-setup-s
 | `0013-keep-the-sub-pages-of-a-slot-app-out-of-the-slot.patch` | Delta-review fix (`AP-REV-27`) | `SubSettingLauncher` started a sub-page as the user of the app; in a slot every Settings component is disabled (ADR-479), so a tap on a slot app's conversation crashed Settings. `AppSlotPageRouting`: the app, channel and conversation notification pages open in the current user (they read the uid of their arguments); every other sub-page asked for a slot does not open, because it reads the current user's package. Host copy and test in `privacy/app-profiles/settings/` (`7 checks passed`, `7 of 7 mutants killed`); `javac` as for `0012`. The wiring in `SubSettingLauncher` has no host test and `SubSettingLauncherTest` was not run. Landed on the emulator tree 2026-12-17 (`packages/apps/Settings` `f2d4ea24f0c5` to `7c8e48145e03`); not built. |
 | `0014-app-profiles-pages-as-settings-pages.patch` | Design ADR-507 | The setup-style screens become Settings pages: overview, choice of an app, add page, profile page, delete dialog and two explanation pages (`AppProfilesPageActivity`, `AppProfilesPageFragment`). The exported activities keep their names, permission and extras; the new ones are not exported. The delete dialog no longer says that the files are erased. Applies after `0013`. Landed on the emulator tree 2026-12-24; not built. |
 
-The uninstall choice is in `AppUninstallButton` of Settings, not in `PackageInstaller` as `packages-modules-permission/SOURCE.md`
-planned: Settings starts the uninstall and knows the profiles, and `PackageInstaller` has no reason to call the service.
+The choice which copies to uninstall is in `AppUninstallButton` of Settings, not in `PackageInstaller` as
+`packages-modules-permission/SOURCE.md` planned: Settings starts that uninstall and knows the profiles. `PackageInstaller` asks
+the service one thing since `frameworks-base` `0050`: which profile the copy in a slot is, to open "Delete profile" for it.
 The page of a profile in App Info still shows the app's own name as its header, not "Work Messenger": that header is drawn by
 SettingsLib's `AppInfoProvider` and is not part of this patch.
 
@@ -65,6 +66,113 @@ error; `aapt2 compile` of the 13 changed resource files; no reference left to th
 found `@drawable/ic_smartphone`, which does not exist, in one class and two XML files: the module build would have failed.
 `ProfilePageModel` has its host copy and test in `privacy/app-profiles/settings/` (`run.sh` passes, `mutate.py` 9 of 9
 mutants killed). No test reaches the pages. The review of this patch is the owner's.
+
+## Heading of a profile's copy: patch `0015` (2026-12-25)
+
+`0015` heads the App Info page of a profile's copy with the profile and the app, through the title parameter of
+`frameworks-base` `0030`. The name check and the uninstall choice move into `ProfilePageModel`, and the Play row condition
+with them; behaviour is unchanged. Applies to the emulator tree after `frameworks-base` `0030`. Landed on the emulator tree on 2026-12-25
+(`packages/apps/Settings` `daa853a2ab2` to `c1069a0a70f`, `0015` to `0018`); not built, not seen
+on a screen. Host test `run.sh` passes and `mutate.py` kills 20 of 20 mutants; they cover the model, not that a page calls it.
+No test reaches the heading.
+
+## Three reported findings of the App Info uninstall: patches `0016` to `0018` (2026-12-25)
+
+Each was reported by an automated review and confirmed by reading the source; none was run. `0016`: deleting one profile of a
+package of `config_biometric_protected_package_names` asks for the screen lock, in `DeleteAppProfileActivity`, through which
+App Info, the profile page and Launcher3 delete. The list is empty in the framework resources. `0017`: the dialog that asks
+which copies to uninstall hides non-system overlays. `0018`: `AppProfiles.appLabel` returns the app's name trimmed to one line
+and bidi-isolated; the pages, the dialog and the heading of `0015` use it. The app list of `ChooseAppActivity` keeps
+`loadLabel`. No test reaches these three. Landed with `0015` (above); not built.
+
+## Number `0019` is not used (`AP-AUD-32`, `AP-AUD-36`, 2026-12-25)
+
+It made the result of `DeleteAppProfileActivity` the one of a refused uninstall, because the uninstall screen of
+PackageInstaller forwarded it to the app that asked. That screen asks by itself since `frameworks-base` `0057` and forwards
+nothing, so the patch was taken out before it landed.
+
+## What Settings tells of a hidden user: patches `0020` to `0025` (2026-12-25, 2026-12-26)
+
+A hidden user is a locked Private Space, and each Private Space or slot of another owner (ADR-534). The six ask `HiddenUsers` of
+SettingsLib and do not compile without `frameworks-base` `0074`, and `0023` and `0025` not without `0076`. Base `c1069a0a70f`; read by a reader on 2026-12-26. `0020` to `0041` landed on the emulator tree on 2026-12-26 (head `74d2d341d1f6`, `../frameworks-base/SOURCE.md`); not built.
+
+- `0020` (`AP-AUD-52`): "Uninstall for all users" in App Info was offered to another administrator because the owner's open Private
+  Space or a slot has the app; the older page counted a locked space for the owner as well. `Utils.shouldHideUser` asks the one
+  rule and the older page asks `shouldHideUser`. For the callers that walk their own profiles the answer is as before.
+- `0021` (`AP-AUD-55`): App Info opens for a package name that any app sends, and showed the owner an app that only the locked
+  space has. It shows nothing, as for an unknown name. `AppLaunchApiScreen` throws the exception of an unknown name; that file is
+  compiled by the host test and not run.
+- `0022` (`AP-AUD-54`): the number in "See all apps" counted a locked space, and an app that only a profile has twice. The
+  difference with the list told that there is a space and how many apps it has. It counts what the list shows.
+- `0023` (`AP-AUD-58`): "Add account" told the account app that the phone has several users when the only other one is a locked
+  space. The same count switched off the uninstall button of an archived app, offered the removal for all users on the old App Info
+  page, marked a Wi-Fi network as shared or as somebody else's, showed the fields for sharing and chose the words of the VPN row.
+  All take the users that the screen may tell of; the account app hears of no open space, slot or decoy either. With only a locked
+  space beside the owner, the owner may edit and share a network that the space made. `WifiConfigController2` and
+  `WifiDetailPreferenceController2` are compiled by the host test and not run. Three mocks of the upstream test
+  `AppInfoDashboardFragmentTest` follow the new call; that test was not run.
+- `0024` (`AP-AUD-59`): the wizards that move an app or all data to adopted storage asked for the lock of a hidden user by name. They
+  ask nothing for that user. Left: a locked space makes the move of all data fail, and that of an app that the space has too, with
+  the text "Not enough storage space."; the owner opens the space and tries again. That there is a failure without a lack of
+  storage can be noticed.
+- `0025` (`AP-AUD-60`): "Running services" of the developer options listed the open space or a slot of another owner by name. What
+  runs for a hidden user is in no row, count or total of apps; its memory is part of "System" or "Used".
+
+
+## Every page that asks for profiles: patches `0026` to `0038` (2026-12-26)
+
+The reader of `0020` to `0025` found one more page of this kind (`AP-AUD-64`); the author then read every place in Settings and
+SettingsLib that asks for profiles or for all users, and found `AP-AUD-65` to `76`. All of it is behaviour of AOSP. Base `c1069a0a70f`; `0027`,
+`0028` and `0038` do not compile without `frameworks-base` `0080`. A reader has read
+them and found `AP-AUD-81` in `0037` and `AP-AUD-82` in `0038`; `0039` and `0040` repair them, and `0037` does not land without `0039`.
+
+- `0026` (`AP-AUD-64`): Memory of the developer options named the apps of a locked space, of a slot of another owner and of a removed user.
+- `0027` (`AP-AUD-65`): the title of the accounts and the switch for automatic sync had the form for several profiles because of a
+  locked space.
+- `0028` (`AP-AUD-66`): the page of the factory reset got a heading, and its warning about other users, because of a hidden one.
+- `0029` (`AP-AUD-67`): data usage had a row for a space or slot of another owner, for the owner in the decoy, and an empty row for an app
+  of the locked space whose background data is restricted.
+- `0030` (`AP-AUD-68`): the background check of the developer options listed the apps of every user.
+- `0031` (`AP-AUD-69`): speech recognition, content capture and the contacts of a mode asked to choose among one profile, and the list
+  to switch between profiles was there for one.
+- `0032` (`AP-AUD-70`): the number of restricted apps on the battery page counted those of a locked space.
+- `0033` (`AP-AUD-71`): the NFC service answers from a cache after the lock, so the payment apps of a locked space stayed in the list.
+- `0034` (`AP-AUD-72`): the line under "Manage apps" of the notification bundles and summaries changed with an app of a locked space.
+- `0035` (`AP-AUD-73`): the notification log showed title and text of dismissed notifications of a locked space.
+- `0036` (`AP-AUD-74`): the developer options named the mock location app of a hidden user.
+- `0037` (`AP-AUD-75`): the page of trusted credentials made a group for a locked space, and so gave the owner's certificates a heading.
+  The result of the load still had that group (`AP-AUD-81`); `0039` repairs it.
+
+`settings-apps/test/profile-sites.tsv` holds every file that asks for profiles, for all users or for what all users did, each with a
+decision and its reason: 115 files. `profile_sites.py` compares it with the source, so a new place in a later AOSP fails until somebody
+has decided it. It finds a place by the name of the call and knows no other way to a user: a new kind of question needs a line in `CALLS`.
+
+`0038` (`AP-AUD-77`) closes a page of Settings that was on the screen while the Private Space was open, at the lock or when the page
+comes back to the screen, and keeps such a page out of the pictures of recent apps. AOSP closes only the own tasks of Settings that are
+not visible, and the broadcast reaches a process in the background late. `PrivateSpacePages` watches every page from the start of
+`SettingsApplication`; the setup of the space is left out, because it locks the space itself. After the
+removal of the space such a page closes too, so Settings closes when the owner removes the space there. What stays: the card of a
+process that has ended stays in recent apps, without a picture, and its page closes when it is opened (`0040`); and a page can be seen for a moment before it closes. How it looks on a
+screen was not measured.
+
+## Repairs of the sixth reading: patches `0039` to `0041` (2026-12-26)
+
+Base: the state after `0038`. A reader has read them on 2026-12-26 and found no defect in them.
+
+- `0039` (`AP-AUD-81`, repairs `0037`): the page of trusted credentials makes its groups once, and a load only fills their lists. Before it, the
+  load put a group for the locked space back, and a work profile or slot with a higher id lost its certificates on that page. A load that
+  fails leaves empty sections; a profile that comes while the page is there has no section until the page is opened again, as in AOSP.
+- `0040` (`AP-AUD-82`, repairs `0038`): the mark on a page that saw the open space goes into the saved state of the page, so a page that the
+  system makes again after its process has ended closes too. That state also serves a page that is made again for a new configuration. App Info
+  and the pages for the notifications of one app take the user from that state or from an intent; for a hidden user they answer as for an id
+  that nobody has. Does not compile without `frameworks-base` `0074`.
+- `0041` (`AP-AUD-80`): data use counts a profile that goes while the page loads as a removed user. It goes with `frameworks-base` `0084`: with
+  that patch and without this one the row of the removed users is gone.
+
+Host test `privacy/app-profiles/settings-apps/test/run.sh <Settings> <frameworks/base>` on the real classes (Robolectric): red on the
+code before each patch, `60 of 60` with all of them, and `mutate.py` kills all 101 `[measured]` 2026-12-26 (24 of them with `frameworks-base` `0085`, 77 before it). It has all sets of users with
+the owner, a second user and the decoy in front, the space locked and open. The upstream tests of these pages, which mock `UserManager`,
+were not run: a mock that has no answer for `getUserInfo` now makes that user hidden.
 
 ## Apply
 

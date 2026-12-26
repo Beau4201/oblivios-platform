@@ -1,0 +1,65 @@
+From 12a851c0bc2bf7ad86f9e4852a4186c433093cd8 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 18:52:48 +0100
+Subject: [PATCH 1/5] app-profiles: delete only the profile that the uninstall
+ question named (AP-AUD-43)
+
+The question "Delete profile" of the uninstall screen read the profile once and then uninstalled the app in the slot. When that profile
+was deleted while the question was open and a new one of the same app was made, the new one can get the same slot, and the old
+answer erased its account and data. The screen reads the profile again right before the uninstall and refuses when the id is
+another one, or when there is none.
+
+Doors: startUninstall is the one place where this screen deletes a profile, reached from initiateUninstall. The page of Settings
+deletes by id.
+States: the same profile and a renamed one, which keeps its id, are deleted; one that is gone, one that was made again and a
+service that gives no answer are refused. Ids are random and do not return.
+Failures: a refusal takes the path of the IllegalArgumentException below: the owner gets the notification, the app that asked gets the
+result of a refusal. No lock spans the read and the uninstall; a delete and a creation would have to fit between the two calls.
+Consumers: uninstallFromAppSlot has one caller, generateUninstallDetails, and reads the profile through the same method as before.
+handleUninstallResult gets the same status as for every other failed start. UninstallLaunch keeps the repository and is unchanged.
+Same pattern: an uninstall outside a slot names an app and no profile.
+Test: questionDeletesOnlyTheProfileItNames, red on the code before it.
+Not landed, not built.
+---
+ .../packageinstaller/v2/model/UninstallRepository.kt  | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+index 8e7ed7f..0020582 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+@@ -264,8 +264,7 @@ class UninstallRepository(private val context: Context) {
+         val isPlainUninstall = !uninstallFromAllUsers && callback == null
+                 && (deleteFlags and PackageManager.DELETE_ARCHIVE) == 0
+         val profile = if (isPlainUninstall) {
+-            IAppProfilesService.Stub.asInterface(ServiceManager.getService("oblivios_app_profiles"))
+-                ?.getProfile(targetPackageName, uninstalledUser!!.identifier)
++            profileInSlot()
+         } else {
+             null
+         }
+@@ -292,6 +291,11 @@ class UninstallRepository(private val context: Context) {
+         )
+     }
+ 
++    /** ObliviOS (ADR-532): the App Profile that the target is now, null when it is none or the service gives no answer. */
++    private fun profileInSlot(): AppProfileInfo? =
++        IAppProfilesService.Stub.asInterface(ServiceManager.getService("oblivios_app_profiles"))
++            ?.getProfile(targetPackageName, uninstalledUser!!.identifier)
++
+     fun generateUninstallDetails(): UninstallStage {
+         // ObliviOS (ADR-528): before the first context of the target user, which does not exist for an app slot.
+         if (isAppSlot(uninstalledUser!!)) {
+@@ -968,6 +972,9 @@ class UninstallRepository(private val context: Context) {
+ 
+         try {
+             if (appProfile != null) {
++                // ObliviOS (ADR-532): the uninstall names a slot. While the question was open, the profile can have been deleted
++                // and another one of the same app made there, which the question did not name (AP-AUD-43). Refused below.
++                require(profileInSlot()?.profileId == appProfile!!.profileId) { "The App Profile that was asked about is gone" }
+                 // ObliviOS (ADR-532): what the call below does, without a context of the slot. The service takes the profile
+                 // out of its list when the package is gone, and the slot with the last one.
+                 AppGlobals.getPackageManager().packageInstaller.uninstall(
+-- 
+2.47.3
+

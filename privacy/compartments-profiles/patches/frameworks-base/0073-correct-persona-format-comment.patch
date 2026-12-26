@@ -1,0 +1,30 @@
+From a7de7b2e8c12e92aa43873794b26e93978b8224d Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:30:04 +0100
+Subject: [PATCH] compartments: correct the format comment of the persona file
+ (AP-AUD-07)
+
+The comment named a salt line; the code writes and requires the header v 1
+and never writes the salt. No run: a comment.
+
+Consumers: none, a comment.
+---
+ .../core/java/com/android/server/compartments/PersonaFile.java  | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/compartments/PersonaFile.java b/services/core/java/com/android/server/compartments/PersonaFile.java
+index 80183e3..0bb8bba 100644
+--- a/services/core/java/com/android/server/compartments/PersonaFile.java
++++ b/services/core/java/com/android/server/compartments/PersonaFile.java
+@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
+  * telephony, Wi-Fi, Bluetooth and connectivity code read it, each with its own copy of this class, because they are other class
+  * loaders or processes (a check of the package keeps the copies equal). Pure Java, no import beyond {@code java.util}.
+  *
+- * <p>Format: {@code s} and the 16 lower-case hex digits of the salt, then one line {@code p UID PLACE} for each ordinary app
++ * <p>Format: the header line {@code v 1}, never the salt, then one line {@code p UID PLACE} for each ordinary app
+  * uid that has a persona, in uid order, then one line {@code n UID} for each Isolated app uid that has a persona but no place
+  * (no place data, or no country to choose a place in), in uid order, every line ended by a newline, at most 8192 lines. A uid
+  * belongs to an ordinary app of some user ({@code uid % 100000} in 10000..19999) and a place is a positive number of
+-- 
+2.47.3
+

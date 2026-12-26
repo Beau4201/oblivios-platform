@@ -21,6 +21,18 @@ MUTANTS = [
     (ROUTING, "the notification pages start in the slot", "return HERE;", "return AS_USER;"),
     (MODEL, "the own app counts as a neighbour", "others.remove(own);", ""),
     (MODEL, "a neighbour is listed twice", "new LinkedHashSet<>(packagesInSlot)", "new java.util.ArrayList<>(packagesInSlot)"),
+    (MODEL, "an empty name passes", "return NameProblem.EMPTY;", "return NameProblem.NONE;"),
+    (MODEL, "forbidden characters pass", "if (forbiddenChars) {", "if (false) {"),
+    (MODEL, "the longest name is refused", "> maxCodePoints", ">= maxCodePoints"),
+    (MODEL, "length is counted in chars", "name.codePointCount(0, name.length())", "name.length()"),
+    (MODEL, "a profile blocks its own name", "other.getKey() != ownId", "true"),
+    (MODEL, "a taken name differs by case",
+     "other.getValue().toLowerCase(Locale.ROOT).equals(name.toLowerCase(Locale.ROOT))", "other.getValue().equals(name)"),
+    (MODEL, "another user's session deletes profiles", "if (!owner) {", "if (false) {"),
+    (MODEL, "a slot copy is uninstalled plainly", "? Uninstall.DELETE_PROFILE :", "? Uninstall.PLAIN :"),
+    (MODEL, "the owner copy is not asked about", "? Uninstall.ASK_COPIES :", "? Uninstall.PLAIN :"),
+    (MODEL, "the Play row without Play", "playInstalledForOwner && slotKnown", "slotKnown"),
+    (MODEL, "the Play row without a slot", "playInstalledForOwner && slotKnown", "playInstalledForOwner"),
 ]
 
 

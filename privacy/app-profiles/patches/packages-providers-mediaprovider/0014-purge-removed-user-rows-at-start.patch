@@ -1,0 +1,51 @@
+From 29bb5ff06d1ebf3f0028f74fb397b92d0af8f7f6 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:20:36 +0100
+Subject: [PATCH] app-profiles: purge a removed user's rows at start
+ (AP-AUD-04)
+
+The separated set lives in memory, so after a restart a removed slot is unknown
+while its rows may remain. Purge them when the provider starts, and keep the
+ids in a set so that an update adds none twice.
+
+Consumers: isSeparatedUser and getSeparatedUserIds read the set; the latter copies it.
+Same pattern: USER_REMOVED and idle maintenance purge as before.
+Kept: rows until the background task runs after start.
+Failures: the purge is the one idle maintenance runs.
+No test reaches UserCache or MediaProvider.
+---
+ src/com/android/providers/media/MediaProvider.java  | 4 ++++
+ src/com/android/providers/media/util/UserCache.java | 2 +-
+ 2 files changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 2c6e6db..cfa4ebb 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -1763,6 +1763,10 @@ public class MediaProvider extends ContentProvider {
+             attachVolume(volume, /* validate */ false, /* volumeState */ null);
+         }
+ 
++        // ObliviOS (ADR-442, AP-AUD-04): a removed user that this process did not live to be told of is in no user list
++        // any more, so its rows are purged now and not at the next idle maintenance.
++        BackgroundThread.getExecutor().execute(() -> cleanMediaFilesForRemovedUser(new CancellationSignal()));
++
+         // Watch for performance-sensitive activity
+         appOpsManager.startWatchingActive(new String[] {
+                 AppOpsManager.OPSTR_CAMERA
+diff --git a/src/com/android/providers/media/util/UserCache.java b/src/com/android/providers/media/util/UserCache.java
+index a83141e..7476a04 100644
+--- a/src/com/android/providers/media/util/UserCache.java
++++ b/src/com/android/providers/media/util/UserCache.java
+@@ -81,7 +81,7 @@ public class UserCache {
+     // Space) do not trigger Binder update storms while newly created slots trigger an immediate
+     // refresh on User-0 queries.
+     @GuardedBy("mLock")
+-    private final ArrayList<Integer> mSeparatedUsers = new ArrayList<>();
++    private final Set<Integer> mSeparatedUsers = new HashSet<>();
+     @GuardedBy("mLock")
+     private final Set<Integer> mKnownProfileIds = new HashSet<>();
+ 
+-- 
+2.47.3
+

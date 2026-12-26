@@ -1,0 +1,48 @@
+From f0bcd8f9c978489b23c03d6f54b423cdcb2b30c7 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 15:46:06 +0100
+Subject: [PATCH] fix: AP-AUD-80 hide a user that went before the rule was made
+
+HiddenUsers knew the users that were hidden and took every other id for
+shown. A caller that read its data first and made the rule after a Private
+Space was removed showed the apps of that space. An id that is not known as
+shown is now hidden; only the negative ids, which stand for all users, are
+not.
+
+Consumers: hides is asked by AppListRepositoryImplHelper,
+doResumeIfNeededLocked and addPackage here, and in Settings by AppCounter,
+NotificationStation, AppOpsState, MockLocationAppPreferenceController,
+NotificationSettings, PackageInfoPresenter and AppDataUsageRepository. Each
+asks with the user of an app, and all but the last leave out what is hidden;
+the last one has a row for removed users.
+Same pattern: isHidden asks the system each time and already calls an unknown
+id hidden.
+Doors: isHidden, getShownUsers and getShownProfiles are as they were.
+hidesApp does not know the apps of a user that is gone: a name from a list
+that was read before the removal can stay until the next load.
+States: user removed before the rule is made: hidden; hidden or shown when it
+is made: as before; all users: shown.
+Failures: none is caught.
+Test: userThatIsNoLongerThereIsHidden.
+---
+ .../com/android/settingslib/applications/HiddenUsers.java   | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
+index ea147ef..bea2805 100644
+--- a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
++++ b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
+@@ -77,8 +77,12 @@ public final class HiddenUsers {
+         return shown;
+     }
+ 
++    /**
++     * Whether the user is hidden, as each id is that no user had when this was made: that user may
++     * have gone after the caller read its data. What is for all users has a negative id and is shown.
++     */
+     public boolean hides(int userId) {
+-        return mHidden.contains(userId);
++        return userId >= 0 && !mShown.contains(userId);
+     }
+ 
+     /**

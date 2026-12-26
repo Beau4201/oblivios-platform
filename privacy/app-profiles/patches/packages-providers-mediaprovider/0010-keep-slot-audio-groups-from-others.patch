@@ -1,0 +1,90 @@
+From f74918edf102626b6834ebd9d411191b27c3ba86 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:14:55 +0100
+Subject: [PATCH] app-profiles: keep slot audio groups from other users
+ (AP-AUD-02)
+
+The artist, album, genre and album art views group all users' files. Keep for
+another user only the groups a row it may see belongs to.
+
+Consumers: the views are queried through getQueryBuilder only.
+Same pattern: the search views are not used by MediaProvider.
+Kept: counts of a shared group still include slot files.
+---
+ .../providers/media/MediaProvider.java        | 23 ++++++++++++++-----
+ .../providers/media/util/UserSeparation.java  |  9 ++++++++
+ 2 files changed, 26 insertions(+), 6 deletions(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index ab77458..f14318d 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -7275,6 +7275,16 @@ public class MediaProvider extends ContentProvider {
+      * user (an app profile slot, or for a slot every other user). An explicit URI grant, the user's
+      * own act, still does.
+      */
++    /**
++     * ObliviOS (ADR-442, AP-AUD-02): the audio views group the files of all users. A slot is shown nothing, as before: the
++     * counts of a group would hold other users' files. Another user is shown the groups that a visible row belongs to.
++     */
++    private void appendAudioGroupSeparation(@NonNull SQLiteQueryBuilder qb, boolean callerSeparated,
++            String viewColumn, String filesColumn, String rows) {
++        appendWhereStandalone(qb,
++                callerSeparated ? "0" : UserSeparation.groupClause(viewColumn, filesColumn, rows));
++    }
++
+     private void appendUserSeparationQuery(@NonNull SQLiteQueryBuilder qb, boolean forWrite,
+             @NonNull Uri uri, int uriType) {
+         // The internal volume holds the system's own sounds, stored under user 0 for everyone.
+@@ -7305,21 +7315,22 @@ public class MediaProvider extends ContentProvider {
+                 break;
+             case AUDIO_ARTISTS_ID:
+             case AUDIO_ARTISTS:
++                appendAudioGroupSeparation(qb, callerSeparated, "_id", "artist_id", rows);
++                return;
+             case AUDIO_ARTISTS_ID_ALBUMS:
+             case AUDIO_ALBUMS_ID:
+             case AUDIO_ALBUMS:
++                appendAudioGroupSeparation(qb, callerSeparated, "_id", "album_id", rows);
++                return;
+             case AUDIO_ALBUMART_ID:
+             case AUDIO_ALBUMART:
++                appendAudioGroupSeparation(qb, callerSeparated, "album_id", "album_id", rows);
++                return;
+             case AUDIO_GENRES_ID:
+             case AUDIO_GENRES:
+             case AUDIO_MEDIA_ID_GENRES_ID:
+             case AUDIO_MEDIA_ID_GENRES:
+-                // Views over the audio rows of all users, without a user column.
+-                // shortcut: another user still reads a slot's artist, album and genre names;
+-                // filter the views themselves when a music app in a slot matters.
+-                if (callerSeparated) {
+-                    appendWhereStandalone(qb, "0");
+-                }
++                appendAudioGroupSeparation(qb, callerSeparated, "_id", "genre_id", rows);
+                 return;
+             default:
+                 idColumn = "_id";
+diff --git a/src/com/android/providers/media/util/UserSeparation.java b/src/com/android/providers/media/util/UserSeparation.java
+index 4183a69..729f238 100644
+--- a/src/com/android/providers/media/util/UserSeparation.java
++++ b/src/com/android/providers/media/util/UserSeparation.java
+@@ -17,6 +17,15 @@ public final class UserSeparation {
+         return userA != userB && (separated.test(userA) || separated.test(userB));
+     }
+ 
++    /**
++     * AP-AUD-02: the condition on a view that groups files of all users (artists, albums, genres): only the groups that
++     * a row the caller may see belongs to. {@code rows} is {@link #rowClause}. The counts of a kept group still hold the
++     * other user's files.
++     */
++    public static String groupClause(String viewColumn, String filesColumn, String rows) {
++        return viewColumn + " IN (SELECT " + filesColumn + " FROM files WHERE " + rows + ")";
++    }
++
+     /** The condition on the files table for the rows a caller may see, or null for none. */
+     public static String rowClause(int caller, boolean callerSeparated,
+             List<Integer> separatedUsers) {
+-- 
+2.47.3
+

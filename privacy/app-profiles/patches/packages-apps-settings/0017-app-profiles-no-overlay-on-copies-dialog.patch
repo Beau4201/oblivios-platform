@@ -1,0 +1,39 @@
+From 8129410c62b452adae88f184bf1657397c751007 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 02:07:17 +0100
+Subject: [PATCH 17/18] app-profiles: keep overlays off the dialog that asks
+ which copies to uninstall
+
+Consumers: askWhichCopiesToUninstall has one caller.
+Same pattern: DeleteAppProfileActivity and the profile pages set the flag on their own window.
+---
+ .../android/settings/spa/app/appinfo/AppUninstallButton.kt  | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
+index e55d556..6f39572 100644
+--- a/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
++++ b/src/com/android/settings/spa/app/appinfo/AppUninstallButton.kt
+@@ -29,6 +29,7 @@ import android.os.Looper
+ import android.os.UserHandle
+ import android.os.UserManager
+ import android.util.Log
++import android.view.WindowManager
+ import android.widget.Toast
+ import androidx.compose.runtime.Composable
+ import com.android.settings.Utils
+@@ -156,6 +157,11 @@ class AppUninstallButton(private val packageInfoPresenter: PackageInfoPresenter)
+                 }
+             }
+             .setNegativeButton(R.string.cancel, null)
++            .create()
++            .apply {
++                // No app may draw over the question and take the tap that answers it.
++                window?.addSystemFlags(WindowManager.LayoutParams.SYSTEM_FLAG_HIDE_NON_SYSTEM_OVERLAY_WINDOWS)
++            }
+             .show()
+     }
+ 
+-- 
+2.47.3
+

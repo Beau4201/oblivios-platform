@@ -1,0 +1,88 @@
+From 7b9ec48ce6892b6e3acc09122ddd5cb8d76f4e52 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 20:07:52 +0100
+Subject: [PATCH] app-profiles: keep an app of a hidden copy from every other
+ user (AP-AUD-53)
+
+App Info asks for a package with MATCH_ANY_USER and with no check of an
+administrator (PackageInfoPresenter.getPackageInfo), and the app lists of an
+administrator do the same. Settings of another user runs under the app id of
+the system, which may know that a hidden profile exists (ADR-462), so the
+package manager answered it for an app that only the Private Space or an App
+Profile of the owner holds. The person in that user saw the app as "not
+installed for this user".
+
+isHeldOnlyByHiddenProfiles now also counts a space or a slot of another owner
+as hidden, whatever the program may know: ADR-534. A user without a record is
+going away and counts as hidden too. The system server, root and the shell keep
+their answer, and so does every program of the owner's own group.
+
+Consumers: isHeldOnlyByHiddenProfiles has one caller, shouldFilterApplication,
+the check of every door: getInstalledApplications, getInstalledPackages,
+getApplicationInfo, getPackageInfo and generateApplicationInfoFromSettings ask
+it before they answer. isCopyOfAnotherOwner is only called from there. An app
+that asks before an install gets the answer of a new app, which it is for that
+user; the install itself runs in the system server, which is exempt.
+Same pattern: the menu of App Info (AP-AUD-52) asks about the hidden user
+itself and not about the caller's, which no filter of a package can answer; it
+is fixed in Settings. The phone uid is let through before this check, as
+upstream has it; its processes run in user 0.
+Doors: the five methods above, each read down to shouldFilterApplication.
+Kept: nothing is stored.
+Failures: a user that goes away during the question gives no record, which
+hides the app.
+Test: privacy/app-profiles/package-manager/test, every set of holders for
+every kind of caller in six users, installed, archived and with data left.
+---
+ .../com/android/server/pm/ComputerEngine.java | 21 ++++++++++++++++---
+ 1 file changed, 18 insertions(+), 3 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/ComputerEngine.java b/services/core/java/com/android/server/pm/ComputerEngine.java
+index 2cf4767..cc5a324 100644
+--- a/services/core/java/com/android/server/pm/ComputerEngine.java
++++ b/services/core/java/com/android/server/pm/ComputerEngine.java
+@@ -2558,8 +2558,8 @@ public class ComputerEngine implements Computer {
+ 
+     /**
+      * Whether {@code userId} holds nothing of the package and every user that does is a profile
+-     * that {@code callingUid} may not know. The users are only walked for a package that
+-     * {@code userId} does not hold.
++     * that {@code callingUid} may not know, or a copy of another owner. The users are only walked
++     * for a package that {@code userId} does not hold.
+      */
+     private boolean isHeldOnlyByHiddenProfiles(@NonNull PackageStateInternal ps, int callingUid,
+             @UserIdInt int userId) {
+@@ -2572,7 +2572,8 @@ public class ComputerEngine implements Computer {
+             if (!isHeld(ps.getUserStateOrDefault(id))) {
+                 continue;
+             }
+-            if (!umi.hidesProfileFromCaller(callingUid, id)) {
++            if (!umi.hidesProfileFromCaller(callingUid, id)
++                    && !isCopyOfAnotherOwner(umi, callingUid, id)) {
+                 return false;
+             }
+             heldByHidden = true;
+@@ -2580,6 +2581,20 @@ public class ComputerEngine implements Computer {
+         return heldByHidden;
+     }
+ 
++    /**
++     * ObliviOS (ADR-534): whether the user is a Private Space or an App Profile of another owner than
++     * the user of the caller. A program that runs for one user, as Settings does under the app id of
++     * the system, may know that such a profile exists, but tells its user of no app that is only there.
++     * A user without a record is going away and counts as one.
++     */
++    private static boolean isCopyOfAnotherOwner(@NonNull UserManagerInternal umi, int callingUid,
++            @UserIdInt int userId) {
++        final UserInfo user = umi.getUserInfo(userId);
++        return user == null || ((user.isPrivateProfile() || user.isAppSlotProfile())
++                && umi.getProfileParentId(userId)
++                        != umi.getProfileParentId(UserHandle.getUserId(callingUid)));
++    }
++
+     /** Installed, archived, or with data kept for a user. */
+     private static boolean isHeld(@NonNull PackageUserState state) {
+         return state.isInstalled() || PackageArchiver.isArchived(state) || state.dataExists();
+-- 
+2.47.3
+

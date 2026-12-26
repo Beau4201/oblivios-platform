@@ -1,0 +1,57 @@
+From b0b3249d73aa1e1ea327870278c3dbf89f04dfd0 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 05:26:20 +0100
+Subject: [PATCH] fix(app-profiles): name no mock location app of a hidden user (AP-AUD-74)
+
+AppOpsService answers for every user, and the developer options named the first
+app that may set the location, also one of a hidden user.
+
+Consumers: getCurrentMockLocationApp is read for the summary only.
+Same pattern: AP-AUD-68 and AP-AUD-70 read the same service.
+Doors: the summary. removeAllMockLocations writes for the own user, as before.
+States: locked, open, another owner, the decoy.
+Kept: nothing. The permission in the space stays.
+Failures: no answer of the service is "not set", as before.
+Test: mockLocationNamesNoAppOfAHiddenUser in settings-apps/test.
+---
+ .../development/MockLocationAppPreferenceController.java         | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/settings/development/MockLocationAppPreferenceController.java b/src/com/android/settings/development/MockLocationAppPreferenceController.java
+index 51753fe..196fc31 100644
+--- a/src/com/android/settings/development/MockLocationAppPreferenceController.java
++++ b/src/com/android/settings/development/MockLocationAppPreferenceController.java
+@@ -27,6 +27,8 @@ import android.content.Intent;
+ import android.content.pm.ApplicationInfo;
+ import android.content.pm.PackageManager;
+ import android.os.Bundle;
++import android.os.UserHandle;
++import android.os.UserManager;
+ import android.provider.Settings;
+ import android.text.TextUtils;
+ 
+@@ -36,6 +38,7 @@ import androidx.preference.Preference;
+ 
+ import com.android.settings.core.PreferenceControllerMixin;
+ import com.android.settings.core.SubSettingLauncher;
++import com.android.settingslib.applications.HiddenUsers;
+ import com.android.settingslib.development.DeveloperOptionsPreferenceController;
+ 
+ import java.util.List;
+@@ -185,8 +188,12 @@ public class MockLocationAppPreferenceController extends DeveloperOptionsPrefere
+         final List<AppOpsManager.PackageOps> packageOps = mAppsOpsManager.getPackagesForOps(
+                 MOCK_LOCATION_APP_OPS);
+         if (packageOps != null) {
++            // ObliviOS (ADR-534): the service answers for every user.
++            final HiddenUsers hiddenUsers = new HiddenUsers(mPackageManager,
++                    mContext.getSystemService(UserManager.class));
+             for (AppOpsManager.PackageOps packageOp : packageOps) {
+-                if (packageOp.getOps().get(0).getMode() == AppOpsManager.MODE_ALLOWED) {
++                if (packageOp.getOps().get(0).getMode() == AppOpsManager.MODE_ALLOWED
++                        && !hiddenUsers.hides(UserHandle.getUserId(packageOp.getUid()))) {
+                     return packageOp.getPackageName();
+                 }
+             }
+-- 
+2.47.3
+

@@ -1,0 +1,80 @@
+From f58453eb33064c36326e45d9ad2293743cf95918 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 19:41:02 +0100
+Subject: [PATCH] app-profiles: give a failure in a hidden user no reason
+ (AP-AUD-51)
+
+An uninstall for all users fails as a whole when the app is a device admin in one of them, and the platform says so by its code.
+When that user is a locked Private Space, the notification said "Can't uninstall active device admin app" with a button to a list
+in which the owner finds nothing, and an app that asked with a callback or for a result got the code. Both tell that a user is
+there who has the app. A failure that no user of shownUsers causes is now handed on as the plain failure, before the three ways
+in which the result leaves the screen. That the uninstall failed is still seen.
+
+Doors: the callback, the activity result and the notification, all behind the check in handleUninstallResult. The code of an
+uninstall in one user stays: only that user, a device owner or the device management role can cause it.
+States: a locked space, the open space or a slot of another user, and in the decoy every other user give no reason; a user who may be
+told of keeps the text and the button, also when a hidden user blocks as well.
+Failures: a policy service that cannot be read throws, as in findUserOfDeviceAdmin before.
+Consumers: handleUninstallResult is called by the receiver of the result, initiateUninstall and startUninstall; the last two send the
+plain failure themselves. findUserOfDeviceAdmin asks the same question as before, through isDeviceAdminIn.
+UninstallLaunch.onCreate and the view model hold the repository only.
+Same pattern: findBlockingUser reads the list of the screen already. A shared library that an app of any user needs has a code of its
+own, which names no user; it is left as it is.
+Test: failureInAHiddenUserHasNoCause, red on the code before it.
+Not landed, not built.
+---
+ .../v2/model/UninstallRepository.kt           | 24 ++++++++++++++++---
+ 1 file changed, 21 insertions(+), 3 deletions(-)
+
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+index c10c283..19b446e 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+@@ -682,6 +682,12 @@ class UninstallRepository(private val context: Context) {
+             return
+         }
+ 
++        if (isCausedByHiddenUser(legacyStatus)) {
++            val plain = PackageManager.DELETE_FAILED_INTERNAL_ERROR
++            handleUninstallResult(PackageInstaller.STATUS_FAILURE, plain, PackageManager.deleteStatusToString(plain), serviceId)
++            return
++        }
++
+         if (callback != null) {
+             // The caller will be informed about the result via a callback
+             callback!!.onUninstallComplete(targetPackageName!!, legacyStatus, message)
+@@ -842,6 +848,20 @@ class UninstallRepository(private val context: Context) {
+     private fun usersOfUninstall(): List<UserHandle> =
+         if (uninstallFromAllUsers) shownUsers() else listOf(uninstalledUser!!)
+ 
++    /**
++     * ObliviOS (ADR-529): whether an uninstall for all users failed because of a user that this screen may not tell of. The reason,
++     * in the notification or to the app that asked, would then say that such a user has the app (AP-AUD-51). An uninstall in one user
++     * can only fail because of that user or of the device.
++     */
++    private fun isCausedByHiddenUser(legacyStatus: Int): Boolean = uninstallFromAllUsers && when (legacyStatus) {
++        PackageManager.DELETE_FAILED_DEVICE_POLICY_MANAGER -> shownUsers().none { isDeviceAdminIn(it, targetPackageName!!) }
++        PackageManager.DELETE_FAILED_OWNER_BLOCKED -> findBlockingUser(targetPackageName!!) == null
++        else -> false
++    }
++
++    private fun isDeviceAdminIn(userHandle: UserHandle, packageName: String): Boolean =
++        contextOfUserToRead(userHandle).getSystemService(DevicePolicyManager::class.java)!!.packageHasActiveAdmins(packageName)
++
+     /**
+      * @param myUserHandle [UserHandle] of the current user.
+      * @param packageName Name of the package being uninstalled.
+@@ -854,9 +874,7 @@ class UninstallRepository(private val context: Context) {
+             if (isProfileOfOrSame(userManager!!, myUserHandle, otherUserHandle)) {
+                 continue
+             }
+-            val dpm = contextOfUserToRead(otherUserHandle)
+-                .getSystemService(DevicePolicyManager::class.java)
+-            if (dpm!!.packageHasActiveAdmins(packageName)) {
++            if (isDeviceAdminIn(otherUserHandle, packageName)) {
+                 return otherUserHandle
+             }
+         }
+-- 
+2.47.3
+

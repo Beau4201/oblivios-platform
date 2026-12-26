@@ -1,0 +1,72 @@
+From 2f92e1dd64ef8bbfe3a15963eb4e8b7de322df3a Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 15:46:06 +0100
+Subject: [PATCH] fix: AP-AUD-79 name no owner of a hidden profile for the lock
+
+The page for the screen lock named the first owner of a profile when a rule
+sets how complex the lock must be. With a locked Private Space that has a
+profile owner it named that one, with its user. The first owner of a profile
+that is shown is now named. When only a hidden one is there the setting stays
+closed as for several admins, and does not end in the exception for a phone
+without an owner.
+
+Consumers: checkIfPasswordQualityIsSet is asked by
+ChangeScreenLockPreferenceController and LockScreenSafetySource, which hand the
+answer to isPasswordQualityManaged. That one asks with a null admin for the
+quality of all of them, so the setting is closed for the same rules.
+Same pattern: checkForLockSetting, behind checkIfKeyguardFeaturesDisabled and
+checkIfMaximumTimeToLockIsSet, is AP-AUD-78. The other places with the word:
+isHidden of HiddenUsers is the rule and serves getShownUsers and
+getShownProfiles; getHiddenSystemModules, isHiddenModule and ApplicationsState
+mean a module, getApplicationHiddenSettingAsUser an app.
+Doors: of the other methods of the class only getManagedProfileId, which looks
+for a managed profile, and isAdminInCurrentUserOrProfile, which gets the admin
+from its caller, walk the profiles. getEnforcingAdminsForKeyguardFeatures asks
+the server, which counts managed profiles only. These ask for one user:
+checkIfRequiresEnhancedConfirmation, isEnhancedConfirmationRestricted,
+checkIfRestrictionEnforced, hasBaseUserRestriction, checkIfUninstallBlocked,
+checkIfUninstallBlockedByAdminOrSystem, checkIfApplicationIsSuspended,
+checkIfInputMethodDisallowed, checkIfRemoteContactSearchDisallowed,
+checkIfAccessibilityServiceDisallowed, checkIfAccountManagementDisabled,
+checkIfUsbDataSignalingIsDisabled, checkIfMeteredDataUsageUserControlDisabled,
+getDeviceOwner, checkIfMteIsDisabled and isPolicyEnforcedByAdvancedProtection.
+These draw: getRestrictedPadlock, setMenuItemAsDisabledByAdmin,
+setTextViewPadlock and setTextViewAsDisabledByAdmin.
+States: space locked with an owner, beside a work profile: that of the work
+profile; alone: closed without a name; space open: as upstream.
+Failures: a profile that is removed meanwhile counts as hidden.
+Test: complexityNamesNoAdminOfAHiddenProfile, for every set of profiles and
+admins.
+---
+ .../settingslib/RestrictedLockUtilsInternal.java  | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/packages/SettingsLib/src/com/android/settingslib/RestrictedLockUtilsInternal.java b/packages/SettingsLib/src/com/android/settingslib/RestrictedLockUtilsInternal.java
+index 33af0f0..c444254 100644
+--- a/packages/SettingsLib/src/com/android/settingslib/RestrictedLockUtilsInternal.java
++++ b/packages/SettingsLib/src/com/android/settingslib/RestrictedLockUtilsInternal.java
+@@ -786,11 +786,22 @@ public class RestrictedLockUtilsInternal extends RestrictedLockUtils {
+ 
+             // The complexity could be enforced by a Profile Owner - either in the current user
+             // or the current user is the parent user that is affected by the profile owner.
++            // ObliviOS (ADR-534): the owner of a hidden profile is not named. When there is no other,
++            // the setting stays closed, as for several admins.
++            boolean isOwnerHidden = false;
+             for (UserInfo userInfo : UserManager.get(context).getProfiles(userId)) {
+                 final ComponentName profileOwnerComponent = dpm.getProfileOwnerAsUser(userInfo.id);
+-                if (profileOwnerComponent != null) {
+-                    return new EnforcedAdmin(profileOwnerComponent, getUserHandleOf(userInfo.id));
++                if (profileOwnerComponent == null) {
++                    continue;
+                 }
++                final UserHandle user = getUserHandleOf(userInfo.id);
++                if (!HiddenUsers.isHidden(UserManager.get(context), user)) {
++                    return new EnforcedAdmin(profileOwnerComponent, user);
++                }
++                isOwnerHidden = true;
++            }
++            if (isOwnerHidden) {
++                return EnforcedAdmin.MULTIPLE_ENFORCED_ADMIN;
+             }
+ 
+             // Should not get here: A Device Owner or Profile Owner should be found.

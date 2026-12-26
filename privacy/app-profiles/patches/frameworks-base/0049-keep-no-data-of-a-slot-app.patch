@@ -1,0 +1,196 @@
+From fb2ddd76603cad4946af96d038722b05ec8709f2 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 07:08:14 +0100
+Subject: [PATCH] app-profiles: keep no data of an app that leaves a slot
+ (AP-AUD-27)
+
+"Uninstall for all users" offered to keep the data of an app that is also in an app slot. The slot goes with its last app, so
+that data went with it; in a slot that stays, the next profile of the app got it, which joins two identities. The dialog
+offers it no longer when a slot holds the app, and drops the flag that a caller sends along. A creation erases data that
+another way (`pm uninstall -k`) left in a used slot, before it installs.
+
+Doors: generateUninstallDetails (the offer) and startUninstall (the answer and the flags of the intent) ask
+removesFromAppSlot; performPreUninstallChecks only reads the flags, initiateUninstall passes them to startUninstall and
+cancelUninstall removes nothing. The dialog of UninstallerActivity runs only below SDK 37 and on other device types.
+`pm uninstall -k` still loses the data with the last app of the slot (ADR-527).
+States: an archive keeps its data; an app that is in the slot keeps it when a profile is made for it; a copy of the owner
+alone, a work profile, a clone and the Private Space are offered it as before.
+Failures: a creation whose erase fails installs nothing and keeps the slot; a user that does not hold the app counts as such.
+Kept: nothing new is stored.
+Consumers: uninstallPackageFromSlot answers true for a slot without the app and its data, so a normal creation is unchanged;
+rollbackInstalledProfile and deleteProfile use it as before, uninstallGmsFromSlot has its own packages.
+aNewProfileStartsWithoutKeptData is the test of this, called by main; installExistingPackageInSlot is changed in the fake only.
+Same pattern: the other install in a slot, installGmsInSlot, is of Google Play and not of a profile.
+No run reaches UninstallRepository: no test of the module builds it on a host.
+---
+ .../v2/model/UninstallRepository.kt           | 32 +++++++++++++
+ .../appprofiles/AppProfilesController.java    |  6 +++
+ .../AppProfilesControllerTest.java            | 46 +++++++++++++++++++
+ 3 files changed, 84 insertions(+)
+
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+index c529f20..03d8e3a 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+@@ -342,6 +342,7 @@ class UninstallRepository(private val context: Context) {
+         var suggestToKeepAppData = pkgInfo?.applicationInfo != null
+                 && (pkgInfo.applicationInfo?.hasFragileUserData() == true)
+                 && !isArchive
++                && !removesFromAppSlot()
+ 
+         var appDataSize: Long = 0
+         if (suggestToKeepAppData) {
+@@ -428,6 +429,30 @@ class UninstallRepository(private val context: Context) {
+         return customUserManager!!.isUserOfType(UserManager.USER_TYPE_PROFILE_CLONE)
+     }
+ 
++    /**
++     * ObliviOS (ADR-527): whether this uninstall takes a copy out of an app slot. Its data is never kept: the slot goes
++     * with its last app, and a later profile of the app must not get what an earlier one left.
++     */
++    private fun removesFromAppSlot(): Boolean {
++        val users = if (uninstallFromAllUsers) userManager!!.getUserHandles(true) else listOf(uninstalledUser!!)
++        return users.any { isAppSlot(it) && holdsTargetPackage(it) }
++    }
++
++    private fun isAppSlot(userHandle: UserHandle): Boolean =
++        contextOfUserToRead(userHandle).getSystemService(UserManager::class.java)!!.isAppSlotProfile
++
++    /** An archived copy counts: an uninstall for all users takes it too. */
++    private fun holdsTargetPackage(userHandle: UserHandle): Boolean =
++        try {
++            packageManager.getPackageUidAsUser(
++                targetPackageName!!,
++                PackageInfoFlags.of(PackageManager.MATCH_ARCHIVED_PACKAGES),
++                userHandle.identifier
++            ) >= 0
++        } catch (e: PackageManager.NameNotFoundException) {
++            false
++        }
++
+     /**
+      * Get number of bytes of the app data of the package.
+      *
+@@ -841,6 +866,13 @@ class UninstallRepository(private val context: Context) {
+         var flags = if (uninstallFromAllUsers) PackageManager.DELETE_ALL_USERS else 0
+         flags = flags or if (keepData) PackageManager.DELETE_KEEP_DATA else 0
+         flags = flags or deleteFlags
++        // ObliviOS (ADR-527): the flag can also come with the intent, which the dialog does not show. An archive keeps its data.
++        if ((flags and PackageManager.DELETE_KEEP_DATA) != 0
++            && (flags and PackageManager.DELETE_ARCHIVE) == 0
++            && removesFromAppSlot()
++        ) {
++            flags = flags and PackageManager.DELETE_KEEP_DATA.inv()
++        }
+ 
+         try {
+             context.createContextAsUser(targetUser, 0)
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index 5304d6a..988c1d5 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -250,6 +250,12 @@ public final class AppProfilesController {
+ 
+         // An app that was installed inside the slot since the boot has no profile yet, but it has data.
+         boolean wasThere = !createdSlot && mPorts.isPackageInstalledInSlot(packageName, slotUserId);
++        // ObliviOS (ADR-527): data without its app, as `pm uninstall -k` leaves it, is of a profile that is gone. An install
++        // would hand it to this one, which joins two identities. The port does nothing when there is none.
++        if (!createdSlot && !wasThere && !mPorts.uninstallPackageFromSlot(packageName, slotUserId)) {
++            throw new ServiceException(ERROR_INSTALL_FAILED,
++                    "Failed to erase the data left of " + packageName + " in slot " + slotUserId);
++        }
+         if (!mPorts.installExistingPackageInSlot(packageName, slotUserId)) {
+             if (createdSlot) {
+                 mPorts.stopAndRemoveSlotUser(slotUserId);
+diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+index 51e4be0..fd9a2da 100644
+--- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
++++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+@@ -56,6 +56,9 @@ public final class AppProfilesControllerTest {
+         final Set<Integer> unlistedSlots = new HashSet<>();
+         /** The installations that have their initial policies, as "package@slot". */
+         final Set<String> given = new HashSet<>();
++        /** Data that an uninstall kept, and the apps that were installed over such data, as "package@slot". */
++        final Set<String> keptData = new HashSet<>();
++        final Set<String> onKeptData = new HashSet<>();
+         boolean gmsInUser0 = false;
+         boolean failSlotCreate = false;
+         boolean failSlotStart = false;
+@@ -113,10 +116,13 @@ public final class AppProfilesControllerTest {
+             events.add("install:" + pkg + "@" + slotUserId);
+             if (failInstall) return false;
+             slotApps.computeIfAbsent(slotUserId, k -> new HashSet<>()).add(pkg);
++            if (keptData.remove(pkg + "@" + slotUserId)) onKeptData.add(pkg + "@" + slotUserId);
+             return true;
+         }
+ 
+         @Override public boolean uninstallPackageFromSlot(String pkg, int slotUserId) {
++            // As the service: nothing is done, and nothing can fail, when the slot holds neither the app nor its data.
++            if (!isPackageInstalledInSlot(pkg, slotUserId) && !keptData.contains(pkg + "@" + slotUserId)) return true;
+             events.add("uninstall:" + pkg + "@" + slotUserId);
+             if (uninstallRelease != null) {
+                 uninstallEntered.countDown();
+@@ -130,6 +136,7 @@ public final class AppProfilesControllerTest {
+             Set<String> s = slotApps.get(slotUserId);
+             if (s != null) s.remove(pkg);
+             given.remove(pkg + "@" + slotUserId);
++            keptData.remove(pkg + "@" + slotUserId);
+             return true;
+         }
+ 
+@@ -690,6 +697,44 @@ public final class AppProfilesControllerTest {
+         check(ports.events.contains("enabled:org.signal@11:true"), "until a profile is made for it");
+     }
+ 
++    // AP-AUD-27: data that `pm uninstall -k` leaves in a slot is of the profile that is gone, never of the next one.
++    private static void aNewProfileStartsWithoutKeptData() {
++        FakePorts ports = new FakePorts();
++        ports.user0Installed.add("com.whatsapp");
++        ports.user0Installed.add("org.signal");
++        AppProfilesController ctrl = new AppProfilesController(ports);
++        ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++        ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++        ports.slotApps.get(11).remove("com.whatsapp");
++        ports.keptData.add("com.whatsapp@11");
++        ctrl.onPackageRemovedFromSlot(11, "com.whatsapp");
++
++        ports.failUninstall = true;
++        ports.events.clear();
++        ServiceException ex = null;
++        try {
++            ctrl.createProfile(0, "com.whatsapp", "Private", (byte) 0, (byte) 0, false, false, false, 1);
++        } catch (ServiceException e) {
++            ex = e;
++        }
++        check(!ports.onKeptData.contains("com.whatsapp@11"),
++                "a new profile starts without the data that an uninstall kept");
++        check(ex != null && ex.errorCode == AppProfilesController.ERROR_INSTALL_FAILED,
++                "no profile is made while that data cannot be erased");
++        check(!ports.events.contains("install:com.whatsapp@11") && !ports.events.contains("removeSlot:11"),
++                "nothing is installed then, and the slot stays");
++
++        ports.failUninstall = false;
++        ctrl.createProfile(0, "com.whatsapp", "Private", (byte) 0, (byte) 0, false, false, false, 1);
++        check(ports.onKeptData.isEmpty() && ports.keptData.isEmpty(), "the data goes before the app comes");
++
++        ports.slotApps.get(11).add("org.briar");
++        ports.user0Installed.add("org.briar");
++        ports.events.clear();
++        ctrl.createProfile(0, "org.briar", "Work", (byte) 0, (byte) 0, false, false, false, 1);
++        check(!ports.events.contains("uninstall:org.briar@11"), "an app that is in the slot keeps its data");
++    }
++
+     // AP-AUD-25: what is already so on the device is taken over when the store cannot be written.
+     private static void theDeviceIsFollowedWithoutAWrite() {
+         FakePorts ports = new FakePorts();
+@@ -724,6 +769,7 @@ public final class AppProfilesControllerTest {
+     }
+ 
+     public static void main(String[] args) throws Exception {
++        aNewProfileStartsWithoutKeptData();
+         theDeviceIsFollowedWithoutAWrite();
+         aFailedCreationKeepsAnAppThatWasThere();
+         aSlotWithAnAppIsKept();
+-- 
+2.47.3
+

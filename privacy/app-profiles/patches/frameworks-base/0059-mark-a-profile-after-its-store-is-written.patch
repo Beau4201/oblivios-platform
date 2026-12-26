@@ -1,0 +1,192 @@
+From ee6c14d509a1ab9349d1f88e5265bf0edafd6022 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 17:33:03 +0100
+Subject: [PATCH] app-profiles: mark a profile as the last step of its creation
+ (AP-AUD-38)
+
+createProfile set the mark before the store was written, and left an older mark on an app that was in the slot already. After a
+creation that failed the rollback drops the Compartments entry and switches such an app off, but the next boot read the mark and
+started it: with the storage choice of that attempt and without its level. The mark now goes before the first policy is replaced
+and comes back as the last step, after the store is written. When a step fails, the store is written once more without the
+profile, because a failure of the mark comes after the write that names it.
+
+Doors: createProfile is the only method that gives policies to an app that runs already; startWithPolicies (reconcileOnBoot,
+onPackageRemovedFromSlot) reads the mark and sets it last, unchanged. rollbackInstalledProfile, deleteProfile and forget do not
+touch it: an uninstall takes it along. updateProfileMetadata, setSlotGmsEnabled, startSlots and the readers (listProfiles,
+listProfilesForPackage, getProfile, getProfileInternal, listSlots, getActiveSlotUserIds, isAppSlotUser) do not use it.
+States: an app that was there with or without a mark, a new app, a new slot; a failure at each of the six steps; a restart after it.
+A crash between the store and the mark: the boot closes the app, as for a creation that was cut off.
+Failures: when the mark cannot be taken away nothing is given yet, and the creation fails and is rolled back. When the second write
+of the store fails too, the next boot drops the profile, or for an app that was there keeps its name and closes the app.
+Kept: no new field; the mark and the scopes are written together by flushPackageRestrictions, as before.
+Consumers: noteInitialPolicies (createProfile, startWithPolicies) and forgetInitialPolicies (createProfile) are called through Ports;
+AppProfilesService is the only implementation outside the tests, and setPoliciesGiven is their shared body. follow tells Settings
+and the launcher once more after a failed creation; they read the same list.
+Same pattern: startWithPolicies marks last already.
+Tests: aFailedCreationLeavesNoMark, red before; the walk gets the new port. The test of AP-AUD-39 also covers a slot that is not in
+the list, which a mutant showed to be missing. AppProfilesService is type-checked with a planted error; no host test reaches it.
+---
+ .../appprofiles/AppProfilesController.java    | 11 +++-
+ .../appprofiles/AppProfilesService.java       | 13 ++++-
+ .../AppProfilesControllerTest.java            | 50 ++++++++++++++++++-
+ 3 files changed, 68 insertions(+), 6 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index 3d49605..1a3eee7 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -65,8 +65,10 @@ public final class AppProfilesController {
+          * with the scopes, so a new installation and scopes that a crash lost both read as false. Throws when it cannot be read.
+          */
+         boolean hasInitialPolicies(String packageName, int slotUserId);
+-        /** Sets that mark and has it written with the scopes; the last step, after the policies and the start. */
++        /** Sets that mark and has it written with the scopes; the last step, after everything that can fail. */
+         void noteInitialPolicies(String packageName, int slotUserId);
++        /** Takes that mark away and has it written, before the policies of an installation that was there are replaced. */
++        void forgetInitialPolicies(String packageName, int slotUserId);
+         void persistStore(byte[] encoded);
+         byte[] loadStore();
+         Map<Integer, Boolean> listLiveSlotsGms();
+@@ -269,6 +271,10 @@ public final class AppProfilesController {
+         AppProfileRecord record;
+         AppProfilesStore next;
+         try {
++            if (wasThere) {
++                // AP-AUD-38: until the last step the next boot must close the app, not start it with what this creation gave it.
++                mPorts.forgetInitialPolicies(packageName, slotUserId);
++            }
+             mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);
+             mPorts.applyInitialContactsPolicy(packageName, slotUserId);
+             // AP-AUD-37: a new level keeps the place of an entry that is left of an earlier installation.
+@@ -276,7 +282,6 @@ public final class AppProfilesController {
+             mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);
+             // AP-AUD-17: an earlier creation that failed can have switched it off, and an install does not switch it on.
+             mPorts.setPackageEnabledInSlot(packageName, slotUserId, true);
+-            mPorts.noteInitialPolicies(packageName, slotUserId);
+ 
+             long profileId = nextUniqueId();
+             record = new AppProfileRecord(
+@@ -287,8 +292,10 @@ public final class AppProfilesController {
+             next = next.withProfile(record);
+             byte[] encoded = next.encode();
+             mPorts.persistStore(encoded);
++            mPorts.noteInitialPolicies(packageName, slotUserId);
+         } catch (RuntimeException e) {
+             rollbackInstalledProfile(packageName, slotUserId, createdSlot, wasThere);
++            follow(mStore); // the written store can name the profile already
+             throw e;
+         }
+         mStore = next;
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index afb1bec..9320981 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -722,11 +722,20 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+ 
+         @Override
+         public void noteInitialPolicies(String packageName, int slotUserId) {
++            setPoliciesGiven(packageName, slotUserId, true);
++        }
++
++        @Override
++        public void forgetInitialPolicies(String packageName, int slotUserId) {
++            setPoliciesGiven(packageName, slotUserId, false);
++        }
++
++        private void setPoliciesGiven(String packageName, int slotUserId, boolean given) {
+             final boolean ok = GosPackageState.edit(packageName, slotUserId)
+-                    .addFlag(GosPackageStateFlag.APP_PROFILE_POLICIES_GIVEN)
++                    .setFlagState(GosPackageStateFlag.APP_PROFILE_POLICIES_GIVEN, given)
+                     .apply();
+             if (!ok) {
+-                throw new IllegalStateException("Failed to note the initial policies of "
++                throw new IllegalStateException("Failed to write the mark of the initial policies of "
+                         + packageName + "@" + slotUserId);
+             }
+             // AP-AUD-20: queues the write of the mark and the scopes at once instead of in ten seconds. A crash before it
+diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+index d308583..3f6e5fd 100644
+--- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
++++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+@@ -185,7 +185,12 @@ public final class AppProfilesControllerTest {
+             given.remove(pkg + "@" + slotUserId);
+         }
+ 
+-        // No @Override on the next two: fails-before.py also compiles this with the controller of before them.
++        // No @Override on the next three: fails-before.py also compiles this with the controller of before them.
++        public void forgetInitialPolicies(String pkg, int slotUserId) {
++            events.add("forget:" + pkg + "@" + slotUserId);
++            given.remove(pkg + "@" + slotUserId);
++        }
++
+         public boolean hasInitialPolicies(String pkg, int slotUserId) {
+             if (failRead) throw new IllegalStateException("read failed");
+             return isPackageInstalledInSlot(pkg, slotUserId) && given.contains(pkg + "@" + slotUserId);
+@@ -670,6 +675,44 @@ public final class AppProfilesControllerTest {
+         check(ports.events.contains("removeSlot:11"), "and goes with the last one");
+     }
+ 
++    // AP-AUD-38: the next boot must not take the policies of a creation that failed for ones that were given.
++    private static void aFailedCreationLeavesNoMark() {
++        for (String step : List.of("storage", "contacts", "compartments", "enable", "persist", "note")) {
++            for (boolean marked : new boolean[] {false, true}) {
++                FakePorts ports = new FakePorts();
++                ports.user0Installed.add("org.signal");
++                ports.user0Installed.add("com.whatsapp");
++                AppProfilesController ctrl = new AppProfilesController(ports);
++                ctrl.createProfile(0, "org.signal", "Own", (byte) 0, (byte) 0, false, false, false, 1);
++                ports.slotApps.get(11).add("com.whatsapp");
++                if (marked) ports.given.add("com.whatsapp@11");
++
++                ports.failStoragePolicy = step.equals("storage");
++                ports.failContactsPolicy = step.equals("contacts");
++                ports.failCompartmentsPolicy = step.equals("compartments");
++                ports.failEnable = step.equals("enable");
++                ports.failPersist = step.equals("persist");
++                ports.failNote = step.equals("note");
++                checkThrows(IllegalStateException.class,
++                        () -> ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, false, true, false, 1),
++                        "a creation tells that it failed at " + step);
++                check(ports.slotApps.get(11).contains("com.whatsapp"), "an app that was there stays");
++                check(ctrl.getProfile(0, "com.whatsapp", 11) == null, "without a profile");
++
++                ports.failStoragePolicy = ports.failContactsPolicy = ports.failCompartmentsPolicy = false;
++                ports.failEnable = ports.failPersist = ports.failNote = false;
++                ports.events.clear();
++                AppProfilesController next = new AppProfilesController(ports);
++                next.reconcileOnBoot();
++                int closed = ports.events.indexOf("storage:com.whatsapp@11:false");
++                check(closed >= 0 && closed < ports.events.indexOf("enabled:com.whatsapp@11:true"),
++                        "the boot after a creation that failed at " + step + " closes the app before it starts");
++                check(!next.getProfile(0, "com.whatsapp", 11).label.equals("Work"),
++                        "a creation that failed at " + step + " leaves no name in the written store");
++            }
++        }
++    }
++
+     // AP-AUD-39: the last app that leaves a slot can be one that no profile names.
+     private static void aSlotGoesWithAnAppThatHadNoProfile() {
+         for (boolean play : new boolean[] {false, true}) {
+@@ -699,8 +742,10 @@ public final class AppProfilesControllerTest {
+             check(ports.liveSlots.containsKey(11) == play && ports.notifyCount == (play ? told : told + 1),
+                     "with its user, and Settings and the launcher are told");
+             ctrl.onPackageRemovedFromSlot(11, "org.signal");
++            ports.slotApps.put(99, new HashSet<>());
+             ctrl.onPackageRemovedFromSlot(99, "org.signal");
+-            check(ports.notifyCount == (play ? told : told + 1), "a removal in a slot that is not known changes nothing");
++            check(ports.notifyCount == (play ? told : told + 1) && !ports.events.contains("removeSlot:99"),
++                    "a removal in a slot that is not in the list changes nothing");
+         }
+     }
+ 
+@@ -834,6 +879,7 @@ public final class AppProfilesControllerTest {
+ 
+     public static void main(String[] args) throws Exception {
+         aSlotGoesWithAnAppThatHadNoProfile();
++        aFailedCreationLeavesNoMark();
+         aProfileGoesWithoutTheCompartmentsWrite();
+         aNewProfileStartsWithoutKeptData();
+         theDeviceIsFollowedWithoutAWrite();
+-- 
+2.47.3
+

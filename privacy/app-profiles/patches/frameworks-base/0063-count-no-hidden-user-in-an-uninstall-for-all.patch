@@ -1,0 +1,85 @@
+From f584a6a5d4c3ad870316b7e86a68d940f4336fd1 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 18:53:19 +0100
+Subject: [PATCH 2/5] app-profiles: count no hidden user in an uninstall for
+ all users (AP-AUD-46)
+
+The question of an uninstall for all users offers to keep the data of the app and shows its size, summed over every user of the
+device (stock behaviour). Beside the size of App Info that tells the person at the screen that a locked Private Space holds the app, and
+in the decoy that another user does. The size is now of the users that the screen may tell of.
+
+shownUsers is the one list for that: the display list without a locked Private Space. The check of the target used the same rule
+in two steps, and the search for the user that blocks an uninstall used the display list with the locked space in it, so a secondary
+user who is an administrator could read its name in the notification.
+
+Doors: getAppDataSize, mayNameTarget, and findUserOfDeviceAdmin and findBlockingUser through usersOfUninstall. removesFromAppSlot
+reads every user too and is AP-AUD-47. isSingleUserOnDevice counts the display list and shows "all users", no size and no name.
+States: a locked space is not counted, an open one is; the decoy counts itself; the owner still counts a secondary user and the
+decoy, which are in its list. A size of 0 hides the offer, as before.
+Failures: none added. A size that cannot be read counts as 0, as before.
+Consumers: mayNameTarget is called by performPreUninstallChecks and answers as before; getAppDataSize by generateUninstallDetails.
+handleUninstallResult gets no user where it got a locked space, and gives the plain text.
+Same pattern: UninstallFinish and the television screens do not run on a phone with this SDK.
+Test: copyInAHiddenUserChangesNothing, red on the code before it.
+Not landed, not built.
+---
+ .../v2/model/UninstallRepository.kt           | 22 +++++++++++--------
+ 1 file changed, 13 insertions(+), 9 deletions(-)
+
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+index 0020582..9d47320 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+@@ -226,13 +226,20 @@ class UninstallRepository(private val context: Context) {
+         }
+         val users =
+             if (intent.getBooleanExtra(Intent.EXTRA_UNINSTALL_ALL_USERS, false) && userManager.isAdminUser) {
+-                userManager.getUsersForUiDisplay(true).map { it.userHandle }
++                shownUsers()
+             } else {
+                 listOf(asked)
+             }
+-        return users.any { holdsTargetPackage(it) && !isLockedPrivateSpace(it) }
++        return users.any { holdsTargetPackage(it) }
+     }
+ 
++    /**
++     * ObliviOS (ADR-529): the users that this screen may tell of when an uninstall is for all of them: the display list, which in
++     * the decoy is the decoy, without a locked Private Space (AP-AUD-46).
++     */
++    private fun shownUsers(): List<UserHandle> =
++        userManager!!.getUsersForUiDisplay(true).map { it.userHandle }.filter { !isLockedPrivateSpace(it) }
++
+     private fun isLockedPrivateSpace(userHandle: UserHandle): Boolean =
+         contextOfUserToRead(userHandle).getSystemService(UserManager::class.java)!!
+             .isUserOfType(UserManager.USER_TYPE_PROFILE_PRIVATE) && userManager!!.isQuietModeEnabled(userHandle)
+@@ -547,7 +554,8 @@ class UninstallRepository(private val context: Context) {
+             return getAppDataSizeForUser(pkg, user)
+         }
+         // We are uninstalling from all users. Get cumulative app data size for all users.
+-        val userHandles = userManager!!.getUserHandles(true)
++        // ObliviOS (ADR-529): of those that the screen may tell of; the sum would show that a hidden user holds the app.
++        val userHandles = shownUsers()
+         var totalAppDataSize: Long = 0
+         val numUsers = userHandles.size
+         for (i in 0 until numUsers) {
+@@ -825,14 +833,10 @@ class UninstallRepository(private val context: Context) {
+ 
+     /**
+      * ObliviOS (ADR-529): the users that can be the reason of a failed uninstall. It is about the asked user alone, or about
+-     * every user when it was for all; then only those that this screen may show, which in the decoy is the decoy.
++     * every user when it was for all; then only those that this screen may tell of.
+      */
+     private fun usersOfUninstall(): List<UserHandle> =
+-        if (uninstallFromAllUsers) {
+-            userManager!!.getUsersForUiDisplay(true).map { it.userHandle }
+-        } else {
+-            listOf(uninstalledUser!!)
+-        }
++        if (uninstallFromAllUsers) shownUsers() else listOf(uninstalledUser!!)
+ 
+     /**
+      * @param myUserHandle [UserHandle] of the current user.
+-- 
+2.47.3
+

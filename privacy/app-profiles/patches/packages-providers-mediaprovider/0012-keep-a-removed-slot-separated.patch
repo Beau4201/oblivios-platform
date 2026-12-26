@@ -1,0 +1,31 @@
+From 10c01f6e41a42e0cda54a57333bd1e54b205fd73 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:14:55 +0100
+Subject: [PATCH] app-profiles: keep a removed slot separated (AP-AUD-04)
+
+A removed slot leaves the enabled profiles before its rows are purged.
+
+Consumers: isSeparatedUser and getSeparatedUserIds read the set.
+Kept: the set lives as long as the process.
+No test reaches UserCache.
+---
+ src/com/android/providers/media/util/UserCache.java | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/providers/media/util/UserCache.java b/src/com/android/providers/media/util/UserCache.java
+index ea9af0f..a83141e 100644
+--- a/src/com/android/providers/media/util/UserCache.java
++++ b/src/com/android/providers/media/util/UserCache.java
+@@ -110,7 +110,8 @@ public class UserCache {
+             }
+ 
+             // And find all profiles that share media with us
+-            mSeparatedUsers.clear();
++            // ObliviOS (ADR-442, AP-AUD-04): a separated user stays separated while this process lives: a removed slot
++            // leaves the profile list before its rows are purged, and a user id is not given out again.
+             mKnownProfileIds.clear();
+             for (UserHandle profile : profiles) {
+                 if (!profile.equals(mContext.getUser())) {
+-- 
+2.47.3
+

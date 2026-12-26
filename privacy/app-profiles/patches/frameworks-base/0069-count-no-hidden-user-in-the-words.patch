@@ -1,0 +1,42 @@
+From a28213536d110358f49b57d3728b2cddc8bba1c4 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 19:40:20 +0100
+Subject: [PATCH] app-profiles: count no locked Private Space in the words of
+ an uninstall (AP-AUD-49)
+
+The uninstall screen says "for all users" when there is more than one user. The count took the display list, which holds a locked
+Private Space, so on a phone with one owner the question for an updated system app, or for an uninstall for all users, read
+differently with and without the locked space. The count is now of the users that the screen may tell of. What the uninstall
+removes stays the same.
+
+States: the owner alone and the owner with a locked space read alike; an open space, a work profile, an own app slot and a secondary
+user still give "for all users"; the decoy is alone; without a full system user the system user is counted off as before.
+Failures: none added.
+Consumers: generateUninstallDetails picks title and text from it in three places, for an updated system app and for all users.
+Same pattern: isSingleUser of the handheld and the television screens counts the display list; those screens do not run with this
+SDK (AP-AUD-46).
+Test: hiddenUserItselfChangesNothing, red on the code before it.
+Not landed, not built.
+---
+ .../android/packageinstaller/v2/model/UninstallRepository.kt | 5 ++---
+ 1 file changed, 2 insertions(+), 3 deletions(-)
+
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+index 9ed12a2..c10c283 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+@@ -468,9 +468,8 @@ class UninstallRepository(private val context: Context) {
+      * so it's not be considered in the calculation.
+      */
+     private fun isSingleUserOnDevice(): Boolean {
+-        // See the sibling handheld/UninstallAlertDialogFragment.java's own isSingleUser() for
+-        // why getUsersForUiDisplay(true) replaces the raw userCount property here.
+-        val userCount = userManager!!.getUsersForUiDisplay(true).size
++        // ObliviOS (ADR-529): the words "for all users" would tell of a hidden user, a locked Private Space too (AP-AUD-49).
++        val userCount = shownUsers().size
+         return userCount == 1 || (UserManager.isHeadlessSystemUserMode() && userCount == 2)
+     }
+ 
+-- 
+2.47.3
+

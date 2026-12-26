@@ -1,0 +1,52 @@
+From ff4152395cb0f933bd25717ab9de442028269105 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 02:07:17 +0100
+Subject: [PATCH 16/18] app-profiles: ask the screen lock before deleting a
+ protected app's profile
+
+Uninstalling every copy of a package in config_biometric_protected_package_names asks for the screen lock, deleting one profile of it did not.
+
+Consumers: App Info, the profile page and the Launcher3 menu all delete through DeleteAppProfileActivity.
+Same pattern: AppUninstallButton already asks before it deletes all copies; those are the two callers of deleteProfile.
+---
+ .../appprofiles/DeleteAppProfileActivity.java   | 17 ++++++++++++++++-
+ 1 file changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java b/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
+index c355bff..a92c9b8 100644
+--- a/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
++++ b/src/com/android/settings/appprofiles/DeleteAppProfileActivity.java
+@@ -16,6 +16,8 @@ import android.widget.Toast;
+ import androidx.fragment.app.FragmentActivity;
+ 
+ import com.android.settings.R;
++import com.android.settings.Utils;
++import com.android.settings.applications.appinfo.AppInfoDashboardFragment;
+ 
+ /**
+  * Asks before a profile is deleted (ADR-371, ADR-507): a dialog over the page or screen that asked. The profile is named by
+@@ -53,7 +55,20 @@ public class DeleteAppProfileActivity extends FragmentActivity {
+                 .create();
+         mDialog.show();
+         // A listener set after show() keeps the dialog open while the service works.
+-        mDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> delete());
++        mDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> askLockThenDelete(p.packageName));
++    }
++
++    /** A protected package asks for the screen lock first, as uninstalling it does; a refused prompt keeps the profile. */
++    private void askLockThenDelete(String packageName) {
++        if (Utils.isProtectedPackage(this, packageName)) {
++            AppInfoDashboardFragment.showLockScreen(this, () -> {
++                if (!isDestroyed() && !isFinishing()) {
++                    delete();
++                }
++            });
++        } else {
++            delete();
++        }
+     }
+ 
+     @Override
+-- 
+2.47.3
+

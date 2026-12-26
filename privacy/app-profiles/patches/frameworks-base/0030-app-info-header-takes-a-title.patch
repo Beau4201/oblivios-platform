@@ -1,0 +1,56 @@
+From 55640f77fd65c2187c83156f83e79bcd5d6ec286 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 24 Dec 2026 16:04:12 +0100
+Subject: [PATCH] app-profiles: let an App Info header carry another title
+
+The page of the copy of an app in a profile slot has to be headed by the profile and the app; AppInfoProvider took the heading from the app label alone.
+
+Consumers: AppInfoSettings of Settings passes the title; CloneAppInfoSettings, AppInfoPage and AppInfoTest keep the default. AppLabel has no other caller outside this file.
+Same pattern: the sub-pages that use AppInfoPage keep the app label.
+---
+ .../spaprivileged/template/app/AppInfo.kt        | 16 +++++++++++-----
+ 1 file changed, 11 insertions(+), 5 deletions(-)
+
+diff --git a/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/template/app/AppInfo.kt b/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/template/app/AppInfo.kt
+index 3cfce4b..50d2615 100644
+--- a/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/template/app/AppInfo.kt
++++ b/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/template/app/AppInfo.kt
+@@ -52,11 +52,17 @@ import java.util.Date
+ 
+ class AppInfoProvider(private val packageInfo: PackageInfo) {
+     @Composable
+-    fun AppInfo(displayVersion: Boolean = false, isClonedAppPage: Boolean = false) {
++    fun AppInfo(
++        displayVersion: Boolean = false,
++        isClonedAppPage: Boolean = false,
++        // ObliviOS (ADR-456): the heading of a page where the app's own label is not enough, such as the copy in an App
++        // Profile slot ("Work Messenger").
++        titleOverride: String? = null,
++    ) {
+         if (isSpaExpressiveEnabled) {
+             val appRepository = rememberAppRepository()
+             val app = checkNotNull(packageInfo.applicationInfo)
+-            val title = appRepository.produceLabel(app, isClonedAppPage).value
++            val title = titleOverride ?: appRepository.produceLabel(app, isClonedAppPage).value
+ 
+             val descriptions = mutableListOf<String>()
+             if (app.isInstantApp) {
+@@ -96,7 +102,7 @@ class AppInfoProvider(private val packageInfo: PackageInfo) {
+                 Box(modifier = Modifier.padding(SettingsDimension.itemPaddingAround)) {
+                     AppIcon(app = app, size = SettingsDimension.appIconInfoSize)
+                 }
+-                AppLabel(app, isClonedAppPage)
++                AppLabel(app, isClonedAppPage, titleOverride)
+                 InstallType(app)
+                 if (displayVersion) AppVersion()
+             }
+@@ -209,7 +215,7 @@ internal fun AppIcon(app: ApplicationInfo, size: Dp) {
+ }
+ 
+ @Composable
+-internal fun AppLabel(app: ApplicationInfo, isClonedAppPage: Boolean = false) {
++internal fun AppLabel(app: ApplicationInfo, isClonedAppPage: Boolean = false, titleOverride: String? = null) {
+     val appRepository = rememberAppRepository()
+-    SettingsTitle(appRepository.produceLabel(app, isClonedAppPage).value, useMediumWeight = true)
++    SettingsTitle(titleOverride ?: appRepository.produceLabel(app, isClonedAppPage).value, useMediumWeight = true)
+ }

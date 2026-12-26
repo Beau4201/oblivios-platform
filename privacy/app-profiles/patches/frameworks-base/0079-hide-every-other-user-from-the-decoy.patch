@@ -1,0 +1,65 @@
+From 5ff87f42093f72311352b592ad16b29a66d2a66e Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 05:21:55 +0100
+Subject: [PATCH] app-profiles: hide every other user from the decoy (AP-AUD-63)
+
+hidesApp sorted the users by the rule for profiles only, so while the decoy of
+Duress Unlock was in front the owner counted as a shown user. App Info and the
+launch settings then told of an app that only a real user has, and gave another
+answer for a name that nobody has.
+
+The rule for one user, isHidden, stays: the storage wizards ask for the owner
+in the decoy, with the general text (ADR-068).
+
+Consumers: ApplicationsState, twice, AppListRepository, and in Settings
+AppCounter, PackageInfoPresenter and AppLaunchApiScreen. All of them run for a
+user in front or for one of its profiles, and leave out what is hidden.
+Same pattern: getShownUsers already begins with the same list.
+Doors: hides and hidesApp, the two answers of the object.
+States: the decoy in front; Settings of the owner that still runs behind it,
+which keeps its own profiles; a user that is being removed, who is in getUsers
+only and is hidden from others until it is gone.
+Kept: the lists live as long as the object, as before.
+Failures: a user that goes in between is hidden, as isHidden says.
+Test: the three tests of the decoy, ownerBehindTheDecoyKeepsItsProfiles and
+appOfAUserThatIsBeingRemovedIsNotTold in settings-apps/test.
+---
+ .../com/android/settingslib/applications/HiddenUsers.java | 15 ++++++++++++---
+ 1 file changed, 12 insertions(+), 3 deletions(-)
+
+diff --git a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
+index a291384..992c76a 100644
+--- a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
++++ b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
+@@ -14,7 +14,8 @@ import java.util.List;
+ /**
+  * ObliviOS (ADR-534): the users of whom a screen tells its own user nothing, and the apps that only
+  * they have. A Private Space that is locked is such a user, and so is every Private Space and App
+- * Profile of another owner. The users are read once, when this is made.
++ * Profile of another owner. For the decoy of Duress Unlock every other user is one. The users are
++ * read once, when this is made.
+  */
+ public final class HiddenUsers {
+     private final PackageManager mPm;
+@@ -23,8 +24,16 @@ public final class HiddenUsers {
+ 
+     public HiddenUsers(@NonNull PackageManager pm, @NonNull UserManager um) {
+         mPm = pm;
+-        for (UserInfo user : um.getAliveUsers()) {
+-            (isHidden(um, user.getUserHandle()) ? mHidden : mShown).add(user.id);
++        final List<Integer> known = new ArrayList<>();
++        for (UserInfo user : um.getUsersForUiDisplay(true /* excludeDying */)) {
++            known.add(user.id);
++        }
++        for (UserInfo user : um.getUsers()) {
++            // The decoy of Duress Unlock knows of nobody else. That list follows the user in front,
++            // so Settings of another user, which may still run, keeps its own profiles.
++            final boolean isUnknown = !known.contains(user.id)
++                    && !um.isSameProfileGroup(UserHandle.myUserId(), user.id);
++            (isUnknown || isHidden(um, user.getUserHandle()) ? mHidden : mShown).add(user.id);
+         }
+     }
+ 
+-- 
+2.47.3
+

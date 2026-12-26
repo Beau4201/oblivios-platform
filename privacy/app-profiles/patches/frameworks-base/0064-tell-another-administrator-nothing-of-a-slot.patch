@@ -1,0 +1,80 @@
+From e2a1ff6871cb38922dcd041332867ea6f61ed075 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 18:54:42 +0100
+Subject: [PATCH 3/5] app-profiles: tell another administrator nothing of a
+ slot of the owner (AP-AUD-47)
+
+A secondary user who is an administrator can uninstall an app for all users. Two answers of that screen depended on the app slots of the
+owner: an app that only a slot holds was asked about by name instead of being unknown, and the offer to keep the data went away
+when a slot held a copy. Both tell that the owner has a profile of the app. shownUsers now leaves out the slots of another user,
+and removesFromAppSlot reads the same list as the rest of the screen.
+
+Doors: mayNameTarget, getAppDataSize, removesFromAppSlot, findUserOfDeviceAdmin and findBlockingUser, all through shownUsers.
+States: the owner still counts its own slots and is offered no data to keep when one holds the app; the decoy has itself alone; a
+secondary user who is no administrator asks about itself alone. An administrator who keeps the data also keeps that of the copy in
+the slot: it goes with the slot, or createProfile erases it before it installs the app there again.
+Failures: none added.
+Consumers: removesFromAppSlot is asked by generateUninstallDetails and startUninstall; both read the list as the user who asks.
+UninstallLaunch.onCreate, UninstallViewModel and UninstallViewModelFactory hold the repository only.
+Same pattern: isLockedPrivateSpace in mayNameTarget is about the asked user and stays; isSameProfileGroup in generateUninstallDetails
+picks the text for the asked profile. isSingleUserOnDevice counts the users of the display list and tells of no app.
+Test: copyInASlotOfAnotherUserChangesNothing, red on the code before it.
+Not landed, not built.
+---
+ .../v2/model/UninstallRepository.kt           | 23 +++++++++++--------
+ 1 file changed, 13 insertions(+), 10 deletions(-)
+
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+index 9d47320..fd22314 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+@@ -235,10 +235,13 @@ class UninstallRepository(private val context: Context) {
+ 
+     /**
+      * ObliviOS (ADR-529): the users that this screen may tell of when an uninstall is for all of them: the display list, which in
+-     * the decoy is the decoy, without a locked Private Space (AP-AUD-46).
++     * the decoy is the decoy, without a locked Private Space (AP-AUD-46) and without the app slots of another user, who alone
++     * may know of the profiles (AP-AUD-47).
+      */
+     private fun shownUsers(): List<UserHandle> =
+-        userManager!!.getUsersForUiDisplay(true).map { it.userHandle }.filter { !isLockedPrivateSpace(it) }
++        userManager!!.getUsersForUiDisplay(true).map { it.userHandle }.filter {
++            !isLockedPrivateSpace(it) && (!isAppSlot(it) || userManager.isSameProfileGroup(Process.myUserHandle(), it))
++        }
+ 
+     private fun isLockedPrivateSpace(userHandle: UserHandle): Boolean =
+         contextOfUserToRead(userHandle).getSystemService(UserManager::class.java)!!
+@@ -518,13 +521,13 @@ class UninstallRepository(private val context: Context) {
+     }
+ 
+     /**
+-     * ObliviOS (ADR-527): whether this uninstall takes a copy out of an app slot. Its data is never kept: the slot goes
+-     * with its last app, and a later profile of the app must not get what an earlier one left.
++     * ObliviOS (ADR-527): whether this uninstall takes a copy out of an app slot that this user may know of. Its data is then
++     * not kept: the slot goes with its last app, and a later profile of the app must not get what an earlier one left. For an
++     * administrator who is another user than the owner the answer is no (AP-AUD-47). Data that is kept in a slot that way goes
++     * with the slot, or right before a later profile of the app is made in it.
+      */
+-    private fun removesFromAppSlot(): Boolean {
+-        val users = if (uninstallFromAllUsers) userManager!!.getUserHandles(true) else listOf(uninstalledUser!!)
+-        return users.any { isAppSlot(it) && holdsTargetPackage(it) }
+-    }
++    private fun removesFromAppSlot(): Boolean =
++        usersOfUninstall().any { isAppSlot(it) && holdsTargetPackage(it) }
+ 
+     private fun isAppSlot(userHandle: UserHandle): Boolean =
+         contextOfUserToRead(userHandle).getSystemService(UserManager::class.java)!!.isAppSlotProfile
+@@ -832,8 +835,8 @@ class UninstallRepository(private val context: Context) {
+     }
+ 
+     /**
+-     * ObliviOS (ADR-529): the users that can be the reason of a failed uninstall. It is about the asked user alone, or about
+-     * every user when it was for all; then only those that this screen may tell of.
++     * ObliviOS (ADR-529): the users that this uninstall is about, as far as this screen may tell of them: the asked user alone, or
++     * every user when it is for all.
+      */
+     private fun usersOfUninstall(): List<UserHandle> =
+         if (uninstallFromAllUsers) shownUsers() else listOf(uninstalledUser!!)
+-- 
+2.47.3
+

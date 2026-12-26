@@ -17,18 +17,38 @@ public final class UserSeparation {
         return userA != userB && (separated.test(userA) || separated.test(userB));
     }
 
-    /** The condition on the files table for the rows a caller may see, or null for none. */
-    public static String rowClause(int caller, boolean callerSeparated,
-            List<Integer> separatedUsers) {
+    /**
+     * AP-AUD-11: whether the caller may reach an item of {@code owner}. The users that may are named, as in
+     * {@link #rowClause}: a removed slot is in no list, so its item is out of reach with nothing remembering it.
+     */
+    public static boolean mayReach(int owner, int caller, boolean callerSeparated, int self,
+            List<Integer> sharedProfiles) {
+        return owner == caller
+                || !callerSeparated && (owner == self || sharedProfiles.contains(owner));
+    }
+
+    /**
+     * AP-AUD-02: the condition that keeps only the entries whose group (an album, for its art) holds a row the caller
+     * may see. {@code rows} is {@link #rowClause}.
+     */
+    public static String groupClause(String viewColumn, String filesColumn, String rows) {
+        return viewColumn + " IN (SELECT " + filesColumn + " FROM files WHERE " + rows + ")";
+    }
+
+    /**
+     * The condition on the files table for the rows a caller may see. {@code self} is the user of this provider,
+     * {@code sharedProfiles} the profiles that share its rows and are no slot.
+     */
+    public static String rowClause(int caller, boolean callerSeparated, int self,
+            List<Integer> sharedProfiles) {
         if (callerSeparated) {
             return "_user_id=" + caller;
         }
-        if (separatedUsers.isEmpty()) {
-            return null;
-        }
-        // Use ifnull(_user_id, 0) so rows with SQL NULL _user_id are not dropped by NOT IN (AP-09).
-        final StringJoiner ids = new StringJoiner(",", "ifnull(_user_id, 0) NOT IN (", ")");
-        for (int user : separatedUsers) {
+        // AP-AUD-04: the ids that may be seen are named, not those that may not, so a removed slot whose rows are still
+        // there is hidden without anything remembering it. A row with SQL NULL _user_id counts as our own (AP-09).
+        final StringJoiner ids = new StringJoiner(",", "ifnull(_user_id, " + self + ") IN (", ")");
+        ids.add(Integer.toString(self));
+        for (int user : sharedProfiles) {
             ids.add(Integer.toString(user));
         }
         return ids.toString();

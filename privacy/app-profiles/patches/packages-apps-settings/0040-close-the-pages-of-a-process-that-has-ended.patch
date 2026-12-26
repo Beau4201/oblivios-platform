@@ -1,0 +1,154 @@
+From 1f209cb5245f6c1a34726f09da68a73c029f5746 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 15:46:05 +0100
+Subject: [PATCH] fix: AP-AUD-82 close the pages of a process that has ended
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The mark on a page that saw the open Private Space was in memory only. The
+system keeps the saved state of a page after its process has ended, and made
+the page again after the lock, with the app and the user that it had shown.
+The mark is now in the saved state too. App Info and the pages of the
+notifications of one app, which take the user from that state or from an
+intent, answer for a hidden user as for an id that nobody has.
+
+Consumers: onActivityPreCreated and onActivityPostSaveInstanceState are
+called by Activity around the methods of the page, also when a page does not
+save. onActivityCreated has nothing to do any more; that of
+NotificationStation is of a fragment. findPackageInfo is asked by onAttach,
+which closes the page when it gets null.
+Same pattern: AppInfoBase refuses another user to a caller that may not act
+for all users, and AppDataUsageActivity takes the uid from the package
+manager of its own user.
+Doors: watch, onReceive and onActivityStarted judge a restored page as any
+other; onActivityStopped, onActivityResumed, onActivityPaused and
+onActivitySaveInstanceState are as they were.
+States: process ended before or after the lock, or twice: closed; space still
+open: stays, and closes with the lock; space removed: closed; page that saw
+no space: stays; setup: never marked.
+Kept: one boolean in the saved state, which the system server holds and drops
+with the page. It replaces the flag for a new configuration, where the system
+saves the state too. The ban on a picture is kept by the system server.
+Failures: a page whose process ends before it was stopped has no state; the
+system then makes it from its intent or drops it.
+Test: the tests pageFromAnEndedProcess… and pageFromTwoEndedProcesses… of
+PagesAfterTheLockTest, notificationPageOfAHiddenUserAnswersLikeAnUnknownId and
+appInfoForAHiddenUserAnswersLikeAnUnknownId.
+---
+ .../app/NotificationSettings.java             |  6 +++++
+ .../privatespace/PrivateSpacePages.java       | 25 ++++++++++++++-----
+ .../spa/app/appinfo/PackageInfoPresenter.kt   |  5 ++--
+ 3 files changed, 28 insertions(+), 8 deletions(-)
+
+diff --git a/src/com/android/settings/notification/app/NotificationSettings.java b/src/com/android/settings/notification/app/NotificationSettings.java
+index 9b52aca..536037d 100644
+--- a/src/com/android/settings/notification/app/NotificationSettings.java
++++ b/src/com/android/settings/notification/app/NotificationSettings.java
+@@ -38,6 +38,7 @@ import android.content.pm.ShortcutInfo;
+ import android.graphics.drawable.Drawable;
+ import android.os.Bundle;
+ import android.os.UserHandle;
++import android.os.UserManager;
+ import android.provider.Settings;
+ import android.text.TextUtils;
+ import android.util.Log;
+@@ -56,6 +57,7 @@ import com.android.settings.applications.AppInfoBase;
+ import com.android.settings.dashboard.DashboardFragment;
+ import com.android.settings.notification.NotificationBackend;
+ import com.android.settingslib.RestrictedLockUtilsInternal;
++import com.android.settingslib.applications.HiddenUsers;
+ import com.android.settingslib.notification.ConversationIconFactory;
+ 
+ import java.util.ArrayList;
+@@ -364,6 +366,10 @@ abstract public class NotificationSettings extends DashboardFragment {
+         if (pkg == null || uid < 0) {
+             return null;
+         }
++        // ObliviOS (ADR-534): the uid can come from any app, and from the saved state of a page.
++        if (new HiddenUsers(mPm, UserManager.get(mContext)).hides(UserHandle.getUserId(uid))) {
++            return null;
++        }
+         final String[] packages = mPm.getPackagesForUid(uid);
+         if (packages != null && pkg != null) {
+             final int N = packages.length;
+diff --git a/src/com/android/settings/privatespace/PrivateSpacePages.java b/src/com/android/settings/privatespace/PrivateSpacePages.java
+index 6b62445..0777af4 100644
+--- a/src/com/android/settings/privatespace/PrivateSpacePages.java
++++ b/src/com/android/settings/privatespace/PrivateSpacePages.java
+@@ -26,12 +26,16 @@ import java.util.Set;
+  */
+ public final class PrivateSpacePages extends BroadcastReceiver implements Application.ActivityLifecycleCallbacks {
+ 
++    /**
++     * In the saved state of a page: it was on the screen while the space was open. The system makes a page again from that
++     * state, for a new configuration and after its process has ended, and the state holds what the page has shown.
++     */
++    private static final String SAW_SPACE = "org.oblivios.settings.SAW_PRIVATE_SPACE";
++
+     private final UserManager mUserManager;
+     private final Set<Activity> mOnScreen = new ArraySet<>();
+     /** The pages that were on the screen while the space was open. */
+     private final Set<Activity> mSawSpace = new ArraySet<>();
+-    /** The page that was just destroyed for a new configuration had seen the space; the next one takes over its data. */
+-    private boolean mRecreated;
+ 
+     private PrivateSpacePages(UserManager userManager) {
+         mUserManager = userManager;
+@@ -58,13 +62,15 @@ public final class PrivateSpacePages extends BroadcastReceiver implements Applic
+     }
+ 
+     @Override
+-    public void onActivityCreated(@NonNull Activity activity, @Nullable Bundle savedInstanceState) {
+-        if (mRecreated) {
++    public void onActivityPreCreated(@NonNull Activity activity, @Nullable Bundle savedInstanceState) {
++        if (savedInstanceState != null && savedInstanceState.getBoolean(SAW_SPACE)) {
+             mSawSpace.add(activity);
+         }
+-        mRecreated = false;
+     }
+ 
++    @Override
++    public void onActivityCreated(@NonNull Activity activity, @Nullable Bundle savedInstanceState) {}
++
+     @Override
+     public void onActivityStarted(@NonNull Activity activity) {
+         mOnScreen.add(activity);
+@@ -82,7 +88,7 @@ public final class PrivateSpacePages extends BroadcastReceiver implements Applic
+ 
+     @Override
+     public void onActivityDestroyed(@NonNull Activity activity) {
+-        mRecreated = mSawSpace.remove(activity) && activity.isChangingConfigurations();
++        mSawSpace.remove(activity);
+     }
+ 
+     @Override
+@@ -94,6 +100,13 @@ public final class PrivateSpacePages extends BroadcastReceiver implements Applic
+     @Override
+     public void onActivitySaveInstanceState(@NonNull Activity activity, @NonNull Bundle outState) {}
+ 
++    @Override
++    public void onActivityPostSaveInstanceState(@NonNull Activity activity, @NonNull Bundle outState) {
++        if (mSawSpace.contains(activity)) {
++            outState.putBoolean(SAW_SPACE, true);
++        }
++    }
++
+     private boolean isSpaceOpen() {
+         return HiddenUsers.getShownProfiles(mUserManager).stream().anyMatch(UserInfo::isPrivateProfile);
+     }
+diff --git a/src/com/android/settings/spa/app/appinfo/PackageInfoPresenter.kt b/src/com/android/settings/spa/app/appinfo/PackageInfoPresenter.kt
+index e82bea4..3ca9f4d 100644
+--- a/src/com/android/settings/spa/app/appinfo/PackageInfoPresenter.kt
++++ b/src/com/android/settings/spa/app/appinfo/PackageInfoPresenter.kt
+@@ -227,7 +227,8 @@ class PackageInfoPresenter(
+                     if (isArchivingEnabled()) PackageManager.MATCH_ARCHIVED_PACKAGES else 0,
+             userId = userId,
+         )?.takeUnless {
+-            // ObliviOS (ADR-534): an app that only a hidden user has is one that does not exist.
+-            HiddenUsers(context.packageManager, context.userManager).hidesApp(packageName)
++            // ObliviOS (ADR-534): an app of a hidden user, or that only such a user has, does not exist.
++            val hiddenUsers = HiddenUsers(context.packageManager, context.userManager)
++            hiddenUsers.hides(userId) || hiddenUsers.hidesApp(packageName)
+         }
+ }

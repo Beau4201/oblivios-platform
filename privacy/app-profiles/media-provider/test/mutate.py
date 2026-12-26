@@ -16,11 +16,16 @@ MUTANTS = [
     ("both users must be slots", "separated.test(userA) || separated.test(userB)",
      "separated.test(userA) && separated.test(userB)"),
     ("a slot gets the owner's condition", "if (callerSeparated) {", "if (false) {"),
-    ("no condition for the owner", "if (separatedUsers.isEmpty()) {", "if (true) {"),
-    ("an empty list builds a condition", "if (separatedUsers.isEmpty()) {", "if (false) {"),
-    ("the owner sees slot rows only", "ifnull(_user_id, 0) NOT IN (", "ifnull(_user_id, 0) IN ("),
-    ("drops NULL _user_id rows", "ifnull(_user_id, 0) NOT IN (", "_user_id NOT IN ("),
+    ("a NULL _user_id is dropped", '"ifnull(_user_id, " + self + ") IN ("', '"_user_id IN ("'),
+    ("the provider's user is not named", "ids.add(Integer.toString(self));", ""),
+    ("shared profiles are not named", "ids.add(Integer.toString(user));", ""),
     ("users are not separated by a comma", 'new StringJoiner(",", ', 'new StringJoiner("", '),
+    ("a group is not filtered", '" IN (SELECT " + filesColumn + " FROM files WHERE " + rows + ")"', '" IN (SELECT " + filesColumn + " FROM files)"'),
+    ("no caller reaches its own item", "return owner == caller\n", "return false\n"),
+    ("a slot reaches what the owner reaches", "!callerSeparated && (", "("),
+    ("the provider's user's item is out of reach", "owner == self || ", ""),
+    ("a clone's item is out of reach", " || sharedProfiles.contains(owner)", ""),
+    ("every item is within reach", "(owner == self || sharedProfiles.contains(owner));", "true;"),
 ]
 
 

@@ -56,9 +56,28 @@ public final class AppProfilesController {
         void applyInitialContactsPolicy(String packageName, int slotUserId);
         void applyInitialCompartmentsPolicy(String packageName, int slotUserId, int compartmentsProfile);
         void removeCompartmentsPolicy(String packageName, int slotUserId);
+        /** {@code true} takes back a switch-off of this class only: an app that the owner disabled stays disabled. */
+        void setPackageEnabledInSlot(String packageName, int slotUserId, boolean enabled);
+        /** An archived app counts: its data is there. Throws when it cannot be read: nothing is changed on a guess. */
+        boolean isPackageInstalledInSlot(String packageName, int slotUserId);
+        /**
+         * Whether this installation was given its initial policies. The mark goes with an uninstall and is stored together
+         * with the scopes, so a new installation and scopes that a crash lost both read as false. Throws when it cannot be read.
+         */
+        boolean hasInitialPolicies(String packageName, int slotUserId);
+        /** Sets that mark and has it written with the scopes; the last step, after everything that can fail. */
+        void noteInitialPolicies(String packageName, int slotUserId);
+        /** Takes that mark away and has it written, before the policies of an installation that was there are replaced. */
+        void forgetInitialPolicies(String packageName, int slotUserId);
+        /**
+         * Whether an installation without the mark has the policies of a build before it: one of the two scopes is on, and this
+         * class did not switch the app off, which that build never did. Throws when it cannot be read.
+         */
+        boolean hasPoliciesOfEarlierBuild(String packageName, int slotUserId);
         void persistStore(byte[] encoded);
         byte[] loadStore();
         Map<Integer, Boolean> listLiveSlotsGms();
+        /** Archived apps are listed too. A slot that cannot be listed is left out. */
         Map<Integer, Set<String>> listInstalledThirdPartyBySlot();
         void notifyProfilesChanged();
         long nextProfileId();
@@ -89,34 +108,85 @@ public final class AppProfilesController {
     }
 
     public synchronized void reconcileOnBoot() {
-        byte[] raw = mPorts.loadStore();
-        AppProfilesStore loaded = AppProfilesStore.decode(raw);
+        Map<Integer, Set<String>> installed = mPorts.listInstalledThirdPartyBySlot();
+        byte[] stored = mPorts.loadStore();
+        AppProfilesStore loaded = AppProfilesStore.decode(stored);
         AppProfilesStore reconciled = AppProfilesStore.reconcile(
                 loaded,
                 mPorts.listLiveSlotsGms(),
-                mPorts.listInstalledThirdPartyBySlot(),
+                installed,
                 mPorts::nextProfileId,
                 mPorts.nowMs());
 
-        List<Integer> emptyNonGmsSlots = new ArrayList<>();
-        for (SlotRecord slot : reconciled.slots()) {
-            if (!slot.gmsEnabled && reconciled.profilesInSlot(slot.slotUserId).isEmpty()) {
-                emptyNonGmsSlots.add(slot.slotUserId);
-            }
-        }
-        for (int slotUserId : emptyNonGmsSlots) {
-            if (mPorts.stopAndRemoveSlotUser(slotUserId)) {
-                reconciled = reconciled.withoutSlot(slotUserId);
+        for (SlotRecord slot : new ArrayList<>(reconciled.slots())) {
+            if (!slot.gmsEnabled && reconciled.profilesInSlot(slot.slotUserId).isEmpty()
+                    && holdsNoApp(installed, slot.slotUserId) && mPorts.stopAndRemoveSlotUser(slot.slotUserId)) {
+                reconciled = reconciled.withoutSlot(slot.slotUserId);
             }
         }
 
-        byte[] encoded = reconciled.encode();
-        mPorts.persistStore(encoded);
-        mStore = reconciled;
+        boolean beforeMark = AppProfilesStore.isBeforeMark(stored);
+        for (AppProfileRecord rec : reconciled.profiles()) {
+            if (beforeMark && loaded.profileFor(rec.packageName, rec.slotUserId) != null) {
+                takeOver(rec.packageName, rec.slotUserId);
+            }
+            startWithPolicies(rec.packageName, rec.slotUserId);
+        }
+
+        follow(reconciled);
         if (mStore.slotCount() >= mNextSlotNumber) {
             mNextSlotNumber = mStore.slotCount() + 1;
         }
-        mPorts.notifyProfilesChanged();
+    }
+
+    /**
+     * ObliviOS (ADR-531): marks a profile that a build before the mark made, so that it keeps the files, the contacts and the
+     * level that its owner chose. That build also named an app that was installed inside the slot, which has no policies. A
+     * profile whose owner switched both scopes off looks like such an app and is closed too (AP-AUD-44), as is one that cannot
+     * be read or marked.
+     */
+    private void takeOver(String packageName, int slotUserId) {
+        try {
+            if (mPorts.hasPoliciesOfEarlierBuild(packageName, slotUserId)) {
+                mPorts.noteInitialPolicies(packageName, slotUserId);
+            }
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    /**
+     * ObliviOS (ADR-371): an app of a slot without the mark gets the closed defaults before it is started: a creation that was
+     * cut off, an install inside the slot, or scopes that a crash lost. When a step fails, or the mark cannot be read, the app
+     * is switched off and keeps its profile, data and scopes; the next boot tries again.
+     *
+     * AP-AUD-40: this runs at a boot, and for a removal that is handled after the app is back. An app that is installed inside
+     * the slot runs without the closed defaults until one of them, or until createProfile makes a profile of it (AP-AUD-45).
+     */
+    private void startWithPolicies(String packageName, int slotUserId) {
+        try {
+            boolean given = mPorts.hasInitialPolicies(packageName, slotUserId);
+            if (!given) {
+                // AP-AUD-14: Compartments keeps the entry of a package that is back before it saw the removal. Without one
+                // the app follows the defaults, which are never Trusted.
+                mPorts.removeCompartmentsPolicy(packageName, slotUserId);
+                mPorts.applyInitialStoragePolicy(packageName, slotUserId, false);
+                mPorts.applyInitialContactsPolicy(packageName, slotUserId);
+            }
+            mPorts.setPackageEnabledInSlot(packageName, slotUserId, true);
+            if (!given) {
+                mPorts.noteInitialPolicies(packageName, slotUserId);
+            }
+        } catch (RuntimeException e) {
+            switchOff(packageName, slotUserId);
+        }
+    }
+
+    /** The port logs a failure; there is nothing else left to close the app with. */
+    private void switchOff(String packageName, int slotUserId) {
+        try {
+            mPorts.setPackageEnabledInSlot(packageName, slotUserId, false);
+        } catch (RuntimeException ignored) {
+        }
     }
 
     /**
@@ -209,6 +279,14 @@ public final class AppProfilesController {
             }
         }
 
+        // An app that was installed inside the slot since the boot has no profile yet, but it has data.
+        boolean wasThere = !createdSlot && mPorts.isPackageInstalledInSlot(packageName, slotUserId);
+        // ObliviOS (ADR-527): data without its app, as `pm uninstall -k` left it before ADR-534, is of a profile that is gone.
+        // An install would hand it to this one, which joins two identities. The port does nothing when there is none.
+        if (!createdSlot && !wasThere && !mPorts.uninstallPackageFromSlot(packageName, slotUserId)) {
+            throw new ServiceException(ERROR_INSTALL_FAILED,
+                    "Failed to erase the data left of " + packageName + " in slot " + slotUserId);
+        }
         if (!mPorts.installExistingPackageInSlot(packageName, slotUserId)) {
             if (createdSlot) {
                 mPorts.stopAndRemoveSlotUser(slotUserId);
@@ -222,9 +300,17 @@ public final class AppProfilesController {
         AppProfileRecord record;
         AppProfilesStore next;
         try {
+            if (wasThere) {
+                // AP-AUD-38: until the last step the next boot must close the app, not start it with what this creation gave it.
+                mPorts.forgetInitialPolicies(packageName, slotUserId);
+            }
             mPorts.applyInitialStoragePolicy(packageName, slotUserId, sharedFiles);
             mPorts.applyInitialContactsPolicy(packageName, slotUserId);
+            // AP-AUD-37: a new level keeps the place of an entry that is left of an earlier installation.
+            mPorts.removeCompartmentsPolicy(packageName, slotUserId);
             mPorts.applyInitialCompartmentsPolicy(packageName, slotUserId, compartmentsProfile);
+            // AP-AUD-17: an earlier creation that failed can have switched it off, and an install does not switch it on.
+            mPorts.setPackageEnabledInSlot(packageName, slotUserId, true);
 
             long profileId = nextUniqueId();
             record = new AppProfileRecord(
@@ -235,8 +321,10 @@ public final class AppProfilesController {
             next = next.withProfile(record);
             byte[] encoded = next.encode();
             mPorts.persistStore(encoded);
+            mPorts.noteInitialPolicies(packageName, slotUserId);
         } catch (RuntimeException e) {
-            rollbackInstalledProfile(packageName, slotUserId, createdSlot);
+            rollbackInstalledProfile(packageName, slotUserId, createdSlot, wasThere);
+            follow(mStore); // the written store can name the profile already
             throw e;
         }
         mStore = next;
@@ -244,14 +332,16 @@ public final class AppProfilesController {
         return record;
     }
 
-    private void rollbackInstalledProfile(String packageName, int slotUserId, boolean createdSlot) {
+    /** Takes the installation back; one that was there before, or that cannot be removed, keeps its data and is switched off. */
+    private void rollbackInstalledProfile(String packageName, int slotUserId, boolean createdSlot, boolean wasThere) {
+        dropCompartmentsPolicy(packageName, slotUserId);
+        boolean gone = false;
         try {
-            mPorts.removeCompartmentsPolicy(packageName, slotUserId);
+            gone = !wasThere && mPorts.uninstallPackageFromSlot(packageName, slotUserId);
         } catch (RuntimeException ignored) {
         }
-        try {
-            mPorts.uninstallPackageFromSlot(packageName, slotUserId);
-        } catch (RuntimeException ignored) {
+        if (!gone) {
+            switchOff(packageName, slotUserId);
         }
         if (createdSlot) {
             try {
@@ -282,22 +372,63 @@ public final class AppProfilesController {
             throw new ServiceException(ERROR_UNINSTALL_FAILED,
                     "Failed to uninstall " + rec.packageName + " from slot " + rec.slotUserId);
         }
-        mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
+        dropCompartmentsPolicy(rec.packageName, rec.slotUserId);
+        forget(rec);
+    }
 
-        AppProfilesStore next = mStore.withoutProfile(profileId);
-        if (next.profilesInSlot(rec.slotUserId).isEmpty()
-                && mPorts.stopAndRemoveSlotUser(rec.slotUserId)) {
-            next = next.withoutSlot(rec.slotUserId);
+    /**
+     * AP-AUD-37: for an app that is gone or switched off. A write that fails must not keep its profile. The port logs it, and
+     * what is left of the entry goes before the app is given policies again.
+     */
+    private void dropCompartmentsPolicy(String packageName, int slotUserId) {
+        try {
+            mPorts.removeCompartmentsPolicy(packageName, slotUserId);
+        } catch (RuntimeException ignored) {
         }
-        byte[] encoded = next.encode();
-        mPorts.persistStore(encoded);
+    }
+
+    /**
+     * AP-AUD-25: takes over what is already so on the device, whether or not it can be written. The port logs a failure, and
+     * a store that stays old is made right at the next boot.
+     */
+    private void follow(AppProfilesStore next) {
         mStore = next;
         mPorts.notifyProfilesChanged();
+        try {
+            mPorts.persistStore(next.encode());
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    /** Takes the profile of an app that is gone out of the store, with its slot when that holds no other app. */
+    private void forget(AppProfileRecord rec) {
+        follow(withoutEmptySlot(mStore.withoutProfile(rec.profileId), rec.slotUserId));
+    }
+
+    /** Removes the slot user when nothing is left in it, and gives the store without it; the same store when it stays. */
+    private AppProfilesStore withoutEmptySlot(AppProfilesStore store, int slotUserId) {
+        if (store.profilesInSlot(slotUserId).isEmpty()
+                && holdsNoApp(mPorts.listInstalledThirdPartyBySlot(), slotUserId)
+                && mPorts.stopAndRemoveSlotUser(slotUserId)) {
+            return store.withoutSlot(slotUserId);
+        }
+        return store;
+    }
+
+    /**
+     * AP-AUD-18: whether the slot is known to hold no app. One that has no profile, because it was installed inside the
+     * slot or could not be listed at boot, has its data there, which removing the slot user would erase.
+     */
+    private static boolean holdsNoApp(Map<Integer, Set<String>> installed, int slotUserId) {
+        Set<String> apps = installed.get(slotUserId);
+        return apps != null && apps.isEmpty();
     }
 
     /**
      * Synchronizes store and empty-slot teardown when a package is uninstalled from an APP_SLOT
      * user outside {@link #deleteProfile} (for example Launcher uninstall or {@code pm uninstall}).
+     *
+     * @return true when the app is gone and its profile with it
      */
     public synchronized boolean onPackageRemovedFromSlot(int slotUserId, String packageName) {
         if (slotUserId <= 0 || packageName == null) {
@@ -305,18 +436,22 @@ public final class AppProfilesController {
         }
         AppProfileRecord rec = mStore.profileFor(packageName, slotUserId);
         if (rec == null) {
+            // AP-AUD-39: the last app that leaves a slot can be one that no profile names. As at boot, Google Play keeps a slot.
+            SlotRecord slot = mStore.slot(slotUserId);
+            AppProfilesStore next = slot == null || slot.gmsEnabled ? mStore : withoutEmptySlot(mStore, slotUserId);
+            if (next != mStore) {
+                follow(next);
+            }
             return false;
         }
-        mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
-        AppProfilesStore next = mStore.withoutProfile(rec.profileId);
-        if (next.profilesInSlot(slotUserId).isEmpty()
-                && mPorts.stopAndRemoveSlotUser(slotUserId)) {
-            next = next.withoutSlot(slotUserId);
+        // AP-AUD-10: this can be handled after the package has been added there again. What is installed decides, and its
+        // mark tells an installation that was given its policies, ours, from one made inside the slot.
+        if (mPorts.isPackageInstalledInSlot(packageName, slotUserId)) {
+            startWithPolicies(packageName, slotUserId);
+            return false;
         }
-        byte[] encoded = next.encode();
-        mPorts.persistStore(encoded);
-        mStore = next;
-        mPorts.notifyProfilesChanged();
+        dropCompartmentsPolicy(rec.packageName, rec.slotUserId);
+        forget(rec);
         return true;
     }
 
@@ -341,11 +476,7 @@ public final class AppProfilesController {
                 return ERROR_GMS_UNINSTALL_FAILED;
             }
         }
-        AppProfilesStore next = mStore.withSlot(new SlotRecord(slotUserId, enabled, slot.createdAtEpochMs));
-        byte[] encoded = next.encode();
-        mPorts.persistStore(encoded);
-        mStore = next;
-        mPorts.notifyProfilesChanged();
+        follow(mStore.withSlot(new SlotRecord(slotUserId, enabled, slot.createdAtEpochMs)));
         return RESULT_OK;
     }
 

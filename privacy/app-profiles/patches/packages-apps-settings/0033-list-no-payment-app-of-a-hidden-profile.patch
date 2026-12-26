@@ -1,0 +1,45 @@
+From a65a784f92af8e1e96271e3cfe9be32d07018872 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 05:26:20 +0100
+Subject: [PATCH] fix(app-profiles): list no payment app of a hidden profile (AP-AUD-71)
+
+The NFC service answers for each user from a cache that locking a Private Space
+does not renew, so the page went on to list its payment apps.
+
+Consumers: getPaymentAppInfos and getDefaultApp give what refresh leaves. When
+the default app is in the locked space the page has no default.
+Same pattern: the methods that write the default still go through all profiles,
+so that a new choice also takes the place of one in the space.
+Doors: the list and the default.
+States: locked, open; refresh runs each time the page comes to the front.
+Kept: the two fields, until the next refresh.
+Failures: no answer for a profile is no app, as before.
+Test: paymentAppsOfAHiddenProfileAreNotListed in settings-apps/test.
+---
+ src/com/android/settings/nfc/PaymentBackend.java | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/src/com/android/settings/nfc/PaymentBackend.java b/src/com/android/settings/nfc/PaymentBackend.java
+index de73308..a75e7f4 100644
+--- a/src/com/android/settings/nfc/PaymentBackend.java
++++ b/src/com/android/settings/nfc/PaymentBackend.java
+@@ -33,6 +33,7 @@ import android.provider.Settings;
+ import android.provider.Settings.SettingNotFoundException;
+ 
+ import com.android.internal.content.PackageMonitor;
++import com.android.settingslib.applications.HiddenUsers;
+ 
+ import java.util.ArrayList;
+ import java.util.List;
+@@ -115,6 +116,8 @@ public class PaymentBackend {
+                 UserHandle.of(ActivityManager.getCurrentUser()), /*flags=*/0)
+                 .getSystemService(UserManager.class);
+         List<UserHandle> userHandles = um.getEnabledProfiles();
++        // ObliviOS (ADR-534): the NFC service still answers for a space that was locked.
++        userHandles.removeIf(user -> HiddenUsers.isHidden(um, user));
+ 
+         PaymentInfo defaultAppName = getDefaultPaymentApp();
+         PaymentAppInfo foundDefaultApp = null;
+-- 
+2.47.3
+

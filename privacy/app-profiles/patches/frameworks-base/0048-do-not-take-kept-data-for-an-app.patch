@@ -1,0 +1,79 @@
+From a915b58084b323a392fdbf1a3259ec863af4ab99 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 06:49:47 +0100
+Subject: [PATCH] app-profiles: do not take kept data for an installed app
+ (AP-AUD-26)
+
+MATCH_ARCHIVED_PACKAGES matches every app whose data is there, also one that is
+gone after an uninstall with "keep data" (PackageUserStateUtils.isAvailable).
+isPackageInstalledInSlot took such an app for installed: its profile stayed in
+the list until the next boot, which reads the list of the package manager and
+leaves the app out. Both reads now ask for installed or archived.
+
+Consumers: isPackageInstalledInSlot feeds onPackageRemovedFromSlot, which drops
+the profile of the app again, and createProfile, which takes the app for new, as
+before the archived apps were counted. listInstalledThirdPartyBySlot feeds the
+reconcile and holdsNoApp; an app is only added there by the flag when its code
+is gone for every user.
+Same pattern: uninstallPackageFromSlot keeps the wide match, so a delete erases
+kept data too.
+Doors: "Keep data" in the uninstall dialog, pm uninstall -k.
+States: archived, kept data, hidden, installed; the owner's copy there or not.
+Kept: nothing new is stored.
+Failures: as before; a read that fails throws, or leaves the slot out.
+
+No host test reaches the service. Open (AP-AUD-27): the kept data still goes
+with the slot user when the last app leaves the slot.
+---
+ .../server/appprofiles/AppProfilesService.java      | 13 ++++++++++---
+ 1 file changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index d50282e..c6e8f06 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -697,16 +697,22 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+         @Override
+         public boolean isPackageInstalledInSlot(String packageName, int slotUserId) {
+             try {
+-                return AppGlobals.getPackageManager().getPackageInfo(packageName,
++                final PackageInfo info = AppGlobals.getPackageManager().getPackageInfo(packageName,
+                         PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE
+                                 | PackageManager.MATCH_ARCHIVED_PACKAGES,
+-                        slotUserId) != null;
++                        slotUserId);
++                return info != null && isInstalledOrArchived(info.applicationInfo);
+             } catch (RemoteException e) {
+                 // AP-AUD-16: not known. No answer is given, so the caller changes nothing.
+                 throw new IllegalStateException(e);
+             }
+         }
+ 
++        /** AP-AUD-26: MATCH_ARCHIVED_PACKAGES also matches an app that is gone and whose data an uninstall kept. */
++        private static boolean isInstalledOrArchived(ApplicationInfo ai) {
++            return (ai.flags & ApplicationInfo.FLAG_INSTALLED) != 0 || ai.isArchived;
++        }
++
+         @Override
+         public boolean hasInitialPolicies(String packageName, int slotUserId) {
+             return LocalServices.getService(PackageManagerInternal.class)
+@@ -732,6 +738,7 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+         public boolean uninstallPackageFromSlot(String packageName, int slotUserId) {
+             final IPackageManager ipm = AppGlobals.getPackageManager();
+             try {
++                // This flag also finds data that an uninstall kept: a delete erases that too.
+                 if (ipm.getPackageInfo(packageName, PackageManager.MATCH_ARCHIVED_PACKAGES, slotUserId) == null) {
+                     return true;
+                 }
+@@ -922,7 +929,7 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+                     for (ApplicationInfo ai : apps) {
+                         boolean isSystem = (ai.flags & (ApplicationInfo.FLAG_SYSTEM
+                                 | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
+-                        if (!isSystem && !isGmsPackage(ai.packageName)
++                        if (!isSystem && isInstalledOrArchived(ai) && !isGmsPackage(ai.packageName)
+                                 && !isPlatformSigned(ai.packageName)) {
+                             pkgs.add(ai.packageName);
+                         }
+-- 
+2.47.3
+

@@ -1,0 +1,96 @@
+From 469f133ab599a9cad0229369e04409ddfc66ca74 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 20:25:46 +0100
+Subject: [PATCH] app-profiles: show no App Info of an app that only a hidden
+ user has (AP-AUD-55)
+
+App Info opens for a package name that any app may send, and asks for it with
+MATCH_ANY_USER. Settings of the owner is the system uid, so the package manager
+answers for an app that only the locked Private Space has: the page came with
+name and icon, where an unknown name shows nothing. The api screen of "Open by
+default" had the same question and answered "not installed" for it, and an
+exception for an unknown name.
+
+Both now ask HiddenUsers of SettingsLib and answer as for a name that no app
+has.
+
+Consumers: getPackageInfo of PackageInfoPresenter fills its flow, and null is
+what AppInfoSettings already takes for an unknown app. The caller of the api
+screen gets the NameNotFoundException that getPackageInfo throws there.
+Same pattern: shouldHideUser in Utils asks the same class (AP-AUD-52); the old
+page takes its app from ApplicationsState.getEntry, which no longer has it
+(AP-AUD-56). The other questions with MATCH_ANY_USER in Settings take a name
+that the system or the user's own list gave.
+Doors: InstalledAppDetailsTop with APPLICATION_DETAILS_SETTINGS, the route of
+AppInfoSettingsProvider, and AppLaunchApiScreen.
+Kept: nothing is stored. A page that is open when the space is locked stays
+until its next load.
+Failures: a query that finds nothing means that the user does not have the app.
+Test: privacy/app-profiles/settings-apps/test,
+appInfoOfAHiddenUserAnswersLikeAnUnknownApp. The api screen is compiled there
+and not run.
+---
+ .../applications/intentpicker/AppLaunchApiScreen.kt        | 7 +++++++
+ .../settings/spa/app/appinfo/PackageInfoPresenter.kt       | 7 ++++++-
+ 2 files changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/settings/applications/intentpicker/AppLaunchApiScreen.kt b/src/com/android/settings/applications/intentpicker/AppLaunchApiScreen.kt
+index f236449..0c187d1 100644
+--- a/src/com/android/settings/applications/intentpicker/AppLaunchApiScreen.kt
++++ b/src/com/android/settings/applications/intentpicker/AppLaunchApiScreen.kt
+@@ -19,11 +19,13 @@ package com.android.settings.applications.intentpicker
+ import android.content.pm.ApplicationInfo
+ import android.content.pm.PackageManager
+ import android.os.UserHandle
++import android.os.UserManager
+ import com.android.settings.R
+ import com.android.settings.applications.AppInfoBase.ARG_PACKAGE_NAME
+ import com.android.settings.applications.InstalledPackageName
+ import com.android.settings.flags.Flags
+ import com.android.settingslib.applications.AppUtils
++import com.android.settingslib.applications.HiddenUsers
+ import com.android.settingslib.metadata.ProvidePreferenceScreen
+ import com.android.settingslib.metadata.UI_ONLY_PREFERENCE
+ import com.android.settingslib.metadata.preferencesapi.PreferencesApiScreen
+@@ -63,6 +65,11 @@ class AppLaunchApiScreen :
+ 
+         preconditions(R.string.app_launch_settings_screen_preconditions) {
+             val packageName = parameters.getRequired(ARG_PACKAGE_NAME)
++            val userManager = context.getSystemService(UserManager::class.java)!!
++            if (HiddenUsers(context.packageManager, userManager).hidesApp(packageName)) {
++                // ObliviOS (ADR-534): the answer to a name that no app has.
++                throw PackageManager.NameNotFoundException(packageName)
++            }
+             val packageInfo =
+                 context.packageManager.getPackageInfo(
+                     packageName,
+diff --git a/src/com/android/settings/spa/app/appinfo/PackageInfoPresenter.kt b/src/com/android/settings/spa/app/appinfo/PackageInfoPresenter.kt
+index 0304b9f..e82bea4 100644
+--- a/src/com/android/settings/spa/app/appinfo/PackageInfoPresenter.kt
++++ b/src/com/android/settings/spa/app/appinfo/PackageInfoPresenter.kt
+@@ -31,10 +31,12 @@ import com.android.settings.Utils
+ import com.android.settings.applications.appinfo.AppInfoDashboardFragment
+ import com.android.settings.overlay.FeatureFactory.Companion.featureFactory
+ import com.android.settings.spa.app.startUninstallActivity
++import com.android.settingslib.applications.HiddenUsers
+ import com.android.settingslib.spa.framework.compose.LocalNavController
+ import com.android.settingslib.spaprivileged.framework.common.activityManager
+ import com.android.settingslib.spaprivileged.framework.common.asUser
+ import com.android.settingslib.spaprivileged.framework.common.broadcastReceiverAsUserFlow
++import com.android.settingslib.spaprivileged.framework.common.userManager
+ import com.android.settingslib.spaprivileged.framework.compose.DisposableBroadcastReceiverAsUser
+ import com.android.settingslib.spaprivileged.model.app.IPackageManagers
+ import com.android.settingslib.spaprivileged.model.app.PackageManagers
+@@ -224,5 +226,8 @@ class PackageInfoPresenter(
+                     PackageManager.GET_PERMISSIONS.toLong() or
+                     if (isArchivingEnabled()) PackageManager.MATCH_ARCHIVED_PACKAGES else 0,
+             userId = userId,
+-        )
++        )?.takeUnless {
++            // ObliviOS (ADR-534): an app that only a hidden user has is one that does not exist.
++            HiddenUsers(context.packageManager, context.userManager).hidesApp(packageName)
++        }
+ }
+-- 
+2.47.3
+

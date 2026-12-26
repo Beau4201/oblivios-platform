@@ -1,0 +1,45 @@
+From 6497dd741aa1f999ffca62e87a86a2b8023a6f14 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 15:46:05 +0100
+Subject: [PATCH] fix: AP-AUD-80 count the data of a user that went as removed
+
+HiddenUsers is about to call each user hidden that was not there when it was
+made. Data use then has to tell a hidden user from one that is gone: what the
+latter used belongs to the row of the removed users. A profile that goes
+after the page read the profiles had a row with its own user until now.
+
+Consumers: accumulate for one app and for the removed users; the loop over
+the restricted apps takes only uids of the profiles.
+Same pattern: the other callers of hides drop what is hidden, also when the
+user is gone.
+States: locked: left out; removed before or while the page loads: in the row
+of the removed users; open: its own row.
+Failures: the user manager answers null for a user that is gone.
+Test: dataUseOfAProfileThatGoesIsThatOfARemovedUser and
+dataUseKeepsTheRowOfTheRemoved.
+---
+ .../settings/datausage/lib/AppDataUsageRepository.kt      | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/src/com/android/settings/datausage/lib/AppDataUsageRepository.kt b/src/com/android/settings/datausage/lib/AppDataUsageRepository.kt
+index e087dbd..238279a 100644
+--- a/src/com/android/settings/datausage/lib/AppDataUsageRepository.kt
++++ b/src/com/android/settings/datausage/lib/AppDataUsageRepository.kt
+@@ -113,12 +113,14 @@ class AppDataUsageRepository(
+             val collapseKey: Int
+             val category: Int
+             val userId = UserHandle.getUserId(uid)
+-            // ObliviOS (ADR-534): the uids below are the system of the device, not of user 0.
+-            if (uid >= Process.FIRST_APPLICATION_UID && hiddenUsers.hides(userId)) {
++            // ObliviOS (ADR-534): the uids below are the system of the device, not of user 0. A user that
++            // is gone is hidden too, and what it used belongs to the removed users.
++            val isHidden = uid >= Process.FIRST_APPLICATION_UID && hiddenUsers.hides(userId)
++            if (isHidden && context.userManager.getUserInfo(userId) != null) {
+                 continue
+             }
+             if (UserHandle.isApp(uid) || Process.isSdkSandboxUid(uid)) {
+-                if (userId in profileIds) {
++                if (userId in profileIds && !isHidden) {
+                     if (userId != currentUserId) {
+                         // Add to a managed user item.
+                         accumulate(

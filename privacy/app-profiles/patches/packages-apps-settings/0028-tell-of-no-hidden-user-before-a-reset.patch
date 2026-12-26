@@ -1,0 +1,61 @@
+From 54a0b376f9ed32500286ff27ac6895ffead6125a Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 05:26:20 +0100
+Subject: [PATCH] fix(app-profiles): tell of no hidden user before a factory reset (AP-AUD-66)
+
+A locked Private Space gave the account list a heading "Personal", and a hidden
+user changed the warning that other users are present. Both now count the shown
+profiles and users only.
+
+Consumers: loadAccountList is called when the page is made. The reset itself
+does not read the two numbers.
+Same pattern: the numbers of users in the other pages are AP-AUD-58.
+Doors: the headings, the accounts and the warning.
+States: locked: no heading and no warning because of it. A second user still
+gives the warning; the decoy sees itself only.
+Kept: nothing.
+Failures: a user that goes counts as hidden.
+Test: resetPageIsTheSameWithoutTheHiddenProfile in settings-apps/test.
+---
+ src/com/android/settings/MainClear.java | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/src/com/android/settings/MainClear.java b/src/com/android/settings/MainClear.java
+index e00c17c..e6b03ce 100644
+--- a/src/com/android/settings/MainClear.java
++++ b/src/com/android/settings/MainClear.java
+@@ -74,6 +74,7 @@ import com.android.settings.password.ChooseLockSettingsHelper;
+ import com.android.settings.password.ConfirmDeviceCredentialActivity;
+ import com.android.settings.password.ConfirmLockPattern;
+ import com.android.settingslib.RestrictedLockUtilsInternal;
++import com.android.settingslib.applications.HiddenUsers;
+ import com.android.settingslib.core.instrumentation.MetricsFeatureProvider;
+ import com.android.settingslib.development.DevelopmentSettingsEnabler;
+ import com.android.settingslib.utils.StringUtil;
+@@ -567,7 +568,8 @@ public class MainClear extends InstrumentedFragment implements OnGlobalLayoutLis
+         contents.removeAllViews();
+ 
+         Context context = getActivity();
+-        final List<UserInfo> profiles = um.getProfiles(UserHandle.myUserId());
++        // ObliviOS (ADR-534): neither the headings nor the warning below may tell of a hidden user.
++        final List<UserInfo> profiles = HiddenUsers.getShownProfiles(um);
+         final int profilesSize = profiles.size();
+ 
+         AccountManager mgr = AccountManager.get(context);
+@@ -665,11 +667,11 @@ public class MainClear extends InstrumentedFragment implements OnGlobalLayoutLis
+             contents.setVisibility(View.VISIBLE);
+         }
+         // Checking for all other users and their profiles if any.
+-        // getUsersForUiDisplay(true) is getUserCount()'s own semantics plus ObliviOS Duress
++        // The list behind getShownUsers, getUsersForUiDisplay(true), is getUserCount()'s own semantics plus ObliviOS Duress
+         // Unlock decoy-session filtering: without it, this warning would leak that another
+         // real user exists on the device during a decoy session.
+         View otherUsers = mContentView.findViewById(R.id.other_users_present);
+-        final boolean hasOtherUsers = (um.getUsersForUiDisplay(true).size() - profilesSize) > 0;
++        final boolean hasOtherUsers = (HiddenUsers.getShownUsers(um).size() - profilesSize) > 0;
+         otherUsers.setVisibility(hasOtherUsers ? View.VISIBLE : View.GONE);
+     }
+ 
+-- 
+2.47.3
+

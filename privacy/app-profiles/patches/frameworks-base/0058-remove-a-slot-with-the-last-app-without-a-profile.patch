@@ -1,0 +1,139 @@
+From 74c8e82fd143c6e1baf4042cd960984de4745f0d Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 17:28:33 +0100
+Subject: [PATCH] app-profiles: remove a slot with the last app that had no
+ profile (AP-AUD-39)
+
+An app that was installed inside a slot has no profile until the next boot. When it was the last app to leave the slot,
+onPackageRemovedFromSlot returned before the slot was looked at, so an empty slot user stayed until the next boot and took one of
+the eight places. An empty slot is now removed for such an app too. A slot with Google Play stays, as reconcileOnBoot keeps it.
+
+Doors: withoutEmptySlot is the one place that removes a slot after a removal: forget (deleteProfile and a removal with a profile)
+and a removal without one. reconcileOnBoot has the same test on the store that it builds. startSlots, updateProfileMetadata,
+setSlotGmsEnabled and the readers (listProfiles, listProfilesForPackage, getProfile, listSlots, getActiveSlotUserIds, isAppSlotUser,
+getProfileInternal) remove no slot.
+States: a slot with a profile, with another app, that cannot be listed, that cannot be removed, or that is not in the store
+stays; so does one of a creation in progress, because createProfile holds the monitor and adds the slot at its end.
+Failures: a slot user that cannot be removed stays in the store, and the next removal or boot tries again.
+Kept: nothing new is stored; a removal that changes nothing is not written and not told.
+Consumers: AppProfilesService.onReceive drops the result, which is still false when no profile went. forget does what it did.
+Same pattern: the prune at boot, unchanged.
+Test: aSlotGoesWithAnAppThatHadNoProfile, red before.
+---
+ .../appprofiles/AppProfilesController.java    | 22 ++++++++---
+ .../AppProfilesControllerTest.java            | 37 +++++++++++++++++++
+ 2 files changed, 53 insertions(+), 6 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index 65aa8d6..3d49605 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -366,13 +366,17 @@ public final class AppProfilesController {
+ 
+     /** Takes the profile of an app that is gone out of the store, with its slot when that holds no other app. */
+     private void forget(AppProfileRecord rec) {
+-        AppProfilesStore next = mStore.withoutProfile(rec.profileId);
+-        if (next.profilesInSlot(rec.slotUserId).isEmpty()
+-                && holdsNoApp(mPorts.listInstalledThirdPartyBySlot(), rec.slotUserId)
+-                && mPorts.stopAndRemoveSlotUser(rec.slotUserId)) {
+-            next = next.withoutSlot(rec.slotUserId);
++        follow(withoutEmptySlot(mStore.withoutProfile(rec.profileId), rec.slotUserId));
++    }
++
++    /** Removes the slot user when nothing is left in it, and gives the store without it; the same store when it stays. */
++    private AppProfilesStore withoutEmptySlot(AppProfilesStore store, int slotUserId) {
++        if (store.profilesInSlot(slotUserId).isEmpty()
++                && holdsNoApp(mPorts.listInstalledThirdPartyBySlot(), slotUserId)
++                && mPorts.stopAndRemoveSlotUser(slotUserId)) {
++            return store.withoutSlot(slotUserId);
+         }
+-        follow(next);
++        return store;
+     }
+ 
+     /**
+@@ -396,6 +400,12 @@ public final class AppProfilesController {
+         }
+         AppProfileRecord rec = mStore.profileFor(packageName, slotUserId);
+         if (rec == null) {
++            // AP-AUD-39: the last app that leaves a slot can be one that no profile names. As at boot, Google Play keeps a slot.
++            SlotRecord slot = mStore.slot(slotUserId);
++            AppProfilesStore next = slot == null || slot.gmsEnabled ? mStore : withoutEmptySlot(mStore, slotUserId);
++            if (next != mStore) {
++                follow(next);
++            }
+             return false;
+         }
+         // AP-AUD-10: this can be handled after the package has been added there again. What is installed decides, and its
+diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+index a87d7dc..d308583 100644
+--- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
++++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+@@ -353,6 +353,7 @@ public final class AppProfilesControllerTest {
+         check(ports.events.contains("compartments:org.signal@11:2"), "compartments isolated applied");
+ 
+         // Delete 1 of 2 profiles -> slot 11 stays intact.
++        ports.events.clear();
+         ctrl.deleteProfile(0, wa.profileId);
+         check(ports.events.contains("uninstall:com.whatsapp@11"), "wa uninstalled");
+         check(ports.events.contains("removeCompartments:com.whatsapp@11"), "wa compartments cleared");
+@@ -669,6 +670,40 @@ public final class AppProfilesControllerTest {
+         check(ports.events.contains("removeSlot:11"), "and goes with the last one");
+     }
+ 
++    // AP-AUD-39: the last app that leaves a slot can be one that no profile names.
++    private static void aSlotGoesWithAnAppThatHadNoProfile() {
++        for (boolean play : new boolean[] {false, true}) {
++            FakePorts ports = new FakePorts();
++            ports.gmsInUser0 = true;
++            ports.user0Installed.add("com.whatsapp");
++            AppProfilesController ctrl = new AppProfilesController(ports);
++            AppProfileRecord wa = ctrl.createProfile(0, "com.whatsapp", "Work", (byte) 0, (byte) 0, play, false, false, 1);
++            ports.slotApps.get(11).add("org.signal");
++            ports.slotApps.get(11).add("org.briar");
++            ctrl.deleteProfile(0, wa.profileId);
++
++            ports.slotApps.get(11).remove("org.briar");
++            int told = ports.notifyCount;
++            check(!ctrl.onPackageRemovedFromSlot(11, "org.briar"), "an app without a profile takes none with it");
++            check(ctrl.isAppSlotUser(11) && ports.notifyCount == told, "a slot that still holds an app stays");
++
++            ports.failSlotRemove = true;
++            ports.slotApps.get(11).remove("org.signal");
++            ctrl.onPackageRemovedFromSlot(11, "org.signal");
++            check(ctrl.isAppSlotUser(11), "a slot user that cannot be removed stays in the list");
++
++            ports.failSlotRemove = false;
++            ctrl.onPackageRemovedFromSlot(11, "org.signal");
++            check(ctrl.isAppSlotUser(11) == play, play ? "an empty slot with Google Play is kept, as at boot"
++                    : "a slot goes when the last app that leaves it had no profile");
++            check(ports.liveSlots.containsKey(11) == play && ports.notifyCount == (play ? told : told + 1),
++                    "with its user, and Settings and the launcher are told");
++            ctrl.onPackageRemovedFromSlot(11, "org.signal");
++            ctrl.onPackageRemovedFromSlot(99, "org.signal");
++            check(ports.notifyCount == (play ? told : told + 1), "a removal in a slot that is not known changes nothing");
++        }
++    }
++
+     // AP-AUD-24: a creation that fails takes back its own installation, never one that was there with its data.
+     private static void aFailedCreationKeepsAnAppThatWasThere() {
+         FakePorts ports = new FakePorts();
+@@ -798,6 +833,7 @@ public final class AppProfilesControllerTest {
+     }
+ 
+     public static void main(String[] args) throws Exception {
++        aSlotGoesWithAnAppThatHadNoProfile();
+         aProfileGoesWithoutTheCompartmentsWrite();
+         aNewProfileStartsWithoutKeptData();
+         theDeviceIsFollowedWithoutAWrite();
+@@ -938,6 +974,7 @@ public final class AppProfilesControllerTest {
+             check(!ctrl.onPackageRemovedFromSlot(11, "com.unknown.pkg"), "unknown pkg returns false");
+             check(!ctrl.onPackageRemovedFromSlot(0, "com.whatsapp"), "slot 0 returns false");
+             ports.slotApps.get(11).remove("com.whatsapp");
++            ports.events.clear();
+             check(ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "external uninstall synced");
+             check(ports.events.contains("removeCompartments:com.whatsapp@11"), "external uninstall clears compartments");
+             check(ctrl.isAppSlotUser(11) && ctrl.listProfiles(0).size() == 1, "slot stays alive with remaining app");
+-- 
+2.47.3
+

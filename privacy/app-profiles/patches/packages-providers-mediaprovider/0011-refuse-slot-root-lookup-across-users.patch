@@ -1,0 +1,37 @@
+From 2dc77c8f459a731910b5ad29a44e6a70a3abf956 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:14:55 +0100
+Subject: [PATCH] app-profiles: refuse a slot root lookup across users
+ (AP-AUD-03)
+
+A slot shares media with user 0, so the clone check allowed an app of one to look
+up the other's root. Refuse app uids of users that are apart.
+
+Consumers: shouldAllowLookupForFuse is called by FuseDaemon only.
+Same pattern: lookup of user 0 paths by a slot app is not checked by FuseDaemon; open.
+States: same user, clone, system uid are unchanged.
+---
+ src/com/android/providers/media/MediaProvider.java | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index f14318d..ae80989 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -2646,6 +2646,13 @@ public class MediaProvider extends ContentProvider {
+             return false;
+         }
+ 
++        // ObliviOS (ADR-442, AP-AUD-03): a slot shares media with its parent for the provider's sake only; an app looks up
++        // no root of a user it is apart from. System uids are left as they are.
++        if (UserHandle.getAppId(uid) >= Process.FIRST_APPLICATION_UID && UserSeparation.isSeparated(
++                callingUserId, pathUserId, mUserCache::isSeparatedUser)) {
++            return false;
++        }
++
+         boolean result = isAppCloneUserPair(pathUserId, callingUserId);
+         if (result) {
+             Log.i(TAG, "CrossUser allowed. Users: " + callingUserId + " and " + pathUserId);
+-- 
+2.47.3
+

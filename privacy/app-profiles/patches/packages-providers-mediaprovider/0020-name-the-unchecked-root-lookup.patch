@@ -1,0 +1,30 @@
+From 957be50fc11e3f56088868384ad7cba1adbaf0ea Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 05:47:21 +0100
+Subject: [PATCH] app-profiles: say which root lookup is not checked
+ (AP-AUD-22)
+
+The comment said that an app looks up no root of a user it is apart from. The
+daemon asks only for a user other than its own, so that does not hold for the
+owner's root. Comment only.
+---
+ src/com/android/providers/media/MediaProvider.java | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 7f397df..06e9bd2 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -2648,7 +2648,8 @@ public class MediaProvider extends ContentProvider {
+         }
+ 
+         // ObliviOS (ADR-442, AP-AUD-03): a slot shares media with its parent for the provider's sake only; an app looks up
+-        // no root of a user it is apart from. System uids are left as they are.
++        // no root of a user it is apart from. System uids are left as they are. Open (AP-AUD-22): the FUSE daemon asks only
++        // for a user other than its own, so a slot app's lookup of the owner's root does not come here.
+         if (UserHandle.getAppId(uid) >= Process.FIRST_APPLICATION_UID && UserSeparation.isSeparated(
+                 callingUserId, pathUserId, mUserCache::isSeparatedUser)) {
+             return false;
+-- 
+2.47.3
+

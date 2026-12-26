@@ -1,0 +1,58 @@
+From e14198492e2cd586c1825e203c372c15a2bdd6a8 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 19:39:44 +0100
+Subject: [PATCH] app-profiles: tell another user nothing of an open Private
+ Space (AP-AUD-48)
+
+The uninstall screen left the owner's Private Space out of its list only while the space was locked. It can stay open after a switch
+of the user, so a secondary user who is an administrator could ask to uninstall an app for all users and read from the question, the
+size or a failure that the space holds it. shownUsers now asks whose the space is, as it does for an app slot, and reads the type and
+the quiet mode of each user from the one list that it gets.
+
+No screen of this system makes a second administrator (config_enableMultipleAdmins is false for the emulator, lynx and stallion);
+adb does.
+
+Doors: mayNameTarget (name), getAppDataSize (size), removesFromAppSlot (offer), findUserOfDeviceAdmin and findBlockingUser
+(failure), all through shownUsers. A request that names the space is stopped by isProfileOfOrSame in mayNameTarget.
+States: the owner sees the own open space and the own slots, also a slot in quiet mode; a locked space nobody; another user neither,
+open or locked; the decoy has itself alone. Work and clone profiles stay as they were. The quiet flag is set before the space stops
+and cleared before it starts, so no stop in flight shows it. A user that is removed between the list and the question for its group
+has no group and is left out.
+Failures: none added.
+Consumers: UninstallLaunch.onCreate and the view model hold the repository only; the readers of shownUsers are the doors.
+Same pattern: isLockedPrivateSpace in mayNameTarget is about the asked user and stays; isSameProfileGroup in generateUninstallDetails
+picks the text for the asked profile. isSingleUserOnDevice counts the display list and is AP-AUD-49.
+Test: copyInAnyHiddenUserChangesNothing, red on the code before it.
+Not landed, not built.
+---
+ .../packageinstaller/v2/model/UninstallRepository.kt | 12 +++++++-----
+ 1 file changed, 7 insertions(+), 5 deletions(-)
+
+diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+index b726bad..9ed12a2 100644
+--- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
++++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
+@@ -235,13 +235,15 @@ class UninstallRepository(private val context: Context) {
+ 
+     /**
+      * ObliviOS (ADR-529): the users that this screen may tell of when an uninstall is for all of them: the display list, which in
+-     * the decoy is the decoy, without a locked Private Space (AP-AUD-46) and without the app slots of another user, who alone
+-     * may know of the profiles (AP-AUD-47).
++     * the decoy is the decoy. A Private Space and an app slot are known to their owner alone, open or not (AP-AUD-47,
++     * AP-AUD-48), and a locked space to nobody (AP-AUD-46).
+      */
+     private fun shownUsers(): List<UserHandle> =
+-        userManager!!.getUsersForUiDisplay(true).map { it.userHandle }.filter {
+-            !isLockedPrivateSpace(it) && (!isAppSlot(it) || userManager.isSameProfileGroup(Process.myUserHandle(), it))
+-        }
++        userManager!!.getUsersForUiDisplay(true).filter {
++            val isLockedSpace = it.isPrivateProfile && it.isQuietModeEnabled
++            val isForItsOwner = it.isPrivateProfile || it.isAppSlotProfile
++            !isLockedSpace && (!isForItsOwner || userManager.isSameProfileGroup(Process.myUserHandle(), it.userHandle))
++        }.map { it.userHandle }
+ 
+     private fun isLockedPrivateSpace(userHandle: UserHandle): Boolean =
+         contextOfUserToRead(userHandle).getSystemService(UserManager::class.java)!!
+-- 
+2.47.3
+

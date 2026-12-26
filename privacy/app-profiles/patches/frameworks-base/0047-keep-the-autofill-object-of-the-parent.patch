@@ -1,0 +1,55 @@
+From 3ae4a78543b170a0f166011c6fe1d201a62e0a1d Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 06:29:07 +0100
+Subject: [PATCH] app-profiles: keep the parent's autofill object (AP-AUD-21)
+
+A slot's autofill object uses the service of its parent. An update, a
+removal, a forced stop or cleared data of that service is looked up in the
+parent's object only, and 0032 and 0038 drop the slot's object when the
+parent's is dropped or updated. When the slot was used first there was no
+parent's object, so no event found it and the slot kept the old one.
+newServiceLocked makes the parent's object before the slot's, so there is
+never a slot object without it.
+
+Consumers: getServiceListForUserLocked is the one caller of newServiceLocked;
+the events that peek at the parent's object (onPackageUpdateStarted,
+onPackageRemoved, onHandleForceStop, onPackageDataCleared) find it now;
+visitServicesLocked never makes an object, so no loop runs over a list that
+grows. The parent's object goes only through removeCachedServiceListLocked,
+which drops the slot's, or with the stop of user 0.
+Same pattern: Private Space and work profiles have a service of their own and
+are not matched by isAppSlotProfile. No other service of this base class asks
+for a slot (search for isAppSlotProfile), so none shares the parent's.
+Doors: the first autofill use of a slot app, and the use after a drop.
+States: parent's object there or not, provider updated, removed, stopped or
+changed in Settings; a slot that stopped and started again.
+Kept: nothing on disk; the cache starts empty after a restart.
+Failures: a slot without a user record gets no parent's object, as before.
+
+No run: the service needs the framework. Type-checked with the whole module
+and a planted error.
+---
+ .../android/server/autofill/AutofillManagerService.java    | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/services/autofill/java/com/android/server/autofill/AutofillManagerService.java b/services/autofill/java/com/android/server/autofill/AutofillManagerService.java
+index 42fa5de..e091c2a 100644
+--- a/services/autofill/java/com/android/server/autofill/AutofillManagerService.java
++++ b/services/autofill/java/com/android/server/autofill/AutofillManagerService.java
+@@ -569,6 +569,13 @@ public final class AutofillManagerService
+     @Override // from AbstractMasterSystemService
+     protected AutofillManagerServiceImpl newServiceLocked(@UserIdInt int resolvedUserId,
+             boolean disabled) {
++        // ObliviOS (ADR-452, AP-AUD-21): an App Profiles slot uses the autofill service of its parent. An update, a removal or
++        // a stop of that service is looked up in the parent's object, and its removal drops the slot's: keep it beside it.
++        final int parentId = mUm.getProfileParentId(resolvedUserId);
++        final UserInfo info = parentId == resolvedUserId ? null : mUm.getUserInfo(resolvedUserId);
++        if (info != null && info.isAppSlotProfile()) {
++            getServiceForUserWithLocalBinderIdentityLocked(parentId);
++        }
+         AutoFillUI ui;
+         if (sSupportMultiUserMultiDisplay) {
+             ui = mUis.get(resolvedUserId);
+-- 
+2.47.3
+

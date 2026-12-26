@@ -97,11 +97,19 @@ public final class AppProfilesStoreTest {
         badMagic[0] ^= 0x01;
         check(AppProfilesStore.decode(badMagic) == AppProfilesStore.EMPTY, "bad magic");
 
-        // Flip version byte (with valid CRC recomputed? Even raw flip fails CRC, plus test bad magic/ver with valid CRC).
-        byte[] badVersion = valid.clone();
-        badVersion[4] = 2;
-        recomputeCrc(badVersion);
-        check(AppProfilesStore.decode(badVersion) == AppProfilesStore.EMPTY, "bad version with valid crc");
+        for (int version : new int[] {0, 3, 255}) {
+            byte[] badVersion = valid.clone();
+            badVersion[4] = (byte) version;
+            recomputeCrc(badVersion);
+            check(AppProfilesStore.decode(badVersion) == AppProfilesStore.EMPTY, "bad version with valid crc");
+        }
+
+        // AP-AUD-35: version 1 has the same layout, from a build before the mark of the initial policies.
+        byte[] earlier = valid.clone();
+        earlier[4] = 1;
+        recomputeCrc(earlier);
+        check(java.util.Arrays.equals(AppProfilesStore.decode(earlier).encode(), valid),
+                "a store of version 1 is read and written as the present one");
 
         byte[] badMagicCrc = valid.clone();
         badMagicCrc[3] ^= 0x01;

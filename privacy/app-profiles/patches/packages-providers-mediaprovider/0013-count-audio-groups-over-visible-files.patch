@@ -1,0 +1,255 @@
+From 10e249745b10090635780f4c690a7f7c0c63ad84 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:20:30 +0100
+Subject: [PATCH] app-profiles: count audio groups over visible files only
+ (AP-AUD-02)
+
+Keeping a group that had one visible file still showed the counts, years and
+artist name of another user's files, and did not check the item of a genre URI.
+Build the four audio views over the caller's rows instead.
+
+Consumers: appendUserSeparationQuery is the only caller of selectAudioGroups with rows;
+createLatestViews builds the same views as before. A slot now sees the groups of its own files.
+Same pattern: album art keeps the group condition, it holds no count or name.
+No host test reaches the SQL.
+---
+ .../providers/media/DatabaseHelper.java       | 134 +++++++++++-------
+ .../providers/media/MediaProvider.java        |  38 ++---
+ .../providers/media/util/UserSeparation.java  |   5 +-
+ 3 files changed, 104 insertions(+), 73 deletions(-)
+
+diff --git a/src/com/android/providers/media/DatabaseHelper.java b/src/com/android/providers/media/DatabaseHelper.java
+index 955a8b4..2bda8f4 100644
+--- a/src/com/android/providers/media/DatabaseHelper.java
++++ b/src/com/android/providers/media/DatabaseHelper.java
+@@ -1617,60 +1617,86 @@ public class DatabaseHelper extends SQLiteOpenHelper implements AutoCloseable {
+                 + getColumnsForCollection(Downloads.class)
+                 + " FROM files WHERE is_download=1");
+ 
+-        db.execSQL("CREATE VIEW audio_artists AS SELECT "
+-                + "  artist_id AS " + Audio.Artists._ID
+-                + ", MIN(artist) AS " + Audio.Artists.ARTIST
+-                + ", artist_key AS " + Audio.Artists.ARTIST_KEY
+-                + ", COUNT(DISTINCT album_id) AS " + Audio.Artists.NUMBER_OF_ALBUMS
+-                + ", COUNT(DISTINCT _id) AS " + Audio.Artists.NUMBER_OF_TRACKS
+-                + " FROM audio"
+-                + " WHERE is_music=1 AND is_pending=0 AND is_trashed=0"
+-                + " AND volume_name IN " + filterVolumeNames
+-                + " GROUP BY artist_id");
+-
+-        db.execSQL("CREATE VIEW audio_artists_albums AS SELECT "
+-                + "  album_id AS " + Audio.Albums._ID
+-                + ", album_id AS " + Audio.Albums.ALBUM_ID
+-                + ", MIN(album) AS " + Audio.Albums.ALBUM
+-                + ", album_key AS " + Audio.Albums.ALBUM_KEY
+-                + ", artist_id AS " + Audio.Albums.ARTIST_ID
+-                + ", artist AS " + Audio.Albums.ARTIST
+-                + ", artist_key AS " + Audio.Albums.ARTIST_KEY
+-                + ", (SELECT COUNT(*) FROM audio WHERE " + Audio.Albums.ALBUM_ID
+-                + " = TEMP.album_id) AS " + Audio.Albums.NUMBER_OF_SONGS
+-                + ", COUNT(DISTINCT _id) AS " + Audio.Albums.NUMBER_OF_SONGS_FOR_ARTIST
+-                + ", MIN(year) AS " + Audio.Albums.FIRST_YEAR
+-                + ", MAX(year) AS " + Audio.Albums.LAST_YEAR
+-                + ", NULL AS " + Audio.Albums.ALBUM_ART
+-                + " FROM audio TEMP"
+-                + " WHERE is_music=1 AND is_pending=0 AND is_trashed=0"
+-                + " AND volume_name IN " + filterVolumeNames
+-                + " GROUP BY album_id, artist_id");
+-
+-        db.execSQL("CREATE VIEW audio_albums AS SELECT "
+-                + "  album_id AS " + Audio.Albums._ID
+-                + ", album_id AS " + Audio.Albums.ALBUM_ID
+-                + ", MIN(album) AS " + Audio.Albums.ALBUM
+-                + ", album_key AS " + Audio.Albums.ALBUM_KEY
+-                + ", artist_id AS " + Audio.Albums.ARTIST_ID
+-                + ", artist AS " + Audio.Albums.ARTIST
+-                + ", artist_key AS " + Audio.Albums.ARTIST_KEY
+-                + ", COUNT(DISTINCT _id) AS " + Audio.Albums.NUMBER_OF_SONGS
+-                + ", COUNT(DISTINCT _id) AS " + Audio.Albums.NUMBER_OF_SONGS_FOR_ARTIST
+-                + ", MIN(year) AS " + Audio.Albums.FIRST_YEAR
+-                + ", MAX(year) AS " + Audio.Albums.LAST_YEAR
+-                + ", NULL AS " + Audio.Albums.ALBUM_ART
+-                + " FROM audio"
+-                + " WHERE is_music=1 AND is_pending=0 AND is_trashed=0"
+-                + " AND volume_name IN " + filterVolumeNames
+-                + " GROUP BY album_id");
+-
+-        db.execSQL("CREATE VIEW audio_genres AS SELECT "
+-                + "  genre_id AS " + Audio.Genres._ID
+-                + ", MIN(genre) AS " + Audio.Genres.NAME
+-                + " FROM audio"
+-                + " WHERE is_pending=0 AND is_trashed=0 AND volume_name IN " + filterVolumeNames
+-                + " GROUP BY genre_id");
++        for (String view : new String[] {
++                "audio_artists", "audio_artists_albums", "audio_albums", "audio_genres" }) {
++            db.execSQL("CREATE VIEW " + view + " AS " + selectAudioGroups(view, filterVolumeNames, ""));
++        }
++    }
++
++    /**
++     * ObliviOS (ADR-442, AP-AUD-02): the SELECT behind an audio view that groups files, over the rows of the attached
++     * volumes that {@code rows}, a condition on the files table, allows. Counts, years and names then come from those
++     * rows alone.
++     */
++    public String selectAudioGroups(String view, String rows) {
++        final String filterVolumeNames;
++        synchronized (mFilterVolumeNames) {
++            filterVolumeNames = bindList(mFilterVolumeNames.toArray());
++        }
++        return selectAudioGroups(view, filterVolumeNames,
++                " AND _id IN (SELECT _id FROM files WHERE " + rows + ")");
++    }
++
++    private static String selectAudioGroups(String view, String filterVolumeNames, String only) {
++        switch (view) {
++            case "audio_artists":
++                return "SELECT "
++                        + "  artist_id AS " + Audio.Artists._ID
++                        + ", MIN(artist) AS " + Audio.Artists.ARTIST
++                        + ", artist_key AS " + Audio.Artists.ARTIST_KEY
++                        + ", COUNT(DISTINCT album_id) AS " + Audio.Artists.NUMBER_OF_ALBUMS
++                        + ", COUNT(DISTINCT _id) AS " + Audio.Artists.NUMBER_OF_TRACKS
++                        + " FROM audio"
++                        + " WHERE is_music=1 AND is_pending=0 AND is_trashed=0"
++                        + " AND volume_name IN " + filterVolumeNames + only
++                        + " GROUP BY artist_id";
++            case "audio_artists_albums":
++                return "SELECT "
++                        + "  album_id AS " + Audio.Albums._ID
++                        + ", album_id AS " + Audio.Albums.ALBUM_ID
++                        + ", MIN(album) AS " + Audio.Albums.ALBUM
++                        + ", album_key AS " + Audio.Albums.ALBUM_KEY
++                        + ", artist_id AS " + Audio.Albums.ARTIST_ID
++                        + ", artist AS " + Audio.Albums.ARTIST
++                        + ", artist_key AS " + Audio.Albums.ARTIST_KEY
++                        + ", (SELECT COUNT(*) FROM audio WHERE " + Audio.Albums.ALBUM_ID
++                        + " = TEMP.album_id" + only + ") AS " + Audio.Albums.NUMBER_OF_SONGS
++                        + ", COUNT(DISTINCT _id) AS " + Audio.Albums.NUMBER_OF_SONGS_FOR_ARTIST
++                        + ", MIN(year) AS " + Audio.Albums.FIRST_YEAR
++                        + ", MAX(year) AS " + Audio.Albums.LAST_YEAR
++                        + ", NULL AS " + Audio.Albums.ALBUM_ART
++                        + " FROM audio TEMP"
++                        + " WHERE is_music=1 AND is_pending=0 AND is_trashed=0"
++                        + " AND volume_name IN " + filterVolumeNames + only
++                        + " GROUP BY album_id, artist_id";
++            case "audio_albums":
++                return "SELECT "
++                        + "  album_id AS " + Audio.Albums._ID
++                        + ", album_id AS " + Audio.Albums.ALBUM_ID
++                        + ", MIN(album) AS " + Audio.Albums.ALBUM
++                        + ", album_key AS " + Audio.Albums.ALBUM_KEY
++                        + ", artist_id AS " + Audio.Albums.ARTIST_ID
++                        + ", artist AS " + Audio.Albums.ARTIST
++                        + ", artist_key AS " + Audio.Albums.ARTIST_KEY
++                        + ", COUNT(DISTINCT _id) AS " + Audio.Albums.NUMBER_OF_SONGS
++                        + ", COUNT(DISTINCT _id) AS " + Audio.Albums.NUMBER_OF_SONGS_FOR_ARTIST
++                        + ", MIN(year) AS " + Audio.Albums.FIRST_YEAR
++                        + ", MAX(year) AS " + Audio.Albums.LAST_YEAR
++                        + ", NULL AS " + Audio.Albums.ALBUM_ART
++                        + " FROM audio"
++                        + " WHERE is_music=1 AND is_pending=0 AND is_trashed=0"
++                        + " AND volume_name IN " + filterVolumeNames + only
++                        + " GROUP BY album_id";
++            case "audio_genres":
++                return "SELECT "
++                        + "  genre_id AS " + Audio.Genres._ID
++                        + ", MIN(genre) AS " + Audio.Genres.NAME
++                        + " FROM audio"
++                        + " WHERE is_pending=0 AND is_trashed=0 AND volume_name IN " + filterVolumeNames + only
++                        + " GROUP BY genre_id";
++            default:
++                throw new IllegalArgumentException("Not a view of audio groups: " + view);
++        }
+     }
+ 
+     private String getColumnsForCollection(Class<?> collection) {
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index ae80989..2c6e6db 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -7277,21 +7277,19 @@ public class MediaProvider extends ContentProvider {
+                 || sort.contains(OWNER_PACKAGE_NAME) || having.contains(OWNER_PACKAGE_NAME);
+     }
+ 
++    /**
++     * ObliviOS (ADR-442, AP-AUD-02): the audio views group the files of all users, so a caller that is kept from some of
++     * them queries the same view built over its own rows.
++     */
++    private void setSeparatedAudioGroups(@NonNull SQLiteQueryBuilder qb, String view, String rows) {
++        qb.setTables("(" + mExternalDatabase.selectAudioGroups(view, rows) + ") AS " + view);
++    }
++
+     /**
+      * ObliviOS (PRF-004): neither a permission nor package ownership opens the rows of a separated
+      * user (an app profile slot, or for a slot every other user). An explicit URI grant, the user's
+      * own act, still does.
+      */
+-    /**
+-     * ObliviOS (ADR-442, AP-AUD-02): the audio views group the files of all users. A slot is shown nothing, as before: the
+-     * counts of a group would hold other users' files. Another user is shown the groups that a visible row belongs to.
+-     */
+-    private void appendAudioGroupSeparation(@NonNull SQLiteQueryBuilder qb, boolean callerSeparated,
+-            String viewColumn, String filesColumn, String rows) {
+-        appendWhereStandalone(qb,
+-                callerSeparated ? "0" : UserSeparation.groupClause(viewColumn, filesColumn, rows));
+-    }
+-
+     private void appendUserSeparationQuery(@NonNull SQLiteQueryBuilder qb, boolean forWrite,
+             @NonNull Uri uri, int uriType) {
+         // The internal volume holds the system's own sounds, stored under user 0 for everyone.
+@@ -7322,22 +7320,30 @@ public class MediaProvider extends ContentProvider {
+                 break;
+             case AUDIO_ARTISTS_ID:
+             case AUDIO_ARTISTS:
+-                appendAudioGroupSeparation(qb, callerSeparated, "_id", "artist_id", rows);
++                setSeparatedAudioGroups(qb, "audio_artists", rows);
+                 return;
+             case AUDIO_ARTISTS_ID_ALBUMS:
++                setSeparatedAudioGroups(qb, "audio_artists_albums", rows);
++                return;
+             case AUDIO_ALBUMS_ID:
+             case AUDIO_ALBUMS:
+-                appendAudioGroupSeparation(qb, callerSeparated, "_id", "album_id", rows);
++                setSeparatedAudioGroups(qb, "audio_albums", rows);
+                 return;
+             case AUDIO_ALBUMART_ID:
+             case AUDIO_ALBUMART:
+-                appendAudioGroupSeparation(qb, callerSeparated, "album_id", "album_id", rows);
++                // The art of an album that no visible file belongs to is not listed; a slot is listed none.
++                appendWhereStandalone(qb,
++                        callerSeparated ? "0" : UserSeparation.groupClause("album_id", "album_id", rows));
+                 return;
+-            case AUDIO_GENRES_ID:
+-            case AUDIO_GENRES:
+             case AUDIO_MEDIA_ID_GENRES_ID:
+             case AUDIO_MEDIA_ID_GENRES:
+-                appendAudioGroupSeparation(qb, callerSeparated, "_id", "genre_id", rows);
++                // The item of the URI must be a visible file itself.
++                appendWhereStandalone(qb, "EXISTS (SELECT 1 FROM files WHERE _id=? AND (" + rows + "))",
++                        uri.getPathSegments().get(3));
++                // fall-through
++            case AUDIO_GENRES_ID:
++            case AUDIO_GENRES:
++                setSeparatedAudioGroups(qb, "audio_genres", rows);
+                 return;
+             default:
+                 idColumn = "_id";
+diff --git a/src/com/android/providers/media/util/UserSeparation.java b/src/com/android/providers/media/util/UserSeparation.java
+index 729f238..6892bc4 100644
+--- a/src/com/android/providers/media/util/UserSeparation.java
++++ b/src/com/android/providers/media/util/UserSeparation.java
+@@ -18,9 +18,8 @@ public final class UserSeparation {
+     }
+ 
+     /**
+-     * AP-AUD-02: the condition on a view that groups files of all users (artists, albums, genres): only the groups that
+-     * a row the caller may see belongs to. {@code rows} is {@link #rowClause}. The counts of a kept group still hold the
+-     * other user's files.
++     * AP-AUD-02: the condition that keeps only the entries whose group (an album, for its art) holds a row the caller
++     * may see. {@code rows} is {@link #rowClause}.
+      */
+     public static String groupClause(String viewColumn, String filesColumn, String rows) {
+         return viewColumn + " IN (SELECT " + filesColumn + " FROM files WHERE " + rows + ")";
+-- 
+2.47.3
+

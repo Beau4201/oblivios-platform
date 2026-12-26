@@ -1,0 +1,137 @@
+From 38d20f9cf7cf562afb10a54f6e9d6547b95a3359 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 25 Dec 2026 03:21:18 +0100
+Subject: [PATCH] app-profiles: ignore a stale removal and retry a failed
+ enable (AP-AUD-01, AP-AUD-10)
+
+A removal broadcast handled after the package was installed in the slot again
+took the new profile and its policies away. A failing enable at boot was
+swallowed, which left the package recorded and disabled for good.
+
+Consumers: both ports are read by the controller only.
+Same pattern: the other removal path, deleteProfile, runs under the same lock before the broadcast.
+Kept: nothing new is stored.
+Failures: an unreadable package counts as installed; a failing disable is logged and the next boot retries.
+---
+ .../appprofiles/AppProfilesController.java      | 13 ++++++++++---
+ .../server/appprofiles/AppProfilesService.java  | 14 ++++++++++++++
+ .../appprofiles/AppProfilesControllerTest.java  | 17 +++++++++++++++++
+ 3 files changed, 41 insertions(+), 3 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+index d7c181f..5a7ed3e 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
+@@ -58,6 +58,7 @@ public final class AppProfilesController {
+         void applyInitialCompartmentsPolicy(String packageName, int slotUserId, int compartmentsProfile);
+         void removeCompartmentsPolicy(String packageName, int slotUserId);
+         void setPackageEnabledInSlot(String packageName, int slotUserId, boolean enabled);
++        boolean isPackageInstalledInSlot(String packageName, int slotUserId);
+         void persistStore(byte[] encoded);
+         byte[] loadStore();
+         Map<Integer, Boolean> listLiveSlotsGms();
+@@ -123,10 +124,15 @@ public final class AppProfilesController {
+                 try {
+                     mPorts.applyInitialStoragePolicy(rec.packageName, rec.slotUserId, false);
+                     mPorts.applyInitialContactsPolicy(rec.packageName, rec.slotUserId);
+-                    // Compartments needs no call: an app without an entry follows the defaults, which are never Trusted.
++                    // Compartments needs no call: an entry goes with its package, so one that is there was set for this
++                    // installation, and without one the app follows the defaults, which are never Trusted.
+                     mPorts.setPackageEnabledInSlot(rec.packageName, rec.slotUserId, true);
+                 } catch (RuntimeException e) {
+-                    mPorts.setPackageEnabledInSlot(rec.packageName, rec.slotUserId, false);
++                    try {
++                        mPorts.setPackageEnabledInSlot(rec.packageName, rec.slotUserId, false);
++                    } catch (RuntimeException ignored) {
++                        // Logged by the port; the package stays out of the store, so the next boot tries again.
++                    }
+                     reconciled = reconciled.withoutProfile(rec.profileId);
+                 }
+             }
+@@ -326,7 +332,8 @@ public final class AppProfilesController {
+             return false;
+         }
+         AppProfileRecord rec = mStore.profileFor(packageName, slotUserId);
+-        if (rec == null) {
++        if (rec == null || mPorts.isPackageInstalledInSlot(packageName, slotUserId)) {
++            // The second case: the removal was handled after the package had been installed there again (AP-AUD-10).
+             return false;
+         }
+         mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index 6a883aa..3c0ee44 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -682,6 +682,20 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+                         0, slotUserId, mContext.getPackageName());
+             } catch (RemoteException | RuntimeException e) {
+                 Slog.e(TAG, "Failed to set " + packageName + "@" + slotUserId + " enabled=" + enabled, e);
++                throw new IllegalStateException(e);
++            }
++        }
++
++        @Override
++        public boolean isPackageInstalledInSlot(String packageName, int slotUserId) {
++            try {
++                return AppGlobals.getPackageManager().getPackageInfo(packageName,
++                        PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE,
++                        slotUserId) != null;
++            } catch (RemoteException | RuntimeException e) {
++                // Not known: keep the profile and its policies.
++                Slog.w(TAG, "Failed to read " + packageName + "@" + slotUserId, e);
++                return true;
+             }
+         }
+ 
+diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+index b5fb5fd..912dd39 100644
+--- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
++++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
+@@ -66,6 +66,8 @@ public final class AppProfilesControllerTest {
+         boolean failContactsPolicy = false;
+         boolean failCompartmentsPolicy = false;
+         boolean failPersist = false;
++        boolean failEnable = false;
++        final Set<String> stillInstalled = new HashSet<>();
+         volatile CountDownLatch uninstallEntered;
+         volatile CountDownLatch uninstallRelease;
+         int nextSlotId = 11;
+@@ -156,6 +158,11 @@ public final class AppProfilesControllerTest {
+ 
+         @Override public void setPackageEnabledInSlot(String pkg, int slotUserId, boolean enabled) {
+             events.add("enabled:" + pkg + "@" + slotUserId + ":" + enabled);
++            if (enabled && failEnable) throw new IllegalStateException("enable failed");
++        }
++
++        @Override public boolean isPackageInstalledInSlot(String pkg, int slotUserId) {
++            return stillInstalled.contains(pkg + "@" + slotUserId);
+         }
+ 
+         @Override public void removeCompartmentsPolicy(String pkg, int slotUserId) {
+@@ -491,6 +498,13 @@ public final class AppProfilesControllerTest {
+ 
+         ports.events.clear();
+         ports.failContactsPolicy = false;
++        ports.failEnable = true;
++        afterBoot = new AppProfilesController(ports);
++        afterBoot.reconcileOnBoot();
++        check(afterBoot.getProfile(0, "org.signal", 11) == null, "a package that stays disabled is tried again");
++
++        ports.events.clear();
++        ports.failEnable = false;
+         afterBoot = new AppProfilesController(ports);
+         afterBoot.reconcileOnBoot();
+         check(ports.events.contains("storage:org.signal@11:false"), "the taken in package gets closed storage");
+@@ -640,6 +654,9 @@ public final class AppProfilesControllerTest {
+             ctrl.createProfile(0, "org.signal", "Work", (byte) 0, (byte) 0, false, false, false, 1);
+             check(!ctrl.onPackageRemovedFromSlot(11, "com.unknown.pkg"), "unknown pkg returns false");
+             check(!ctrl.onPackageRemovedFromSlot(0, "com.whatsapp"), "slot 0 returns false");
++            ports.stillInstalled.add("com.whatsapp@11");
++            check(!ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "a late removal of a package installed again is ignored");
++            ports.stillInstalled.clear();
+             check(ctrl.onPackageRemovedFromSlot(11, "com.whatsapp"), "external uninstall synced");
+             check(ports.events.contains("removeCompartments:com.whatsapp@11"), "external uninstall clears compartments");
+             check(ctrl.isAppSlotUser(11) && ctrl.listProfiles(0).size() == 1, "slot stays alive with remaining app");
+-- 
+2.47.3
+

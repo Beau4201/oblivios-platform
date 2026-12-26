@@ -1,0 +1,168 @@
+From 755fc44e8f3d50b6743d1475a2833b5c54fdff64 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 05:56:09 +0100
+Subject: [PATCH] fix: AP-AUD-77 close the pages that saw a Private Space that
+ locks
+
+A page of Settings kept what it had shown of the open space after the lock:
+PrivateSpaceMaintainer closes only tasks that are neither visible nor focused,
+only tasks that Settings started, and only in a process that asked for the
+space before. The broadcast is also held back until a process is active, so a
+page from the background was seen first. One watcher in SettingsApplication now
+notes the pages that were on the screen while the space was open, closes them
+at the lock or when they come back, and keeps them out of the pictures of
+recent apps.
+
+Consumers: SettingsApplication.onCreate, the start of every process of
+Settings (no component has a process of its own). HiddenUsers.getShownProfiles
+answers with a copy, without a locked space. PrivateSpaceMaintainer is as it
+was. PrivateSpaceDashboardFragment closes itself at the same events.
+Same pattern: SetupPreFinishDelayFragment locks the space and waits for the
+same broadcast, so PrivateSpaceSetupActivity is left out.
+Doors: visible page, page that was left, page in a task of another app, page
+that is made again for a new configuration, picture in recent apps.
+The other methods of SettingsApplication (attachBaseContext, onTerminate,
+onTrimMemory, setHomeActivity, getHomeActivity, getBiometricEnvironment) show
+nothing of the space.
+States: locked by hand, by the screen or by time: closed; opened again at
+once: stays; removed: closed; another profile stops or goes: stays; a page
+from before the opening or after the lock: stays; another owner: no change.
+Kept: mOnScreen, mSawSpace and mRecreated, in memory, only on the main thread; a page leaves
+them when it is destroyed. After the end of the process nothing is known, and
+a page is then made from new data.
+Failures: none is caught; the user manager runs in the system server.
+Test: PagesAfterTheLockTest, through the real SettingsApplication.
+---
+ .../android/settings/SettingsApplication.java |   3 +
+ .../privatespace/PrivateSpacePages.java       | 108 ++++++++++++++++++
+ 2 files changed, 111 insertions(+)
+ create mode 100644 src/com/android/settings/privatespace/PrivateSpacePages.java
+
+diff --git a/src/com/android/settings/SettingsApplication.java b/src/com/android/settings/SettingsApplication.java
+index c99a312..fdd129d 100644
+--- a/src/com/android/settings/SettingsApplication.java
++++ b/src/com/android/settings/SettingsApplication.java
+@@ -80,6 +80,9 @@ public class SettingsApplication extends Application {
+     public void onCreate() {
+         super.onCreate();
+ 
++        // ObliviOS (ADR-534): no page keeps what it showed of a Private Space that locks.
++        com.android.settings.privatespace.PrivateSpacePages.watch(this);
++
+         // Force all loadLabel() calls to sanitize package labels
+         PackageItemInfo.forceSafeLabels();
+ 
+diff --git a/src/com/android/settings/privatespace/PrivateSpacePages.java b/src/com/android/settings/privatespace/PrivateSpacePages.java
+new file mode 100644
+index 0000000..6b62445
+--- /dev/null
++++ b/src/com/android/settings/privatespace/PrivateSpacePages.java
+@@ -0,0 +1,108 @@
++package com.android.settings.privatespace;
++
++import android.app.Activity;
++import android.app.Application;
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.content.pm.UserInfo;
++import android.os.Bundle;
++import android.os.UserManager;
++import android.util.ArraySet;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++
++import com.android.settingslib.applications.HiddenUsers;
++
++import java.util.List;
++import java.util.Set;
++
++/**
++ * ObliviOS (ADR-534): closes each page of Settings that was on the screen while the Private Space was open, once it is locked
++ * or gone. A page keeps what it has shown, and {@link PrivateSpaceMaintainer} closes only tasks of Settings that are not visible.
++ * The broadcast comes late to a process in the background, so a page is also judged when it comes back to the screen.
++ */
++public final class PrivateSpacePages extends BroadcastReceiver implements Application.ActivityLifecycleCallbacks {
++
++    private final UserManager mUserManager;
++    private final Set<Activity> mOnScreen = new ArraySet<>();
++    /** The pages that were on the screen while the space was open. */
++    private final Set<Activity> mSawSpace = new ArraySet<>();
++    /** The page that was just destroyed for a new configuration had seen the space; the next one takes over its data. */
++    private boolean mRecreated;
++
++    private PrivateSpacePages(UserManager userManager) {
++        mUserManager = userManager;
++    }
++
++    /** Watches all pages of this process. To be called before the first one is there. */
++    public static void watch(@NonNull Application app) {
++        final PrivateSpacePages pages = new PrivateSpacePages(UserManager.get(app));
++        app.registerActivityLifecycleCallbacks(pages);
++        final IntentFilter filter = new IntentFilter(Intent.ACTION_PROFILE_UNAVAILABLE);
++        filter.addAction(Intent.ACTION_PROFILE_AVAILABLE);
++        filter.addAction(Intent.ACTION_PROFILE_REMOVED);
++        app.registerReceiver(pages, filter, Context.RECEIVER_NOT_EXPORTED);
++    }
++
++    @Override
++    public void onReceive(Context context, Intent intent) {
++        // The state now, and not the action: of a lock and an unlock in a row only the last one may be sent.
++        if (isSpaceOpen()) {
++            mOnScreen.forEach(this::seesSpace);
++        } else {
++            List.copyOf(mSawSpace).forEach(Activity::finishAndRemoveTask);
++        }
++    }
++
++    @Override
++    public void onActivityCreated(@NonNull Activity activity, @Nullable Bundle savedInstanceState) {
++        if (mRecreated) {
++            mSawSpace.add(activity);
++        }
++        mRecreated = false;
++    }
++
++    @Override
++    public void onActivityStarted(@NonNull Activity activity) {
++        mOnScreen.add(activity);
++        if (isSpaceOpen()) {
++            seesSpace(activity);
++        } else if (mSawSpace.contains(activity)) {
++            activity.finishAndRemoveTask();
++        }
++    }
++
++    @Override
++    public void onActivityStopped(@NonNull Activity activity) {
++        mOnScreen.remove(activity);
++    }
++
++    @Override
++    public void onActivityDestroyed(@NonNull Activity activity) {
++        mRecreated = mSawSpace.remove(activity) && activity.isChangingConfigurations();
++    }
++
++    @Override
++    public void onActivityResumed(@NonNull Activity activity) {}
++
++    @Override
++    public void onActivityPaused(@NonNull Activity activity) {}
++
++    @Override
++    public void onActivitySaveInstanceState(@NonNull Activity activity, @NonNull Bundle outState) {}
++
++    private boolean isSpaceOpen() {
++        return HiddenUsers.getShownProfiles(mUserManager).stream().anyMatch(UserInfo::isPrivateProfile);
++    }
++
++    private void seesSpace(Activity activity) {
++        // The setup locks the space itself and goes on after that.
++        if (!(activity instanceof PrivateSpaceSetupActivity) && mSawSpace.add(activity)) {
++            // The picture in the list of recent apps would outlive the page.
++            activity.setRecentsScreenshotEnabled(false);
++        }
++    }
++}
