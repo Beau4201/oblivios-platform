@@ -119,6 +119,7 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `packages-providers-contactsprovider/0020-start-no-sync-for-a-group-of-the-decoy.patch` | tripwire: start no sync for a group of the decoy (`TW2-REV-54`) | `requestSync` does nothing in a decoy. Base: the tree with `0019`. Not landed. |
 | `packages-providers-contactsprovider/0021-ask-the-country-of-the-phone-for-the-profile.patch` | tripwire: let the profile of the decoy ask the country of the phone (`TW2-REV-56`) | Its own monitor registered a listener that kept the decoy. The constructor of `ProfileDatabaseHelper` is package-private for it. Base: the tree with `0020`. Not landed. |
 | `packages-providers-calendarprovider/0007-list-the-alerts-of-the-decoy.patch` | tripwire: list the alerts of the decoy as the phone does (`TW2-REV-55`) | The check that fills `calendar_alerts` runs in a thread of the provider, sets no alarm and ends no process. Lands with the library of the same commit. Base: the tree with `0006` of this project. Not landed. |
+| `packages-providers-calendarprovider/0008-say-when-the-check-of-a-decoy-comes-late.patch` | tripwire: say when the check of a decoy comes late (`TW2-REV-55`) | A comment only. Base: the tree with `0007`. Not landed. |
 | `packages-providers-mediaprovider/0040-know-a-late-row-by-its-place.patch` | tripwire: know a late row of the photo by its place (`TW3-REV-78`) | Replaces the size of `0039`: a scan can have read a half-written photo or one before the last. Base: the tree with `0039`. Not landed; lands with `0041` only, because an app that renames the photo fast leaves rows with it that `0039` alone did not. |
 | `packages-providers-mediaprovider/0041-know-a-late-row-by-its-place-or-its-size.patch` | tripwire: know a late row by its place or its size (`TW3-REV-78`) | The photo can be renamed again before its place was told, and then only the size knows its row. The last 4096 places and sizes of the time of the process are kept, as numbers. Base: the tree with `0040`. Not landed. |
 | `frameworks-base/0061-never-take-a-folder-for-the-photo.patch` | tripwire: a folder is never the decoy photo (`TW3-REV-65`) | Files reads the file type with the number. Base: the tree with `0060`. Not landed. |
@@ -499,7 +500,10 @@ MediaProvider `0040` and `0041`, and the library), run on 2026-12-26 on the real
 - MediaProvider `0040` alone passed `attack` and failed `race:photoRenamed`, which the code before it passed. With `0041` that
   race passes three times of three, each run by itself.
 
-Not run: a module build, landing, emulator, hardware. Not read by a reader: these fixes.
+Not run: a module build, landing, emulator, hardware. A reader read these fixes on 2026-12-26 and left five findings open: the
+decoy calendar misses the next alert when a listed one falls due (`TW2-REV-59`) and checks late after a sleep or a change of the
+clock (`-60`); a call that still runs on a dropped decoy can leave a file (`-61`) or fail (`-62`); and the clean-up of a late row
+can take a file of the owner out of the gallery when it is renamed at that moment (`TW3-REV-79`).
 
 Limits and assumptions:
 
