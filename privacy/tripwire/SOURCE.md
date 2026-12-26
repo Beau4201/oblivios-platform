@@ -533,7 +533,8 @@ providers on the host. A reader read them that day and found `TW2-REV-63` to `-6
 
 The repairs after that reading (CalendarProvider `0012` to `0016`; MediaProvider `0043` and `0044`, which take the clean-up of late rows
 back, ADR-536), run on 2026-12-26 on the real providers on the host. Two more defects came out of their own tests and are repaired
-here too, `TW2-REV-68` and `TW3-REV-81`. No reader has read these repairs:
+here too, `TW2-REV-68` and `TW3-REV-81`. A reader read these repairs that day and left four findings open, `TW2-REV-69`, `-70`
+and `TW3-REV-82`, `-83`:
 
 - `twin.py`: `calendar` 27 of 27, with a walk of writes, sleeps and settings of the clock against a model of the alarm manager;
   `door` 11 of 11. The contacts, calls and messages have no change and were not run again.
@@ -556,7 +557,9 @@ Limits and assumptions:
   this for any file. For the photo too (owner, 2026-12-26; `TW3-REV-71`, `-73`, `-75`, `-78`): the gallery and the photo picker
   can then list its name at a place where nothing lies. The repairs that dropped such a row looked whether a file was there,
   and dropped the row of a file of the owner that an app was moving through MediaStore (`TW3-REV-79`, `-80`, `-81`). So the
-  decoy drops the row of the photo only, by its path, and scans a place only when a file lies there.
+  decoy drops the row of the photo only, by its path, and scans a place only when a file lies there. Open: a file of the owner
+  at that place which an app moves through MediaStore in the same moment still loses its row until the next scan, by that scan
+  (`TW3-REV-82`) or by that drop (`TW3-REV-83`).
 - The name of the photo is that of the second in which the page opens. A camera app that adds a row of the same name in
   that second, not as a pending item, and writes its file after the decoy was written, writes into the decoy: that photo
   is then taken for the decoy. Read in source, not run. A file that is there already is never written over (`TW3-REV-74`).
@@ -607,6 +610,8 @@ Limits and assumptions:
   goes on in the thread. The decoy keeps the rules of the alarm manager (`TW2-REV-63` to `-68`): an alarm whose time has passed
   goes off 5 seconds later, a clock that is set moves the alarms, and with 500 alarms waiting a check fails. The alarm manager
   adds up steps of the clock of less than a second until they are more than one; the decoy leaves its alarms where they are.
+  Open: when the clock is set while the process is frozen, an alarm that falls due before the decoy looks runs by the old clock
+  (`TW2-REV-69`), and with more checks due than fit in the 2 seconds the first answers miss alerts (`TW2-REV-70`).
   An app that waits for the notification of a new alert, and does not ask, hears it when the phone wakes up. No alert of a
   decoy is marked as fired when its time comes, and in deep Doze the check of the phone itself can be later than that of the
   decoy. Read in source, not run on a phone.
