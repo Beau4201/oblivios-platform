@@ -677,7 +677,7 @@ An app in front does not receive a real media key while the space's player takes
 
 Checked on 2026-12-23: the patch applies to `frameworks/base` `b1aa45c41e52`; the `javac` type-check of its three
 production files ends `errors in base: 1, in head: 1`, `typecheck: OK`, and with `TC_PROBE_ALL=1` `typecheck: FAILED`.
-The test cases added to `AbstractAccessibilityServiceConnectionTest` were not compiled or run. Not landed, not built.
+The test cases added to `AbstractAccessibilityServiceConnectionTest` were not compiled or run. Landed on 2026-12-26 (next section), not built.
 
 Limits: a space whose owner turned off the end of its session on lock keeps its storage unlocked, so service
 screenshots fail while it is locked too. A failing screenshot tells an enabled service that a closed space is unlocked,
@@ -753,8 +753,12 @@ Checked on 2026-12-23:
   reported.
 - Exit app: `run-host-checks.sh` passes, `run-mutations.py` kills 428 of 428 (the new one of `PS-REV-97` with them),
   `typecheck-remote.sh` compiles 62 files and fails on a planted error.
-- Not built, not run (ADR-500: no module build for this round). The patches are not landed; the Exit app changes are on
-  the emulator tree since 2026-12-24, taken along by the Compartments landing.
+- Not built, not run (ADR-500: no module build for this round). The Exit app changes are on the emulator tree since
+  2026-12-24, taken along by the Compartments landing.
+- Landed with `git am` on the emulator tree on 2026-12-26 (owner), after `privacy/app-profiles`, with which they share no
+  file: `0094`..`0104` on `frameworks/base` `a25960f269e3`, head `ca34fc052f75`; `packages-apps-Launcher3/0004`..`0010` on
+  `packages/apps/Launcher3` `bb4343dd68bf`, head `8e8df66070d4`. `PrivateSpaceKeyboardGateTest` of the landed source passes
+  on the host (3 tests). Not on the build server's tree.
 
 Callers that `selfcheck.py --verify` lists beyond the commit message:
 
