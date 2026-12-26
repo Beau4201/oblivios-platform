@@ -1,0 +1,190 @@
+From 473574279a7888d81b2178948641aa145fbb9e8a Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 04:10:05 +0100
+Subject: [PATCH] tripwire: open the files of the decoy people as real ones
+ (TW2-REV-46)
+
+A served app got its own hand-made answer on openAssetFile: any address
+but the vCard of a person failed with another message or another class
+than on a phone without Tripwire, and as_vcard never gave a card. The
+provider now answers an open itself with the decoy people in place of the
+owner's, as it does a query.
+
+Consumers: askTripwirePeople, which takes any answer now, is called by
+query and openAssetFile and replaces queryTripwirePeople.
+openTripwireDecoyFile is gone. openAssetFile is called by the framework
+and by itself; openAssetFileThroughParentProvider calls that of another
+provider, and is not reached for a decoy, for which
+shouldRedirectQueryToParentProvider is false. openAssetFileInner is the
+only caller of openCorpContactPicture, openDirectoryFileEnterprise,
+openDisplayPhotoForRead and outputRawContactsAsVCard; it reads the
+database, the lookups and the projection maps through mDbHelper, which is
+that of the decoy on this thread, also in profile mode.
+tripwireDecoy answers nothing on a thread that is asked for a decoy
+already, so that a question of the provider to itself stays there and is
+not counted twice. insert, update, delete, bulkInsert, call and getType
+ask it too; none of them runs inside a query or an open. The writes of
+doInBackground run on another thread, without a decoy.
+Same pattern: getCorpUserId is now read by every use of the work profile
+in this class; UserUtils.getCorpUserId is called there alone.
+Doors: openAssetFileLocal is called by openAssetFile and by
+ProfileProvider after this gate, on the same thread. query was closed
+before; appendContactFilterAsNestedQuery builds text. openTypedAssetFile
+of the framework calls openAssetFile.
+Kept: mDecoy lives as long as the pipe of one photo and is set on the
+thread that opens it, before the task starts.
+States: work profile present; a profile that reads the people of its
+parent; a person of the owner with the same id; the profile of the owner;
+a mode that writes.
+Failures: a decoy that cannot be made throws, as for a query. A photo that
+a served app writes is read to its end and dropped, as other writes are.
+Tests: sameFiles and filesOfTheOwnerStayHidden in PeopleTwinTest. The
+resolver of the vCard on this thread has no run: that of the test host
+goes by the registry of the test.
+---
+ .../providers/contacts/ContactsProvider2.java | 55 +++++++++++--------
+ 1 file changed, 33 insertions(+), 22 deletions(-)
+
+diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
+index ec721cd..ef1c47f 100644
+--- a/src/com/android/providers/contacts/ContactsProvider2.java
++++ b/src/com/android/providers/contacts/ContactsProvider2.java
+@@ -6328,7 +6328,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         try {
+             Optional<TripwirePeople> decoy = tripwireDecoy(READ_PERMISSION);
+             cursor = decoy.isPresent()
+-                    ? queryTripwirePeople(decoy.get(), () -> queryInternal(uri, projection,
++                    ? askTripwirePeople(decoy.get(), () -> queryInternal(uri, projection,
+                             selection, selectionArgs, sortOrder, cancellationSignal))
+                     : queryInternal(uri, projection, selection, selectionArgs, sortOrder,
+                             cancellationSignal);
+@@ -6352,6 +6352,10 @@ public class ContactsProvider2 extends AbstractContactsProvider
+      * contacts, or empty when the call goes on as today. Counts one served call.
+      */
+     private Optional<TripwirePeople> tripwireDecoy(String... permissions) {
++        if (mTripwirePeople.get() != null) {
++            // The provider asks itself for a served app: this thread answers from the decoy already.
++            return Optional.empty();
++        }
+         // ObliviOS (ADR-470): the provider also queries itself under its own identity (TW2-REV-07)
+         String caller = TripwireDecoy.callingPackage(this);
+         if (caller == null) {
+@@ -6376,14 +6380,21 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         return decoy;
+     }
+ 
++    /** What is asked of the decoy people. */
++    private interface Question<T, E extends Exception> {
++        T ask() throws E;
++    }
++
+     /**
+-     * ObliviOS (ADR-533): runs {@code query} with the decoy people in place of the contacts and the
+-     * profile of the owner, and gives the thread back to these.
++     * ObliviOS (ADR-533): asks {@code question} with the decoy people in place of the contacts and
++     * the profile of the owner, and gives the thread back to these. What the provider asks itself on
++     * the way is answered by the decoy too.
+      */
+-    private Cursor queryTripwirePeople(TripwirePeople people, Supplier<Cursor> query) {
++    private <T, E extends Exception> T askTripwirePeople(TripwirePeople people,
++            Question<T, E> question) throws E {
+         mTripwirePeople.set(people);
+         try {
+-            return query.get();
++            return question.ask();
+         } finally {
+             mTripwirePeople.remove();
+             switchToContactMode();
+@@ -6395,16 +6406,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         return mTripwirePeople.get() != null ? -1 : UserUtils.getCorpUserId(getContext());
+     }
+ 
+-    /** A served app reads no file; what it writes goes nowhere (ADR-474). */
+-    private AssetFileDescriptor openTripwireDecoyFile(Uri uri, String mode)
+-            throws FileNotFoundException {
+-        if (!mode.contains("w")) {
+-            throw new FileNotFoundException(uri.toString());
+-        }
+-        return new AssetFileDescriptor(ParcelFileDescriptor.open(new File("/dev/null"),
+-                ParcelFileDescriptor.MODE_READ_WRITE), 0, AssetFileDescriptor.UNKNOWN_LENGTH);
+-    }
+-
+     private Cursor queryInternal(Uri uri, String[] projection, String selection,
+             String[] selectionArgs, String sortOrder, CancellationSignal cancellationSignal) {
+         if (VERBOSE_LOGGING) {
+@@ -9924,8 +9925,10 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         boolean success = false;
+         try {
+             // ObliviOS (ADR-474): as the framework does, a mode without 'w' is a read (TW2-REV-08)
+-            if (tripwireDecoy(mode.contains("w") ? WRITE_PERMISSION : READ_PERMISSION).isPresent()) {
+-                return openTripwireDecoyFile(uri, mode);
++            Optional<TripwirePeople> decoy =
++                    tripwireDecoy(mode.contains("w") ? WRITE_PERMISSION : READ_PERMISSION);
++            if (decoy.isPresent()) {
++                return askTripwirePeople(decoy.get(), () -> openAssetFile(uri, mode));
+             }
+             if (!mode.equals("r") && !areContactWritesEnabled()) {
+                 Log.w(TAG, "Blocked openAssetFile with uri [" + uri + "]. Contact writes not "
+@@ -10248,7 +10251,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+ 
+         final Uri remoteUri;
+         if (Directory.isEnterpriseDirectoryId(directoryId)) {
+-            final int corpUserId = UserUtils.getCorpUserId(getContext());
++            final int corpUserId = getCorpUserId();
+             if (corpUserId < 0) {
+                 // No corp profile or the currrent profile is not the personal.
+                 throw new FileNotFoundException(uri.toString());
+@@ -10308,7 +10311,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+             throw new IllegalArgumentException(
+                     "Photos retrieved by contact ID can only be read.");
+         }
+-        final int corpUserId = UserUtils.getCorpUserId(getContext());
++        final int corpUserId = getCorpUserId();
+         if (corpUserId < 0) {
+             // No corp profile or the current profile is not the personal.
+             throw new FileNotFoundException(uri.toString());
+@@ -10355,7 +10358,9 @@ public class ContactsProvider2 extends AbstractContactsProvider
+     private AssetFileDescriptor openDisplayPhotoForRead(
+             long photoFileId) throws FileNotFoundException {
+ 
+-        PhotoStore.Entry entry = mPhotoStore.get().get(photoFileId);
++        // ObliviOS (ADR-533): the decoy has no photos, and those here are of the owner.
++        PhotoStore photos = mPhotoStore.get();
++        PhotoStore.Entry entry = photos == null ? null : photos.get(photoFileId);
+         if (entry != null) {
+             try {
+                 return makeAssetFileDescriptor(
+@@ -10410,6 +10415,8 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         private final ParcelFileDescriptor mDescriptor;
+         private final long mRawContactId;
+         private final long mDataId;
++        /** ObliviOS (ADR-474): a photo of a served app is read like any other and goes nowhere. */
++        private final boolean mDecoy = mTripwirePeople.get() != null;
+         private PipeMonitor(long rawContactId, long dataId, ParcelFileDescriptor descriptor) {
+             mRawContactId = rawContactId;
+             mDataId = dataId;
+@@ -10421,7 +10428,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+             AutoCloseInputStream is = new AutoCloseInputStream(mDescriptor);
+             try {
+                 Bitmap b = BitmapFactory.decodeStream(is);
+-                if (b != null) {
++                if (b != null && !mDecoy) {
+                     waitForAccess(mWriteAccessLatch);
+                     PhotoProcessor processor =
+                             new PhotoProcessor(b, getMaxDisplayPhotoDim(), getMaxThumbnailDim());
+@@ -10529,7 +10536,11 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         if(uri.getBooleanQueryParameter(Contacts.QUERY_PARAMETER_VCARD_NO_PHOTO, false)) {
+             vcardconfig |= VCardConfig.FLAG_REFRAIN_IMAGE_EXPORT;
+         }
+-        final VCardComposer composer = new VCardComposer(context, vcardconfig, false);
++        // ObliviOS (ADR-533): for a served app the rows are asked on this thread, which answers from the
++        // decoy. The provider asks as itself here, so on another one it would get those of the owner.
++        final VCardComposer composer = mTripwirePeople.get() == null
++                ? new VCardComposer(context, vcardconfig, false)
++                : new VCardComposer(context, ContentResolver.wrap(this), vcardconfig, null, false);
+         Writer writer = null;
+         final Uri rawContactsUri;
+         if (mapsToProfileDb(uri)) {
+-- 
+2.47.3
+

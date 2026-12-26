@@ -9,20 +9,28 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.Manifest;
 import android.accounts.Account;
+import android.accounts.AccountManager;
+import android.accounts.AuthenticatorDescription;
+import android.app.Application;
 import android.content.ContentProvider;
 import android.content.ContentProviderOperation;
+import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.pm.GosPackageState;
+import android.content.pm.GosPackageStateFlag;
 import android.content.pm.ProviderInfo;
 import android.content.pm.UserInfo;
 import android.content.pm.UserProperties;
+import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
 import android.net.Uri;
+import android.os.Bundle;
+import android.os.LocaleList;
 import android.os.UserHandle;
 import android.os.UserManager;
 import android.provider.ContactsContract;
@@ -35,6 +43,7 @@ import android.provider.ContactsContract.Directory;
 import android.provider.ContactsContract.Profile;
 import android.provider.ContactsContract.RawContacts;
 import android.provider.DeviceConfig;
+import android.util.ArrayMap;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -54,12 +63,18 @@ import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.SQLiteMode;
+import org.robolectric.shadows.ShadowAccountManager;
+import org.robolectric.shadows.ShadowApplication;
 import org.robolectric.shadows.ShadowApplicationPackageManager;
 import org.robolectric.shadows.ShadowContentResolver;
+import org.robolectric.shadows.ShadowPausedAsyncTask;
 import org.robolectric.shadows.ShadowUserManager;
 import org.robolectric.util.ReflectionHelpers;
 import org.robolectric.util.ReflectionHelpers.ClassParameter;
 
+import java.io.OutputStream;
+import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -73,6 +88,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 /**
  * The same people twice: written by an app into the real contacts provider, and served by the decoy. The same questions
@@ -113,18 +130,39 @@ public class PeopleTwinTest {
 
     @Implements(GosPackageState.class)
     public static class Scopes {
-        @Implementation protected static GosPackageState get(String name, UserHandle user) { return GosPackageState.DEFAULT; }
+        static boolean sOn;
+
+        @Implementation protected static GosPackageState get(String name, UserHandle user) {
+            return sOn ? new GosPackageState(1L << GosPackageStateFlag.CONTACT_SCOPES_ENABLED, 0, null, null) : GosPackageState.DEFAULT;
+        }
     }
 
     /** Databases of its own for each test, filled as on a new phone: the first person has the first id, as in the decoy. */
     public static final class Real extends SynchronousContactsProvider2 {
         boolean mBroken;
         String mCountry = "NL";
+        /** What waits for the start of the provider, or null when each task runs at once. */
+        List<Integer> mWaiting;
 
-        /** The last step of making a decoy asks this one, for its search index. */
-        @Override public DataRowHandler getDataRowHandler(String type) {
-            if (mBroken) throw new IllegalStateException("broken");
-            return super.getDataRowHandler(type);
+        /** The size of a phone, and not the one that upstream tests with. */
+        @Override public int getMaxDisplayPhotoDim() {
+            return PhotoProcessor.getMaxDisplayPhotoSize();
+        }
+
+        @Override public int getMaxThumbnailDim() {
+            return PhotoProcessor.getMaxThumbnailSize();
+        }
+
+        @Override protected void scheduleBackgroundTask(int task) {
+            if (mWaiting == null) super.scheduleBackgroundTask(task);
+            else mWaiting.add(task);
+        }
+
+        /** The thread of the background tasks gets its turn. */
+        void start() {
+            List<Integer> tasks = mWaiting;
+            mWaiting = null;
+            tasks.forEach(this::scheduleBackgroundTask);
         }
 
         @Override protected Locale getLocale() { return Locale.getDefault(); }
@@ -134,7 +172,11 @@ public class PeopleTwinTest {
 
         @Override public ContactsDatabaseHelper newDatabaseHelper(Context context) {
             return new ContactsDatabaseHelper(context, null, true, false) {
-                @Override public String getCurrentCountryIso() { return mCountry; }
+                /** Making a decoy asks this one. */
+                @Override public String getCurrentCountryIso() {
+                    if (mBroken) throw new IllegalStateException("broken");
+                    return mCountry;
+                }
             };
         }
 
@@ -180,9 +222,11 @@ public class PeopleTwinTest {
     private Real mProvider;
     private TripwirePersona mPersona;
     private Twin mTwin;
+    private final List<Runnable> mPipes = new ArrayList<>();
 
     @Before public void setUp() throws Exception {
         ServedApp.install(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS);
+        LocaleList.setDefault(new LocaleList(Locale.getDefault()));
         mPersona = persona();
         mProvider = people(mPersona);
         mTwin = new Twin(mProvider, TIMES);
@@ -197,6 +241,7 @@ public class PeopleTwinTest {
     static Real people(TripwirePersona persona) throws Exception {
         Users.sWork = false;
         Users.sParent = false;
+        Scopes.sOn = false;
         Real provider = new Real();
         ProviderInfo info = new ProviderInfo();
         info.authority = "contacts;" + ContactsContract.AUTHORITY;
@@ -227,6 +272,11 @@ public class PeopleTwinTest {
         provider.applyBatch(batch);
     }
 
+    /** The provider as an app calls it. */
+    private ServedApp.Door app() {
+        return new ServedApp.Door(mProvider);
+    }
+
     private Answer ask(boolean served, String uri, String[] projection, String selection, String[] args, String order) throws Exception {
         return mTwin.ask(served, uri, projection, selection, args, order);
     }
@@ -237,7 +287,7 @@ public class PeopleTwinTest {
 
     private String value(boolean served, String path, String column, String name) throws Exception {
         return ServedApp.as(mProvider, served, () -> {
-            try (Cursor c = mProvider.query(Uri.parse(NEW + path), new String[] {column},
+            try (Cursor c = app().query(Uri.parse(NEW + path), new String[] {column},
                     "display_name = ?", new String[] {name}, null)) {
                 if (!c.moveToFirst()) throw new AssertionError(name + " is not in " + path + ", served " + served);
                 return c.getString(0);
@@ -256,7 +306,7 @@ public class PeopleTwinTest {
     private Map<Long, String> rows(boolean served) throws Exception {
         return ServedApp.as(mProvider, served, () -> {
             Map<Long, String> rows = new TreeMap<>();
-            try (Cursor c = mProvider.query(Data.CONTENT_URI, new String[] {Data._ID, Data.MIMETYPE}, null, null, null)) {
+            try (Cursor c = app().query(Data.CONTENT_URI, new String[] {Data._ID, Data.MIMETYPE}, null, null, null)) {
                 while (c.moveToNext()) rows.put(c.getLong(0), c.getString(1));
             }
             return rows;
@@ -264,7 +314,7 @@ public class PeopleTwinTest {
     }
 
     private String type(boolean served, String uri) throws Exception {
-        return ServedApp.as(mProvider, served, () -> mProvider.getType(Uri.parse(uri)));
+        return ServedApp.as(mProvider, served, () -> app().getType(Uri.parse(uri)));
     }
 
     /** An address of a person of the owner; the old way to ask knows no phone numbers here. */
@@ -310,7 +360,7 @@ public class PeopleTwinTest {
     private String opened(boolean served, long id, String filter) throws Exception {
         return ServedApp.as(mProvider, served, () -> {
             try {
-                return "file " + mProvider.openTypedAssetFile(Uri.parse(ROW + id), filter, null);
+                return "file " + app().openTypedAssetFile(Uri.parse(ROW + id), filter, null);
             } catch (Exception e) {
                 return (e.getClass().getSimpleName() + " " + e.getMessage()).replace(ROW + id, "row");
             }
@@ -352,18 +402,13 @@ public class PeopleTwinTest {
 
     @Test public void neighbourKeepsTheTypeOfARow() throws Exception {
         long email = addEmail();
-        assertEquals(Email.CONTENT_ITEM_TYPE, ServedApp.asNeighbour(mProvider, () -> mProvider.getType(Uri.parse(ROW + email))));
+        assertEquals(Email.CONTENT_ITEM_TYPE, ServedApp.asNeighbour(mProvider, () -> app().getType(Uri.parse(ROW + email))));
     }
 
     /** The database that the decoy answers from; the first question makes it. */
     private ContactsDatabaseHelper helper() throws Exception {
         ask(true, NEW + "contacts", null, null, null, null);
-        return helper(ServedApp.decoys().values().iterator().next());
-    }
-
-    /** By reflection, as the test also runs on the code before ADR-533, which has no TripwirePeople. */
-    private static ContactsDatabaseHelper helper(Object people) {
-        return ReflectionHelpers.getField(ReflectionHelpers.getField(people, "contacts"), "helper");
+        return ((ContactsProvider2) ServedApp.made().get(0)).getDatabaseHelper();
     }
 
     private SQLiteDatabase decoy() throws Exception {
@@ -393,10 +438,361 @@ public class PeopleTwinTest {
         Answer answer = ask(true, NEW + "contacts", null, null, null, null);
         assertEquals("throws IllegalStateException broken", answer.fails());
         contactsMode();
-        assertEquals(0, ServedApp.decoys().size());
+        assertEquals(List.of(), ServedApp.made());
+        assertEquals("its folder is gone", List.of(), ServedApp.folders());
         assertEquals(mPersona.contacts().size(), ask(false, NEW + "contacts", null, null, null, null).rows().size());
         mProvider.mBroken = false;
         assertEquals(mPersona.contacts().size(), ask(true, NEW + "contacts", null, null, null, null).rows().size());
+    }
+
+    /** TW2-REV-45: a question that comes before the provider is ready waits, as that of any other app does. */
+    @Test public void firstQuestionOfANewProcess() throws Exception {
+        List<Object> ready = List.of(ask(true, NEW + "contacts", null, null, null, null), type(true, ROW + 1), opened(true, 1, "*/*"));
+        for (int question = 0; question < ready.size(); question++) {
+            int which = question;
+            ServedApp.decoys().clear();
+            mProvider = new Real();
+            mTwin = new Twin(mProvider, TIMES);
+            mProvider.mWaiting = new ArrayList<>();
+            ProviderInfo info = new ProviderInfo();
+            info.authority = "contacts;" + ContactsContract.AUTHORITY;
+            mProvider.attachInfoForTesting(RuntimeEnvironment.getApplication(), info);
+            FutureTask<Object> answer = new FutureTask<>(() -> switch (which) {
+                case 0 -> ask(true, NEW + "contacts", null, null, null, null);
+                case 1 -> type(true, ROW + 1);
+                default -> opened(true, 1, "*/*");
+            });
+            Thread app = new Thread(answer);
+            app.start();
+            for (int i = 0; i < 1000 && !answer.isDone() && app.getState() != Thread.State.WAITING; i++) Thread.sleep(10);
+            mProvider.start();
+            assertEquals("question " + which, ready.get(which), answer.get(20, TimeUnit.SECONDS));
+        }
+    }
+
+    /** TW2-REV-45: during a change of the languages the provider has no handler of a row for a moment. */
+    @Test public void decoyOfAChangeOfTheLanguagesCanBeSearched() throws Exception {
+        ReflectionHelpers.setField(ContactsProvider2.class, mProvider, "mDataRowHandlers", new ArrayMap<>());
+        ask(true, NEW + "contacts", null, null, null, null);
+        for (Contact who : mPersona.contacts()) {
+            for (String path : List.of("contacts/filter/" + Uri.encode(who.label()), "data/phones/filter/" + Uri.encode(who.numbers().get(0).stored()))) {
+                compare(NEW + path, null, null, null, null);
+                assertNotEquals(path, 0, ask(true, NEW + path, null, null, null, null).rows().size());
+            }
+        }
+        mTwin.compared(10);
+    }
+
+    /** What an app reads from this address, or how the open fails. */
+    private String file(boolean served, String uri, String mode) throws Exception {
+        return ServedApp.as(mProvider, served, () -> {
+            try (AssetFileDescriptor file = app().openAssetFile(Uri.parse(uri), mode)) {
+                if (file == null) return "no file";
+                if (mode.contains("w")) {
+                    if (!served) mPipes.clear();  // or this host makes a picture of nothing, and the owner's person has one
+                    return "to write " + file.getLength();
+                }
+                pipes();
+                return file.getLength() + " " + new String(file.createInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                return "throws " + e.getClass().getSimpleName() + " " + e.getMessage();
+            }
+        });
+    }
+
+    /** What fills and reads the pipes gets its turn: a pipe of this host is a file, whose reader does not wait. */
+    private void pipes() {
+        mPipes.forEach(Runnable::run);
+        mPipes.clear();
+    }
+
+    private void openFiles() {
+        ShadowContentResolver.registerProviderInternal(ContactsContract.AUTHORITY, mProvider);
+        ShadowPausedAsyncTask.overrideExecutor(mPipes::add);
+    }
+
+    /** TW2-REV-46: a person opens as a vCard, and every other address answers an open as the real one does. */
+    @Test public void sameFiles() throws Exception {
+        openFiles();
+        List<String> keys = new ArrayList<>();
+        for (Contact who : mPersona.contacts()) keys.add(value(false, "contacts", "lookup", who.label()));
+        List<String> uris = new ArrayList<>(addresses());
+        for (String key : keys) uris.add(NEW + "contacts/as_vcard/" + key);
+        uris.add(NEW + "contacts/as_vcard/" + keys.get(0) + "?no_photo=true");
+        uris.add(NEW + "contacts/as_multi_vcard/" + Uri.encode(keys.get(0) + ":" + keys.get(2) + ":none"));
+        for (String more : List.of("0", "1", "7", "x", "1000000000", "1000000007")) {
+            for (String path : List.of("contacts/2/photo", "contacts/as_vcard/" + keys.get(1), "directory_file_enterprise/a")) uris.add(NEW + path + "?directory=" + more);
+        }
+        Map<String, String> real = new LinkedHashMap<>();
+        for (String uri : uris) {
+            for (String mode : uris.indexOf(uri) % 5 == 0 || uri.contains("photo") || uri.contains("vcard") ? List.of("r", "w", "rw", "rwt", "wa", "x") : List.of("r")) {
+                real.put(mode + " " + uri, file(false, uri, mode));
+            }
+        }
+        long cards = real.values().stream().filter(file -> file.contains("BEGIN:VCARD")).count();
+        assertTrue("only " + cards + " cards", cards >= keys.size() + 2);
+        pipes();
+        String before = database();
+        for (String question : real.keySet()) {
+            int told = ServedApp.sTold;
+            String[] parts = question.split(" ", 2);
+            mTwin.differ(question, real.get(question), file(true, parts[1], parts[0]));
+            assertEquals("the decoy told once of " + question, told + 1, ServedApp.sTold);
+        }
+        pipes();
+        contactsMode();
+        assertEquals(before, database());
+        mTwin.compared(0);
+    }
+
+    /** Attacks on TW2-REV-46: a person of the owner under the number of a decoy one, a picture that is written, the work profile. */
+    @Test public void filesOfTheOwnerStayHidden() throws Exception {
+        openFiles();
+        SQLiteDatabase real = mProvider.getDatabaseHelper().getWritableDatabase();
+        real.execSQL("UPDATE data SET data1 = '" + SECRET + "', data2 = '" + SECRET + "'");
+        String key = value(true, "contacts", "lookup", mPersona.contacts().get(0).label());
+        for (String path : List.of("contacts/as_vcard/" + key, "contacts/as_multi_vcard/" + key)) {
+            String card = file(true, NEW + path, "r");
+            assertTrue(card, card.contains("BEGIN:VCARD") && card.replaceAll("\\D", "")
+                    .contains(mPersona.contacts().get(0).numbers().get(0).stored().replaceAll("\\D", "")));
+            assertTrue(card, !card.contains(SECRET));
+            assertTrue("another app", file(false, NEW + path, "r").contains(SECRET));
+        }
+        String before = database();
+        for (boolean served : new boolean[] {true, false}) {
+            ServedApp.as(mProvider, served, () -> {
+                try (AssetFileDescriptor photo = app().openAssetFile(Uri.parse(NEW + "raw_contacts/1/display_photo"), "w");
+                        OutputStream out = photo.createOutputStream()) {
+                    out.write(1);
+                }
+                return null;
+            });
+            pipes();
+            assertEquals("the picture is in the database of the owner", !served, !before.equals(database()));
+        }
+        // This host refuses an address of the other user at its door, which is another answer than that nobody is there.
+        other(WORK + "@" + ContactsContract.AUTHORITY);
+        for (String path : List.of("contacts_corp/2/photo", "contacts_corp/2/display_photo", "directory_file_enterprise/a?directory=1000000007")) {
+            Users.sWork = false;
+            String alone = file(true, NEW + path, "r");
+            assertEquals(path, alone, file(false, NEW + path, "r"));
+            Users.sWork = true;
+            assertEquals(path, alone, file(true, NEW + path, "r"));
+            assertNotEquals(path, alone, file(false, NEW + path, "r"));
+        }
+    }
+
+    /** Every method of call(), read from the constants of its API, and one that nobody knows. */
+    private static List<String> methods() throws Exception {
+        List<String> methods = new ArrayList<>(List.of("nothing", ""));
+        List<Class<?>> classes = new ArrayList<>(List.of(ContactsContract.class));
+        for (int i = 0; i < classes.size(); i++) {
+            classes.addAll(List.of(classes.get(i).getDeclaredClasses()));
+            for (Field field : classes.get(i).getDeclaredFields()) {
+                if (field.getName().endsWith("_METHOD")) methods.add((String) field.get(null));
+            }
+        }
+        assertTrue("only " + methods, methods.size() > 15);
+        return methods;
+    }
+
+    private static Bundle bundle(Object... pairs) {
+        Bundle all = new Bundle();
+        for (int i = 0; i < pairs.length; i += 2) {
+            if (pairs[i + 1] instanceof Integer n) all.putInt((String) pairs[i], n);
+            else if (pairs[i + 1] instanceof Long n) all.putLong((String) pairs[i], n);
+            else if (pairs[i + 1] instanceof Uri uri) all.putParcelable((String) pairs[i], uri);
+            else all.putString((String) pairs[i], (String) pairs[i + 1]);
+        }
+        return all;
+    }
+
+    /** What an app gets of call(): the keys with their values, null, or how it fails. */
+    private String call(boolean served, String method, String arg, Bundle extras) throws Exception {
+        return ServedApp.as(mProvider, served, () -> {
+            try {
+                Bundle answer = app().call(method, arg, extras == null ? null : new Bundle(extras));
+                if (answer == null) return "null";
+                Map<String, String> all = new TreeMap<>();
+                for (String key : answer.keySet()) {
+                    all.put(key, String.valueOf(answer.get(key)).replaceAll("(perm_token=)-?\\d+", "$1token"));
+                }
+                return all.toString();
+            } catch (Exception e) {
+                return "throws " + e.getClass().getSimpleName() + " " + String.valueOf(e.getMessage()).replaceAll("because \".*\" is null", "on null");
+            }
+        });
+    }
+
+    private static final String SIM = "org.example.sim";
+
+    private static Bundle sim(String name, int slot, int kind) {
+        return bundle("key_sim_account_name", name, "key_sim_account_type", SIM, "key_sim_slot_index", slot, "key_sim_ef_type", kind);
+    }
+
+    /** Accounts of the phone: one of a type that the app itself provides, and one of the owner. */
+    private void accounts() {
+        ShadowAccountManager accounts = shadowOf(AccountManager.get(RuntimeEnvironment.getApplication()));
+        accounts.addAuthenticator(new AuthenticatorDescription("org.example.own", ServedApp.NAME, 0, 0, 0, 0));
+        accounts.addAuthenticator(new AuthenticatorDescription("com.google", "com.google.android.gms", 0, 0, 0, 0));
+        accounts.addAccount(new Account("me", "org.example.own"));
+    }
+
+    private static final String[] PERMISSIONS = {Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS,
+            "android.permission.SET_DEFAULT_ACCOUNT_FOR_CONTACTS", "android.contacts.permission.MANAGE_SIM_ACCOUNTS"};
+
+    /** TW2-REV-47: each method answers a served app as the real provider does, with each set of permissions. */
+    @Test public void sameCalls() throws Exception {
+        accounts();
+        String name = "account_name";
+        String type = "account_type";
+        String state = "key_default_account_state";
+        List<Bundle> extras = new ArrayList<>(Arrays.asList(null, new Bundle(), bundle(name, "me", type, "org.example.own"), bundle(name, "me"),
+                bundle(name, "none", type, "org.example.none"), bundle(name, "me", type, "org.example.own", "data_set", "x"),
+                bundle(name, "me", type, "org.example.own", "key_account_attributes", 1L << 2),
+                bundle(name, "me", type, "org.example.own", "key_account_attributes", -1L),
+                bundle("uri_to_authorize", Contacts.CONTENT_URI), bundle("uri_to_authorize", Profile.CONTENT_URI),
+                sim("sim", 0, 1), sim("sim", 0, 9), sim("sim", -1, 1), sim("", 0, 1), bundle("key_sim_slot_index", 1), bundle(name, "sim", type, SIM)));
+        for (int i = 0; i < 6; i++) {
+            extras.add(bundle(state, i));
+            extras.add(bundle(state, i, name, "me", type, "org.example.own"));
+            extras.add(bundle(state, i, name, "sim", type, SIM));
+        }
+        ShadowApplication app = shadowOf((Application) RuntimeEnvironment.getApplication());
+        int asked = 0;
+        // Without a permission to read or write an app is not served.
+        for (int held : new int[] {1, 2, 3, 5, 7, 9, 15}) {
+            app.denyPermissions(PERMISSIONS);
+            for (int i = 0; i < PERMISSIONS.length; i++) if ((held & 1 << i) != 0) app.grantPermissions(PERMISSIONS[i]);
+            for (String method : methods()) {
+                for (String arg : Arrays.asList(null, "1", "x")) {
+                    for (Bundle more : arg == null ? extras : extras.subList(0, 2)) {
+                        String question = held + " " + method + " " + arg + " " + (more == null ? null : more.toString());
+                        int told = ServedApp.sTold;
+                        String real = call(false, method, arg, more);
+                        assertEquals("another app", told, ServedApp.sTold);
+                        mTwin.differ(question, real, call(true, method, arg, more));
+                        assertEquals("the decoy told once of " + question, told + 1, ServedApp.sTold);
+                        asked++;
+                    }
+                }
+            }
+        }
+        System.out.println("PROBE " + asked + " calls");
+        contactsMode();
+        mTwin.compared(0);
+    }
+
+    /** Attacks on TW2-REV-47: accounts, SIM cards and choices of the owner, and what a served app changes. */
+    @Test public void accountsOfTheOwnerStayHidden() throws Exception {
+        accounts();
+        ShadowApplication app = shadowOf((Application) RuntimeEnvironment.getApplication());
+        app.grantPermissions(PERMISSIONS);
+        List<String> questions = List.of("queryDefaultAccount", "queryDefaultAccountForNewContacts", "queryEligibleDefaultAccounts", "querySimAccounts",
+                "getNumberOfMovableLocalContacts", "getNumberOfMovableSimContacts", "getAccountAttributes", "setAccountAttributes",
+                "resetAccountAttributes", "setDefaultAccount", "setDefaultAccountForNewContacts", "moveLocalContactsToCloudDefaultAccount",
+                "moveSimContactsToCloudDefaultAccount");
+        assertTrue(questions.toString(), methods().containsAll(questions));
+        List<Bundle> guesses = List.of(bundle("account_name", SECRET, "account_type", "com.google"),
+                bundle("account_name", SECRET, "account_type", "com.google", "key_default_account_state", 3), bundle("account_name", SECRET, "account_type", SIM));
+        List<String> before = new ArrayList<>();
+        for (String method : questions) for (Bundle guess : guesses) before.add(method + " " + call(true, method, null, guess));
+        String empty = database();
+        assertEquals("{}", call(true, "addSimAccount", null, sim("x", 1, 1)));
+        assertEquals("{}", call(true, "removeSimAccount", null, bundle("key_sim_slot_index", 1)));
+        assertEquals("null", call(true, "undemote", "1", null));
+        call(true, "authorize", null, bundle("uri_to_authorize", Contacts.CONTENT_URI));
+        call(true, "setDefaultAccountForNewContacts", null, bundle("key_default_account_state", 2));
+        call(true, "setDefaultAccountForNewContacts", null, bundle("key_default_account_state", 1));
+        assertEquals("a served app changes nothing of the owner", empty, database());
+        assertEquals("told of a SIM card", List.of(), shadowOf(RuntimeEnvironment.getApplication()).getBroadcastIntents().stream()
+                .filter(intent -> ContactsContract.SimContacts.ACTION_SIM_ACCOUNTS_CHANGED.equals(intent.getAction())).toList());
+
+        shadowOf(AccountManager.get(RuntimeEnvironment.getApplication())).addAccount(new Account(SECRET, "com.google"));
+        assertEquals("{}", call(false, "addSimAccount", null, sim(SECRET, 0, 1)));
+        assertEquals("{}", call(false, "setDefaultAccount", null, guesses.get(0)));
+        assertTrue("another app", call(false, "queryDefaultAccount", null, null).contains(SECRET));
+        List<String> after = new ArrayList<>();
+        for (String method : questions) for (Bundle guess : guesses) after.add(method + " " + call(true, method, null, guess));
+        assertEquals(before, after);
+    }
+
+    private static ContentValues values(String... pairs) {
+        ContentValues values = new ContentValues();
+        for (int i = 0; i < pairs.length; i += 2) values.put(pairs[i], pairs[i + 1]);
+        return values;
+    }
+
+    /** A person in one batch, which fails at its end when this many are not there. */
+    private ArrayList<ContentProviderOperation> batch(int expected) {
+        ArrayList<ContentProviderOperation> batch = new ArrayList<>();
+        batch.add(ContentProviderOperation.newInsert(RawContacts.CONTENT_URI).withValues(new ContentValues()).build());
+        batch.add(ContentProviderOperation.newInsert(Data.CONTENT_URI).withValueBackReference(Data.RAW_CONTACT_ID, 0)
+                .withValue(Data.MIMETYPE, StructuredName.CONTENT_ITEM_TYPE).withValue(StructuredName.DISPLAY_NAME, "Nieuw").build());
+        batch.add(ContentProviderOperation.newAssertQuery(RawContacts.CONTENT_URI).withExpectedCount(expected).build());
+        return batch;
+    }
+
+    /** The time of a write differs between the two. */
+    private static final Set<String> WRITTEN = Set.of("database_creation_timestamp", "contact_last_updated_timestamp", "contact_deleted_timestamp");
+
+    /** TW2-REV-48, TW2-REV-49: each write gets the answer of the real provider, and is there afterwards for the app alone. */
+    @Test public void sameWrites() throws Exception {
+        String note = "vnd.android.cursor.item/note";
+        List<ContentValues> rows = List.of(new ContentValues(), values("nothing", "1"), values("raw_contact_id", "1", "mimetype", note, "data1", "n"),
+                values("title", "g"), values("starred", "1"), values("account_name", "a"), values("display_name", "x"), values("mimetype", "x/y"));
+        Set<String> known = new LinkedHashSet<>();
+        Twin.addresses(ReflectionHelpers.getStaticField(ContactsProvider2.class, "sUriMatcher"), "", known);
+        List<String> uris = Twin.filled(known, List.of("x"), List.of("1", "999999"));
+        Map<String, ServedApp.Call<Object>> writes = new LinkedHashMap<>();
+        for (String uri : uris) {
+            Uri u = Uri.parse(uri);
+            for (ContentValues row : rows) {
+                writes.put("insert " + uri + " " + row, () -> app().insert(u, new ContentValues(row)));
+                writes.put("update " + uri + " " + row, () -> app().update(u, new ContentValues(row), null, null));
+            }
+            writes.put("bulk " + uri, () -> app().bulkInsert(u, new ContentValues[] {values("raw_contact_id", "2", "mimetype", note), new ContentValues()}));
+            writes.put("update some of " + uri, () -> app().update(u, values("starred", "0"), "nothing = 1", null));
+            writes.put("delete some of " + uri, () -> app().delete(u, "_id = 5", null));
+        }
+        writes.put("batch", () -> app().applyBatch(batch(12345)));
+        for (String uri : uris) if (uri.matches(".*(/1|999999).*")) writes.put("delete " + uri, () -> app().delete(Uri.parse(uri), null, null));
+        writes.put("batch after deletes", () -> app().applyBatch(batch(-1)));
+        String before = database();
+        Map<String, String> decoy = new LinkedHashMap<>();
+        for (String write : writes.keySet()) {
+            int told = ServedApp.sTold;
+            decoy.put(write, ServedApp.answer(mProvider, true, writes.get(write)));
+            assertEquals("the decoy told once of " + write, told + 1, ServedApp.sTold);
+        }
+        assertEquals("a write of the served app reached the owner", before, database());
+        contactsMode();
+        Twin after = new Twin(mProvider, WRITTEN);
+        for (String write : writes.keySet()) after.differ(write, ServedApp.answer(mProvider, false, writes.get(write)), decoy.get(write));
+        assertNotEquals(before, database());
+        for (String uri : uris) after.compare(uri, null, null, null, null);
+        for (String table : List.of("raw_contacts", "data", "groups", "settings", "aggregation_exceptions", "deleted_contacts", "profile/data")) {
+            after.compare(NEW + table, null, null, null, null);
+        }
+        after.compared(150);
+    }
+
+    /** What an app writes stays for its own next question, and another app with another seed does not see it. */
+    @Test public void writtenPersonIsOfTheAppAlone() throws Exception {
+        ask(true, NEW + "contacts", null, null, null, null);
+        ShadowContentResolver told = shadowOf(RuntimeEnvironment.getApplication().getContentResolver());
+        int before = told.getNotifiedUris().size();
+        ServedApp.as(mProvider, true, () -> app().applyBatch(new ArrayList<>(batch(0).subList(0, 2))));
+        List<ShadowContentResolver.NotifiedUri> changes = told.getNotifiedUris().subList(before, told.getNotifiedUris().size());
+        assertTrue("an app hears of its own change", changes.size() > 0);
+        for (ShadowContentResolver.NotifiedUri change : changes) assertEquals("no sync", 0, change.flags & ContentResolver.NOTIFY_SYNC_TO_NETWORK);
+        int people = mPersona.contacts().size();
+        assertEquals(people + 1, ask(true, NEW + "contacts", null, null, null, null).rows().size());
+        assertEquals(people, ask(false, NEW + "contacts", null, null, null, null).rows().size());
+        ServedApp.sSeed++;
+        assertTrue(!ask(true, NEW + "contacts", null, null, null, null).toString().contains("Nieuw"));
+        ServedApp.sSeed--;
+        assertTrue(ask(true, NEW + "contacts", null, null, null, null).toString().contains("Nieuw"));
     }
 
     /** The thread of a served call is one of the real provider again. */
@@ -485,7 +881,7 @@ public class PeopleTwinTest {
         // the time that the comparison leaves out: no contact is older than the database
         long oldest = mPersona.contacts().stream().mapToLong(c -> c.changed().toEpochMilli()).min().orElseThrow();
         assertEquals(oldest, ServedApp.as(mProvider, true, () -> {
-            try (Cursor c = mProvider.query(Uri.parse(NEW + "provider_status"), new String[] {"database_creation_timestamp"}, null, null, null)) {
+            try (Cursor c = app().query(Uri.parse(NEW + "provider_status"), new String[] {"database_creation_timestamp"}, null, null, null)) {
                 c.moveToFirst();
                 return c.getLong(0);
             }
@@ -497,7 +893,7 @@ public class PeopleTwinTest {
         Answer dutch = ask(true, NEW + "contacts", null, null, null, "sort_key");
         for (String language : List.of("el-GR", "ja-JP", "ar-EG", "nl-NL and cs-CZ")) {
             Locale[] locales = Arrays.stream(language.split(" and ")).map(Locale::forLanguageTag).toArray(Locale[]::new);
-            Locale.setDefault(locales[0]);
+            LocaleList.setDefault(new LocaleList(locales));
             ContactLocaleUtils.setLocaleForTest(locales);
             mProvider.getDatabaseHelper().setLocale(LocaleSet.newForTest(locales));
             mProvider.updateSearchIndexInBackground();
@@ -624,8 +1020,8 @@ public class PeopleTwinTest {
         assertEquals("1", real.getUseStrictPhoneNumberComparisonParameter());
         ask(true, NEW + "contacts", null, null, null, null);
         Set<String> rules = new TreeSet<>();
-        for (Object people : ServedApp.decoys().values()) {
-            ContactsDatabaseHelper decoy = helper(people);
+        for (Object people : ServedApp.made()) {
+            ContactsDatabaseHelper decoy = ((ContactsProvider2) people).getDatabaseHelper();
             rules.add(decoy.getUseStrictPhoneNumberComparisonParameter() + " " + decoy.getMinMatchParameter());
         }
         assertEquals(Set.of("0 " + real.getMinMatchParameter(), "1 " + real.getMinMatchParameter()), rules);
@@ -651,11 +1047,8 @@ public class PeopleTwinTest {
     /** Puts a decoy of these people in the place of the one that the app has. */
     private void serve(String country, List<Contact> people) throws Exception {
         decoy();
-        Map.Entry<Object, Object> made = ((Map<Object, Object>) ServedApp.decoys()).entrySet().iterator().next();
-        made.setValue(ReflectionHelpers.callConstructor(made.getValue().getClass(), ClassParameter.from(ContactsProvider2.class, mProvider),
-                ClassParameter.from(ContactsDatabaseHelper.class, mProvider.getDatabaseHelper()),
-                ClassParameter.from(GlobalSearchSupport.class, ReflectionHelpers.getField(mProvider, "mGlobalSearchSupport")),
-                ClassParameter.from(TripwirePersona.class, new TripwirePersona(country, people, List.of(), 0, List.of(), List.of()))));
+        ServedApp.replace((context, persona) -> new TripwirePeople(context, mProvider.getDatabaseHelper(),
+                new TripwirePersona(country, people, List.of(), 0, List.of(), List.of())));
     }
 
     /** TW2-REV-39: on a phone in another language the key is that of a row which was written in the language of the people. */
@@ -731,7 +1124,36 @@ public class PeopleTwinTest {
         assertEquals("told of a new database", broadcasts, shadowOf(RuntimeEnvironment.getApplication()).getBroadcastIntents().size());
     }
 
+    @Test public void decoyIsInMemoryAndBounded() throws Exception {
+        ask(true, NEW + "contacts", null, null, null, null);
+        ContactsProvider2 decoy = (ContactsProvider2) ServedApp.made().get(0);
+        ServedApp.inMemoryAndBounded(decoy.getDatabaseHelper(), decoy.getProfileProviderForTest().getDatabaseHelper());
+    }
+
+    /** The people of the persona have keys of their language; one that the app writes has a key of this phone, as a real one. */
+    @Test public void writtenPersonHasAKeyOfThisPhone() throws Exception {
+        String name = "\u00c5sa \u00d6berg";
+        serve("SE", List.of(mPersona.contacts().get(0)));
+        ArrayList<ContentProviderOperation> batch = new ArrayList<>(batch(0).subList(0, 1));
+        batch.add(ContentProviderOperation.newInsert(Data.CONTENT_URI).withValueBackReference(Data.RAW_CONTACT_ID, 0)
+                .withValue(Data.MIMETYPE, StructuredName.CONTENT_ITEM_TYPE).withValue(StructuredName.DISPLAY_NAME, name).build());
+        for (boolean served : new boolean[] {true, false}) {
+            ServedApp.as(mProvider, served, () -> app().applyBatch(batch));
+            assertEquals("-" + NameNormalizer.normalize(name), value(served, "contacts", "lookup", name).replaceFirst("^[^-]*", ""));
+        }
+    }
+
+    /** ADR-470, point 4: the owner chose the people that this app sees, and that choice wins. */
+    @Test public void scopesOfTheOwnerWin() throws Exception {
+        Scopes.sOn = true;
+        int told = ServedApp.sTold;
+        assertEquals(ask(false, NEW + "contacts", null, null, null, null), ask(true, NEW + "contacts", null, null, null, null));
+        assertEquals(told, ServedApp.sTold);
+        assertEquals(0, ServedApp.decoys().size());
+    }
+
     @Test public void anotherAppHasOtherPeople() throws Exception {
+        int folders = ServedApp.folders().size();
         Answer first = ask(true, NEW + "contacts", null, null, null, null);
         ServedApp.sSeed++;
         assertNotEquals(first, ask(true, NEW + "contacts", null, null, null, null));
@@ -743,5 +1165,10 @@ public class PeopleTwinTest {
             ask(true, NEW + "contacts", null, null, null, null);
             assertTrue("no more than 32 are kept", ServedApp.decoys().size() <= 32);
         }
+        assertEquals("the folder of a dropped decoy is gone", folders + 32, ServedApp.folders().size());
+        ServedApp.sSeed = ServedApp.SEED;
+        int made = ServedApp.decoys().size();
+        assertEquals("the same people after it was dropped", first, ask(true, NEW + "contacts", null, null, null, null));
+        assertEquals(made, ServedApp.decoys().size());
     }
 }

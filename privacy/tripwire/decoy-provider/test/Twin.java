@@ -37,7 +37,7 @@ public final class Twin {
 
     public Answer ask(boolean served, String uri, String[] projection, String selection, String[] args, String order) throws Exception {
         return ServedApp.as(mProvider, served, () -> {
-            try (Cursor c = mProvider.query(Uri.parse(uri), projection, selection, args, order)) {
+            try (Cursor c = new ServedApp.Door(mProvider).query(Uri.parse(uri), projection, selection, args, order)) {
                 if (c == null) return new Answer("no cursor", List.of(), List.of(), "");
                 List<Map<String, String>> rows = new ArrayList<>();
                 while (c.moveToNext()) {

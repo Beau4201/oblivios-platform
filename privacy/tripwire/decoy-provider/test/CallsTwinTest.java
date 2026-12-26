@@ -16,6 +16,7 @@ import android.content.Context;
 import android.content.pm.ProviderInfo;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.os.UserHandle;
@@ -53,6 +54,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.SQLiteMode;
+import org.robolectric.shadows.ShadowStatFs;
 import org.robolectric.shadows.ShadowContentResolver;
 import org.robolectric.shadows.ShadowSubscriptionManager;
 import org.robolectric.shadows.ShadowUserManager.UserState;
@@ -61,6 +63,7 @@ import org.robolectric.util.ReflectionHelpers;
 import java.io.FileOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -252,7 +255,7 @@ public class CallsTwinTest {
     @Test public void changedWhenTheCallWasOver() throws Exception {
         for (boolean served : new boolean[] {false, true}) {
             ServedApp.as(mProvider, served, () -> {
-                try (Cursor c = mProvider.query(Calls.CONTENT_URI, new String[] {"date", "duration", "last_modified"}, null, null, null)) {
+                try (Cursor c = new ServedApp.Door(mProvider).query(Calls.CONTENT_URI, new String[] {"date", "duration", "last_modified"}, null, null, null)) {
                     assertEquals(mPersona.calls().size(), c.getCount());
                     while (c.moveToNext()) {
                         long over = c.getLong(0) + 1000 * c.getLong(1);
@@ -273,7 +276,7 @@ public class CallsTwinTest {
             for (String name : found.keySet()) {
                 Uri uri = Uri.parse(found.get(name).substring("text ".length()));
                 assertEquals(served + " " + uri, name, ServedApp.as(mPeople, served, () -> {
-                    try (Cursor c = mPeople.query(uri, new String[] {Contacts.DISPLAY_NAME}, null, null, null)) {
+                    try (Cursor c = new ServedApp.Door(mPeople).query(uri, new String[] {Contacts.DISPLAY_NAME}, null, null, null)) {
                         return c.moveToFirst() ? "text " + c.getString(0) : "nobody";
                     }
                 }));
@@ -325,8 +328,14 @@ public class CallsTwinTest {
         assertEquals(mPersona.calls().size(), ask(false, CALLS).rows().size());
     }
 
+    @Test public void decoyIsInMemoryAndBounded() throws Exception {
+        ask(true, CALLS);
+        CallComposerLocationProvider places = ((TripwireCallLog) ServedApp.made().get(0)).places;
+        ServedApp.inMemoryAndBounded(ReflectionHelpers.<SQLiteOpenHelper>getField(decoy(), "mOpenHelper"), ReflectionHelpers.<SQLiteOpenHelper>getField(places, "mOpenHelper"));
+    }
+
     private static CallLogDatabaseHelper decoy() {
-        return (CallLogDatabaseHelper) ServedApp.decoys().values().iterator().next();
+        return ((TripwireCallLog) ServedApp.made().get(0)).calls.getCallLogDatabaseHelperForTest();
     }
 
     /** Another SIM for calls, as the app can ask the system: the calls are of that one. */
@@ -340,52 +349,74 @@ public class CallsTwinTest {
         assertEquals("text 1", ask(true, CALLS, "subscription_id").rows().get(0).get("subscription_id"));
     }
 
-    /** What a served app is told that it wrote has a number of its own, and is not there afterwards. */
-    @Test public void writtenCallHasANewNumber() throws Exception {
-        long last = mPersona.callsBefore() + mPersona.calls().size();
-        String before = Twin.database(mProvider.getCallLogDatabaseHelperForTest().getReadableDatabase());
-        for (int i = 0; i < 2; i++) {
-            Uri uri = ServedApp.as(mProvider, true, () -> mProvider.insert(Calls.CONTENT_URI, new ContentValues()));
-            assertTrue(uri + " after " + last, ContentUris.parseId(uri) > last);
-            last = ContentUris.parseId(uri);
-            assertEquals(List.of(), ask(true, uri.toString()).rows());
-        }
-        assertEquals(before, Twin.database(mProvider.getCallLogDatabaseHelperForTest().getReadableDatabase()));
+    private String real() {
+        return Twin.database(mProvider.getCallLogDatabaseHelperForTest().getReadableDatabase());
     }
 
-    /** ADR-474: a served app is told that each write went well, and nothing has changed. */
-    @Test public void writesGoNowhere() throws Exception {
+    private static ContentValues values(Object... pairs) {
         ContentValues values = new ContentValues();
-        values.put(Calls.NUMBER, SECRET);
-        values.put(Calls.DATE, 1L);
-        String before = Twin.database(mProvider.getCallLogDatabaseHelperForTest().getReadableDatabase());
-        Answer served = ask(true, CALLS);
-        Uri picture = Uri.withAppendedPath(CallLog.CALL_COMPOSER_PICTURE_URI, "theirs");
-        ServedApp.as(mProvider, true, () -> {
-            assertEquals(1, mProvider.update(Calls.CONTENT_URI, values, null, null));
-            assertEquals(1, mProvider.delete(Calls.CONTENT_URI, null, null));
-            int told = ServedApp.sTold;
-            assertEquals(2, mProvider.bulkInsert(Calls.CONTENT_URI, new ContentValues[] {values, values}));
-            assertEquals("one call of the app is told once", told + 1, ServedApp.sTold);
-            try (FileOutputStream file = new ParcelFileDescriptor.AutoCloseOutputStream(mProvider.openFile(picture, "w"))) {
-                file.write(1);
+        for (int i = 0; i < pairs.length; i += 2) values.put((String) pairs[i], String.valueOf(pairs[i + 1]));
+        return values;
+    }
+
+    /** TW2-REV-49, TW2-REV-50: each write gets the answer of the real provider and is there afterwards, for the app alone. */
+    @Test public void sameWrites() throws Exception {
+        ServedApp.Door app = new ServedApp.Door(mProvider);
+        List<ContentValues> rows = List.of(new ContentValues(), values("nothing", 1), values("number", "0612345678", "date", 5, "type", 1, "new", 1),
+                values("number", SECRET, "type", 4), values("is_read", 1), values("_id", 3));
+        String before = real();
+        List<String> uris = addresses();
+        int changed = 0;
+        for (String uri : uris) {
+            Uri u = Uri.parse(uri);
+            List<ServedApp.Call<Object>> writes = new ArrayList<>();
+            for (ContentValues row : rows) {
+                writes.add(() -> app.insert(u, new ContentValues(row)));
+                writes.add(() -> app.update(u, new ContentValues(row), null, null));
+                writes.add(() -> app.update(u, new ContentValues(row), "date = 5", null));
             }
-            return null;
-        });
-        assertEquals(before, Twin.database(mProvider.getCallLogDatabaseHelperForTest().getReadableDatabase()));
-        assertEquals(served, ask(true, CALLS));
-        try (Stream<Path> files = Files.walk(mContext.getFilesDir().toPath())) {
-            assertEquals(List.of(), files.filter(file -> file.endsWith("theirs")).toList());
+            writes.add(() -> app.bulkInsert(u, new ContentValues[] {new ContentValues(rows.get(2)), new ContentValues(rows.get(0))}));
+            writes.add(() -> app.update(u, new ContentValues(rows.get(4)), "nothing = 1", null));
+            writes.add(() -> app.delete(u, "1) OR (1", null));
+            writes.add(() -> app.delete(u, "date = 5", null));
+            if (uri.matches(".*\\d")) writes.add(() -> app.delete(u, null, null));
+            for (int i = 0; i < writes.size(); i++) {
+                String decoy = ServedApp.answer(mProvider, true, writes.get(i));
+                assertEquals("a write of the served app reached the owner: " + uri + " " + i, before, real());
+                mTwin.differ("write " + i + " " + uri, ServedApp.answer(mProvider, false, writes.get(i)), decoy);
+                String now = real();
+                if (!now.equals(before)) changed++;
+                before = now;
+            }
         }
-        // the same calls of the phone itself do change it
-        ServedApp.as(mProvider, false, () -> mProvider.delete(Calls.CONTENT_URI, null, null));
-        assertEquals(0, ask(false, CALLS).rows().size());
+        assertTrue("only " + changed + " writes changed a row", changed > 10);
+        for (String uri : uris) mTwin.compare(uri, null, null, null, null);
+        mTwin.compared(30);
+    }
+
+    /** A picture that the app adds to a call is there for it, and not in the folder of the owner. */
+    @Test public void pictureOfTheAppIsItsOwn() throws Exception {
+        ShadowStatFs.registerStats("/", 1 << 20, 1 << 20, 1 << 20);
+        ServedApp.Door app = new ServedApp.Door(mProvider);
+        Uri[] picture = new Uri[1];
+        for (boolean served : new boolean[] {true, false}) {
+            picture[0] = ServedApp.as(mProvider, served, () -> app.insert(CallLog.CALL_COMPOSER_PICTURE_URI, new ContentValues()));
+            ServedApp.as(mProvider, served, () -> {
+                try (FileOutputStream file = new ParcelFileDescriptor.AutoCloseOutputStream(app.openFile(picture[0], "w"))) {
+                    file.write(1);
+                }
+                return null;
+            });
+            String name = picture[0].getLastPathSegment();
+            assertTrue(opened(served, name), opened(served, name).startsWith("file "));
+            assertEquals(opened(served, "none"), opened(!served, name));
+        }
     }
 
     private String opened(boolean served, String name) throws Exception {
         return ServedApp.as(mProvider, served, () -> {
             try {
-                return "file " + mProvider.openFile(Uri.withAppendedPath(CallLog.CALL_COMPOSER_PICTURE_URI, name), "r");
+                return "file " + new ServedApp.Door(mProvider).openFile(Uri.withAppendedPath(CallLog.CALL_COMPOSER_PICTURE_URI, name), "r");
             } catch (Exception e) {
                 return e.toString().replace(name, "name");
             }
@@ -423,11 +454,12 @@ public class CallsTwinTest {
             }
         }
         twin.compared(0);
-        ServedApp.as(places, true, () -> {
-            assertTrue(ContentUris.parseId(places.insert(CallLog.Locations.CONTENT_URI, place)) > mPersona.callsBefore());
-            assertEquals(1, places.delete(CallLog.Locations.CONTENT_URI, null, null));
-            return null;
-        });
+        // TW2-REV-49: a place that the served app adds is there for it, and only for it
+        ServedApp.Door app = new ServedApp.Door(places);
+        Uri added = ServedApp.as(places, true, () -> app.insert(CallLog.Locations.CONTENT_URI, place));
+        assertEquals("the first of the decoy", 1, ContentUris.parseId(added));
+        assertEquals(1, twin.ask(true, added.toString(), null, null, null, null).rows().size());
+        assertEquals(1, ServedApp.as(places, true, () -> app.delete(added, null, null)).intValue());
         assertEquals(1, twin.ask(false, CallLog.Locations.CONTENT_URI + "/" + id, null, null, null, null).rows().size());
         assertEquals(id + 1, ContentUris.parseId(places.insert(CallLog.Locations.CONTENT_URI, place)));
     }

@@ -8,6 +8,7 @@ import static org.robolectric.Shadows.shadowOf;
 import android.Manifest;
 import android.app.AppOpsManager;
 import android.app.Application;
+import android.content.ComponentName;
 import android.content.ContentProvider;
 import android.content.ContentResolver;
 import android.content.ContentUris;
@@ -17,7 +18,6 @@ import android.content.ContextWrapper;
 import android.content.UriMatcher;
 import android.content.pm.ProviderInfo;
 import android.content.res.Resources;
-import android.database.ContentObserver;
 import android.database.sqlite.SQLiteDatabase;
 import android.net.Uri;
 import android.os.Bundle;
@@ -52,6 +52,7 @@ import org.robolectric.util.ReflectionHelpers;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -66,8 +67,7 @@ import java.util.TreeSet;
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 37, application = Application.class,
-        shadows = {ServedApp.Services.class, MessagesTwinTest.SimCard.class, MessagesTwinTest.SimOfTheUser.class, MessagesTwinTest.SmsApp.class,
-                MessagesTwinTest.Changes.class})
+        shadows = {ServedApp.Services.class, MessagesTwinTest.SimCard.class, MessagesTwinTest.SimOfTheUser.class, MessagesTwinTest.SmsApp.class})
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 public class MessagesTwinTest {
@@ -79,13 +79,12 @@ public class MessagesTwinTest {
     public static class SimCard extends ShadowSmsManager {
         static List<SmsMessage> sMessages = List.of();
 
-        @Implementation protected List<SmsMessage> getMessagesFromIcc() { return sMessages; }
-    }
+        static int sWritten;
 
-    /** Who listens for a change in the messages is told of a new thread. */
-    @Implements(ContentResolver.class)
-    public static class Changes extends ShadowContentResolver {
-        @Implementation protected void notifyChange(Uri uri, ContentObserver observer, boolean sync, int user) {}
+        @Implementation protected List<SmsMessage> getMessagesFromIcc() { return sMessages; }
+        @Implementation protected boolean copyMessageToIcc(byte[] center, byte[] pdu, int status) { return ++sWritten > 0; }
+        @Implementation protected boolean deleteMessageFromIcc(int index) { return ++sWritten > 0; }
+        @Implementation protected int getSmsCapacityOnIcc() { return 3; }
     }
 
     /** The SIM card in this phone is for every user of it. */
@@ -106,6 +105,11 @@ public class MessagesTwinTest {
         @Implementation protected static boolean isDefaultSmsApplication(Context context, String packageName) {
             return sDefault && packageName != null;
         }
+
+        /** The one of the owner, which is told of what another app writes. */
+        @Implementation protected static ComponentName getDefaultExternalTelephonyProviderChangedApplication(Context context, boolean update) {
+            return new ComponentName("org.example.messages", "Receiver");
+        }
     }
 
     private Application mContext;
@@ -114,6 +118,7 @@ public class MessagesTwinTest {
 
     @Before public void setUp() {
         SimCard.sMessages = List.of();
+        SimCard.sWritten = 0;
         ServedApp.install(Manifest.permission.READ_SMS);
         mContext = RuntimeEnvironment.getApplication();
         appForMessages(false);
@@ -125,8 +130,9 @@ public class MessagesTwinTest {
             info.authority = provider instanceof SmsProvider ? "sms" : provider instanceof MmsProvider ? "mms" : "mms-sms";
             provider.attachInfo(mContext, info);
             mProviders.put(info.authority, provider);
-            // a thread has the second in which an app asked for its number
-            mTwins.put(info.authority, new Twin(provider, Set.of("date")));
+            ShadowContentResolver.registerProviderInternal(info.authority, provider);
+            // a thread has the second in which an app asked for its number, and the file of a part that of its making
+            mTwins.put(info.authority, new Twin(provider, Set.of("date", "_data")));
         }
     }
 
@@ -306,18 +312,6 @@ public class MessagesTwinTest {
         assertEquals("a service for the decoy", null, shadowOf(mContext).getNextStartedService());
     }
 
-    /** The provider asks itself while it answers an app: the second question of the same call is one of that app too. */
-    @Test public void everyQuestionOfACallIsServed() throws Exception {
-        owner();
-        for (ContentProvider provider : mProviders.values()) {
-            Uri uri = Uri.parse(provider instanceof SmsProvider ? "content://sms" : provider instanceof MmsProvider ? "content://mms" : "content://mms-sms/conversations?simple=true");
-            ServedApp.as(provider, true, () -> {
-                for (int i = 0; i < 2; i++) assertEquals(uri + " " + i, 0, provider.query(uri, null, null, null, null).getCount());
-                return null;
-            });
-        }
-    }
-
     /** A phone may be set to tell a number with a country from one without. */
     @Test public void sameRuleForNumbers() throws Exception {
         for (boolean strict : new boolean[] {false, true}) {
@@ -343,7 +337,7 @@ public class MessagesTwinTest {
 
     private String call(boolean served, String method, String arg) throws Exception {
         return ServedApp.as(mProviders.get("mms-sms"), served, () -> {
-            Bundle answer = mProviders.get("mms-sms").call(method, arg, null);
+            Bundle answer = app("mms-sms").call(method, arg, null);
             if (answer == null) return "nothing";
             StringBuilder all = new StringBuilder();
             for (String key : new TreeSet<>(answer.keySet())) all.append(key).append('=').append(answer.get(key)).append(' ');
@@ -372,40 +366,178 @@ public class MessagesTwinTest {
         }
     }
 
-    /** ADR-474: a served app is told that each write went well, and nothing has changed. */
-    @Test public void writesGoNowhere() throws Exception {
+    private ServedApp.Door app(String authority) {
+        return new ServedApp.Door(mProviders.get(authority));
+    }
+
+    private static ContentValues values(Object... pairs) {
+        ContentValues values = new ContentValues();
+        for (int i = 0; i < pairs.length; i += 2) values.put((String) pairs[i], String.valueOf(pairs[i + 1]));
+        return values;
+    }
+
+    /** TW2-REV-49, TW2-REV-50: each write gets the answer of the real provider and is there afterwards, for the app alone. */
+    private void sameWrites(boolean first) throws Exception {
+        appForMessages(first);
+        List<ContentValues> rows = List.of(new ContentValues(), values("nothing", 1), values("address", PERSON, "body", "hallo a", "date", 5, "type", 1),
+                values("address", "0612345678", "body", "x", "type", 3, "thread_id", 1), values("read", 1, "seen", 1), values("thread_id", 2, "m_type", 132, "msg_box", 1),
+                values("address", PERSON, "type", 137, "charset", 106), values("ct", "text/plain", "text", "hallo b", "seq", 0), values("ct", "image/jpeg", "cl", "a.jpg"),
+                values("archived", 1), values("status", 5, "_id", 1));
+        Map<String, String> uris = new LinkedHashMap<>();
+        for (String authority : mProviders.keySet()) {
+            for (String uri : addresses(authority)) {
+                if (!uri.matches("content://sms/(icc|sim).*")) uris.put(uri, authority);  // see simCardOfTheOwnerIsNotWritten
+            }
+        }
+        Map<String, ServedApp.Call<Object>> writes = new LinkedHashMap<>();
+        uris.forEach((uri, authority) -> {
+            Uri u = Uri.parse(uri);
+            for (ContentValues row : rows) {
+                writes.put("insert " + uri + " " + row, () -> app(authority).insert(u, new ContentValues(row)));
+                writes.put("update " + uri + " " + row, () -> app(authority).update(u, new ContentValues(row), null, null));
+                writes.put("update some of " + uri + " " + row, () -> app(authority).update(u, new ContentValues(row), "_id = 2", null));
+            }
+            writes.put("bulk " + uri, () -> app(authority).bulkInsert(u, new ContentValues[] {new ContentValues(rows.get(2)), new ContentValues(rows.get(0))}));
+            writes.put("delete some of " + uri, () -> app(authority).delete(u, "_id = ?", new String[] {"4"}));
+        });
+        int changed = sameWrites(writes);
+        // an MMS is shown by the second in which it was written, and the two sides were not written in the same one
+        SQLiteDatabase decoy = ((TripwireMessages) ServedApp.made().get(0)).mms.mOpenHelper.getWritableDatabase();
+        for (SQLiteDatabase db : List.of(real(), decoy)) db.execSQL("UPDATE pdu SET date = 5");
+        for (boolean messages : List.of(false, true)) {  // every row is there for the app for messages only
+            appForMessages(messages);
+            for (Map.Entry<String, String> uri : uris.entrySet()) mTwins.get(uri.getValue()).compare(uri.getKey(), null, null, null, null);
+        }
+        List<Integer> kept = new ArrayList<>();
+        for (String uri : List.of("content://sms", "content://mms", "content://mms/part")) kept.add(ask(true, uri, "_id").rows().size());
+        assertTrue("rows kept: " + kept, Collections.min(kept) > 1);
+        appForMessages(first);
+        writes.clear();
+        uris.forEach((uri, authority) -> writes.put("delete " + uri, () -> app(authority).delete(Uri.parse(uri), null, null)));
+        changed += sameWrites(writes);
+        assertTrue("only " + changed + " writes changed a row", changed > 30);
+        for (Map.Entry<String, String> uri : uris.entrySet()) mTwins.get(uri.getValue()).compare(uri.getKey(), null, null, null, null);
+        for (Twin each : mTwins.values()) each.compared(0);
+    }
+
+    /** Sends the writes to the decoy and then to the real provider, compares the answers, and tells how many changed a row. */
+    private int sameWrites(Map<String, ServedApp.Call<Object>> writes) throws Exception {
+        String before = Twin.database(real());
+        int broadcasts = shadowOf(mContext).getBroadcastIntents().size();
+        Map<String, String> decoy = new LinkedHashMap<>();
+        for (String write : writes.keySet()) {
+            int told = ServedApp.sTold;
+            decoy.put(write, ServedApp.answer(provider(write), true, writes.get(write)));
+            assertEquals("the decoy told once of " + write, told + 1, ServedApp.sTold);
+        }
+        assertEquals("a write of the served app reached the owner", before, Twin.database(real()));
+        assertEquals("a broadcast of the decoy", broadcasts, shadowOf(mContext).getBroadcastIntents().size());
+        int changed = 0;
+        for (String write : writes.keySet()) {
+            String now = Twin.database(real());
+            mTwins.get("sms").differ(write, ServedApp.answer(provider(write), false, writes.get(write)), decoy.get(write));
+            if (!now.equals(Twin.database(real()))) changed++;
+        }
+        return changed;
+    }
+
+    private ContentProvider provider(String write) {
+        return mProviders.get(write.replaceFirst(".*?content://([^/? ]*).*", "$1"));
+    }
+
+    @Test public void sameWrites() throws Exception {
+        sameWrites(false);
+    }
+
+    @Test public void appForMessagesWritesTheSame() throws Exception {
+        sameWrites(true);
+    }
+
+    /** An app keeps its own message with a picture, and the clean-up of the decoy knows it; the owner's stay. */
+    @Test public void messageOfTheAppIsItsOwn() throws Exception {
+        appForMessages(true);
         File file = owner();
         String before = Twin.database(real());
-        ContentValues values = new ContentValues();
-        values.put("body", SECRET);
-        for (Map.Entry<String, ContentProvider> entry : mProviders.entrySet()) {
-            Uri uri = Uri.parse("content://" + entry.getKey() + (entry.getKey().equals("mms-sms") ? "/conversations" : ""));
-            ContentProvider provider = entry.getValue();
-            Answer served = ask(true, uri.toString());
-            ServedApp.as(provider, true, () -> {
-                long last = ContentUris.parseId(provider.insert(uri, values));
-                assertEquals(last + 1, ContentUris.parseId(provider.insert(uri, values)));
-                assertEquals(1, provider.update(uri, values, null, null));
-                assertEquals(1, provider.delete(uri, null, null));
-                assertEquals(2, provider.bulkInsert(uri, new ContentValues[] {values, values}));
-                return null;
-            });
-            assertEquals(served, ask(true, uri.toString()));
-        }
-        ServedApp.as(mProviders.get("mms"), true, () -> {
-            try (var written = new java.io.FileOutputStream(mProviders.get("mms").openFile(Uri.parse("content://mms/part/1"), "w").getFileDescriptor())) {
-                written.write(1);
+        ShadowContentResolver told = shadowOf(mContext.getContentResolver());
+        int changes = told.getNotifiedUris().size();
+        ContentProvider mms = mProviders.get("mms");
+        Uri message = ServedApp.as(mms, true, () -> app("mms").insert(Uri.parse("content://mms/inbox"), values("thread_id", 1, "m_type", 132)));
+        Uri part = ServedApp.as(mms, true, () -> app("mms").insert(Uri.parse("content://mms/" + ContentUris.parseId(message) + "/part"), values("ct", "image/jpeg", "cl", "a.jpg")));
+        ServedApp.as(mms, true, () -> {
+            try (var out = new ParcelFileDescriptor.AutoCloseOutputStream(app("mms").openFile(part, "w"))) {
+                out.write(7);
+            }
+            try (var in = new ParcelFileDescriptor.AutoCloseInputStream(app("mms").openFile(part, "r"))) {
+                assertEquals(7, in.read());
             }
             return null;
         });
+        assertEquals("image/jpeg", ServedApp.as(mms, true, () -> app("mms").getType(Uri.parse("content://mms/part/" + ContentUris.parseId(part)))));
+        assertEquals("deleted_count=0 part_file_count=1 part_table_entry_count=1 ", call(true, "garbage_collect", "delete"));
+        assertTrue(told.getNotifiedUris().size() > changes);
+        for (var change : told.getNotifiedUris().subList(changes, told.getNotifiedUris().size())) {
+            assertEquals("no sync", 0, change.flags & ContentResolver.NOTIFY_SYNC_TO_NETWORK);
+        }
+        ServedApp.as(mms, true, () -> app("mms").delete(message, null, null));
+        assertEquals("deleted_count=0 part_file_count=0 part_table_entry_count=0 ", call(true, "garbage_collect", null));
         assertEquals(SECRET, Files.readString(file.toPath()));
         assertEquals(before, Twin.database(real()));
     }
 
+    /** The SIM card of the owner is no part of the decoy: it is empty, and takes no message. */
+    @Test public void simCardOfTheOwnerIsNotWritten() throws Exception {
+        owner();
+        appForMessages(true);
+        ContentProvider sms = mProviders.get("sms");
+        Uri card = Uri.parse("content://sms/icc_subId/1");
+        ContentValues message = values("address", PERSON, "body", "x", "type", 1, "date", 5, "read", 1, "service_center", "");
+        assertEquals("a full card", "null", ServedApp.answer(sms, true, () -> app("sms").insert(card, message)));
+        List<ServedApp.Call<Object>> deletes = List.of(() -> app("sms").delete(Uri.withAppendedPath(card, "1"), null, null), () -> app("sms").delete(card, null, null));
+        List<String> served = new ArrayList<>();
+        for (ServedApp.Call<Object> delete : deletes) served.add(ServedApp.answer(sms, true, delete));
+        assertEquals("the card of the owner was written", 0, SimCard.sWritten);
+        for (int i = 0; i < 2; i++) assertEquals(ServedApp.answer(sms, false, deletes.get(i)), served.get(i));
+        assertTrue(SimCard.sWritten > 1);
+    }
+
+    /** ADR-535: an app that keeps writing gets the error of a phone without room; its decoy still answers, and so do the owner's messages. */
+    @Test public void fullDecoyIsAFullPhone() throws Exception {
+        appForMessages(true);  // any other app is not shown a message of an app, also by the real provider
+        owner();
+        ContentProvider sms = mProviders.get("sms");
+        ContentValues large = values("address", PERSON, "body", "x".repeat(1 << 20), "type", 1, "date", 5,
+                "sub_id", -1 /* a message of no SIM: the phone of this test has none to show it for */);
+        int written = 0;
+        String answer;
+        do {
+            answer = ServedApp.answer(sms, true, () -> app("sms").insert(Uri.parse("content://sms"), new ContentValues(large)));
+        } while (answer.startsWith("content://") && ++written < 40);
+        assertTrue(written + " " + answer, written > 3 && answer.equals("null"));  // what SQLiteDatabase.insert makes of any error
+        ServedApp.inMemoryAndBounded(((TripwireMessages) ServedApp.made().get(0)).sms.mCeOpenHelper);
+        Answer rows = ask(true, "content://sms", "_id");
+        assertEquals(rows.toString(), written, rows.rows().size());
+        assertEquals("1", ServedApp.answer(sms, true, () -> app("sms").delete(Uri.parse("content://sms/1"), null, null)));
+        assertEquals(1, ask(false, "content://sms").rows().size());
+        assertTrue(ServedApp.answer(sms, false, () -> app("sms").insert(Uri.parse("content://sms"), new ContentValues(large))).startsWith("content://"));
+    }
+
+    /** ADR-535: what the decoys of an earlier process left is removed when a provider starts, and one in use stays. */
+    @Test public void folderOfAnEarlierProcessIsRemoved() throws Exception {
+        ask(true, "content://mms/part");
+        List<String> used = ServedApp.folders();
+        assertEquals(1, used.size());
+        File left = new File(mContext.getNoBackupFilesDir(), "store/left/app_parts");
+        assertTrue(left.mkdirs());
+        Files.writeString(new File(left, "PART_1").toPath(), SECRET);
+        assertEquals(2, ServedApp.folders().size());
+        new SmsProvider().attachInfo(mContext, null);
+        assertEquals(used, ServedApp.folders());
+    }
+
     private String opened(boolean served, String uri, String mode) throws Exception {
-        ContentProvider provider = mProviders.get(Uri.parse(uri).getAuthority());
-        return ServedApp.as(provider, served, () -> {
-            try (ParcelFileDescriptor file = provider.openFile(Uri.parse(uri), mode)) {
+        String authority = Uri.parse(uri).getAuthority();
+        return ServedApp.as(mProviders.get(authority), served, () -> {
+            try (ParcelFileDescriptor file = app(authority).openFile(Uri.parse(uri), mode)) {
                 return file == null ? "nothing" : "a file";
             } catch (Exception e) {
                 return e.getClass().getSimpleName() + " " + e.getMessage();
@@ -413,26 +545,22 @@ public class MessagesTwinTest {
         });
     }
 
-    /** What a phone without that MMS says; but a part that a served app writes is one it was told of (ADR-474). */
+    /** What a phone without that MMS says. */
     @Test public void fileOfAMessageIsNotThere() throws Exception {
         for (String uri : List.of("content://mms/part/1", "content://mms/part", "content://mms/1", "content://mms", "content://sms/1", "content://mms-sms/1")) {
-            assertEquals(uri, opened(false, uri, "r"), opened(true, uri, "r"));
-            assertEquals(uri, uri.endsWith("part/1") ? "a file" : opened(false, uri, "w"), opened(true, uri, "w"));
+            for (String mode : List.of("r", "w", "rw", "rwt", "x")) assertEquals(uri, opened(false, uri, mode), opened(true, uri, mode));
         }
         String gone = opened(true, "content://mms/part/1", "r");
         owner();
         assertEquals("a file", opened(false, "content://mms/part/1", "r"));
-        assertEquals(gone, opened(true, "content://mms/part/1", "r"));
+        for (String mode : List.of("r", "w")) assertEquals(gone, opened(true, "content://mms/part/1", mode));
     }
 
     /** A decoy that fails is no reason to answer from the real messages. */
     @Test public void failingDecoyTellsNothingReal() throws Exception {
         owner();
         assertEquals(null, ask(true, "content://sms").fails());
-        Object decoy = ServedApp.decoys().values().iterator().next();
-        SQLiteDatabase db = decoy instanceof SQLiteDatabase old ? old
-                : ReflectionHelpers.<SmsProvider>getField(decoy, "sms").mCeOpenHelper.getWritableDatabase();
-        db.execSQL(decoy instanceof SQLiteDatabase ? "DROP TABLE sms" : "DROP VIEW sms_restricted");
+        ((TripwireMessages) ServedApp.made().get(0)).sms.mCeOpenHelper.getWritableDatabase().execSQL("DROP VIEW sms_restricted");
         Answer answer = ask(true, "content://sms");
         assertTrue(answer.toString(), answer.fails() != null && answer.fails().startsWith("throws SQLiteException"));
         assertEquals(1, ask(false, "content://sms").rows().size());

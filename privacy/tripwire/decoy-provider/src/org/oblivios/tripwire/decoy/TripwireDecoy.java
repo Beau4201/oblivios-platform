@@ -4,10 +4,12 @@ package org.oblivios.tripwire.decoy;
 import android.content.ContentProvider;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.database.sqlite.SQLiteDatabase;
 import android.os.Binder;
 import android.os.Process;
 import android.os.RemoteException;
 import android.os.ServiceManager;
+import android.os.StrictMode;
 import android.os.UserHandle;
 import android.telephony.TelephonyManager;
 import android.util.Log;
@@ -17,21 +19,22 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.Function;
+import java.util.function.Supplier;
 import org.oblivios.decoy.content.TripwirePersona;
 import org.oblivios.decoy.content.TripwirePersonaFactory;
 import org.oblivios.decoy.content.country.Packs;
 
 /**
- * What a data provider needs to serve a chosen app a decoy (ADR-470): ask Tripwire about the caller, keep the decoy that
- * the provider makes for it, and count the served read. Nothing here opens a file or a socket, and nothing touches the
- * database of the provider.
+ * What {@link TripwireDoor} needs to serve a chosen app a decoy (ADR-470): ask Tripwire about the caller, keep the decoy
+ * that the provider makes for it, and count the served call. Nothing here touches the data of the provider.
  */
 public final class TripwireDecoy {
     // The values of SurfaceCatalog and DecoyPolicy in system_server; tools/check-decoy-provider.py keeps them equal.
@@ -45,10 +48,24 @@ public final class TripwireDecoy {
 
     private static final String TAG = "TripwireDecoy";
     private static final int MAX_DECOYS = 32;
-    private static final Map<List<Object>, Object> sDecoys = new HashMap<>();
+    // room for some ten thousand contacts; the process that holds the decoys also runs the real providers
+    private static final long MAX_BYTES = 16 << 20;
+    /** The one that was asked last is the last. */
+    private static final Map<List<Object>, Kept> sDecoys = new LinkedHashMap<>(16, 0.75f, true);
     private static volatile boolean sWarned;
 
+    /** Makes the decoy of a persona with the code of the provider, in the surroundings given (ADR-533, ADR-535). */
+    public interface Maker<T> {
+        T make(DecoyContext context, TripwirePersona persona);
+    }
+
     private TripwireDecoy() {}
+
+    /** Bounds what an app can write into a decoy: beyond it the database is full, as on a phone without room. */
+    public static SQLiteDatabase bounded(SQLiteDatabase database) {
+        database.setMaximumSize(MAX_BYTES);
+        return database;
+    }
 
     /**
      * The decoy mode and seed of the calling app for one surface. Never throws: without the service, or without the
@@ -85,12 +102,12 @@ public final class TripwireDecoy {
     /**
      * The decoy that answers the Binder caller, or empty: the call then goes on as today. The provider itself and the
      * system are never served. {@code permissions} are those the call needs, any of them: an app without one is here only
-     * through a grant for the one item the owner picked, and that choice wins (owner, 2026-12-17). The provider makes the
-     * decoy of the persona itself, with its own code (ADR-533). {@code source} is what that depends on beside the persona:
-     * another one gives a new decoy. A decoy is kept until the next day, for every app with the same seed.
+     * through a grant for the one item the owner picked, and that choice wins (owner, 2026-12-17). {@code source} is what
+     * the decoy depends on beside the persona: another one gives a new decoy, and null serves this caller the real data. A
+     * decoy is kept until the next day, a restart or the turn of {@link #MAX_DECOYS} others, for every app with the same
+     * seed, and what an app writes into it is kept as long (ADR-535).
      */
-    public static <T> Optional<T> forCaller(Context context, Object source, Function<TripwirePersona, T> make,
-            String... permissions) {
+    static <T> Optional<T> forCaller(Context context, Supplier<Object> source, Maker<T> maker, String... permissions) {
         int uid = Binder.getCallingUid();
         if (uid == Process.myUid() || UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {
             return Optional.empty();
@@ -99,7 +116,8 @@ public final class TripwireDecoy {
         for (String permission : permissions) {
             if (context.checkCallingPermission(permission) == PackageManager.PERMISSION_GRANTED) {
                 TripwireDecoyConfig config = configFor(uid, SURFACE_PEOPLE);
-                return serves(config) ? decoy(context, source, config.seed, make) : Optional.empty();
+                Object from = serves(config) ? source.get() : null;
+                return from == null ? Optional.empty() : decoy(context, from, config.seed, maker);
             }
         }
         return Optional.empty();
@@ -126,33 +144,74 @@ public final class TripwireDecoy {
     }
 
     /**
-     * The decoy of one app for today, in memory. Empty on a device without a country pack: the real data then stays
-     * (ADR-470). Any other failure is thrown, so that the query of a served app fails instead of reading the real database.
+     * The decoy of one app for today. Empty on a device without a country pack: the real data then stays (ADR-470). Any
+     * other failure is thrown, so that the call of a served app fails instead of reaching the real data.
      */
     @SuppressWarnings("unchecked")  // a source belongs to one provider, which makes one type
-    private static synchronized <T> Optional<T> decoy(Context context, Object source, long seed,
-            Function<TripwirePersona, T> make) {
+    private static <T> Optional<T> decoy(Context context, Object source, long seed, Maker<T> maker) {
         TelephonyManager phone = context.getSystemService(TelephonyManager.class);
         String simCountry = phone == null ? "" : phone.getSimCountryIso();
         ZoneId zone = ZoneId.systemDefault();
         Locale locale = Locale.getDefault();
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
         // the region is part of the key: after a change to a region without a pack the real data stays (ADR-470)
-        List<Object> key = Arrays.asList(source, seed, LocalDate.now(ZoneOffset.UTC), simCountry, zone, locale);
-        T decoy = (T) sDecoys.get(key);
-        if (decoy == null) {
-            Optional<TripwirePersona> persona = TripwirePersonaFactory.make(seed,
-                    Packs.forDevice(simCountry, zone, locale), Instant.now());
-            if (!persona.isPresent()) {
-                return Optional.empty();
+        List<Object> key = Arrays.asList(source, seed, today, simCountry, zone, locale);
+        List<Kept> dropped = new ArrayList<>();
+        Kept kept;
+        synchronized (sDecoys) {
+            sDecoys.entrySet().removeIf(old -> !old.getKey().contains(today) && dropped.add(old.getValue()));
+            kept = sDecoys.computeIfAbsent(key, unused -> new Kept());
+            if (sDecoys.size() > MAX_DECOYS) {
+                Iterator<Kept> oldest = sDecoys.values().iterator();
+                dropped.add(oldest.next());
+                oldest.remove();
             }
-            decoy = make.apply(persona.get());
-            // not closed: a cursor may still read an old one; the collector closes it
-            if (sDecoys.size() >= MAX_DECOYS) {
-                sDecoys.clear();
-            }
-            sDecoys.put(key, decoy);
         }
-        return Optional.of(decoy);
+        // not closed: a cursor may still read an old one; the collector closes it
+        dropped.forEach(Kept::remove);
+        // a lock of its own: no app waits for the decoy of another one
+        synchronized (kept) {
+            if (kept.decoy == null) {
+                Optional<TripwirePersona> persona = TripwirePersonaFactory.make(seed,
+                        Packs.forDevice(simCountry, zone, locale), Instant.now());
+                if (!persona.isPresent()) {
+                    return Optional.empty();
+                }
+                kept.make(context, maker, persona.get());
+            }
+            return Optional.of((T) kept.decoy);
+        }
+    }
+
+    /** One decoy and its surroundings; both are null until it is made. */
+    private static final class Kept {
+        Object decoy;
+        private DecoyContext mContext;
+
+        /** On its own identity, as the start of a provider: what the decoy asks itself is no call of the app. */
+        void make(Context phone, Maker<?> maker, TripwirePersona persona) {
+            DecoyContext context = new DecoyContext(phone);
+            // the start of a provider changes this for its thread, which is here that of any call
+            StrictMode.ThreadPolicy policy = StrictMode.getThreadPolicy();
+            long identity = Binder.clearCallingIdentity();
+            try {
+                decoy = maker.make(context, persona);
+                context.filled();
+                mContext = context;
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+                StrictMode.setThreadPolicy(policy);
+                if (mContext == null) {
+                    context.remove();
+                }
+            }
+        }
+
+        synchronized void remove() {
+            if (mContext != null) {
+                mContext.remove();
+            }
+        }
     }
 
     private static ITripwireService service() {

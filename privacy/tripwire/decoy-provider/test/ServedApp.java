@@ -4,12 +4,20 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Application;
 import android.content.AttributionSource;
+import android.content.ContentInterface;
 import android.content.ContentProvider;
+import android.content.ContentProviderOperation;
+import android.content.ContentProviderResult;
 import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.res.AssetFileDescriptor;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteOpenHelper;
 import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.os.ParcelFileDescriptor;
 import android.os.Process;
 import android.os.RemoteCallback;
 import android.os.ServiceManager;
@@ -27,9 +35,13 @@ import org.robolectric.util.ReflectionHelpers;
 import org.robolectric.util.ReflectionHelpers.ClassParameter;
 
 import java.lang.reflect.Proxy;
+import java.io.File;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 /** An app that asks a real provider on this host, and the Tripwire service that says whether it is served the decoy. */
 public final class ServedApp {
@@ -91,10 +103,76 @@ public final class ServedApp {
         shadowOf(context).grantPermissions(permissions);
     }
 
+    /** A provider as an app calls it: by its transport, past which no call goes to it on a phone (ADR-535). */
+    public static final class Door {
+        private final ContentInterface mDoor;
+
+        public Door(ContentProvider provider) {
+            mDoor = ReflectionHelpers.getField(ReflectionHelpers.getField(provider, "mTransport"), "mInterface");
+        }
+
+        public Cursor query(Uri uri, String[] projection, String selection, String[] args, String order) throws Exception {
+            return mDoor.query(uri, projection, ContentResolver.createSqlQueryBundle(selection, args, order), null);
+        }
+        public String getType(Uri uri) throws Exception { return mDoor.getType(uri); }
+        public Uri insert(Uri uri, ContentValues values) throws Exception { return mDoor.insert(uri, values, null); }
+        public int bulkInsert(Uri uri, ContentValues[] values) throws Exception { return mDoor.bulkInsert(uri, values); }
+        public int update(Uri uri, ContentValues values, String selection, String[] args) throws Exception {
+            return mDoor.update(uri, values, ContentResolver.createSqlQueryBundle(selection, args));
+        }
+        public int delete(Uri uri, String selection, String[] args) throws Exception {
+            return mDoor.delete(uri, ContentResolver.createSqlQueryBundle(selection, args));
+        }
+        public ContentProviderResult[] applyBatch(ArrayList<ContentProviderOperation> batch) throws Exception { return mDoor.applyBatch("", batch); }
+        public Bundle call(String method, String arg, Bundle extras) throws Exception { return mDoor.call("", method, arg, extras); }
+        public ParcelFileDescriptor openFile(Uri uri, String mode) throws Exception { return mDoor.openFile(uri, mode, null); }
+        public AssetFileDescriptor openAssetFile(Uri uri, String mode) throws Exception { return mDoor.openAssetFile(uri, mode, null); }
+        public AssetFileDescriptor openTypedAssetFile(Uri uri, String filter, Bundle opts) throws Exception {
+            return mDoor.openTypedAssetFile(uri, filter, opts, null);
+        }
+    }
+
+    /** The decoys that are ready, as the providers made them. */
+    public static List<Object> made() {
+        return decoys().values().stream().map(kept -> ReflectionHelpers.<Object>getField(kept, "decoy")).filter(Objects::nonNull).toList();
+    }
+
+    /** The folders of the decoys on the disk. */
+    public static List<String> folders() {
+        String[] folders = new File(RuntimeEnvironment.getApplication().getNoBackupFilesDir(), "store").list();
+        return folders == null ? List.of() : List.of(folders);
+    }
+
+    /** ADR-535: a database of a decoy is in memory, and an app cannot fill the phone through it. */
+    public static void inMemoryAndBounded(SQLiteOpenHelper... databases) {
+        for (SQLiteOpenHelper database : databases) {
+            if (database.getDatabaseName() != null || database.getReadableDatabase().getMaximumSize() > 16 << 20) {
+                throw new AssertionError(database + " " + database.getDatabaseName() + " " + database.getReadableDatabase().getMaximumSize());
+            }
+        }
+    }
+
+    /** Puts the decoy that a test makes in the place of the first one. */
+    public static void replace(TripwireDecoy.Maker<?> maker) {
+        ReflectionHelpers.setField(decoys().values().iterator().next(), "decoy", maker.make(new DecoyContext(RuntimeEnvironment.getApplication()), null));
+    }
+
     /** What the app gets, from the real rows or from the decoy. */
     public static <T> T as(ContentProvider provider, boolean served, Call<T> call) throws Exception {
         sServed = served;
         return as(provider, APP, NAME, call);
+    }
+
+    /** The same in words, or how it fails; the runtime of this host names a variable that is null, that of the phone does not. */
+    public static String answer(ContentProvider provider, boolean served, Call<Object> call) throws Exception {
+        return as(provider, served, () -> {
+            try {
+                Object answer = call.run();
+                return answer instanceof Object[] all ? Arrays.toString(all) : String.valueOf(answer);
+            } catch (Exception e) {
+                return "throws " + e.getClass().getSimpleName() + " " + String.valueOf(e.getMessage()).replaceAll("because \".*\" is null", "on null");
+            }
+        });
     }
 
     /** What an app with the uid of the provider gets, as the MMS service has that of the messages. */

@@ -17,6 +17,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.SQLiteMode;
+import org.robolectric.util.ReflectionHelpers;
 
 import java.util.List;
 
@@ -28,15 +29,17 @@ import java.util.List;
 public class MessageTypesTest {
     private static final String UNUSED = "content://mms/part/99";
 
-    private MmsProviderTestable mProvider;
+    private MmsProvider mProvider;
     private String mPart;
 
     @Before public void setUp() {
         ServedApp.install(Manifest.permission.READ_SMS);
-        mProvider = new MmsProviderTestable();
+        ReflectionHelpers.setStaticField(MmsSmsDatabaseHelper.class, "sCeInstance", null);
+        ReflectionHelpers.setStaticField(MmsSmsDatabaseHelper.class, "sDeInstance", null);
+        mProvider = new MmsProvider();
         ProviderInfo info = new ProviderInfo();
         info.authority = "mms";
-        mProvider.attachInfoForTesting(RuntimeEnvironment.getApplication(), info);
+        mProvider.attachInfo(RuntimeEnvironment.getApplication(), info);
         ContentValues part = new ContentValues();
         part.put("mid", 1);
         part.put("ct", "image/jpeg");
@@ -44,7 +47,7 @@ public class MessageTypesTest {
     }
 
     private String type(boolean served, String uri) throws Exception {
-        return ServedApp.as(mProvider, served, () -> mProvider.getType(Uri.parse(uri)));
+        return ServedApp.as(mProvider, served, () -> new ServedApp.Door(mProvider).getType(Uri.parse(uri)));
     }
 
     @Test public void otherAppIsToldTheRealPart() throws Exception {
@@ -62,7 +65,7 @@ public class MessageTypesTest {
     private String opened(boolean served, String uri, String filter) throws Exception {
         return ServedApp.as(mProvider, served, () -> {
             try {
-                return "file " + mProvider.openTypedAssetFile(Uri.parse(uri), filter, null);
+                return "file " + new ServedApp.Door(mProvider).openTypedAssetFile(Uri.parse(uri), filter, null);
             } catch (Exception e) {
                 return (e.getClass().getSimpleName() + " " + e.getMessage()).replace(uri, "part");
             }
@@ -88,7 +91,7 @@ public class MessageTypesTest {
     }
 
     @Test public void neighbourKeepsTheTypeOfAPart() throws Exception {
-        assertEquals("image/jpeg", ServedApp.asNeighbour(mProvider, () -> mProvider.getType(Uri.parse(mPart))));
+        assertEquals("image/jpeg", ServedApp.asNeighbour(mProvider, () -> new ServedApp.Door(mProvider).getType(Uri.parse(mPart))));
     }
 
     @Test public void nobodyIsToldNoRealPart() throws Exception {

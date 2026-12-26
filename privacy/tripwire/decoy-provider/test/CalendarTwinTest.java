@@ -10,7 +10,7 @@ import android.Manifest;
 import android.app.AlarmManager;
 import android.app.Application;
 import android.content.ContentProviderOperation;
-import android.content.ContentProviderResult;
+import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Context;
@@ -56,6 +56,7 @@ import org.robolectric.util.ReflectionHelpers;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -84,7 +85,7 @@ public class CalendarTwinTest {
 
         @Override protected CalendarDatabaseHelper getDatabaseHelper(Context context) { return new CalendarDatabaseHelper(context); }
         @Override protected void postInitialize() { doUpdateTimezoneDependentFields(); }
-        @Override protected String getCallingPackageName() { return APP; }
+        @Override protected String getCallingPackageName() { return getCachedCallingPackage() == null ? APP : super.getCallingPackageName(); }
         @Override protected int getWorkProfileUserId() { return mWork; }
         @Override protected void initCalendarAlarm() {
             mCalendarAlarm = new CalendarAlarmManager(getContext()) {
@@ -330,70 +331,130 @@ public class CalendarTwinTest {
         return requests;
     }
 
-    /** ADR-474: a served app is told that each write went well, and nothing has changed. */
-    @Test public void writesGoNowhere() throws Exception {
-        String before = Twin.database(mProvider.getReadableDatabase());
-        Answer served = ask(true, "events");
+    private static ContentValues values(Object... pairs) {
         ContentValues values = new ContentValues();
-        values.put(Events.CALENDAR_ID, mCalendar);
-        values.put(Events.TITLE, SECRET);
-        values.put(Events.DTSTART, 1L);
-        values.put(Events.DTEND, 2L);
-        values.put(Events.EVENT_TIMEZONE, "UTC");
-        ServedApp.as(mProvider, true, () -> {
-            long last = mPersona.events().size();
-            for (int i = 0; i < 2; i++) {
-                Uri uri = mProvider.insert(Events.CONTENT_URI, values);
-                assertTrue(uri + " after " + last, ContentUris.parseId(uri) > last);
-                last = ContentUris.parseId(uri);
-            }
-            assertEquals(1, mProvider.update(Events.CONTENT_URI, values, null, null));
-            assertEquals(1, mProvider.delete(Events.CONTENT_URI, null, null));
-            int told = ServedApp.sTold;
-            assertEquals(2, mProvider.bulkInsert(Events.CONTENT_URI, new ContentValues[] {values, values}));
-            assertEquals("one call of the app is told once", told + 1, ServedApp.sTold);
-            ArrayList<ContentProviderOperation> batch = new ArrayList<>(List.of(ContentProviderOperation.newInsert(Events.CONTENT_URI).withValues(values).build(),
-                    ContentProviderOperation.newDelete(Events.CONTENT_URI).build(),
-                    ContentProviderOperation.newAssertQuery(Events.CONTENT_URI).withExpectedCount(12345).build()));
-            ContentProviderResult[] results = mProvider.applyBatch(batch);
-            assertEquals(3, results.length);
-            assertTrue(ContentUris.parseId(results[0].uri) > last);
-            assertEquals(1, (int) results[1].count);
-            return null;
-        });
-        assertEquals(before, Twin.database(mProvider.getReadableDatabase()));
-        assertEquals(served, ask(true, "events"));
-        // the same call of the phone itself does change it
-        ServedApp.as(mProvider, false, () -> mProvider.delete(account(Events.CONTENT_URI, NAME), "_id > 0", null));
-        assertEquals(0, ask(false, "events").rows().size());
+        for (int i = 0; i < pairs.length; i += 2) values.put((String) pairs[i], String.valueOf(pairs[i + 1]));
+        return values;
     }
 
-    /** What a batch of an app with this one permission gets: whether an assert on the real rows holds (TW2-REV-07). */
+    /** TW2-REV-49, TW2-REV-50: each write gets the answer of the real provider and is there afterwards, for the app alone. */
+    @Test public void sameWrites() throws Exception {
+        long start = someEvent().start().toEpochMilli();
+        ServedApp.Door app = new ServedApp.Door(mProvider);
+        List<ContentValues> rows = List.of(new ContentValues(), values("nothing", 1),
+                values("calendar_id", 1, "title", "x", "dtstart", start, "dtend", start + 3_600_000, "eventTimezone", "Europe/Amsterdam"),
+                values("calendar_id", 1, "title", "w", "dtstart", start, "duration", "P3600S", "rrule", "FREQ=WEEKLY;COUNT=5", "eventTimezone", "UTC", "hasAlarm", 1),
+                values("calendar_id", 9, "title", "x", "dtstart", start, "dtend", start, "eventTimezone", "UTC"), values("title", "new", "originalInstanceTime", start),
+                values("event_id", 1, "minutes", 10, "method", 1), values("event_id", 2, "attendeeName", "a", "attendeeEmail", "a@example.org", "attendeeStatus", 1),
+                values("event_id", 1, "name", "n", "value", "v"), values("event_id", 1, "begin", start, "end", start, "alarmTime", start, "state", 0, "minutes", 5),
+                values("name", "c", "calendar_displayName", "c", "account_name", "a", "account_type", "LOCAL", "ownerAccount", "a", "calendar_access_level", 700),
+                values("color", 1, "color_index", "1", "color_type", 1), values("visible", 0), values("value", "UTC"));
+        List<String> uris = new ArrayList<>(addresses());
+        for (String table : List.of("calendars", "events", "extendedproperties", "colors", "syncstate", "attendees")) {
+            uris.add(account(Uri.parse(CALENDAR + table), NAME).toString());
+        }
+        Map<String, ServedApp.Call<Object>> writes = new LinkedHashMap<>();
+        for (String uri : uris) {
+            Uri u = Uri.parse(uri);
+            for (ContentValues row : rows) {
+                writes.put("insert " + uri + " " + row, () -> app.insert(u, new ContentValues(row)));
+                writes.put("update " + uri + " " + row, () -> app.update(u, new ContentValues(row), null, null));
+                writes.put("update some of " + uri + " " + row, () -> app.update(u, new ContentValues(row), "_id = 2", null));
+            }
+            writes.put("bulk " + uri, () -> app.bulkInsert(u, new ContentValues[] {new ContentValues(rows.get(2)), new ContentValues(rows.get(0))}));
+            writes.put("delete some of " + uri, () -> app.delete(u, "_id = ?", new String[] {"4"}));
+        }
+        writes.put("batch", () -> app.applyBatch(batch(rows.get(2), 12345)));
+        int changed = sameWrites(writes);
+        for (String uri : uris) mTwin.compare(uri, null, null, null, null);
+        assertTrue(ask(true, CALENDAR + "events").rows().size() > 5);
+        writes.clear();
+        for (String uri : uris) writes.put("delete " + uri, () -> app.delete(Uri.parse(uri), null, null));
+        changed += sameWrites(writes);
+        assertTrue("only " + changed + " writes changed a row", changed > 30);
+        for (String uri : uris) mTwin.compare(uri, null, null, null, null);
+        mTwin.compared(0);
+    }
+
+    /** Sends the writes to the decoy and then to the real provider, compares the answers, and tells how many changed a row. */
+    private int sameWrites(Map<String, ServedApp.Call<Object>> writes) throws Exception {
+        AlarmManager alarms = mContext.getSystemService(AlarmManager.class);
+        while (shadowOf(alarms).getNextScheduledAlarm() != null) { }
+        int syncs = syncs();
+        int broadcasts = shadowOf(mContext).getBroadcastIntents().size();
+        String before = Twin.database(mProvider.getReadableDatabase());
+        Map<String, String> decoy = new LinkedHashMap<>();
+        for (String write : writes.keySet()) {
+            int told = ServedApp.sTold;
+            decoy.put(write, ServedApp.answer(mProvider, true, writes.get(write)));
+            assertEquals("the decoy told once of " + write, told + 1, ServedApp.sTold);
+        }
+        assertEquals("a write of the served app reached the owner", before, Twin.database(mProvider.getReadableDatabase()));
+        assertEquals("the phone wakes up for the decoy", null, shadowOf(alarms).peekNextScheduledAlarm());
+        assertEquals("a sync or a broadcast of the decoy", List.of(syncs, broadcasts), List.of(syncs(), shadowOf(mContext).getBroadcastIntents().size()));
+        int changed = 0;
+        for (String write : writes.keySet()) {
+            String now = Twin.database(mProvider.getReadableDatabase());
+            mTwin.differ(write, ServedApp.answer(mProvider, false, writes.get(write)), decoy.get(write));
+            if (!now.equals(Twin.database(mProvider.getReadableDatabase()))) changed++;
+        }
+        return changed;
+    }
+
+    /** Fails at its end when this many events are not there. */
+    private static ArrayList<ContentProviderOperation> batch(ContentValues event, int expected) {
+        return new ArrayList<>(List.of(ContentProviderOperation.newInsert(Events.CONTENT_URI).withValues(event).build(),
+                ContentProviderOperation.newDelete(ContentUris.withAppendedId(Events.CONTENT_URI, 1)).build(),
+                ContentProviderOperation.newAssertQuery(Events.CONTENT_URI).withExpectedCount(expected).build()));
+    }
+
+    /** What an app writes is there for its next question, with its name on it, and it hears of the change. */
+    @Test public void writtenEventIsOfTheAppAlone() throws Exception {
+        ServedApp.Door app = new ServedApp.Door(mProvider);
+        int events = ask(true, "events").rows().size();
+        ShadowContentResolver told = shadowOf(mContext.getContentResolver());
+        int before = told.getNotifiedUris().size();
+        ContentValues event = values("calendar_id", 1, "title", "Nieuw", "dtstart", 5, "dtend", 6, "eventTimezone", "UTC");
+        Uri added = ServedApp.as(mProvider, true, () -> app.insert(Events.CONTENT_URI, event));
+        List<ShadowContentResolver.NotifiedUri> changes = told.getNotifiedUris().subList(before, told.getNotifiedUris().size());
+        assertEquals("told of one change", 1, changes.size());
+        assertEquals("no sync", 0, changes.get(0).flags & ContentResolver.NOTIFY_SYNC_TO_NETWORK);
+        assertEquals("text " + ServedApp.NAME, ask(true, "events/" + added.getLastPathSegment(), "mutators").rows().get(0).get("mutators"));
+        assertEquals(events + 1, ask(true, "events").rows().size());
+        assertEquals(events, ask(false, "events").rows().size());
+    }
+
+    /** TW2-REV-07: a batch asserts on the rows of the decoy, also of an app with one of the two permissions. */
     private void batchTellsNothing(String denied) throws Exception {
+        event(mCalendar, SECRET, 1, 2);  // one more than in the decoy
         shadowOf(mContext).denyPermissions(denied);
         String before = Twin.database(mProvider.getReadableDatabase());
-        ArrayList<ContentProviderOperation> batch = new ArrayList<>(List.of(
-                ContentProviderOperation.newAssertQuery(Events.CONTENT_URI).withExpectedCount(12345).build(),
-                ContentProviderOperation.newDelete(ContentUris.withAppendedId(Events.CONTENT_URI, 1)).build()));
-        assertEquals(2, ServedApp.as(mProvider, true, () -> mProvider.applyBatch(batch)).length);
+        int events = mPersona.events().size();
+        ContentValues event = values("calendar_id", 1, "title", "x", "dtstart", 5, "dtend", 6, "eventTimezone", "UTC");
+        ServedApp.Door app = new ServedApp.Door(mProvider);
+        String wrong = ServedApp.answer(mProvider, true, () -> app.applyBatch(batch(event, events + 1)));
+        assertTrue(wrong, wrong.startsWith("throws OperationApplicationException"));
+        assertEquals(3, ServedApp.as(mProvider, true, () -> app.applyBatch(batch(event, events))).length);
         assertEquals(before, Twin.database(mProvider.getReadableDatabase()));
     }
 
-    @Test public void readerRunsNoBatch() throws Exception {
+    @Test public void batchOfAReaderTellsNothingReal() throws Exception {
         batchTellsNothing(Manifest.permission.WRITE_CALENDAR);
     }
 
-    @Test public void writerRunsNoBatch() throws Exception {
+    @Test public void batchOfAWriterTellsNothingReal() throws Exception {
         batchTellsNothing(Manifest.permission.READ_CALENDAR);
+    }
+
+    @Test public void decoyIsInMemoryAndBounded() throws Exception {
+        ask(true, "events");
+        ServedApp.inMemoryAndBounded(((CalendarProvider2) ServedApp.made().get(0)).getDatabaseHelper());
     }
 
     /** A decoy that fails is no reason to answer from the real calendar. */
     @Test public void failingDecoyTellsNothingReal() throws Exception {
         assertEquals(null, ask(true, "events").fails());
-        Object decoy = ServedApp.decoys().values().iterator().next();
-        android.database.sqlite.SQLiteDatabase db = decoy instanceof CalendarProvider2 provider ? provider.getWritableDatabase()
-                : (android.database.sqlite.SQLiteDatabase) decoy;
-        db.execSQL("DROP TABLE Events");
+        ((CalendarProvider2) ServedApp.made().get(0)).getWritableDatabase().execSQL("DROP TABLE Events");
         Answer answer = ask(true, "events");
         assertTrue(answer.toString(), answer.fails() != null && answer.fails().startsWith("throws SQLiteException"));
         assertEquals(mPersona.events().size(), ask(false, "events").rows().size());

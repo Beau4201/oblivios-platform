@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Text checks of the provider decoy library: it opens no file and no socket, its only database is in memory, it cannot
-throw while asking for the mode, and the numbers it repeats from system_server are the ones system_server uses.
+"""Text checks of the provider decoy library: it opens no socket, only the surroundings of a decoy know files (in a folder of
+their own, ADR-535; decoy-provider/test runs them), it cannot throw while asking for the mode, and the numbers it repeats from
+system_server are the ones system_server uses.
 An argument names another source directory, to see the check fail on a planted error."""
 import pathlib
 import re
@@ -11,8 +12,11 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "decoy-provider" / "src"
 SERVER = ROOT / "system-server" / "src" / "com" / "android" / "server" / "tripwire"
 
-FORBIDDEN = re.compile(
-    r"java\.io\.|java\.nio\.file|java\.net\.|LocalSocket|openOrCreateDatabase|openDatabase\(|openFileOutput|getDatabasePath")
+SOCKET = r"java\.net\.|LocalSocket"
+FILE = (r"java\.io\.(?!FileNotFoundException)|java\.nio\.file|openOrCreateDatabase|openDatabase\(|openFileOutput"
+        r"|getDatabasePath")
+#: the one source that may know files
+SURROUNDINGS = "DecoyContext.java"
 # constant of TripwireDecoy -> the file of system_server that defines it
 MIRRORED = {
     "SURFACE_PEOPLE": "SurfaceCatalog.java",
@@ -38,7 +42,7 @@ def main():
     client = ""
     for path in sources:
         text = path.read_text(encoding="utf-8")
-        for hit in sorted(set(FORBIDDEN.findall(text))):
+        for hit in sorted(set(re.findall(SOCKET if path.name == SURROUNDINGS else f"{SOCKET}|{FILE}", text))):
             errors.append(f"{path.name}: opens a file or a socket ({hit})")
         if path.name == "TripwireDecoy.java":
             client = text

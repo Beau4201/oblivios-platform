@@ -1,0 +1,586 @@
+From b43c7baa6b96c492ef1a42bdc23b261f0f288680 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 05:22:05 +0100
+Subject: [PATCH] tripwire: put the door before the messages (ADR-535,
+ TW2-REV-49)
+
+A served app writes into message providers of its decoy: the address, the
+count or the error is that of the real ones. The SIM card reads as empty,
+refuses a message as a full one does, and is never touched.
+
+Consumers: hangDoor is called by onCreate of SmsProvider, MmsProvider and
+MmsSmsProvider; databaseOf by getInstanceForCe and getInstanceForDe.
+Same pattern: none, no guard is added or removed.
+Doors: all of ContentInterface through the door; getType keeps the rule of
+ADR-530 for an MMS part.
+Kept: the helper of a decoy lives as long as the decoy.
+Tests: decoy-provider/test/twin.py messages and types.
+Not done: the mutants, three attacks on TW2-REV-49, and a reading of each site
+that selfcheck.py lists.
+---
+ .../providers/telephony/MmsProvider.java      |  38 ++-----
+ .../telephony/MmsSmsDatabaseHelper.java       |  17 ++-
+ .../providers/telephony/MmsSmsProvider.java   |  47 +++-----
+ .../providers/telephony/SmsProvider.java      |  40 +++----
+ .../providers/telephony/TripwireMessages.java | 105 ++++++++----------
+ 5 files changed, 99 insertions(+), 148 deletions(-)
+
+diff --git a/src/com/android/providers/telephony/MmsProvider.java b/src/com/android/providers/telephony/MmsProvider.java
+index be58bf2..a2c3a21 100644
+--- a/src/com/android/providers/telephony/MmsProvider.java
++++ b/src/com/android/providers/telephony/MmsProvider.java
+@@ -72,7 +72,6 @@ import java.io.FileNotFoundException;
+ import java.io.IOException;
+ import java.util.ArrayList;
+ import java.util.List;
+-import java.util.Optional;
+ 
+ /**
+  * The class to provide base facility to access MMS related content,
+@@ -166,6 +165,8 @@ public class MmsProvider extends ContentProvider {
+     @Override
+     public boolean onCreate() {
+         setAppOps(AppOpsManager.OP_READ_SMS, AppOpsManager.OP_WRITE_SMS);
++        // ObliviOS (ADR-535): an app that Tripwire serves is answered by a provider of its decoy
++        TripwireMessages.hangDoor(this, decoy -> decoy.mms);
+         mOpenHelper = MmsSmsDatabaseHelper.getInstanceForCe(getContext());
+         TelephonyBackupAgent.DeferredSmsMmsRestoreService.startIfFilesExist(getContext());
+ 
+@@ -212,13 +213,8 @@ public class MmsProvider extends ContentProvider {
+         long startTime = SystemClock.elapsedRealtime();
+         Cursor cursor = null;
+         try {
+-            // ObliviOS Tripwire (ADR-470): a chosen app reads no real MMS; the decoy has none
+-            Optional<TripwireMessages> decoy = TripwireMessages.served(this);
+-            cursor = decoy.isPresent()
+-                    ? TripwireMessages.ask(this, decoy.get().mms, mms -> mms.queryInternal(
+-                            uri, projection, selection, selectionArgs, sortOrder))
+-                    : queryInternal(
+-                            uri, projection, selection, selectionArgs, sortOrder);
++            cursor = queryInternal(
++                    uri, projection, selection, selectionArgs, sortOrder);
+             int count = 0;
+             if (cursor != null) {
+                 count = cursor.getCount(); // Force evaluation
+@@ -630,11 +626,10 @@ public class MmsProvider extends ContentProvider {
+             case MMS_OUTBOX_ID:
+                 return VND_ANDROID_MMS;
+             case MMS_PART_ID: {
+-                // ObliviOS (ADR-530): the answer for an unused id. The decoy has no MMS part; a caller without
+-                // a name is one that may not read the part, or the system, which asks for an intent of any app.
+-                // Not TripwireDecoy.callingPackage, which has no name for an app with the uid of this provider
+-                // (the MMS service); the provider does not ask itself for a type
+-                if (getCallingPackage() == null || TripwireMessages.served(this).isPresent()) {
++                // ObliviOS (ADR-530): the answer for an unused id. A caller without a name is one that may not read
++                // the part, or the system, which asks for an intent of any app. The provider does not ask itself
++                // for a type
++                if (getCallingPackage() == null) {
+                     return "*/*";
+                 }
+                 Cursor cursor = mOpenHelper.getReadableDatabase().query(
+@@ -669,9 +664,7 @@ public class MmsProvider extends ContentProvider {
+         long startTime = SystemClock.elapsedRealtime();
+         Uri result = null;
+         try {
+-            // ObliviOS Tripwire (ADR-474): what a served app inserts, deletes or updates goes nowhere
+-            result = TripwireMessages.served(this).isPresent()
+-                    ? TripwireMessages.written(uri) : insertInternal(uri, values);
++            result = insertInternal(uri, values);
+             int count = (result != null) ? 1 : 0;
+             ProviderMetricsLogger.logOperationLatency(
+                     getContext(),
+@@ -1075,8 +1068,7 @@ public class MmsProvider extends ContentProvider {
+         long startTime = SystemClock.elapsedRealtime();
+         int result = 0;
+         try {
+-            result = TripwireMessages.served(this).isPresent()
+-                    ? 1 : deleteInternal(uri, selection, selectionArgs);
++            result = deleteInternal(uri, selection, selectionArgs);
+             int count = result;
+             ProviderMetricsLogger.logOperationLatency(
+                     getContext(),
+@@ -1315,8 +1307,7 @@ public class MmsProvider extends ContentProvider {
+         long startTime = SystemClock.elapsedRealtime();
+         int result = 0;
+         try {
+-            result = TripwireMessages.served(this).isPresent()
+-                    ? 1 : updateInternal(uri, values, selection, selectionArgs);
++            result = updateInternal(uri, values, selection, selectionArgs);
+             int count = result;
+             ProviderMetricsLogger.logOperationLatency(
+                     getContext(),
+@@ -1499,13 +1490,6 @@ public class MmsProvider extends ContentProvider {
+ 
+     @Override
+     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+-        // ObliviOS Tripwire (ADR-474): what a served app writes into a part goes nowhere. A read finds no part:
+-        // openFileInternal looks for the file with query(), which is served
+-        if (!mode.equals("r") && sURLMatcher.match(uri) == MMS_PART_ID
+-                && TripwireMessages.served(this).isPresent()) {
+-            return ParcelFileDescriptor.open(new File("/dev/null"),
+-                    ParcelFileDescriptor.parseMode(mode));
+-        }
+         long startTime = SystemClock.elapsedRealtime();
+         ParcelFileDescriptor fd = openFileInternal(uri, mode);
+         ProviderMetricsLogger.logOperationLatency(
+diff --git a/src/com/android/providers/telephony/MmsSmsDatabaseHelper.java b/src/com/android/providers/telephony/MmsSmsDatabaseHelper.java
+index 004c952..5e55b2d 100644
+--- a/src/com/android/providers/telephony/MmsSmsDatabaseHelper.java
++++ b/src/com/android/providers/telephony/MmsSmsDatabaseHelper.java
+@@ -410,7 +410,7 @@ public class MmsSmsDatabaseHelper extends SQLiteOpenHelper {
+         }
+     }
+ 
+-    /** ObliviOS Tripwire (ADR-533): an empty database in memory, for the decoy. */
++    /** ObliviOS (ADR-533): an empty database in memory, for a decoy. */
+     MmsSmsDatabaseHelper(Context context) {
+         super(context, null, null, DATABASE_VERSION);
+         mContext = context;
+@@ -434,6 +434,11 @@ public class MmsSmsDatabaseHelper extends SQLiteOpenHelper {
+      * Returns a singleton helper for the combined MMS and SMS database in device encrypted storage.
+      */
+     /* package */ static synchronized MmsSmsDatabaseHelper getInstanceForDe(Context context) {
++        // ObliviOS (ADR-535): the providers of a decoy, and what works for them, get its database
++        MmsSmsDatabaseHelper decoy = TripwireMessages.databaseOf(context);
++        if (decoy != null) {
++            return decoy;
++        }
+         if (sDeInstance == null) {
+             Context deContext = ProviderUtil.getDeviceEncryptedContext(context);
+             sDeInstance = new MmsSmsDatabaseHelper(deContext, getDbErrorHandler(deContext));
+@@ -446,6 +451,11 @@ public class MmsSmsDatabaseHelper extends SQLiteOpenHelper {
+      * storage. If FBE is not available, use the device encrypted storage instead.
+      */
+     /* package */ static synchronized MmsSmsDatabaseHelper getInstanceForCe(Context context) {
++        // ObliviOS (ADR-535): as above
++        MmsSmsDatabaseHelper decoy = TripwireMessages.databaseOf(context);
++        if (decoy != null) {
++            return decoy;
++        }
+         if (sCeInstance == null) {
+             if (StorageManager.isFileEncrypted()) {
+                 Context ceContext = ProviderUtil.getCredentialEncryptedContext(context);
+@@ -665,11 +675,6 @@ public class MmsSmsDatabaseHelper extends SQLiteOpenHelper {
+         createWordsTables(db);
+         createIndices(db);
+ 
+-        // ObliviOS Tripwire (ADR-533): the decoy in memory has no files, those are the owner's, and nobody is told of it
+-        if (getDatabaseName() == null) {
+-            return;
+-        }
+-
+         clearMmsParts();    // leave no dangling MMS attachments when rebuilding the DB
+ 
+         // if FBE is not supported, or if this onCreate is for CE partition database
+diff --git a/src/com/android/providers/telephony/MmsSmsProvider.java b/src/com/android/providers/telephony/MmsSmsProvider.java
+index 679a403..55763d1 100644
+--- a/src/com/android/providers/telephony/MmsSmsProvider.java
++++ b/src/com/android/providers/telephony/MmsSmsProvider.java
+@@ -63,7 +63,6 @@ import java.util.Arrays;
+ import java.util.HashSet;
+ import java.util.List;
+ import java.util.Locale;
+-import java.util.Optional;
+ import java.util.Set;
+ import java.util.concurrent.TimeUnit;
+ 
+@@ -400,7 +399,7 @@ public class MmsSmsProvider extends ContentProvider {
+         initializeColumnSets();
+     }
+ 
+-    SQLiteOpenHelper mOpenHelper;  // ObliviOS (ADR-533): the decoy sets its own
++    private SQLiteOpenHelper mOpenHelper;
+ 
+     private boolean mUseStrictPhoneNumberComparation;
+ 
+@@ -413,17 +412,14 @@ public class MmsSmsProvider extends ContentProvider {
+     @Override
+     public boolean onCreate() {
+         setAppOps(AppOpsManager.OP_READ_SMS, AppOpsManager.OP_WRITE_SMS);
++        // ObliviOS (ADR-535): an app that Tripwire serves is answered by a provider of its decoy
++        TripwireMessages.hangDoor(this, decoy -> decoy.both);
+         mOpenHelper = MmsSmsDatabaseHelper.getInstanceForCe(getContext());
+-        readPhoneNumberComparation();
+-        TelephonyBackupAgent.DeferredSmsMmsRestoreService.startIfFilesExist(getContext());
+-        return true;
+-    }
+-
+-    /** ObliviOS (ADR-533): the part of the start that the decoy needs too. */
+-    void readPhoneNumberComparation() {
+         mUseStrictPhoneNumberComparation =
+             getContext().getResources().getBoolean(
+                     com.android.internal.R.bool.config_use_strict_phone_number_comparation);
++        TelephonyBackupAgent.DeferredSmsMmsRestoreService.startIfFilesExist(getContext());
++        return true;
+     }
+ 
+     @Override
+@@ -445,12 +441,7 @@ public class MmsSmsProvider extends ContentProvider {
+         sAccessRestricted.set(accessRestricted);
+ 
+         try {
+-            // ObliviOS Tripwire (ADR-470): a chosen app reads the decoy and never the real messages
+-            Optional<TripwireMessages> decoy = TripwireMessages.served(this);
+-            cursor = decoy.isPresent()
+-                    ? TripwireMessages.ask(this, decoy.get().both, both -> both.queryInternal(
+-                            uri, projection, selection, selectionArgs, sortOrder))
+-                    : queryInternal(uri, projection, selection, selectionArgs, sortOrder);
++            cursor = queryInternal(uri, projection, selection, selectionArgs, sortOrder);
+ 
+             if (cursor != null) {
+                 cursor.getCount(); // Force evaluation
+@@ -1756,9 +1747,7 @@ public class MmsSmsProvider extends ContentProvider {
+         long startTime = SystemClock.elapsedRealtime();
+         int result = 0;
+         try {
+-            // ObliviOS Tripwire (ADR-474): what a served app deletes, inserts or updates goes nowhere
+-            result = TripwireMessages.served(this).isPresent()
+-                    ? 1 : deleteInternal(uri, selection, selectionArgs);
++            result = deleteInternal(uri, selection, selectionArgs);
+             ProviderMetricsLogger.logOperationLatency(
+                     getContext(),
+                     ProviderMetricsLogger.OPERATION_DELETE,
+@@ -1877,8 +1866,7 @@ public class MmsSmsProvider extends ContentProvider {
+         long startTime = SystemClock.elapsedRealtime();
+         Uri result = null;
+         try {
+-            result = TripwireMessages.served(this).isPresent()
+-                    ? TripwireMessages.written(uri) : insertInternal(uri, values);
++            result = insertInternal(uri, values);
+             ProviderMetricsLogger.logOperationLatency(
+                     getContext(),
+                     ProviderMetricsLogger.OPERATION_INSERT,
+@@ -1958,8 +1946,7 @@ public class MmsSmsProvider extends ContentProvider {
+         long startTime = SystemClock.elapsedRealtime();
+         int result = 0;
+         try {
+-            result = TripwireMessages.served(this).isPresent()
+-                    ? 1 : updateInternal(uri, values, selection, selectionArgs);
++            result = updateInternal(uri, values, selection, selectionArgs);
+             ProviderMetricsLogger.logOperationLatency(
+                     getContext(),
+                     ProviderMetricsLogger.OPERATION_UPDATE,
+@@ -2155,25 +2142,16 @@ public class MmsSmsProvider extends ContentProvider {
+ 
+     @Override
+     public Bundle call(String method, String arg, Bundle extras) {
+-        // ObliviOS Tripwire (ADR-474, ADR-533): the clean-up of a served app deletes nothing; the decoy has no
+-        // file and restores nothing
+-        final boolean served = TripwireMessages.served(this).isPresent();
+         if (ProviderUtil.isAccessRestricted(
+                 getContext(), getCallingPackage(), Binder.getCallingUid())) {
+             return null;
+         }
+         if (METHOD_IS_RESTORING.equals(method)) {
+             Bundle result = new Bundle();
+-            result.putBoolean(IS_RESTORING_KEY, !served && TelephonyBackupAgent.getIsRestoring());
++            result.putBoolean(IS_RESTORING_KEY, isRestoring());
+             return result;
+         } else if (METHOD_GARBAGE_COLLECT.equals(method)) {
+             Bundle result = new Bundle();
+-            if (served) {
+-                result.putInt(MmsPartsCleanup.PART_FILE_COUNT, 0);
+-                result.putInt(MmsPartsCleanup.PART_TABLE_ENTRY_COUNT, 0);
+-                result.putInt(MmsPartsCleanup.DELETED_COUNT, 0);
+-                return result;
+-            }
+             boolean doDelete = TextUtils.equals(DO_DELETE, arg);
+             MmsPartsCleanup.cleanupDanglingParts(getContext(), doDelete, result);
+             return result;
+@@ -2181,4 +2159,9 @@ public class MmsSmsProvider extends ContentProvider {
+         Log.w(LOG_TAG, "Ignored unsupported " + method + " call");
+         return null;
+     }
++
++    /** ObliviOS (ADR-535): one state for the whole process, so a decoy answers for it apart. */
++    boolean isRestoring() {
++        return TelephonyBackupAgent.getIsRestoring();
++    }
+ }
+diff --git a/src/com/android/providers/telephony/SmsProvider.java b/src/com/android/providers/telephony/SmsProvider.java
+index 451eb7b..df40b91 100644
+--- a/src/com/android/providers/telephony/SmsProvider.java
++++ b/src/com/android/providers/telephony/SmsProvider.java
+@@ -70,7 +70,6 @@ import com.android.internal.telephony.util.TelephonyUtils;
+ import java.util.ArrayList;
+ import java.util.HashMap;
+ import java.util.List;
+-import java.util.Optional;
+ import java.util.concurrent.Executor;
+ import java.util.concurrent.Executors;
+ import java.util.concurrent.TimeUnit;
+@@ -203,6 +202,8 @@ public class SmsProvider extends ContentProvider {
+     @Override
+     public boolean onCreate() {
+         setAppOps(AppOpsManager.OP_READ_SMS, AppOpsManager.OP_WRITE_SMS);
++        // ObliviOS (ADR-535): an app that Tripwire serves is answered by a provider of its decoy
++        TripwireMessages.hangDoor(this, decoy -> decoy.sms);
+         // So we have two database files. One in de, one in ce. Here only "raw" table is in
+         // mDeOpenHelper, other tables are all in mCeOpenHelper.
+         mDeOpenHelper = MmsSmsDatabaseHelper.getInstanceForDe(getContext());
+@@ -247,12 +248,7 @@ public class SmsProvider extends ContentProvider {
+         long startTime = SystemClock.elapsedRealtime();
+         Cursor cursor = null;
+         try {
+-            // ObliviOS Tripwire (ADR-470): a chosen app reads the decoy and never the real messages
+-            Optional<TripwireMessages> decoy = TripwireMessages.served(this);
+-            cursor = decoy.isPresent()
+-                    ? TripwireMessages.ask(this, decoy.get().sms, sms -> sms.queryInternal(
+-                            url, projectionIn, selection, selectionArgs, sort))
+-                    : queryInternal(url, projectionIn, selection, selectionArgs, sort);
++            cursor = queryInternal(url, projectionIn, selection, selectionArgs, sort);
+             int count = 0;
+             if (cursor != null) {
+                 count = cursor.getCount(); // Force evaluation
+@@ -768,11 +764,19 @@ public class SmsProvider extends ContentProvider {
+         return cursor;
+     }
+ 
+-    /** ObliviOS (ADR-533): the SIM card is no part of the database, so the decoy answers for it apart. */
++    // ObliviOS (ADR-535): the SIM card is no part of the database, so a decoy answers for it apart
+     List<SmsMessage> getMessagesFromIcc(SmsManager smsManager) {
+         return smsManager.getMessagesFromIcc();
+     }
+ 
++    boolean copyMessageToIcc(SmsManager smsManager, SmsMessage.SubmitPdu pdu, int status) {
++        return smsManager.copyMessageToIcc(pdu.encodedScAddress, pdu.encodedMessage, status);
++    }
++
++    boolean deleteMessageFromIcc(SmsManager smsManager, int messageIndex) {
++        return smsManager.deleteMessageFromIcc(messageIndex);
++    }
++
+     private void constructQueryForBox(SQLiteQueryBuilder qb, int type, String smsTable,
+         boolean canReadRestrictedMessages) {
+         constructQueryForAllSms(qb, smsTable, canReadRestrictedMessages);
+@@ -858,10 +862,6 @@ public class SmsProvider extends ContentProvider {
+ 
+     @Override
+     public int bulkInsert(@NonNull Uri url, @NonNull ContentValues[] values) {
+-        // ObliviOS Tripwire (ADR-474): what a served app writes goes nowhere
+-        if (TripwireMessages.served(this).isPresent()) {
+-            return values.length;
+-        }
+         final int callerUid = Binder.getCallingUid();
+         final UserHandle callerUserHandle = Binder.getCallingUserHandle();
+         final String callerPkg = getCallingPackage();
+@@ -892,8 +892,7 @@ public class SmsProvider extends ContentProvider {
+         long startTime = SystemClock.elapsedRealtime();
+         Uri result = null;
+         try {
+-            result = TripwireMessages.served(this).isPresent()
+-                    ? TripwireMessages.written(url) : insertInternal(url, initialValues);
++            result = insertInternal(url, initialValues);
+             int count = (result != null) ? 1 : 0;
+             ProviderMetricsLogger.logOperationLatency(
+                     getContext(),
+@@ -1390,8 +1389,7 @@ public class SmsProvider extends ContentProvider {
+         // Use phone app permissions to avoid UID mismatch in AppOpsManager.noteOp() call.
+         long token = Binder.clearCallingIdentity();
+         try {
+-            return smsManager.copyMessageToIcc(
+-                    smsPdu.encodedScAddress, smsPdu.encodedMessage, status);
++            return copyMessageToIcc(smsManager, smsPdu, status);
+         } finally {
+             Binder.restoreCallingIdentity(token);
+         }
+@@ -1402,8 +1400,7 @@ public class SmsProvider extends ContentProvider {
+         long startTime = SystemClock.elapsedRealtime();
+         int result = 0;
+         try {
+-            result = TripwireMessages.served(this).isPresent()
+-                    ? 1 : deleteInternal(url, where, whereArgs);
++            result = deleteInternal(url, where, whereArgs);
+             int count = result;
+             ProviderMetricsLogger.logOperationLatency(
+                     getContext(),
+@@ -1641,7 +1638,7 @@ public class SmsProvider extends ContentProvider {
+         // Use phone app permissions to avoid UID mismatch in AppOpsManager.noteOp() call.
+         long token = Binder.clearCallingIdentity();
+         try {
+-            return smsManager.deleteMessageFromIcc(messageIndex);
++            return deleteMessageFromIcc(smsManager, messageIndex);
+         } finally {
+             Binder.restoreCallingIdentity(token);
+         }
+@@ -1666,7 +1663,7 @@ public class SmsProvider extends ContentProvider {
+             int maxIndex = smsManager.getSmsCapacityOnIcc();
+             // messageIndex is 1-based index of the message in the ICC.
+             for (int messageIndex = 1; messageIndex <= maxIndex; messageIndex++) {
+-                if (smsManager.deleteMessageFromIcc(messageIndex)) {
++                if (deleteMessageFromIcc(smsManager, messageIndex)) {
+                     deletedCnt++;
+                 } else {
+                     Log.e(TAG, "Fail to delete SMS at index " + messageIndex
+@@ -1684,8 +1681,7 @@ public class SmsProvider extends ContentProvider {
+         long startTime = SystemClock.elapsedRealtime();
+         int result = 0;
+         try {
+-            result = TripwireMessages.served(this).isPresent()
+-                    ? 1 : updateInternal(url, values, where, whereArgs);
++            result = updateInternal(url, values, where, whereArgs);
+             int count = result;
+             ProviderMetricsLogger.logOperationLatency(
+                     getContext(),
+diff --git a/src/com/android/providers/telephony/TripwireMessages.java b/src/com/android/providers/telephony/TripwireMessages.java
+index 11acf1e..9981280 100644
+--- a/src/com/android/providers/telephony/TripwireMessages.java
++++ b/src/com/android/providers/telephony/TripwireMessages.java
+@@ -6,36 +6,32 @@ package com.android.providers.telephony;
+ 
+ import android.Manifest;
+ import android.content.ContentProvider;
+-import android.content.ContentUris;
+ import android.content.Context;
+-import android.database.Cursor;
++import android.content.pm.ProviderInfo;
+ import android.database.sqlite.SQLiteDatabase;
+-import android.net.Uri;
+-import android.os.Binder;
++import android.os.Bundle;
+ import android.telephony.SmsManager;
+ import android.telephony.SmsMessage;
+ 
++import org.oblivios.decoy.content.TripwirePersona;
++import org.oblivios.tripwire.decoy.DecoyContext;
+ import org.oblivios.tripwire.decoy.TripwireDecoy;
++import org.oblivios.tripwire.decoy.TripwireDoor;
+ 
+ import java.util.List;
+-import java.util.Optional;
+-import java.util.concurrent.atomic.AtomicLong;
+ import java.util.function.Function;
+ 
+ /**
+- * ObliviOS Tripwire (ADR-470, ADR-533): the messages of the decoy, which has none: a second provider of
+- * each kind over one empty database in memory. They are asked with the code that answers from the real
+- * messages, so both answer alike. They start nothing: no receiver, no service, no file.
++ * ObliviOS (ADR-535): the message providers of one served app, over one database of their own, in
++ * memory. It is empty at first (ADR-470). So a column, a filter, a write or an error cannot differ
++ * from a real one, and nothing that the app asks or writes reaches the messages of the owner.
+  */
+ final class TripwireMessages {
+-    // the row ids a served app is told it has written
+-    private static final AtomicLong sWritten = new AtomicLong();
+-
+     final SmsProvider sms;
+     final MmsProvider mms;
+     final MmsSmsProvider both;
+ 
+-    private TripwireMessages(Context context) {
++    private TripwireMessages(DecoyContext context, TripwirePersona persona) {
+         MmsSmsDatabaseHelper messages = new MmsSmsDatabaseHelper(context) {
+             @Override
+             public SQLiteDatabase getWritableDatabase() {
+@@ -43,73 +39,60 @@ final class TripwireMessages {
+                 return getReadableDatabase();
+             }
+         };
++        TripwireDecoy.bounded(messages.getReadableDatabase());
++        context.share(messages);
++        // The SIM card holds the owner's messages. This one is empty, and full for a new message.
+         sms = new SmsProvider() {
+             @Override
+-            public boolean onCreate() {
+-                mCeOpenHelper = messages;
+-                mDeOpenHelper = messages;
+-                return true;
++            List<SmsMessage> getMessagesFromIcc(SmsManager smsManager) {
++                return List.of();
+             }
+ 
+-            /** The SIM card holds the owner's messages: a served app is told what an empty one tells it. */
+             @Override
+-            List<SmsMessage> getMessagesFromIcc(SmsManager smsManager) {
+-                return List.of();
++            boolean copyMessageToIcc(SmsManager smsManager, SmsMessage.SubmitPdu pdu, int status) {
++                return false;
+             }
+-        };
+-        mms = new MmsProvider() {
++
+             @Override
+-            public boolean onCreate() {
+-                mOpenHelper = messages;
++            boolean deleteMessageFromIcc(SmsManager smsManager, int messageIndex) {
+                 return true;
+             }
+         };
++        mms = new MmsProvider();
+         both = new MmsSmsProvider() {
++            /** Whether the owner's messages are being restored is not told. */
+             @Override
+-            public boolean onCreate() {
+-                mOpenHelper = messages;
+-                readPhoneNumberComparation();
+-                return true;
++            boolean isRestoring() {
++                return false;
+             }
+         };
+-        for (ContentProvider provider : List.of(sms, mms, both)) {
+-            provider.attachInfo(context, null);
+-        }
++        attach(context, sms, "sms");
++        attach(context, mms, "mms");
++        attach(context, both, "mms-sms");
+     }
+ 
+-    /**
+-     * The decoy that answers this caller in place of the messages, or empty when the call goes on as today.
+-     * Counts one served call. The permission is the one that reads messages for a write too: the manifest of the
+-     * providers has no write permission, and an app that may write a message may read it.
+-     */
+-    static Optional<TripwireMessages> served(ContentProvider provider) {
+-        // ObliviOS (ADR-470): the provider also queries itself under its own identity (TW2-REV-07)
+-        String caller = TripwireDecoy.callingPackage(provider);
+-        if (caller == null) {
+-            return Optional.empty();
+-        }
+-        Context context = provider.getContext();
+-        Optional<TripwireMessages> decoy = TripwireDecoy.forCaller(context, TripwireMessages.class,
+-                persona -> new TripwireMessages(context), Manifest.permission.READ_SMS);
+-        if (decoy.isPresent()) {
+-            TripwireDecoy.report(Binder.getCallingUid(), caller, TripwireDecoy.CHANNEL_MESSAGES);
+-        }
+-        return decoy;
++    private static void attach(DecoyContext context, ContentProvider provider, String authority) {
++        context.answer(provider, authority);
++        ProviderInfo info = new ProviderInfo();
++        info.authority = authority;
++        provider.attachInfo(context, info);
+     }
+ 
+-    /** Asks the decoy as the app that asked the real provider: what an app may see depends on which one it is. */
+-    static <P extends ContentProvider> Cursor ask(P real, P decoy, Function<P, Cursor> question) {
+-        ContentProvider.CallingIdentity caller = real.clearCallingIdentity();
+-        decoy.restoreCallingIdentity(caller);
+-        try {
+-            return question.apply(decoy);
+-        } finally {
+-            real.restoreCallingIdentity(caller);
+-        }
++    /** The database of the decoy whose surroundings these are, or null for the phone itself. */
++    static MmsSmsDatabaseHelper databaseOf(Context context) {
++        return context instanceof DecoyContext
++                ? (MmsSmsDatabaseHelper) ((DecoyContext) context).shared() : null;
+     }
+ 
+-    /** The success a served app is told after a write that changed nothing (ADR-474). */
+-    static Uri written(Uri uri) {
+-        return ContentUris.withAppendedId(uri, sWritten.incrementAndGet());
++    /**
++     * The door of one of the providers; an app that is served has one decoy for all of them. The
++     * permission is the one that reads messages for a write too: the manifest of the providers has no
++     * write permission, and an app that may write a message may read it.
++     */
++    static void hangDoor(ContentProvider real,
++            Function<TripwireMessages, ContentProvider> decoy) {
++        TripwireDoor.hang(real, TripwireDecoy.CHANNEL_MESSAGES, Manifest.permission.READ_SMS,
++                Manifest.permission.READ_SMS, () -> TripwireMessages.class,
++                TripwireMessages::new, decoy);
+     }
+ }
+-- 
+2.47.3
+

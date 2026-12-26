@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Mutation check of the decoy people, calls, calendar and messages (ADR-533) and of what the real providers tell of a row
-(ADR-530): each mutant changes one place of a patched provider, and a test of twin.py has to fail on it. It needs what twin.py needs.
+"""Mutation check of the door and the decoys behind it (ADR-535) and of what the real providers tell of a row (ADR-530): each
+mutant changes one place of a patched provider or of the library, and a test of twin.py has to fail on it. It needs what
+twin.py needs.
 
   twin_mutate.py            every mutant
   twin_mutate.py messages   those of one word of twin.py
@@ -14,37 +15,90 @@ import twin
 from twin import real
 
 PACKAGE = "com/android/providers/contacts/"
-CONTACTS = PACKAGE + "ContactsProvider2.java"
-PEOPLE = PACKAGE + "TripwirePeople.java"
-OLD_API = PACKAGE + "LegacyApiSupport.java"
-DIRECTORIES = PACKAGE + "ContactDirectoryManager.java"
-INDEX = PACKAGE + "SearchIndexManager.java"
-LOG = PACKAGE + "CallLogProvider.java"
-PLACES = PACKAGE + "CallComposerLocationProvider.java"
-CALLS = PACKAGE + "TripwireCallLog.java"
-CALENDARS = "com/android/providers/calendar/CalendarProvider2.java"
+CONTACTS, PEOPLE, OLD_API, DIRECTORIES, PLACES, CALLS = (f"{PACKAGE}{name}.java" for name in (
+    "ContactsProvider2", "TripwirePeople", "LegacyApiSupport", "ContactDirectoryManager", "CallComposerLocationProvider",
+    "TripwireCallLog"))
 CALENDAR = "com/android/providers/calendar/TripwireCalendar.java"
 SMS, MMS, THREADS, DATABASE, MESSAGES = (f"com/android/providers/telephony/{name}.java" for name in (
     "SmsProvider", "MmsProvider", "MmsSmsProvider", "MmsSmsDatabaseHelper", "TripwireMessages"))
-#: an absolute path: the library is no part of the provider
-LIBRARY = str(real.DECOY / "src/org/oblivios/tripwire/decoy/TripwireDecoy.java")
+#: absolute paths: the library is no part of the provider
+LIBRARY, DOOR, CONTEXT = (str(real.DECOY / f"src/org/oblivios/tripwire/decoy/{name}.java") for name in (
+    "TripwireDecoy", "TripwireDoor", "DecoyContext"))
 
 JOBS = 5  # each holds up to 1 GB
 
 TYPES = ".*Types?.*|nobody.*"
 SAME = "everyAddress.*|sameQuestions.*"
+WRITES = "sameWrites|written.*"
+OUTSIDE = "nothing.*|" + WRITES
 
 #: provider, file, the tests that see it, what it breaks, the text, the text of the mutant
 MUTANTS = [
-    ("people", CONTACTS, TYPES, "a served app is told the real row", "if (decoy.isPresent()) {\n                    return decoy",
-     "if (false) {\n                    return decoy"),
-    ("people", CONTACTS, TYPES, "a served app is told the real row by the old way",
-     "&& tripwireDecoy(READ_PERMISSION).isPresent()) {\n                    return null;",
-     "&& false) {\n                    return null;"),
-    ("people", CONTACTS, TYPES, "nobody is told a row by the old way", "if (LegacyApiSupport.isTypeOfRow(uri)\n"
-     "                        && tripwireDecoy(READ_PERMISSION).isPresent()) {", "if (LegacyApiSupport.isTypeOfRow(uri)) {"),
-    ("people", CONTACTS, TYPES, "a served app is told no type by the old way", "if (LegacyApiSupport.isTypeOfRow(uri)\n"
-     "                        && tripwireDecoy", "if (tripwireDecoy"),
+    # the door: every method of it goes to the decoy, with the permission of that method
+    *(("door", DOOR, "everyMethod.*", f"door: {method} of a served app goes to the real provider", f"ask(provider -> provider.{method}(",
+       f"ask(provider -> mReal.{method}(") for method in ("query", "getType", "getStreamTypes", "canonicalize", "uncanonicalize", "refresh", "insert",
+                                                         "bulkInsert", "delete", "update", "openFile", "openAssetFile", "openTypedAssetFile", "applyBatch", "call")),
+    *(("door", DOOR, "everyMethod.*", f"door: {method} by another permission", f"{asked}, {right});", f"{asked}, {wrong});")
+      for asks, right, wrongs in (
+          ((("query", "queryArgs, cancellationSignal)"), ("getType", "getType(uri)"), ("getStreamTypes", "getStreamTypes(uri, mimeTypeFilter)"),
+            ("canonicalize", ".canonicalize(uri)"), ("uncanonicalize", ".uncanonicalize(uri)"),
+            ("refresh", "refresh(uri, extras, cancellationSignal)"), ("openTypedAssetFile", "opts, signal)")), "mRead", ("mWrite",)),
+          ((("insert", ".insert(uri, initialValues, extras)"), ("bulkInsert", "bulkInsert(uri, initialValues)"), ("delete", "delete(uri, extras)"),
+            ("update", "update(uri, values, extras)")), "mWrite", ("mRead",)),
+          ((("applyBatch", "applyBatch(authority, operations)"), ("call", "call(authority, method, arg, extras)")), "mRead, mWrite", ("mRead", "mWrite")))
+      for method, asked in asks for wrong in wrongs),
+    ("door", DOOR, "everyMethod.*", "door: a file is opened by the other permission", "mode.contains(\"w\") ? mWrite : mRead",
+     "mode.contains(\"w\") ? mRead : mWrite"),
+    ("door", DOOR, "everyMethod.*", "door: the check of a grant is asked to the decoy", "return mReal.checkUriPermission(uri, uid, modeFlags);",
+     "return ask(provider -> provider.checkUriPermission(uri, uid, modeFlags), mRead);"),
+    ("door", LIBRARY, "neighbour.*", "door: the neighbour is served", "if (uid == Process.myUid() || UserHandle", "if (UserHandle"),
+    ("door", LIBRARY, "neighbour.*", "door: the system is served",
+     "if (uid == Process.myUid() || UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {", "if (uid == Process.myUid()) {"),
+    ("people", DOOR, "everyAddress.*", "door: nobody is told of a served call",
+     "TripwireDecoy.report(Binder.getCallingUid(), app, mChannel);", ""),
+    ("calendar", DOOR, WRITES, "door: the decoy does not know who asks", "decoy.restoreCallingIdentity(caller);", ""),
+    ("people", DOOR, "sameCalls|accounts.*", "door: the app of an account is not known", "DecoyContext.sApp.set(app);", ""),
+    ("door", DOOR, "callerIs.*", "door: the thread keeps the app for the decoy", "decoy.clearCallingIdentity();", ""),
+    ("door", DOOR, "callerIs.*", "door: the provider forgets who asks", "mReal.restoreCallingIdentity(caller);", ""),
+    ("messages", DOOR, "folder.*", "door: the folders of an earlier process stay", "DecoyContext.sweep(real.getContext());", ""),
+
+    # what a decoy has around it
+    ("messages", CONTEXT, "folder.*", "around: a folder in use is removed", "if (!sFolders.contains(folder)) {", "if (true) {"),
+    ("people", CONTEXT, "another.*|unfinished.*", "around: the folder of a dropped decoy stays",
+     "FileUtils.deleteContentsAndDir(mFolder);\n        sFolders", "sFolders"),
+    ("people", CONTEXT, "nothing.*", "around: the making of a decoy is told", "if (mDecoy.mFilled) {", "if (true) {"),
+    ("people", CONTEXT, WRITES, "around: a change of the app is not told", "if (mDecoy.mFilled) {", "if (false) {"),
+    ("people", CONTEXT, WRITES, "around: a change of the app starts a sync", "flags & ~NOTIFY_SYNC_TO_NETWORK", "flags"),
+    ("people", CONTEXT, "sameFiles|filesOf.*", "around: the decoy asks the phone for its own rows",
+     "ContentProvider provider = name == null ? null : mDecoy.mProviders.get(name);", "ContentProvider provider = null;"),
+    ("people", CONTEXT, "filesOf.*|nothing.*", "around: the files of the owner", "return folder(\"files\");", "return super.getFilesDir();"),
+    ("messages", CONTEXT, "nothing.*|messageOf.*", "around: the attachments of the owner", "return folder(\"app_\" + name);",
+     "return super.getDir(name, mode);"),
+    ("people", CONTEXT, "letters.*", "around: the preferences of the owner",
+     "super.getSharedPreferences(new File(folder(\"shared_prefs\"), name + \".xml\"), mode)", "super.getSharedPreferences(name, mode)"),
+    ("messages", CONTEXT, "nothing.*", "around: a receiver that keeps the decoy",
+     "IntentFilter filter) {\n        return null;", "IntentFilter filter) {\n        return super.registerReceiver(receiver, filter);"),
+    ("messages", CONTEXT, "nothing.*", "around: a service for the decoy", "public ComponentName startService(Intent service) {\n        return null;",
+     "public ComponentName startService(Intent service) {\n        return super.startService(service);"),
+    ("messages", CONTEXT, "sameWrites|appFor.*", "around: a broadcast of the decoy", "public void sendBroadcast(Intent intent) {}",
+     "public void sendBroadcast(Intent intent) { super.sendBroadcast(intent); }"),
+    ("people", CONTEXT, "sameCalls|accounts.*", "around: the accounts of the owner", "if (type.packageName.equals(app)) {", "if (true) {"),
+    ("people", CONTEXT, "work.*|filesOf.*", "around: the work profile", "users.removeIf(user -> user.id != UserHandle.myUserId());", ""),
+    ("calendar", CONTEXT, "calendarOf.*", "around: the work profile of the calendar", "users.removeIf(user -> user.id != UserHandle.myUserId());", ""),
+    ("people", CONTEXT, "parent.*", "around: the parent of a profile", "public UserInfo getProfileParent(int userId) {\n            return null;",
+     "public UserInfo getProfileParent(int userId) {\n            return super.getProfileParent(userId);"),
+
+    # which decoy an app gets
+    ("people", LIBRARY, "another.*", "kept: one decoy for every app", "Arrays.asList(source, seed, ", "Arrays.asList(source, "),
+    ("people", LIBRARY, "sameAnswers.*|newRule.*", "kept: one decoy for every source", "Arrays.asList(source, seed, ", "Arrays.asList(seed, "),
+    ("people", LIBRARY, "another.*", "kept: decoys without end", "if (sDecoys.size() > MAX_DECOYS) {", "if (false) {"),
+    ("people", LIBRARY, "another.*", "kept: the folder of the oldest", "dropped.forEach(Kept::remove);", ""),
+    ("people", LIBRARY, WRITES, "kept: a new decoy for every question", "if (kept.decoy == null) {", "if (true) {"),
+    ("people", LIBRARY, "unfinished.*", "kept: the folder of one that failed", "if (mContext == null) {\n                    context.remove();",
+     "if (false) {\n                    context.remove();"),
+    ("messages", LIBRARY, "fullDecoy.*", "kept: an app fills the memory", "database.setMaximumSize(MAX_BYTES);", ""),
+
+    # the people
     ("people", CONTACTS, TYPES, "the system is told the row", "(match == DATA_ID || LegacyApiSupport.isTypeOfRow(uri))",
      "LegacyApiSupport.isTypeOfRow(uri)"),
     ("people", CONTACTS, TYPES, "the system is told the row by the old way", "(match == DATA_ID || LegacyApiSupport.isTypeOfRow(uri))",
@@ -56,108 +110,59 @@ MUTANTS = [
     ("people", CONTACTS, TYPES, "no app is told a row", "getCallingPackage() == null && (match == DATA_ID", "(match == DATA_ID"),
     ("people", OLD_API, TYPES, "contact_methods/# is no row", "match == CONTACTMETHODS_ID || match", "match"),
     ("people", OLD_API, TYPES, "people/#/contact_methods/# is no row", " || match == PEOPLE_CONTACTMETHODS_ID;", ";"),
-
-    ("people", CONTACTS, "profile.*", "the profile of the owner answers",
-     "if (decoy != null) {\n            switchToTripwire(decoy.profile()", "if (false) {\n            switchToTripwire(decoy.profile()"),
-    ("people", CONTACTS, "people.*", "the people of the owner answer",
-     "if (decoy != null) {\n            switchToTripwire(decoy.contacts", "if (false) {\n            switchToTripwire(decoy.contacts"),
-    ("people", CONTACTS, "people.*", "the owner's people are suggested", "mAggregator.set(mode.aggregator());",
-     "mAggregator.set(mContactAggregator);"),
-    ("people", CONTACTS, "failing.*|letters.*", "the thread stays with the decoy", "mTripwirePeople.remove();", ""),
-    ("people", CONTACTS, "failing.*|letters.*", "the thread keeps the database of the decoy",
-     "mTripwirePeople.remove();\n            switchToContactMode();", "mTripwirePeople.remove();"),
-    ("people", CONTACTS, "work.*", "the work profile is asked", "mTripwirePeople.get() != null ? -1 :", "false ? -1 :"),
-    ("people", CONTACTS, "parent.*", "the parent is asked", "return mTripwirePeople.get() == null &&", "return true &&"),
-    ("people", CONTACTS, "directory.*", "a directory of the owner is asked",
-     "if (mTripwirePeople.get() != null) {\n            // ObliviOS (ADR-533): the decoy has no directory",
-     "if (false) {\n            // ObliviOS (ADR-533): the decoy has no directory"),
-    ("people", CONTACTS, "status.*", "the state of the real people is told",
-     "if (mTripwirePeople.get() != null) {\n                    // ObliviOS (ADR-533): the state",
-     "if (false) {\n                    // ObliviOS (ADR-533): the state"),
-    ("people", CONTACTS, "people.*", "the old way answers from the owner", "(decoy == null ? mLegacyApiSupport : decoy.legacy)",
-     "(true ? mLegacyApiSupport : decoy.legacy)"),
-    ("people", CONTACTS, "letters.*", "the letters are those of another list",
-     "if (mTripwirePeople.get() != null) {\n            // ObliviOS (ADR-533): the cache",
-     "if (false) {\n            // ObliviOS (ADR-533): the cache"),
-    ("people", CONTACTS, "sameQuestions.*", "an order without letters is answered",
-     "((AbstractCursor) cursor).setExtras(FastScrollingIndexCache.buildExtraBundle(\n"
-     "                    bundle.getStringArray(Contacts.EXTRA_ADDRESS_BOOK_INDEX_TITLES),\n"
-     "                    bundle.getIntArray(Contacts.EXTRA_ADDRESS_BOOK_INDEX_COUNTS)));\n            return;",
-     "((AbstractCursor) cursor).setExtras(bundle);\n            return;"),
-    ("people", CONTACTS, "sameAnswers.*", "a decoy keeps the letters of another language",
-     "List.of(ContactLocaleUtils.getInstance(),", "List.of(\"\","),
-    ("people", CONTACTS, "newRule.*", "a decoy keeps an old rule for numbers",
-     "mContactsHelper.getUseStrictPhoneNumberComparisonParameter()),\n                persona", "\"\"),\n                persona"),
-
+    ("people", CONTACTS, "firstQuestion.*", "a question before the provider is ready", "                    waitForAccess(mReadAccessLatch);\n"
+     "                    return TripwirePeople", "                    return TripwirePeople"),
     ("people", DIRECTORIES, SAME, "no default directory", "db) {\n        insertDefaultDirectory(db);\n        insertLocalInv",
      "db) {\n        insertLocalInv"),
     ("people", DIRECTORIES, SAME, "no directory for hidden people",
      "db) {\n        insertDefaultDirectory(db);\n        insertLocalInvisibleDirectory(db);\n    }\n\n    private",
      "db) {\n        insertDefaultDirectory(db);\n    }\n\n    private"),
-    ("people", INDEX, SAME, "the index of the owner is written", "mDbHelper = dbHelper;",
-     "mDbHelper = (ContactsDatabaseHelper) contactsProvider.getDatabaseHelper();"),
-
-    ("people", PEOPLE, "people.*", "the old API reads the owner", "new LegacyApiSupport(context, helper,",
-     "new LegacyApiSupport(context, real,"),
-    ("people", PEOPLE, "people.*|nothing.*", "the aggregator reads the owner", "new ContactAggregator2(provider, helper,",
-     "new ContactAggregator2(provider, real,"),
+    ("people", PEOPLE, "scopes.*", "an app with Contact Scopes gets the decoy", "CONTACT_SCOPES_ENABLED) ? null", "CONTACT_SCOPES_ENABLED) ? \"\""),
+    ("people", PEOPLE, "sameAnswers.*", "a decoy keeps the letters of another language", "List.of(ContactLocaleUtils.getInstance(),",
+     "List.of(\"\","),
+    ("people", PEOPLE, "newRule.*", "a decoy keeps an old rule for numbers", "real.getUseStrictPhoneNumberComparisonParameter());", "\"\");"),
+    ("people", PEOPLE, "letters.*", "the letters are those of another list",
+     "return new FastScrollingIndexCache(context.getSharedPreferences(\"LetterCountCache\", 0));",
+     "return super.newFastScrollingIndexCache(context);"),
     ("people", PEOPLE, "sameAnswersInOther.*", "a lookup key of the language of the phone",
-     "keepLanguage(sb, displayName, persona.country());", ""),
-    ("calls", CALLS, "sameAnswersInOther.*", "a lookup key of the language of the phone in a call",
-     "TripwirePeople.keepLanguage(key, person.label(), country);", ""),
+     "keepLanguage(sb, displayName, mPersona.country());", ""),
+    ("people", PEOPLE, "writtenPersonHas.*", "a written person has a key of the persona", "if (!mFilled) {", "if (true) {"),
     ("people", PEOPLE, "lookupKey.*", "a lookup key of any language", "new ULocale(\"und_\" + country)", "new ULocale(\"und\")"),
-    ("people", PEOPLE, SAME, "an account", "AccountWithDataSet.LOCAL", "new AccountWithDataSet(\"a\", \"b\", null)"),
     ("people", PEOPLE, "numbers.*", "a number of the country where the phone is",
-     "phone.put(Phone.NORMALIZED_NUMBER, person.numbers().get(0).e164());", ""),
-    ("people", PEOPLE, SAME, "a number without a type", "phone.put(Phone.TYPE, Phone.TYPE_HOME);", ""),
-    ("people", PEOPLE, "sameNames.*", "no contact of its own before it is joined", "contacts.aggregator.onRawContactInsert(transaction, db, id);", ""),
-    ("people", PEOPLE, SAME, "nothing to sync", "SET dirty = 1, version = version + 1 WHERE", "SET dirty = 0 WHERE"),
-    ("people", PEOPLE, SAME, "one version", "SET dirty = 1, version = version + 1 WHERE", "SET dirty = 1 WHERE"),
-    ("people", PEOPLE, "sameNames.*", "no aggregation",
-     "contacts.aggregator.aggregateInTransaction(transaction, db);", ""),
+     ".withValue(Phone.NORMALIZED_NUMBER, person.numbers().get(0).e164())", ""),
+    ("people", PEOPLE, SAME, "a number without a type", ".withValue(Phone.TYPE, Phone.TYPE_HOME)", ""),
     ("people", PEOPLE, SAME, "changed when the app asked", "changed.add(person.changed().toEpochMilli());",
      "changed.add(person.changed().toEpochMilli()); if (true) continue;"),
     ("people", PEOPLE, "sameNames.*", "a contact of the same name changed when the app asked",
-     "WHERE contact_last_updated_timestamp NOT IN (\"\n                        + TextUtils.join(\",\", changed) + \")\",",
-     "WHERE _id = (SELECT contact_id FROM raw_contacts WHERE _id = \" + id + \")\","),
-    ("people", PEOPLE, SAME, "nobody is found by a name",
-     "new SearchIndexManager(mProvider, helper).updateIndexForRawContacts(-1);", ""),
+     "WHERE contact_last_updated_timestamp NOT IN (\"\n                    + TextUtils.join(\",\", changed) + \")\",",
+     "WHERE _id = (SELECT max(_id) FROM contacts)\","),
     ("people", PEOPLE, "nothing.*", "a broadcast for the decoy", "protected void postOnCreate() {}",
-     "protected void postOnCreate() { super.postOnCreate(); }"),
+     "protected void postOnCreate() { android.app.ActivityThread.currentApplication().sendBroadcast(new android.content.Intent(\"made\")); }"),
     ("people", PEOPLE, "sameQuestions.*", "a database made when the app asked", "String.valueOf(mCreated)",
      "String.valueOf(System.currentTimeMillis())"),
     ("people", PEOPLE, "nothing.*", "a listener that keeps the decoy", "protected void startListeningToDeviceConfigUpdates() {}",
      "protected void startListeningToDeviceConfigUpdates() { super.startListeningToDeviceConfigUpdates(); }"),
     ("people", PEOPLE, "newRule.*", "another rule for numbers", "            super.updateUseStrictPhoneNumberComparison();\n", ""),
-    ("people", PEOPLE, "numbers.*", "a country of its own", "return mReal.getCurrentCountryIso();",
-     "return super.getCurrentCountryIso();"),
+    ("people", PEOPLE, "numbers.*", "a country of its own", "return mReal.getCurrentCountryIso();", "return super.getCurrentCountryIso();"),
+    ("people", PEOPLE, "parent.*", "the parent is asked", "isContactSharingEnabledForCloneProfile() {\n        return false;",
+     "isContactSharingEnabledForCloneProfile() {\n        return super.isContactSharingEnabledForCloneProfile();"),
+    ("people", PEOPLE, "unfinished.*", "a decoy that is not ready is kept", "shouldThrowExceptionForInitializationError() {\n        return true;",
+     "shouldThrowExceptionForInitializationError() {\n        return false;"),
+    ("people", PEOPLE, "decoyIs.*", "people without a bound", "TripwireDecoy.bounded(getDatabaseHelper().getWritableDatabase())",
+     "getDatabaseHelper().getWritableDatabase()"),
+    ("people", PEOPLE, "decoyIs.*", "a profile without a bound", "TripwireDecoy.bounded(helper.getWritableDatabase());", ""),
 
-    ("people", LIBRARY, "another.*", "one decoy for every app", "Arrays.asList(source, seed, ", "Arrays.asList(source, "),
-    ("people", LIBRARY, "sameAnswers.*|newRule.*", "one decoy for every source", "Arrays.asList(source, seed, ",
-     "Arrays.asList(seed, "),
-    ("people", LIBRARY, "another.*", "decoys without end", "sDecoys.clear();", ""),
-    ("people", LIBRARY, "another.*", "a new decoy for every question", "sDecoys.put(key, decoy);", ""),
-
-    ("calls", LOG, "callsOfTheOwner.*", "the calls of the owner answer", "decoy.isPresent() ? decoy.get() : mDbHelper", "mDbHelper"),
-    ("calls", LOG, "written.*", "a call of a served app is written",
-     "if (decoy.isPresent()) {\n                return decoy.get().written(uri);", "if (false) {\n                return decoy.get().written(uri);"),
-    ("calls", LOG, "writes.*", "each of many written calls is told", "isPresent()) {\n                return values.length;",
-     "isPresent() && false) {\n                return values.length;"),
-    ("calls", LOG, "writes.*", "a served app changes a call", "isPresent()) {\n                return 1;\n            }\n            return updateInternal",
-     "isPresent() && false) {\n                return 1;\n            }\n            return updateInternal"),
-    ("calls", LOG, "writes.*", "a served app removes a call", "isPresent()) {\n                return 1;\n            }\n            return deleteInternal",
-     "isPresent() && false) {\n                return 1;\n            }\n            return deleteInternal"),
-    ("calls", LOG, "writes.*", "a picture of a served app is kept", "if (served && mode.equals(\"w\")) {", "if (false) {"),
-    ("calls", LOG, "picture.*", "a picture of the owner is shown", "if (served || Files.notExists", "if (Files.notExists"),
-    ("calls", PLACES, "place.*", "a place of the owner is told", "(served ? mDecoyHelper : mOpenHelper)", "(mOpenHelper)"),
-    ("calls", PLACES, "place.*", "the places of the owner are those of the decoy", "null /* in memory */", "DB_NAME"),
-    ("calls", PLACES, "place.*", "a served app writes a place", "if (decoy.isPresent()) {", "if (false) {"),
-    ("calls", PLACES, "place.*", "a served app removes the places",
-     "if (TripwireCallLog.served(this, Manifest.permission.WRITE_CALL_LOG).isPresent()) {", "if (false) {"),
-    ("calls", CALLS, "written.*", "a new call has an old number", "mLast + sWritten", "sWritten"),
-    ("calls", CALLS, "callsAre.*", "one decoy for every SIM", "List.of(TripwireCallLog.class, subscription)", "TripwireCallLog.class"),
+    # the calls
+    ("calls", CALLS, "sameAnswersInOther.*", "a lookup key of the language of the phone in a call",
+     "TripwirePeople.keepLanguage(key, person.label(), country);", ""),
+    ("calls", CALLS, "place.*", "the places of the owner are those of the decoy", "decoy);\n    }\n\n    /** The calls were made",
+     "one -> real);\n    }\n\n    /** The calls were made"),
+    ("calls", CALLS, "decoyIs.*", "places in a file", "super.newOpenHelper(null)", "super.newOpenHelper(name)"),
+    ("calls", CALLS, "decoyIs.*", "places without a bound", "TripwireDecoy.bounded(memory.getWritableDatabase());", ""),
+    ("calls", CALLS, "decoyIs.*", "calls without a bound", "        TripwireDecoy.bounded(db);\n", ""),
+    ("calls", CALLS, "decoyIs.*", "calls in a file", "super(context, null /* in memory */);", "super(context, \"calllog.db\");"),
+    ("calls", CALLS, "callsAre.*", "one decoy for every SIM", "List.of(TripwireCallLog.class, subscription())", "TripwireCallLog.class"),
     ("calls", CALLS, "callsAre.*", "a phone without a SIM", "SubscriptionManager.isValidSubscriptionId(id) ? id : 1", "id"),
-    ("calls", CALLS, SAME, "nobody is told of a served call", "if (decoy.isPresent()) {", "if (false) {"),
     ("calls", CALLS, SAME, "the calls are counted from today", "persona.callsBefore() + i + 1", "i + 1"),
     ("calls", CALLS, "callLeads.*", "a call leads to somebody else", "person(context, persona.country(), i + 1,", "person(context, persona.country(), i + 2,"),
     ("calls", CALLS, "changed.*", "a call was changed before it was over", "date + call.durationSeconds() * 1000L", "date"),
@@ -179,35 +184,16 @@ MUTANTS = [
     ("calls", CALLS, SAME, "every call is seen", "values.put(Calls.NEW, missed ? 0 : 1);", "values.put(Calls.NEW, 0);"),
     ("calls", CALLS, SAME, "an outgoing call came in", ": Calls.OUTGOING_TYPE);", ": Calls.INCOMING_TYPE);"),
 
-    ("calendar", CALENDARS, "calendarOf.*", "the calendar of the owner answers", "(decoy.isPresent() ? decoy.get() : this)", "(this)"),
-    ("calendar", CALENDARS, "writes.*", "each of many written entries is told", "isPresent()) {\n            return values.length;",
-     "isPresent() && false) {\n            return values.length;"),
-    ("calendar", CALENDARS, "writes.*", "an entry of a served app is written",
-     "if (decoy.isPresent()) {\n            return decoy.get().written(uri);", "if (false) {\n            return decoy.get().written(uri);"),
-    ("calendar", CALENDARS, "writes.*", "a batch of a served app is run",
-     "if (decoy.isPresent()) {\n            return decoy.get().applied(", "if (false) {\n            return decoy.get().applied("),
-    ("calendar", CALENDARS, "reader.*", "a batch of a reader is run", "TripwireCalendar.served(this, Manifest.permission.READ_CALENDAR)\n"
-     "                        .or(() -> TripwireCalendar.served(this, Manifest.permission.WRITE_CALENDAR));",
-     "TripwireCalendar.served(this, Manifest.permission.WRITE_CALENDAR);"),
-    ("calendar", CALENDARS, "writer.*", "a batch of a writer is run", ".or(() -> TripwireCalendar.served(this, Manifest.permission.WRITE_CALENDAR));", ";"),
-    ("calendar", CALENDARS, "writes.*", "a served app changes an entry",
-     "isPresent()) {\n            return 1;\n        }\n        if (uri.equals", "isPresent() && false) {\n            return 1;\n        }\n        if (uri.equals"),
-    ("calendar", CALENDARS, "writes.*", "a served app removes an entry",
-     "isPresent()) {\n            return 1;\n        }\n        if (!applyingBatch", "isPresent() && false) {\n            return 1;\n        }\n        if (!applyingBatch"),
-    ("calendar", CALENDAR, "nothing.*", "a receiver that keeps the decoy", "return null;  // it would", "return super.registerReceiver(receiver, filter);  // it would"),
-    ("calendar", CALENDAR, "nothing.*|calendarOf.*", "the file of the owner's calendar", "null /* in memory */", "\"calendar.db\""),
-    ("calendar", CALENDAR, "nothing.*", "a sync for the decoy", "void scheduleSync(Account account, boolean uploadChangesOnly, String url) {}",
+    # the calendar
+    ("calendar", CALENDAR, "decoyIs.*", "the calendar in a file", "null /* in memory */", "\"calendar.db\""),
+    ("calendar", CALENDAR, "decoyIs.*", "a calendar without a bound", "        TripwireDecoy.bounded(getWritableDatabase());\n", ""),
+    ("calendar", CALENDAR, OUTSIDE, "a sync for the decoy", "void scheduleSync(Account account, boolean uploadChangesOnly, String url) {}",
      "void scheduleSync(Account account, boolean uploadChangesOnly, String url) { super.scheduleSync(account, uploadChangesOnly, url); }"),
-    ("calendar", CALENDAR, "nothing.*", "an alarm for the decoy", "protected void initializeWithContext(Context context) {",
-     "protected void initializeWithContext(Context context) { super.initializeWithContext(context);"),
     ("calendar", CALENDAR, SAME, "no work at the start", "        doUpdateTimezoneDependentFields();\n", ""),
-    ("calendar", CALENDAR, "nothing.*", "a change is told to the phone", "protected void notifyChange(boolean syncToNetwork) {}",
-     "protected void notifyChange(boolean syncToNetwork) { super.notifyChange(syncToNetwork); }"),
-    ("calendar", CALENDAR, SAME, "written by the provider", "protected String getCallingPackageName() {\n        return APP;",
-     "protected String getCallingPackageName() {\n        return super.getCallingPackageName();"),
-    ("calendar", CALENDAR, "calendarOf.*", "the work profile is asked", "return UserHandle.USER_NULL;", "return super.getWorkProfileUserId();"),
-    ("calendar", CALENDAR, SAME, "nobody is told of a served question", "if (decoy.isPresent()) {", "if (false) {"),
-    ("calendar", CALENDAR, "writes.*", "a new entry has an old number", "mLast + sWritten", "sWritten"),
+    ("calendar", CALENDAR, SAME, "written by the provider", "return mFilled ? super.getCallingPackageName() : APP;",
+     "return super.getCallingPackageName();"),
+    ("calendar", CALENDAR, WRITES, "an entry of the app is one of the calendar app", "return mFilled ? super.getCallingPackageName() : APP;",
+     "return APP;"),
     ("calendar", CALENDAR, "calendarIs.*", "no name without the calendar app", "app = getContext().getApplicationInfo();", "return \"\";"),
     ("calendar", CALENDAR, "calendarIs.*", "a calendar of another zone", "TimeZone.getDefault().getID()", "\"UTC\""),
     ("calendar", CALENDAR, SAME, "not made by the account", "CalendarContract.CALLER_IS_SYNCADAPTER, \"true\"", "CalendarContract.CALLER_IS_SYNCADAPTER, \"false\""),
@@ -220,53 +206,36 @@ MUTANTS = [
         ("a mark to sync", "calendar.put(Calendars.SYNC_EVENTS, 1);"),
         ("a whole day", "values.put(Events.ALL_DAY, 1);"))),
 
+    # each provider is counted as itself
     *((provider, file, "everyAddress.*", f"the {provider} are counted as the clipboard", f"TripwireDecoy.CHANNEL_{channel}", "11")
       for provider, file, channel in (("people", CONTACTS, "CONTACTS"), ("calls", CALLS, "CALL_LOG"), ("calendar", CALENDAR, "CALENDAR"),
                                       ("messages", MESSAGES, "MESSAGES"))),
 
-    ("types", MMS, TYPES, "a served app is told the real part", "getCallingPackage() == null || TripwireMessages.served(this).isPresent()",
-     "getCallingPackage() == null"),
-    ("types", MMS, TYPES, "the system is told the part", "getCallingPackage() == null || TripwireMessages.served(this).isPresent()",
-     "TripwireMessages.served(this).isPresent()"),
-    ("types", MMS, TYPES, "a neighbour is told no part", "getCallingPackage() == null || TripwireMessages",
-     "org.oblivios.tripwire.decoy.TripwireDecoy.callingPackage(this) == null || TripwireMessages"),
-    ("types", MMS, TYPES, "no app is told a part", "if (getCallingPackage() == null || TripwireMessages.served(this).isPresent()) {",
-     "if (true) {"),
-
-    *(("messages", file, "messagesOf.*", f"the {what} of the owner answer", f"ask(this, decoy.get().{name}, ", "ask(this, this, ")
+    # the messages
+    ("types", MMS, TYPES, "the system is told the part", "if (getCallingPackage() == null) {", "if (false) {"),
+    ("types", MMS, TYPES, "a neighbour is told no part", "if (getCallingPackage() == null) {",
+     "if (org.oblivios.tripwire.decoy.TripwireDecoy.callingPackage(this) == null) {"),
+    ("types", MMS, TYPES, "no app is told a part", "if (getCallingPackage() == null) {", "if (true) {"),
+    *(("messages", file, "messagesOf.*", f"the {what} of the owner answer", f"decoy -> decoy.{name}", "decoy -> this")
       for file, what, name in ((SMS, "text messages", "sms"), (MMS, "MMS messages", "mms"), (THREADS, "conversations", "both"))),
-    *(("messages", file, "writes.*", f"a served app {what} {name}", f"TripwireMessages.served(this).isPresent()\n                    ? {old}",
-       f"false\n                    ? {old}")
-      for file, name, uri in ((SMS, "a text message", "url"), (MMS, "an MMS", "uri"), (THREADS, "a conversation", "uri"))
-      for what, old in (("writes", f"TripwireMessages.written({uri})"), ("removes", "1 : deleteInternal"), ("changes", "1 : updateInternal"))),
-    ("messages", SMS, "writes.*", "each of many written messages is told", "if (TripwireMessages.served(this).isPresent()) {\n            return values.length;",
-     "if (false) {\n            return values.length;"),
     ("messages", SMS, "messagesOf.*", "the messages on the SIM card", "return smsManager.getMessagesFromIcc();", "return List.of();"),
-    ("messages", MMS, "file.*", "a file of the owner is opened", "Cursor c = query(uri", "Cursor c = queryInternal(uri"),
-    ("messages", MMS, "file.*", "a served app reads an empty file", "if (!mode.equals(\"r\") && ", "if ("),
-    ("messages", MMS, "file.*", "every address has a file", "sURLMatcher.match(uri) == MMS_PART_ID\n                && ", ""),
-    ("messages", MMS, "writes.*", "a served app opens nothing to write", "&& TripwireMessages.served(this).isPresent()) {\n            return Parcel",
-     "&& false) {\n            return Parcel"),
-    ("messages", THREADS, "sameAnswer.*", "a served app is told of a back-up", "!served && TelephonyBackupAgent", "TelephonyBackupAgent"),
-    ("messages", THREADS, "sameAnswer.*", "a served app counts the files", "if (served) {\n", "if (false) {\n"),
-    ("messages", THREADS, "sameAnswer.*", "any app is told of the files", "if (ProviderUtil.isAccessRestricted(\n                getContext(), getCallingPackage(), Binder.getCallingUid())) {\n            return null;",
-     "if (false) {\n            return null;"),
-    ("messages", DATABASE, "nothing.*", "the files of the owner are removed", "if (getDatabaseName() == null) {", "if (false) {"),
-    ("messages", DATABASE, "nothing.*|messagesOf.*", "the file of the owner's messages", "super(context, null, null, DATABASE_VERSION);",
+    *(("messages", SMS, "simCard.*", f"a {what} the SIM card", f"return {new};", "return true;") for what, new in (
+        ("message is removed from", "smsManager.deleteMessageFromIcc(messageIndex)"),)),
+    ("messages", MESSAGES, "messagesOf.*", "the SIM card of the owner", "return List.of();", "return super.getMessagesFromIcc(smsManager);"),
+    ("messages", MESSAGES, "simCard.*", "a served app writes the SIM card", "return false;\n            }\n\n            @Override\n            boolean deleteM",
+     "return super.copyMessageToIcc(smsManager, pdu, status);\n            }\n\n            @Override\n            boolean deleteM"),
+    ("messages", MESSAGES, "simCard.*", "a served app empties the SIM card", "return true;", "return super.deleteMessageFromIcc(smsManager, messageIndex);"),
+    ("messages", MESSAGES, "sameAnswer.*", "a served app is told of a back-up",
+     "boolean isRestoring() {\n                return false;", "boolean isRestoring() {\n                return super.isRestoring();"),
+    ("messages", THREADS, "sameAnswer.*", "no app is told of a back-up", "return TelephonyBackupAgent.getIsRestoring();", "return false;"),
+    ("messages", DATABASE, "messagesOf.*", "the raw messages of the owner",
+     "        // ObliviOS (ADR-535): the providers of a decoy, and what works for them, get its database\n"
+     "        MmsSmsDatabaseHelper decoy = TripwireMessages.databaseOf(context);", "        MmsSmsDatabaseHelper decoy = null;"),
+    ("messages", DATABASE, "messagesOf.*", "the database of the owner", "        // ObliviOS (ADR-535): as above\n"
+     "        MmsSmsDatabaseHelper decoy = TripwireMessages.databaseOf(context);", "        MmsSmsDatabaseHelper decoy = null;"),
+    ("messages", DATABASE, "fullDecoy.*", "messages in a file", "super(context, null, null, DATABASE_VERSION);",
      "super(context, DATABASE_NAME, null, DATABASE_VERSION);"),
     ("messages", MESSAGES, "nothing.*", "the work of the real database is taken", "return getReadableDatabase();", "return super.getWritableDatabase();"),
-    ("messages", MESSAGES, "nothing.*", "a receiver of text messages for the decoy", "mCeOpenHelper = messages;", "super.onCreate(); mCeOpenHelper = messages;"),
-    ("messages", MESSAGES, "nothing.*", "a receiver of MMS for the decoy", "                mOpenHelper = messages;\n                return",
-     "                super.onCreate(); mOpenHelper = messages;\n                return"),
-    ("messages", MESSAGES, "nothing.*", "a back-up put back by the decoy", "                mOpenHelper = messages;\n                read",
-     "                super.onCreate(); mOpenHelper = messages;\n                read"),
-    ("messages", MESSAGES, "messagesOf.*", "the raw messages of the owner", "mDeOpenHelper = messages;", "mDeOpenHelper = MmsSmsDatabaseHelper.getInstanceForDe(getContext());"),
-    ("messages", MESSAGES, "messagesOf.*", "the SIM card of the owner", "return List.of();", "return super.getMessagesFromIcc(smsManager);"),
-    ("messages", MESSAGES, "sameRule.*", "another rule for numbers", "                readPhoneNumberComparation();\n", ""),
-    ("messages", MESSAGES, "sameQuestions.*|appFor.*", "nobody asks the decoy", "decoy.restoreCallingIdentity(caller);", ""),
-    ("messages", MESSAGES, "everyQuestion.*", "only the first question of a call is served", "real.restoreCallingIdentity(caller);", ""),
-    ("messages", MESSAGES, SAME, "nobody is told of a served question", "if (decoy.isPresent()) {", "if (false) {"),
-    ("messages", MESSAGES, "writes.*", "every message has one number", "sWritten.incrementAndGet()", "1"),
 ]
 
 

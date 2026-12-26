@@ -1,0 +1,176 @@
+package com.android.providers.contacts;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.robolectric.Shadows.shadowOf;
+
+import android.Manifest;
+import android.app.Application;
+import android.content.ContentInterface;
+import android.content.ContentProvider;
+import android.content.ContentProviderOperation;
+import android.content.ContentProviderResult;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.pm.ProviderInfo;
+import android.content.res.AssetFileDescriptor;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.CancellationSignal;
+import android.os.ParcelFileDescriptor;
+
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.oblivios.tripwire.decoy.ServedApp;
+import org.oblivios.tripwire.decoy.TripwireDecoy;
+import org.oblivios.tripwire.decoy.TripwireDoor;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import org.robolectric.util.ReflectionHelpers;
+
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+/**
+ * The door alone (ADR-535), before a provider that only tells which of its methods was asked: every method of the interface that
+ * the framework calls, read from that interface, with each set of permissions.
+ */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 37, application = Application.class, shadows = ServedApp.Services.class)
+public class DoorTest {
+    private static final String READ = Manifest.permission.READ_CONTACTS;
+    private static final String WRITE = Manifest.permission.WRITE_CONTACTS;
+    /** The method, with the mode of an open, and the permissions of which one is enough; as the framework asks for them. */
+    private static final Map<String, Set<String>> NEEDS = new TreeMap<>(Map.ofEntries(Map.entry("query", Set.of(READ)), Map.entry("getType", Set.of(READ)),
+            Map.entry("getStreamTypes", Set.of(READ)), Map.entry("canonicalize", Set.of(READ)), Map.entry("uncanonicalize", Set.of(READ)),
+            Map.entry("refresh", Set.of(READ)), Map.entry("openTypedAssetFile", Set.of(READ)), Map.entry("openFile r", Set.of(READ)),
+            Map.entry("openAssetFile r", Set.of(READ)), Map.entry("openFile rw", Set.of(WRITE)), Map.entry("openAssetFile rw", Set.of(WRITE)),
+            Map.entry("insert", Set.of(WRITE)), Map.entry("bulkInsert", Set.of(WRITE)), Map.entry("delete", Set.of(WRITE)), Map.entry("update", Set.of(WRITE)),
+            Map.entry("applyBatch", Set.of(READ, WRITE)), Map.entry("call", Set.of(READ, WRITE)), Map.entry("checkUriPermission", Set.of())));
+
+    /** Tells what it was asked, and by whom. */
+    private static final class Probe extends ContentProvider {
+        final List<String> mAsked = new ArrayList<>();
+
+        private <T> T told(String method, T answer) {
+            mAsked.add(method + " by " + getCallingPackageUnchecked());
+            return answer;
+        }
+
+        @Override public boolean onCreate() { return true; }
+        @Override public Cursor query(Uri uri, String[] projection, Bundle args, CancellationSignal signal) { return told("query", null); }
+        @Override public Cursor query(Uri uri, String[] projection, String where, String[] args, String order) { return told("other", null); }
+        @Override public String getType(Uri uri) { return told("getType", null); }
+        @Override public String[] getStreamTypes(Uri uri, String filter) { return told("getStreamTypes", null); }
+        @Override public Uri canonicalize(Uri uri) { return told("canonicalize", null); }
+        @Override public Uri uncanonicalize(Uri uri) { return told("uncanonicalize", null); }
+        @Override public boolean refresh(Uri uri, Bundle extras, CancellationSignal signal) { return told("refresh", true); }
+        @Override public int checkUriPermission(Uri uri, int uid, int flags) { return told("checkUriPermission", 0); }
+        @Override public Uri insert(Uri uri, ContentValues values, Bundle extras) { return told("insert", null); }
+        @Override public Uri insert(Uri uri, ContentValues values) { return told("other", null); }
+        @Override public int bulkInsert(Uri uri, ContentValues[] values) { return told("bulkInsert", 0); }
+        @Override public int delete(Uri uri, Bundle extras) { return told("delete", 0); }
+        @Override public int delete(Uri uri, String where, String[] args) { return told("other", 0); }
+        @Override public int update(Uri uri, ContentValues values, Bundle extras) { return told("update", 0); }
+        @Override public int update(Uri uri, ContentValues values, String where, String[] args) { return told("other", 0); }
+        @Override public ParcelFileDescriptor openFile(Uri uri, String mode, CancellationSignal signal) { return told("openFile " + mode, null); }
+        @Override public AssetFileDescriptor openAssetFile(Uri uri, String mode, CancellationSignal signal) { return told("openAssetFile " + mode, null); }
+        @Override public AssetFileDescriptor openTypedAssetFile(Uri uri, String filter, Bundle opts, CancellationSignal signal) {
+            return told("openTypedAssetFile", null);
+        }
+        @Override public ContentProviderResult[] applyBatch(String authority, ArrayList<ContentProviderOperation> batch) { return told("applyBatch", null); }
+        @Override public Bundle call(String authority, String method, String arg, Bundle extras) { return told("call", null); }
+    }
+
+    private final Probe mReal = new Probe();
+    private Probe mDecoy;
+
+    @Before public void setUp() {
+        ServedApp.install();
+        attach(mReal, RuntimeEnvironment.getApplication());
+        TripwireDoor.hang(mReal, TripwireDecoy.CHANNEL_CONTACTS, READ, WRITE, () -> "a source",
+                (context, persona) -> mDecoy = attach(new Probe(), context), decoy -> decoy);
+    }
+
+    private static Probe attach(Probe probe, Context context) {
+        ProviderInfo info = new ProviderInfo();
+        info.authority = "x";
+        probe.attachInfo(context, info);
+        return probe;
+    }
+
+    private void ask(boolean served, Method method, String mode) throws Exception {
+        ContentInterface door = ReflectionHelpers.getField(ReflectionHelpers.getField(mReal, "mTransport"), "mInterface");
+        Object[] args = new Object[method.getParameterCount()];
+        for (int i = 0; i < args.length; i++) {
+            Class<?> type = method.getParameterTypes()[i];
+            args[i] = type == Uri.class ? Uri.EMPTY : type == String.class ? mode : type == int.class ? (Object) 0 : null;
+        }
+        ServedApp.as(mReal, served, () -> method.invoke(door, args));
+    }
+
+    @Test public void everyMethodIsOfTheDecoy() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        Set<String> methods = new TreeSet<>();
+        for (Set<String> held : List.of(Set.of(READ), Set.of(WRITE), Set.of(READ, WRITE), Set.<String>of())) {
+            shadowOf(app).denyPermissions(READ, WRITE);
+            shadowOf(app).grantPermissions(held.toArray(new String[0]));
+            for (Method method : ContentInterface.class.getMethods()) {
+                if (!Modifier.isAbstract(method.getModifiers())) continue;  // an old form, which goes on to one of these
+                for (String mode : List.of("r", "rw")) {
+                    String name = method.getName() + (method.getName().matches("open(Asset)?File") ? " " + mode : "");
+                    methods.add(name);
+                    boolean hidden = NEEDS.get(name).stream().anyMatch(held::contains);
+                    for (boolean served : new boolean[] {true, false}) {
+                        mReal.mAsked.clear();
+                        if (mDecoy != null) mDecoy.mAsked.clear();
+                        int told = ServedApp.sTold;
+                        ask(served, method, mode);
+                        String who = held + " " + served + " " + name;
+                        List<String> once = List.of(name + " by " + ServedApp.NAME);
+                        assertEquals(who, served && hidden ? List.of() : once, mReal.mAsked);
+                        assertEquals(who, served && hidden ? once : List.of(), mDecoy == null ? List.of() : mDecoy.mAsked);
+                        assertEquals(who, told + (served && hidden ? 1 : 0), ServedApp.sTold);
+                    }
+                }
+            }
+        }
+        assertEquals(NEEDS.keySet(), methods);
+    }
+
+    /** The provider knows who asks before and after its decoy answered, and the decoy knows nobody when it is done, also by an error. */
+    @Test public void callerIsTheSameAfterTheDecoy() throws Exception {
+        shadowOf((Application) RuntimeEnvironment.getApplication()).grantPermissions(READ);
+        ServedApp.Door door = new ServedApp.Door(mReal);
+        ServedApp.as(mReal, true, () -> {
+            door.getType(Uri.EMPTY);
+            assertEquals(ServedApp.NAME, mReal.getCallingPackage());
+            return null;
+        });
+        assertEquals(null, mDecoy.getCallingPackageUnchecked());
+        assertFalse(mDecoy.mAsked.isEmpty());
+        assertTrue(mReal.mAsked.isEmpty());
+    }
+
+    /** The system, the provider itself and an app with its uid are never served. */
+    @Test public void neighbourIsNotServed() throws Exception {
+        shadowOf((Application) RuntimeEnvironment.getApplication()).grantPermissions(READ, WRITE);
+        ServedApp.as(mReal, true, () -> null);  // from here on Tripwire serves whoever it is asked about
+        ServedApp.asNeighbour(mReal, () -> new ServedApp.Door(mReal).getType(Uri.EMPTY));
+        assertEquals(List.of("getType by org.example.neighbour"), mReal.mAsked);
+        ServedApp.typeForSystem(mReal, "content://x");
+        ServedApp.typeForNobody(mReal, "content://x");
+        assertEquals(3, mReal.mAsked.size());
+        assertEquals(null, mDecoy);
+    }
+}

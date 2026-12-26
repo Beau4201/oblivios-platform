@@ -28,6 +28,8 @@ import real  # noqa: E402
 LIBRARIES = [real.OUT / "external/libphonenumber/libphonenumber-platform/android_common/res/libphonenumber-platform.jar",
              real.OUT / "frameworks/base/android.view.flags-aconfig-java-export/android_common_apex31/javac"
              "/android.view.flags-aconfig-java-export.jar",
+             real.OUT / "frameworks/base/android.multiuser.flags-aconfig-java-export/android_common_apex31/javac"
+             "/android.multiuser.flags-aconfig-java-export.jar",
              real.OUT / "frameworks/opt/telephony/telephony-common/android_common/combined/telephony-common.jar"]
 FRAMEWORK_RESOURCES = real.OUT / "frameworks/base/core/res/framework-res/android_common/package-res.apk"
 AAPT2 = real.TREE / "out-emulator/host/linux-x86/bin/aapt2"
@@ -45,12 +47,12 @@ CONTACTS = ["SynchronousContactsProvider2", "SynchronousProfileProvider", "TestU
 #: per word: the module, the variable with its repository, the package, the test, what it uses of the other tests here, of
 #: the tests upstream, and of the rest of the phone
 PROVIDERS = {
+    "door": ("ContactsProvider", "TRIPWIRE_CONTACTS", "com.android.providers.contacts", "DoorTest", [], [], []),
     "people": ("ContactsProvider", "TRIPWIRE_CONTACTS", "com.android.providers.contacts", "PeopleTwinTest", [], CONTACTS, []),
     "calls": ("ContactsProvider", "TRIPWIRE_CONTACTS", "com.android.providers.contacts", "CallsTwinTest", ["PeopleTwinTest"], CONTACTS, CALLERS),
     "calendar": ("CalendarProvider", "TRIPWIRE_CALENDAR", "com.android.providers.calendar", "CalendarTwinTest", [], [], []),
     "messages": ("TelephonyProvider", "TRIPWIRE_MESSAGES", "com.android.providers.telephony", "MessagesTwinTest", [], [], [SMS_FLAGS]),
-    "types": ("TelephonyProvider", "TRIPWIRE_MESSAGES", "com.android.providers.telephony", "MessageTypesTest", [],
-              ["MmsProviderTestable"], []),
+    "types": ("TelephonyProvider", "TRIPWIRE_MESSAGES", "com.android.providers.telephony", "MessageTypesTest", [], [], [SMS_FLAGS]),
 }
 
 #: the tests that take long run beside the others
@@ -89,7 +91,39 @@ class Provider:
 
     def compile(self, out, sources, before=()):
         real.javac(out, ["--patch-module", f"java.base={self.work / 'annotation'}", *sources],
-                   [*before, self.people, real.CONTENT, *real.FRAMEWORK, *self.jars, *LIBRARIES])
+                   [*before, self.people, real.CONTENT, real.WORK / "framework", *real.FRAMEWORK, *self.jars, *LIBRARIES])
+
+    def shadow(self):
+        """The resolver of this host answers every resolver from one list. That of a decoy is asked itself here, as on a phone."""
+        path = "org/robolectric/shadows/ShadowContentResolver.java"
+        text = (real.TREE / "external/robolectric/shadows/framework/src/main/java" / path).read_text(encoding="utf-8")
+        head = "  private static ContentProvider getProvider(String authority, Context context) {\n"
+        assert text.count(head) == 1
+        text = text.replace(head, head + """    ContentResolver own = context.getContentResolver();
+    if (own.getClass().getName().startsWith("org.oblivios.")) {
+      return ContentProvider.coerceToLocalContentProvider(ReflectionHelpers.<IContentProvider>callInstanceMethod(
+          ContentResolver.class, own, "acquireProvider", ClassParameter.from(Context.class, context),
+          ClassParameter.from(String.class, authority)));
+    }
+""")
+        head = "  protected void notifyChange(Uri uri, ContentObserver observer, int flags) {\n"
+        assert text.count(head) == 1
+        text = text.replace(head, """  protected void notifyChange(Uri[] uris, ContentObserver observer, int flags, int user) {
+    for (Uri uri : uris) {
+      notifiedUris.add(new NotifiedUri(uri, observer, flags));
+    }
+  }
+
+  @Implementation(minSdk = N)
+""" + head + """    if (realContentResolver.getClass().getName().startsWith("org.oblivios.")) {
+      realContentResolver.notifyChange(new Uri[] {uri}, observer, flags, 0);
+      return;
+    }
+""")
+        source = self.work / "shadow-source" / path
+        source.parent.mkdir(parents=True)
+        source.write_text(text, encoding="utf-8")
+        real.javac(self.work / "shadow", ["-proc:none", source], [real.ROBOLECTRIC, real.ANDROID], system=False)
 
     def build(self):
         shutil.rmtree(self.work, ignore_errors=True)
@@ -98,6 +132,7 @@ class Provider:
         # An annotation of the framework in a package that the system modules have too.
         real.javac(self.work / "annotation", [real.TREE / "frameworks/base/core/java/android/annotation/SuppressLint.java"], [],
                    system=False)
+        self.shadow()
         self.compile(self.work / "provider", self.source.rglob("*.java"))
         upstream = self.tree / "tests/src" / self.package.replace(".", "/")
         real.javac(self.work / "tests", [*(HERE / f"{test}.java" for test in (self.test, *self.others, "ServedApp", "Twin")),
@@ -119,7 +154,7 @@ class Provider:
         """The lines of the result and whether every test passed. Classes in before win."""
         folder = self.work / label
         folder.mkdir(exist_ok=True)
-        classes = [self.work / "resources", *LIBRARIES[:1], *before, self.work / "tests", self.work / "provider", self.people,
+        classes = [self.work / "resources", *LIBRARIES[:1], *before, self.work / "shadow", self.work / "tests", self.work / "provider", self.people,
                    real.ROBOLECTRIC, real.CONTENT, *self.jars, real.PROVIDER_FLAGS, real.WORK / "sdk" / real.SDK, *LIBRARIES[1:], *self.phone]
         # The jar of the provider has the persona of the tree in it, so CONTENT goes before it. A run is mostly start-up: the
         # first compiler and one collector take a quarter of the processor time.
