@@ -84,15 +84,23 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | `0074-let-a-hidden-user-change-nothing-in-the-app-lists.patch` | `AP-AUD-56` | In both app lists of SettingsLib (`AppListRepository`, `ApplicationsState`) a locked Private Space decided what the owner saw: an app that a second user and the space hold was missing, one that the owner had archived too, and the older list named an app that only the space has archived. New class `HiddenUsers` holds the rule once: a locked Private Space, and each space and slot of another owner, takes no app out of a list and puts none in. Host test `settings-apps/test`: every way in which five users can hold an app, against the same phone without the hidden users; red on the code before it. Not landed, not built. |
 | `0075-ask-once-whether-a-user-has-an-app.patch` | `AP-AUD-56` | `HiddenUsers` asks with one flag; the second did nothing. Same host test. Not landed, not built. |
 | `0076-give-the-users-that-a-screen-may-count.patch` | `AP-AUD-58` | `HiddenUsers.getShownUsers` gives the users that a screen may count: `getUsersForUiDisplay` without a hidden user. That list itself leaves users out only while the decoy is in front. Used by `packages-apps-settings` `0023`, which does not compile without it. Not landed, not built. |
+| `0077-keep-data-in-a-slot-for-a-stored-archive-only.patch` | `AP-AUD-61` | Repairs `0071`: any app can ask for an uninstall with the flags of an archive, and then the data in a slot stayed. Only the archive that `PackageArchiver` stored for the slot keeps the data there; without one both flags are dropped for that slot, so nobody is told of an archive. Host test `package-manager/test`, red on the code before it. Not landed, not built. |
+| `0078-hide-a-user-that-has-no-record.patch` | `AP-AUD-62` | Repairs `0074`: a user without a record, one that went between two questions, counts as hidden and not as shown. Host test `settings-apps/test`. Not landed, not built. |
+| `0079-hide-every-other-user-from-the-decoy.patch` | `AP-AUD-63` | Repairs `0074`: with the decoy of Duress Unlock in front the owner counted as a shown user, so App Info told of apps that only a real user has; the app lists did not. `HiddenUsers` hides everybody who is not in `getUsersForUiDisplay` and not in the own group, a user that is being removed too. `isHidden` stays the rule for one user: the storage wizards ask for the owner in the decoy with the general text (ADR-068). Not landed, not built. |
+| `0080-give-the-profiles-that-a-screen-may-count.patch` | `AP-AUD-65` | `HiddenUsers.getShownProfiles`: the own profiles without a hidden one. Used by `packages-apps-settings` `0027`, `0028` and `0038`, which do not compile without it. Not landed, not built. |
+| `0081-name-no-admin-of-a-hidden-profile.patch` | `AP-AUD-76` | A device admin in a locked Private Space can set the time to the lock, the quality of the lock and what the lock screen shows, for the whole phone, and Settings of the owner gave its name to the padlock. The rule holds and the padlock stays; the answer is that for several admins, which names none. Not landed, not built. |
 
 The host tests run with `package-installer/test/run.sh <frameworks/base>` (`0068` to `0070`),
-`package-manager/test/run.sh <frameworks/base>` (`0071` to `0073`) and `settings-apps/test/run.sh <Settings> <frameworks/base>`
-(`0074` to `0076` and `packages-apps-settings` `0020` to `0025`); a last argument picks tests by name. `mutate.py` beside each breaks the
-code in one place at a time and expects a red test: 36 of 36, 27 of 27 and 45 of 45 `[measured]` 2026-12-26.
+`package-manager/test/run.sh <frameworks/base>` (`0071` to `0073`, `0077`) and `settings-apps/test/run.sh <Settings> <frameworks/base>`
+(`0074` to `0076`, `0078` to `0081` and `packages-apps-settings` `0020` to `0038`); a last argument picks tests by name. `mutate.py`
+beside each breaks the code in one place at a time and expects a red test: 36 of 36, 30 of 30 and 86 of 86 `[measured]` 2026-12-26.
 
-## Open after the fourth round (2026-12-25)
+## Open after the fourth round (2026-12-26)
 
-No reader has read `0068` to `0076`. The rows are in the App Profiles audit of the foundation repository. What stays after `0054` to `0076`:
+A reader has read `0068` to `0076` and found `AP-AUD-61` to `69`; nobody but the author has read `0077` to `0081`. The rows are in the App
+Profiles audit of the foundation repository. What stays after `0054` to `0081`:
+
+- `0081`: that some admin has set the rule can still be seen in the padlock, because the rule holds for the whole phone.
 
 - `0061`: a profile of an earlier build is closed when its owner had switched off both scopes, when its mark cannot be set, or
   when system_server dies between the first boot and the queued write of the marks (ADR-531). A build before `0061` reads a store

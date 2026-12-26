@@ -13,20 +13,23 @@ DELETE, ENGINE = PM / "DeletePackageHelper.java", PM / "ComputerEngine.java"
 
 #: what is broken, the text, which stands there once, and its replacement
 DELETE_MUTANTS = [
-    ("a slot keeps the data", "            deleteFlags &= ~DELETE_KEEP_DATA;\n", ""),
-    ("a request from a slot for all users drops the data of all", "if (removeUser != USER_ALL && keepsNoData(", "if (keepsNoData("),
+    ("a slot keeps the data", "                deleteFlags &= ~(DELETE_KEEP_DATA | PackageManager.DELETE_ARCHIVE);\n", ""),
+    ("a request from a slot for all users drops the data of all", "if (removeUser != USER_ALL && keepsNoData(uninstalledPs", "if (keepsNoData(uninstalledPs"),
     ("a request for one user clears every slot", "appSlots = removeUser == USER_ALL\n", "appSlots = true\n"),
     ("all users keep the data in the slots", "? getAppSlotsToClear(uninstalledPs, allUsers, deleteFlags) : EMPTY_INT_ARRAY", "? EMPTY_INT_ARRAY : EMPTY_INT_ARRAY"),
     ("a slot that fails does not stop the others", "            if (returnCode != DELETE_SUCCEEDED) {\n                return returnCode;\n            }\n", ""),
     ("the delete goes on when the app is gone", "if (appSlots.length > 0) {", "if (false) {"),
     ("the delete stops after the slots", "if (mPm.mPackages.get(packageName) == null) {\n                    // No other", "if (true) {\n                    // No other"),
-    ("an archive loses its data", "(DELETE_KEEP_DATA | PackageManager.DELETE_ARCHIVE))\n                != DELETE_KEEP_DATA", "DELETE_KEEP_DATA)\n                != DELETE_KEEP_DATA"),
-    ("no uninstall is without the choice", "        if ((deleteFlags & (DELETE_KEEP_DATA | PackageManager.DELETE_ARCHIVE))", "        if (false && (deleteFlags & (DELETE_KEEP_DATA | PackageManager.DELETE_ARCHIVE))"),
+    ("an archive loses its data", "                && ps.readUserState(userId).getArchiveState() != null) {", "                && false) {"),
+    ("the flag of an archive is enough", "                && ps.readUserState(userId).getArchiveState() != null) {", "                ) {"),
+    ("a stored archive is enough", "(deleteFlags & PackageManager.DELETE_ARCHIVE) != 0\n                && ps.", "ps."),
+    ("the caller is told of an archive that is none", "~(DELETE_KEEP_DATA | PackageManager.DELETE_ARCHIVE)", "~DELETE_KEEP_DATA"),
+    ("no uninstall is without the choice", "        if ((deleteFlags & DELETE_KEEP_DATA) == 0) {", "        if (true) {"),
     ("every user loses the data", "return user != null && user.isAppSlotProfile();", "return user != null;"),
     ("a space loses the data and a slot keeps it", "return user != null && user.isAppSlotProfile();", "return user != null && user.isPrivateProfile();"),
     ("a system app is taken from the slots apart", "        if (ps.isSystem()) {\n            return slots;", "        if (false) {\n            return slots;"),
-    ("data that was left stays", "(state.isInstalled() || state.dataExists()) &&", "state.isInstalled() &&"),
-    ("data that is not noted stays", "(state.isInstalled() || state.dataExists()) &&", "state.dataExists() &&"),
+    ("data that was left stays", "(state.isInstalled() || state.dataExists())", "(state.isInstalled())"),
+    ("data that is not noted stays", "(state.isInstalled() || state.dataExists())", "(state.dataExists())"),
 ]
 ENGINE_MUTANTS = [
     ("another user learns of the copies of the owner", "\n                    && !isCopyOfAnotherOwner(umi, callingUid, id)", ""),

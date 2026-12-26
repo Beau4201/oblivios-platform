@@ -94,7 +94,7 @@ nothing, so the patch was taken out before it landed.
 ## What Settings tells of a hidden user: patches `0020` to `0025` (2026-12-25, 2026-12-26)
 
 A hidden user is a locked Private Space, and each Private Space or slot of another owner (ADR-534). The six ask `HiddenUsers` of
-SettingsLib and do not compile without `frameworks-base` `0074`, and `0023` and `0025` not without `0076`. Base `c1069a0a70f`; not landed, not built, not read by a reader.
+SettingsLib and do not compile without `frameworks-base` `0074`, and `0023` and `0025` not without `0076`. Base `c1069a0a70f`; not landed, not built, read by a reader on 2026-12-26.
 
 - `0020` (`AP-AUD-52`): "Uninstall for all users" in App Info was offered to another administrator because the owner's open Private
   Space or a slot has the app; the older page counted a locked space for the owner as well. `Utils.shouldHideUser` asks the one
@@ -110,8 +110,7 @@ SettingsLib and do not compile without `frameworks-base` `0074`, and `0023` and 
   All take the users that the screen may tell of; the account app hears of no open space, slot or decoy either. With only a locked
   space beside the owner, the owner may edit and share a network that the space made. `WifiConfigController2` and
   `WifiDetailPreferenceController2` are compiled by the host test and not run. Three mocks of the upstream test
-  `AppInfoDashboardFragmentTest` follow the new call; that test was not run. A page that is open when the space is locked keeps its
-  text until it is shown again.
+  `AppInfoDashboardFragmentTest` follow the new call; that test was not run.
 - `0024` (`AP-AUD-59`): the wizards that move an app or all data to adopted storage asked for the lock of a hidden user by name. They
   ask nothing for that user. Left: a locked space makes the move of all data fail, and that of an app that the space has too, with
   the text "Not enough storage space."; the owner opens the space and tries again. That there is a failure without a lack of
@@ -119,8 +118,45 @@ SettingsLib and do not compile without `frameworks-base` `0074`, and `0023` and 
 - `0025` (`AP-AUD-60`): "Running services" of the developer options listed the open space or a slot of another owner by name. What
   runs for a hidden user is in no row, count or total of apps; its memory is part of "System" or "Used".
 
+
+## Every page that asks for profiles: patches `0026` to `0038` (2026-12-26)
+
+The reader of `0020` to `0025` found six more pages of this kind (`AP-AUD-64` to `69`); the author then read every place in Settings and
+SettingsLib that asks for profiles or for all users, and found `AP-AUD-70` to `76`. All of it is behaviour of AOSP. Base `c1069a0a70f`; `0027`,
+`0028` and `0038` do not compile without `frameworks-base` `0080`. Not landed, not built, read by nobody but the author.
+
+- `0026` (`AP-AUD-64`): Memory of the developer options named the apps of a locked space, of a slot of another owner and of a removed user.
+- `0027` (`AP-AUD-65`): the title of the accounts and the switch for automatic sync had the form for several profiles because of a
+  locked space.
+- `0028` (`AP-AUD-66`): the page of the factory reset got a heading, and its warning about other users, because of a hidden one.
+- `0029` (`AP-AUD-67`): data usage had a row for a space or slot of another owner, for the owner in the decoy, and an empty row for an app
+  of the locked space whose background data is restricted.
+- `0030` (`AP-AUD-68`): the background check of the developer options listed the apps of every user.
+- `0031` (`AP-AUD-69`): speech recognition, content capture and the contacts of a mode asked to choose among one profile, and the list
+  to switch between profiles was there for one.
+- `0032` (`AP-AUD-70`): the number of restricted apps on the battery page counted those of a locked space.
+- `0033` (`AP-AUD-71`): the NFC service answers from a cache after the lock, so the payment apps of a locked space stayed in the list.
+- `0034` (`AP-AUD-72`): the line under "Manage apps" of the notification bundles and summaries changed with an app of a locked space.
+- `0035` (`AP-AUD-73`): the notification log showed title and text of dismissed notifications of a locked space.
+- `0036` (`AP-AUD-74`): the developer options named the mock location app of a hidden user.
+- `0037` (`AP-AUD-75`): the page of trusted credentials made a group for a locked space, and so gave the owner's certificates a heading.
+
+`settings-apps/test/profile-sites.tsv` holds every file that asks for profiles, for all users or for what all users did, each with a
+decision and its reason: 115 files. `profile_sites.py` compares it with the source, so a new place in a later AOSP fails until somebody
+has decided it. It finds a place by the name of the call and knows no other way to a user: a new kind of question needs a line in `CALLS`.
+
+`0038` (`AP-AUD-77`) closes a page of Settings that was on the screen while the Private Space was open, at the lock or when the page
+comes back to the screen, and keeps such a page out of the pictures of recent apps. AOSP closes only the own tasks of Settings that are
+not visible, and the broadcast reaches a process in the background late. `PrivateSpacePages` watches every page from the start of
+`SettingsApplication`; the setup of the space is left out, because it locks the space itself. After the
+removal of the space such a page closes too, so Settings closes when the owner removes the space there. What stays: the card of a
+process that has ended stays in recent apps, without a picture; and a page can be seen for a moment before it closes. How it looks on a
+screen was not measured.
+
 Host test `privacy/app-profiles/settings-apps/test/run.sh <Settings> <frameworks/base>` on the real classes (Robolectric): red on the
-code before each patch, `17 of 17` with all of them, and `mutate.py` kills 45 of 45 `[measured]` 2026-12-26.
+code before each patch, `46 of 46` with all of them, and `mutate.py` kills 86 of 86 `[measured]` 2026-12-26. It has all sets of users with
+the owner, a second user and the decoy in front, the space locked and open. The upstream tests of these pages, which mock `UserManager`,
+were not run: a mock that has no answer for `getUserInfo` now makes that user hidden.
 
 ## Apply
 

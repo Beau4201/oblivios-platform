@@ -1,0 +1,84 @@
+From 1c682d8322a719e83f6a934df22ba0ba3a0a1f88 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 05:26:20 +0100
+Subject: [PATCH] fix(app-profiles): name no process of a hidden user in Memory (AP-AUD-64)
+
+The memory page of the developer options builds its rows from the statistics of
+every uid, so it named the apps of a locked Private Space, of a slot of another
+owner and of a user that was removed. It now takes the users of getShownUsers.
+
+Consumers: getProcs has one caller, refreshStats, which makes the rows and
+shares the compressed memory among them. Both read the shorter list.
+Same pattern: RunningState has the same check (AP-AUD-60).
+Doors: the list, its search and the detail page all come from these rows; the
+lines about services only add to a process that is in the list.
+States: locked, open, another owner, removed, the decoy in front.
+Kept: nothing. The totals of the device still hold the memory, under the system.
+Failures: a user that goes in between is not in the list.
+Test: memoryNamesNoAppOfAHiddenUser in settings-apps/test.
+---
+ .../android/settings/applications/ProcStatsData.java    | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/src/com/android/settings/applications/ProcStatsData.java b/src/com/android/settings/applications/ProcStatsData.java
+index aedb066..44d0a74 100644
+--- a/src/com/android/settings/applications/ProcStatsData.java
++++ b/src/com/android/settings/applications/ProcStatsData.java
+@@ -19,12 +19,16 @@ package com.android.settings.applications;
+ import android.app.ActivityManager;
+ import android.content.Context;
+ import android.content.pm.PackageManager;
++import android.content.pm.UserInfo;
+ import android.os.ParcelFileDescriptor;
+ import android.os.RemoteException;
+ import android.os.ServiceManager;
+ import android.os.SystemClock;
++import android.os.UserHandle;
++import android.os.UserManager;
+ import android.text.format.Formatter;
+ import android.util.ArrayMap;
++import android.util.ArraySet;
+ import android.util.Log;
+ import android.util.LongSparseArray;
+ import android.util.SparseArray;
+@@ -42,12 +46,14 @@ import com.android.internal.app.procstats.ServiceState;
+ import com.android.internal.util.MemInfoReader;
+ import com.android.settings.R;
+ import com.android.settings.Utils;
++import com.android.settingslib.applications.HiddenUsers;
+ 
+ import java.io.IOException;
+ import java.io.InputStream;
+ import java.util.ArrayList;
+ import java.util.Comparator;
+ import java.util.List;
++import java.util.Set;
+ 
+ public class ProcStatsData {
+ 
+@@ -261,11 +267,22 @@ public class ProcStatsData {
+         final ArrayList<ProcStatsEntry> procEntries = new ArrayList<>();
+         if (DEBUG) Log.d(TAG, "-------------------- PULLING PROCESSES");
+ 
++        // ObliviOS (ADR-534): the page names no process of a hidden user, nor of one that is gone.
++        // The totals of the device keep their memory.
++        final Set<Integer> shownUsers = new ArraySet<>();
++        for (UserInfo user : HiddenUsers.getShownUsers(
++                mContext.getSystemService(UserManager.class))) {
++            shownUsers.add(user.id);
++        }
++
+         final ProcessMap<ProcStatsEntry> entriesMap = new ProcessMap<ProcStatsEntry>();
+         for (int ipkg = 0, N = mStats.mPackages.getMap().size(); ipkg < N; ipkg++) {
+             final SparseArray<LongSparseArray<ProcessStats.PackageState>> pkgUids = mStats.mPackages
+                     .getMap().valueAt(ipkg);
+             for (int iu = 0; iu < pkgUids.size(); iu++) {
++                if (!shownUsers.contains(UserHandle.getUserId(pkgUids.keyAt(iu)))) {
++                    continue;
++                }
+                 final LongSparseArray<ProcessStats.PackageState> vpkgs = pkgUids.valueAt(iu);
+                 for (int iv = 0; iv < vpkgs.size(); iv++) {
+                     final ProcessStats.PackageState st = vpkgs.valueAt(iv);
+-- 
+2.47.3
+

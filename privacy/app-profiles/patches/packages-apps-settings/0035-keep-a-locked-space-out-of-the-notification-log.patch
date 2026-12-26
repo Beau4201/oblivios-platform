@@ -1,0 +1,57 @@
+From e4d0d329933cae7540dcc7102832189c3058a521 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 05:26:20 +0100
+Subject: [PATCH] fix(app-profiles): keep a locked space out of the notification log (AP-AUD-73)
+
+The log showed title and text of the dismissed notifications of a locked Private
+Space: the archive of NotificationManagerService answers for every profile, the
+locked ones too. The activity is exported, so a shortcut opens it.
+
+Consumers: loadNotifications fills the one list of the page.
+Same pattern: the page of the notification history leaves out quiet profiles in
+its adapter. These two pages are the only callers of the archive.
+Doors: the active and the dismissed notifications.
+States: locked, open, and a space that is locked while the log is open: Settings
+closes its tasks then. A notification for all users belongs to no user and stays.
+Kept: nothing. The archive keeps its entries, and they come back with the space.
+Failures: no answer of the service leaves the page empty, as before.
+Test: notificationLogTellsOfNoHiddenProfile in settings-apps/test.
+---
+ .../android/settings/notification/history/NotificationStation.java | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/src/com/android/settings/notification/history/NotificationStation.java b/src/com/android/settings/notification/history/NotificationStation.java
+index adbb4f6..25243d4 100644
+--- a/src/com/android/settings/notification/history/NotificationStation.java
++++ b/src/com/android/settings/notification/history/NotificationStation.java
+@@ -68,6 +68,7 @@ import com.android.internal.widget.LockPatternUtils;
+ import com.android.settings.R;
+ import com.android.settings.SettingsPreferenceFragment;
+ import com.android.settings.Utils;
++import com.android.settingslib.applications.HiddenUsers;
+ 
+ import java.util.ArrayList;
+ import java.util.Comparator;
+@@ -377,6 +378,8 @@ public class NotificationStation extends SettingsPreferenceFragment {
+ 
+             List<HistoricalNotificationInfo> list
+                     = new ArrayList<>(active.length + dismissed.length);
++            final HiddenUsers hiddenUsers = new HiddenUsers(mContext.getPackageManager(),
++                    mContext.getSystemService(UserManager.class));
+ 
+             for (StatusBarNotification[] resultSet
+                     : new StatusBarNotification[][] { active, dismissed }) {
+@@ -384,6 +387,10 @@ public class NotificationStation extends SettingsPreferenceFragment {
+                     if (sbn.getNotification().isGroupSummary()) {
+                         continue;
+                     }
++                    // ObliviOS (ADR-534): the dismissed ones hold those of a space that is locked.
++                    if (hiddenUsers.hides(sbn.getUserId())) {
++                        continue;
++                    }
+                     final HistoricalNotificationInfo info = createFromSbn(sbn, resultSet == active);
+                     logd("   [%d] %s: %s", info.timestamp, info.pkg, info.title);
+                     list.add(info);
+-- 
+2.47.3
+

@@ -1,0 +1,150 @@
+# Every file of Settings and SettingsLib that asks for profiles, for all users or for what all users did, and why it tells
+# nothing of a hidden user (ADR-534). profile_sites.py holds this list against the source.
+# A line at the margin: the decision and its reason. Below it, indented: the files, and what each of them asks for.
+#   rule: it follows HiddenUsers, shouldHideUser or the quiet mode that hides    own: only about the user itself or one app
+#   work: only for another type of profile    write: shows nothing    device: about the whole phone, and names nobody
+#   unreachable: no way to this code on our image    helper: its callers stand in this list
+rule	the rule itself
+ SettingsLib:applications/HiddenUsers.java	getProfiles getShownProfiles getShownUsers getUsers getUsersForUiDisplay*2
+rule	takes the shown users or profiles from HiddenUsers
+ Settings:MainClear.java	getShownProfiles getShownUsers
+ Settings:applications/ProcStatsData.java	getShownUsers
+ Settings:applications/RunningState.java	getRunningAppProcesses getRunningServices getShownUsers
+ Settings:applications/appinfo/AppButtonsPreferenceController.java	getShownUsers
+ Settings:network/VpnPreferenceController.java	getShownUsers
+ Settings:privatespace/PrivateSpacePages.java	getShownProfiles
+ Settings:users/AutoSyncDataPreferenceController.java	getShownProfiles
+ Settings:users/AutoSyncPersonalDataPreferenceController.java	getShownProfiles
+ Settings:wifi/WifiConfigController2.java	getShownUsers
+ Settings:wifi/WifiEntryPreference.java	getShownUsers
+ Settings:wifi/WifiUtils.java	getShownUsers
+ Settings:wifi/details2/WifiDetailPreferenceController2.java	getShownUsers
+rule	counts the shown users; the other calls look for one type of profile, or for the parent of a user
+ Settings:Utils.java	getAliveUsers getProfileIdsWithDisabled getProfiles*2 getShownUsers getUserProfiles*5 getUsers getUsersForUiDisplay
+rule	the title counts the shown profiles (AP-AUD-65), the list passes over a profile that hides, the index takes the work profile
+ Settings:accounts/AccountPreferenceController.java	getProfiles*2 getShownProfiles
+rule	the menu for all users counts the shown users (AP-AUD-52, AP-AUD-58)
+ Settings:applications/appinfo/AppInfoDashboardFragment.java	getAliveUsers getShownUsers
+ Settings:spa/app/appinfo/AppInfoSettingsMoreOptions.kt	aliveUsers
+rule	passes over a hidden profile, or over an app or a notification of a hidden user
+ Settings:TrustedCredentialsFragment.java	getUserProfiles*2
+ Settings:accounts/ManageAccountsDashboardFragment.kt	getProfiles*2
+ Settings:applications/AppCounter.java	getProfiles
+ Settings:applications/appops/AppOpsState.java	getPackagesForOps
+ Settings:applications/specialaccess/deviceadmin/DeviceAdminListPreferenceController.java	getUserProfiles
+ Settings:dashboard/profileselector/ProfileSelectFragment.java	getProfiles
+ Settings:dashboard/profileselector/UserAdapter.java	getUserProfiles
+ Settings:datausage/lib/AppDataUsageRepository.kt	getUidsWithPolicy userProfiles
+ Settings:development/MockLocationAppPreferenceController.java	getPackagesForOps*2
+ Settings:enterprise/EnterprisePrivacyFeatureProviderImpl.java	getProfiles*2
+ Settings:fuelgauge/batterytip/BatteryTipUtils.java	getPackagesForOps getUserProfiles
+ Settings:fuelgauge/batteryusage/UserIdsSeries.java	getAliveUsers
+ Settings:language/OnDeviceRecognitionPreferenceController.java	getEnabledProfiles
+ Settings:nfc/PaymentBackend.java	getEnabledProfiles*4
+ Settings:notification/BundleManageAppsPreferenceController.java	getUserProfiles
+ Settings:notification/SummarizationManageAppsPreferenceController.java	getUserProfiles
+ Settings:notification/history/NotificationHistoryActivity.java	getHistoricalNotificationsWithAttribution getProfiles
+ Settings:notification/history/NotificationSbnAdapter.java	getEnabledProfileIds
+ Settings:notification/history/NotificationStation.java	getActiveNotificationsWithAttribution getHistoricalNotificationsWithAttribution getProfiles
+ Settings:notification/modes/ZenModePrioritySendersPreferenceController.java	getEnabledProfiles
+ Settings:privacy/EnableContentCaptureWithServiceSettingsPreferenceController.java	getEnabledProfiles
+ Settings:vpn2/VpnSettings.java	getPackagesForOps*2 getUserProfiles*3
+ SettingsLib:SpaPrivileged/spaprivileged/template/common/UserProfilePager.kt	getProfiles
+ SettingsLib:applications/RecentAppOpsAccess.java	getPackagesForOps getUserProfiles
+rule	names no admin of a hidden profile (AP-AUD-76); the other calls look for a managed profile or for a profile owner
+ SettingsLib:RestrictedLockUtilsInternal.java	getProfiles*4
+rule	the app list, which holds no app of a hidden user (AP-AUD-52, AP-AUD-56)
+ SettingsLib:SpaPrivileged/spaprivileged/model/app/AppListRepository.kt	getProfileIdsWithDisabled
+ SettingsLib:applications/ApplicationsState.java	getProfileIdsWithDisabled*2 getProfiles
+rule	joined to that app list, or counts its entries
+ Settings:applications/AppStateAppOpsBridge.java	getPackagesForOps getUserProfiles
+ Settings:nfc/AppStateNfcTagAppsBridge.java	getEnabledProfiles
+ Settings:notification/AdjustmentExcludedAppsPreferenceController.java	getUserProfiles
+ Settings:notification/modes/ZenModeAddBypassingAppsPreferenceController.java	getUserProfiles
+ Settings:notification/modes/ZenModeAllBypassingAppsPreferenceController.java	getUserProfiles
+ Settings:notification/modes/ZenModeAppsLinkPreferenceController.java	getUserProfiles
+rule	DashboardFeatureProviderImpl takes the hidden users out before it counts or draws a tile
+ SettingsLib:Tile/drawer/TileUtils.java	getUserProfiles
+rule	asks for the lock of a shown user only; another one gives the general text (AP-AUD-59, ADR-068)
+ Settings:deviceinfo/StorageWizardMigrateConfirm.java	getUsers getUsersForUiDisplay
+ Settings:deviceinfo/StorageWizardMoveConfirm.java	getUsers getUsersForUiDisplay
+rule	full users only
+ Settings:users/AddUserFromSignInPreferenceController.java	getAliveUsers*2
+ Settings:users/UserSettings.java	getUsers getUsersForUiDisplay
+own	the maintainer of the Private Space looks for its own space
+ Settings:privatespace/PrivateSpaceMaintainer.java	getProfiles
+own	a stopped user gives nothing: the usage service forgets it (UsageStatsService.onUserStopping), its providers do not answer
+ Settings:applications/RecentAppStatsMixin.java	getUserProfiles
+ Settings:location/AppLocationPermissionPreferenceController.java	getUserProfiles
+ Settings:location/TopLevelLocationPreferenceController.java	getUserProfiles
+ Settings:notification/modes/ZenHelperBackend.java	getAllProfiles getEnabledProfiles
+ Settings:notification/modes/ZenModeSetCalendarPreferenceController.java	getUserProfiles
+own	about the one app, account or entry that is shown already
+ Settings:accounts/AccountDetailDashboardFragment.java	getUserProfiles
+ Settings:applications/ProcessStatsDetail.java	getRunningServices
+ Settings:datausage/lib/AppDataUsageSummaryRepository.kt	querySummary*2
+ Settings:spa/app/appinfo/AppDataUsagePreference.kt	querySummary
+own	only for apps of the user itself, or for the app that is on the screen now
+ Settings:appfunctions/stateprovidersources/MobileDataUsageStateSource.kt	querySummary
+ Settings:applications/specialaccess/DataSaverController.kt	getUidsWithPolicy
+ Settings:fuelgauge/batteryusage/DataProcessor.java	getRunningAppProcesses
+own	looks for the decoy, in the setup of Duress Unlock by the owner
+ Settings:security/DuressAutoConfirmGuard.java	getAliveUsers
+ Settings:security/DuressUnlockOps.java	getAliveUsers
+own	the caller names the user or the type of profile, and only a page of that profile does so for a Private Space
+ Settings:applications/credentials/UserUtils.java	getUserProfiles
+ Settings:backup/AccountsAndBackupDashboardFragment.kt	getProfiles*2
+ Settings:safetycenter/ui/UserProfilesUtils.kt	userProfiles
+ SettingsLib:location/SettingsInjector.java	getUserProfiles
+work	looks for a managed or a clone profile and for nothing else
+ Settings:accounts/AccountDashboardFragment.java	getProfiles
+ Settings:accounts/AccountRestrictionHelper.java	getProfiles
+ Settings:applications/specialaccess/interactacrossprofiles/InteractAcrossProfilesController.java	getProfiles
+ Settings:applications/specialaccess/interactacrossprofiles/InteractAcrossProfilesSettings.java	getProfiles
+ Settings:connecteddevice/stylus/StylusDevicesController.java	getProfiles getUserProfiles*2
+ Settings:homepage/contextualcards/conditional/WorkModeConditionController.java	getProfiles
+ Settings:notification/LockScreenNotificationShowSensitiveController.java	getProfiles
+ Settings:notification/RedactNotificationPreferenceController.java	getProfiles
+ Settings:security/RequestManageCredentials.java	getProfiles
+ SettingsLib:Utils/utils/WorkPolicyUtils.java	getAllProfiles
+ SettingsLib:applications/AppUtils.java	getUserProfiles
+work	there only with a managed profile, so the count is two or more without the Private Space
+ Settings:users/AutoSyncWorkDataPreferenceController.java	getProfiles
+write	writes a rule for every user and shows nothing of it
+ Settings:applications/manageapplications/ResetAppsHelper.java	getEnabledProfiles getUidsWithPolicy
+ Settings:datausage/DataSaverBackend.java	getUidsWithPolicy*2
+ Settings:development/ForceEnableNotesRolePreferenceController.java	getUsers
+ Settings:fuelgauge/BatteryOptimizeUtils.java	getProfiles
+ Settings:fuelgauge/datasaver/DynamicDenylistManager.java	getUidsWithPolicy*2
+ Settings:users/UserDetailsSettings.java	getProfileIdsWithDisabled
+ Settings:users/UserRestrictions.java	getProfiles getUsers
+device	sizes of the storage: a row for full users only, and the size of a profile goes into the sum
+ Settings:deviceinfo/MigrateEstimateTask.java	getUsers
+ Settings:deviceinfo/storage/NonCurrentUserController.java	getProfileIds getUsersForUiDisplay
+ Settings:deviceinfo/storage/StorageAsyncLoader.java	getUsersForUiDisplay
+ Settings:deviceinfo/storage/UserIconLoader.java	getUsersForUiDisplay
+ SettingsLib:deviceinfo/StorageMeasurement.java	getUsersForUiDisplay
+unreachable	only on a phone with a device owner, which has no Private Space
+ Settings:applications/AppLister.java	getProfiles
+ Settings:enterprise/EnterpriseSetDefaultAppsListPreferenceController.java	getUserProfiles
+ Settings:enterprise/EnterpriseSetDefaultAppsPreferenceController.java	getUserProfiles
+unreachable	SettingsActivityUtil opens the new list in its place, and that one is the app list above
+ Settings:applications/specialaccess/pictureinpicture/PictureInPictureSettings.java	getProfiles
+unreachable	the page closes itself without a supervision app, and the image names none (config_systemSupervision)
+ Settings:supervision/SetupSupervisionActivity.kt	userProfiles
+ Settings:supervision/SupervisionMainSwitchPreference.kt	userProfiles
+unreachable	the bug report handler is off in the image
+ Settings:bugreporthandler/BugReportHandlerPicker.java	getUserProfiles
+ Settings:bugreporthandler/BugReportHandlerUtil.java	getProfiles
+unreachable	the service for assistants is off (config_device_state_app_functions_enabled), the other one needs READ_SYSTEM_PREFERENCES
+ Settings:users/UserDetailsSettingsScreenApi.kt	aliveUsers getProfileIdsWithDisabled
+unreachable	no page shows it
+ SettingsLib:location/RecentLocationApps.java	getPackagesForOps getUserProfiles
+ SettingsLib:net/SummaryForAllUidLoader.java	querySummary
+helper	gives the list or the numbers to a caller that stands in this list, or to one that asks about a single user
+ Settings:datausage/lib/NetworkStatsRepository.kt	querySummary
+ Settings:supervision/shared/SupervisionHelper.kt	getUsers users
+ Settings:users/UserFeatureProvider.java	getUserProfiles
+ Settings:users/UserFeatureProviderImpl.java	getUserProfiles*2
+ SettingsLib:ProfileSelector/widget/ProfileSelectFragment.java	getUserProfiles
+ SettingsLib:RestrictedLockUtils/RestrictedLockUtils.java	getUserProfiles

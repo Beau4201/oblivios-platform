@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Mutation check of the rule for hidden users in Settings and SettingsLib (ADR-534): every mutant must make a test of run.sh fail.
-Usage: mutate.py <packages/apps/Settings with the patches> <frameworks/base with the patches>. About 20 s for each mutant.
+Usage: mutate.py <packages/apps/Settings with the patches> <frameworks/base with the patches> [a regular expression for "file: what"].
 AppLaunchApiScreen, WifiConfigController2 and WifiDetailPreferenceController2 are compiled by run.sh and not run, so they have no mutant."""
+import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -12,6 +14,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 SOURCES = [pathlib.Path(p).resolve() for p in sys.argv[1:3]]
 APP, LIB = "src/com/android/settings/", "packages/SettingsLib/"
 RULE = LIB + "src/com/android/settingslib/applications/HiddenUsers.java"
+LOCK = LIB + "src/com/android/settingslib/RestrictedLockUtilsInternal.java"
+PAGES = APP + "privatespace/PrivateSpacePages.java"
 OLD = LIB + "src/com/android/settingslib/applications/ApplicationsState.java"
 NEW = LIB + "SpaPrivileged/src/com/android/settingslib/spaprivileged/model/app/AppListRepository.kt"
 
@@ -21,7 +25,52 @@ MUTANTS = [
     (RULE, "an open space is hidden", "um.isQuietModeEnabled(user) && um.", "um."),
     (RULE, "every quiet profile is hidden", " && um.getUserProperties(user).getShowInQuietMode()\n                    == UserProperties.SHOW_IN_QUIET_MODE_HIDDEN", ""),
     (RULE, "a user that goes is shown", "return true; // removed", "return false; // removed"),
-    (RULE, "a user without a record fails", "info != null && (", "("),
+    (RULE, "a user without a record fails", "info == null || (", "("),
+    (RULE, "an id that no user has is shown", "info == null || (", "info != null && ("),
+    (RULE, "the decoy hides nobody", "isUnknown || isHidden(", "isHidden("),
+    (RULE, "a user behind the decoy loses its profiles", "\n                    && !um.isSameProfileGroup(UserHandle.myUserId(), user.id)", ""),
+    (RULE, "a user that is being removed is told of", "for (UserInfo user : um.getUsers()) {", "for (UserInfo user : um.getUsersForUiDisplay(true)) {"),
+    (RULE, "a hidden profile counts", "shown.removeIf(user -> isHidden(um, user.getUserHandle()));", ""),
+    (LOCK, "the admin of a hidden profile is named",
+     "\n                                && !HiddenUsers.isHidden(UserManager.get(context), user)", ""),
+    (APP + "applications/ProcStatsData.java", "Memory has a process of a hidden user",
+     "!shownUsers.contains(UserHandle.getUserId(pkgUids.keyAt(iu)))", "false"),
+    (APP + "accounts/AccountPreferenceController.java", "the title of the accounts counts a hidden profile",
+     "HiddenUsers.getShownProfiles(mUm)", "mUm.getProfiles(UserHandle.myUserId())"),
+    (APP + "users/AutoSyncDataPreferenceController.java", "the one switch for sync counts a hidden profile",
+     "HiddenUsers.getShownProfiles(mUserManager)", "mUserManager.getProfiles(UserHandle.myUserId())"),
+    (APP + "users/AutoSyncPersonalDataPreferenceController.java", "the personal switch for sync counts a hidden profile",
+     "HiddenUsers.getShownProfiles(mUserManager)", "mUserManager.getProfiles(android.os.UserHandle.myUserId())"),
+    (APP + "MainClear.java", "the headings of the reset count a hidden profile",
+     "HiddenUsers.getShownProfiles(um)", "um.getProfiles(UserHandle.myUserId())"),
+    (APP + "MainClear.java", "the warning of the reset counts a hidden user",
+     "HiddenUsers.getShownUsers(um)", "um.getUsersForUiDisplay(true)"),
+    (APP + "datausage/lib/AppDataUsageRepository.kt", "data use without traffic lists a hidden user",
+     "if (hiddenUsers.hides(UserHandle.getUserId(uid))) continue", ""),
+    (APP + "datausage/lib/AppDataUsageRepository.kt", "data use names a hidden user",
+     "uid >= Process.FIRST_APPLICATION_UID && hiddenUsers.hides(userId)", "false"),
+    (APP + "applications/appops/AppOpsState.java", "the background check has an app of a hidden user",
+     "hiddenUsers.hides(UserHandle.getUserId(pkgOps.getUid()))", "false"),
+    (APP + "language/OnDeviceRecognitionPreferenceController.java", "speech asks for a hidden profile",
+     "userHandles.removeIf(user -> HiddenUsers.isHidden(userManager, user));", ""),
+    (APP + "privacy/EnableContentCaptureWithServiceSettingsPreferenceController.java", "content capture asks for a hidden profile",
+     "userHandles.removeIf(user -> HiddenUsers.isHidden(userManager, user));", ""),
+    (APP + "notification/modes/ZenModePrioritySendersPreferenceController.java", "contacts ask for a hidden profile",
+     "userProfiles.removeIf(user -> HiddenUsers.isHidden(mUserManager, user));", ""),
+    (APP + "fuelgauge/batterytip/BatteryTipUtils.java", "a restricted app of a hidden profile counts",
+     "userHandles.removeIf(user -> HiddenUsers.isHidden(userManager, user));", ""),
+    (APP + "nfc/PaymentBackend.java", "a payment app of a hidden profile is listed",
+     "userHandles.removeIf(user -> HiddenUsers.isHidden(um, user));", ""),
+    (APP + "notification/BundleManageAppsPreferenceController.java", "the summary of bundles counts a hidden profile",
+     "HiddenUsers.isHidden(mUserManager, userHandle)", "false"),
+    (APP + "notification/SummarizationManageAppsPreferenceController.java", "the summary of summaries counts a hidden profile",
+     "HiddenUsers.isHidden(mUserManager, userHandle)", "false"),
+    (APP + "notification/history/NotificationStation.java", "the log has a notification of a hidden user",
+     "hiddenUsers.hides(sbn.getUserId())", "false"),
+    (APP + "development/MockLocationAppPreferenceController.java", "the mock location app of a hidden user is named",
+     "\n                        && !hiddenUsers.hides(UserHandle.getUserId(packageOp.getUid()))", ""),
+    (APP + "TrustedCredentialsFragment.java", "a hidden profile has a group of certificates",
+     "if (Utils.shouldHideUser(profile, mUserManager)) {", "if (false) {"),
     (RULE, "a space of another owner is shown", "(info.isPrivateProfile() || info.isAppSlotProfile())", "info.isAppSlotProfile()"),
     (RULE, "a slot of another owner is shown", "(info.isPrivateProfile() || info.isAppSlotProfile())", "info.isPrivateProfile()"),
     (RULE, "a work profile of another owner is hidden", "(info.isPrivateProfile() || info.isAppSlotProfile())", "info.isProfile()"),
@@ -46,7 +95,7 @@ MUTANTS = [
     (APP + "applications/AppCounter.java", "an app of others never counts", "ofOthers.add(info);\n", ""),
     (RULE, "a hidden user is in the number of users", "!user.isProfile() || !isHidden(um, user.getUserHandle())", "true"),
     (RULE, "no profile is in the number of users", "!user.isProfile() || !isHidden(um, user.getUserHandle())", "!user.isProfile()"),
-    (RULE, "the decoy is told of the owner", "um.getUsersForUiDisplay(true /* excludeDying */)", "um.getAliveUsers()"),
+    (RULE, "the decoy is told of the owner", "um.getUsersForUiDisplay(true /* excludeDying */)) {\n            if (", "um.getAliveUsers()) {\n            if ("),
     (APP + "Utils.java", "an account app is told of an open space", "!user.isPrivateProfile() && ", ""),
     (APP + "Utils.java", "an account app is told of a slot", " && !user.isAppSlotProfile()", ""),
     (APP + "Utils.java", "an account app is told of the decoy",
@@ -75,14 +124,36 @@ MUTANTS = [
      "!shownUsers.contains(UserHandle.getUserId(si.uid))", "false"),
     (APP + "applications/RunningState.java", "a process of a hidden user counts",
      "shownUsers.contains(UserHandle.getUserId(pi.uid))", "true"),
+    (APP + "SettingsApplication.java", "nobody watches the pages",
+     "com.android.settings.privatespace.PrivateSpacePages.watch(this);", ""),
+    (PAGES, "a page stays after the lock", "List.copyOf(mSawSpace).forEach(Activity::finishAndRemoveTask);", ""),
+    (PAGES, "a page from before the space opened stays", "mOnScreen.forEach(this::seesSpace);", ""),
+    (PAGES, "a page that comes back stays", "} else if (mSawSpace.contains(activity)) {", "} else if (false) {"),
+    (PAGES, "every page closes", "} else if (mSawSpace.contains(activity)) {", "} else {"),
+    (PAGES, "a page that is made again stays", "if (mRecreated) {", "if (false) {"),
+    (PAGES, "every page after one that is made again closes", "        mRecreated = false;", ""),
+    (PAGES, "the page after one that was closed closes", " && activity.isChangingConfigurations()", ""),
+    (PAGES, "a page that was left counts as seen", "mOnScreen.remove(activity);", ""),
+    (PAGES, "recent apps have a picture", "activity.setRecentsScreenshotEnabled(false);", ""),
+    (PAGES, "the setup closes itself", "!(activity instanceof PrivateSpaceSetupActivity) && ", ""),
+    (PAGES, "every own profile counts as the space", ".anyMatch(UserInfo::isPrivateProfile)", ".count() > 0"),
+    (PAGES, "a locked space counts as open", "HiddenUsers.getShownProfiles(mUserManager)", "mUserManager.getProfiles(android.os.UserHandle.myUserId())"),
+    (PAGES, "the lock is not heard", "new IntentFilter(Intent.ACTION_PROFILE_UNAVAILABLE)", "new IntentFilter()"),
+    (PAGES, "the opening is not heard", "filter.addAction(Intent.ACTION_PROFILE_AVAILABLE);", ""),
+    (PAGES, "the removal is not heard", "filter.addAction(Intent.ACTION_PROFILE_REMOVED);", ""),
 ]
+if len(sys.argv) > 3:
+    MUTANTS = [m for m in MUTANTS if re.search(sys.argv[3], f"{m[0]}: {m[1]}")]
 
 
-def run(sources):
-    return subprocess.run(["bash", str(HERE / "run.sh"), *map(str, sources)], capture_output=True, text=True)
+def run(sources, **env):
+    # With ".*" run.sh leaves out the list of the places, which would see the text of a mutant and not what it does.
+    return subprocess.run(["bash", str(HERE / "run.sh"), *map(str, sources), ".*"], capture_output=True, text=True,
+                          env=os.environ | env)
 
 
-if (base := run(SOURCES)).returncode:
+BUILT = tempfile.TemporaryDirectory()
+if (base := run(SOURCES, KEEP=BUILT.name)).returncode:
     print("BASELINE FAILS, no mutant counts\n" + base.stdout)
     sys.exit(2)
 
@@ -98,7 +169,7 @@ for name, what, old, new in MUTANTS:
         copy = pathlib.Path(d) / "copy"
         shutil.copytree(SOURCES[which], copy, ignore=shutil.ignore_patterns(".git"))
         (copy / name).write_text(text.replace(old, new))
-        result = run([copy if i == which else s for i, s in enumerate(SOURCES)])
+        result = run([copy if i == which else s for i, s in enumerate(SOURCES)], BUILT=BUILT.name)
     if result.returncode == 0:
         print(f"SURVIVED: {what}")
         survived += 1

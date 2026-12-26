@@ -1,0 +1,56 @@
+From d7c02448a519f2cd7dc705484cea40121ad0638e Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 05:35:48 +0100
+Subject: [PATCH] app-profiles: name no admin of a hidden profile (AP-AUD-76)
+
+A device admin in a locked Private Space can set the longest time to the lock,
+the quality of the lock or what the lock screen shows, for the whole phone.
+Settings of the owner then gave its name and its user to the padlock beside
+the setting. The rule holds, so the padlock stays, and the answer is now the
+one for several admins, which names none.
+
+Consumers: checkIfMaximumTimeToLockIsSet, checkIfKeyguardFeaturesDisabled and
+checkIfPasswordQualityIsSet, whose callers know the answer for several admins:
+ScreenLockPreferenceDetailsUtils:83 asks with a null admin for all of them,
+ActionDisabledByAdminDialogHelper:225 and RestrictedLockUtils:95, 118 test for
+null.
+Same pattern: the second place in this method is for a managed profile, which
+is never hidden; :788 asks for a profile owner, which no Private Space has.
+States: locked space: padlock without a name; opened: with its name; an admin
+beside one of the owner: several, as before.
+Doors: the one method behind the three questions.
+Kept: nothing.
+Failures: a profile that is removed meanwhile counts as hidden.
+Left: that some admin set the rule can still be seen, because the rule holds.
+Test: adminOfAHiddenProfileIsNotNamed in settings-apps/test.
+---
+ .../src/com/android/settingslib/RestrictedLockUtilsInternal.java    | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/packages/SettingsLib/src/com/android/settingslib/RestrictedLockUtilsInternal.java b/packages/SettingsLib/src/com/android/settingslib/RestrictedLockUtilsInternal.java
+index 64aa668..33af0f0 100644
+--- a/packages/SettingsLib/src/com/android/settingslib/RestrictedLockUtilsInternal.java
++++ b/packages/SettingsLib/src/com/android/settingslib/RestrictedLockUtilsInternal.java
+@@ -65,6 +65,7 @@ import androidx.annotation.RequiresApi;
+ import androidx.annotation.VisibleForTesting;
+ 
+ import com.android.internal.widget.LockPatternUtils;
++import com.android.settingslib.applications.HiddenUsers;
+ 
+ import java.util.Arrays;
+ import java.util.Collections;
+@@ -867,7 +868,10 @@ public class RestrictedLockUtilsInternal extends RestrictedLockUtils {
+             for (ComponentName admin : admins) {
+                 if (!isSeparateProfileChallengeEnabled) {
+                     if (check.isEnforcing(dpm, admin, userInfo.id)) {
+-                        if (enforcedAdmin == null) {
++                        // ObliviOS (ADR-534): the rule of an admin in a hidden profile holds, so
++                        // the setting stays closed, but as for several admins none is named.
++                        if (enforcedAdmin == null
++                                && !HiddenUsers.isHidden(UserManager.get(context), user)) {
+                             enforcedAdmin = new EnforcedAdmin(admin, user);
+                         } else {
+                             return EnforcedAdmin.MULTIPLE_ENFORCED_ADMIN;
+-- 
+2.47.3
+

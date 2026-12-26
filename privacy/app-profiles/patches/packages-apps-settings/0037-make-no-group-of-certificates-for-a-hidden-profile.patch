@@ -1,0 +1,41 @@
+From ff71fed64b4ef58fe47f361096da7dc88f25a50a Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 05:31:59 +0100
+Subject: [PATCH] fix(app-profiles): make no group of certificates for a hidden profile (AP-AUD-75)
+
+The page of trusted credentials made an empty group for each profile and took
+its headings and the open or closed list from the number of groups. With a
+locked Private Space the owner's certificates got a heading, and stood closed
+next to one more profile. A profile that is to be hidden gets no group now.
+
+Consumers: getGroupCount in onCreateView and createChildView, onPostExecute
+(it replaces the groups after the certificates are read); the loader skipped
+these profiles there already, shouldSkipProfile.
+Same pattern: none in this file; the second getUserProfiles is the loader.
+States: locked space: no group; opened: the group is there after the
+broadcast of the profile, which loads again; secondary user: as before.
+Doors: both tabs, which share the code.
+Kept: nothing.
+Failures: a profile that goes in between counts as hidden.
+Test: certificatesHaveNoGroupOfAHiddenProfile in settings-apps/test.
+---
+ src/com/android/settings/TrustedCredentialsFragment.java | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/src/com/android/settings/TrustedCredentialsFragment.java b/src/com/android/settings/TrustedCredentialsFragment.java
+index 669e9ce..8ebca52 100644
+--- a/src/com/android/settings/TrustedCredentialsFragment.java
++++ b/src/com/android/settings/TrustedCredentialsFragment.java
+@@ -712,6 +712,9 @@ public class TrustedCredentialsFragment extends ObservableFragment
+                 mAliasLoaders.add(this);
+                 List<UserHandle> profiles = mUserManager.getUserProfiles();
+                 for (UserHandle profile : profiles) {
++                    if (Utils.shouldHideUser(profile, mUserManager)) {
++                        continue; // ObliviOS (ADR-534): the headings follow the number of groups
++                    }
+                     mCertHoldersByUserId.put(profile.getIdentifier(), new ArrayList<>());
+                 }
+             }
+-- 
+2.47.3
+

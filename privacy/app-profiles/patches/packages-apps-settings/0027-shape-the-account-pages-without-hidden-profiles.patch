@@ -1,0 +1,99 @@
+From dcf57d64ea8af635527c9e61038634585516eed7 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 05:26:20 +0100
+Subject: [PATCH] fix(app-profiles): shape the account pages without hidden profiles (AP-AUD-65)
+
+With a locked Private Space the page had the title for several profiles and the
+switch "Automatically sync personal data", where a phone without one has the
+account name in the title and "Automatically sync app data".
+
+Consumers: isSingleProfile is read once, for the title of a category; isAvailable of the switches by the page and by its
+search index.
+Same pattern: AutoSyncWorkDataPreferenceController counts too, but only when a
+work profile was found, which is never hidden, so its count is two or more.
+Doors: the page and the search of Settings, both through isAvailable.
+States: locked, open, removed; with an own slot the page has the form for
+several profiles, as before.
+Kept: nothing. The switches write the same setting for the own user.
+Failures: not known is hidden.
+Test: accountsLookTheSameWithoutTheHiddenProfile in settings-apps/test.
+---
+ src/com/android/settings/accounts/AccountPreferenceController.java  | 4 +++-
+ .../android/settings/users/AutoSyncDataPreferenceController.java    | 4 +++-
+ .../settings/users/AutoSyncPersonalDataPreferenceController.java    | 6 ++++--
+ 3 files changed, 10 insertions(+), 4 deletions(-)
+
+diff --git a/src/com/android/settings/accounts/AccountPreferenceController.java b/src/com/android/settings/accounts/AccountPreferenceController.java
+index bf76afa..5cc82c2 100644
+--- a/src/com/android/settings/accounts/AccountPreferenceController.java
++++ b/src/com/android/settings/accounts/AccountPreferenceController.java
+@@ -70,6 +70,7 @@ import com.android.settings.dashboard.profileselector.ProfileSelectFragment;
+ import com.android.settings.overlay.FeatureFactory;
+ import com.android.settingslib.RestrictedPreference;
+ import com.android.settingslib.accounts.AuthenticatorHelper;
++import com.android.settingslib.applications.HiddenUsers;
+ import com.android.settingslib.core.AbstractPreferenceController;
+ import com.android.settingslib.core.instrumentation.MetricsFeatureProvider;
+ import com.android.settingslib.core.lifecycle.LifecycleObserver;
+@@ -663,7 +664,8 @@ public class AccountPreferenceController extends AbstractPreferenceController
+     }
+ 
+     private boolean isSingleProfile() {
+-        return mUm.isLinkedUser() || mUm.getProfiles(UserHandle.myUserId()).size() == 1;
++        // ObliviOS (ADR-534): the title may not tell of a hidden profile.
++        return mUm.isLinkedUser() || HiddenUsers.getShownProfiles(mUm).size() == 1;
+     }
+ 
+     private class ManagedProfileBroadcastReceiver extends BroadcastReceiver {
+diff --git a/src/com/android/settings/users/AutoSyncDataPreferenceController.java b/src/com/android/settings/users/AutoSyncDataPreferenceController.java
+index 57bb4b9..8756f34 100644
+--- a/src/com/android/settings/users/AutoSyncDataPreferenceController.java
++++ b/src/com/android/settings/users/AutoSyncDataPreferenceController.java
+@@ -36,6 +36,7 @@ import androidx.preference.TwoStatePreference;
+ import com.android.settings.R;
+ import com.android.settings.core.PreferenceControllerMixin;
+ import com.android.settings.core.instrumentation.InstrumentedDialogFragment;
++import com.android.settingslib.applications.HiddenUsers;
+ import com.android.settingslib.core.AbstractPreferenceController;
+ 
+ public class AutoSyncDataPreferenceController extends AbstractPreferenceController
+@@ -96,7 +97,8 @@ public class AutoSyncDataPreferenceController extends AbstractPreferenceControll
+         }
+         return !mUserManager.isManagedProfile()
+                 && (mUserManager.isRestrictedProfile()
+-                || mUserManager.getProfiles(UserHandle.myUserId()).size() == 1);
++                // ObliviOS (ADR-534): the switch may not tell of a hidden profile.
++                || HiddenUsers.getShownProfiles(mUserManager).size() == 1);
+     }
+ 
+     @Override
+diff --git a/src/com/android/settings/users/AutoSyncPersonalDataPreferenceController.java b/src/com/android/settings/users/AutoSyncPersonalDataPreferenceController.java
+index 5640e54..0e33236 100644
+--- a/src/com/android/settings/users/AutoSyncPersonalDataPreferenceController.java
++++ b/src/com/android/settings/users/AutoSyncPersonalDataPreferenceController.java
+@@ -16,10 +16,11 @@
+ package com.android.settings.users;
+ 
+ import android.content.Context;
+-import android.os.UserHandle;
+ 
+ import androidx.preference.PreferenceFragmentCompat;
+ 
++import com.android.settingslib.applications.HiddenUsers;
++
+ public class AutoSyncPersonalDataPreferenceController extends AutoSyncDataPreferenceController {
+ 
+     private static final String KEY_AUTO_SYNC_PERSONAL_ACCOUNT = "auto_sync_personal_account_data";
+@@ -40,7 +41,8 @@ public class AutoSyncPersonalDataPreferenceController extends AutoSyncDataPrefer
+             return false;
+         }
+         return !mUserManager.isManagedProfile() && !mUserManager.isLinkedUser()
+-                && mUserManager.getProfiles(UserHandle.myUserId()).size() > 1;
++                // ObliviOS (ADR-534): the switch may not tell of a hidden profile.
++                && HiddenUsers.getShownProfiles(mUserManager).size() > 1;
+     }
+ 
+     @Override
+-- 
+2.47.3
+

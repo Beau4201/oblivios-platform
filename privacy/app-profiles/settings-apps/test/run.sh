@@ -16,11 +16,14 @@ COMPOSE=$TREE/external/kotlinc/lib/compose-compiler-plugin.jar
 for f in "$SETTINGS" "$ANDROID" "$ROBOLECTRIC" "$OBJENESIS" "$COMPOSE"; do
     [ -e "$f" ] || { echo "no build output at $f"; exit 2; }
 done
-OUT=$(mktemp -d)
-trap 'rm -rf "$OUT"' EXIT
+# Without the name of a test: first every place that asks for profiles, against the list of decisions.
+[ $# -gt 2 ] || python3 "$T/profile_sites.py" "$TREE" "$1" "$2"
+# For mutate.py: KEEP=<empty directory> leaves the classes there, and BUILT=<that directory> compiles only the sources that differ.
+OUT=${KEEP:-$(mktemp -d)}
+[ -n "${KEEP:-}" ] || trap 'rm -rf "$OUT"' EXIT
 mkdir -p "$OUT/patched" "$OUT/sdk" "$OUT/src"
 ln -s "$ANDROID" "$OUT/sdk/android-all-current-robolectric-r0.jar"
-CP=$ROBOLECTRIC:$OBJENESIS:$SETTINGS:$ANDROID
+CP=${BUILT:+$BUILT/classes:$BUILT/patched:}$ROBOLECTRIC:$OBJENESIS:$SETTINGS:$ANDROID
 failed() {
     grep -A2 'error:' "$1" | head -40
     echo "AppsOfHiddenUsersTest: does not compile"
@@ -33,22 +36,32 @@ for f in "$APP"/{Utils.java,applications/{AppCounter.java,appinfo/AppInfoDashboa
     "$APP"/{applications/appinfo/AppButtonsPreferenceController.java,network/VpnPreferenceController.java} \
     "$APP"/{applications/RunningState.java,deviceinfo/StorageWizardMoveConfirm.java,deviceinfo/StorageWizardMigrateConfirm.java} \
     "$APP"/wifi/{WifiUtils.java,WifiEntryPreference.java,WifiConfigController2.java,details2/WifiDetailPreferenceController2.java} \
+    "$APP"/{MainClear.java,TrustedCredentialsFragment.java,accounts/AccountPreferenceController.java,users/AutoSync{,Personal}DataPreferenceController.java} \
+    "$APP"/{datausage/lib/AppDataUsageRepository.kt,applications/{ProcStatsData.java,appops/AppOpsState.java}} \
+    "$APP"/{fuelgauge/batterytip/BatteryTipUtils.java,nfc/PaymentBackend.java,dashboard/profileselector/UserAdapter.java} \
+    "$APP"/{language/OnDeviceRecognition,privacy/EnableContentCaptureWithServiceSettings,development/MockLocationApp}PreferenceController.java \
+    "$APP"/notification/{{Bundle,Summarization}ManageApps,modes/ZenModePrioritySenders}PreferenceController.java \
+    "$APP"/{SettingsApplication.java,privatespace/PrivateSpacePages.java,notification/history/NotificationStation.java} \
     "$APP"/spa/app/appinfo/{PackageInfoPresenter.kt,AppInfoSettingsMoreOptions.kt} \
-    "$LIB"/src/com/android/settingslib/applications/{ApplicationsState.java,HiddenUsers.java} \
+    "$LIB"/src/com/android/settingslib/{RestrictedLockUtilsInternal.java,applications/{ApplicationsState.java,HiddenUsers.java}} \
     "$LIB"/SpaPrivileged/src/com/android/settingslib/spaprivileged/model/app/AppListRepository.kt; do
     [ -e "$f" ] || continue
     to=$OUT/src/${f##*/}
     # The Java of the host has no Inet4Address.ANY.
     sed -E -e 's/(^|[^.a-zA-Z])(android\.[a-z.]+\.Flags)\b/\1com.android.internal.hidden_from_bootclasspath.\2/g' \
         -e 's/\bInet4Address\.ANY\b/android.net.InetAddresses.parseNumericAddress("0.0.0.0")/' "$f" > "$to"
+    [ -z "${BUILT:-}" ] || ! cmp -s "$to" "$BUILT/src/${f##*/}" || continue
     case $f in *.java) java+=("$to") ;; *) kotlin+=("$to") ;; esac
 done
 if [ ${#java[@]} -gt 0 ]; then
     javac -nowarn -proc:none -d "$OUT/patched" -cp "$CP" "${java[@]}" > "$OUT/javac.log" 2>&1 || failed "$OUT/javac.log"
 fi
-"$TREE/external/kotlinc/bin/kotlinc" -J-Xmx2g -nowarn -jvm-target 21 -no-stdlib -no-reflect -Xplugin="$COMPOSE" \
-    -classpath "$OUT/patched:$CP" -d "$OUT/classes" "${kotlin[@]}" "$T/AppsOfHiddenUsersTest.kt" > "$OUT/kotlinc.log" 2>&1 \
-    || failed "$OUT/kotlinc.log"
+[ -n "${BUILT:-}" ] || kotlin+=("$T"/{{Apps,Pages}OfHiddenUsers,PagesAfterTheLock}Test.kt)
+if [ ${#kotlin[@]} -gt 0 ]; then
+    "$TREE/external/kotlinc/bin/kotlinc" -J-Xmx2g -nowarn -jvm-target 21 -no-stdlib -no-reflect -Xplugin="$COMPOSE" \
+        ${BUILT:+-Xfriend-paths="$BUILT/classes"} -classpath "$OUT/patched:$CP" -d "$OUT/classes" "${kotlin[@]}" > "$OUT/kotlinc.log" 2>&1 \
+        || failed "$OUT/kotlinc.log"
+fi
 
 opens=()
 for p in java.lang java.util java.io java.net java.security java.text jdk.internal.access java.nio sun.nio.ch; do

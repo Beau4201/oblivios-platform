@@ -1,0 +1,112 @@
+From 676181876963c716207b401176c79075f35563e8 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 05:26:20 +0100
+Subject: [PATCH] fix(app-profiles): leave hidden users out of the data usage (AP-AUD-67)
+
+The list skipped a locked space among the own profiles, but had a row for a
+space or slot of another owner, a row for the owner in the decoy, and an empty
+row for each app of the locked space whose background data is restricted.
+
+Consumers: getAppPercent is called for the lists of mobile data and Wi-Fi.
+Same pattern: the check that was here knew quiet mode only; the shared rule
+takes its place.
+Doors: the rows from the statistics and those from the list of restricted apps.
+States: a removed user keeps its place in the row of removed apps, because it is
+not a hidden user but none at all. The uids of the system of the device stay in
+the decoy.
+Kept: nothing.
+Failures: a user that goes in between is hidden or in the row of the removed.
+Test: the two tests of data use in settings-apps/test.
+---
+ .../datausage/lib/AppDataUsageRepository.kt        | 26 ++++++++--------------
+ 1 file changed, 9 insertions(+), 17 deletions(-)
+
+diff --git a/src/com/android/settings/datausage/lib/AppDataUsageRepository.kt b/src/com/android/settings/datausage/lib/AppDataUsageRepository.kt
+index 6cc09c9..e087dbd 100644
+--- a/src/com/android/settings/datausage/lib/AppDataUsageRepository.kt
++++ b/src/com/android/settings/datausage/lib/AppDataUsageRepository.kt
+@@ -18,12 +18,10 @@ package com.android.settings.datausage.lib
+ 
+ import android.app.usage.NetworkStats
+ import android.content.Context
+-import android.content.pm.UserProperties
+ import android.net.NetworkPolicyManager
+ import android.net.NetworkTemplate
+ import android.os.Process
+ import android.os.UserHandle
+-import android.os.UserManager
+ import android.util.SparseArray
+ import android.util.SparseBooleanArray
+ import androidx.annotation.VisibleForTesting
+@@ -32,6 +30,7 @@ import androidx.core.util.valueIterator
+ import com.android.settings.R
+ import com.android.settings.datausage.lib.NetworkStatsRepository.Companion.Bucket
+ import com.android.settingslib.AppItem
++import com.android.settingslib.applications.HiddenUsers
+ import com.android.settingslib.net.UidDetailProvider
+ import com.android.settingslib.spaprivileged.framework.common.userManager
+ 
+@@ -52,12 +51,8 @@ class AppDataUsageRepository(
+     fun getAppPercent(carrierId: Int?, buckets: List<Bucket>): List<Pair<AppItem, Int>> {
+         val knownItems = SparseArray<AppItem>()
+         val profiles = context.userManager.userProfiles
+-        val userManager: UserManager = context.getSystemService(Context.USER_SERVICE) as UserManager
+-        val userIdToIsHiddenMap =
+-            profiles.associate { profile ->
+-                profile.identifier to shouldSkipProfile(userManager, profile)
+-            }
+-        bindStats(buckets, userIdToIsHiddenMap, knownItems)
++        val hiddenUsers = HiddenUsers(context.packageManager, context.userManager)
++        bindStats(buckets, profiles.map { it.identifier }, hiddenUsers, knownItems)
+         val restrictedUids =
+             context
+                 .getSystemService(NetworkPolicyManager::class.java)!!
+@@ -65,6 +60,7 @@ class AppDataUsageRepository(
+         for (uid in restrictedUids) {
+             // Only splice in restricted state for current user or managed users
+             if (UserHandle.getUserHandleForUid(uid) !in profiles) continue
++            if (hiddenUsers.hides(UserHandle.getUserId(uid))) continue // ObliviOS (ADR-534)
+             val item =
+                 knownItems[uid]
+                     ?: AppItem(uid).apply {
+@@ -107,7 +103,8 @@ class AppDataUsageRepository(
+ 
+     private fun bindStats(
+         buckets: List<Bucket>,
+-        userIdToIsHiddenMap: Map<Int, Boolean>,
++        profileIds: List<Int>,
++        hiddenUsers: HiddenUsers,
+         knownItems: SparseArray<AppItem>,
+     ) {
+         for (bucket in buckets) {
+@@ -116,11 +113,12 @@ class AppDataUsageRepository(
+             val collapseKey: Int
+             val category: Int
+             val userId = UserHandle.getUserId(uid)
+-            if (userIdToIsHiddenMap[userId] == true) {
++            // ObliviOS (ADR-534): the uids below are the system of the device, not of user 0.
++            if (uid >= Process.FIRST_APPLICATION_UID && hiddenUsers.hides(userId)) {
+                 continue
+             }
+             if (UserHandle.isApp(uid) || Process.isSdkSandboxUid(uid)) {
+-                if (userIdToIsHiddenMap.keys.contains(userId)) {
++                if (userId in profileIds) {
+                     if (userId != currentUserId) {
+                         // Add to a managed user item.
+                         accumulate(
+@@ -163,12 +161,6 @@ class AppDataUsageRepository(
+         }
+     }
+ 
+-    private fun shouldSkipProfile(userManager: UserManager, userHandle: UserHandle): Boolean {
+-        return (userManager.isQuietModeEnabled(userHandle) &&
+-            userManager.getUserProperties(userHandle).showInQuietMode ==
+-                UserProperties.SHOW_IN_QUIET_MODE_HIDDEN)
+-    }
+-
+     /**
+      * Accumulate data usage of a network stats entry for the item mapped by the collapse key.
+      * Creates the item if needed.
+-- 
+2.47.3
+

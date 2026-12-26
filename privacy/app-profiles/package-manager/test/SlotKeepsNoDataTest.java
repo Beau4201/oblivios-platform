@@ -101,6 +101,8 @@ public class SlotKeepsNoDataTest {
         final List<String> deletes = new ArrayList<>();
         /** The users that are told that the app went, once for each time. */
         final List<Integer> told = new ArrayList<>();
+        /** Those of them that are told that the app is archived. */
+        final Set<Integer> toldOfArchive = new TreeSet<>();
         final DeletePackageHelper helper;
         /** The package manager no longer has a record of the app. */
         boolean gone;
@@ -182,7 +184,10 @@ public class SlotKeepsNoDataTest {
             final BroadcastHelper broadcasts = mock(BroadcastHelper.class);
             doAnswer(call -> {
                 final PackageRemovedInfo info = call.getArgument(0);
-                for (int user : info.mBroadcastUsers) told.add(user);
+                for (int user : info.mBroadcastUsers) {
+                    told.add(user);
+                    if (call.<Boolean>getArgument(4)) toldOfArchive.add(user);
+                }
                 return null;
             }).when(broadcasts).sendPackageRemovedBroadcasts(any(), any(), anyBoolean(), anyBoolean(), anyBoolean());
             helper = new DeletePackageHelper(pm, new RemovePackageHelper(pm, disk, broadcasts), broadcasts);
@@ -317,6 +322,31 @@ public class SlotKeepsNoDataTest {
             for (int user : USERS) phone.setting.modifyUserState(user).setArchiveState(mock(ArchiveState.class));
             assertEquals(PackageManager.DELETE_SUCCEEDED, phone.uninstall(asked, all | KEEP | ARCHIVE));
             assertEquals("an archive loses data", USERS.length, phone.data.size());
+        }
+    }
+
+    /**
+     * AP-AUD-61: an app can ask for an uninstall with the flags of an archive. Only the archive that the package manager stored
+     * for the slot keeps the data there, in every mix of slots with and without one.
+     */
+    @Test
+    public void flagsOfAnArchiveKeepNothingInASlotWithoutOne() {
+        for (int asked : USERS) for (int all : new int[] {0, ALL}) for (int archive : new int[] {0, ARCHIVE})
+                for (int archived = 0; archived <= EVERYONE; archived++) {
+            final Phone phone = new Phone(EVERYONE, 0, 0);
+            for (int user : USERS) {
+                if (has(archived, user)) phone.setting.modifyUserState(user).setArchiveState(mock(ArchiveState.class));
+            }
+            assertEquals(PackageManager.DELETE_SUCCEEDED, phone.uninstall(asked, all | KEEP | archive));
+            for (int user : USERS) {
+                final boolean leaves = all != 0 || user == asked;
+                final boolean cleared = leaves && isSlot(user) && !(archive != 0 && has(archived, user));
+                final String where = "user " + user + ", asked in " + asked + ", flags " + (all | archive) + ", archived "
+                        + Integer.toBinaryString(archived) + ", deletes " + phone.deletes;
+                assertEquals("the app in " + where, !leaves, phone.isInstalled(user));
+                assertEquals("data of the app in " + where, !cleared, phone.data.contains(user));
+                assertEquals("an archive is told of in " + where, archive != 0 && leaves && !cleared, phone.toldOfArchive.contains(user));
+            }
         }
     }
 

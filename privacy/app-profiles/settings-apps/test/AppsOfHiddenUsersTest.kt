@@ -55,6 +55,8 @@ import org.junit.runner.JUnitCore
 import org.junit.runner.Request
 import org.junit.runner.RunWith
 import org.junit.runner.manipulation.Filter
+import org.junit.runner.notification.Failure
+import org.junit.runner.notification.RunListener
 import org.objenesis.ObjenesisStd
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -98,8 +100,11 @@ class Phone(val own: Int, val locked: Boolean, there: List<App>, private val use
 
     fun parent(user: Int) = if (user in FULL_USERS) user else OWNER
     fun isOfAnotherOwner(user: Int) = (user == SPACE || user == SLOT) && parent(user) != parent(own)
-    /** Whom Settings of [own] may tell of. */
-    fun isShown(user: Int) = !isOfAnotherOwner(user) && !(user == SPACE && locked)
+    fun isHiddenProfile(user: Int) = isOfAnotherOwner(user) || user == SPACE && locked
+    /** Whom Settings of [own] may tell of. The decoy knows of nobody else. */
+    fun isShown(user: Int) = if (own == DECOY) user == DECOY else !isHiddenProfile(user)
+    /** The own profiles that Settings may tell of, the user itself with them. */
+    val shownProfiles get() = users.filter { parent(it) == parent(own) && isShown(it) }
 
     fun info(user: Int) = UserInfo(user, "user $user", null,
         when (user) {
@@ -180,6 +185,11 @@ class Phone(val own: Int, val locked: Boolean, there: List<App>, private val use
 class Users(private val phone: Phone, context: Context) : UserManager(context, refuse(IUserManager::class.java)) {
     override fun getProfiles(userId: Int) = aliveUsers.filter { phone.parent(it.id) == phone.parent(userId) }
     override fun getProfileIdsWithDisabled(userId: Int) = getProfiles(userId).map { it.id }.toIntArray()
+    override fun getUserProfiles() = getProfiles(phone.own).mapTo(ArrayList()) { it.userHandle }
+    override fun getEnabledProfiles() = userProfiles
+    override fun isLinkedUser() = false
+    override fun isRestrictedProfile() = false
+    override fun isManagedProfile() = phone.own == WORK
     override fun getAliveUsers() = phone.alive()
     override fun getUsers() = phone.alive()
     override fun getUsersForUiDisplay(excludeDying: Boolean) = aliveUsers.filter { phone.own != DECOY || it.id == DECOY }
@@ -397,7 +407,8 @@ class AppsOfHiddenUsersTest {
             }
         }
         assertEquals("a user that goes is hidden", true, HiddenUsers.isHidden(going, UserHandle.of(SPACE)))
-        assertEquals("an id that no user has is hidden", false, HiddenUsers.isHidden(phone.userManager, UserHandle.of(99)))
+        // AP-AUD-62: quiet mode answers "no" for an id that no user has, as for one that went a moment ago.
+        assertEquals("an id that no user has is hidden", true, HiddenUsers.isHidden(phone.userManager, UserHandle.of(99)))
         assertEquals("a name that no app has is hidden", false,
             HiddenUsers(phone.context.packageManager, phone.userManager).hidesApp("org.nowhere"))
     }
@@ -435,8 +446,18 @@ class AppsOfHiddenUsersTest {
         for (own in FULL_USERS) for (locked in listOf(true, false)) for (users in sets.filter { OWNER in it && own in it }) {
             ShadowProcess.setUid(UserHandle.getUid(own, 1000))
             val phone = Phone(own, locked, listOf(App("app", mapOf(own to Held.ARCHIVED))), users)
-            check(phone, if (own == DECOY) listOf(DECOY) else users.filter(phone::isShown),
-                "user $own in front of $users, space locked: $locked")
+            check(phone, users.filter(phone::isShown), "user $own in front of $users, space locked: $locked")
+        }
+    }
+
+    /** AP-AUD-63: the decoy in front, and every mix of users that have an app or do not. */
+    private fun decoyInFront(check: (Phone, String) -> Unit) {
+        val sets = USERS.fold(listOf(mapOf<Int, Held>())) { all, user -> all + all.map { it + (user to Held.INSTALLED) } }
+            .let { sets -> sets + Held.entries.flatMap { how -> sets.map { it + (DECOY to how) } } }
+        val apps = sets.flatMap { listOf(App("app$it", it), App("image$it", it, ofTheImage = true)) }
+        for (locked in listOf(true, false)) {
+            ShadowProcess.setUid(UserHandle.getUid(DECOY, 1000))
+            check(Phone(DECOY, locked, apps, USERS + DECOY), "the decoy, space locked: $locked")
         }
     }
 
@@ -545,7 +566,8 @@ class AppsOfHiddenUsersTest {
                 }
                 val text = "$where, ${what.javaClass.simpleName}, with a lock: $withLock"
                 assertEquals("$text: asks for the lock of",
-                    if (withLock) closed.filter(phone::isShown).map { it to if (phone.own == DECOY) "unlock ^1" else "unlock user $it" } else listOf(),
+                    // The decoy asks for the others too, and says of none of them who it is (ADR-068).
+                    if (withLock) closed.filterNot(phone::isHiddenProfile).map { it to if (phone.own == DECOY) "unlock ^1" else "unlock user $it" } else listOf(),
                     Storage.asked.toList())
                 assertEquals("$text: opens without a question", if (withLock) listOf() else closed, Storage.openedWithoutLock.toList())
                 assertEquals("$text: the system is asked to move", true, moved)
@@ -618,6 +640,59 @@ class AppsOfHiddenUsersTest {
         val without = phone.withoutHiddenUsers()
         for (name in phone.apps.keys) assertEquals("$where, $name: told", appInfo(without, name), appInfo(phone, name))
         assertEquals("$where: an app that does not exist", false, appInfo(phone, "org.nowhere"))
+    }
+
+    /** AP-AUD-63: the same in the decoy, for an app that only a real user has. */
+    @Test
+    fun appInfoInTheDecoyAnswersLikeAnUnknownApp() = decoyInFront { phone, where ->
+        val without = phone.withoutHiddenUsers()
+        for (name in phone.apps.keys) assertEquals("$where, $name: told", appInfo(without, name), appInfo(phone, name))
+    }
+
+    /** AP-AUD-63: what a real user has changes no list and no number of the decoy. */
+    @Test
+    fun listsOfTheDecoyAreTheSameWithoutTheOthers() = decoyInFront { all, where ->
+        // Kept data is left out, as in [everyPhoneButKeptData].
+        val phone = Phone(DECOY, all.locked, all.apps.values.filter { it.held[DECOY] != Held.DATA_LEFT }, USERS + DECOY)
+        val without = phone.withoutHiddenUsers()
+        assertSameApps(where, list(without, DECOY), list(phone, DECOY))
+        assertSameApps("$where, Storage", oldList(without), oldList(phone))
+        assertEquals("$where: number of apps", count(without), count(phone))
+    }
+
+    /** The decoy in front changes nothing for Settings of the owner that still runs: it hides no profile of its own. */
+    @Test
+    fun ownerBehindTheDecoyKeepsItsProfiles() {
+        ShadowProcess.setUid(1000)
+        val phone = Phone(OWNER, false, EVERY_APP, USERS + DECOY)
+        val behind = object : UserManager(phone.context, refuse(IUserManager::class.java)) {
+            val real = phone.userManager
+            override fun getUsers() = real.users
+            override fun getUsersForUiDisplay(excludeDying: Boolean) = listOf(phone.info(DECOY))
+            override fun isQuietModeEnabled(userHandle: UserHandle) = real.isQuietModeEnabled(userHandle)
+            override fun getUserInfo(userId: Int) = real.getUserInfo(userId)
+            override fun isSameProfileGroup(userId: Int, otherUserId: Int) = real.isSameProfileGroup(userId, otherUserId)
+        }
+        val hidden = HiddenUsers(phone.context.packageManager, behind)
+        assertEquals("hidden from the owner", listOf(SECOND), (USERS + DECOY).filter(hidden::hides))
+    }
+
+    /** AP-AUD-63: a user that is being removed is in the list of all users only. */
+    @Test
+    fun appOfAUserThatIsBeingRemovedIsNotTold() {
+        ShadowProcess.setUid(1000)
+        val phone = Phone(OWNER, false, listOf(App("app", mapOf(SECOND to Held.INSTALLED))))
+        val going = object : UserManager(phone.context, refuse(IUserManager::class.java)) {
+            val real = phone.userManager
+            override fun getUsers() = real.users
+            override fun getAliveUsers() = real.users.filter { it.id != SECOND }
+            override fun getUsersForUiDisplay(excludeDying: Boolean) = if (excludeDying) aliveUsers else users
+            override fun isQuietModeEnabled(userHandle: UserHandle) = false
+            override fun getUserInfo(userId: Int) = real.getUserInfo(userId)
+            override fun isSameProfileGroup(userId: Int, otherUserId: Int) = real.isSameProfileGroup(userId, otherUserId)
+        }
+        assertEquals("the app of a user that goes is hidden", true,
+            HiddenUsers(phone.context.packageManager, going).hidesApp("app"))
     }
 
     private fun count(phone: Phone): Int {
@@ -743,7 +818,17 @@ class AppsOfHiddenUsersTest {
 /** Runs the tests whose name matches the first argument, or all of them. */
 fun main(args: Array<String>) {
     val only = Regex(args.firstOrNull() ?: ".*")
-    val result = JUnitCore().run(Request.aClass(AppsOfHiddenUsersTest::class.java).filterWith(object : Filter() {
+    val tests = arrayOf(AppsOfHiddenUsersTest::class.java, PagesOfHiddenUsersTest::class.java, PagesAfterTheLockTest::class.java)
+    val core = JUnitCore()
+    // For mutate.py the first failure is enough.
+    if (System.getenv("BUILT") != null) core.addListener(object : RunListener() {
+        override fun testFailure(failure: Failure) {
+            println("AppsOfHiddenUsersTest: ${failure.description.methodName} not passed")
+            System.out.flush()
+            Runtime.getRuntime().halt(1)
+        }
+    })
+    val result = core.run(Request.classes(*tests).filterWith(object : Filter() {
         override fun shouldRun(test: Description) = !test.isTest || only.matches(test.methodName)
         override fun describe() = only.pattern
     }))

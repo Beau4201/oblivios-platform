@@ -1,0 +1,39 @@
+From 3e8439b8ba0dee12d04222b766d647fb58d3f4e6 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 05:20:43 +0100
+Subject: [PATCH] app-profiles: hide a user that has no record (AP-AUD-62)
+
+Quiet mode answers "no" for an id that no user has, so isHidden went on to a
+missing record and called that user shown. What is not known counts as hidden.
+
+Consumers: getShownUsers and the constructor of this class; in Settings
+Utils.shouldHideUser and the two storage wizards. Each of them skips a hidden
+user, which is right for one that is gone.
+Same pattern: the exception of getUserProperties already gave that answer.
+States: a user that goes between two questions, before and after its record is
+taken away.
+Doors: isHidden is the one rule; the lists of this class are made with it.
+Kept: nothing is stored.
+Failures: not known is hidden.
+Test: nothingIsToldOfAUserThatGoes in settings-apps/test.
+---
+ .../src/com/android/settingslib/applications/HiddenUsers.java          | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
+index 3a2e9ad..a291384 100644
+--- a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
++++ b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
+@@ -39,7 +39,8 @@ public final class HiddenUsers {
+             return true; // removed since the first question
+         }
+         final UserInfo info = um.getUserInfo(user.getIdentifier());
+-        return info != null && (info.isPrivateProfile() || info.isAppSlotProfile())
++        // Quiet mode answers "no" for an id that no user has, so a user that is gone comes here.
++        return info == null || (info.isPrivateProfile() || info.isAppSlotProfile())
+                 && !um.isSameProfileGroup(UserHandle.myUserId(), info.id);
+     }
+ 
+-- 
+2.47.3
+
