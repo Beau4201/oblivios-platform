@@ -62,7 +62,8 @@ PROVIDERS = {
 #: the tests that take long run beside the others; the last part is every test that no other part names
 PARTS = {"PeopleTwinTest": ["everyAddress.*|sameAnswers.*|sameNames.*", "work.*|directory.*", "profile.*|nothing.*", "people.*|sameQuestions.*",
                             "sameFiles.*|sameCalls.*|sameWrites.*"],
-         "CallsTwinTest": ["everyAddress.*", "sameQuestions.*"]}
+         "CallsTwinTest": ["everyAddress.*", "sameQuestions.*"],
+         "CalendarTwinTest": ["alertsInAnyOrder"]}
 for named in PARTS.values():
     named.append(f"(?!({'|'.join(named)})$).*")
 

@@ -1,0 +1,85 @@
+From 6fd5e63bc543715042310ab954e56bb840b8785e Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 20:40:27 +0100
+Subject: [PATCH] tripwire: read the clock of a decoy in one place (TW2-REV-64)
+
+The checks of the decoy calendar read the clock of the phone at four places. A test that sets the clock needs one.
+No behaviour changes.
+
+Consumers: startOfThePhone and now are private to TripwireCalendar and read by its checks only.
+Same pattern: none, no other decoy has checks.
+---
+ .../providers/calendar/TripwireCalendar.java  | 21 +++++++++++++------
+ 1 file changed, 15 insertions(+), 6 deletions(-)
+
+diff --git a/src/com/android/providers/calendar/TripwireCalendar.java b/src/com/android/providers/calendar/TripwireCalendar.java
+index 7852f8f..f2e49db 100644
+--- a/src/com/android/providers/calendar/TripwireCalendar.java
++++ b/src/com/android/providers/calendar/TripwireCalendar.java
+@@ -73,7 +73,7 @@ final class TripwireCalendar extends CalendarProvider2 {
+     /** When that of {@link CalendarReceiver} is due, every six hours since the start of the phone. */
+     private long mRegularCheck = (SystemClock.elapsedRealtime() / CHECK_INTERVAL + 1) * CHECK_INTERVAL;
+     /** What the clock showed at the start of the phone, as it was set when the decoy last looked. */
+-    private long mClock = System.currentTimeMillis() - SystemClock.elapsedRealtime();
++    private long mClock = startOfThePhone();
+ 
+     private TripwireCalendar(DecoyContext context, TripwirePersona persona) {
+         context.answer(this, CalendarContract.AUTHORITY);
+@@ -84,13 +84,22 @@ final class TripwireCalendar extends CalendarProvider2 {
+         fill(persona);
+         mFilled = true;
+         // that of the phone was there before the app
+-        checkAlarms(System.currentTimeMillis(), false);
++        checkAlarms(now(), false);
+         waitForCheck();
+         synchronized (sDecoys) {
+             sDecoys.add(this);
+         }
+     }
+ 
++    /** What the clock showed at the start of the phone, as it is set now. */
++    private static long startOfThePhone() {
++        return System.currentTimeMillis() - SystemClock.elapsedRealtime();
++    }
++
++    private static long now() {
++        return startOfThePhone() + SystemClock.elapsedRealtime();
++    }
++
+     static void hangDoor(CalendarProvider2 real) {
+         TripwireDoor.hang(real, TripwireDecoy.CHANNEL_CALENDAR, Manifest.permission.READ_CALENDAR,
+                 Manifest.permission.WRITE_CALENDAR, () -> TripwireCalendar.class,
+@@ -204,7 +213,7 @@ final class TripwireCalendar extends CalendarProvider2 {
+         synchronized (mAlarms) {
+             long wait = Math.min(mCheck, mRegularCheck) - SystemClock.elapsedRealtime();
+             if (!mAlarms.isEmpty()) {
+-                wait = Math.min(wait, mAlarms.first() - System.currentTimeMillis());
++                wait = Math.min(wait, mAlarms.first() - now());
+             }
+             handler.removeCallbacksAndMessages(self);
+             handler.postDelayed(() -> {
+@@ -243,7 +252,7 @@ final class TripwireCalendar extends CalendarProvider2 {
+ 
+     private boolean runNextCheck() {
+         boolean removeAlarms = false;
+-        long now = System.currentTimeMillis();
++        long now = now();
+         long late;
+         synchronized (mAlarms) {
+             long elapsed = SystemClock.elapsedRealtime();
+@@ -313,10 +322,10 @@ final class TripwireCalendar extends CalendarProvider2 {
+      */
+     private void followClock() {
+         synchronized (mAlarms) {
+-            long now = System.currentTimeMillis();
+             long elapsed = SystemClock.elapsedRealtime();
+             long before = elapsed + mClock;
+-            mClock = now - elapsed;
++            mClock = startOfThePhone();
++            long now = elapsed + mClock;
+             if (now > before) {
+                 Set<Long> passed = mAlarms.subSet(before + 1, now + 1);
+                 if (!passed.isEmpty()) {
+-- 
+2.47.3
+

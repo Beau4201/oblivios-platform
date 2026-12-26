@@ -1,0 +1,241 @@
+From 39bd4771c9bcdd1ecf4ff8ddaa6eed3a6416aaf0 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 20:52:01 +0100
+Subject: [PATCH] tripwire: keep the alarms of a decoy by the time since the
+ start (TW2-REV-66, TW2-REV-68)
+
+The decoy compared the times of its alarms with the clock. Set back after a sleep, the clock made it forget the alarms that
+fell due in that sleep and find them again when it came to those times once more. The alarms are now kept as the alarm
+manager keeps them, by the time since the start of the phone: what fell due runs first, by the clock as it was then, and
+after that a clock that was set moves the alarms that are still to come, and lets those that it passed go off now.
+A check that ran in the very millisecond of its alarm took the alert that went off for the next one and listed nothing after
+it (CalendarAlarmManager looks for alarmTime >= now). Each check now comes 50 to 300 ms late, as on a phone.
+
+Consumers: mAlarms, mCheck and mRegularCheck are read by nextCheck, runNextCheck and followClock only; runChecks has the door,
+the thread and onPhoneChanged.
+Same pattern: checkAlarms in the constructor has no alarm before it, so it needs no delay.
+Doors: calendar_alerts, its rows and by_instance, all through the door, which runs the checks first.
+Kept: when each alarm is due, beside the time that was asked for; in memory, gone with the decoy.
+Failures: a check that fails leaves the alarms that are left.
+States: awake, asleep, clock set ahead, back, by less than a second, told and not yet told.
+Tests: CalendarTwinTest.clockPassesAnAlarm, nextAlertIsListedWhenOneGoesOff, alertsInAnyOrder.
+---
+ .../providers/calendar/TripwireCalendar.java  | 108 ++++++++++--------
+ 1 file changed, 63 insertions(+), 45 deletions(-)
+
+diff --git a/src/com/android/providers/calendar/TripwireCalendar.java b/src/com/android/providers/calendar/TripwireCalendar.java
+index 723badf..dc77e40 100644
+--- a/src/com/android/providers/calendar/TripwireCalendar.java
++++ b/src/com/android/providers/calendar/TripwireCalendar.java
+@@ -34,10 +34,11 @@ import org.oblivios.tripwire.decoy.TripwireDoor;
+ import java.lang.ref.WeakReference;
+ import java.util.ArrayList;
+ import java.util.Collections;
++import java.util.HashMap;
+ import java.util.List;
++import java.util.Map;
+ import java.util.Set;
+ import java.util.TimeZone;
+-import java.util.TreeSet;
+ import java.util.WeakHashMap;
+ import java.util.concurrent.ThreadLocalRandom;
+ 
+@@ -55,6 +56,8 @@ final class TripwireCalendar extends CalendarProvider2 {
+     private static final long CHECK_INTERVAL = 6 * DateUtils.HOUR_IN_MILLIS;
+     // of AlarmManagerService: the least time until an alarm of an app
+     private static final long MIN_FUTURITY = 5 * DateUtils.SECOND_IN_MILLIS;
++    // as well: a smaller step of the clock moves no alarm
++    private static final long CLOCK_CHANGE = DateUtils.SECOND_IN_MILLIS;
+     private static final long NEVER = Long.MAX_VALUE;
+     // in one go: an app can ask for an alarm at every moment of a day, and the thread is not only for this
+     private static final int MAX_CHECKS = 100;
+@@ -67,13 +70,16 @@ final class TripwireCalendar extends CalendarProvider2 {
+     private final WeakReference<TripwireCalendar> mSelf = new WeakReference<>(this);
+     /** The time of the check that runs, by the clock of the phone. */
+     private long mCheckTime;
+-    /** The times of the alarms that the phone would have, by its clock. Guards the times below. */
+-    private final TreeSet<Long> mAlarms = new TreeSet<>();
+-    /** When the check after a change is due, in the time since the start of the phone. */
++    /**
++     * The alarms that the phone would have, as its alarm manager keeps them: the time that was asked for, by the clock, and
++     * when it is due. Each time that is due here is one since the start of the phone. Guards the times below.
++     */
++    private final Map<Long, Long> mAlarms = new HashMap<>();
++    /** When the check after a change is due. */
+     private long mCheck = NEVER;
+     private boolean mRemoveAlarms;
+     /** When that of {@link CalendarReceiver} is due, every six hours since the start of the phone. */
+-    private long mRegularCheck = (SystemClock.elapsedRealtime() / CHECK_INTERVAL + 1) * CHECK_INTERVAL;
++    private long mRegularCheck = regularCheckAfter(SystemClock.elapsedRealtime());
+     /** What the clock showed at the start of the phone, as it was set when the decoy last looked. */
+     private long mClock = startOfThePhone();
+ 
+@@ -86,7 +92,7 @@ final class TripwireCalendar extends CalendarProvider2 {
+         fill(persona);
+         mFilled = true;
+         // that of the phone was there before the app
+-        checkAlarms(now(), false);
++        checkAlarms(mClock + SystemClock.elapsedRealtime(), false);
+         waitForCheck();
+         synchronized (sDecoys) {
+             sDecoys.add(this);
+@@ -98,8 +104,16 @@ final class TripwireCalendar extends CalendarProvider2 {
+         return System.currentTimeMillis() - SystemClock.elapsedRealtime();
+     }
+ 
+-    private static long now() {
+-        return startOfThePhone() + SystemClock.elapsedRealtime();
++    /**
++     * How late the check of an alarm is. None of a phone is on time to the millisecond, and one that were would take the
++     * alert that goes off for the next one.
++     */
++    private static long delay() {
++        return 50 + ThreadLocalRandom.current().nextInt(250);
++    }
++
++    private static long regularCheckAfter(long elapsed) {
++        return (elapsed / CHECK_INTERVAL + 1) * CHECK_INTERVAL + delay();
+     }
+ 
+     static void hangDoor(CalendarProvider2 real) {
+@@ -178,7 +192,7 @@ final class TripwireCalendar extends CalendarProvider2 {
+             void checkNextAlarm(boolean removeAlarms) {
+                 if (mFilled && (!mNextAlarmCheckScheduled.getAndSet(true) || removeAlarms)) {
+                     synchronized (mAlarms) {
+-                        mCheck = SystemClock.elapsedRealtime() + ALARM_CHECK_DELAY_MILLIS;
++                        mCheck = SystemClock.elapsedRealtime() + ALARM_CHECK_DELAY_MILLIS + delay();
+                         mRemoveAlarms = removeAlarms;
+                     }
+                     waitForCheck();
+@@ -189,7 +203,7 @@ final class TripwireCalendar extends CalendarProvider2 {
+             @Override
+             public void scheduleAlarm(long alarmTime) {
+                 synchronized (mAlarms) {
+-                    mAlarms.add(Math.max(alarmTime, mCheckTime + MIN_FUTURITY));
++                    mAlarms.put(alarmTime, Math.max(alarmTime, mCheckTime + MIN_FUTURITY) - mClock + delay());
+                 }
+             }
+ 
+@@ -208,15 +222,26 @@ final class TripwireCalendar extends CalendarProvider2 {
+         };
+     }
+ 
+-    /** Has a thread wait for the next check. That does not keep a decoy that was dropped. */
++    /** When the next check is due. */
++    private long nextCheck() {
++        long due = Math.min(mCheck, mRegularCheck);
++        for (long alarm : mAlarms.values()) {
++            due = Math.min(due, alarm);
++        }
++        return due;
++    }
++
+     private void waitForCheck() {
++        synchronized (mAlarms) {
++            waitForCheck(nextCheck() - SystemClock.elapsedRealtime());
++        }
++    }
++
++    /** Has a thread wait for a check. That does not keep a decoy that was dropped. */
++    private void waitForCheck(long wait) {
+         WeakReference<TripwireCalendar> self = mSelf;
+         Handler handler = BackgroundThread.getHandler();
+         synchronized (mAlarms) {
+-            long wait = Math.min(mCheck, mRegularCheck) - SystemClock.elapsedRealtime();
+-            if (!mAlarms.isEmpty()) {
+-                wait = Math.min(wait, mAlarms.first() - now());
+-            }
+             handler.removeCallbacksAndMessages(self);
+             handler.postDelayed(() -> {
+                 TripwireCalendar calendar = self.get();
+@@ -238,7 +263,6 @@ final class TripwireCalendar extends CalendarProvider2 {
+             // on its own identity, also in the call of an app
+             long identity = Binder.clearCallingIdentity();
+             try {
+-                followClock();
+                 while (checks < MAX_CHECKS && runNextCheck()) {
+                     checks++;
+                 }
+@@ -254,28 +278,29 @@ final class TripwireCalendar extends CalendarProvider2 {
+ 
+     private boolean runNextCheck() {
+         boolean removeAlarms = false;
+-        long now = now();
+-        long late;
++        long due;
++        long time;
+         synchronized (mAlarms) {
+             long elapsed = SystemClock.elapsedRealtime();
+-            long check = elapsed - mCheck;
+-            long regular = elapsed - mRegularCheck;
+-            long alarm = mAlarms.isEmpty() ? -1 : now - mAlarms.first();
+-            late = Math.max(Math.max(check, regular), alarm);
+-            if (late < 0) {
++            if (nextCheck() > elapsed) {
++                // not before: what was due went off by the clock as it was set then
++                followClock(elapsed);
++            }
++            due = nextCheck();
++            if (due > elapsed) {
+                 return false;
+             }
+-            if (late == check) {
++            if (due == mCheck) {
+                 mCheck = NEVER;
+                 removeAlarms = mRemoveAlarms;
+-            } else if (late == alarm) {
+-                mAlarms.pollFirst();
++            } else if (due == mRegularCheck) {
++                mRegularCheck = regularCheckAfter(due);
+             } else {
+-                mRegularCheck += CHECK_INTERVAL;
++                mAlarms.values().remove(due);
+             }
++            time = due + mClock;
+         }
+-        // no alarm of a phone is on time to the millisecond
+-        checkAlarms(Math.min(now, now - late + 50 + ThreadLocalRandom.current().nextInt(250)), removeAlarms);
++        checkAlarms(time, removeAlarms);
+         return true;
+     }
+ 
+@@ -314,27 +339,20 @@ final class TripwireCalendar extends CalendarProvider2 {
+         }
+         for (TripwireCalendar decoy : decoys) {
+             decoy.mCalendarAlarm.checkNextAlarm(false);
+-            decoy.waitForCheck();
++            // now, for the clock can have passed an alarm
++            decoy.waitForCheck(0);
+         }
+     }
+ 
+     /**
+-     * The alarms that the clock passed when it was set go off now. One that waits for the phone to wake up was
+-     * due before. An app can ask before the real provider hears of the clock.
++     * Follows a clock that was set, as the alarm manager does: an alarm that is still to come waits for its time by the
++     * new clock, and one that the clock passed goes off now. An app can ask before the real provider hears of the clock.
+      */
+-    private void followClock() {
+-        synchronized (mAlarms) {
+-            long elapsed = SystemClock.elapsedRealtime();
+-            long before = elapsed + mClock;
+-            mClock = startOfThePhone();
+-            long now = elapsed + mClock;
+-            if (now > before) {
+-                Set<Long> passed = mAlarms.subSet(before + 1, now + 1);
+-                if (!passed.isEmpty()) {
+-                    passed.clear();
+-                    mAlarms.add(now);
+-                }
+-            }
++    private void followClock(long elapsed) {
++        long set = startOfThePhone() - mClock;
++        mClock += set;
++        if (Math.abs(set) > CLOCK_CHANGE) {
++            mAlarms.replaceAll((time, due) -> Math.max(time - mClock + delay(), elapsed));
+         }
+     }
+ 
+-- 
+2.47.3
+

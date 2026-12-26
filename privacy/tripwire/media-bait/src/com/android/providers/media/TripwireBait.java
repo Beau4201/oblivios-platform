@@ -67,12 +67,9 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.text.SimpleDateFormat;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.Date;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
@@ -112,9 +109,6 @@ public final class TripwireBait {
     /** How often a search starts again when something changes under it; the change is followed by itself later. */
     private static final int MAX_TURNS = 3;
 
-    /** An app can rename the picture without end, every few milliseconds, and a late row is looked at seconds later. */
-    private static final int MAX_MARKS = 4096;
-
     /**
      * What is known of the picture at one moment. It is never changed, only replaced as a whole, so that no reader mixes
      * the path of one moment with the row or the content of another. A picture that was found nowhere has an identity and
@@ -147,15 +141,12 @@ public final class TripwireBait {
 
     /** What this class asks of the media database. */
     interface Media {
-        /** Brings the row of this path in line with the file that is there; without a file it goes. */
+        /** Brings the row of this path in line with the file that is there. Without a file the row stays: it may be on its way. */
         void scan(@NonNull File file);
 
         /** The path of a row, or null. */
         @Nullable
         String pathOf(long row);
-
-        /** The size that a row tells, or -1. */
-        long sizeOf(long row);
 
         /**
          * Drops the row of a path and leaves its file. The picture never takes over the row of a file that was shown: the
@@ -163,12 +154,10 @@ public final class TripwireBait {
          */
         void drop(@NonNull String path);
 
-        /** Drops this row when a scan wrote it and it still has this path: a file that is moved takes its row along. */
-        void dropScanned(long row, @NonNull String path);
-
         /**
-         * Runs a short task in a transaction of its own. A rename moves the file inside one, before the new path can be
-         * read here: in this task no rename is halfway, so the database and the disk tell the same.
+         * Runs a short task in a transaction of its own. A rename through the file system moves the file inside one, before
+         * the new path can be read here: in this task none is halfway. A move through MediaStore can be: it renames the file
+         * first and changes the row in a transaction later.
          */
         <T> T alone(@NonNull Supplier<T> task);
     }
@@ -184,19 +173,6 @@ public final class TripwireBait {
     private final AtomicLong mWords = new AtomicLong();
     private final DecoyFile.Disk mDisk = new DeviceDisk();
     private volatile Set<String> mHidden;
-    /**
-     * The places and the sizes of the pictures of this process, the last of them: a scan that had read one can still write
-     * its row when it is gone. One mark is enough. The place alone misses a picture that was renamed again before its
-     * place was told, and the size alone a file that was half written when the scan read it (TW3-REV-78). Not on disk,
-     * for such a scan ends with this process.
-     */
-    private final Set<Integer> mMarks = Collections.synchronizedSet(Collections.newSetFromMap(
-            new LinkedHashMap<Integer, Boolean>(16, 0.75f, true) {
-                @Override
-                protected boolean removeEldestEntry(Map.Entry<Integer, Boolean> eldest) {
-                    return size() > MAX_MARKS;
-                }
-            }));
 
     TripwireBait(@NonNull Context context, @NonNull Media media) {
         mContext = context;
@@ -206,7 +182,6 @@ public final class TripwireBait {
         String sha256 = mPrefs.getString(KEY_SHA256, null);
         sKnown.set(new Known(mPrefs.getString(KEY_PATH, null), mPrefs.getLong(KEY_ID, -1), sha256 == null ? null
                 : new DecoyFile.Identity(mPrefs.getLong(KEY_NUMBER, -1), mPrefs.getLong(KEY_SIZE, -1), sha256)));
-        mark(sKnown.get());
         mHidden = new ArraySet<>(mPrefs.getStringSet(KEY_HIDDEN, Set.of()));
     }
 
@@ -511,30 +486,7 @@ public final class TripwireBait {
         }
     }
 
-    private void mark(Known known) {
-        if (known.path != null) {
-            mMarks.add(place(known.path));
-        }
-        if (known.identity != null) {
-            mMarks.add(size(known.identity.size));
-        }
-    }
-
-    /**
-     * The volume does not tell upper from lower case. A number, for an app chooses how long a path is; another path with
-     * the same one only loses a row that a scan wrote for a file that is not there.
-     */
-    private static Integer place(String path) {
-        return path.toLowerCase(Locale.ROOT).hashCode();
-    }
-
-    /** No path is written like this: each starts with a slash. */
-    private static Integer size(long bytes) {
-        return Long.toString(bytes).hashCode();
-    }
-
     private boolean write(Known known) {
-        mark(known);
         SharedPreferences.Editor edit = mPrefs.edit();
         if (known.path == null) {
             edit.remove(KEY_PATH);
@@ -628,8 +580,7 @@ public final class TripwireBait {
                         return keep();
                     }
                 } else if (mMedia.<Boolean>alone(() -> delete(known))) {
-                    // A scan of a file that is gone drops its row.
-                    mMedia.scan(new File(known.path));
+                    leave(known.path, known.path);
                     return forget();
                 }
             }
@@ -738,19 +689,12 @@ public final class TripwireBait {
      * @param left the path that the row had before an update; null for a row that was added
      */
     void rowWritten(long id, @Nullable String told, @Nullable String left) {
-        if (sKnown.get().identity == null && mMarks.isEmpty()) {
+        if (sKnown.get().identity == null) {
+            // No picture, or one that is being written: its path is left out, and the search that follows finds its row.
             return;
         }
         String path = told != null ? told : mMedia.pathOf(id);
         if (path == null) {
-            return;
-        }
-        // Not when it cannot be told, and not for a folder.
-        if (Files.notExists(Paths.get(path))) {
-            BackgroundThread.getHandler().post(() -> dropLeftByScan(id, path));
-        }
-        if (sKnown.get().identity == null) {
-            // No picture, or one that is being written: its path is left out, and the search that follows finds its row.
             return;
         }
         Known before;
@@ -783,23 +727,6 @@ public final class TripwireBait {
             }
             // Kept on disk, and searched when it is no longer known where the photo is.
             follow(path);
-        });
-    }
-
-    /**
-     * Drops the row that a scan wrote for the picture after a rename or the switch had taken the picture away. A scan reads the file
-     * before it looks for its row, so it can write one for a file that is gone, and that row would stay in the gallery
-     * until the next scan of its folder. A row that an app adds before it writes its file is not one of a scan.
-     */
-    private void dropLeftByScan(long id, String path) {
-        if (!mMarks.contains(place(path)) && !mMarks.contains(size(mMedia.sizeOf(id)))) {
-            return;
-        }
-        mMedia.<Void>alone(() -> {
-            if (Files.notExists(Paths.get(path))) {
-                mMedia.dropScanned(id, path);
-            }
-            return null;
         });
     }
 

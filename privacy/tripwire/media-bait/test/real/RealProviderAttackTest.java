@@ -137,8 +137,14 @@ public class RealProviderAttackTest {
         }
     }
 
-    /** No list names a place that the photo had: the scan wrote a row for a file that was gone by then. */
+    /**
+     * A scan that had read the photo writes a row for a file that is gone, as for any file. That row stays until the next scan of
+     * its folder (owner, 2026-12-26, for TW3-REV-71, -75 and -78): a clean-up of it hid files of the owner. Then no list names
+     * the place.
+     */
     private void leftNoRowAt(File old) throws Exception {
+        assertFalse(old.exists());
+        mHost.scan(old);
         assertFalse("a row is left at " + old, mHost.shown(old));
         assertFalse("the picker offers " + old, mHost.picker().contains("=" + old.getName() + " "));
     }
@@ -196,55 +202,6 @@ public class RealProviderAttackTest {
         isPhoto(new File(mHost.path()));
     }
 
-    /** TW3-REV-78: the scan has read a part of the photo, which was still being written; what was removed had another size. */
-    @Test public void switchedOffAfterAScanReadAPartOfIt() throws Exception {
-        File photo = mHost.plant();
-        byte[] whole = Files.readAllBytes(photo.toPath());
-        Files.write(photo.toPath(), java.util.Arrays.copyOf(whole, whole.length / 2));
-        mHost.scanWhile(photo, () -> {
-            Files.write(photo.toPath(), whole);
-            assertNotNull("confirmed", mHost.arm(false, true));
-        }, null);
-        leftNoRowAt(photo);
-        assertNull(mHost.path());
-    }
-
-    /** TW3-REV-78: the switch goes off, on and off while one scan runs; it read the first of the two photos. */
-    @Test public void switchedOffTwiceBeforeAScanLooksForItsRow() throws Exception {
-        // in another folder, for the scan holds the one that it reads and the second photo is scanned too
-        File photo = mHost.rename(mHost.plant(), "Pictures/first.jpg");
-        edit(photo); // on this host every planted photo has the same size
-        mHost.scan(photo);
-        mHost.idle();
-        mHost.scanWhile(photo, () -> {
-            assertNotNull("confirmed", mHost.arm(false, true));
-            mHost.plant();
-            assertNotNull("confirmed", mHost.arm(false, true));
-        }, null);
-        leftNoRowAt(photo);
-        assertNull(mHost.path());
-    }
-
-    /** TW3-REV-78: a photo that could not be written has no size to know it by; a scan read what there was of it. */
-    @Test public void scanOfAPhotoThatWasNotWritten() throws Exception {
-        File camera = at("DCIM/Camera");
-        camera.mkdirs();
-        long before = System.currentTimeMillis();
-        locked(camera, "r-xr-xr-x", () -> mHost.arm(true, false));
-        assertNull("nothing is planted", mHost.path());
-        java.util.Set<File> names = new java.util.LinkedHashSet<>();
-        for (long second = before / 1000; second <= System.currentTimeMillis() / 1000; second++) {
-            names.add(new File(camera, new java.text.SimpleDateFormat("'IMG_'yyyyMMdd_HHmmss'.jpg'", java.util.Locale.US).format(new java.util.Date(second * 1000))));
-        }
-        int left = 0;
-        for (File name : names) {
-            Files.write(name.toPath(), new byte[] {1, 2, 3});
-            mHost.scanWhile(name, () -> assertTrue(name.delete()), null);
-            left += mHost.shown(name) ? 1 : 0;
-        }
-        assertEquals("rows without a file, for one name that was the photo's of " + names, names.size() - 1, left);
-    }
-
     /** TW3-REV-78: the row that an app adds at a place of the photo, before it writes its file, is not one of a scan. */
     @Test public void rowOfAnAppAtThePlaceOfThePhotoStays() throws Exception {
         File photo = mHost.plant();
@@ -258,16 +215,6 @@ public class RealProviderAttackTest {
         mHost.idle();
         assertFalse("the app has not written it yet", photo.exists());
         assertEquals("the row of the app", Long.parseLong(added.getLastPathSegment()), row(photo));
-    }
-
-    /** The volume of a phone does not tell upper from lower case, so a scan can name a place of the photo otherwise. */
-    @Test public void placeInOtherLettersIsThePlaceOfThePhoto() throws Exception {
-        File photo = mHost.plant();
-        assertNotNull("confirmed", mHost.arm(false, true));
-        File other = new File(photo.getParentFile(), photo.getName().toLowerCase(java.util.Locale.ROOT));
-        Files.write(other.toPath(), new byte[] {1, 2, 3});
-        mHost.scanWhile(other, () -> assertTrue(other.delete()), null);
-        leftNoRowAt(other);
     }
 
     /** An own file that goes while it is scanned leaves its row until the next scan, as without Tripwire. */
@@ -336,40 +283,69 @@ public class RealProviderAttackTest {
         assertTrue("the file that came back left the gallery", mHost.shown(place));
     }
 
-    /** TW3-REV-78: renamed twice before anybody was told: the scan read the photo at a place that is never known. */
-    @Test public void scannedAtAPlaceThatWasNeverTold() throws Exception {
-        File photo = mHost.plant();
-        File between = at("Pictures/between.jpg");
-        between.getParentFile().mkdirs();
-        assertTrue(photo.renameTo(between));
-        mHost.scanWhile(between, () -> assertTrue(between.renameTo(at("Pictures/last.jpg"))), null);
-        leftNoRowAt(between);
+    /**
+     * An app moves this file to Pictures/mine.jpg through MediaStore, which renames it first and changes its row later: what waits
+     * for the background, which is held, runs in between.
+     */
+    private Thread movesThroughMediaStore(File from) throws Exception {
+        java.util.concurrent.CountDownLatch renamed = new java.util.concurrent.CountDownLatch(1);
+        Uri uri = Uri.parse("content://media/external_primary/images/media/" + row(from));
+        HostOs.sMeanwhile = new HostOs.Meanwhile("updateInternal", true, () -> {
+            renamed.countDown();
+            java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+            com.android.modules.utils.BackgroundThread.getHandler().post(done::countDown);
+            try {
+                done.await();
+            } catch (InterruptedException e) {
+                throw new AssertionError(e);
+            }
+        });
+        Thread move = new Thread(() -> {
+            try {
+                android.content.ContentValues values = new android.content.ContentValues();
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/");
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, "mine.jpg");
+                mHost.as(RealProvider.GALLERY, "org.gallery", () -> mHost.provider.update(uri, values, null, null));
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            } finally {
+                renamed.countDown();
+            }
+        });
+        move.start();
+        renamed.await();
+        return move;
     }
 
-    private static java.util.Set<Integer> marks(TripwireBait bait) {
-        return org.robolectric.util.ReflectionHelpers.getField(bait, "mMarks");
-    }
-
-    private static int mark(File place) {
-        return place.getPath().toLowerCase(java.util.Locale.ROOT).hashCode();
-    }
-
-    /** Known at once after a start: the first search comes later, and a rename can come before it. */
-    @Test public void photoOfTheLastProcessIsKnown() throws Exception {
-        File photo = mHost.plant();
-        assertEquals(java.util.Set.of(mark(photo), Long.toString(photo.length()).hashCode()), marks(new TripwireBait(mHost.context, null)));
-    }
-
-    /** An app that renames the photo without end fills no memory, and the last places are still known. */
-    @Test public void marksAreBounded() throws Exception {
-        File photo = mHost.plant();
-        java.util.Set<Integer> marks = marks(org.robolectric.util.ReflectionHelpers.getField(mHost.provider, "mTripwireBait"));
-        for (int i = 0; i < 5000; i++) marks.add(i);
-        photo = mHost.rename(photo, "Pictures/name.jpg");
+    private void movedToMine(File from, Thread move) throws Exception {
+        move.join();
         mHost.idle();
-        assertEquals(4096, marks.size());
-        assertTrue(marks.contains(mark(at("Pictures/name.jpg"))));
-        isPhoto(photo);
+        assertFalse(from.exists());
+        assertTrue(at("Pictures/mine.jpg").exists());
+        assertTrue("the moved file left the gallery", mHost.shown(at("Pictures/mine.jpg")));
+    }
+
+    /** TW3-REV-80: nothing drops the row of an own file because the file is not at its place at this moment. */
+    @Test public void rowOfAFileThatMediaStoreMovesStays() throws Exception {
+        Thread[] move = new Thread[1];
+        File place = rowWithoutItsFile((from, away) -> {
+            Files.move(away.toPath(), from.toPath());
+            move[0] = movesThroughMediaStore(from);
+        });
+        movedToMine(place, move[0]);
+    }
+
+    /** TW3-REV-81: the place that the photo left is looked at while MediaStore moves an own file away from there. */
+    @Test public void rowOfAFileThatMediaStoreMovesFromTheOldPlaceStays() throws Exception {
+        Thread[] move = new Thread[1];
+        File photo = mHost.plant();
+        mHost.beforeTheBackground(() -> {
+            mHost.rename(photo, "Download/moved.jpg");
+            Files.write(photo.toPath(), new byte[] {1, 2, 3});
+            mHost.scanQuietly(photo);
+            move[0] = movesThroughMediaStore(photo);
+        });
+        movedToMine(photo, move[0]);
     }
 
     /** After the switch went off, a row that an app adds before it writes its file stays, also one of the size of the photo. */
@@ -381,18 +357,9 @@ public class RealProviderAttackTest {
         assertFalse("the app has not written it yet", new File(path).exists());
     }
 
-    /** The place that the photo left is scanned: an own file that lay there for that moment leaves no row behind. */
+    /** The place that the photo left is scanned: the row of an own file that lay there for that moment goes with the next scan. */
     @Test public void ownFileLeavesTheOldPlaceWhileItIsScanned() throws Exception {
         ownFileLeaves(mHost.plant());
-    }
-
-    /** As above, when so many places came since that this one is no longer known: the scan itself looks again. */
-    @Test public void ownFileLeavesAForgottenPlaceWhileItIsScanned() throws Exception {
-        File photo = mHost.plant();
-        java.util.Set<Integer> marks = marks(org.robolectric.util.ReflectionHelpers.getField(mHost.provider, "mTripwireBait"));
-        for (int i = 0; i < 5000; i++) marks.add(i);
-        assertFalse(marks.contains(mark(photo)));
-        ownFileLeaves(photo);
     }
 
     private void ownFileLeaves(File photo) throws Exception {
@@ -401,7 +368,7 @@ public class RealProviderAttackTest {
             mHost.rename(photo, "Download/moved.jpg");
             mHost.rename(own, "DCIM/Camera/" + photo.getName());
         }));
-        assertFalse("a row without a file is left", mHost.shown(photo));
+        leftNoRowAt(photo);
         assertTrue("shown", mHost.shown(at("Movies/own.jpg")));
         isPhoto(at("Download/moved.jpg"));
     }

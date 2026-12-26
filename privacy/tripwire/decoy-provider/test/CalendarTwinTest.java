@@ -20,6 +20,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.ProviderInfo;
 import android.content.pm.UserInfo;
 import android.net.Uri;
+import android.os.SystemClock;
 import android.os.UserHandle;
 import android.os.UserManager;
 import android.provider.CalendarContract;
@@ -41,6 +42,7 @@ import org.oblivios.decoy.content.TripwirePersona;
 import org.oblivios.decoy.content.TripwirePersonaFactory;
 import org.oblivios.decoy.content.country.Packs;
 import org.oblivios.decoy.content.surface.CalEvent;
+import org.oblivios.test.StateWalk;
 import org.oblivios.tripwire.decoy.ServedApp;
 import org.oblivios.tripwire.decoy.TripwireDecoy;
 import org.oblivios.tripwire.decoy.Twin;
@@ -75,7 +77,7 @@ import java.util.concurrent.CountDownLatch;
  * by the decoy. The same questions to both have to give the same answers, column by column (ADR-524).
  */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 37, application = Application.class, shadows = ServedApp.Services.class)
+@Config(sdk = 37, application = Application.class, shadows = {ServedApp.Services.class, CalendarTwinTest.Clock.class})
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 public class CalendarTwinTest {
@@ -84,9 +86,22 @@ public class CalendarTwinTest {
     private static final String NAME = "Agenda";
     private static final String SECRET = "4711";
 
+    /** The clock of the phone: a test sets it, and it goes on with the time of the test, also while the phone sleeps. */
+    @org.robolectric.annotation.Implements(value = TripwireCalendar.class, isInAndroidSdk = false)
+    public static class Clock extends org.robolectric.shadows.ShadowContentProvider {
+        static volatile long sStart;
+        @org.robolectric.annotation.Implementation protected static long startOfThePhone() { return sStart; }
+    }
+
+    private static long elapsed() { return SystemClock.elapsedRealtime(); }
+
+    private static long now() { return Clock.sStart + elapsed(); }
+
     /** The calendar of the phone, after the work that it does in a thread when it starts. */
     public static final class Real extends CalendarProvider2 {
         int mWork = UserHandle.USER_NULL;
+        /** Null in the tests that say themselves when it looks for the next alarm. */
+        Phone mPhone;
 
         @Override protected CalendarDatabaseHelper getDatabaseHelper(Context context) { return new CalendarDatabaseHelper(context); }
         @Override protected void postInitialize() { doUpdateTimezoneDependentFields(); }
@@ -95,12 +110,113 @@ public class CalendarTwinTest {
         @Override protected void initCalendarAlarm() {
             mCalendarAlarm = new CalendarAlarmManager(getContext()) {
                 @Override void rescheduleMissedAlarms() {}
+                @Override long currentTimeMillis() { return now(); }
+                @Override public void scheduleAlarm(long time) {
+                    if (mPhone == null) super.scheduleAlarm(time); else mPhone.set(time);
+                }
+                @Override void checkNextAlarm(boolean removeAlarms) {
+                    if (mPhone == null) super.checkNextAlarm(removeAlarms);
+                    else if (!mNextAlarmCheckScheduled.getAndSet(true) || removeAlarms) mPhone.check(removeAlarms);
+                }
             };
         }
         @Override protected void initCrossProfileCalendarHelper() {
             mCrossProfileCalendarHelper = new CrossProfileCalendarHelper(getContext()) {
                 @Override public boolean isPackageAllowedToAccessCalendar(String packageName, int user) { return true; }
             };
+        }
+    }
+
+    /**
+     * The alarms of the real provider, as AlarmManagerService of the tree keeps them for an app: each is at least 5 seconds
+     * away (:2301), takes the place of one with the same time (removeLocked) and number 501 is refused (:2338). A clock that is
+     * set moves those that are still to come (reevaluateRtcAlarms). A phone that sleeps wakes up for each.
+     */
+    private static final class Phone {
+        static final long NEVER = Long.MAX_VALUE;
+        /** The broadcast and the job of an alarm take a moment; less than a decoy says, so that the phone is ahead of it. */
+        static final long LATE = 20;
+        static final long REGULAR = 6 * 3_600_000;
+        private final Real mReal;
+        private final Map<Long, Long> mAlarms = new TreeMap<>();
+        private long mCheck = NEVER;
+        private boolean mRemove;
+        private long mRegular = (elapsed() / REGULAR + 1) * REGULAR + LATE;
+        /** What the provider answers from this time on, and when it listed the row with each id, by its clock then. */
+        final TreeMap<Long, Answer> answers = new TreeMap<>();
+        final Map<String, Long> listed = new TreeMap<>();
+        int checks;
+
+        Phone(Real real) throws Exception {
+            mReal = real;
+            // the check before the app was there set none
+            real.mPhone = this;
+            look();
+        }
+
+        void set(long time) {
+            if (mAlarms.size() >= 500) throw new IllegalStateException("too many alarms");
+            mAlarms.put(time, Math.max(time - Clock.sStart, elapsed() + 5_000) + LATE);
+        }
+
+        void check(boolean remove) {
+            mCheck = elapsed() + 5_000 + LATE;
+            mRemove = remove;
+        }
+
+        Answer look() throws Exception {
+            Answer answer = new Twin(mReal, Set.of("creationTime")).ask(false, CALENDAR + "calendar_alerts", null, null, null, "_id");
+            for (Map<String, String> row : answer.rows()) listed.putIfAbsent(row.get("_id"), now());
+            answers.put(elapsed(), answer);
+            return answer;
+        }
+
+        /** Time goes by, and the provider runs each check when its alarm goes off. */
+        void pass(Duration time, boolean asleep) throws Exception {
+            long end = elapsed() + time.toMillis();
+            while (true) {
+                long next = Math.min(mCheck, mRegular);
+                for (long alarm : mAlarms.values()) next = Math.min(next, alarm);
+                if (next > end) break;
+                until(next, asleep);
+                boolean remove = false;
+                if (next == mCheck) {
+                    mCheck = NEVER;
+                    remove = mRemove;
+                } else if (next == mRegular) {
+                    mRegular += REGULAR;
+                } else {
+                    mAlarms.values().remove(next);
+                }
+                checks++;
+                try {
+                    mReal.mCalendarAlarm.runScheduleNextAlarm(remove, mReal);
+                } catch (IllegalStateException e) {
+                    if (!"too many alarms".equals(e.getMessage())) throw e;
+                    // the end of the process on a phone, which starts it again
+                }
+                look();
+            }
+            until(end, asleep);
+        }
+
+        private static void until(long time, boolean asleep) {
+            Duration wait = Duration.ofMillis(time - elapsed());
+            if (wait.isZero() || wait.isNegative()) return;
+            if (asleep) ShadowSystemClock.simulateDeepSleep(wait); else idle(wait);
+        }
+
+        /** The clock is set; the provider hears of it when it is told, and what the clock passed goes off. */
+        void setClock(Duration ahead) throws Exception {
+            Clock.sStart += ahead.toMillis();
+            // the alarm manager takes less than a second for no change
+            if (Math.abs(ahead.toMillis()) > 1_000) mAlarms.replaceAll((time, due) -> Math.max(time - Clock.sStart + LATE, elapsed()));
+            pass(Duration.ZERO, false);
+        }
+
+        static void tellOfTheClock() {
+            RuntimeEnvironment.getApplication().sendBroadcast(new android.content.Intent(android.content.Intent.ACTION_TIME_CHANGED));
+            shadowOf(android.os.Looper.getMainLooper()).idle();
         }
     }
 
@@ -120,6 +236,15 @@ public class CalendarTwinTest {
         app.applicationInfo.packageName = APP;
         app.applicationInfo.nonLocalizedLabel = NAME;
         shadowOf(mContext.getPackageManager()).installPackage(app);
+        fresh();
+    }
+
+    /** A phone with only the days off of the persona in its calendar, and no decoy. */
+    private void fresh() throws Exception {
+        ServedApp.drop();
+        if (mProvider != null) mProvider.getWritableDatabase().close();
+        mContext.deleteDatabase("calendar.db");
+        Clock.sStart = System.currentTimeMillis() - elapsed();
         mPersona = TripwirePersonaFactory.make(ServedApp.SEED,
                 Packs.forDevice("nl", ZoneId.systemDefault(), Locale.getDefault()), Instant.now()).orElseThrow();
         mProvider = new Real();
@@ -445,7 +570,7 @@ public class CalendarTwinTest {
         ServedApp.Door app = new ServedApp.Door(mProvider);
         AlarmManager alarms = mContext.getSystemService(AlarmManager.class);
         long hour = 3_600_000;
-        long start = System.currentTimeMillis() + 3 * hour;
+        long start = now() + 3 * hour;
         int today = mPersona.events().size() + 1;
         int later = today + 1;
         Uri events = Events.CONTENT_URI;
@@ -525,19 +650,50 @@ public class CalendarTwinTest {
         assertEquals("alerts " + when, real, twin.ask(true, CALENDAR + "calendar_alerts", null, null, null, "_id"));
     }
 
+    private static CalendarProvider2 decoy() { return (CalendarProvider2) ServedApp.made().get(0); }
+
+    /** When the decoy says that it listed the last of its alerts. */
+    private static long created() {
+        return android.database.DatabaseUtils.longForQuery(decoy().getWritableDatabase(), "SELECT creationTime FROM CalendarAlerts ORDER BY _id DESC LIMIT 1", null);
+    }
+
+    private static void near(String what, long expected, long time) {
+        assertTrue(what + ": " + (time - expected) + " ms off", Math.abs(time - expected) < 1_000);
+    }
+
+    /** The thread of the process does nothing for a decoy until this is run: it is late, as after a sleep. */
+    private static Runnable holdTheThread() {
+        CountDownLatch free = new CountDownLatch(1);
+        CountDownLatch held = new CountDownLatch(1);
+        BackgroundThread.getHandler().post(() -> {
+            held.countDown();
+            try {
+                free.await();
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        try {
+            held.await();
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+        return free::countDown;
+    }
+
     /** TW2-REV-59: an alarm that goes off has the phone look for the next one, also when its reminder was taken away; the decoy lists it too. */
     @Test public void nextAlertIsListedWhenOneGoesOff() throws Exception {
         Twin twin = new Twin(mProvider, Set.of("creationTime"));
         ServedApp.Door app = new ServedApp.Door(mProvider);
-        long first = System.currentTimeMillis() + 8_000; // of the host, which the provider reads
+        Phone phone = new Phone(mProvider);
+        long first = now() + 12_000; // the check at 5 seconds sets no alarm before 10
         for (boolean served : new boolean[] {true, false}) {
             alarmAt(app, served, "a", first);
             alarmAt(app, served, "b", first + 2_000);  // listed with the first
             alarmAt(app, served, "c", first + 61_000); // a minute after the second
             alarmAt(app, served, "d", first + 200_000);
         }
-        idle(Duration.ofSeconds(5));
-        mProvider.mCalendarAlarm.runScheduleNextAlarm(false, mProvider);
+        phone.pass(Duration.ofSeconds(8), false);
         sameAlerts(twin, "before the first", 2);
         for (boolean served : new boolean[] {true, false}) {
             String event = ServedApp.as(mProvider, served, () -> {
@@ -549,157 +705,369 @@ public class CalendarTwinTest {
             ServedApp.as(mProvider, served, () -> app.delete(Reminders.CONTENT_URI, "event_id = " + event, null));
         }
         for (int alarm = 0; alarm < 2; alarm++) {
-            Thread.sleep(Math.max(0, first + 2_000 * alarm + 200 - System.currentTimeMillis()));
-            idle(Duration.ofSeconds(8));
+            phone.pass(Duration.ofMillis(first + 2_000 * alarm + 900 - now()), false);
             // a phone that is awake waits for no question: an app can listen for the alert
-            assertEquals("listed in time after alarm " + alarm, 1 + alarm, android.database.DatabaseUtils.queryNumEntries(
-                    ((CalendarProvider2) ServedApp.made().get(0)).getWritableDatabase(), "CalendarAlerts"));
-            mProvider.mCalendarAlarm.runScheduleNextAlarm(false, mProvider);
+            assertEquals("listed in time after alarm " + alarm, 1 + alarm,
+                    android.database.DatabaseUtils.queryNumEntries(decoy().getWritableDatabase(), "CalendarAlerts"));
             // without that of the reminder that was taken away
             sameAlerts(twin, "after alarm " + alarm, 1 + alarm);
         }
-    }
-
-    /** When the decoy says that it listed its one alert. */
-    private static long created() {
-        return android.database.DatabaseUtils.longForQuery(((CalendarProvider2) ServedApp.made().get(0)).getWritableDatabase(),
-                "SELECT creationTime FROM CalendarAlerts", null);
-    }
-
-    private static void near(String what, long expected, long time) {
-        assertTrue(what + ": " + (time - expected) + " ms off", Math.abs(time - expected) < 5_000);
     }
 
     /** TW2-REV-60: an alarm wakes the phone for the check; an app that asks after a sleep finds in the decoy what it finds there. */
     @Test public void alertIsListedWhileThePhoneSleeps() throws Exception {
         Twin twin = new Twin(mProvider, Set.of("creationTime"));
         ServedApp.Door app = new ServedApp.Door(mProvider);
-        long now = System.currentTimeMillis();
-        for (boolean served : new boolean[] {true, false}) alarmAt(app, served, "a", now + 10_800_000);
+        long start = now();
+        for (boolean served : new boolean[] {true, false}) alarmAt(app, served, "a", start + 10_800_000);
         ShadowSystemClock.simulateDeepSleep(Duration.ofSeconds(4));
         sameAlerts(twin, "before the phone looks", 0);
         ShadowSystemClock.simulateDeepSleep(Duration.ofHours(1));
         mProvider.mCalendarAlarm.runScheduleNextAlarm(false, mProvider);
         sameAlerts(twin, "after a sleep", 1);
-        near("a check that is late tells so", now - 3_600_000, created());
+        near("a check that is late tells so", start + 5_000, created());
     }
 
     /** A check that is late looks at the day after the time when it was due, as the phone did then. */
     @Test public void lateCheckLooksFromItsOwnTime() throws Exception {
-        alarmAt(new ServedApp.Door(mProvider), true, "a", System.currentTimeMillis() + 23 * 3_600_000 + 1_800_000);
+        alarmAt(new ServedApp.Door(mProvider), true, "a", now() + 24 * 3_600_000 + 1_800_000);
         ShadowSystemClock.simulateDeepSleep(Duration.ofHours(1));
         assertEquals("a day after the check", 0, ask(true, "calendar_alerts").rows().size());
         idle(Duration.ofHours(6));
-        assertEquals("a day from now", 1, ask(true, "calendar_alerts").rows().size());
+        assertEquals("a day from the next", 1, ask(true, "calendar_alerts").rows().size());
     }
 
-    /** An alarm in the past goes off at once: the check that follows is one of now, for which an event that is over is no more. */
-    @Test public void alarmInThePastGoesOffNow() throws Exception {
-        Twin twin = new Twin(mProvider, Set.of("creationTime"));
-        ServedApp.Door app = new ServedApp.Door(mProvider);
-        long now = System.currentTimeMillis();
-        long minute = 60_000;
-        for (boolean served : new boolean[] {true, false}) {
-            for (long[] event : new long[][] {{-90, 60}, {-80, -30}}) {
-                Uri added = ServedApp.as(mProvider, served, () -> app.insert(Events.CONTENT_URI, values("calendar_id", 1, "title", "a",
-                        "dtstart", now + event[0] * minute, "dtend", now + event[1] * minute, "eventTimezone", "UTC")));
-                ServedApp.as(mProvider, served, () -> app.insert(Reminders.CONTENT_URI, values("event_id", added.getLastPathSegment(), "minutes", 1, "method", 1)));
+    /** An event that ends three hours after now or after it begins, with an alarm this many minutes before it begins. */
+    private void alarmPast(ServedApp.Door app, boolean served, String title, long time, Object minutes) throws Exception {
+        long start = time + (long) (Double.parseDouble(minutes.toString()) * 60_000);
+        Uri event = ServedApp.as(mProvider, served, () -> app.insert(Events.CONTENT_URI,
+                values("calendar_id", 1, "title", title, "dtstart", start, "dtend", Math.max(start, now()) + 10_800_000, "eventTimezone", "UTC")));
+        ContentValues reminder = values("event_id", event.getLastPathSegment(), "method", 1);
+        reminder.put("minutes", minutes.toString()); // the column has no type for a fraction
+        ServedApp.as(mProvider, served, () -> app.insert(Reminders.CONTENT_URI, reminder));
+    }
+
+    /** TW2-REV-64: the phone lets 5 seconds go by before an alarm whose time has passed, so what is over comes one by one; one of an event that is over never. */
+    @Test public void pastAlertsComeOneByOne() throws Exception {
+        for (boolean asleep : new boolean[] {false, true}) {
+            fresh();
+            Twin twin = new Twin(mProvider, Set.of("creationTime"));
+            ServedApp.Door app = new ServedApp.Door(mProvider);
+            Phone phone = new Phone(mProvider);
+            long start = now();
+            for (boolean served : new boolean[] {true, false}) {
+                for (int minutes : new int[] {30, 20, 10}) alarmPast(app, served, "past", start - minutes * 60_000, 1);
+                Uri over = ServedApp.as(mProvider, served, () -> app.insert(Events.CONTENT_URI, values("calendar_id", 1, "title", "over",
+                        "dtstart", start - 4_800_000, "dtend", start - 1_800_000, "eventTimezone", "UTC")));
+                ServedApp.as(mProvider, served, () -> app.insert(Reminders.CONTENT_URI, values("event_id", over.getLastPathSegment(), "minutes", 1, "method", 1)));
+            }
+            for (int seen = 0; seen < 4; seen++) {
+                sameAlerts(twin, (asleep ? "asleep" : "awake") + " after " + seen * 5.5 + " s", seen);
+                if (seen > 0) near("alert " + seen, start + 5_000 * seen, created());
+                phone.pass(Duration.ofMillis(5_500), asleep);
             }
         }
-        idle(Duration.ofSeconds(5));
-        for (int check = 0; check < 2; check++) mProvider.mCalendarAlarm.runScheduleNextAlarm(false, mProvider);
-        sameAlerts(twin, "that is over", 1);
-        near("the alarm in the past", now, created());
+    }
+
+    /** TW2-REV-63: the provider makes the alert of a fraction of a minute again at each check; the decoy has no more of them than the phone. */
+    @Test public void fractionOfAMinuteIsNoLoop() throws Exception {
+        ServedApp.Door app = new ServedApp.Door(mProvider);
+        Phone phone = new Phone(mProvider);
+        for (boolean served : new boolean[] {true, false}) alarmPast(app, served, "a", now() + 3_600_000, 10.5);
+        for (CalendarProvider2 one : List.of(mProvider, decoy())) {
+            one.getWritableDatabase().execSQL("CREATE TABLE counted (_id INTEGER)");
+            one.getWritableDatabase().execSQL("CREATE TRIGGER count AFTER INSERT ON CalendarAlerts BEGIN INSERT INTO counted VALUES (1); END");
+        }
+        phone.pass(Duration.ofSeconds(6), false);
+        // the next check finds the alert that the first one made
+        for (boolean served : new boolean[] {true, false}) alarmAt(app, served, "b", now() + 90_000_000L);
+        Runnable free = holdTheThread();
+        try {
+            for (int step = 0; step < 30; step++) {
+                phone.pass(Duration.ofSeconds(2), true);
+                // a clock that is put right by less than a second moves no alarm
+                phone.setClock(Duration.ofMillis(30));
+                assertEquals(1, ask(true, "calendar_alerts").rows().size());
+            }
+            long real = android.database.DatabaseUtils.queryNumEntries(mProvider.getWritableDatabase(), "counted");
+            long made = android.database.DatabaseUtils.queryNumEntries(decoy().getWritableDatabase(), "counted");
+            assertTrue("the phone made it again " + real + " times", real > 8);
+            assertTrue("the decoy made it again " + made + " times and the phone " + real + " times", Math.abs(made - real) <= 1);
+        } finally {
+            ServedApp.drop();
+            free.run();
+        }
     }
 
     /** TW2-REV-60: the phone looks again when its clock is set, and so does the decoy, which hears it from the real provider. */
     @Test public void alertIsListedAfterTheClockWasSet() throws Exception {
         Twin twin = new Twin(mProvider, Set.of("creationTime"));
         ServedApp.Door app = new ServedApp.Door(mProvider);
-        long time = System.currentTimeMillis() + 10_800_000;
+        long time = now() + 10_800_000;
         for (boolean served : new boolean[] {true, false}) alarmAt(app, served, "a", time);
-        idle(Duration.ofSeconds(5));
+        idle(Duration.ofSeconds(6));
         mProvider.mCalendarAlarm.runScheduleNextAlarm(false, mProvider);
         sameAlerts(twin, "before", 1);
-        for (CalendarProvider2 one : List.of(mProvider, (CalendarProvider2) ServedApp.made().get(0))) one.getWritableDatabase().execSQL("DELETE FROM CalendarAlerts");
-        mContext.sendBroadcast(new android.content.Intent(android.content.Intent.ACTION_TIME_CHANGED));
-        shadowOf(android.os.Looper.getMainLooper()).idle();
+        for (CalendarProvider2 one : List.of(mProvider, decoy())) one.getWritableDatabase().execSQL("DELETE FROM CalendarAlerts");
+        Phone.tellOfTheClock();
         assertTrue("the phone looks", mProvider.mCalendarAlarm.mNextAlarmCheckScheduled.get());
         sameAlerts(twin, "before the phone looks", 0);
-        idle(Duration.ofSeconds(5));
+        idle(Duration.ofSeconds(6));
         mProvider.mCalendarAlarm.runScheduleNextAlarm(false, mProvider);
         sameAlerts(twin, "after the clock was set", 1);
     }
 
-    /** An alarm that the clock passes when it is set goes off then; one that waited for the phone to wake up was due at its time. */
+    /**
+     * An alarm that the clock passes when it is set goes off then, and has the next one listed. One that was due while the phone
+     * slept went off at its own time, also when the clock is set back before anybody asked (TW2-REV-66).
+     */
     @Test public void clockPassesAnAlarm() throws Exception {
-        ServedApp.Door app = new ServedApp.Door(mProvider);
-        long now = System.currentTimeMillis();
-        long hour = 3_600_000;
-        alarmAt(app, true, "a", now + 3 * hour);
-        idle(Duration.ofSeconds(5));
-        CalendarProvider2 decoy = (CalendarProvider2) ServedApp.made().get(0);
-        java.util.TreeSet<Long> alarms = org.robolectric.util.ReflectionHelpers.getField(decoy, "mAlarms");
-        long clock = org.robolectric.util.ReflectionHelpers.<Long>getField(decoy, "mClock");
-        // the clock was two hours back until now: an alarm of one hour ago was still to come, and one of three hours ago was due
-        // the last one is asked for before the provider hears of the clock
-        for (long[] alarm : new long[][] {{now - hour, now, 1}, {now - 3 * hour, now - 3 * hour, 1}, {now - hour, now, 0}}) {
-            decoy.getWritableDatabase().execSQL("DELETE FROM CalendarAlerts");
-            alarms.clear();
-            alarms.add(alarm[0]);
-            org.robolectric.util.ReflectionHelpers.setField(decoy, "mClock", clock - 2 * hour);
-            if (alarm[2] == 1) mContext.sendBroadcast(new android.content.Intent(android.content.Intent.ACTION_TIME_CHANGED));
-            shadowOf(android.os.Looper.getMainLooper()).idle();
+        long minute = 60_000;
+        // the sleep, how far the clock is set, whether the provider heard of it, the alerts then, and when the last was listed
+        for (long[] set : new long[][] {{65, -60, 1, 2, 60}, {65, -60, 0, 2, 60}, {95, -60, 1, 3, 90}, {0, -60, 1, 1, 0},
+                {0, 75, 1, 2, 75}, {0, 75, 0, 2, 75}, {65, 0, 1, 2, 60}, {65, 120, 1, 3, 185}, {65, 120, 0, 3, 185}}) {
+            fresh();
+            Twin twin = new Twin(mProvider, Set.of("creationTime"));
+            ServedApp.Door app = new ServedApp.Door(mProvider);
+            Phone phone = new Phone(mProvider);
+            long start = now();
+            for (boolean served : new boolean[] {true, false}) {
+                alarmAt(app, served, "a", start + 60 * minute);
+                alarmAt(app, served, "b", start + 90 * minute);
+                alarmAt(app, served, "c", start + 1_000 * minute);
+            }
+            phone.pass(Duration.ofSeconds(6), false);
             assertEquals(1, ask(true, "calendar_alerts").rows().size());
-            near("the check of an alarm at " + (alarm[0] - now), alarm[1], created());
+            phone.pass(Duration.ofMinutes(set[0]), true);
+            phone.setClock(Duration.ofMinutes(set[1]));
+            if (set[2] == 1) Phone.tellOfTheClock();
+            String when = "after a sleep of " + set[0] + " minutes and a clock set by " + set[1] + (set[2] == 1 ? "" : ", untold");
+            if (set[1] > 0 && set[2] == 1) {
+                // no question is needed for it, and it does not wait for the check at 5 seconds
+                phone.pass(Duration.ofMillis(400), false);
+                assertEquals("listed in time " + when, set[3],
+                        android.database.DatabaseUtils.queryNumEntries(decoy().getWritableDatabase(), "CalendarAlerts"));
+            }
+            sameAlerts(twin, when, (int) set[3]);
+            long off = created() - start - set[4] * minute;
+            assertTrue("listed " + off + " ms off " + when, off >= 0 && off < 7_000);
         }
-        // set back: the alarm waits
-        decoy.getWritableDatabase().execSQL("DELETE FROM CalendarAlerts");
-        alarms.clear();
-        alarms.add(now + hour);
-        org.robolectric.util.ReflectionHelpers.setField(decoy, "mClock", clock + 2 * hour);
-        mContext.sendBroadcast(new android.content.Intent(android.content.Intent.ACTION_TIME_CHANGED));
-        shadowOf(android.os.Looper.getMainLooper()).idle();
-        assertEquals(0, ask(true, "calendar_alerts").rows().size());
-        assertEquals(Set.of(now + hour), alarms);
     }
 
-    /** An app can ask for an alarm at every moment of a day: a hundred of them go off in one call, and the thread does the others. */
-    @Test public void manyAlarmsHoldNoCall() throws Exception {
-        assertEquals(null, ask(true, "events").fails());
-        idle(Duration.ofSeconds(5));
-        java.util.TreeSet<Long> alarms = org.robolectric.util.ReflectionHelpers.getField(ServedApp.made().get(0), "mAlarms");
-        long now = System.currentTimeMillis();
-        for (int alarm = 0; alarm < 150; alarm++) alarms.add(now - 10_000 - alarm);
-        CountDownLatch asked = new CountDownLatch(1);
-        BackgroundThread.getHandler().post(() -> {
-            try {
-                asked.await();
-            } catch (InterruptedException e) {
-                throw new IllegalStateException(e);
+    /** TW2-REV-65: the phone listed each of the alerts while it slept, so one question finds them all. */
+    @Test public void allAlertsOfALongSleepAreListed() throws Exception {
+        Twin twin = new Twin(mProvider, Set.of("creationTime"));
+        ServedApp.Door app = new ServedApp.Door(mProvider);
+        Phone phone = new Phone(mProvider);
+        long start = now();
+        for (boolean served : new boolean[] {true, false}) {
+            for (int alarm = 1; alarm <= 150; alarm++) alarmAt(app, served, "a" + alarm, start + alarm * 120_000);
+        }
+        Runnable free = holdTheThread();
+        try {
+            phone.pass(Duration.ofMinutes(301), true);
+            sameAlerts(twin, "after five hours", 150);
+        } finally {
+            free.run();
+        }
+    }
+
+    /** An app can ask for an alarm at every moment: a call does not wait for all that fell due, and the thread goes on with them. */
+    @Test public void manyChecksHoldNoCall() throws Exception {
+        alarmPast(new ServedApp.Door(mProvider), true, "a", now() + 40 * 3_600_000L, 10.5); // made again each 5 seconds
+        alarmPast(new ServedApp.Door(mProvider), true, "b", now() + 3_600_000, 10.5);
+        Runnable free = holdTheThread();
+        java.util.concurrent.atomic.AtomicBoolean over = new java.util.concurrent.atomic.AtomicBoolean();
+        // the time of the phone goes on with that of the host
+        Thread time = new Thread(() -> {
+            for (long last = System.nanoTime(); !over.get(); ) {
+                try {
+                    Thread.sleep(5);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                long now = System.nanoTime();
+                ShadowSystemClock.advanceBy(Duration.ofNanos(now - last));
+                last = now;
             }
         });
         try {
+            ShadowSystemClock.simulateDeepSleep(Duration.ofDays(3));
+            time.start();
+            long before = System.nanoTime();
             assertEquals(null, ask(true, "events").fails());
-            assertEquals("left for the thread", 50, alarms.size());
+            long took = (System.nanoTime() - before) / 1_000_000;
+            assertTrue("the call took " + took + " ms", took < 6_000);
+            long done = ReflectionHelpers.<Long>getField(decoy(), "mCheckTime");
+            assertTrue("checks are left for the thread", done < now() - 3_600_000);
+            free.run();
+            for (int i = 0; i < 100 && ReflectionHelpers.<Long>getField(decoy(), "mCheckTime") == done; i++) Thread.sleep(100);
+            assertNotEquals("the thread goes on", done, (long) ReflectionHelpers.<Long>getField(decoy(), "mCheckTime"));
         } finally {
-            asked.countDown();
+            // else the thread does the checks of three days, by a clock that stands still from here
+            decoy().getWritableDatabase().execSQL("DELETE FROM Reminders");
+            free.run();
+            idle(Duration.ZERO);
+            over.set(true);
+            time.join();
+            ServedApp.drop();
         }
-        idle(Duration.ofSeconds(1));
-        assertEquals(0, alarms.size());
+    }
+
+    /** TW2-REV-67: the phone keeps 500 alarms of an app and refuses the next one, which undoes that check; the decoy keeps no more. */
+    @Test public void noMoreAlarmsThanThePhoneKeeps() throws Exception {
+        Twin twin = new Twin(mProvider, Set.of("creationTime"));
+        ServedApp.Door app = new ServedApp.Door(mProvider);
+        Phone phone = new Phone(mProvider);
+        long start = now() + 3_600_000;
+        int first = mPersona.events().size() + 1;
+        ArrayList<ContentProviderOperation> all = new ArrayList<>();
+        for (int event = 0; event < 501; event++) {
+            all.add(ContentProviderOperation.newInsert(Events.CONTENT_URI).withValues(values("calendar_id", 1, "title", "a", "dtstart", start + 60_000 + event,
+                    "dtend", start + 3_600_000, "eventTimezone", "UTC")).build());
+            all.add(ContentProviderOperation.newInsert(Reminders.CONTENT_URI).withValues(values("event_id", first + event, "minutes", 1, "method", 1)).build());
+        }
+        for (boolean served : new boolean[] {true, false}) ServedApp.as(mProvider, served, () -> app.applyBatch(all));
+        phone.pass(Duration.ofSeconds(6), false);
+        sameAlerts(twin, "with one alarm too many", 0);
+        Object alarms = ReflectionHelpers.getField(decoy(), "mAlarms");
+        int kept = alarms instanceof Map<?, ?> times ? times.size() : ((java.util.Collection<?>) alarms).size();
+        assertEquals("alarms that the decoy keeps", 500, kept);
+        assertTrue("the thread of the process is there", BackgroundThread.get().isAlive());
+        // each alarm that goes off makes room for another
+        for (boolean served : new boolean[] {true, false}) {
+            ServedApp.as(mProvider, served, () -> app.delete(Events.CONTENT_URI, "title = 'a'", null));
+            alarmAt(app, served, "b", start + 5_400_000);
+        }
+        phone.pass(Duration.ofMinutes(90), true);
+        sameAlerts(twin, "with room again", 1);
+    }
+
+    private enum Event {
+        SOON, PAST, TWO_PAST, THREE_IN_A_MINUTE, NO_EVENT, NO_REMINDER, ALL_AGAIN, HIDDEN, SHOWN,
+        SECONDS, AN_HOUR, SHORT_SLEEP, SLEEP, LONG_SLEEP, CLOCK_AHEAD, CLOCK_BACK, CLOCK_BACK_A_BIT, CLOCK_AHEAD_UNTOLD, CLOCK_BACK_UNTOLD,
+        /** The app asks nothing during the next two events. */
+        SILENCE
+    }
+
+    /** The phone and a decoy on it, with an app that does the same to both. */
+    private final class Alerts implements StateWalk.World<Event> {
+        private final java.util.Random mRandom = new java.util.Random(7);
+        private final List<String> mEvents = new ArrayList<>();
+        private final ServedApp.Door mApp;
+        private final Phone mPhone;
+        private boolean mUntold;
+        private int mSilent;
+
+        Alerts() {
+            try {
+                fresh();
+                mApp = new ServedApp.Door(mProvider);
+                mPhone = new Phone(mProvider);
+                assertEquals(null, ask(true, "events").fails());
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        }
+
+        private long minutes(int least, int most) { return (least + mRandom.nextInt(most - least)) * 60_000L + mRandom.nextInt(60_000); }
+
+        private void event(long alarm) throws Exception {
+            for (boolean served : new boolean[] {true, false}) alarmPast(mApp, served, "e", alarm, 1);
+            mEvents.add(String.valueOf(mPersona.events().size() + mEvents.size() + 1));
+        }
+
+        private boolean both(ServedApp.Call<Object> call) throws Exception {
+            assertEquals(ServedApp.answer(mProvider, false, call), ServedApp.answer(mProvider, true, call));
+            return true;
+        }
+
+        private boolean clock(Duration ahead, boolean told) throws Exception {
+            mPhone.setClock(ahead);
+            if (told) Phone.tellOfTheClock(); else mUntold = true;
+            return true;
+        }
+
+        private boolean pass(Duration time, boolean asleep) throws Exception {
+            mPhone.pass(time, asleep);
+            return true;
+        }
+
+        @Override public boolean step(Event event) throws Exception {
+            if (mUntold) {
+                mUntold = false;
+                Phone.tellOfTheClock();
+            }
+            boolean done = switch (event) {
+                case SOON -> { event(now() + minutes(0, 170)); yield true; }
+                case PAST -> { event(now() - minutes(1, 100)); yield true; }
+                case TWO_PAST -> { event(now() - minutes(50, 100)); event(now() - minutes(1, 40)); yield true; }
+                case THREE_IN_A_MINUTE -> {
+                    long first = now() + minutes(1, 60);
+                    for (int i = 0; i < 3; i++) event(first + i * 25_000);
+                    yield true;
+                }
+                case NO_EVENT, NO_REMINDER -> {
+                    if (mEvents.isEmpty()) yield false;
+                    String id = mEvents.get(mRandom.nextInt(mEvents.size()));
+                    yield both(event == Event.NO_EVENT ? () -> mApp.delete(Uri.withAppendedPath(Events.CONTENT_URI, id), null, null)
+                            : () -> mApp.delete(Reminders.CONTENT_URI, "event_id = " + id, null));
+                }
+                case ALL_AGAIN -> both(() -> mApp.update(Uri.parse(CALENDAR + "schedule_alarms_remove"), null, null, null));
+                case HIDDEN, SHOWN -> both(() -> mApp.update(ContentUris.withAppendedId(Calendars.CONTENT_URI, 1), values("visible", event == Event.SHOWN ? 1 : 0), null, null));
+                case SECONDS -> pass(Duration.ofMillis(6_500), false);
+                case AN_HOUR -> pass(Duration.ofMinutes(60), false);
+                case SHORT_SLEEP -> pass(Duration.ofSeconds(8), true);
+                case SLEEP -> pass(Duration.ofMinutes(35), true);
+                case LONG_SLEEP -> pass(Duration.ofHours(7), true);
+                case CLOCK_AHEAD -> clock(Duration.ofMinutes(50), true);
+                case CLOCK_BACK -> clock(Duration.ofMinutes(-50), true);
+                case CLOCK_BACK_A_BIT -> clock(Duration.ofSeconds(-90), true);
+                case CLOCK_AHEAD_UNTOLD -> clock(Duration.ofMinutes(50), false);
+                case CLOCK_BACK_UNTOLD -> clock(Duration.ofMinutes(-50), false);
+                case SILENCE -> { mSilent = 3; yield true; }
+            };
+            mPhone.look();
+            return done;
+        }
+
+        /** The decoy says that it is a moment later than the phone, a bit more with each check that followed another. */
+        private static final long BEHIND = 3_500;
+
+        @Override public String broken() throws Exception {
+            if (mSilent > 0 && --mSilent > 0) return null;
+            Answer answer = new Twin(mProvider, Set.of("creationTime")).ask(true, CALENDAR + "calendar_alerts", null, null, null, "_id");
+            Long since = mPhone.answers.floorKey(elapsed() - BEHIND);
+            if (!mPhone.answers.tailMap(since == null ? 0 : since, true).containsValue(answer)) {
+                List<Map<String, String>> real = mPhone.answers.lastEntry().getValue().rows();
+                return answer.rows().size() < real.size() ? "an alert is missing" : answer.rows().size() > real.size() ? "an alert too many" : "another alert";
+            }
+            for (Map<String, String> row : ask(true, "calendar_alerts", "_id", "creationTime").rows()) {
+                Long listed = mPhone.listed.get(row.get("_id"));
+                long off = Long.parseLong(row.get("creationTime").substring(4)) - (listed == null ? 0 : listed);
+                if (off < 0 || off > BEHIND) return "an alert tells another time";
+            }
+            return null;
+        }
+    }
+
+    /** The alerts are those of the phone, whatever an app writes, the phone sleeps and the clock is set. */
+    @Test public void alertsInAnyOrder() {
+        assertEquals("promises that a walk broke; they are printed", 0, StateWalk.run(Alerts::new, List.of(Event.values()),
+                Integer.getInteger("walks", 60), 14, Map.of()));
     }
 
     /** The phone also looks every 6 hours, for what came near without a change; the decoy as well, as long as it is there. */
     @Test public void alertsAreListedEverySixHours() throws Exception {
-        // the provider reads the clock of the host, which does not move with that of the test: what is listed is removed
-        long start = System.currentTimeMillis() + 3 * 3_600_000;
+        // a day from every check, and what a check listed is removed
+        long start = now() + 23 * 3_600_000;
         ServedApp.Door app = new ServedApp.Door(mProvider);
         Uri event = ServedApp.as(mProvider, true, () -> app.insert(Events.CONTENT_URI,
                 values("calendar_id", 1, "title", "a", "dtstart", start, "dtend", start + 3_600_000, "eventTimezone", "UTC")));
         // else each question asks the system when the user was unlocked
         assertTrue("a check before the app", ((CalendarProvider2) ServedApp.made().get(0)).mConfidenceChecker.mPrefs.contains("last_check_boot_count"));
         ServedApp.as(mProvider, true, () -> app.insert(Reminders.CONTENT_URI, values("event_id", event.getLastPathSegment(), "minutes", 10, "method", 1)));
-        idle(Duration.ofSeconds(5));
+        idle(Duration.ofSeconds(6));
         for (int check = 0; check < 3; check++) {
             assertEquals("listed at check " + check, 1, ask(true, "calendar_alerts").rows().size());
             ((CalendarProvider2) ServedApp.made().get(0)).getWritableDatabase().execSQL("DELETE FROM CalendarAlerts");

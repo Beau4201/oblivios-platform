@@ -126,6 +126,13 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `packages-providers-calendarprovider/0009-list-the-next-alert-when-one-goes-off.patch` | tripwire: list the next alert when one goes off (`TW2-REV-59`) | The decoy remembers the time of each alarm that the phone would set and checks again then. Base: the tree with `0008` of this project. Not landed. |
 | `packages-providers-calendarprovider/0010-check-the-alerts-of-a-decoy-on-time.patch` | tripwire: check the alerts of a decoy on time (`TW2-REV-60`) | A call of an app first runs the checks that fell due while the phone slept, each as at its own time, and the real provider passes a change of the clock on. `CalendarAlarmManager` gets a method for the time. Base: the tree with `0009`. Not landed. |
 | `packages-providers-calendarprovider/0011-say-why-a-decoy-has-no-late-check.patch` | tripwire: say why a decoy has no late check (`TW2-REV-60`) | A comment only. Base: the tree with `0010`. Not landed. |
+| `packages-providers-calendarprovider/0012-read-the-clock-of-a-decoy-in-one-place.patch` | tripwire: read the clock of a decoy in one place (`TW2-REV-64`) | No change of what it does; a test can set the clock. Base: the tree with `0011`. Not landed. |
+| `packages-providers-calendarprovider/0013-let-a-past-alarm-wait-as-on-the-phone.patch` | tripwire: let a past alarm of a decoy wait as on the phone (`TW2-REV-63`, `TW2-REV-64`) | An alarm whose time has passed goes off 5 s later, as the alarm manager has it. Base: the tree with `0012`. Not landed. |
+| `packages-providers-calendarprovider/0014-keep-the-alarms-by-the-time-since-the-start.patch` | tripwire: keep the alarms of a decoy by the time since the start (`TW2-REV-66`, `TW2-REV-68`) | What fell due runs by the clock as it was then; after that a clock that was set moves the alarms. Each check comes a moment after its alarm. Base: the tree with `0013`. Not landed. |
+| `packages-providers-calendarprovider/0015-keep-no-more-alarms-than-the-phone.patch` | tripwire: keep no more alarms for a decoy than the phone (`TW2-REV-67`) | 500, and the next one undoes its check, as the alarm manager has it. Base: the tree with `0014`. Not landed. |
+| `packages-providers-calendarprovider/0016-run-every-check-that-fell-due-in-a-sleep.patch` | tripwire: run every check that fell due in a sleep (`TW2-REV-65`) | The bound of one go is 2 s and no longer a hundred checks. Base: the tree with `0015`. Not landed. |
+| `packages-providers-mediaprovider/0043-leave-the-row-of-a-scan-that-comes-late.patch` | tripwire: leave the row of a scan that comes late (`TW3-REV-80`, ADR-536) | Takes back `0034` and `0039` to `0042`: nothing drops a row because its file is not there. Base: the tree with `0042`. Not landed. |
+| `packages-providers-mediaprovider/0044-scan-only-a-place-where-a-file-lies.patch` | tripwire: scan only a place where a file lies (`TW3-REV-81`, ADR-536) | Takes back the second scan of `0036`; the switch drops the row of the photo by its path. Base: the tree with `0043`. Not landed. |
 | `frameworks-base/0061-never-take-a-folder-for-the-photo.patch` | tripwire: a folder is never the decoy photo (`TW3-REV-65`) | Files reads the file type with the number. Base: the tree with `0060`. Not landed. |
 | `frameworks-base/0062-do-not-ask-at-every-file.patch` | tripwire: do not ask for the decoy at every file (`TW3-REV-66`) | Before the first answer a failed question waits a tenth of a second. Base: the tree with `0061`. Not landed. |
 | `frameworks-base/0047-hide-the-decoy-photo-by-file-number.patch` | fix: hide the decoy photo in Files by its file number (`TW3-REV-37`) | `ExternalStorageProvider` compares the number and size where the path differs. Base: the tree with `0046`. Not landed. |
@@ -508,7 +515,7 @@ Not run: a module build, landing, emulator, hardware. A reader read these fixes 
 `TW3-REV-79`.
 
 The fixes of those five (CalendarProvider `0009` to `0011`, MediaProvider `0042`, and the library), run on 2026-12-26 on the real
-providers on the host. A reader read them that day and left six findings open, `TW2-REV-63` to `-67` and `TW3-REV-80`:
+providers on the host. A reader read them that day and found `TW2-REV-63` to `-67` and `TW3-REV-80`:
 
 - `twin.py`: `door` 11 of 11, `people` 38 of 38, `calls` 14 of 14, `calendar` 23 of 23, `messages` 19 of 19, `types` 6 of 6.
 - `twin_mutate.py`: 191 of 194 mutants killed in the full run; the three that were left, all of the calendar, are killed since by
@@ -524,6 +531,20 @@ providers on the host. A reader read them that day and left six findings open, `
   `twin_mutate.py life`: 7 of 7 mutants killed.
 - A sleep of the phone and a change of its clock are simulated by the clock of the test; no phone slept.
 
+The repairs after that reading (CalendarProvider `0012` to `0016`; MediaProvider `0043` and `0044`, which take the clean-up of late rows
+back, ADR-536), run on 2026-12-26 on the real providers on the host. Two more defects came out of their own tests and are repaired
+here too, `TW2-REV-68` and `TW3-REV-81`. No reader has read these repairs:
+
+- `twin.py`: `calendar` 27 of 27, with a walk of writes, sleeps and settings of the clock against a model of the alarm manager;
+  `door` 11 of 11. The contacts, calls and messages have no change and were not run again.
+- `twin_mutate.py calendar`: 46 of 50 mutants killed in the full run; the four that were left are killed since, by steps that
+  were added to two tests and by two entries of the script that were corrected.
+- `real.py`, on the code with `0044`: `attack` 80 of 80 (eight that asked for the clean-up are gone, two are new),
+  `files` 5 of 5, `storage` 16 of 16, `world` 7 of 7, and `walk1`, `storagewalk1` and the four tests of `race` each 1 of 1.
+- `media-bait/test/mutate.py`: 110 of 112 mutants killed in the full run. The two others did not fit the changed code: one was
+  a double and is deleted, one is corrected and killed since.
+- `fails-before.py` for each of the eight.
+
 Not run: a module build, landing, emulator, hardware.
 
 Limits and assumptions:
@@ -531,15 +552,11 @@ Limits and assumptions:
 - Assumption, not measured: MediaProvider and `ExternalStorageProvider` see the same file number for the photo.
 - A question that was built just before the photo got a new row, and runs just after, can show the photo once, until the
   next notification; the photo picker keeps it until its next full sync.
-- A scan that races with a rename leaves a row without a file until the next scan of its folder; the provider does this for
-  any file. A scan that the photo itself starts is done again when the file went meanwhile, so it leaves none
-  (`TW3-REV-73`). For the photo that row is dropped in the background (`TW3-REV-71`), so it can be listed for a moment, also after
-  the switch or a new photo took it away (`TW3-REV-75`). Such a row is known by a place or a size that a
-  photo had in the time of the process, the last 4096 of them (`TW3-REV-78`). A photo that was half written when the scan read it,
-  at a place that it left before anybody was told, is missed until the next scan. The look for a file and the delete
-  are one step for a rename through the file system and for the row (`TW3-REV-79`), but not for a move through MediaStore,
-  which can lose the row of a file of the owner until the next scan (`TW3-REV-80`, open). A file that is written there new between the two, and scanned into the same
-  row, is not listed until the next scan.
+- A scan that races with a rename or a delete leaves a row without a file until the next scan of its folder; the provider does
+  this for any file. For the photo too (owner, 2026-12-26; `TW3-REV-71`, `-73`, `-75`, `-78`): the gallery and the photo picker
+  can then list its name at a place where nothing lies. The repairs that dropped such a row looked whether a file was there,
+  and dropped the row of a file of the owner that an app was moving through MediaStore (`TW3-REV-79`, `-80`, `-81`). So the
+  decoy drops the row of the photo only, by its path, and scans a place only when a file lies there.
 - The name of the photo is that of the second in which the page opens. A camera app that adds a row of the same name in
   that second, not as a pending item, and writes its file after the decoy was written, writes into the decoy: that photo
   is then taken for the decoy. Read in source, not run. A file that is there already is never written over (`TW3-REV-74`).
@@ -557,8 +574,7 @@ Limits and assumptions:
   removal is not confirmed, so `system_server` keeps asking.
 - The walk runs under the lock of `TripwireBait`, and a removal runs on the calling thread. Its duration is not measured.
 - An open of another app costs one extra `lstat`; a file that cannot be examined is not counted by number. An inserted or
-  updated row costs one `lstat` and one look whether a file is there on the committing thread while the photo is known, and
-  a row without a file also a delete in the background. Not measured.
+  updated row costs one `lstat` on the committing thread while the photo is known. Not measured.
 - A later file that gets the freed number with the same size is counted as the photo at an open; MediaProvider leaves its
   row out only until its digest is read, and Files compares the digest before it hides it (`TW3-REV-51`).
 - A new file with other content at the stored path is not the photo, is shown and is not reported (`TW3-REV-53`, `-56`,
@@ -587,13 +603,13 @@ Limits and assumptions:
   three moments of that removal, by threads that outlive their call, would leave it until the provider starts.
 - The alerts of a decoy calendar are listed as on a phone: 5 seconds after a change or after the clock was set, when a listed
   alert goes off, and every 6 hours since the start of the phone (`TW2-REV-55`, `-59`, `-60`). No alarm is set for it: a thread of the
-  provider waits, and after a sleep the next call of the app runs what fell due first, at most a hundred checks in one call.
+  provider waits, and after a sleep the next call of the app runs what fell due first, for at most 2 seconds; what is left then
+  goes on in the thread. The decoy keeps the rules of the alarm manager (`TW2-REV-63` to `-68`): an alarm whose time has passed
+  goes off 5 seconds later, a clock that is set moves the alarms, and with 500 alarms waiting a check fails. The alarm manager
+  adds up steps of the clock of less than a second until they are more than one; the decoy leaves its alarms where they are.
   An app that waits for the notification of a new alert, and does not ask, hears it when the phone wakes up. No alert of a
   decoy is marked as fired when its time comes, and in deep Doze the check of the phone itself can be later than that of the
-  decoy. Read in source, not run on a phone. Open: the decoy does not wait the 5 seconds that the alarm manager puts before an
-  alarm whose time has passed, so past alerts come at once (`TW2-REV-64`) and a reminder with a fraction of a minute makes it check
-  without pause (`TW2-REV-63`); more than a hundred due checks (`-65`), a clock that is set back after a sleep (`-66`), and
-  the number of times that it keeps (`-67`).
+  decoy. Read in source, not run on a phone.
 - What still tells the decoy: `_data` of a part that the app wrote and the link of an open file name that folder; the SIM card
   is empty and refuses a message; the `person` of a message that the app wrote is never filled; no broadcast follows a write
   of the decoy.

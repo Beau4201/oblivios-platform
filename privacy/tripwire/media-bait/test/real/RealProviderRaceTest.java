@@ -117,7 +117,7 @@ public class RealProviderRaceTest {
 
     /**
      * The row of the photo that is seen in this list and again later is a leak. A row that a scan leaves for a file that
-     * was renamed is no sight of the photo: any file gets one, and end() asks that none stays.
+     * was renamed is no sight of the photo: any file gets one, and end() asks that the next scan takes it away.
      */
     private void galleryShows(String... always) throws Exception {
         long from = System.nanoTime();
@@ -229,6 +229,8 @@ public class RealProviderRaceTest {
     private void end(File photo, int turns) throws Exception {
         if (!photo.getPath().equals(mHost.path())) throw new AssertionError("photo at " + photo + ", told " + mHost.path());
         if (!mHost.counts(photo)) throw new AssertionError("not counted");
+        // A row of a file that was renamed while a scan read it stays until the next scan (owner, 2026-12-26).
+        mHost.scan(RealProvider.ROOT); // as the idle maintenance does
         List<String> left = mHost.db(db -> {
             List<String> rows = new ArrayList<>();
             try (android.database.Cursor c = db.rawQuery("SELECT _data, _size, _modifier FROM files WHERE _data LIKE '%/photo%'", null)) {
@@ -237,7 +239,6 @@ public class RealProviderRaceTest {
             return rows;
         });
         if (!left.isEmpty()) throw new AssertionError(left.size() + " rows are left at places that the photo had, after " + turns + " turns: " + left);
-        mHost.scan(RealProvider.ROOT); // as the idle maintenance does
         if (gallery().values().stream().anyMatch(this::isPhoto) || mHost.picker().contains("=" + photo.getName())) throw new AssertionError("shown at the end");
         // One glimpse is a list that was made before the change and answered after it; a leak shows it each time.
         if (mGlimpses.get() * 2 > mLooks.get()) throw new AssertionError(mGlimpses.get() + " glimpses in " + mLooks.get() + " looks");

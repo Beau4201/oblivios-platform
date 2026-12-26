@@ -1,0 +1,49 @@
+From 963f94df447d2bc6aa1d7464d9e2006a38668c3b Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 20:52:01 +0100
+Subject: [PATCH] tripwire: keep no more alarms for a decoy than the phone
+ (TW2-REV-67)
+
+An app that writes and deletes events left a time in the memory of the calendar process for each alert that was ever listed.
+The alarm manager keeps 500 alarms for one app and refuses the next with an exception, which ends that check. The decoy
+now does the same.
+
+Consumers: scheduleAlarm is called in the transaction of a check; checkAlarms catches what it throws, so the check is undone
+and the process goes on.
+Same pattern: mCheck and mRegularCheck are one time each.
+Doors: scheduleAlarm, from the alert that is listed and from the row that was deleted.
+Kept: up to 500 alarms, until they are due.
+Failures: with 500 alarms waiting no alert is listed until one of them goes off, as on a phone.
+States: more alerts than room in one check, room again after alarms went off.
+Tests: CalendarTwinTest.noMoreAlarmsThanThePhoneKeeps.
+---
+ src/com/android/providers/calendar/TripwireCalendar.java | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/src/com/android/providers/calendar/TripwireCalendar.java b/src/com/android/providers/calendar/TripwireCalendar.java
+index dc77e40..6fa2544 100644
+--- a/src/com/android/providers/calendar/TripwireCalendar.java
++++ b/src/com/android/providers/calendar/TripwireCalendar.java
+@@ -58,6 +58,8 @@ final class TripwireCalendar extends CalendarProvider2 {
+     private static final long MIN_FUTURITY = 5 * DateUtils.SECOND_IN_MILLIS;
+     // as well: a smaller step of the clock moves no alarm
+     private static final long CLOCK_CHANGE = DateUtils.SECOND_IN_MILLIS;
++    // as well: it keeps no more for one app
++    private static final int MAX_ALARMS = 500;
+     private static final long NEVER = Long.MAX_VALUE;
+     // in one go: an app can ask for an alarm at every moment of a day, and the thread is not only for this
+     private static final int MAX_CHECKS = 100;
+@@ -203,6 +205,10 @@ final class TripwireCalendar extends CalendarProvider2 {
+             @Override
+             public void scheduleAlarm(long alarmTime) {
+                 synchronized (mAlarms) {
++                    if (mAlarms.size() >= MAX_ALARMS) {
++                        // as the alarm manager: the check is undone, and what it asked for before stays
++                        throw new IllegalStateException("too many alarms");
++                    }
+                     mAlarms.put(alarmTime, Math.max(alarmTime, mCheckTime + MIN_FUTURITY) - mClock + delay());
+                 }
+             }
+-- 
+2.47.3
+
