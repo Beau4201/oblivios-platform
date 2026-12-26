@@ -509,8 +509,7 @@ public class PeopleTwinTest {
             // Czech has no letter that these names begin with
             if (locales.length == 1) assertNotEquals(language, dutch, ask(true, NEW + "contacts", null, null, null, "sort_key"));
         }
-        // TW2-REV-39, open: a real person keeps the key of the language in which the row was written
-        assertTrue(mTwin.different.keySet().removeIf(what -> what.endsWith(" .lookup")));
+        // TW2-REV-39: also the lookup keys, which a real person keeps from the language in which the row was written
         mTwin.compared(40);
         assertEquals("one decoy for each list of languages", 5, ServedApp.decoys().size());
     }
@@ -644,14 +643,34 @@ public class PeopleTwinTest {
             people.add(more);
             add(mProvider, more);
         }
+        serve("NL", people);
+        for (String uri : addresses()) compare(uri, null, null, null, null);
+        mTwin.compared(700);
+    }
+
+    /** Puts a decoy of these people in the place of the one that the app has. */
+    private void serve(String country, List<Contact> people) throws Exception {
         decoy();
         Map.Entry<Object, Object> made = ((Map<Object, Object>) ServedApp.decoys()).entrySet().iterator().next();
         made.setValue(ReflectionHelpers.callConstructor(made.getValue().getClass(), ClassParameter.from(ContactsProvider2.class, mProvider),
                 ClassParameter.from(ContactsDatabaseHelper.class, mProvider.getDatabaseHelper()),
                 ClassParameter.from(GlobalSearchSupport.class, ReflectionHelpers.getField(mProvider, "mGlobalSearchSupport")),
-                ClassParameter.from(TripwirePersona.class, new TripwirePersona("NL", people, List.of(), 0, List.of(), List.of()))));
-        for (String uri : addresses()) compare(uri, null, null, null, null);
-        mTwin.compared(700);
+                ClassParameter.from(TripwirePersona.class, new TripwirePersona(country, people, List.of(), 0, List.of(), List.of()))));
+    }
+
+    /** TW2-REV-39: on a phone in another language the key is that of a row which was written in the language of the people. */
+    @Test public void lookupKeyIsOfTheLanguageOfThePeople() throws Exception {
+        String name = "\u00c5sa \u00d6berg";
+        Contact person = named(name, mPersona.contacts().get(0));
+        Locale phone = Locale.getDefault();
+        Locale.setDefault(Locale.forLanguageTag("sv-SE"));
+        add(mProvider, person);
+        Locale.setDefault(phone);
+        serve("SE", List.of(person));
+        String real = value(false, "contacts", "lookup", name);
+        String swedish = real.substring(real.indexOf('-'));
+        assertNotEquals("Swedish has letters of its own", swedish, "-" + NameNormalizer.normalize(name));
+        assertEquals(swedish, value(true, "contacts", "lookup", name).replaceFirst("^[^-]*", ""));
     }
 
     /** The people were met at home, also when the phone is abroad at the first question. */

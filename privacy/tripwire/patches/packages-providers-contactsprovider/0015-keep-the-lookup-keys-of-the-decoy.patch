@@ -1,0 +1,134 @@
+From 116d7e16d92bd1555e5e963fbc9caf0f316c8374 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 03:20:56 +0100
+Subject: [PATCH] tripwire: keep the decoy lookup keys in one language
+ (TW2-REV-39)
+
+A real contact keeps the lookup key that was made when it was written: a change of
+the languages files it under other letters and leaves the key. The decoy is made
+anew in each language, so its keys changed at once, and an app that kept one could
+tell. The key of a decoy person, and that of the call that leads to one, now ends
+in the name as the main language of the persona's country encodes it (ADR-533).
+
+Consumers: normalize(String) hands to the new form with the cached collator and
+answers as before for its callers: SearchIndexManager, LegacyApiSupport,
+NameLookupBuilder, ContactLookupKey, ContactsProvider2 and ContactsDatabaseHelper.
+ensureCollators and getCompressingCollator keep a collator per language. The new
+form is called by keepLanguage only, with a collator of its own. appendLookupKey
+is called by computeAggregateData; computeLookupKeyForContact, the other writer of
+AbstractContactAggregator, needs a contact with a changed name and does not run
+while the decoy is made.
+lookupContactIdByLookupKey finds a decoy key by its row id, before the name, so a
+key leads to its person in every language. createPhotoPriorityResolver as before.
+Same pattern: the place of a decoy call is in the language of the phone too and
+stays so (TW2-REV-44). The calendar and the messages have no key.
+Doors: lookup of every address of the contacts, lookup_uri of a call.
+Kept: nothing new; the decoy lives as long as before.
+States: a change of the languages with and without a restart; a phone that was
+always in another language looks like one whose language was changed.
+Failures: a country without a language gives English, as ICU says.
+Tests: PeopleTwinTest and CallsTwinTest in the package decoy-provider.
+---
+ .../providers/contacts/NameNormalizer.java    | 18 +++++++++++----
+ .../providers/contacts/TripwireCallLog.java   |  1 +
+ .../providers/contacts/TripwirePeople.java    | 23 ++++++++++++++++++-
+ 3 files changed, 37 insertions(+), 5 deletions(-)
+
+diff --git a/src/com/android/providers/contacts/NameNormalizer.java b/src/com/android/providers/contacts/NameNormalizer.java
+index e48727b..1125b68 100644
+--- a/src/com/android/providers/contacts/NameNormalizer.java
++++ b/src/com/android/providers/contacts/NameNormalizer.java
+@@ -46,14 +46,20 @@ public class NameNormalizer {
+         }
+         sCollatorLocale = locale;
+ 
+-        sCachedCompressingCollator = (RuleBasedCollator) Collator.getInstance(locale);
+-        sCachedCompressingCollator.setStrength(Collator.PRIMARY);
+-        sCachedCompressingCollator.setDecomposition(Collator.CANONICAL_DECOMPOSITION);
++        sCachedCompressingCollator = compressingCollator(locale);
+ 
+         sCachedComplexityCollator = (RuleBasedCollator) Collator.getInstance(locale);
+         sCachedComplexityCollator.setStrength(Collator.SECONDARY);
+     }
+ 
++    // ObliviOS (ADR-533): for the decoy people too, whose names keep one language
++    static RuleBasedCollator compressingCollator(Locale locale) {
++        RuleBasedCollator collator = (RuleBasedCollator) Collator.getInstance(locale);
++        collator.setStrength(Collator.PRIMARY);
++        collator.setDecomposition(Collator.CANONICAL_DECOMPOSITION);
++        return collator;
++    }
++
+     @VisibleForTesting
+     static RuleBasedCollator getCompressingCollator() {
+         synchronized (sCollatorLock) {
+@@ -75,7 +81,11 @@ public class NameNormalizer {
+      * of names.  It ignores non-letter, non-digit characters, and removes accents.
+      */
+     public static String normalize(String name) {
+-        CollationKey key = getCompressingCollator().getCollationKey(lettersAndDigitsOnly(name));
++        return normalize(name, getCompressingCollator());
++    }
++
++    static String normalize(String name, RuleBasedCollator collator) {
++        CollationKey key = collator.getCollationKey(lettersAndDigitsOnly(name));
+         return Hex.encodeHex(key.toByteArray(), true);
+     }
+ 
+diff --git a/src/com/android/providers/contacts/TripwireCallLog.java b/src/com/android/providers/contacts/TripwireCallLog.java
+index 65b8fc0..9551ab3 100644
+--- a/src/com/android/providers/contacts/TripwireCallLog.java
++++ b/src/com/android/providers/contacts/TripwireCallLog.java
+@@ -113,6 +113,7 @@ final class TripwireCallLog extends CallLogDatabaseHelper {
+ 
+         StringBuilder key = new StringBuilder();
+         ContactLookupKey.appendToLookupKey(key, null, null, id, null, person.label());
++        TripwirePeople.keepLanguage(key, person.label(), country);
+         values.put(Calls.CACHED_LOOKUP_URI, Contacts.getLookupUri(id, key.toString()).toString());
+         values.put(Calls.CACHED_NAME, person.label());
+         values.put(Calls.CACHED_NUMBER_TYPE, Phone.TYPE_HOME);
+diff --git a/src/com/android/providers/contacts/TripwirePeople.java b/src/com/android/providers/contacts/TripwirePeople.java
+index 533406b..d780e66 100644
+--- a/src/com/android/providers/contacts/TripwirePeople.java
++++ b/src/com/android/providers/contacts/TripwirePeople.java
+@@ -4,6 +4,7 @@ package com.android.providers.contacts;
+ import android.content.ContentValues;
+ import android.content.Context;
+ import android.database.sqlite.SQLiteDatabase;
++import android.icu.util.ULocale;
+ import android.provider.ContactsContract.CommonDataKinds.Phone;
+ import android.provider.ContactsContract.CommonDataKinds.StructuredName;
+ import android.provider.ContactsContract.Data;
+@@ -55,11 +56,31 @@ final class TripwirePeople {
+         // Its own, as all that it hands to the code of the provider: a write may use the real one.
+         NameSplitter splitter = helper.createNameSplitter();
+         contacts = new Mode(helper, new ContactAggregator2(provider, helper,
+-                provider.createPhotoPriorityResolver(context), splitter));
++                provider.createPhotoPriorityResolver(context), splitter) {
++            @Override
++            protected void appendLookupKey(StringBuilder sb, String accountTypeWithDataSet,
++                    String accountName, long rawContactId, String sourceId, String displayName) {
++                super.appendLookupKey(sb, accountTypeWithDataSet, accountName, rawContactId,
++                        sourceId, displayName);
++                keepLanguage(sb, displayName, persona.country());
++            }
++        });
+         legacy = new LegacyApiSupport(context, helper, provider, search);
+         write(people, splitter);
+     }
+ 
++    /**
++     * A real person keeps the lookup key of the language in which the row was written. The decoy is
++     * made anew in each language, so its keys are of the language of its country in all of them.
++     * {@code key} ends in "-" and the name, as no row of the decoy has a source id.
++     */
++    static void keepLanguage(StringBuilder key, String name, String country) {
++        ULocale language = ULocale.addLikelySubtags(new ULocale("und_" + country));
++        key.setLength(key.lastIndexOf("-") + 1);
++        key.append(NameNormalizer.normalize(name,
++                NameNormalizer.compressingCollator(language.toLocale())));
++    }
++
+     /** The profile of an owner who made none. */
+     synchronized Mode profile() {
+         if (mProfile == null) {

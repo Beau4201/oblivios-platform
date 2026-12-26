@@ -64,6 +64,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -234,6 +235,17 @@ public class CallsTwinTest {
             mTwin.compare(CALLS, new String[] {column}, null, null, null);
         }
         mTwin.compared(60);
+    }
+
+    /** TW2-REV-39: a call that was logged stays as it is when the languages of the phone change. */
+    @Test public void sameAnswersInOtherLanguages() throws Exception {
+        // the SIM of this phone names no country, so the region does
+        for (String language : List.of("el-NL", "ja-NL", "ar-NL", "fr-NL")) {
+            Locale.setDefault(Locale.forLanguageTag(language));
+            mTwin.compare(CALLS, null, null, null, null);
+        }
+        mTwin.compared(4);
+        assertEquals("one decoy for each language", 4, ServedApp.decoys().size());
     }
 
     /** The time that the comparison leaves out: written when the call was over, and not in the future. */
