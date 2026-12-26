@@ -18,6 +18,8 @@ import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.SharedPreferences;
 import android.content.pm.GosPackageState;
 import android.content.pm.GosPackageStateFlag;
 import android.content.pm.ProviderInfo;
@@ -72,6 +74,7 @@ import org.robolectric.shadows.ShadowUserManager;
 import org.robolectric.util.ReflectionHelpers;
 import org.robolectric.util.ReflectionHelpers.ClassParameter;
 
+import java.io.File;
 import java.io.OutputStream;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
@@ -174,7 +177,10 @@ public class PeopleTwinTest {
             return new ContactsDatabaseHelper(context, null, true, false) {
                 /** Making a decoy asks this one. */
                 @Override public String getCurrentCountryIso() {
-                    if (mBroken) throw new IllegalStateException("broken");
+                    if (mBroken) {
+                        mBroken = false;  // once: the start of the decoy fails, and what comes after it would not
+                        throw new IllegalStateException("broken");
+                    }
                     return mCountry;
                 }
             };
@@ -435,13 +441,32 @@ public class PeopleTwinTest {
     /** A decoy that cannot be made is no reason either; the next question tries again. */
     @Test public void unfinishedDecoyTellsNothingReal() throws Exception {
         mProvider.mBroken = true;
+        failsOnce();
+    }
+
+    /** The same for a start that fails, which a provider of the phone survives. */
+    @Test public void unstartedDecoyTellsNothingReal() throws Exception {
+        boolean[] broken = {true};
+        ReflectionHelpers.setField(ContentProvider.class, mProvider, "mContext", new ContextWrapper(RuntimeEnvironment.getApplication()) {
+            /** The letters of the decoy ask this; what is made before initialize() does too, and fails in another way. */
+            @Override public SharedPreferences getSharedPreferences(File file, int mode) {
+                if (broken[0] && Arrays.stream(new Throwable().getStackTrace()).anyMatch(call -> call.getMethodName().equals("initialize"))) {
+                    broken[0] = false;
+                    throw new IllegalStateException("broken");
+                }
+                return super.getSharedPreferences(file, mode);
+            }
+        });
+        failsOnce();
+    }
+
+    private void failsOnce() throws Exception {
         Answer answer = ask(true, NEW + "contacts", null, null, null, null);
         assertEquals("throws IllegalStateException broken", answer.fails());
         contactsMode();
         assertEquals(List.of(), ServedApp.made());
         assertEquals("its folder is gone", List.of(), ServedApp.folders());
         assertEquals(mPersona.contacts().size(), ask(false, NEW + "contacts", null, null, null, null).rows().size());
-        mProvider.mBroken = false;
         assertEquals(mPersona.contacts().size(), ask(true, NEW + "contacts", null, null, null, null).rows().size());
     }
 
@@ -465,6 +490,7 @@ public class PeopleTwinTest {
             Thread app = new Thread(answer);
             app.start();
             for (int i = 0; i < 1000 && !answer.isDone() && app.getState() != Thread.State.WAITING; i++) Thread.sleep(10);
+            assertTrue("question " + which + " does not wait", !answer.isDone());
             mProvider.start();
             assertEquals("question " + which, ready.get(which), answer.get(20, TimeUnit.SECONDS));
         }
@@ -489,7 +515,7 @@ public class PeopleTwinTest {
             try (AssetFileDescriptor file = app().openAssetFile(Uri.parse(uri), mode)) {
                 if (file == null) return "no file";
                 if (mode.contains("w")) {
-                    if (!served) mPipes.clear();  // or this host makes a picture of nothing, and the owner's person has one
+                    mPipes.clear();  // or this host makes a picture of nothing, and the person has one from then on
                     return "to write " + file.getLength();
                 }
                 pipes();
@@ -760,14 +786,14 @@ public class PeopleTwinTest {
         writes.put("batch after deletes", () -> app().applyBatch(batch(-1)));
         String before = database();
         Map<String, String> decoy = new LinkedHashMap<>();
+        Twin after = new Twin(mProvider, WRITTEN);
         for (String write : writes.keySet()) {
             int told = ServedApp.sTold;
             decoy.put(write, ServedApp.answer(mProvider, true, writes.get(write)));
-            assertEquals("the decoy told once of " + write, told + 1, ServedApp.sTold);
+            after.differ("times that the decoy told of " + write, "1", String.valueOf(ServedApp.sTold - told));
         }
         assertEquals("a write of the served app reached the owner", before, database());
         contactsMode();
-        Twin after = new Twin(mProvider, WRITTEN);
         for (String write : writes.keySet()) after.differ(write, ServedApp.answer(mProvider, false, writes.get(write)), decoy.get(write));
         assertNotEquals(before, database());
         for (String uri : uris) after.compare(uri, null, null, null, null);
@@ -1093,6 +1119,14 @@ public class PeopleTwinTest {
         Users.sParent = true;
         assertEquals(0, ask(false, NEW + "contacts", null, null, null, null).rows().size());
         assertEquals(before, ask(true, NEW + "contacts", null, null, null, null));
+        assertTrue(mProvider.isContactSharingEnabledForCloneProfile());
+        assertTrue(!((ContactsProvider2) ServedApp.made().get(0)).isContactSharingEnabledForCloneProfile());
+        ServedApp.decoys().clear();
+        assertEquals("a decoy that is made in such a profile", before, ask(true, NEW + "contacts", null, null, null, null));
+        ServedApp.Call<Object> write = () -> app().insert(RawContacts.CONTENT_URI, new ContentValues());
+        assertEquals("a write is refused", ServedApp.answer(mProvider, false, write), ServedApp.answer(mProvider, true, write));
+        assertEquals(before, ask(true, NEW + "contacts", null, null, null, null));
+        assertEquals(mPersona.contacts().size(), ask(true, NEW + "raw_contacts", null, null, null, null).rows().size());
     }
 
     /** An owner without people: the real status says so, and the served app has people. */

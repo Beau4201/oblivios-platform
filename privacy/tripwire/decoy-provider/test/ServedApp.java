@@ -181,6 +181,12 @@ public final class ServedApp {
         return as(provider, Process.myUid(), "org.example.neighbour", call);
     }
 
+    /** What a part of the system gets that asks under its name. */
+    public static <T> T asSystem(ContentProvider provider, Call<T> call) throws Exception {
+        shadowOf(RuntimeEnvironment.getApplication().getPackageManager()).setPackagesForUid(Process.SYSTEM_UID, "android");
+        return as(provider, Process.SYSTEM_UID, "android", call);
+    }
+
     private static <T> T as(ContentProvider provider, int uid, String name, Call<T> call) throws Exception {
         ShadowBinder.setCallingUid(uid);
         AttributionSource app = new AttributionSource.Builder(uid).setPackageName(name).build();

@@ -1,0 +1,48 @@
+From 8241ffe32fb498afe3618c74156d7ab7e589a838 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 06:05:06 +0100
+Subject: [PATCH] tripwire: write the decoy people in a profile of a parent too
+ (TW2-REV-51)
+
+A profile that uses the contacts of its parent, as a clone does, refuses each
+write to its own provider. The people of a decoy that was made there were
+refused as well, so a served app found nobody. Until the decoy is filled a
+write is its own; after that the rule of the real provider holds, and a write
+of the app is refused as a real one is.
+
+Consumers: areContactWritesEnabled is asked by insert, update, delete,
+bulkInsert, call and openAssetFile of ContactsProvider2. Only insert runs
+before the decoy is filled, from applyBatch in fill(); no app can reach the
+decoy then.
+Same pattern: the providers of the calls, the calendar and the messages have
+no such gate. newContactAggregator uses the same field for the same moment.
+Doors: the other overrides (newContactAggregator, newFastScrollingIndexCache,
+scheduleBackgroundTask, shouldThrowExceptionForInitializationError,
+isContactSharingEnabledForCloneProfile, newDatabaseHelper, newProfileProvider)
+give out nothing of this.
+Failures: a decoy whose fill throws is dropped, as before.
+Tests: PeopleTwinTest.parentIsNotAskedForAServedApp, through twin.py people.
+---
+ src/com/android/providers/contacts/TripwirePeople.java | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/src/com/android/providers/contacts/TripwirePeople.java b/src/com/android/providers/contacts/TripwirePeople.java
+index 81e2298..de683b7 100644
+--- a/src/com/android/providers/contacts/TripwirePeople.java
++++ b/src/com/android/providers/contacts/TripwirePeople.java
+@@ -153,6 +153,12 @@ final class TripwirePeople extends ContactsProvider2 {
+         return true;
+     }
+ 
++    /** A profile that reads the people of its parent refuses a write, but not the people of the decoy. */
++    @Override
++    protected boolean areContactWritesEnabled() {
++        return !mFilled || super.areContactWritesEnabled();
++    }
++
+     /** The people of a parent profile are real ones. */
+     @Override
+     protected boolean isContactSharingEnabledForCloneProfile() {
+-- 
+2.47.3
+
