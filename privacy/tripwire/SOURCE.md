@@ -443,11 +443,11 @@ library), the written fix of `TW2-REV-47` to `-50` and the new way of `-45` and 
 the host while it was written: `twin.py door` 3 of 3, `people` 32 of 32 and the four tests that were added after that run 4 of 4,
 `calls` 14 of 14, `calendar` 11 of 11, `types` 6 of 6; of `messages` 15 of 16 passed, the last one had a wrong expectation and
 passes since. The vCard of a decoy person is written from the decoy through its own resolver (3 of 3; with the resolver of
-the host in its place the owner's number shows). The four patches have the patch-ids of their commits. Not done, so this is
-unfinished work and no finding is proven by it:
+the host in its place the owner's number shows). The four patches have the patch-ids of their commits. All six words on
+the last state of the tests, the same day: `door` 3 of 3, `people` 32 of 32, `calls` 14 of 14, `messages` 16 of 16, `types` 6 of 6
+and `calendar` 10 of 11. The one that failed, `sameWrites` of the calendar, asked a doubled address; with the test repaired it
+passes (812 questions, 0 differences). Not done, so this is unfinished work and no finding is proven by it:
 
-- one run of all six words on the last state of the tests: `sameWrites` of the messages compares the written rows before it
-  deletes them since the last full run (0 differences), and the same change of the calendar test was not seen to pass;
 - `twin_mutate.py`, rewritten for the door and never run; `real.py` with the changed `ServedApp` and `twin.py`;
 - `fails-before.py` for `-47` to `-50`, again for `-45` and `-46`, and three attacks for `-49`;
 - `selfcheck.py --verify` names methods in each of the five source commits whose sites are not read, and `check-defects.py` has
