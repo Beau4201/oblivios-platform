@@ -131,6 +131,11 @@ public final class Twin {
         return all;
     }
 
+    /** The rows that were ever written into this database: as long as it is the same, {@link #database} is too. */
+    public static long writes(android.database.sqlite.SQLiteDatabase db) {
+        return android.database.DatabaseUtils.longForQuery(db, "SELECT total_changes()", null);
+    }
+
     /** Each table of a database with its rows, to see that nothing was written. */
     public static String database(android.database.sqlite.SQLiteDatabase db) {
         StringBuilder all = new StringBuilder();

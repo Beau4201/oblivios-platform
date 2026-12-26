@@ -7,19 +7,24 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.Manifest;
 import android.app.Application;
+import android.content.BroadcastReceiver;
 import android.content.ContentInterface;
 import android.content.ContentProvider;
 import android.content.ContentProviderOperation;
 import android.content.ContentProviderResult;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ProviderInfo;
+import android.content.pm.UserInfo;
 import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.ParcelFileDescriptor;
+import android.os.UserManager;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -32,6 +37,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.util.ReflectionHelpers;
 
+import java.io.File;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
@@ -94,12 +100,13 @@ public class DoorTest {
 
     private final Probe mReal = new Probe();
     private Probe mDecoy;
+    private Context mAround;
 
     @Before public void setUp() {
         ServedApp.install();
         attach(mReal, RuntimeEnvironment.getApplication());
         TripwireDoor.hang(mReal, TripwireDecoy.CHANNEL_CONTACTS, READ, WRITE, () -> "a source",
-                (context, persona) -> mDecoy = attach(new Probe(), context), decoy -> decoy);
+                (context, persona) -> mDecoy = attach(new Probe(), mAround = context), decoy -> decoy);
     }
 
     private static Probe attach(Probe probe, Context context) {
@@ -171,6 +178,42 @@ public class DoorTest {
         ServedApp.typeForSystem(mReal, "content://x");
         ServedApp.typeForNobody(mReal, "content://x");
         assertEquals(3, mReal.mAsked.size());
+        ServedApp.asSystem(mReal, () -> new ServedApp.Door(mReal).getType(Uri.EMPTY));
+        assertEquals("getType by android", mReal.mAsked.get(3));
         assertEquals(null, mDecoy);
+    }
+
+    /** What the provider of a decoy reaches through its context is of the decoy, and it starts and keeps nothing of the phone. */
+    @Test public void aroundADecoyIsItsOwn() throws Exception {
+        Application phone = RuntimeEnvironment.getApplication();
+        shadowOf(phone).grantPermissions(READ);
+        ServedApp.as(mReal, true, () -> new ServedApp.Door(mReal).getType(Uri.EMPTY));
+        File own = mAround.getFilesDir().getParentFile();
+        assertEquals(new File(phone.getNoBackupFilesDir(), "store"), own.getParentFile());
+        for (File file : List.of(mAround.getCacheDir(), mAround.getDir("parts", 0), mAround.getDatabasePath("x.db"))) {
+            assertTrue(file.toString(), file.toPath().startsWith(own.toPath()));
+        }
+        phone.getSharedPreferences("x", 0).edit().putString("a", "real").commit();
+        assertFalse(mAround.getSharedPreferences("x", 0).contains("a"));
+
+        List<Integer> outside = List.of(shadowOf(phone).getRegisteredReceivers().size(), shadowOf(phone).getBroadcastIntents().size());
+        BroadcastReceiver receiver = new BroadcastReceiver() {
+            @Override public void onReceive(Context context, Intent intent) {}
+        };
+        mAround.registerReceiver(receiver, new IntentFilter("x"));
+        mAround.registerReceiver(receiver, new IntentFilter("x"), Context.RECEIVER_NOT_EXPORTED);
+        mAround.sendBroadcast(new Intent("x"));
+        mAround.startService(new Intent("x").setPackage("x"));
+        assertEquals(outside, List.of(shadowOf(phone).getRegisteredReceivers().size(), shadowOf(phone).getBroadcastIntents().size()));
+        assertEquals("a service for the decoy", null, shadowOf(phone).getNextStartedService());
+
+        UserManager users = phone.getSystemService(UserManager.class);
+        shadowOf(users).addUser(10, "work", UserInfo.FLAG_MANAGED_PROFILE);
+        shadowOf(users).addProfile(0, 10, "work", UserInfo.FLAG_MANAGED_PROFILE);
+        UserManager alone = (UserManager) mAround.getSystemService(Context.USER_SERVICE);
+        assertEquals(2, users.getUsers().size());
+        assertEquals(1, alone.getUsers().size());
+        assertEquals(0, users.getProfileParent(10).id);
+        assertEquals(null, alone.getProfileParent(10));
     }
 }

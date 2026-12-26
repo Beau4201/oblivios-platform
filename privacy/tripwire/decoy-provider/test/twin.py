@@ -9,7 +9,9 @@ PeopleTwinTest and MessageTypesTest ask what a row is (ADR-530). It needs what m
   twin.py ... <expression>   the tests with such a name only
 
 TRIPWIRE_CONTACTS, TRIPWIRE_CALENDAR and TRIPWIRE_MESSAGES are the repositories with the patched ContactsProvider,
-CalendarProvider and TelephonyProvider; without them those of the tree are taken.
+CalendarProvider and TelephonyProvider; without them those of the tree are taken. TRIPWIRE_ECJ is the jar of the Eclipse
+compiler, for a run on older code (fails-before.py): what a test uses that is not there yet fails when it is reached, and
+not the whole build.
 """
 import os
 import pathlib
@@ -20,6 +22,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = pathlib.Path(__file__).resolve().parent
+ECJ = os.environ.get("TRIPWIRE_ECJ")
 sys.path.insert(0, str(HERE.parent.parent / "media-bait/test"))
 import real  # noqa: E402
 
@@ -55,10 +58,12 @@ PROVIDERS = {
     "types": ("TelephonyProvider", "TRIPWIRE_MESSAGES", "com.android.providers.telephony", "MessageTypesTest", [], [], [SMS_FLAGS]),
 }
 
-#: the tests that take long run beside the others
+#: the tests that take long run beside the others; the last part is every test that no other part names
 PARTS = {"PeopleTwinTest": ["everyAddress.*|sameAnswers.*|sameNames.*", "work.*|directory.*", "profile.*|nothing.*", "people.*|sameQuestions.*",
-         "(?!everyAddress|same|work|directory|profile|nothing|people).*"],
-         "CallsTwinTest": ["everyAddress.*", "sameQuestions.*", "(?!everyAddress|sameQuestions).*"]}
+                            "sameFiles.*|sameCalls.*|sameWrites.*"],
+         "CallsTwinTest": ["everyAddress.*", "sameQuestions.*"]}
+for named in PARTS.values():
+    named.append(f"(?!({'|'.join(named)})$).*")
 
 
 def resources(work, module, package):
@@ -135,10 +140,23 @@ class Provider:
         self.shadow()
         self.compile(self.work / "provider", self.source.rglob("*.java"))
         upstream = self.tree / "tests/src" / self.package.replace(".", "/")
-        real.javac(self.work / "tests", [*(HERE / f"{test}.java" for test in (self.test, *self.others, "ServedApp", "Twin")),
-                                         real.HERE / "real/Runs.java", *(upstream / f"{helper}.java" for helper in self.helpers)],
-                   [self.work / "provider", self.people, real.ROBOLECTRIC, real.CONTENT, self.jars[0], real.ANDROID, *self.phone],
-                   system=False)
+        sources = [*(HERE / f"{test}.java" for test in (self.test, *self.others, "ServedApp", "Twin")),
+                   real.HERE / "real/Runs.java", *(upstream / f"{helper}.java" for helper in self.helpers)]
+        classes = [self.work / "provider", self.people, real.ROBOLECTRIC, real.CONTENT, self.jars[0], real.ANDROID, *self.phone]
+        if ECJ:
+            (self.work / "tests").mkdir()
+            # It finds no String when another jar has classes in java.lang too.
+            shutil.copyfile(real.ANDROID, self.work / "android.jar")
+            subprocess.run(["zip", "-qd", str(self.work / "android.jar"), "java/*"], check=True)
+            classes = [self.work / "android.jar" if jar == real.ANDROID else jar for jar in classes]
+            # Its result says that names are missing, so what counts is whether the test is there.
+            subprocess.run(["java", "-Xmx3g", "-cp", ECJ, "org.eclipse.jdt.internal.compiler.batch.Main", "-proceedOnError", "-nowarn",
+                            "-proc:none", "--release", "21", "-cp", ":".join(map(str, classes)), "-d", str(self.work / "tests"), *map(str, sources)],
+                           capture_output=True, timeout=300)
+            if not (self.work / "tests" / self.package.replace(".", "/") / f"{self.test}.class").exists():
+                raise SystemExit(f"ecj: no {self.test}")
+        else:
+            real.javac(self.work / "tests", sources, classes, system=False)
 
     def run_all(self):
         """Every test, those with PARTS at the same time."""

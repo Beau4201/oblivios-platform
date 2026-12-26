@@ -428,16 +428,21 @@ public class MessagesTwinTest {
         for (String write : writes.keySet()) {
             int told = ServedApp.sTold;
             decoy.put(write, ServedApp.answer(provider(write), true, writes.get(write)));
-            assertEquals("the decoy told once of " + write, told + 1, ServedApp.sTold);
+            mTwins.get("sms").differ("times that the decoy told of " + write, "1", String.valueOf(ServedApp.sTold - told));
         }
         assertEquals("a write of the served app reached the owner", before, Twin.database(real()));
         assertEquals("a broadcast of the decoy", broadcasts, shadowOf(mContext).getBroadcastIntents().size());
         int changed = 0;
+        String now = before;
         for (String write : writes.keySet()) {
-            String now = Twin.database(real());
+            long rows = Twin.writes(real());
             mTwins.get("sms").differ(write, ServedApp.answer(provider(write), false, writes.get(write)), decoy.get(write));
-            if (!now.equals(Twin.database(real()))) changed++;
+            if (rows == Twin.writes(real())) continue;  // to read it all takes most of this test
+            String then = now;
+            now = Twin.database(real());
+            if (!now.equals(then)) changed++;
         }
+        mTwins.get("sms").compared(0);
         return changed;
     }
 

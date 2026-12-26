@@ -393,10 +393,14 @@ public class CalendarTwinTest {
         assertEquals("the phone wakes up for the decoy", null, shadowOf(alarms).peekNextScheduledAlarm());
         assertEquals("a sync or a broadcast of the decoy", List.of(syncs, broadcasts), List.of(syncs(), shadowOf(mContext).getBroadcastIntents().size()));
         int changed = 0;
+        String now = before;
         for (String write : writes.keySet()) {
-            String now = Twin.database(mProvider.getReadableDatabase());
+            long rows = Twin.writes(mProvider.getReadableDatabase());
             mTwin.differ(write, ServedApp.answer(mProvider, false, writes.get(write)), decoy.get(write));
-            if (!now.equals(Twin.database(mProvider.getReadableDatabase()))) changed++;
+            if (rows == Twin.writes(mProvider.getReadableDatabase())) continue;  // to read it all takes most of this test
+            String then = now;
+            now = Twin.database(mProvider.getReadableDatabase());
+            if (!now.equals(then)) changed++;
         }
         return changed;
     }

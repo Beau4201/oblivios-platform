@@ -100,6 +100,7 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `packages-providers-telephonyprovider/0006-tell-the-system-no-type-of-a-part.patch` | tripwire: tell the system no type of an MMS part (`TW2-REV-38`, ADR-530) | The same for `mms/part/<id>`. Base: the tree with `0005` of this project. Not landed. |
 | `frameworks-base/0064-let-a-provider-put-a-door-before-itself.patch` | tripwire: let a provider put a door before itself (ADR-535) | Framework change on the path of every provider call: an `@hide` setter for the interface that `ContentProvider.Transport` calls. Only a provider calls it, on itself, and no app reaches it; without a call nothing changes. Lands in the same build as the three below. Base: the tree with `0063` of this project. Not landed. |
 | `packages-providers-contactsprovider/0018-put-the-door-before-the-contacts-and-the-calls.patch` | tripwire: put the door before the contacts and the calls (`TW2-REV-47`, `TW2-REV-48`, ADR-535) | A served app meets a second `ContactsProvider2`, `CallLogProvider` and `CallComposerLocationProvider` over databases in memory. It replaces the hooks in each method of the patches before it, and the ways of `0016` and `0017`. Base: the tree with `0017` of this project. Not landed. |
+| `packages-providers-contactsprovider/0019-write-the-decoy-people-in-a-profile-of-a-parent-too.patch` | tripwire: write the decoy people in a profile of a parent too (`TW2-REV-51`, ADR-535) | A profile that uses the contacts of its parent, as a clone does, refuses every write to its own provider, and the people of a decoy made there were refused too. They are written now; a write of the app is refused as a real one is. Base: the tree with `0018` of this project. Not landed. |
 | `packages-providers-calendarprovider/0006-put-the-door-before-the-calendar.patch` | tripwire: put the door before the calendar (`TW2-REV-50`, ADR-535) | The hooks in each method go; a served app writes into the calendar of its decoy. Base: the tree with `0005` of this project. Not landed. |
 | `packages-providers-telephonyprovider/0007-put-the-door-before-the-messages.patch` | tripwire: put the door before the messages (`TW2-REV-49`, ADR-535) | The same for the three message providers; the SIM card of the owner is neither read nor written. Base: the tree with `0006` of this project. Not landed. |
 | `packages-providers-mediaprovider/0031-know-the-photo-as-one-value.patch` | tripwire: know the photo as one value and one rule (`TW3-REV-58` to `-64`, `-67`, `-68`) | Path, row and identity are one value, replaced as a whole; one rule says which file is the photo; the query filter covers every collection unless it is named as one without file ids. Replaces the approach of `0010` to `0030`. Base: the tree with `0030`. Not landed. |
@@ -112,6 +113,7 @@ State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored an
 | `packages-providers-mediaprovider/0038-let-rowwritten-keep-the-row.patch` | tripwire: let rowWritten alone keep the row of the photo (`TW3-REV-72`) | Takes away code that `0035` left without an effect. Base: the tree with `0037`. Not landed. |
 | `packages-providers-mediaprovider/0039-drop-a-late-row-of-a-photo-that-is-gone.patch` | tripwire: drop a late row of a photo that is gone (`TW3-REV-75`) | The photo that the switch or a new one took away is remembered until the process ends, so that the row which a running scan still writes for it is dropped. Base: the tree with `0038`. Not landed. |
 | `frameworks-base/0063-tell-the-lists-of-the-first-answer.patch` | tripwire: tell the lists of Files of the first answer (`TW3-REV-76`) | After a first question without an answer Files asks on in the background, and the lists that were made meanwhile are told when the answer comes. Base: the tree with `0062`. Not landed. |
+| `frameworks-base/0065-tell-a-list-when-somebody-listens.patch` | tripwire: tell a list of Files when somebody listens to it (`TW3-REV-77`) | An app listens to a list after the query has returned, so a list that was told before that kept the photo. The lists are told half a second later. Base: the tree with `0063`; it does not touch what `0064` changes. Not landed. |
 | `frameworks-base/0061-never-take-a-folder-for-the-photo.patch` | tripwire: a folder is never the decoy photo (`TW3-REV-65`) | Files reads the file type with the number. Base: the tree with `0060`. Not landed. |
 | `frameworks-base/0062-do-not-ask-at-every-file.patch` | tripwire: do not ask for the decoy at every file (`TW3-REV-66`) | Before the first answer a failed question waits a tenth of a second. Base: the tree with `0061`. Not landed. |
 | `frameworks-base/0047-hide-the-decoy-photo-by-file-number.patch` | fix: hide the decoy photo in Files by its file number (`TW3-REV-37`) | `ExternalStorageProvider` compares the number and size where the path differs. Base: the tree with `0046`. Not landed. |
@@ -446,16 +448,33 @@ passes since. The vCard of a decoy person is written from the decoy through its 
 the host in its place the owner's number shows). The four patches have the patch-ids of their commits. All six words on
 the last state of the tests, the same day: `door` 3 of 3, `people` 32 of 32, `calls` 14 of 14, `messages` 16 of 16, `types` 6 of 6
 and `calendar` 10 of 11. The one that failed, `sameWrites` of the calendar, asked a doubled address; with the test repaired it
-passes (812 questions, 0 differences). Not done, so this is unfinished work and no finding is proven by it:
+passes (812 questions, 0 differences). These counts of `people` left out `sameFiles`, `sameCalls` and `sameWrites`: `twin.py` runs a
+long test class in parts, and no part named those three. The last part is now every test that no other part names.
 
-- `twin_mutate.py`, rewritten for the door and never run; `real.py` with the changed `ServedApp` and `twin.py`;
-- `fails-before.py` for `-47` to `-50`, again for `-45` and `-46`, and three attacks for `-49`;
-- `selfcheck.py --verify` names methods in each of the five source commits whose sites are not read, and `check-defects.py` has
-  not run on them; the type-check on the emulator tree;
-- `tools/check-contacts-decoy.py` reads the hooks that `0018` removes, so it fails on the new code: remove it, `twin.py door` and
-  `people` cover it;
-- the mutant "a list that was being made is not told" of `media-bait/test/mutate.py` survives: `FilesTest.answerInTheMiddleOfAList`
-  is too weak for `TW3-REV-76`.
+Finished later on 2026-12-26, on the last state of the tests and the sources, with ContactsProvider `0019` (`TW2-REV-51`) and
+`frameworks-base` `0065` (`TW3-REV-77`), two defects that surviving mutants led to:
+
+- `twin.py`: `door` 4 of 4, `people` 36 of 36, `calls` 14 of 14, `calendar` 11 of 11, `messages` 16 of 16, `types` 6 of 6.
+- `fails-before.py` for `TW2-REV-45` to `-51` and `TW3-REV-77`. The code without a fix is that of before the finding was repaired, with
+  the library of that time; the tests are built for it by the Eclipse compiler (`TRIPWIRE_ECJ`), because they name classes
+  that it does not have. There `call` gives 4284 differences, the writes of the calls 712, of the messages 5168 and of the calendar 18388.
+- Three attacks for `TW2-REV-49`, all tests of `messages`: the SIM card addresses, another way to the owner's messages
+  (`simCardOfTheOwnerIsNotWritten`); a decoy of an earlier process, whose folder is swept (`folderOfAnEarlierProcessIsRemoved`); a
+  decoy that fails or is full in the middle of a write (`failingDecoyTellsNothingReal`, `fullDecoyIsAFullPhone`).
+- `real.py`: 8 of 10 groups in one run. `race:photoRenamed` ran into its time limit beside other heavy runs and passed alone. Two tests of
+  `attack` failed because the work directory was on a disk that gives a freed file number out again, which is the accepted
+  limit of ADR-522 and not what they test; they now set the number, and `attack` passes 74 of 74.
+- `real.py` had looked for the patched `FileSystemProvider` in the wrong package since `8f0513b2`, so in a new work directory the storage
+  tests ran on the class of the tree; in an old one the class of an earlier run was still there. It stops now when a class is missing.
+- `check-defects.py` has no hit on the five source commits of the door. `selfcheck.py --verify` names nearly every method of the
+  three providers there, since the door changes who is asked and not one method. What was read instead is every method of
+  `ContentProvider.Transport`: each that carries data asks `mInterface`. Past the door go `getTypeAnonymous`, which tells the type of no row
+  (`TW2-REV-36`, `-38`); `rejectInsert`, the answer to an app that lacks the app-op; `checkUriPermission`, which goes to the real provider
+  about a grant; and `ScopedContactsProvider`, which takes the local provider, because Contact Scopes wins.
+- `tools/check-contacts-decoy.py` read the hooks that `0018` removed and is deleted; `twin.py door` and `people` cover it.
+
+Not run: a module build, landing, emulator, hardware. Not read by a reader: `0018`, `0019`, CalendarProvider `0006`, TelephonyProvider `0007`,
+`frameworks-base` `0063` to `0065`, MediaProvider `0039` and the library.
 
 Limits and assumptions:
 
@@ -514,7 +533,7 @@ Limits and assumptions:
   while it was being made can stay until that start.
 - What still tells the decoy: `_data` of a part that the app wrote and the link of an open file name that folder; the SIM card
   is empty and refuses a message; the `person` of a message that the app wrote is never filled; no broadcast follows a write
-  of the decoy; an app in a clone profile writes where the real contacts provider would refuse.
+  of the decoy.
 - The notifications of the real calls, entries and messages still reach the observers of a served app: it learns that
   something changed, not what. Read in source, not run.
 - A served phone app that asks `CallComposerLocationProvider` for an address that it does not support gets the error of the
