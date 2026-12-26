@@ -327,9 +327,13 @@ public class RealProviderAttackTest {
         switchRemovesOnly(null);
     }
 
+    /** Not the number of the photo: some disks give a freed one out again, and such a file is taken for the photo (ADR-522). */
+    private static final long ANOTHER = 1;
+
     @Test public void anotherFileWrittenAtThePlaceOfTheDeletedPhoto() throws Exception {
         File photo = mHost.plant();
         Files.delete(photo.toPath());
+        HostOs.NUMBERS.put(photo.getPath(), ANOTHER);
         File own = mHost.file("DCIM/Camera/" + photo.getName(), new byte[] {4});
         isOwn(own);
         switchRemovesOnly(null);
@@ -653,6 +657,7 @@ public class RealProviderAttackTest {
         mHost = mHost.dieAfter(() -> {
             Files.delete(photo.toPath());
             mHost.scan(photo);
+            HostOs.NUMBERS.put(photo.getPath(), ANOTHER);
             mHost.file("DCIM/Camera/" + photo.getName(), new byte[] {4, 4});
         });
         assertTrue("shown at once", mHost.shown(photo));

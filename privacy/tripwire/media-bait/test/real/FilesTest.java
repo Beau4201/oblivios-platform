@@ -26,8 +26,11 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.shadows.ShadowLog;
 
 import java.io.File;
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -41,6 +44,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.Callable;
 
 /** The Files app on the real storage provider, with a media provider that answers what the test says. */
 @RunWith(RobolectricTestRunner.class)
@@ -178,21 +182,55 @@ public class FilesTest {
         }
     }
 
-    /** The answer comes while the list is made: it is told too. Each file is the photo once, as the disk says which is listed first. */
+    /** Runs this right after the provider noted that a question failed, which it writes to the log. */
+    private static void afterAFailure(Callable<?> what) {
+        PrintStream before = ShadowLog.stream;
+        ShadowLog.stream = new PrintStream(OutputStream.nullOutputStream()) {
+            @Override public void println(String line) {
+                if (!line.contains("no answer on the decoy path")) return;
+                ShadowLog.stream = before;
+                try {
+                    what.call();
+                } catch (Exception e) {
+                    throw new AssertionError(e);
+                }
+            }
+        };
+    }
+
+    /**
+     * TW3-REV-77: the answer comes while the list is made: it is told too, and not before somebody can listen to it. Each file is
+     * the photo once, as the disk says which is listed first.
+     */
     @Test public void answerInTheMiddleOfAList() throws Exception {
+        answerInTheMiddle(false);
+    }
+
+    /** The same for a list that takes so long that those who were told of the answer asked again before its end. */
+    @Test public void answerInTheMiddleOfALongList() throws Exception {
+        answerInTheMiddle(true);
+    }
+
+    private void answerInTheMiddle(boolean isLong) throws Exception {
         List<File> photos = new ArrayList<>();
         for (int i = 0; i < 20; i++) photos.add(file("DCIM/Camera/f" + i + ".jpg", ("" + i).getBytes()));
         int kept = 0;
         for (File photo : photos) {
             mHost.start();
             sThrows = true;
-            RealFiles.sAfterAsking = () -> {
+            sAsked = 0;
+            afterAFailure(() -> {
                 later(101);
                 sThrows = false;
                 sAnswer = told(photo);
+                // the first look at a file is after the answer, which counts for a second
+                if (isLong) HostOs.sMeanwhile = new HostOs.Meanwhile("isTripwireDecoy", true, () -> RealFiles.behind(900));
                 return null;
-            };
-            try (Shown list = new Shown(mHost.files.queryChildDocumentsForManage(CAMERA, null, (String) null))) {
+            });
+            Cursor made = mHost.files.queryChildDocumentsForManage(CAMERA, null, (String) null);
+            RealFiles.behind(50);  // on its way to the app, which listens only then
+            try (Shown list = new Shown(made)) {
+                if (sAsked != 2) throw new AssertionError("asked " + sAsked + " times, so the answer did not come in the middle");
                 boolean holds = false;
                 while (list.cursor.moveToNext()) {
                     holds |= photo.getName().equals(list.cursor.getString(list.cursor.getColumnIndexOrThrow("_display_name")));

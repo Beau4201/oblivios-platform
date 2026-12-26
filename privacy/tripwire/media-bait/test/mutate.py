@@ -152,6 +152,7 @@ MUTANTS = [
     ("storage", "first answer: the lists are not told", "if (!answered && mDecoyAskFailedAt != 0 && told != null) {", "if (false) {", ["storage"]),
     ("storage", "first answer: that there is no photo is told", "mDecoyAskFailedAt != 0 && told != null) {", "mDecoyAskFailedAt != 0) {", ["storage"]),
     ("storage", "first answer: a list that was being made is not told", "if (mDecoy != null) {\n                // The answer", "if (false) {\n                // The answer", ["storage"]),
+    ("storage", "first answer: told before somebody listens", "                DECOY_LISTENING_AFTER_MS);", "                0);", ["storage"]),
     ("storage", "first answer: each list is told", "if (unanswered && mDecoyAskFailedAt != 0) {", "if (true) {", ["storage"]),
     ("storage", "first answer: a folder is not told", "return toldOfDecoy(unanswered,\n                super.queryChildDocuments(documentId, projection, sortOrder, includeHidden));",
      "return super.queryChildDocuments(documentId, projection, sortOrder, includeHidden);", ["storage"]),

@@ -37,8 +37,6 @@ final class RealFiles {
     static Bundle sAnswer;
     static boolean sThrows;
     static int sAsked;
-    /** Runs once, right after the next question. */
-    static java.util.concurrent.Callable<?> sAfterAsking;
 
     @org.robolectric.annotation.Implements(android.os.storage.StorageManager.class)
     public static final class NoVolumes extends org.robolectric.shadows.ShadowStorageManager {
@@ -57,19 +55,8 @@ final class RealFiles {
         @Override public Bundle call(String method, String arg, Bundle extras) {
             if (!"oblivios_tripwire_path".equals(method)) return null;
             sAsked++;
-            boolean fails = sThrows;
-            Bundle answer = sAnswer;
-            if (sAfterAsking != null) {
-                java.util.concurrent.Callable<?> after = sAfterAsking;
-                sAfterAsking = null;
-                try {
-                    after.call();
-                } catch (Exception e) {
-                    throw new AssertionError(e);
-                }
-            }
-            if (fails) throw new IllegalStateException("not up yet");
-            return answer;
+            if (sThrows) throw new IllegalStateException("not up yet");
+            return sAnswer;
         }
         @Override public Cursor query(Uri u, String[] p, String s, String[] a, String o) { return null; }
         @Override public String getType(Uri u) { return null; }
@@ -84,7 +71,6 @@ final class RealFiles {
         sAnswer = null;
         sThrows = false;
         sAsked = 0;
-        sAfterAsking = null;
         HostOs.NUMBERS.clear();
         clear();
         later(60_000);
@@ -125,8 +111,13 @@ final class RealFiles {
 
     /** This time goes by, and what the provider does by itself in it is done. */
     static void background(long ms) {
-        org.robolectric.Shadows.shadowOf(com.android.internal.os.BackgroundThread.get().getLooper()).idleFor(Duration.ofMillis(ms));
+        behind(ms);
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+    }
+
+    /** The same, from any thread, while a call of the test still runs. */
+    static void behind(long ms) {
+        org.robolectric.Shadows.shadowOf(com.android.internal.os.BackgroundThread.get().getLooper()).idleFor(Duration.ofMillis(ms));
     }
 
     static File file(String name, byte[] content) throws Exception {

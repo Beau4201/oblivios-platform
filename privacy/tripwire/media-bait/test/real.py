@@ -139,8 +139,10 @@ def build():
         with zipfile.ZipFile(sdk, "a") as jar:
             jar.write(ICU, f"icu/{ICU.name}")
     base = [(out, file.relative_to(out).as_posix())
-            for out, names in [(WORK / "storage", "com/android/internal/content/storage/FileSystemProvider*.class"),
+            for out, names in [(WORK / "storage", "com/android/internal/content/FileSystemProvider*.class"),  # not in the package of its folder
                                (WORK / "framework", "android/content/ContentProvider*.class")] for file in sorted(out.glob(names))]
+    if not {"FileSystemProvider.class", "ContentProvider.class"} <= {name.rsplit("/", 1)[1] for _, name in base}:
+        raise SystemExit(f"a patched base class is missing: {[name for _, name in base]}")
     with zipfile.ZipFile(sdk) as jar:
         old = [jar.read(name) if name in jar.NameToInfo else None for _, name in base]
     if old != [(out / name).read_bytes() for out, name in base]:
