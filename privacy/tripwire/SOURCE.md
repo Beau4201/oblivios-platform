@@ -455,6 +455,7 @@ Finished later on 2026-12-26, on the last state of the tests and the sources, wi
 `frameworks-base` `0065` (`TW3-REV-77`), two defects that surviving mutants led to:
 
 - `twin.py`: `door` 4 of 4, `people` 36 of 36, `calls` 14 of 14, `calendar` 11 of 11, `messages` 16 of 16, `types` 6 of 6.
+- `twin_mutate.py`: 155 of 155 mutants killed; the storage mutants of `media-bait/test/mutate.py`: 15 of 15.
 - `fails-before.py` for `TW2-REV-45` to `-51` and `TW3-REV-77`. The code without a fix is that of before the finding was repaired, with
   the library of that time; the tests are built for it by the Eclipse compiler (`TRIPWIRE_ECJ`), because they name classes
   that it does not have. There `call` gives 4284 differences, the writes of the calls 712, of the messages 5168 and of the calendar 18388.
