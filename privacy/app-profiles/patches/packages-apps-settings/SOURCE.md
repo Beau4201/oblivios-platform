@@ -94,7 +94,7 @@ nothing, so the patch was taken out before it landed.
 ## What Settings tells of a hidden user: patches `0020` to `0025` (2026-12-25, 2026-12-26)
 
 A hidden user is a locked Private Space, and each Private Space or slot of another owner (ADR-534). The six ask `HiddenUsers` of
-SettingsLib and do not compile without `frameworks-base` `0074`, and `0023` and `0025` not without `0076`. Base `c1069a0a70f`; not landed, not built, read by a reader on 2026-12-26.
+SettingsLib and do not compile without `frameworks-base` `0074`, and `0023` and `0025` not without `0076`. Base `c1069a0a70f`; read by a reader on 2026-12-26. `0020` to `0041` landed on the emulator tree on 2026-12-26 (head `74d2d341d1f6`, `../frameworks-base/SOURCE.md`); not built.
 
 - `0020` (`AP-AUD-52`): "Uninstall for all users" in App Info was offered to another administrator because the owner's open Private
   Space or a slot has the app; the older page counted a locked space for the owner as well. `Utils.shouldHideUser` asks the one
@@ -123,7 +123,7 @@ SettingsLib and do not compile without `frameworks-base` `0074`, and `0023` and 
 
 The reader of `0020` to `0025` found one more page of this kind (`AP-AUD-64`); the author then read every place in Settings and
 SettingsLib that asks for profiles or for all users, and found `AP-AUD-65` to `76`. All of it is behaviour of AOSP. Base `c1069a0a70f`; `0027`,
-`0028` and `0038` do not compile without `frameworks-base` `0080`. Not landed, not built. A reader has read
+`0028` and `0038` do not compile without `frameworks-base` `0080`. A reader has read
 them and found `AP-AUD-81` in `0037` and `AP-AUD-82` in `0038`; `0039` and `0040` repair them, and `0037` does not land without `0039`.
 
 - `0026` (`AP-AUD-64`): Memory of the developer options named the apps of a locked space, of a slot of another owner and of a removed user.
@@ -157,7 +157,7 @@ screen was not measured.
 
 ## Repairs of the sixth reading: patches `0039` to `0041` (2026-12-26)
 
-Base: the state after `0038`. Not landed, not built. A reader has read them on 2026-12-26 and found no defect in them.
+Base: the state after `0038`. A reader has read them on 2026-12-26 and found no defect in them.
 
 - `0039` (`AP-AUD-81`, repairs `0037`): the page of trusted credentials makes its groups once, and a load only fills their lists. Before it, the
   load put a group for the locked space back, and a work profile or slot with a higher id lost its certificates on that page. A load that
@@ -170,7 +170,7 @@ Base: the state after `0038`. Not landed, not built. A reader has read them on 2
   that patch and without this one the row of the removed users is gone.
 
 Host test `privacy/app-profiles/settings-apps/test/run.sh <Settings> <frameworks/base>` on the real classes (Robolectric): red on the
-code before each patch, `59 of 59` with all of them, and `mutate.py` kills 99 of 99 `[measured]` 2026-12-26. It has all sets of users with
+code before each patch, `60 of 60` with all of them, and `mutate.py` kills all 101 `[measured]` 2026-12-26 (24 of them with `frameworks-base` `0085`, 77 before it). It has all sets of users with
 the owner, a second user and the decoy in front, the space locked and open. The upstream tests of these pages, which mock `UserManager`,
 were not run: a mock that has no answer for `getUserInfo` now makes that user hidden.
 

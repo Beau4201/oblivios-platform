@@ -37,6 +37,9 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 Checked: `javac` of `MediaProvider.java` against the emulator module jar, with a planted-error control.
 No run of any of the six behaviours.
 
+`0010` to `0023` landed on the emulator tree on 2026-12-26 (`d3ee739f8f9` to `537a2d9c0bfc`), not built; the "not landed" of their
+rows is older than this.
+
 Open: a refusal (`SecurityException`) differs from the answer for an id that holds nothing, so a
 caller that names ids can learn that an id belongs to another user's item, not what it holds.
 

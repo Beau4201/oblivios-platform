@@ -96,8 +96,9 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 
 The host tests run with `package-installer/test/run.sh <frameworks/base>` (`0068` to `0070`),
 `package-manager/test/run.sh <frameworks/base>` (`0071` to `0073`, `0077`) and `settings-apps/test/run.sh <Settings> <frameworks/base>`
-(`0074` to `0076`, `0078` to `0084` and `packages-apps-settings` `0020` to `0041`); a last argument picks tests by name. `mutate.py`
-beside each breaks the code in one place at a time and expects a red test: 36 of 36, 30 of 30 and 99 of 99 `[measured]` 2026-12-26.
+(`0074` to `0076`, `0078` to `0085` and `packages-apps-settings` `0020` to `0041`); a last argument picks tests by name. `mutate.py`
+beside each breaks the code in one place at a time and expects a red test: all of 36, 30 and 101 `[measured]` 2026-12-26
+(of the 101 the 24 of `HiddenUsers` with `0085`, the other 77 before it).
 
 ## Open after the fourth round (2026-12-26)
 
@@ -126,6 +127,20 @@ in the App Profiles audit of the foundation repository. What stays after `0054` 
 ```bash
 git -C frameworks/base am privacy/app-profiles/patches/frameworks-base/00*.patch
 ```
+
+## Landing 2026-12-26 of `0031` to `0085` `[measured]`
+
+Emulator tree only, with `git am` on clean trees with no build running, after a rehearsal in sparse clones; every touched file equals
+the rehearsal, and those of `frameworks/base` and Settings equal the files that the host test ran on. The build server's tree holds none of
+them. Not built, not run on an image; the "not landed" of the rows above is older than this.
+
+| Project | Patches | Head before | Head after |
+| --- | --- | --- | --- |
+| `frameworks/base` | `0031` to `0085` | `9ae4d80c0c06` | `6f267dd003e3` |
+| `frameworks/base` | `compartments-profiles` `0073` | `6f267dd003e3` | `a25960f269e3` |
+| `packages/apps/Settings` | `packages-apps-settings` `0020` to `0041` | `c1069a0a70f2` | `74d2d341d1f6` |
+| `packages/providers/MediaProvider` | `packages-providers-mediaprovider` `0010` to `0023` | `d3ee739f8f9` | `537a2d9c0bfc` |
+| `system/vold` | `system-vold` `0003` | `8f06da6e25` | `614151ceb8bc` |
 
 ## Landing 2026-12-17 of `0018` to `0025` `[measured]`
 
