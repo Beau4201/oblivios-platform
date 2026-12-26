@@ -113,6 +113,17 @@ MUTANTS = [
     ("door", CONTEXT, "dropped.*", "around: a dropped decoy makes a folder", "        mRemoved = true;\n", ""),
     ("door", LIBRARY, "noApp.*", "kept: an app waits for the decoy of another one", "        public void close() {", "        public synchronized void close() {"),
     ("messages", LIBRARY, "fullDecoy.*", "kept: an app fills the memory", "database.setMaximumSize(MAX_BYTES);", ""),
+    # the same faults, which the walk has to find without a test that was written for them
+    *(("life", file, "", f"walk: {what}", old, new) for file, what, old, new in (
+        (DOOR, "the folders of an earlier process stay", "DecoyContext.sweep(real.getContext());", ""),
+        (CONTEXT, "a dropped decoy makes a folder", "        mRemoved = true;\n", ""),
+        (CONTEXT, "a file that comes meanwhile keeps the folder", "mFolder.renameTo(gone) || gone.exists()",
+         "mFolder.exists()) && (gone = mFolder) != null && (true"),
+        (LIBRARY, "the folder of one that failed", "                if (mContext == null) {\n                    context.remove();\n                }\n", ""),
+        (LIBRARY, "the files go with the first that ends", "if (mUsers.decrementAndGet() == 0 && mContext != null) {",
+         "if (mUsers.decrementAndGet() >= 0 && mContext != null) {"),
+        (LIBRARY, "the files stay after the last call", "if (mUsers.decrementAndGet() == 0 && mContext != null) {", "if (false) {"),
+        (LIBRARY, "a dropped decoy is kept", "dropped.forEach(Kept::close);", ""))),
 
     # the people
     ("people", CONTACTS, TYPES, "the system is told the row", "(match == DATA_ID || LegacyApiSupport.isTypeOfRow(uri))",

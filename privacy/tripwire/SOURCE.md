@@ -514,11 +514,14 @@ providers on the host, no reader has read them:
 - `twin_mutate.py`: 191 of 194 mutants killed in the full run; the three that were left, all of the calendar, are killed since by
   tests that were added or extended, each run by itself.
 - `real.py`, on the code with `0042`: `attack` 86 of 86, `files` 5 of 5, `storage` 16 of 16, `world` 7 of 7, and `walk1`, `storagewalk1` and the
-  four tests of `race` each 1 of 1. `race:photoRenamed` failed once beside other runs on a loaded host (a background thread
+  four tests of `race` each 1 of 1. `race:photoRenamed` failed twice beside other runs on a loaded host (a background thread
   was busy). By itself it passes three times of three, and with 24 busy processes beside it the code before and after `0042`
   passes three times of three each, in the same time.
 - `media-bait/test/mutate.py`: 124 of 124 mutants killed.
 - `fails-before.py` for each of the five.
+- `twin.py life`, written after these fixes: 60 walks of 30 events without a broken promise. On the library before `TW2-REV-57`,
+  `-62` and `-61` the same walks find a call that lost its files, a call that cannot write and a folder that stays.
+  `twin_mutate.py life`: 7 of 7 mutants killed.
 - A sleep of the phone and a change of its clock are simulated by the clock of the test; no phone slept.
 
 Not run: a module build, landing, emulator, hardware.

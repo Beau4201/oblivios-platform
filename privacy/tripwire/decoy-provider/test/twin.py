@@ -4,7 +4,7 @@ real rows and the decoy the same questions and prints every column in which the 
 PeopleTwinTest and MessageTypesTest ask what a row is (ADR-530). It needs what media-bait/test/real.py needs.
 
   twin.py              the tests of the people, and the first of the differences
-  twin.py <word>       those of another provider: calls, calendar, messages, or types (what a part of an MMS is)
+  twin.py <word>       those of another provider: calls, calendar, messages, types (what a part of an MMS is), door, or life (of a decoy)
   twin.py ... all      the same with every difference
   twin.py ... <expression>   the tests with such a name only
 
@@ -51,6 +51,7 @@ CONTACTS = ["SynchronousContactsProvider2", "SynchronousProfileProvider", "TestU
 #: the tests upstream, and of the rest of the phone
 PROVIDERS = {
     "door": ("ContactsProvider", "TRIPWIRE_CONTACTS", "com.android.providers.contacts", "DoorTest", [], [], []),
+    "life": ("ContactsProvider", "TRIPWIRE_CONTACTS", "com.android.providers.contacts", "DecoyWalkTest", [], [], []),
     "people": ("ContactsProvider", "TRIPWIRE_CONTACTS", "com.android.providers.contacts", "PeopleTwinTest", [], CONTACTS, []),
     "calls": ("ContactsProvider", "TRIPWIRE_CONTACTS", "com.android.providers.contacts", "CallsTwinTest", ["PeopleTwinTest"], CONTACTS, CALLERS),
     "calendar": ("CalendarProvider", "TRIPWIRE_CALENDAR", "com.android.providers.calendar", "CalendarTwinTest", [], [], []),
@@ -141,7 +142,7 @@ class Provider:
         self.compile(self.work / "provider", self.source.rglob("*.java"))
         upstream = self.tree / "tests/src" / self.package.replace(".", "/")
         sources = [*(HERE / f"{test}.java" for test in (self.test, *self.others, "ServedApp", "Twin")),
-                   real.HERE / "real/Runs.java", *(upstream / f"{helper}.java" for helper in self.helpers)]
+                   real.HERE / "real/Runs.java", HERE.parents[3] / "test-support/StateWalk.java", *(upstream / f"{helper}.java" for helper in self.helpers)]
         classes = [self.work / "provider", self.people, real.ROBOLECTRIC, real.CONTENT, self.jars[0], real.ANDROID, *self.phone]
         if ECJ:
             (self.work / "tests").mkdir()
@@ -182,7 +183,7 @@ class Provider:
                               *[f"--add-opens=java.base/{opened}=ALL-UNNAMED" for opened in real.OPENS],
                               "-cp", ":".join(map(str, classes)), "com.android.providers.media.Runs", f"{self.package}.{self.test}"],
                              capture_output=True, text=True, timeout=120)
-        lines = [line for line in run.stdout.splitlines() if line.startswith(("PROBE", "FAILED", "    at com.android", "RESULT"))]
+        lines = [line for line in run.stdout.splitlines() if line.startswith(("PROBE", "BROKEN", "NEVER", "StateWalk", "FAILED", "    at com.android", "RESULT"))]
         return lines or [run.stderr[-2000:]], run.returncode == 0 and bool(lines)
 
 
