@@ -127,13 +127,14 @@ final class RealProvider {
                 Step before = beforeLookup;
                 Step after = afterLookup;
                 String[] of = args == null ? null : args.getStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS);
-                if ((before == null && after == null) || of == null || of.length != 1 || !of[0].equals(lookedUp)) {
+                if ((before == null && after == null) || of == null || !String.join("|", of).equals(lookedUp)) {
                     return super.query(uri, projection, args, signal);
                 }
                 beforeLookup = null;
                 afterLookup = null;
                 run(before);
                 Cursor rows = super.query(uri, projection, args, signal);
+                rows.getCount(); // SQLite reads only now
                 run(after);
                 return rows;
             }
@@ -201,7 +202,7 @@ final class RealProvider {
 
     private static boolean await(java.util.concurrent.CountDownLatch done) {
         try {
-            return done.await(20, java.util.concurrent.TimeUnit.SECONDS);
+            return done.await(60, java.util.concurrent.TimeUnit.SECONDS); // a race leaves over a thousand tasks
         } catch (InterruptedException e) {
             throw new AssertionError(e);
         }
@@ -268,10 +269,14 @@ final class RealProvider {
                 java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
                 thread.execute(done::countDown);
                 if (!await(done)) {
-                    throw new AssertionError("a background thread is dead or busy");
+                    Thread busy = ReflectionHelpers.<android.os.Handler>getField(thread, "mHandler").getLooper().getThread();
+                    throw new AssertionError("a background thread is dead or busy: " + busy + " " + busy.getState() + " "
+                            + java.util.Arrays.toString(busy.getStackTrace()));
                 }
             }
-            shadowOf(android.os.Looper.getMainLooper()).idle();
+            if (android.os.Looper.getMainLooper().isCurrentThread()) {
+                shadowOf(android.os.Looper.getMainLooper()).idle();
+            }
         }
     }
 
@@ -331,7 +336,16 @@ final class RealProvider {
 
     /** As scanWhile, for a scan that the photo itself has started by this step. */
     void scannedWhile(File file, Step before, Step after, Step scan) {
-        lookedUp = file.getPath();
+        askedWhile(file.getPath(), before, after, scan);
+    }
+
+    /** A scan of this missing file, without a name that LIKE escapes, between its look for the rows to delete and the delete. */
+    void cleanedWhile(File file, Step step) {
+        askedWhile(file.getPath() + "/%|" + file.getPath(), null, step, () -> scanQuietly(file));
+    }
+
+    private void askedWhile(String file, Step before, Step after, Step scan) {
+        lookedUp = file;
         beforeLookup = before;
         afterLookup = after;
         run(scan);

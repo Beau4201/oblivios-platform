@@ -18,9 +18,14 @@ Design: ADR-449; the full record of the Tripwire patches is [`../../SOURCE.md`](
 | `0031` to `0039` | Findings of the runs on the real classes, 2026-12-25 (`TW3-REV-58` to `-64`, `-67` to `-75`; ADR-527) | The photo is one value with one rule that says which file it is, thumbnails count by each address, the record is compared with the files after a start, three rows that should not be there are dropped (the one that a scan leaves for the photo, the one of a copy that took its place, the one that our own scan leaves for another file), and the decoy is never written over a file that is there. Base: the tree with `0030`. Run on the host against the real `MediaProvider` (`../../media-bait/test/real.py`); not landed. |
 | `0040` to `0042` | Findings of two readers, 2026-12-26 (`TW3-REV-78`, `-79`) | A late row of a scan is known by a place or a size that a photo had, and is dropped only while it has the path that was looked at. Base: the tree with `0039`. Run as the row above; not landed. |
 | `0043`, `0044` | A finding of a reader and one of its test, 2026-12-26 (`TW3-REV-80`, `-81`, ADR-536) | The clean-up of `0034` and `0039` to `0042` and the second scan of `0036` are taken back: nothing of the decoy drops a row because its file is not there. Base: the tree with `0042`. Run as the row above; not landed. |
+| `0045`, `0046` | Findings of a reader and one of their repair, 2026-12-26 (`TW3-REV-82` to `-84`, ADR-537) | A file that an app moves through MediaStore gets a row when the move changed none, and a scan deletes a row only while it did not change since the scan began. Both change what Android does for every app. Base: the tree with `0044`. Run as the row above; not landed. |
 
 ## Apply
 
 ```bash
 git -C packages/providers/MediaProvider am privacy/tripwire/patches/packages-providers-mediaprovider/00*.patch
 ```
+
+`0002` to `0009` are on the emulator tree. `0010` to `0046` apply one after another on `167fd3a0f`. On the tree with the App Profiles
+patches (`537a2d9c0`) `0030` does not apply by itself, because both change the same lines of `MediaProvider.java`; a three-way merge of the
+two lines has no conflict (`git merge-tree`, 2026-12-26), so the landing uses `git am -3`. The merged code is not compiled or run.

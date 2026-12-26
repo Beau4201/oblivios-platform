@@ -288,10 +288,20 @@ public class RealProviderAttackTest {
      * for the background, which is held, runs in between.
      */
     private Thread movesThroughMediaStore(File from) throws Exception {
+        return movesThroughMediaStore(from, () -> {});
+    }
+
+    /** As above, with this step in between as well. */
+    private Thread movesThroughMediaStore(File from, RealProvider.Step between) throws Exception {
         java.util.concurrent.CountDownLatch renamed = new java.util.concurrent.CountDownLatch(1);
         Uri uri = Uri.parse("content://media/external_primary/images/media/" + row(from));
         HostOs.sMeanwhile = new HostOs.Meanwhile("updateInternal", true, () -> {
             renamed.countDown();
+            try {
+                between.run();
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
             java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
             com.android.modules.utils.BackgroundThread.getHandler().post(done::countDown);
             try {
@@ -338,14 +348,114 @@ public class RealProviderAttackTest {
     /** TW3-REV-81: the place that the photo left is looked at while MediaStore moves an own file away from there. */
     @Test public void rowOfAFileThatMediaStoreMovesFromTheOldPlaceStays() throws Exception {
         Thread[] move = new Thread[1];
+        long[] row = new long[1];
         File photo = mHost.plant();
         mHost.beforeTheBackground(() -> {
             mHost.rename(photo, "Download/moved.jpg");
             Files.write(photo.toPath(), new byte[] {1, 2, 3});
             mHost.scanQuietly(photo);
+            row[0] = row(photo);
             move[0] = movesThroughMediaStore(photo);
         });
         movedToMine(photo, move[0]);
+        assertEquals("the same row, with its favourite mark", row[0], row(at("Pictures/mine.jpg")));
+    }
+
+    /**
+     * TW3-REV-82: the decoy has seen the own file at the place that the photo left, and its scan waits for another one in that
+     * folder while MediaStore moves the file.
+     */
+    @Test public void rowOfAFileThatMediaStoreMovesWhileTheDecoyWaitsToScanStays() throws Exception {
+        File photo = mHost.plant();
+        File other = at("DCIM/Camera/other.jpg");
+        Files.write(other.toPath(), new byte[] {5});
+        java.util.concurrent.CountDownLatch scanning = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch renamed = new java.util.concurrent.CountDownLatch(1);
+        Thread[] threads = new Thread[2];
+        mHost.beforeTheBackground(() -> {
+            mHost.rename(photo, "Download/moved.jpg");
+            Files.write(photo.toPath(), new byte[] {1, 2, 3});
+            mHost.scanQuietly(photo);
+            threads[0] = new Thread(() -> mHost.scannedWhile(other, () -> {
+                scanning.countDown();
+                renamed.await();
+            }, null, () -> mHost.scanQuietly(other)));
+            threads[0].start();
+            scanning.await();
+            threads[1] = new Thread(() -> {
+                try {
+                    Thread decoy = com.android.modules.utils.BackgroundThread.getHandler().getLooper().getThread();
+                    while (java.util.Arrays.stream(decoy.getStackTrace()).noneMatch(f -> f.getMethodName().equals("acquireDirectoryLock"))) {
+                        Thread.sleep(10);
+                    }
+                    movesThroughMediaStore(photo, renamed::countDown).join();
+                } catch (Exception e) {
+                    throw new AssertionError(e);
+                }
+            });
+            threads[1].start();
+        });
+        threads[0].join();
+        movedToMine(photo, threads[1]);
+        isPhoto(at("Download/moved.jpg"));
+    }
+
+    /** TW3-REV-83: another file took the place and the row of the photo while nothing ran, and MediaStore moves it at the start. */
+    @Test public void rowOfAFileThatMediaStoreMovesAtTheStartStays() throws Exception {
+        File photo = mHost.plant();
+        File own = mHost.file("Pictures/own2.jpg", new byte[] {4, 4});
+        Thread[] move = new Thread[1];
+        mHost.beforeTheBackground(() -> {
+            mHost.renameOnDisk(own, "DCIM/Camera/" + photo.getName());
+            mHost = new RealProvider(false);
+            move[0] = movesThroughMediaStore(photo);
+        });
+        movedToMine(photo, move[0]);
+    }
+
+    /** TW3-REV-84: a scan has read which row to delete, and MediaStore gives that row its new path before the delete. */
+    @Test public void rowThatMediaStoreMovedBeforeAScanDeletesItStays() throws Exception {
+        File own = mHost.file("Pictures/own.jpg", new byte[] {4, 4});
+        long row = row(own);
+        java.util.concurrent.CountDownLatch read = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch moved = new java.util.concurrent.CountDownLatch(1);
+        Thread[] scan = new Thread[1];
+        Thread move = movesThroughMediaStore(own, () -> {
+            scan[0] = new Thread(() -> mHost.cleanedWhile(own, () -> {
+                read.countDown();
+                moved.await();
+            }));
+            scan[0].start();
+            read.await();
+        });
+        move.join();
+        assertEquals("the moment came", 0, read.getCount());
+        moved.countDown();
+        scan[0].join();
+        movedToMine(own, move);
+        assertEquals("the same row", row, row(at("Pictures/mine.jpg")));
+    }
+
+    /** The photo itself is what MediaStore moves while its row goes: it gets another one, and stays hidden and known. */
+    @Test public void photoThatMediaStoreMovesWhileItsRowGoesStaysHidden() throws Exception {
+        File photo = mHost.plant();
+        movesThroughMediaStore(photo, () -> mHost.scanQuietly(photo)).join();
+        mHost.idle();
+        isPhoto(at("Pictures/mine.jpg"));
+        assertFalse("the old place", mHost.all().contains(photo.getPath()));
+    }
+
+    /** An app deletes the file that another one is moving: nothing is shown that is not there. */
+    @Test public void fileThatIsDeletedWhileMediaStoreMovesItIsNotShown() throws Exception {
+        File own = mHost.file("Pictures/own.jpg", new byte[] {4, 4});
+        File mine = at("Pictures/mine.jpg");
+        movesThroughMediaStore(own, () -> {
+            assertTrue(mine.delete());
+            mHost.scanQuietly(own);
+        }).join();
+        mHost.idle();
+        assertFalse(mHost.shown(own));
+        assertFalse(mHost.shown(mine));
     }
 
     /** After the switch went off, a row that an app adds before it writes its file stays, also one of the size of the photo. */
