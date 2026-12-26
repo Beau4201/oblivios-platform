@@ -92,6 +92,7 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | `0082-name-no-owner-of-a-hidden-profile-for-the-lock.patch` | `AP-AUD-79` | The question for the quality of the lock names the first profile owner that is not in a hidden profile. When only a hidden one is there, the answer is that for several admins and not an exception. Host test `settings-apps/test`. Not landed, not built. |
 | `0083-name-the-admin-beside-a-hidden-one.patch` | `AP-AUD-78` | Repairs `0081`: beside an admin of the owner with the same rule, a hidden one made the padlock name neither, where it names the owner's without the space. A hidden admin counts only when no other has the rule. Same host test. Not landed, not built. |
 | `0084-hide-a-user-that-went-before-the-rule.patch` | `AP-AUD-80` | Repairs `0078`: `HiddenUsers.hides` answers "hidden" for each id that is not known as shown, also of a user that was removed before the object was made. Negative ids, for all users, are shown. Goes with `packages-apps-settings` `0041`, which keeps the row of the removed users in data use. Same host test. Not landed, not built. |
+| `0085-hide-an-app-that-no-shown-user-has.patch` | `AP-AUD-83` | Repairs `0074`: `HiddenUsers.hidesApp` answers "hidden" for each app that no shown user has. Before it, a hidden user had to be found that has the app, and a user that is being removed is in no list, so its apps stood in the app lists until its packages were gone. An app of the system image stays shown. Same host test. Not landed, not built. |
 
 The host tests run with `package-installer/test/run.sh <frameworks/base>` (`0068` to `0070`),
 `package-manager/test/run.sh <frameworks/base>` (`0071` to `0073`, `0077`) and `settings-apps/test/run.sh <Settings> <frameworks/base>`
@@ -101,12 +102,11 @@ beside each breaks the code in one place at a time and expects a red test: 36 of
 ## Open after the fourth round (2026-12-26)
 
 A reader has read `0068` to `0076` and found `AP-AUD-61` to `64`, and `0077` to `0081` and found `AP-AUD-78` to `80`; `0082` to `0084`
-repair these three; a reader has read them and found `AP-AUD-83`, open. The rows are in the App Profiles audit of the foundation repository. What stays after
-`0054` to `0084`:
+repair these three; a reader has read them and found `AP-AUD-83`, which `0085` repairs. No reader has read `0085`, by the owner's word. The rows are
+in the App Profiles audit of the foundation repository. What stays after `0054` to `0085`:
 
 - `0081`: that some admin has set the rule can still be seen in the padlock, because the rule holds for the whole phone.
-- `0084` (`AP-AUD-83`): a list that is read during the removal of a user, or was read before it, can hold the name of an app that only that
-  user had, until it loads again: `hidesApp` asks the hidden users that it knows, and a user that is going is not among them.
+- `0085`: a list that was read before the removal of a user can hold the name of an app that only that user had, until it loads again.
 - `0061`: a profile of an earlier build is closed when its owner had switched off both scopes, when its mark cannot be set, or
   when system_server dies between the first boot and the queued write of the marks (ADR-531). A build before `0061` reads a store
   of version 2 as empty: after a downgrade the profiles have fallback names.

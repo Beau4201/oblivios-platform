@@ -90,19 +90,21 @@ val EVERY_APP: List<App> = USERS.fold(listOf(mapOf<Int, Held>())) { all, user ->
     all + Held.entries.flatMap { how -> all.map { it + (user to how) } }
 }.flatMap { held -> listOf(App("app$held", held), App("image$held", held, ofTheImage = true)) }.filter { it.ofTheImage || it.held.isNotEmpty() }
 
-/** The phone, as Settings of [own] sees it. */
-class Phone(val own: Int, val locked: Boolean, there: List<App>, private val users: List<Int> = USERS) {
+/** The phone, as Settings of [own] sees it. The users that are [going] are being removed: they still have their apps, and no list has them. */
+class Phone(val own: Int, val locked: Boolean, there: List<App>, private val users: List<Int> = USERS, private val going: Set<Int> = setOf()) {
     val apps = there.map { it.copy(held = it.held.filterKeys(users::contains)) }.filter { it.ofTheImage || it.held.isNotEmpty() }
         .associateBy { it.name }
 
     /** The same phone, on which the users that are hidden now were never made. */
     fun withoutHiddenUsers() = Phone(own, locked, apps.values.toList(), users.filter(::isShown))
 
+    fun withApps(keep: (App) -> Boolean) = Phone(own, locked, apps.values.filter(keep), users, going)
+
     fun parent(user: Int) = if (user in FULL_USERS) user else OWNER
     fun isOfAnotherOwner(user: Int) = (user == SPACE || user == SLOT) && parent(user) != parent(own)
     fun isHiddenProfile(user: Int) = isOfAnotherOwner(user) || user == SPACE && locked
     /** Whom Settings of [own] may tell of. The decoy knows of nobody else. */
-    fun isShown(user: Int) = if (own == DECOY) user == DECOY else !isHiddenProfile(user)
+    fun isShown(user: Int) = user !in going && if (own == DECOY) user == DECOY else !isHiddenProfile(user)
     /** The own profiles that Settings may tell of, the user itself with them. */
     val shownProfiles get() = users.filter { parent(it) == parent(own) && isShown(it) }
 
@@ -158,7 +160,9 @@ class Phone(val own: Int, val locked: Boolean, there: List<App>, private val use
     }
     val userManager = context.getSystemService(UserManager::class.java)!!
 
-    fun alive() = users.map(::info)
+    fun alive() = (users - going).map(::info)
+    /** The record of a user stays until its data is gone. */
+    fun record(user: Int) = if (user in users) info(user) else null
 
     val packageManagers = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(IPackageManagers::class.java)) { _, method, args ->
         when (method.name to args.size) {
@@ -194,7 +198,7 @@ class Users(private val phone: Phone, context: Context) : UserManager(context, r
     override fun getUsers() = phone.alive()
     override fun getUsersForUiDisplay(excludeDying: Boolean) = aliveUsers.filter { phone.own != DECOY || it.id == DECOY }
     override fun isAdminUser() = isUserAdmin(phone.own)
-    override fun getUserInfo(userId: Int) = aliveUsers.find { it.id == userId }
+    override fun getUserInfo(userId: Int) = phone.record(userId)
     override fun isUserAdmin(userId: Int) = getUserInfo(userId)!!.isAdmin
     override fun isSameProfileGroup(userId: Int, otherUserId: Int) = phone.parent(userId) == phone.parent(otherUserId)
     override fun isQuietModeEnabled(userHandle: UserHandle) = getUserInfo(userHandle.identifier)?.isQuietModeEnabled ?: false
@@ -375,12 +379,12 @@ class AppsOfHiddenUsersTest {
      * Open, stock: the package manager lists an app of which a profile has only kept data as long as no user has it installed.
      * So a hidden user who has it installed takes it out of the list of that profile. Those apps are left out here.
      */
-    private fun everyPhoneButKeptData(check: (Phone, String) -> Unit) = everyPhone { phone, where ->
-        check(Phone(phone.own, phone.locked, phone.apps.values.filterNot { app ->
-            app.held.any { (user, how) -> how == Held.INSTALLED && !phone.isShown(user) } &&
-                app.held.none { (user, how) -> how == Held.INSTALLED && phone.isShown(user) } &&
-                app.held.any { (user, how) -> how == Held.DATA_LEFT && phone.isShown(user) && user != phone.own }
-        }), where)
+    private fun everyPhoneButKeptData(check: (Phone, String) -> Unit) = everyPhone { phone, where -> check(butKeptData(phone), where) }
+
+    private fun butKeptData(phone: Phone) = phone.withApps { app ->
+        !(app.held.any { (user, how) -> how == Held.INSTALLED && !phone.isShown(user) } &&
+            app.held.none { (user, how) -> how == Held.INSTALLED && phone.isShown(user) } &&
+            app.held.any { (user, how) -> how == Held.DATA_LEFT && phone.isShown(user) && user != phone.own })
     }
 
     private fun call(method: java.lang.reflect.Method, target: Any?, vararg args: Any?): Any? = try {
@@ -409,8 +413,26 @@ class AppsOfHiddenUsersTest {
         assertEquals("a user that goes is hidden", true, HiddenUsers.isHidden(going, UserHandle.of(SPACE)))
         // AP-AUD-62: quiet mode answers "no" for an id that no user has, as for one that went a moment ago.
         assertEquals("an id that no user has is hidden", true, HiddenUsers.isHidden(phone.userManager, UserHandle.of(99)))
-        assertEquals("a name that no app has is hidden", false,
+        // AP-AUD-83: the only user that had the app went after the rule was made, so nobody has it any more.
+        assertEquals("an app that nobody has is hidden", true,
             HiddenUsers(phone.context.packageManager, phone.userManager).hidesApp("org.nowhere"))
+    }
+
+    /** AP-AUD-83: a user that is being removed is in no list of users, and has its apps until the removal is done. */
+    @Test
+    fun appsOfAUserThatIsBeingRemovedAreNotTold() {
+        for (own in listOf(OWNER, SECOND)) for (locked in listOf(true, false)) for (going in USERS - own) {
+            // The profiles of a user do not outlive it.
+            if (going == OWNER) continue
+            ShadowProcess.setUid(UserHandle.getUid(own, 1000))
+            val phone = butKeptData(Phone(own, locked, EVERY_APP, USERS, setOf(going)))
+            val without = phone.withoutHiddenUsers()
+            val where = "Settings of user $own, space locked: $locked, user $going goes"
+            assertSameApps(where, list(without, own), list(phone, own))
+            assertSameApps("$where, Storage", oldList(without), oldList(phone))
+            assertEquals("$where: number of apps", count(without), count(phone))
+            for (name in phone.apps.keys) assertEquals("$where, $name: told", appInfo(without, name), appInfo(phone, name))
+        }
     }
 
     /** AP-AUD-52: "Uninstall for all users" of App Info. */

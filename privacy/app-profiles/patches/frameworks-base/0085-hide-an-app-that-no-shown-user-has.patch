@@ -1,0 +1,93 @@
+From 0a8fcc578ec7e0471643a9254a123ad37d985c05 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 26 Dec 2026 19:17:10 +0100
+Subject: [PATCH] fix: AP-AUD-83 hide an app that no shown user has
+
+While a user is being removed it is in no list of users, but its packages
+are still there. hidesApp asked whether a hidden user has the app, so the
+app of such a user was told of in the app lists, as an app that is not
+installed. It now asks the shown users only: an app that none of them has is
+hidden. The list of the hidden users is gone with it.
+
+Consumers: hidesApp is asked by AppListRepositoryImplHelper,
+doResumeIfNeededLocked and addPackage here, and in Settings by AppCounter,
+AppLaunchApiScreen and PackageInfoPresenter. Each asks for an app that the
+package manager gave with MATCH_ANY_USER, or for a name from outside; a name
+that no app has was refused there before and still is. The constructor
+HiddenUsers sorts as before. isWithAny is part of hidesApp now.
+Same pattern: hides has the same form since AP-AUD-80. isHidden asks the
+system each time.
+Doors: isHidden, getShownUsers, getShownProfiles and hides are as they were.
+States: user being removed, gone before the rule is made or between the rule
+and the question: its apps are hidden; locked, open, another owner and the
+decoy in front: as before; an app of the system image: shown.
+Failures: a shown user that goes meanwhile counts as one without the app.
+Test: appsOfAUserThatIsBeingRemovedAreNotTold for each user that goes, and
+nothingIsToldOfAUserThatGoes.
+---
+ .../settingslib/applications/HiddenUsers.java | 22 +++++++++----------
+ 1 file changed, 10 insertions(+), 12 deletions(-)
+
+diff --git a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
+index bea2805..6d11157 100644
+--- a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
++++ b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
+@@ -15,11 +15,11 @@ import java.util.List;
+  * ObliviOS (ADR-534): the users of whom a screen tells its own user nothing, and the apps that only
+  * they have. A Private Space that is locked is such a user, and so is every Private Space and App
+  * Profile of another owner. For the decoy of Duress Unlock every other user is one. The users are
+- * read once, when this is made.
++ * read once, when this is made. Only those that may be shown are kept: a user that is being removed
++ * is in no list, and still has its apps.
+  */
+ public final class HiddenUsers {
+     private final PackageManager mPm;
+-    private final List<Integer> mHidden = new ArrayList<>();
+     private final List<Integer> mShown = new ArrayList<>();
+ 
+     public HiddenUsers(@NonNull PackageManager pm, @NonNull UserManager um) {
+@@ -33,7 +33,9 @@ public final class HiddenUsers {
+             // so Settings of another user, which may still run, keeps its own profiles.
+             final boolean isUnknown = !known.contains(user.id)
+                     && !um.isSameProfileGroup(UserHandle.myUserId(), user.id);
+-            (isUnknown || isHidden(um, user.getUserHandle()) ? mHidden : mShown).add(user.id);
++            if (!isUnknown && !isHidden(um, user.getUserHandle())) {
++                mShown.add(user.id);
++            }
+         }
+     }
+ 
+@@ -86,25 +88,21 @@ public final class HiddenUsers {
+     }
+ 
+     /**
+-     * Whether only hidden users have the app or its data. For the screen such an app does not
+-     * exist. An app of the system image is never one: it is there for every user.
++     * Whether no user that may be shown has the app or its data. For the screen such an app does
++     * not exist. An app of the system image is never one: it is there for every user.
+      */
+     public boolean hidesApp(@NonNull String packageName) {
+-        return isWithAny(mHidden, packageName) && !isWithAny(mShown, packageName);
+-    }
+-
+-    private boolean isWithAny(List<Integer> users, String packageName) {
+-        for (int user : users) {
++        for (int user : mShown) {
+             try {
+                 // Finds an archived app and kept data too.
+                 if (mPm.getApplicationInfoAsUser(packageName,
+                         PackageManager.MATCH_UNINSTALLED_PACKAGES, user) != null) {
+-                    return true;
++                    return false;
+                 }
+             } catch (NameNotFoundException e) {
+                 // the next user
+             }
+         }
+-        return false;
++        return true;
+     }
+ }
+-- 
+2.47.3
+
