@@ -1036,7 +1036,25 @@ Checked on 2026-12-27, nothing landed and nothing run on an image:
 
 No run reaches: a real restart of the system server, a real removal of a user while the job runs, and the dialog on a phone. The
 `stop` part (`UserControllerTest`) was not run: these patches change nothing of it. No mutation run and no type-check on the
-build server.
+build server. On `lynx` (`adb shell aflags list`, 2026-12-27) `fix_dialog_anim_collapse_flicker`, `grouped_privacy_chip` and
+`expand_collapse_privacy_dialog` are enabled.
+
+### Landing on the emulator tree (2026-12-27, owner)
+
+Landed with `git am`, everything of the package that the tree did not hold:
+
+| Patches | Project | From | Head |
+| --- | --- | --- | --- |
+| `frameworks-base/0105` to `0131` | `frameworks/base` | `a238fd66a37e` | `8518b07cf1c8` |
+| `packages-apps-Launcher3/0011` to `0014` | `packages/apps/Launcher3` | `8e8df66070d4` | `1a62f8621ed8` |
+| `packages-apps-Settings/0008` | `packages/apps/Settings` | `74d2d341d1f6` | `47afceed5f83` |
+| `packages-modules-permission/0001` to `0014` | `packages/modules/Permission` | `960b368b1c99` | `62c0d92dea11` |
+| `art/0001`, `0002` | `art` | `6a459adafb78` | `f49824e78324` |
+| `system-logging/0001` to `0004` | `system/logging` | `cb7d51609c1b` | `d2b91c376b19` |
+
+`art` and `system/logging` stood on a detached head and are on the branch `oblivios-2026110200`. In each project the tree after
+`git am` equals that of a dry run in an index of its own, and each commit equals its patch by `git patch-id --stable`. No module
+and no image was built and nothing was run. The build server's tree was not touched.
 
 ## Apply
 
