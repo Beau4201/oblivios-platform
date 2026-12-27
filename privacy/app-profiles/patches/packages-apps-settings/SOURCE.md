@@ -1,5 +1,9 @@
 # App Profiles — `packages/apps/Settings` patches
 
+**Tree state (2026-12-27):** every patch file of this folder is on the build tree of the phones and in `lynx` image
+`2026122701`; a "not landed" below states the day it was written. What a tree or an image holds is read with
+`tools/docs/image-contents.py` of `oblivios-foundation`.
+
 Base repository: `packages/apps/Settings`
 Base HEAD: `339e9278af3` (emulator tree, 2026-12-15)
 ADR: ADR-371 (`2026-11-30-app-profiles-design.md`), ADR-456 (`2026-12-15-setup-style-screens-design.md`)

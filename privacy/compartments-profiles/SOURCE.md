@@ -1,5 +1,9 @@
 # Source record: Compartments profiles (ADR-208)
 
+**Tree state (2026-12-27):** every patch file of this package is on the build tree of the phones and in `lynx` image
+`2026122701`; a "not landed" below states the day it was written. What a tree or an image holds is read with
+`tools/docs/image-contents.py` of `oblivios-foundation`.
+
 **The data of `data/`:** the corrected `cells.tsv` of 2026-11-30 (`00b319c`, M4; SHA-256 in `data/PINS.sha256`) is landed in
 `vendor/oblivios/compartments-data` of both trees as `2679522` since 2026-12-16. Until then the trees and every image held the file of
 2026-11-01, although `frameworks-base/0038` and `packages-services-Telephony/0010` were landed on 2026-12-12.

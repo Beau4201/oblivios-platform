@@ -2,7 +2,8 @@
 
 Slice 1 of ObliviOS Tripwire (ADR-449, amending ADR-311; design in `docs/superpowers/specs/2026-12-13-tripwire-design.md` in `oblivios-foundation`): dedicated `TripwireService` in `system_server`, passive AppOps counting across all 5 data surfaces, three write-only hooks (installed apps, accessibility, silent clipboard probe), SELinux isolation to Compartments (`org.oblivios.exit` / `exit_app`), and Compartments UI (`privacy/exit/app/`).
 
-State: Slices 1 to 3 are written and checked without a build (`SOURCE.md`, "Verification"). Slices 1 and 2 are landed on the build tree and the emulator tree ("Landing of Slice 2"), Slice 3 on the emulator tree only ("Landing of Slice 3"). Slice 3 is not module-built, and no run on an image or on hardware is recorded for it. Further decoy classes stay gated on per-class ADRs (ADR-168).
+State: Slices 1 to 3 are on both trees and in `lynx` image `2026122701` (not flashed; no run on a phone). The host checks
+are in `SOURCE.md`, "Verification"; the results of the emulator runs are in the validation matrix of `oblivios-foundation`. Further decoy classes stay gated on per-class ADRs (ADR-168).
 
 | Path | Content |
 | --- | --- |

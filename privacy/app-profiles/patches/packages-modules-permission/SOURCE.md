@@ -1,5 +1,9 @@
 # App Profiles — `packages/modules/Permission` patches
 
+**Tree state (2026-12-27):** every patch file of this folder is on the build tree of the phones and in `lynx` image
+`2026122701`; a "not landed" below states the day it was written. What a tree or an image holds is read with
+`tools/docs/image-contents.py` of `oblivios-foundation`.
+
 Base repository: `packages/modules/Permission`
 Base HEAD: `1539b4b9d7492b3bfac6a61f8413a6632a0cce56`
 ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)

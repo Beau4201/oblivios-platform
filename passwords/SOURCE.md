@@ -1,5 +1,9 @@
 # Passwords app — Source Provenance
 
+**Tree state (2026-12-27):** every patch file of this package and the app are on the build tree of the phones and in
+`lynx` image `2026122701`; a "not landed" below states the day it was written. What a tree or an image holds is read with
+`tools/docs/image-contents.py` of `oblivios-foundation`.
+
 ADR-185. The local password manager of FreeholdOS: the app `PasswordsApp` (`app/`, Kotlin and Compose), the prebuilt Rust core
 `libvault_core` (`core/`, built from `freeholdos-services/vault-core`, see `core/SOURCE.md`), the autofill service and the credential
 provider service of the app, and two patches that make it part of the image and its default provider.

@@ -1,5 +1,10 @@
 # Source record: network exit (ADR-178)
 
+**Tree state (2026-12-27):** the patch files and the app are on the build tree of the phones and in `lynx` image
+`2026122701`, except `build-make/0001`, `build-make/0002` and `device-generic-goldfish/0001`, which are for the emulator
+only. A "not landed" below states the day it was written. What a tree or an image holds is read with
+`tools/docs/image-contents.py` of `oblivios-foundation`.
+
 ## Written 2026-12-24: fixes of the Compartments audit (`CMP-AUD-*`)
 
 Nothing below is landed, built or run on a device.

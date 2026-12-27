@@ -1,5 +1,9 @@
 # App Profiles — `system/vold` patches
 
+**Tree state (2026-12-27):** every patch file of this folder is on the build tree of the phones and in `lynx` image
+`2026122701`; a "not landed" below states the day it was written. What a tree or an image holds is read with
+`tools/docs/image-contents.py` of `oblivios-foundation`.
+
 Base repository: `system/vold`
 Base HEAD: `a47ab7c0d4be9e89459a268eab314cd3c758ec77`
 ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
