@@ -1,7 +1,8 @@
 # Passwords app — Source Provenance
 
-**Tree state (2026-12-27):** every patch file of this package and the app are on the build tree of the phones and in
-`lynx` image `2026122701`; a "not landed" below states the day it was written. What a tree or an image holds is read with
+**Tree state (2026-12-27):** every patch file of this package, `frameworks-base/0002` and `0003` excepted, and the app
+are on the build tree of the phones and in `lynx` image `2026122701`; `0002` and `0003` are on no tree. A "not landed"
+below states the day it was written. What a tree or an image holds is read with
 `tools/docs/image-contents.py` of `oblivios-foundation`.
 
 ADR-185. The local password manager of FreeholdOS: the app `PasswordsApp` (`app/`, Kotlin and Compose), the prebuilt Rust core
@@ -87,6 +88,20 @@ of the Dutch table of `freeholdos-services/decoy-content-core` (`tools/gen-decoy
 
 Checked: 14 host check classes, 7 of 7 `tripwire decoy` mutants (run locally), `check-static.sh`, `check-resources.py`, the
 type check (50 Kotlin files). No check runs the services or the screen.
+
+## Stored values that still name an earlier package (PWM-029, 2026-12-27)
+
+On a phone that came from an image of before a rename, the autofill and credential settings of user 0 still named the
+old package of this app (`lynx` `2026122701`).
+
+| Patch | Change |
+| --- | --- |
+| `frameworks-base/0002` | The settings upgrade of `SettingsProvider` rewrites the old project names in the stored values once and removes the four global keys of before the rename. |
+| `frameworks-base/0003` | `UpgradeControllerTest` covers the rewrite. |
+
+Written on the files of the emulator tree (`frameworks/base` `8518b07cf1c8`). The provider and its test compile with
+`javac` against the build's jars and a planted error is found `[measured]` 2026-12-27. No test has run, not landed, not
+built; the device row is the proof.
 
 ## Not shipped
 

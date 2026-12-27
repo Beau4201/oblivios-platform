@@ -1,0 +1,153 @@
+From 4129a5286431df0749a67378f0e0d4189bd20341 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 22:21:44 +0100
+Subject: [PATCH] fix: start only a slot that this boot has closed (AP-REV-36)
+
+The boot pass closed all slots in one try, and a slot was started unless it
+was noted as unrestricted: a throw at the reconcile, or at one slot, left
+the others open and startable. A slot is now noted when its components and
+SMS default are done, each slot on its own.
+
+Doors: mayStartSlot, asked by UserController.startUserInternal, which every
+start of a user passes.
+States: a slot the service did not make (pm create-user) starts no more. A
+slot asked for before the boot pass is refused and started by the pass.
+Kept: the set lives in memory and is filled again at every boot; the
+components and the restriction themselves are persisted by their owners.
+Failures: a slot that cannot be closed is not started; at its creation the
+user is removed again, also when the SMS restriction throws.
+Consumers: mayStartSlot is read by UserController.startUserInternal only;
+closeSlot is used by the boot pass and createAppSlotUser.
+Same pattern: none.
+No test reaches this service; read only.
+---
+ .../appprofiles/AppProfilesInternal.java      |  2 +-
+ .../appprofiles/AppProfilesService.java       | 49 +++++++++++++------
+ 2 files changed, 36 insertions(+), 15 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java b/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java
+index 4abdcc2..adb36c2 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java
+@@ -15,7 +15,7 @@ public interface AppProfilesInternal {
+     /** Returns true iff {@code userId} is a registered APP_SLOT profile user. */
+     boolean isAppSlotUser(int userId);
+ 
+-    /** ADR-545: false for a slot in which a component that a slot must not have may be enabled. */
++    /** ADR-545: true only for a slot whose components and SMS default this boot has closed. */
+     boolean mayStartSlot(int userId);
+ 
+     /** Returns profile metadata for {@code (packageName, slotUserId)}, or null if absent. */
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index aa4033e..f9e6aef 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -107,8 +107,8 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+     /** Secure setting of a slot user: its SMS restriction was given its closed default once. */
+     private static final String SETTING_SMS_DEFAULT_SET = "oblivios_slot_sms_default_set";
+ 
+-    /** Slots in which a component that a slot must not have may be enabled: they are not started. */
+-    private final Set<Integer> mUnrestrictedSlots = ConcurrentHashMap.newKeySet();
++    /** ObliviOS (ADR-545): the slots that this boot has closed; no other slot is started. */
++    private final Set<Integer> mClosedSlots = ConcurrentHashMap.newKeySet();
+ 
+     private static final String[] GMS_PACKAGES = new String[] {
+             PackageId.GSF_NAME,
+@@ -178,7 +178,12 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+     private void onBootReady() {
+         final long token = Binder.clearCallingIdentity();
+         try {
+-            mController.reconcileOnBoot();
++            try {
++                mController.reconcileOnBoot();
++            } catch (Throwable t) {
++                // The slots of the store are still closed below, or else none of them starts.
++                Slog.e(TAG, "Failed to reconcile app profiles at boot", t);
++            }
+             ensureSettingsInExistingSlots();
+             registerSlotPackageRemovalReceiver();
+             refreshActiveNotificationsForAllProfiles();
+@@ -202,12 +207,30 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+                     ipm.installExistingPackageAsUser(SETTINGS_PACKAGE, slotUserId, 0,
+                             PackageManager.INSTALL_REASON_UNKNOWN, null);
+                 }
+-            } catch (RemoteException e) {
++            } catch (RemoteException | RuntimeException e) {
+                 Slog.w(TAG, "Failed to install Settings into existing slot " + slotUserId, e);
+             }
+-            restrictSlotPackages(slotUserId);
++            closeSlot(slotUserId);
++        }
++    }
++
++    /**
++     * ObliviOS (ADR-545, ADR-547): disables what a slot must not have and gives it its SMS default.
++     * The slot may start only when both are done, and a failure of one slot is that slot's alone.
++     */
++    private boolean closeSlot(int slotUserId) {
++        mClosedSlots.remove(slotUserId);
++        try {
++            if (!restrictSlotPackages(slotUserId)) {
++                return false;
++            }
+             closeSmsOnce(slotUserId);
++        } catch (RuntimeException e) {
++            Slog.e(TAG, "Failed to close slot " + slotUserId, e);
++            return false;
+         }
++        mClosedSlots.add(slotUserId);
++        return true;
+     }
+ 
+     /**
+@@ -223,11 +246,6 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+         for (Map.Entry<String, Set<String>> kept : SLOT_COMPONENTS.entrySet()) {
+             restricted &= disableInSlot(kept.getKey(), kept.getValue(), slotUserId);
+         }
+-        if (restricted) {
+-            mUnrestrictedSlots.remove(slotUserId);
+-        } else {
+-            mUnrestrictedSlots.add(slotUserId);
+-        }
+         return restricted;
+     }
+ 
+@@ -609,7 +627,7 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+ 
+         @Override
+         public boolean mayStartSlot(int userId) {
+-            return !mUnrestrictedSlots.contains(userId);
++            return mClosedSlots.contains(userId);
+         }
+ 
+         @Override
+@@ -687,12 +705,11 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+                 if (info == null) {
+                     return -1;
+                 }
+-                if (!restrictSlotPackages(info.id)) {
++                if (!closeSlot(info.id)) {
+                     // AP-REV-15: fail closed; the user is not started yet, so nothing of it has run.
+                     stopAndRemoveSlotUser(info.id);
+                     return -1;
+                 }
+-                closeSmsOnce(info.id);
+                 return info.id;
+             } catch (UserManager.CheckedUserOperationException e) {
+                 Slog.w(TAG, "createAppSlotUser failed", e);
+@@ -722,7 +739,11 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+             if (info == null || !info.isAppSlotProfile()) {
+                 return false;
+             }
+-            return umi.removeUserEvenWhenDisallowed(slotUserId);
++            final boolean removed = umi.removeUserEvenWhenDisallowed(slotUserId);
++            if (removed) {
++                mClosedSlots.remove(slotUserId);
++            }
++            return removed;
+         }
+ 
+         @Override
+-- 
+2.47.3
+

@@ -1,0 +1,151 @@
+From eebf96996d6ada1e655eeb27118efb4114897031 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 22:23:52 +0100
+Subject: [PATCH] fix: give a profile with SMS off no token text either
+ (AP-REV-39)
+
+A token of createAppSpecificSmsToken needs no permission, and its text was
+handed to the app before the SMS restriction of the user was asked. A slot
+with SMS off now gets none; the text goes on to the owner's inbox.
+
+Doors: handleSmsReceivedIntent, the one route to a token, for both kinds of
+token. The broadcast of an ordinary text asks DISALLOW_SMS itself.
+States: the owner, secondary users and a Private Space keep tokens as
+upstream does; a slot with SMS on too; a token made with SMS on waits while
+it is off.
+Kept: no new field; the token stays in memory until it expires as before.
+Failures: a user that cannot be read, or an unknown creator, gets no text.
+Consumers: handleSmsReceivedIntent has one caller, InboundSmsHandler, which
+treats false as an ordinary text; isSmsOffSlot is new and used there only.
+Same pattern: the timeout of a token sends a status and no text.
+---
+ .../internal/telephony/AppSmsManager.java     | 21 ++++++++
+ .../internal/telephony/AppSmsManagerTest.java | 48 +++++++++++++++++++
+ 2 files changed, 69 insertions(+)
+
+diff --git a/src/java/com/android/internal/telephony/AppSmsManager.java b/src/java/com/android/internal/telephony/AppSmsManager.java
+index d2225ff..c777582 100644
+--- a/src/java/com/android/internal/telephony/AppSmsManager.java
++++ b/src/java/com/android/internal/telephony/AppSmsManager.java
+@@ -22,7 +22,10 @@ import android.app.AppOpsManager;
+ import android.app.PendingIntent;
+ import android.content.Context;
+ import android.content.Intent;
++import android.content.pm.UserInfo;
+ import android.os.Binder;
++import android.os.UserHandle;
++import android.os.UserManager;
+ import android.provider.Telephony.Sms.Intents;
+ import android.telephony.SmsManager;
+ import android.telephony.SmsMessage;
+@@ -165,6 +168,12 @@ public class AppSmsManager {
+                 return false;
+             }
+ 
++            // ObliviOS (ADR-547): a profile with SMS off gets no text, also not one with its token.
++            // The text goes on as any other, and the token stays for when the owner turns SMS on.
++            if (isSmsOffSlot(info.pendingIntent.getCreatorUserHandle())) {
++                return false;
++            }
++
+             try {
+                 Intent fillIn = new Intent()
+                         .putExtras(intent.getExtras())
+@@ -185,6 +194,18 @@ public class AppSmsManager {
+         }
+     }
+ 
++    /** ObliviOS (ADR-547): whether {@code user} is an app slot whose SMS switch is off. */
++    private boolean isSmsOffSlot(@Nullable UserHandle user) {
++        if (user == null) {
++            return true;
++        }
++        UserManager userManager = mContext.getSystemService(UserManager.class);
++        UserInfo info = userManager.getUserInfo(user.getIdentifier());
++        // A user that cannot be read is one that is being removed: it gets no text.
++        return info == null || (info.isAppSlotProfile()
++                && userManager.hasUserRestrictionForUser(UserManager.DISALLOW_SMS, user));
++    }
++
+     private void removeExpiredTokenLocked() {
+         final long currentTimeMillis = System.currentTimeMillis();
+ 
+diff --git a/tests/telephonytests/src/com/android/internal/telephony/AppSmsManagerTest.java b/tests/telephonytests/src/com/android/internal/telephony/AppSmsManagerTest.java
+index 7a1dcdb..8cc56a9 100644
+--- a/tests/telephonytests/src/com/android/internal/telephony/AppSmsManagerTest.java
++++ b/tests/telephonytests/src/com/android/internal/telephony/AppSmsManagerTest.java
+@@ -15,18 +15,33 @@
+  */
+ package com.android.internal.telephony;
+ 
++import static junit.framework.Assert.assertFalse;
++import static junit.framework.Assert.assertTrue;
+ import static junit.framework.Assert.fail;
+ 
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.ArgumentMatchers.anyInt;
++import static org.mockito.ArgumentMatchers.eq;
++import static org.mockito.Mockito.doReturn;
++
++import android.app.PendingIntent;
+ import android.content.Intent;
++import android.content.pm.UserInfo;
++import android.os.UserHandle;
++import android.os.UserManager;
+ import android.provider.Telephony.Sms.Intents;
+ import android.telephony.SmsMessage;
+ 
++import androidx.test.InstrumentationRegistry;
++
+ import com.android.internal.telephony.uicc.IccUtils;
+ 
+ import org.junit.After;
+ import org.junit.Before;
+ import org.junit.Test;
+ 
++import java.util.Arrays;
++
+ public class AppSmsManagerTest extends TelephonyTest {
+ 
+     /**
+@@ -74,4 +89,37 @@ public class AppSmsManagerTest extends TelephonyTest {
+             fail("Test failed because of null pointer exception " + ex);
+         }
+     }
++
++    /** ObliviOS (ADR-547): a profile with SMS off gets no text, also not one with its token. */
++    @Test
++    public void testTokenOfAnAppSlotWithSmsOffIsNotHandled() throws Exception {
++        PendingIntent intent = PendingIntent.getBroadcast(
++                InstrumentationRegistry.getContext(), 0,
++                new Intent("com.android.internal.telephony.TEST_APP_TOKEN"),
++                PendingIntent.FLAG_IMMUTABLE);
++        String token = mAppSmsManagerUT.createAppSpecificSmsToken("test.pkg", intent);
++        doReturn(new UserInfo(UserHandle.myUserId(), "slot", null, 0,
++                UserManager.USER_TYPE_PROFILE_APP_SLOT)).when(mUserManager).getUserInfo(anyInt());
++        doReturn(true).when(mUserManager)
++                .hasUserRestrictionForUser(eq(UserManager.DISALLOW_SMS), any(UserHandle.class));
++
++        assertFalse(mAppSmsManagerUT.handleSmsReceivedIntent(received(token)));
++
++        // Turned on again, the same token is handled.
++        doReturn(false).when(mUserManager)
++                .hasUserRestrictionForUser(eq(UserManager.DISALLOW_SMS), any(UserHandle.class));
++        assertTrue(mAppSmsManagerUT.handleSmsReceivedIntent(received(token)));
++    }
++
++    /** A received text of the sender and time of {@link #PDU} with the given words. */
++    private static Intent received(String words) throws Exception {
++        byte[] head = IccUtils.hexStringToBytes(PDU.substring(0, PDU.indexOf("0CC8F71D")));
++        byte[] body = GsmAlphabet.stringToGsm7BitPacked(words);
++        byte[] pdu = Arrays.copyOf(head, head.length + body.length);
++        System.arraycopy(body, 0, pdu, head.length, body.length);
++        Intent intent = new Intent(Intents.SMS_DELIVER_ACTION);
++        intent.putExtra("pdus", new byte[][] {pdu});
++        intent.putExtra("format", SmsMessage.FORMAT_3GPP);
++        return intent;
++    }
+ }
+-- 
+2.47.3
+

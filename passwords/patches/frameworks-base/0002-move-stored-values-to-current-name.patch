@@ -1,0 +1,72 @@
+From b2ffbe7af30b3ec313ae00e0169d46c6fde84fb7 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 21:27:47 +0100
+Subject: [PATCH] fix: move stored values to the current name of the project
+ (PWM-029)
+
+The rename changed the component names of the Passwords app, and a value stored before it still named the old component: the upgrade writes a default only where a setting is null. At the load of a user's settings, the autofill and credential service values take the current package name, and the four global keys of the former name are removed.
+
+No host test reaches the provider; the run is matrix row PWM-029.
+
+Consumers: upgradeIfNeededLocked runs from ensureSettingsForUserAndDeviceLocked after the states are loaded, and from the migration of a legacy database, where the global state can be absent. The autofill and credential managers read the three values; nothing reads the four removed keys, the services write the current names.
+Same pattern: the other renamed values are written anew by their services; a secure value of another user takes the same path at its load.
+States: a value without the former name is not written; a virtual device keeps no settings and is left out.
+Kept: the rewrite is persisted as any setting write and is a no-op on the next boot.
+Failures: none added.
+---
+ .../providers/settings/SettingsProvider.java  | 32 +++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+index 26a6023..4384e8e 100644
+--- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
++++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
+@@ -4815,6 +4815,8 @@ public class SettingsProvider extends ContentProvider {
+                 SettingsState secureSettings = getSettingsLocked(
+                         SETTINGS_TYPE_SECURE, mUserId, mDeviceId);
+ 
++                renameFormerProjectValuesLocked(secureSettings);
++
+                 // Try an update from the current state.
+                 int oldVersion = secureSettings.getVersionLocked();
+                 final int newVersion = SETTINGS_VERSION;
+@@ -4927,6 +4929,36 @@ public class SettingsProvider extends ContentProvider {
+              * }
+              */
+             @SuppressWarnings("GuardedBy")
++            /**
++             * ObliviOS (ADR-224): a value stored under the former name of the project names a
++             * component that does not exist, and a default is only written to a setting that is
++             * null, so the rename left the phone without a password service. The keys of the former
++             * name are read by nothing and hold names of apps.
++             */
++            private void renameFormerProjectValuesLocked(SettingsState secureSettings) {
++                for (String name : new String[] {Settings.Secure.AUTOFILL_SERVICE,
++                        Settings.Secure.CREDENTIAL_SERVICE,
++                        Settings.Secure.CREDENTIAL_SERVICE_PRIMARY}) {
++                    final Setting setting = secureSettings.getSettingLocked(name);
++                    final String value = setting.getValue();
++                    if (value != null && value.contains("org.freeholdos.")) {
++                        secureSettings.updateSettingLocked(name,
++                                value.replace("org.freeholdos.", "org.oblivios."), setting.getTag(),
++                                false /* makeDefault */, setting.getPackageName());
++                    }
++                }
++                final SettingsState global = mUserId == UserHandle.USER_SYSTEM
++                        ? getSettingsLocked(SETTINGS_TYPE_GLOBAL, mUserId, mDeviceId) : null;
++                if (global == null) {
++                    return;
++                }
++                for (String name : new String[] {"freeholdos_loopback_app_ids",
++                        "freeholdos_loopback_open", "freeholdos_settings_open",
++                        "freeholdos_settings_real_packages"}) {
++                    global.deleteSettingLocked(name);
++                }
++            }
++
+             private int onUpgradeLocked(int userId, int deviceId, int oldVersion, int newVersion) {
+                 if (DEBUG) {
+                     Slog.w(
+-- 
+2.47.3
+

@@ -1,0 +1,136 @@
+From 69bfefa5c65fc99984649cbaaf737e5bbd6da911 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 21:25:26 +0100
+Subject: [PATCH] fix: add the page that opens a Settings page for a slot app
+ (PRF-043)
+
+The system server turns a Settings start for an app slot into a start of this activity in the owner's Settings. It opens app info, the notification pages and the install permission for the package in the slot, and the device pages as they are.
+
+No host test reaches the activity; the run is matrix row PRF-043.
+
+Consumers: AppSlotSettingsPages of the framework is the only starter; the activity is not exported. AppProfiles.open is another method of the same name and is unchanged.
+Doors: the activity reads action, data, the package, channel and conversation extras and the slot user; a package that the slot does not have opens nothing.
+Kept: nothing.
+Failures: no slot user, no package or an unknown package finishes without a page.
+---
+ AndroidManifest.xml                           |  5 +
+ .../appprofiles/AppSlotPageActivity.java      | 91 +++++++++++++++++++
+ 2 files changed, 96 insertions(+)
+ create mode 100644 src/com/android/settings/appprofiles/AppSlotPageActivity.java
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index b1e68f6..a1707ef 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -6514,6 +6514,11 @@
+             android:theme="@style/Theme.SubSettings"
+             android:exported="false" />
+ 
++        <!-- ObliviOS (ADR-545): only the system server starts it, for a slot app. -->
++        <activity android:name=".appprofiles.AppSlotPageActivity"
++            android:theme="@android:style/Theme.NoDisplay"
++            android:exported="false" />
++
+         <activity android:name=".appprofiles.ChooseAppActivity"
+             android:label="@string/app_profiles_pick_app"
+             android:theme="@style/Theme.SubSettings"
+diff --git a/src/com/android/settings/appprofiles/AppSlotPageActivity.java b/src/com/android/settings/appprofiles/AppSlotPageActivity.java
+new file mode 100644
+index 0000000..82d76df
+--- /dev/null
++++ b/src/com/android/settings/appprofiles/AppSlotPageActivity.java
+@@ -0,0 +1,91 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.settings.appprofiles;
++
++import android.app.Activity;
++import android.content.Intent;
++import android.content.pm.PackageManager;
++import android.net.Uri;
++import android.os.Bundle;
++import android.os.UserHandle;
++import android.provider.Settings;
++
++import androidx.annotation.Nullable;
++
++import com.android.settings.spa.SpaActivity;
++import com.android.settings.spa.app.appinfo.AppInfoSettingsProvider;
++
++/**
++ * ObliviOS (ADR-545): the Settings page that an app of a slot asked for, opened in the owner's Settings. Only the
++ * system server starts this activity, with the slot's user (AppSlotSettingsPages); it is not exported. The page is
++ * started anew for the package in the slot, so nothing else of what the app sent reaches a page of the owner.
++ */
++public class AppSlotPageActivity extends Activity {
++    private static final String EXTRA_SLOT_USER = "org.oblivios.appprofiles.extra.SLOT_USER";
++
++    @Override
++    protected void onCreate(@Nullable Bundle savedInstanceState) {
++        super.onCreate(savedInstanceState);
++        open(getIntent());
++        finish();
++    }
++
++    private void open(Intent asked) {
++        final String action = asked.getAction();
++        final int slot = asked.getIntExtra(EXTRA_SLOT_USER, UserHandle.USER_NULL);
++        if (action == null || slot == UserHandle.USER_NULL) {
++            return;
++        }
++        final Uri data = asked.getData();
++        final String pkg = data != null && "package".equals(data.getScheme())
++                ? data.getSchemeSpecificPart() : asked.getStringExtra(Settings.EXTRA_APP_PACKAGE);
++        final Intent page = new Intent(action).setPackage(getPackageName());
++        switch (action) {
++            case Settings.ACTION_APPLICATION_DETAILS_SETTINGS:
++                if (uidInSlot(pkg, slot) >= 0) {
++                    SpaActivity.startSpaActivity(this, AppInfoSettingsProvider.INSTANCE.getRoute(pkg, slot));
++                }
++                return;
++            case Settings.ACTION_APP_NOTIFICATION_SETTINGS:
++            case Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS:
++                final int uid = uidInSlot(pkg, slot);
++                if (uid < 0) {
++                    return;
++                }
++                page.putExtra(Settings.EXTRA_APP_PACKAGE, pkg)
++                        .putExtra(Settings.EXTRA_APP_UID, uid)
++                        .putExtra(Settings.EXTRA_CHANNEL_ID, asked.getStringExtra(Settings.EXTRA_CHANNEL_ID))
++                        .putExtra(Settings.EXTRA_CONVERSATION_ID,
++                                asked.getStringExtra(Settings.EXTRA_CONVERSATION_ID));
++                break;
++            case Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES:
++                if (pkg != null) {
++                    if (uidInSlot(pkg, slot) < 0) {
++                        return;
++                    }
++                    page.setData(Uri.fromParts("package", pkg, null))
++                            .putExtra(Intent.EXTRA_USER_HANDLE, UserHandle.of(slot));
++                }
++                break;
++            default:
++                // A page of the device: it takes no app and no user.
++                break;
++        }
++        // The app's startActivityForResult gets its answer when the page closes.
++        startActivity(page.addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT));
++    }
++
++    /** The uid of the package in the slot, or -1 where the slot does not have it. */
++    private int uidInSlot(@Nullable String pkg, int slot) {
++        if (pkg == null) {
++            return -1;
++        }
++        try {
++            return getPackageManager().getPackageUidAsUser(pkg, slot);
++        } catch (PackageManager.NameNotFoundException e) {
++            return -1;
++        }
++    }
++}
+-- 
+2.47.3
+

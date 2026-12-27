@@ -1,0 +1,60 @@
+From 422937f1e0ec1112b2e7ebca8ab06cc8f8e7190a Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 22:22:23 +0100
+Subject: [PATCH] fix: answer the contacts query of an app slot (AP-REV-35,
+ PRF-036)
+
+The provider of the owner let a slot through its first check and then
+refused it as a caller of another user, so a picked contact never reached
+the app: the scoped provider calls this one with the identity of the app.
+
+Doors: isCrossUserQueryAllowed, asked by query and openAssetFile. Writes
+stay refused by areContactWritesEnabled, calls keep their own permissions.
+States: only an app slot of the user of the provider; a secondary user, the
+decoy, a Private Space, a work and a clone profile are refused as before.
+Failures: a user that cannot be read is refused.
+Consumers: isCrossUserQueryAllowed has two callers, queryInternal and
+openAssetFile; isCallerOwnAppSlot is new and used there only. isParentUser
+takes the parent first, as called here.
+Same pattern: the read permission of the framework runs before this, and the
+call log of a slot is its own provider; nothing else changed.
+No test can give a caller of another user here; read only.
+---
+ .../providers/contacts/ContactsProvider2.java      | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
+index 7e5458b..4a390e3 100644
+--- a/src/com/android/providers/contacts/ContactsProvider2.java
++++ b/src/com/android/providers/contacts/ContactsProvider2.java
+@@ -6426,6 +6426,11 @@ public class ContactsProvider2 extends AbstractContactsProvider
+             // Caller is on the same user; query allowed.
+             return true;
+         }
++        // ObliviOS (ADR-371): an app slot holds no contacts provider, so its apps ask this one
++        // themselves. The read permission, their Contact Scopes and the write block still apply.
++        if (isCallerOwnAppSlot()) {
++            return true;
++        }
+         if (!doesCallerHoldInteractAcrossUserPermission()) {
+             // Cross-user and the caller has no INTERACT_ACROSS_USERS; don't allow query.
+             // Technically, in a cross-profile sharing case, this would be a valid query.
+@@ -6453,6 +6458,15 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         return UserHandle.getUserId(Binder.getCallingUid()) == UserHandle.myUserId();
+     }
+ 
++    /** ObliviOS (ADR-371): whether the caller is in an app slot of the user of this provider. */
++    private boolean isCallerOwnAppSlot() {
++        final UserHandle caller = Binder.getCallingUserHandle();
++        final UserInfo info = getContext().getSystemService(android.os.UserManager.class)
++                .getUserInfo(caller.getIdentifier());
++        return info != null && info.isAppSlotProfile()
++                && UserUtils.isParentUser(getContext(), Process.myUserHandle(), caller);
++    }
++
+     /**
+      * Returns true if calling contacts provider instance uses current users contacts.
+      * This can happen when the current user is the parent of the calling user and the calling user
+-- 
+2.47.3
+

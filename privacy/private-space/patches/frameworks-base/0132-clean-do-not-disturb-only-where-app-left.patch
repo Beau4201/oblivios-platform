@@ -1,0 +1,76 @@
+From f7d0f12d25481e5834209c86fca7277ada865503 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 21:12:12 +0100
+Subject: [PATCH] fix: clean up Do Not Disturb only in the user an app left
+ (PSP-040)
+
+ConditionProviders asked for the removal of a package's zen rules and policy access through Binder, which from system_server acts on the current user. Removing an app from Private Space wrote user 0 into notification_policy.xml and took the rules of the owner's app of the same name. The access list of the removed user is pruned by ManagedServices already; the zen rules are now removed in NotificationManagerService for that user.
+
+No test reaches it on the host; the run is matrix row PSP-040.
+
+Consumers: onPackagesChanged of ConditionProviders was the override; its only caller, handleOnPackageChanged, now reaches ManagedServices directly. removeAutomaticZenRules of ZenModeHelper is called with ORIGIN_SYSTEM and the system uid, as the Binder method computed it for this caller.
+Same pattern: mListeners and mAssistants have no own cleanup of another user.
+---
+ .../notification/ConditionProviders.java      | 21 -------------------
+ .../NotificationManagerService.java           |  6 ++++++
+ 2 files changed, 6 insertions(+), 21 deletions(-)
+
+diff --git a/services/core/java/com/android/server/notification/ConditionProviders.java b/services/core/java/com/android/server/notification/ConditionProviders.java
+index d252d32..6fb5f00 100644
+--- a/services/core/java/com/android/server/notification/ConditionProviders.java
++++ b/services/core/java/com/android/server/notification/ConditionProviders.java
+@@ -16,8 +16,6 @@
+ 
+ package com.android.server.notification;
+ 
+-import android.app.INotificationManager;
+-import android.app.NotificationManager;
+ import android.content.ComponentName;
+ import android.content.Context;
+ import android.content.pm.IPackageManager;
+@@ -223,25 +221,6 @@ public class ConditionProviders extends ManagedServices {
+         }
+     }
+ 
+-    @Override
+-    public void onPackagesChanged(boolean removingPackage, String[] pkgList, int[] uid) {
+-        if (removingPackage) {
+-            INotificationManager inm = NotificationManager.getService();
+-
+-            if (pkgList != null && (pkgList.length > 0)) {
+-                for (String pkgName : pkgList) {
+-                    try {
+-                        inm.removeAutomaticZenRules(pkgName, /* fromUser= */ false);
+-                        inm.setNotificationPolicyAccessGranted(pkgName, false);
+-                    } catch (Exception e) {
+-                        Slog.e(TAG, "Failed to clean up rules for " + pkgName, e);
+-                    }
+-                }
+-            }
+-        }
+-        super.onPackagesChanged(removingPackage, pkgList, uid);
+-    }
+-
+     @Override
+     protected boolean isValidEntry(String packageOrComponent, int userId) {
+         return true;
+diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
+index 3a3f443..268b4be 100644
+--- a/services/core/java/com/android/server/notification/NotificationManagerService.java
++++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
+@@ -12348,6 +12348,12 @@ public class NotificationManagerService extends SystemService {
+                 mHistoryManager.onPackageRemoved(userHandle, pkg);
+                 // Remove from NLS Stats (in case the package included an NLS).
+                 mNotificationListenerStats.onPackageRemoved(uid, pkg);
++                // ObliviOS (ADR-462): only in the user the app left. Upstream asked through
++                // Binder, which acts on the current user, so removing an app from a space took
++                // the Do Not Disturb rules of the owner's app of the same name.
++                mZenModeHelper.removeAutomaticZenRules(UserHandle.of(userHandle), pkg,
++                        ZenModeConfig.ORIGIN_SYSTEM, pkg + "|removeAutomaticZenRules",
++                        Process.SYSTEM_UID);
+             }
+         }
+         if (preferencesChanged) {
+-- 
+2.47.3
+

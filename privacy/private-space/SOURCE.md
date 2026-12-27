@@ -1101,3 +1101,18 @@ git -C system/logging am <path>/privacy/private-space/patches/system-logging/00*
 controller of the stock footer adds it to the stock text. Type check of the controller with the decoy set-up sources
 (`typecheck-decoy-setup.sh`): `head` exit 0. `setUpFooter_addsTheVpnSentenceToTheStockText` needs a module build and
 was not run. Not landed, not built.
+
+## Traces that a removal and an uninstall leave (PSP-040 to PSP-043, 2026-12-27)
+
+Written against the files of the emulator tree (`frameworks/base` `8518b07cf1c8`, a disposable repository
+`.worktrees/lynx-fail-rows/emu/frameworks-base`), after `PSP-006` and these rows failed on `lynx` `2026122701`.
+
+| Patch | Row | Change |
+| --- | --- | --- |
+| `frameworks-base/0132` | `PSP-040` | Do Not Disturb access and its rules are cleared only for the user that the app left; upstream cleared them for the owner too. |
+| `frameworks-base/0133` | `PSP-041` | The app-op service makes no entry for a user that does not have the app. |
+| `frameworks-base/0134` | `PSP-042` | The Compartments files are written again after a removal, also when the removed user or app had no setting of its own. |
+| `frameworks-base/0135` | `PSP-043` | No registered-services cache is written for a user that is being removed. |
+
+`typecheck-duress-frameworks.sh` ends `typecheck: OK` and fails with a planted error `[measured]` 2026-12-27. The device
+rows have not run, not landed, not built. Read once by one reader, which reported nothing on them.

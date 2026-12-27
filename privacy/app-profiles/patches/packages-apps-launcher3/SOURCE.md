@@ -1,7 +1,7 @@
 # App Profiles — `packages/apps/Launcher3` patches
 
-**Tree state (2026-12-27):** every patch file of this folder is on the build tree of the phones and in `lynx` image
-`2026122701`; a "not landed" below states the day it was written. What a tree or an image holds is read with
+**Tree state (2026-12-27):** every patch file of this folder up to `0006` is on the build tree of the phones and in `lynx`
+image `2026122701`; `0007` is on no tree. A "not landed" below states the day it was written. What a tree or an image holds is read with
 `tools/docs/image-contents.py` of `oblivios-foundation`.
 
 Base repository: `packages/apps/Launcher3`
@@ -18,7 +18,7 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`), ADR-456 (`2026-12-15-setup-s
 | `0004-profile-badge-in-recents-and-taskbar.patch` | Task 10 | `TaskIconCache` puts the profile badge on the icons of running apps and rebuilds an entry whose profile name or badge changed; `IconLabelUtil` speaks a profile's task as `<profile> <app>` in place of the badge label of its user type; the icon that flies into split screen keeps the badge. A `Task` that already holds an icon keeps it until Recents drops it. Notification bubbles are not changed. Base `1ead351e9b`. Written 2026-12-24. Type-checked 2026-12-25 against the emulator build's jars with a planted-error control, tests excluded. Landed on the emulator tree on 2026-12-25 (head `bb4343dd68b`); not built, not run. |
 | `0005-profile-actions-in-taskbar-and-recents.patch` | Task 10 | The three profile actions are generic methods of `SystemShortcut`, admit a Recents task (`ITEM_TYPE_TASK`) and are listed by the taskbar's menu and by `TaskShortcutFactory.APP_PROFILES`. Written 2026-12-24. Type-checked 2026-12-25 against the emulator build's jars with a planted-error control, tests excluded. Landed on the emulator tree on 2026-12-25 (head `bb4343dd68b`); not built, not run. |
 | `0006-test-labels-badge-and-drawer.patch` | Task 10 tests | `AppProfilesTest` (launcher label, spoken label), one case in `AppGrouperTest`, and the seam `AppProfiles.setProfilesForTest`. Written 2026-12-24. Landed on the emulator tree on 2026-12-25 (head `bb4343dd68b`); not compiled, not run. |
-| `0007-profiles-in-app-drawer.patch` | `PRF-039` | The main list of the app drawer also takes the app of each profile (`AppProfiles.profileOf`); it took only the apps of the launcher's own user. Written 2026-12-27 on `3f29651aa7bf`. Not type-checked, no test, not landed, not built. |
+| `0007-profiles-in-app-drawer.patch` | `PRF-039` | The main list of the app drawer also takes the app of each profile (`AppProfiles.profileOf`); it took only the apps of the launcher's own user. Written 2026-12-27 on `3f29651aa7bf`. `javac` against the emulator build's jars adds no error and finds a planted one (2026-12-27); no test, not landed, not built. |
 
 A slot user stays `UserType.MAIN` in `UserCache`, so the stock clone or work badge is never drawn on a profile and no
 site that tests `isCloned` or `isWork` changes; the badge is decided by the profile list and not by the user type. The

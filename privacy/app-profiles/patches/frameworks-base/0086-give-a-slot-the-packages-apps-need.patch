@@ -1,0 +1,391 @@
+From a1c41eba1e41e1aec30082a5e454f154186dc4da Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 21:15:24 +0100
+Subject: [PATCH] fix: give a slot the system packages an app needs (PRF-033,
+ PRF-035, PRF-038, PRF-040, PRF-041, PRF-042)
+
+The allowlist of a slot held seven packages: Play clients died without the compatibility library, NFC crashed for the slot user, and download, calendar, call log, dictionary, certificate and speech calls found nothing (ADR-545). The contacts and telephony packages run only the call log and the message stores, which a slot gets as its own instances like the decoy; the other telephony providers are single-user and would be the owner's. A slot whose components cannot be disabled is not started. SMS is off in a slot until the owner turns it on for it.
+
+No host test reaches the service; the runs are the matrix rows.
+
+Consumers: hasOwnInstance is read by ProviderMap.lookup and by ContentProviderHelper wherever a provider would be taken as a singleton. createAppSlotUser and startAndUnlockSlotUser of the controller ports keep their results; startSlots passes over a slot that is refused. installAllowlistedSystemPackages gives the new packages to existing slots at the first boot of an update. isDecoyCaller of MmsServiceBroker is renamed to hasOwnMessageStore with its callers.
+Same pattern: IccSmsInterfaceManager keeps a decoy check of its own in frameworks/opt/telephony, fixed in that project.
+Doors: the four message providers, the stored-message calls of MmsServiceBroker, the SMS app operations through DISALLOW_SMS.
+Kept: the restriction and the slot's setting oblivios_slot_sms_default_set, both kept by the system over a restart and gone with the user.
+Failures: a component that stays enabled stops the slot from starting, and removes a slot that is being made.
+States: new slot, existing slot after an update, running, removed.
+---
+ .../com/android/server/MmsServiceBroker.java  | 28 +++---
+ .../com/android/server/am/ProviderMap.java    |  8 +-
+ .../appprofiles/AppProfilesService.java       | 99 +++++++++++++++----
+ .../server/pm/UserSystemPackageInstaller.java | 18 +++-
+ 4 files changed, 118 insertions(+), 35 deletions(-)
+
+diff --git a/services/core/java/com/android/server/MmsServiceBroker.java b/services/core/java/com/android/server/MmsServiceBroker.java
+index ea3f7e7..db6a477 100644
+--- a/services/core/java/com/android/server/MmsServiceBroker.java
++++ b/services/core/java/com/android/server/MmsServiceBroker.java
+@@ -305,13 +305,15 @@ public class MmsServiceBroker extends SystemService {
+ 
+     /**
+      * ObliviOS (ADR-423): the stored-message calls and the auto-persist switch act on the owner's
+-     * store, whoever calls; the MMS service sees only this process as their caller.
++     * store, whoever calls; the MMS service sees only this process as their caller. A decoy and a
++     * slot (ADR-545) have a store of their own, so they are refused.
+      */
+-    private static boolean isDecoyCaller() {
++    private static boolean hasOwnMessageStore() {
+         final UserInfo user = LocalServices.getService(UserManagerInternal.class)
+                 .getUserInfo(UserHandle.getCallingUserId());
+         return user != null
+-                && UserManager.USER_TYPE_FULL_OBLIVIOS_DECOY.equals(user.userType);
++                && (UserManager.USER_TYPE_FULL_OBLIVIOS_DECOY.equals(user.userType)
++                        || user.isAppSlotProfile());
+     }
+ 
+     private AppOpsManager getAppOpsManager() {
+@@ -407,7 +409,7 @@ public class MmsServiceBroker extends SystemService {
+                 long timestampMillis, boolean seen, boolean read) throws RemoteException {
+             if (getAppOpsManager().noteOp(AppOpsManager.OP_WRITE_SMS, Binder.getCallingUid(),
+                     callingPkg, null, null) != AppOpsManager.MODE_ALLOWED
+-                    || isDecoyCaller()) { // ADR-423
++                    || hasOwnMessageStore()) { // ADR-423
+                 // Silently fail AppOps failure due to not being the default SMS app
+                 // while writing the TelephonyProvider
+                 return FAKE_SMS_SENT_URI;
+@@ -422,7 +424,7 @@ public class MmsServiceBroker extends SystemService {
+                 throws RemoteException {
+             if (getAppOpsManager().noteOp(AppOpsManager.OP_WRITE_SMS, Binder.getCallingUid(),
+                     callingPkg, null, null) != AppOpsManager.MODE_ALLOWED
+-                    || isDecoyCaller()) { // ADR-423
++                    || hasOwnMessageStore()) { // ADR-423
+                 // Silently fail AppOps failure due to not being the default SMS app
+                 // while writing the TelephonyProvider
+                 return FAKE_MMS_SENT_URI;
+@@ -436,7 +438,7 @@ public class MmsServiceBroker extends SystemService {
+                 throws RemoteException {
+             if (getAppOpsManager().noteOp(AppOpsManager.OP_WRITE_SMS, Binder.getCallingUid(),
+                     callingPkg, null, null) != AppOpsManager.MODE_ALLOWED
+-                    || isDecoyCaller()) { // ADR-423
++                    || hasOwnMessageStore()) { // ADR-423
+                 return false;
+             }
+             return getServiceGuarded().deleteStoredMessage(callingPkg, messageUri);
+@@ -447,7 +449,7 @@ public class MmsServiceBroker extends SystemService {
+                 throws RemoteException {
+             if (getAppOpsManager().noteOp(AppOpsManager.OP_WRITE_SMS, Binder.getCallingUid(),
+                     callingPkg, null, null) != AppOpsManager.MODE_ALLOWED
+-                    || isDecoyCaller()) { // ADR-423
++                    || hasOwnMessageStore()) { // ADR-423
+                 return false;
+             }
+             return getServiceGuarded().deleteStoredConversation(callingPkg, conversationId);
+@@ -458,7 +460,7 @@ public class MmsServiceBroker extends SystemService {
+                 ContentValues statusValues) throws RemoteException {
+             if (getAppOpsManager().noteOp(AppOpsManager.OP_WRITE_SMS, Binder.getCallingUid(),
+                     callingPkg, null, null) != AppOpsManager.MODE_ALLOWED
+-                    || isDecoyCaller()) { // ADR-423
++                    || hasOwnMessageStore()) { // ADR-423
+                 return false;
+             }
+             return getServiceGuarded()
+@@ -470,7 +472,7 @@ public class MmsServiceBroker extends SystemService {
+                 boolean archived) throws RemoteException {
+             if (getAppOpsManager().noteOp(AppOpsManager.OP_WRITE_SMS, Binder.getCallingUid(),
+                     callingPkg, null, null) != AppOpsManager.MODE_ALLOWED
+-                    || isDecoyCaller()) { // ADR-423
++                    || hasOwnMessageStore()) { // ADR-423
+                 return false;
+             }
+             return getServiceGuarded()
+@@ -482,7 +484,7 @@ public class MmsServiceBroker extends SystemService {
+                 throws RemoteException {
+             if (getAppOpsManager().noteOp(AppOpsManager.OP_WRITE_SMS, Binder.getCallingUid(),
+                     callingPkg, null, null) != AppOpsManager.MODE_ALLOWED
+-                    || isDecoyCaller()) { // ADR-423
++                    || hasOwnMessageStore()) { // ADR-423
+                 // Silently fail AppOps failure due to not being the default SMS app
+                 // while writing the TelephonyProvider
+                 return FAKE_SMS_DRAFT_URI;
+@@ -495,7 +497,7 @@ public class MmsServiceBroker extends SystemService {
+                 Uri contentUri) throws RemoteException {
+             if (getAppOpsManager().noteOp(AppOpsManager.OP_WRITE_SMS, Binder.getCallingUid(),
+                     callingPkg, null, null) != AppOpsManager.MODE_ALLOWED
+-                    || isDecoyCaller()) { // ADR-423
++                    || hasOwnMessageStore()) { // ADR-423
+                 // Silently fail AppOps failure due to not being the default SMS app
+                 // while writing the TelephonyProvider
+                 return FAKE_MMS_DRAFT_URI;
+@@ -509,7 +511,7 @@ public class MmsServiceBroker extends SystemService {
+                 Bundle configOverrides, PendingIntent sentIntent) throws RemoteException {
+             if (getAppOpsManager().noteOp(AppOpsManager.OP_SEND_SMS, Binder.getCallingUid(),
+                     callingPkg, null, null) != AppOpsManager.MODE_ALLOWED
+-                    || isDecoyCaller()) { // ADR-423: the message uri is read in the owner's store
++                    || hasOwnMessageStore()) { // ADR-423: the message uri is read in the owner's store
+                 return;
+             }
+             getServiceGuarded().sendStoredMessage(subId, callingPkg, messageUri, configOverrides,
+@@ -520,7 +522,7 @@ public class MmsServiceBroker extends SystemService {
+         public void setAutoPersisting(String callingPkg, boolean enabled) throws RemoteException {
+             if (getAppOpsManager().noteOp(AppOpsManager.OP_WRITE_SMS, Binder.getCallingUid(),
+                     callingPkg, null, null) != AppOpsManager.MODE_ALLOWED
+-                    || isDecoyCaller()) { // ADR-423
++                    || hasOwnMessageStore()) { // ADR-423
+                 return;
+             }
+             getServiceGuarded().setAutoPersisting(callingPkg, enabled);
+diff --git a/services/core/java/com/android/server/am/ProviderMap.java b/services/core/java/com/android/server/am/ProviderMap.java
+index 5e581b3..b85c43a 100644
+--- a/services/core/java/com/android/server/am/ProviderMap.java
++++ b/services/core/java/com/android/server/am/ProviderMap.java
+@@ -91,7 +91,10 @@ public final class ProviderMap {
+         return getProvidersByName(userId).get(name);
+     }
+ 
+-    /** ObliviOS (ADR-423): whether this user runs an instance of its own of a singleton. */
++    /**
++     * ObliviOS (ADR-423): whether this user runs an instance of its own of a singleton. The decoy and
++     * a slot (ADR-545) do for the message stores, so that neither is given the owner's.
++     */
+     static boolean hasOwnInstance(ProviderInfo info, int userId) {
+         if (userId <= UserHandle.USER_SYSTEM
+                 || !DecoyProviderRouting.isMessageStore(info.packageName, info.name)) {
+@@ -100,7 +103,8 @@ public final class ProviderMap {
+         final UserInfo user =
+                 LocalServices.getService(UserManagerInternal.class).getUserInfo(userId);
+         return user != null
+-                && UserManager.USER_TYPE_FULL_OBLIVIOS_DECOY.equals(user.userType);
++                && (UserManager.USER_TYPE_FULL_OBLIVIOS_DECOY.equals(user.userType)
++                        || user.isAppSlotProfile());
+     }
+ 
+     ContentProviderRecord getProviderByClass(ComponentName name) {
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index adca35b..c1ab19b 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -11,6 +11,7 @@ import android.app.appprofiles.IAppProfilesService;
+ import android.app.appprofiles.SlotInfo;
+ import android.content.BroadcastReceiver;
+ import android.content.ComponentName;
++import android.content.ContentResolver;
+ import android.content.Context;
+ import android.content.Intent;
+ import android.content.IntentFilter;
+@@ -37,6 +38,7 @@ import android.os.ShellCallback;
+ import android.os.ShellCommand;
+ import android.os.UserHandle;
+ import android.os.UserManager;
++import android.provider.Settings;
+ import android.util.AtomicFile;
+ import android.util.Slog;
+ 
+@@ -50,6 +52,7 @@ import com.android.server.appprofiles.AppProfilesStore.AppProfileRecord;
+ import com.android.server.appprofiles.AppProfilesStore.SlotRecord;
+ import com.android.server.pm.UserManagerInternal;
+ 
++import java.util.concurrent.ConcurrentHashMap;
+ import java.util.concurrent.CountDownLatch;
+ import java.util.concurrent.TimeUnit;
+ import java.util.concurrent.atomic.AtomicInteger;
+@@ -83,6 +86,30 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+     private static final String SETTINGS_PACKAGE = "com.android.settings";
+     private static final long PACKAGE_DELETE_TIMEOUT_MS = 15_000L;
+ 
++    /**
++     * ObliviOS (AP-REV-15, ADR-545): packages that a slot has for a part of what they are. Every component
++     * of them that is not named here is disabled in the slot. Settings is only the target of the owner's
++     * {@code createContextAsUser} (AP-03). The contacts package gives a slot a call log of its own and no
++     * contacts store, the owner's contacts are read instead. The telephony package gives it a message
++     * store of its own ({@code ProviderMap.hasOwnInstance}) and none of the radio's providers, which a
++     * slot would get as the owner's instance.
++     */
++    private static final Map<String, Set<String>> SLOT_COMPONENTS = Map.of(
++            SETTINGS_PACKAGE, Set.of(),
++            "com.android.providers.contacts",
++            Set.of("com.android.providers.contacts.CallLogProvider"),
++            "com.android.providers.telephony", Set.of(
++                    "com.android.providers.telephony.MmsProvider",
++                    "com.android.providers.telephony.MmsSmsProvider",
++                    "com.android.providers.telephony.SmsChangesProvider",
++                    "com.android.providers.telephony.SmsProvider"));
++
++    /** Secure setting of a slot user: its SMS restriction was given its closed default once. */
++    private static final String SETTING_SMS_DEFAULT_SET = "oblivios_slot_sms_default_set";
++
++    /** Slots in which a component that a slot must not have may be enabled: they are not started. */
++    private final Set<Integer> mUnrestrictedSlots = ConcurrentHashMap.newKeySet();
++
+     private static final String[] GMS_PACKAGES = new String[] {
+             PackageId.GSF_NAME,
+             PackageId.GMS_CORE_NAME,
+@@ -178,58 +205,87 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+             } catch (RemoteException e) {
+                 Slog.w(TAG, "Failed to install Settings into existing slot " + slotUserId, e);
+             }
+-            disableSettingsInSlot(slotUserId);
++            restrictSlotPackages(slotUserId);
++            closeSmsOnce(slotUserId);
+         }
+     }
+ 
+     /**
+-     * ObliviOS (AP-REV-15): Settings shares the system uid, so its copy in a slot is there only as the target of the
+-     * owner's {@code createContextAsUser} (AP-03), which reads the application info and no component state. Every
+-     * component (activities with their aliases, services, receivers, providers) is disabled in the slot, so a slot app
+-     * can start, bind, query or send to none of them. Components and not the package: Settings is a required package
+-     * ({@code system-required-packages.xml}) and the package manager refuses to disable one as a whole. Read again at
+-     * every boot, so a component that an update adds is disabled too.
++     * Disables in a slot every component that {@link #SLOT_COMPONENTS} does not name. Components and not the
++     * package: Settings is a required package ({@code system-required-packages.xml}) and the package manager
++     * refuses to disable one as a whole. Read again at every boot, so a component that an update adds is
++     * disabled too.
+      *
+-     * @return false when a component of Settings in the slot may still be enabled
++     * @return false when a component that a slot must not have may still be enabled in this one
+      */
+-    private boolean disableSettingsInSlot(int slotUserId) {
++    private boolean restrictSlotPackages(int slotUserId) {
++        boolean restricted = true;
++        for (Map.Entry<String, Set<String>> kept : SLOT_COMPONENTS.entrySet()) {
++            restricted &= disableInSlot(kept.getKey(), kept.getValue(), slotUserId);
++        }
++        if (restricted) {
++            mUnrestrictedSlots.remove(slotUserId);
++        } else {
++            mUnrestrictedSlots.add(slotUserId);
++        }
++        return restricted;
++    }
++
++    private boolean disableInSlot(String packageName, Set<String> kept, int slotUserId) {
+         final IPackageManager ipm = AppGlobals.getPackageManager();
+         try {
+-            final PackageInfo info = ipm.getPackageInfo(SETTINGS_PACKAGE,
++            final PackageInfo info = ipm.getPackageInfo(packageName,
+                     PackageManager.GET_ACTIVITIES | PackageManager.GET_SERVICES
+                             | PackageManager.GET_RECEIVERS | PackageManager.GET_PROVIDERS
+                             | PackageManager.MATCH_DISABLED_COMPONENTS, slotUserId);
+             if (info == null) {
+-                Slog.w(TAG, "Settings is not installed in slot " + slotUserId);
++                Slog.w(TAG, packageName + " is not installed in slot " + slotUserId);
+                 return true;
+             }
+             final List<PackageManager.ComponentEnabledSetting> settings = new ArrayList<>();
+-            addDisabled(settings, info.activities);
+-            addDisabled(settings, info.services);
+-            addDisabled(settings, info.receivers);
+-            addDisabled(settings, info.providers);
++            addDisabled(settings, packageName, kept, info.activities);
++            addDisabled(settings, packageName, kept, info.services);
++            addDisabled(settings, packageName, kept, info.receivers);
++            addDisabled(settings, packageName, kept, info.providers);
+             if (!settings.isEmpty()) {
+                 ipm.setComponentEnabledSettings(settings, slotUserId, mContext.getPackageName());
+             }
+             return true;
+         } catch (RemoteException | IllegalArgumentException | SecurityException e) {
+-            Slog.e(TAG, "Failed to disable Settings in slot " + slotUserId, e);
++            Slog.e(TAG, "Failed to disable " + packageName + " in slot " + slotUserId, e);
+             return false;
+         }
+     }
+ 
+     private static void addDisabled(List<PackageManager.ComponentEnabledSetting> out,
+-            @Nullable ComponentInfo[] components) {
++            String packageName, Set<String> kept, @Nullable ComponentInfo[] components) {
+         if (components == null) {
+             return;
+         }
+         for (ComponentInfo c : components) {
++            if (kept.contains(c.name)) {
++                continue;
++            }
+             out.add(new PackageManager.ComponentEnabledSetting(
+-                    new ComponentName(SETTINGS_PACKAGE, c.name),
++                    new ComponentName(packageName, c.name),
+                     PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP));
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-545): a slot sends and receives no SMS until the owner turns that on for it, which
++     * lifts the restriction on the profile page. Given once, so that the owner's choice stays.
++     */
++    private void closeSmsOnce(int slotUserId) {
++        final ContentResolver resolver = mContext.getContentResolver();
++        if (Settings.Secure.getIntForUser(resolver, SETTING_SMS_DEFAULT_SET, 0, slotUserId) == 1) {
++            return;
++        }
++        mContext.getSystemService(UserManager.class).setUserRestriction(
++                UserManager.DISALLOW_SMS, true, UserHandle.of(slotUserId));
++        Settings.Secure.putIntForUser(resolver, SETTING_SMS_DEFAULT_SET, 1, slotUserId);
++    }
++
+     private void registerSlotPackageRemovalReceiver() {
+         final IntentFilter filter = new IntentFilter(Intent.ACTION_PACKAGE_REMOVED);
+         filter.addDataScheme("package");
+@@ -626,11 +682,12 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+                 if (info == null) {
+                     return -1;
+                 }
+-                if (!disableSettingsInSlot(info.id)) {
++                if (!restrictSlotPackages(info.id)) {
+                     // AP-REV-15: fail closed; the user is not started yet, so nothing of it has run.
+                     stopAndRemoveSlotUser(info.id);
+                     return -1;
+                 }
++                closeSmsOnce(info.id);
+                 return info.id;
+             } catch (UserManager.CheckedUserOperationException e) {
+                 Slog.w(TAG, "createAppSlotUser failed", e);
+@@ -640,6 +697,10 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+ 
+         @Override
+         public boolean startAndUnlockSlotUser(int slotUserId) {
++            if (mUnrestrictedSlots.contains(slotUserId)) {
++                Slog.e(TAG, "not starting slot " + slotUserId + ": its components are not restricted");
++                return false;
++            }
+             try {
+                 // Visible with its parent (PRF-022): a profile started in the background is not
+                 // visible, and the activity starter refuses to resume an activity of a user that
+diff --git a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
+index 561310a..eef39ab 100644
+--- a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
++++ b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
+@@ -524,6 +524,11 @@ class UserSystemPackageInstaller {
+      * process (SystemUI's BootReceiver is systemUserOnly, BroadcastSkipPolicy skips manifest
+      * broadcasts to Settings in APP_SLOT users, every Settings component is disabled in slots
+      * (AP-REV-15), and OomAdjuster kills cached-empty system processes of a slot).
++     *
++     * <p>The rest is what an app in a slot needs to run (ADR-545): the Google Play compatibility
++     * layer, NFC, downloads, certificates and speech output, and a calendar, call log, message store
++     * and user dictionary of the slot's own. Of the contacts and telephony packages only the
++     * components that AppProfilesService names run in a slot.
+      */
+     @VisibleForTesting
+     static final Set<String> APP_SLOT_ALLOWLIST = Set.of(
+@@ -533,7 +538,18 @@ class UserSystemPackageInstaller {
+             "com.android.permissioncontroller",
+             "com.android.intentresolver",
+             "com.android.systemui",
+-            "com.android.settings");
++            "com.android.settings",
++            "app.grapheneos.gmscompat",
++            "app.grapheneos.gmscompat.config",
++            "app.grapheneos.gmscompat.lib",
++            "app.grapheneos.speechservices",
++            "com.android.keychain",
++            "com.android.nfc",
++            "com.android.providers.calendar",
++            "com.android.providers.contacts",
++            "com.android.providers.downloads",
++            "com.android.providers.telephony",
++            "com.android.providers.userdictionary");
+ 
+     @VisibleForTesting
+     static @NonNull Set<String> resolveAppSlotAllowlist() {
+-- 
+2.47.3
+

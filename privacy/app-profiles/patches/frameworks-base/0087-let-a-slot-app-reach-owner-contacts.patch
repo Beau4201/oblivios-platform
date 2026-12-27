@@ -1,0 +1,84 @@
+From bfd38af19f5ea3d8cabcbc2c56dead66e3fec077 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 21:16:49 +0100
+Subject: [PATCH] fix: let a slot app reach the owner's contacts (PRF-034,
+ PRF-036)
+
+The redirect to the parent was taken only while the parent's contacts provider was published, and the provider refused a slot caller, as only the media authority is shared across users. The redirect now also holds for an unpublished provider, and an app slot passes the check of the contacts authorities. Writes stay refused by the contacts provider.
+
+No host test reaches the two classes; the runs are the matrix rows.
+
+Consumers: providesContacts is read by isContentRedirectionAllowedForUser only, which checkUser and the check of a user id in a uri call. isAppSlotProfile of UserInfo reads the user type. checkAssociationAndPermissionLocked gets checkCrossUser, which is true for every provider looked up in the calling user, as before.
+Same pattern: the media authority takes the same two paths and gains the unpublished case.
+Doors: every call of the contacts and contact-scopes providers passes checkUser; insert, update, delete, bulkInsert, call and a writing openAssetFile are refused by areContactWritesEnabled.
+Failures: no parent or no user record answers false.
+---
+ core/java/android/content/ContentProvider.java    | 15 +++++++++++++++
+ .../android/server/am/ContentProviderHelper.java  | 15 +++++++++++++--
+ 2 files changed, 28 insertions(+), 2 deletions(-)
+
+diff --git a/core/java/android/content/ContentProvider.java b/core/java/android/content/ContentProvider.java
+index c27ba34..9b5d85b 100644
+--- a/core/java/android/content/ContentProvider.java
++++ b/core/java/android/content/ContentProvider.java
+@@ -960,9 +960,24 @@ public abstract class ContentProvider implements ContentInterface, ComponentCall
+             mUsersRedirectedToOwnerForMedia.put(incomingUserId, false);
+             return false;
+         }
++        // ObliviOS (ADR-545): an app in a slot reads the contacts of its owner, and the contacts
++        // provider refuses its writes. Not cached: the id of a removed slot can name another user.
++        if (providesContacts()) {
++            final UserManager um = mContext.getSystemService(UserManager.class);
++            final android.content.pm.UserInfo info = um.getUserInfo(incomingUserId);
++            return info != null && info.isAppSlotProfile()
++                    && myUserHandle().equals(um.getProfileParent(UserHandle.of(incomingUserId)));
++        }
+         return false;
+     }
+ 
++    private boolean providesContacts() {
++        return ContactsContract.AUTHORITY.equals(mAuthority)
++                || ContactScopesApi.SCOPED_CONTACTS_PROVIDER_AUTHORITY.equals(mAuthority)
++                || (mAuthorities != null
++                        && Arrays.asList(mAuthorities).contains(ContactsContract.AUTHORITY));
++    }
++
+     /**
+      * Verify that calling app holds both the given permission and any app-op
+      * associated with that permission.
+diff --git a/services/core/java/com/android/server/am/ContentProviderHelper.java b/services/core/java/com/android/server/am/ContentProviderHelper.java
+index 3d38733..e6f1d61 100644
+--- a/services/core/java/com/android/server/am/ContentProviderHelper.java
++++ b/services/core/java/com/android/server/am/ContentProviderHelper.java
+@@ -264,6 +264,17 @@ public class ContentProviderHelper {
+                     }
+                 }
+             }
++            // ObliviOS (ADR-545): the redirect to the parent also holds while the parent's provider
++            // is not published. It was looked for in the profile itself, which has none, so a slot
++            // app lost the contacts until something else had started them (PRF-034, PRF-036).
++            if (cpr == null && isMediaSharedWithParent
++                    && isAuthorityRedirectedForCloneProfileCached(name)) {
++                final int parentId = umInternal.getProfileParentId(userId);
++                if (parentId != userId && parentId >= UserHandle.USER_SYSTEM) {
++                    userId = parentId;
++                    checkCrossUser = false;
++                }
++            }
+ 
+             ProcessRecord dyingProc = null;
+             if (cpr != null && cpr.mProc != null) {
+@@ -417,8 +428,8 @@ public class ContentProviderHelper {
+                 cpi.applicationInfo = mService.getAppInfoForUser(cpi.applicationInfo, userId);
+                 checkTime(startTime, "getContentProviderImpl: got app info for user");
+ 
+-                checkAssociationAndPermissionLocked(r, cpi, callingUid, userId, !singleton,
+-                        name, startTime);
++                checkAssociationAndPermissionLocked(r, cpi, callingUid, userId,
++                        checkCrossUser && !singleton, name, startTime);
+ 
+                 if (!mService.mProcessesReady && !cpi.processName.equals("system")) {
+                     // If this content provider does not run in the system
+-- 
+2.47.3
+

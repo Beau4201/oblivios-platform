@@ -1,0 +1,137 @@
+From cfda55c0246960162108d02a1bb830385537c97f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 21:25:31 +0100
+Subject: [PATCH] feat: let the owner turn SMS on for an app profile (PRF-041)
+
+A new slot gets the no-SMS restriction, as a slot reads nothing of the owner's SMS. The profile page has a switch that lifts it for that slot, with what it gives away in the summary: an allowed app of the slot receives the incoming texts.
+
+No host test reaches the page; the run is matrix row PRF-041.
+
+Consumers: the DISALLOW_SMS restriction of the slot user, which the telephony stack and the app ops read; the slot reader of the service creates it once per slot.
+Same pattern: the other switches of this page go through change(), as this one does.
+Doors: the switch writes one restriction of one slot user.
+Kept: the restriction is kept by the user manager across restarts and goes with the slot user.
+Failures: a failed write shows the toast and the page reads the state again.
+---
+ res/values-nl/strings_app_profiles.xml        |  5 +++
+ res/values/strings_app_profiles.xml           |  5 +++
+ .../appprofiles/EditAppProfileActivity.java   | 43 +++++++++++++++++++
+ 3 files changed, 53 insertions(+)
+
+diff --git a/res/values-nl/strings_app_profiles.xml b/res/values-nl/strings_app_profiles.xml
+index add9461..e3f6994 100644
+--- a/res/values-nl/strings_app_profiles.xml
++++ b/res/values-nl/strings_app_profiles.xml
+@@ -115,6 +115,11 @@
+     <string name="app_profile_play_off_shared">Uit. Geldt ook voor <xliff:g id="names">%1$s</xliff:g>, die de ruimte deelt.</string>
+     <string name="app_profile_play_on_shared">Aan. Geldt ook voor <xliff:g id="names">%1$s</xliff:g>, die de ruimte deelt.</string>
+     <string name="app_profile_play_failed">Google Play kon voor dit profiel niet worden gewijzigd.</string>
++    <string name="app_profile_sms_title">Sms</string>
++    <string name="app_profile_sms_off">Uit. Dit profiel ontvangt en verstuurt geen sms\'jes.</string>
++    <string name="app_profile_sms_on">Aan. Een app die je dit toestaat, krijgt je binnenkomende sms\'jes, ook inlogcodes.</string>
++    <string name="app_profile_sms_off_shared">Uit. Geldt ook voor <xliff:g id="names">%1$s</xliff:g>, die de ruimte deelt.</string>
++    <string name="app_profile_sms_on_shared">Aan, ook voor <xliff:g id="names">%1$s</xliff:g>. Een app die je dit toestaat, krijgt je binnenkomende sms\'jes, ook inlogcodes.</string>
+     <string name="app_profile_delete_title">Profiel verwijderen</string>
+     <string name="app_profile_delete_summary">Wist deze kopie, het account en de app-gegevens</string>
+     <string name="app_profile_shares_space">Het deelt één ruimte met <xliff:g id="names">%1$s</xliff:g>.</string>
+diff --git a/res/values/strings_app_profiles.xml b/res/values/strings_app_profiles.xml
+index a4063d9..5a4fd6f 100644
+--- a/res/values/strings_app_profiles.xml
++++ b/res/values/strings_app_profiles.xml
+@@ -122,6 +122,11 @@
+     <string name="app_profile_play_off_shared">Off. Also changes <xliff:g id="names">%1$s</xliff:g>, which shares its space.</string>
+     <string name="app_profile_play_on_shared">On. Also changes <xliff:g id="names">%1$s</xliff:g>, which shares its space.</string>
+     <string name="app_profile_play_failed">Google Play could not be changed for this profile.</string>
++    <string name="app_profile_sms_title">SMS</string>
++    <string name="app_profile_sms_off">Off. This profile receives and sends no texts.</string>
++    <string name="app_profile_sms_on">On. An app you allow gets your incoming texts, also sign-in codes.</string>
++    <string name="app_profile_sms_off_shared">Off. Also for <xliff:g id="names">%1$s</xliff:g>, which shares its space.</string>
++    <string name="app_profile_sms_on_shared">On, also for <xliff:g id="names">%1$s</xliff:g>. An app you allow gets your incoming texts, also sign-in codes.</string>
+     <string name="app_profile_delete_title">Delete profile</string>
+     <string name="app_profile_delete_summary">Erases this copy, its account and its app data</string>
+     <string name="app_profile_shares_space">It shares one space with <xliff:g id="names">%1$s</xliff:g>.</string>
+diff --git a/src/com/android/settings/appprofiles/EditAppProfileActivity.java b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
+index b9c143e..e523920 100644
+--- a/src/com/android/settings/appprofiles/EditAppProfileActivity.java
++++ b/src/com/android/settings/appprofiles/EditAppProfileActivity.java
+@@ -13,6 +13,7 @@ import android.content.Intent;
+ import android.ext.cscopes.ContactScopesApi;
+ import android.os.Bundle;
+ import android.os.UserHandle;
++import android.os.UserManager;
+ import android.text.TextUtils;
+ import android.util.Log;
+ import android.widget.ImageView;
+@@ -67,6 +68,8 @@ public class EditAppProfileActivity extends AppProfilesPageActivity {
+         SlotInfo slot;
+         /** The other profiles of the slot, by their names, "Testing Mail". */
+         List<String> neighbours = List.of();
++        /** Whether apps of the slot may get SMS. A new slot may not (ADR-547). */
++        boolean sms;
+ 
+         static Page read(Context ctx, long profileId) {
+             Page page = new Page();
+@@ -106,6 +109,8 @@ public class EditAppProfileActivity extends AppProfilesPageActivity {
+                 }
+             }
+             page.neighbours = names;
++            page.sms = !ctx.getSystemService(UserManager.class)
++                    .hasUserRestriction(UserManager.DISALLOW_SMS, UserHandle.of(own.slotUserId));
+             return page;
+         }
+     }
+@@ -169,6 +174,7 @@ public class EditAppProfileActivity extends AppProfilesPageActivity {
+             access.addPreference(row(icon(R.drawable.ic_app_profile_badge_10),
+                     getText(R.string.app_profile_contacts_title), getText(R.string.app_profile_contacts_choose),
+                     () -> openContactScopes(p)));
++            access.addPreference(smsRow(ctx, p.slotUserId, page.sms, page.neighbours));
+             access.addPreference(row(icon(R.drawable.ic_info_outline_24dp), getText(R.string.app_profile_app_info),
+                     getText(R.string.app_profile_app_info_summary),
+                     () -> SpaActivity.startSpaActivity(requireContext(),
+@@ -259,6 +265,43 @@ public class EditAppProfileActivity extends AppProfilesPageActivity {
+             return play;
+         }
+ 
++        /**
++         * ObliviOS (ADR-547): SMS is off for a slot until the owner turns it on. It is a restriction of
++         * the slot user, so it holds for every app of the slot.
++         */
++        private SwitchPreferenceCompat smsRow(Context ctx, int slotUserId, boolean allowed,
++                List<String> neighbours) {
++            SwitchPreferenceCompat sms = new SwitchPreferenceCompat(ctx);
++            sms.setPersistent(false);
++            sms.setIcon(icon(R.drawable.ic_sms));
++            sms.setTitle(R.string.app_profile_sms_title);
++            if (neighbours.isEmpty()) {
++                sms.setSummaryOff(R.string.app_profile_sms_off);
++                sms.setSummaryOn(R.string.app_profile_sms_on);
++            } else {
++                sms.setSummaryOff(getString(R.string.app_profile_sms_off_shared, join(neighbours)));
++                sms.setSummaryOn(getString(R.string.app_profile_sms_on_shared, join(neighbours)));
++            }
++            sms.setChecked(allowed);
++            sms.setEnabled(!mChanging);
++            final UserManager um = ctx.getSystemService(UserManager.class);
++            sms.setOnPreferenceChangeListener((preference, value) -> {
++                final boolean on = (Boolean) value;
++                preference.setEnabled(false);
++                change(() -> {
++                    try {
++                        um.setUserRestriction(UserManager.DISALLOW_SMS, !on, UserHandle.of(slotUserId));
++                        return true;
++                    } catch (RuntimeException e) {
++                        Log.w(TAG, "could not change SMS for a slot", e);
++                        return false;
++                    }
++                }, R.string.app_profile_error_change);
++                return false;
++            });
++            return sms;
++        }
++
+         private void save(String label, int glyph, int color) {
+             final long id = mProfileId;
+             change(() -> {
+-- 
+2.47.3
+

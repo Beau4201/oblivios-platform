@@ -1,0 +1,61 @@
+From 6d4c31ec472478e65003eeb32b87a6a94df33f4f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 21:12:12 +0100
+Subject: [PATCH] fix: give a user without an app no app-op entry (PSP-041)
+
+The package observer and the start-up pass made an entry for every package in every user, so the access file of users 0, 11 and 15 named an app that only Private Space had. A user now gets an entry only where the package is installed or has a stored mode; the pass at boot drops the old empty ones.
+
+No test reaches it on the host; the run is matrix row PSP-041.
+
+Consumers: getOpsLocked and setUidMode make a missing entry, so no reader depends on the eager one. The entries read from the file are trimmed by initializeUidStates afterwards.
+Same pattern: onUserCreated goes through initializePackageUidStateLocked, which has the check.
+---
+ .../android/server/appop/AppOpsService.java   | 20 +++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/services/core/java/com/android/server/appop/AppOpsService.java b/services/core/java/com/android/server/appop/AppOpsService.java
+index 4af9703..e98b8ca 100644
+--- a/services/core/java/com/android/server/appop/AppOpsService.java
++++ b/services/core/java/com/android/server/appop/AppOpsService.java
+@@ -1137,6 +1137,14 @@ public class AppOpsService extends IAppOpsService.Stub {
+             if (isSamplingTarget) {
+                 mRarelyUsedPackages.add(pkgName);
+             }
++            try (PackageManagerLocal.UnfilteredSnapshot snapshot =
++                         getPackageManagerLocal().withUnfilteredSnapshot()) {
++                PackageState packageState = snapshot.getPackageStates().get(pkgName);
++                if (packageState != null
++                        && !hasAppOpsEntry(packageState, UserHandle.getUserId(uid))) {
++                    return;
++                }
++            }
+             UidState uidState = getUidStateLocked(uid, true);
+             if (!uidState.pkgOps.containsKey(pkgName)) {
+                 uidState.pkgOps.put(pkgName,
+@@ -1342,11 +1350,23 @@ public class AppOpsService extends IAppOpsService.Stub {
+         }
+     }
+ 
++    // ObliviOS (ADR-462): a user that does not have the app gets no entry, so that the access
++    // file of a user names no app that only a Private Space or a slot has. A stored mode of the
++    // package in that user still counts. An op that is noted later makes the entry itself.
++    private boolean hasAppOpsEntry(@NonNull PackageState packageState, @UserIdInt int userId) {
++        return packageState.getUserStateOrDefault(userId).isInstalled()
++                || mAppOpsCheckingService.getNonDefaultPackageModes(
++                        packageState.getPackageName(), userId).size() > 0;
++    }
++
+     /*
+       Be careful not to clear any existing data; only want to add objects that don't already exist.
+      */
+     private void initializePackageUidStateLocked(int userId, @NonNull PackageState packageState,
+             @Nullable SparseBooleanArray knownUids) {
++        if (!hasAppOpsEntry(packageState, userId)) {
++            return;
++        }
+         int uid = UserHandle.getUid(userId, packageState.getAppId());
+         if (knownUids != null) {
+             knownUids.put(uid, true);
+-- 
+2.47.3
+

@@ -1,7 +1,7 @@
 # App Profiles — `packages/apps/Settings` patches
 
-**Tree state (2026-12-27):** every patch file of this folder is on the build tree of the phones and in `lynx` image
-`2026122701`; a "not landed" below states the day it was written. What a tree or an image holds is read with
+**Tree state (2026-12-27):** every patch file of this folder up to `0041` is on the build tree of the phones and in `lynx`
+image `2026122701`; `0042` and `0043` are on no tree. A "not landed" below states the day it was written. What a tree or an image holds is read with
 `tools/docs/image-contents.py` of `oblivios-foundation`.
 
 Base repository: `packages/apps/Settings`
@@ -177,6 +177,19 @@ Host test `privacy/app-profiles/settings-apps/test/run.sh <Settings> <frameworks
 code before each patch, `61 of 61` with all of them, and `mutate.py` kills all 101 `[measured]` 2026-12-26 (24 of them with `frameworks-base` `0085`, 77 before it). It has all sets of users with
 the owner, a second user and the decoy in front, the space locked and open. The upstream tests of these pages, which mock `UserManager`,
 were not run: a mock that has no answer for `getUserInfo` now makes that user hidden.
+
+## The pages a slot app opens and the SMS switch: patches `0042` and `0043` (2026-12-27)
+
+Base: `packages/apps/Settings` `47afceed5f83` (emulator tree). They go with `frameworks-base` `0089` (`PRF-043`) and the SMS
+restriction of `0086` (ADR-547).
+
+- `0042` (`PRF-043`): `AppSlotPageActivity`, not exported, opens the owner's Settings page for the app of a slot: app details, app
+  and channel notifications and the permission to install apps. It opens a package only when the slot has it.
+- `0043` (`PRF-041`, ADR-547): a switch on the profile page lifts `DISALLOW_SMS` for the slot user, off until the owner turns it on.
+
+`javac` against the emulator build's jars adds no error and finds a planted one `[measured]` 2026-12-27. No test has run, not
+landed, not built, not seen on a screen. Read once by the reader of the round; open limits are in
+`2026-12-27-app-profiles-lynx-rows-review.md` of the foundation repository.
 
 ## Apply
 

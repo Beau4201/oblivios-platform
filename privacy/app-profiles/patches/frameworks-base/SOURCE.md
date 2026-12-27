@@ -1,7 +1,7 @@
 # App Profiles — `frameworks/base` patches
 
-**Tree state (2026-12-27):** every patch file of this folder is on the build tree of the phones and in `lynx` image
-`2026122701`; a "not landed" below states the day it was written. What a tree or an image holds is read with
+**Tree state (2026-12-27):** every patch file of this folder up to `0085` is on the build tree of the phones and in `lynx`
+image `2026122701`; `0086` to `0094` are on no tree. A "not landed" below states the day it was written. What a tree or an image holds is read with
 `tools/docs/image-contents.py` of `oblivios-foundation`.
 
 Base repository: `frameworks/base` (branch `oblivios-2026110200`)
@@ -97,6 +97,22 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | `0083-name-the-admin-beside-a-hidden-one.patch` | `AP-AUD-78` | Repairs `0081`: beside an admin of the owner with the same rule, a hidden one made the padlock name neither, where it names the owner's without the space. A hidden admin counts only when no other has the rule. Same host test. Not landed, not built. |
 | `0084-hide-a-user-that-went-before-the-rule.patch` | `AP-AUD-80` | Repairs `0078`: `HiddenUsers.hides` answers "hidden" for each id that is not known as shown, also of a user that was removed before the object was made. Negative ids, for all users, are shown. Goes with `packages-apps-settings` `0041`, which keeps the row of the removed users in data use. Same host test. Not landed, not built. |
 | `0085-hide-an-app-that-no-shown-user-has.patch` | `AP-AUD-83` | Repairs `0074`: `HiddenUsers.hidesApp` answers "hidden" for each app that no shown user has. Before it, a hidden user had to be found that has the app, and a user that is being removed is in no list, so its apps stood in the app lists until its packages were gone. An app of the system image stays shown. Same host test. Not landed, not built. |
+| `0086-give-a-slot-the-packages-apps-need.patch` | `PRF-033`, `035`, `038`, `040` to `042` | A slot also gets the NFC, downloads, calendar, keychain, user dictionary, speech, GmsCompat and contacts packages (ADR-545), with the components it must not have disabled; an SMS store of its own, and the MMS routes to the owner's store closed for it. |
+| `0087-let-a-slot-app-reach-owner-contacts.patch` | `PRF-034`, `036` | The owner's contacts provider is looked up in the owner also when it does not run, and a slot passes `ContentProvider.checkUser` for it. |
+| `0088-let-a-slot-app-save-files-and-open-links.patch` | `PRF-037` | A slot has forwarding filters of its own, with `CREATE_DOCUMENT`, `mailto:` and `geo:`. |
+| `0089-open-settings-pages-of-a-slot-app.patch` | `PRF-043` | A listed Settings action from a slot is rewritten in `ActivityStarter` to a page of the owner's Settings for the slot's app (`AppSlotSettingsPages`). |
+| `0090-name-the-decision-first-in-slot-comment.patch` | `PRF-033` | Comment only. |
+| `0091-test-the-packages-a-slot-now-has.patch` | `PRF-033` | `UserSystemPackageInstallerTest` expects the new list. |
+| `0092-hold-back-a-slot-where-a-user-starts.patch` | `PRF-033` | One gate in `UserController` for every start of a slot. |
+| `0093-keep-slot-intents-out-of-owner-settings.patch` | `AP-REV-34` | The start is judged by where it ends: no selector leaves a slot but for a share or a mail, and into Settings goes only the slot's own page. `AppSlotSettingsPagesTest`. |
+| `0094-start-only-a-slot-closed-this-boot.patch` | `AP-REV-36` | A slot starts only after this boot has closed its components and set its SMS default, each slot on its own. |
+
+`0086` to `0094` were written on 2026-12-27 against the files of the emulator tree (`frameworks/base` `8518b07cf1c8`, a
+disposable repository `.worktrees/lynx-fail-rows/emu/frameworks-base`), after the App Profiles rows failed on `lynx`
+`2026122701`. Checked `[measured]` 2026-12-27: they apply in order to those files; `typecheck-duress-frameworks.sh` ends
+`typecheck: OK` and fails with a planted error; `javac` compiles `AppSlotSettingsPagesTest` without an error. No test has
+run, not landed, not built. One reader read `0086` to `0092`; its findings and what is still unread are in
+`2026-12-27-app-profiles-lynx-rows-review.md` of the foundation repository: no reader has read `0093` and `0094`.
 
 The host tests run with `package-installer/test/run.sh <frameworks/base>` (`0068` to `0070`),
 `package-manager/test/run.sh <frameworks/base>` (`0071` to `0073`, `0077`) and `settings-apps/test/run.sh <Settings> <frameworks/base>`

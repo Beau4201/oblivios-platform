@@ -1,0 +1,51 @@
+From 5382ff2280dd8207288ef0604c3c426952e0877b Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 21:12:12 +0100
+Subject: [PATCH] fix: write the Compartments files again after a removal
+ (PSP-042)
+
+change() writes nothing when the store does not change, so the lines of a removed user, or of an app removed from one user, stayed in the persona and sensor files.
+
+No test reaches it on the host; the run is matrix row PSP-042.
+
+Consumers: reapply is the pass that runs at boot and at a package addition; its stops are those of a changed persona only.
+Same pattern: pruneAbsent runs at boot, where reapply follows.
+---
+ .../compartments/CompartmentsPolicyService.java    | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+index 8d491b1..76c183c 100644
+--- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
++++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
+@@ -896,6 +896,18 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+         mContext.registerReceiverForAllUsers(appeared, added, null, handler);
+         // ObliviOS (ADR-462): a new space gets its apps without a package broadcast
+         mContext.registerReceiverForAllUsers(appeared, new IntentFilter(Intent.ACTION_PROFILE_ADDED), null, handler);
++        // ObliviOS (ADR-462): the files list the apps that are there, so they are written again when an app
++        // leaves one user only, which changes no entry of the store and is no full removal (PSP-042)
++        IntentFilter left = new IntentFilter(Intent.ACTION_PACKAGE_REMOVED);
++        left.addDataScheme("package");
++        mContext.registerReceiverForAllUsers(new BroadcastReceiver() {
++            @Override
++            public void onReceive(Context context, Intent intent) {
++                if (!intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
++                    reapply();
++                }
++            }
++        }, left, null, handler);
+         IntentFilter userRemoved = new IntentFilter(Intent.ACTION_USER_REMOVED);
+         mContext.registerReceiverForAllUsers(new BroadcastReceiver() {
+             @Override
+@@ -998,6 +1010,8 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+     private void onUserRemoved(int userId) {
+         try {
+             change(-1, Profile.PROTECTED.ordinal(), s -> s.withoutUser(userId));
++            // ObliviOS (ADR-462): a user without an entry changes no store, and its apps are in the files
++            reapply();
+         } catch (RuntimeException e) {
+             Slog.w(TAG, "user removal cleanup failed: " + e.getClass().getSimpleName());
+         }
+-- 
+2.47.3
+

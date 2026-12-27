@@ -1387,6 +1387,7 @@ Written on 2026-12-27 on `packages/apps/Settings` `8d0d1ae0f238` in `.worktrees/
 | --- | --- | --- | --- |
 | `packages-apps-settings/0075` | `DUR-187` | the set-up takes the SIM's country, else that of the mobile network (`getNetworkCountryIso`, which answers without a SIM), else the language's | `typecheck-decoy-setup.sh`: `head` exit 0, the control fails; `deviceCountryTakesTheNetworkWithoutSim` passes on the host and fails when the network is ignored; `aMailLoginHoldsTheAddressTheServerAndACopyOfThePassword` of the same class cannot run there, with or without the patch (`ClassFormatError`: `MailLogin` comes from a header jar) |
 | `packages-apps-settings/0076` | `DUR-188` | the no-content path gives the page's list an empty adapter; title and notice are the header of that list and were not drawn | the same type check; no test reaches the drawing; not run |
+| `packages-apps-settings/0077` | `DUR-188` | where the phone's country has no content, the page offers a country with content and warns about the difference (ADR-546) | written on the emulator tree (`packages/apps/Settings` `47afceed5f83`), where `0075` to `0077` apply in order; `javac` adds no error and finds a planted one; no test has run, not seen on a screen |
 
 ## Verification trail
 

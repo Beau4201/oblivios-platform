@@ -1,0 +1,43 @@
+From 54c152f418370f200ebb444b8b7c404c14625c60 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 21:32:27 +0100
+Subject: [PATCH] test: expect the packages a slot now has (PRF-033)
+
+The installer test held the former allowlist, where the contacts package was not part of a slot. It has not run; it runs with the module on the emulator.
+
+Consumers: APP_SLOT_ALLOWLIST is read by this test through getAllowlistedPackagesForUserType and getInstallablePackagesForUserType.
+Same pattern: none; no other test lists the packages of a slot.
+---
+ .../server/pm/UserSystemPackageInstallerTest.java        | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java b/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
+index 48e04c7..c5b55c5 100644
+--- a/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
++++ b/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
+@@ -590,7 +590,12 @@ public class UserSystemPackageInstallerTest {
+         assertTrue(allowlisted.contains("com.android.intentresolver"));
+         assertTrue(allowlisted.contains("com.android.systemui"));
+         assertFalse(allowlisted.contains("com.android.providers.media.module"));
+-        assertFalse(allowlisted.contains("com.android.providers.contacts"));
++        // ObliviOS (ADR-545): what an app in a slot needs; only the call log of the contacts package runs
++        assertTrue(allowlisted.contains("com.android.providers.contacts"));
++        assertTrue(allowlisted.contains("com.android.providers.telephony"));
++        assertTrue(allowlisted.contains("com.android.providers.downloads"));
++        assertTrue(allowlisted.contains("app.grapheneos.gmscompat"));
++        assertTrue(allowlisted.contains("com.android.nfc"));
+         // ObliviOS (ADR-371): installed for the screens that create its context; its components are off
+         assertTrue(allowlisted.contains("com.android.settings"));
+         assertFalse(allowlisted.contains("com.android.launcher3"));
+@@ -618,7 +623,7 @@ public class UserSystemPackageInstallerTest {
+         assertNotNull(installable);
+         assertTrue(installable.contains("android"));
+         assertFalse(installable.contains("com.android.providers.media.module"));
+-        assertFalse(installable.contains("com.android.providers.contacts"));
++        assertTrue(installable.contains("com.android.providers.contacts"));
+         assertTrue(installable.contains("com.android.settings"));
+         assertFalse(installable.contains("com.android.launcher3"));
+         assertFalse(installable.contains("com.android.inputmethod.latin"));
+-- 
+2.47.3
+

@@ -1,0 +1,90 @@
+From ea38bbbce8e723dc62c7d57825718a68e599086f Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 21:17:45 +0100
+Subject: [PATCH] fix: let a slot app save a file and open a mail or map link
+ (PRF-037)
+
+A slot took the clone profile's filters, which forward no CREATE_DOCUMENT, mailto or geo intent to the owner, so those resolved to nothing. The slot gets a list of its own: the clone filters and these three, towards the parent only. A saved file is picked by the owner in the owner's picker and granted to the app alone (ADR-545). A folder grant (OPEN_DOCUMENT_TREE) stays unreachable.
+
+No host test reaches the list; the run is matrix row PRF-037.
+
+Consumers: getDefaultCloneProfileFilters returns a new list per call, which the slot list extends; the clone type keeps the old list. createUserTypeDetails accepts filters for a profile type. The slot type updates its filters on an OTA, so existing slots get them.
+Same pattern: none.
+---
+ ...DefaultCrossProfileIntentFiltersUtils.java | 45 +++++++++++++++++++
+ .../android/server/pm/UserTypeFactory.java    |  3 +-
+ 2 files changed, 47 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java b/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
+index 531830d..07b81b3 100644
+--- a/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
++++ b/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
+@@ -682,6 +682,51 @@ public class DefaultCrossProfileIntentFiltersUtils {
+                     .addAction(NfcAdapter.ACTION_NDEF_DISCOVERED)
+                     .build();
+ 
++    /* ObliviOS (ADR-545): a slot holds no file picker, mail app or map app, so its app uses the
++     owner's. A saved file is one the owner picked, and the app is granted that file only. */
++    private static final DefaultCrossProfileIntentFilter APP_SLOT_TO_PARENT_CREATE_DOCUMENT =
++            new DefaultCrossProfileIntentFilter.Builder(
++                    DefaultCrossProfileIntentFilter.Direction.TO_PARENT,
++                    /* flags= */ FLAG_IS_PACKAGE_FOR_FILTER | FLAG_ALLOW_CHAINED_RESOLUTION,
++                    /* letsPersonalDataIntoProfile= */ false)
++                    .addAction(Intent.ACTION_CREATE_DOCUMENT)
++                    .addDataType("*/*")
++                    .addCategory(Intent.CATEGORY_DEFAULT)
++                    .addCategory(Intent.CATEGORY_OPENABLE)
++                    .build();
++
++    private static final DefaultCrossProfileIntentFilter APP_SLOT_TO_PARENT_MAIL =
++            new DefaultCrossProfileIntentFilter.Builder(
++                    DefaultCrossProfileIntentFilter.Direction.TO_PARENT,
++                    /* flags= */ FLAG_IS_PACKAGE_FOR_FILTER | FLAG_ALLOW_CHAINED_RESOLUTION,
++                    /* letsPersonalDataIntoProfile= */ false)
++                    .addAction(Intent.ACTION_VIEW)
++                    .addAction(Intent.ACTION_SENDTO)
++                    .addCategory(Intent.CATEGORY_DEFAULT)
++                    .addCategory(Intent.CATEGORY_BROWSABLE)
++                    .addDataScheme("mailto")
++                    .build();
++
++    private static final DefaultCrossProfileIntentFilter APP_SLOT_TO_PARENT_MAP =
++            new DefaultCrossProfileIntentFilter.Builder(
++                    DefaultCrossProfileIntentFilter.Direction.TO_PARENT,
++                    /* flags= */ FLAG_IS_PACKAGE_FOR_FILTER | FLAG_ALLOW_CHAINED_RESOLUTION,
++                    /* letsPersonalDataIntoProfile= */ false)
++                    .addAction(Intent.ACTION_VIEW)
++                    .addCategory(Intent.CATEGORY_DEFAULT)
++                    .addCategory(Intent.CATEGORY_BROWSABLE)
++                    .addDataScheme("geo")
++                    .build();
++
++    /** ObliviOS (ADR-545): the clone filters, and what a slot app opens in its owner beside them. */
++    public static List<DefaultCrossProfileIntentFilter> getDefaultAppSlotProfileFilters() {
++        final List<DefaultCrossProfileIntentFilter> filters = getDefaultCloneProfileFilters();
++        filters.add(APP_SLOT_TO_PARENT_CREATE_DOCUMENT);
++        filters.add(APP_SLOT_TO_PARENT_MAIL);
++        filters.add(APP_SLOT_TO_PARENT_MAP);
++        return filters;
++    }
++
+     public static List<DefaultCrossProfileIntentFilter> getDefaultCloneProfileFilters() {
+         List<DefaultCrossProfileIntentFilter> filters = new ArrayList<>();
+         filters.addAll(
+diff --git a/services/core/java/com/android/server/pm/UserTypeFactory.java b/services/core/java/com/android/server/pm/UserTypeFactory.java
+index fde2470..ea02bc0 100644
+--- a/services/core/java/com/android/server/pm/UserTypeFactory.java
++++ b/services/core/java/com/android/server/pm/UserTypeFactory.java
+@@ -208,7 +208,8 @@ public final class UserTypeFactory {
+                 .setAccessibilityString(
+                         com.android.internal.R.string.accessibility_label_clone_profile)
+                 .setDefaultRestrictions(null)
+-                .setDefaultCrossProfileIntentFilters(getDefaultCloneCrossProfileIntentFilter())
++                .setDefaultCrossProfileIntentFilters(DefaultCrossProfileIntentFiltersUtils
++                        .getDefaultAppSlotProfileFilters())
+                 .setDefaultSecureSettings(getDefaultNonManagedProfileSecureSettings())
+                 .setDefaultUserProperties(new UserProperties.Builder()
+                         .setStartWithParent(true)
+-- 
+2.47.3
+

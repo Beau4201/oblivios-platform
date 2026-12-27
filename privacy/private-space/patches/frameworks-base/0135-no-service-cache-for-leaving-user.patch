@@ -1,0 +1,34 @@
+From d494f17877d62c3668099085cb4cd68df71c8887 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 21:12:12 +0100
+Subject: [PATCH] fix: write no service cache for a user that goes (PSP-043)
+
+A package event for a user in removal wrote registered_services after vold had destroyed the directory. getUsers lists the living users only.
+
+No test is run; the run is matrix row PSP-043.
+
+Consumers: the callers in generateServicesMap and migrateIfNecessaryLocked keep their maps; only the file is not written. The test subclass overrides getUsers.
+Same pattern: findOrCreateUserLocked reads the file only for a user that getUser knows and writes none.
+---
+ core/java/android/content/pm/RegisteredServicesCache.java | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/core/java/android/content/pm/RegisteredServicesCache.java b/core/java/android/content/pm/RegisteredServicesCache.java
+index 65c3f99..a98f678 100644
+--- a/core/java/android/content/pm/RegisteredServicesCache.java
++++ b/core/java/android/content/pm/RegisteredServicesCache.java
+@@ -836,6 +836,11 @@ public abstract class RegisteredServicesCache<V> {
+         if (mSerializerAndParser == null) {
+             return;
+         }
++        // ObliviOS (ADR-462): a package event for a user that is being removed made its directory
++        // again after vold had destroyed it (PSP-043)
++        if (getUsers().stream().noneMatch(info -> info.id == userId)) {
++            return;
++        }
+         AtomicFile atomicFile = createFileForUser(userId);
+         FileOutputStream fos = null;
+         try {
+-- 
+2.47.3
+

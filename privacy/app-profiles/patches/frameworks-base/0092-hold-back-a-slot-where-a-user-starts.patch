@@ -1,0 +1,94 @@
+From bea6989a0d862894153bf21b13758fcbec6c8cfa Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 21:37:53 +0100
+Subject: [PATCH] fix: hold back a slot at the one place a user is started
+ (PRF-033)
+
+The check stood in the service that starts the slots at boot, and the system starts the profiles of a user itself after a switch. It moves into the start path of a user. No host test reaches it.
+
+Consumers: mayStartSlot is read by UserController.startUserInternal only; startAndUnlockSlotUser loses its own check and keeps its result, now that of the start path.
+Same pattern: none; startProfiles, startProfileWithListener and the shell all reach startUserInternal.
+Doors: every start of a user goes through startUserInternal.
+Kept: the set of held slots lives in memory and is made again at every boot.
+Failures: with the service not registered the slot starts, as before this series.
+States: a new slot, a slot at boot, a slot after a user switch.
+Emitters: none.
+---
+ .../java/com/android/server/am/UserController.java    | 11 +++++++++++
+ .../server/appprofiles/AppProfilesInternal.java       |  3 +++
+ .../server/appprofiles/AppProfilesService.java        |  9 +++++----
+ 3 files changed, 19 insertions(+), 4 deletions(-)
+
+diff --git a/services/core/java/com/android/server/am/UserController.java b/services/core/java/com/android/server/am/UserController.java
+index 369c73a..7c49b2d 100644
+--- a/services/core/java/com/android/server/am/UserController.java
++++ b/services/core/java/com/android/server/am/UserController.java
+@@ -144,6 +144,7 @@ import com.android.server.LocalServices;
+ import com.android.server.SystemService.UserCompletedEventType;
+ import com.android.server.SystemServiceManager;
+ import com.android.server.am.UserState.KeyEvictedCallback;
++import com.android.server.appprofiles.AppProfilesInternal;
+ import com.android.server.locksettings.LockSettingsInternal;
+ import com.android.server.pm.UserJourneyLogger;
+ import com.android.server.pm.UserJourneyLogger.UserJourneySession;
+@@ -2376,6 +2377,16 @@ class UserController implements Handler.Callback {
+                 Slogf.w(TAG, "No user info for user #" + userId);
+                 return false;
+             }
++            // ObliviOS (ADR-545): every start of a slot goes through here, the one with its parent
++            // too. A slot in which a component could not be disabled is not started.
++            if (userInfo.isAppSlotProfile()) {
++                final AppProfilesInternal slots =
++                        LocalServices.getService(AppProfilesInternal.class);
++                if (slots != null && !slots.mayStartSlot(userId)) {
++                    Slogf.w(TAG, "Cannot start User #" + userId + ": its components are not restricted");
++                    return false;
++                }
++            }
+             // ObliviOS (DUR-105): the battery history takes no event of a decoy-type user's uids,
+             // whose timing would show the sessions of the decoy. Set before the user's processes
+             // start; it also lifts the mark from a user that reuses a removed decoy's id.
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java b/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java
+index 02fef2e..4abdcc2 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java
+@@ -15,6 +15,9 @@ public interface AppProfilesInternal {
+     /** Returns true iff {@code userId} is a registered APP_SLOT profile user. */
+     boolean isAppSlotUser(int userId);
+ 
++    /** ADR-545: false for a slot in which a component that a slot must not have may be enabled. */
++    boolean mayStartSlot(int userId);
++
+     /** Returns profile metadata for {@code (packageName, slotUserId)}, or null if absent. */
+     @Nullable
+     AppProfileInfo getProfile(String packageName, int slotUserId);
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index eddcda4..aa4033e 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -607,6 +607,11 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+             return mController.isAppSlotUser(userId);
+         }
+ 
++        @Override
++        public boolean mayStartSlot(int userId) {
++            return !mUnrestrictedSlots.contains(userId);
++        }
++
+         @Override
+         public @Nullable AppProfileInfo getProfile(String packageName, int slotUserId) {
+             return toInfo(mController.getProfileInternal(packageName, slotUserId));
+@@ -697,10 +702,6 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+ 
+         @Override
+         public boolean startAndUnlockSlotUser(int slotUserId) {
+-            if (mUnrestrictedSlots.contains(slotUserId)) {
+-                Slog.e(TAG, "not starting slot " + slotUserId + ": its components are not restricted");
+-                return false;
+-            }
+             try {
+                 // Visible with its parent (PRF-022): a profile started in the background is not
+                 // visible, and the activity starter refuses to resume an activity of a user that
+-- 
+2.47.3
+
