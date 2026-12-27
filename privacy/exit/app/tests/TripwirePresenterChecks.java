@@ -233,28 +233,35 @@ public final class TripwirePresenterChecks {
                 "Platform-signed system app never gets action (ADR-211)");
 
         // TW-05: denied attempts and bait hits must not hide allowed or background sessions.
-        TripwirePresenter.ChannelDisplay locMixed = TripwirePresenter.describeChannel(0, 31, 20, 1, 0);
+        TripwirePresenter.ChannelDisplay locMixed = TripwirePresenter.describeChannel(0, 31, 20, 1, 0, 0);
         check(locMixed.showSessions && locMixed.totalSessions == 51 && locMixed.bgSessions == 20
                 && locMixed.showDenied && !locMixed.isSilentClipboard && !locMixed.showBait,
                 "location mixed denied+allowed shows both sessions/bg and neutral denied");
 
-        TripwirePresenter.ChannelDisplay clipSilent = TripwirePresenter.describeChannel(11, 0, 3, 3, 0);
+        TripwirePresenter.ChannelDisplay clipSilent = TripwirePresenter.describeChannel(11, 0, 3, 3, 0, 0);
         check(!clipSilent.showSessions && clipSilent.showDenied && clipSilent.isSilentClipboard,
                 "silent clipboard denied uses silent-reads wording only");
 
-        TripwirePresenter.ChannelDisplay contactsDeniedOnly = TripwirePresenter.describeChannel(7, 1, 0, 1, 0);
+        TripwirePresenter.ChannelDisplay contactsDeniedOnly = TripwirePresenter.describeChannel(7, 1, 0, 1, 0, 0);
         check(!contactsDeniedOnly.showSessions && contactsDeniedOnly.showDenied
                 && !contactsDeniedOnly.isSilentClipboard,
                 "contacts fg denied uses neutral denied wording");
 
-        TripwirePresenter.ChannelDisplay baitMixed = TripwirePresenter.describeChannel(14, 5, 1, 0, 2);
+        TripwirePresenter.ChannelDisplay baitMixed = TripwirePresenter.describeChannel(14, 5, 1, 0, 2, 0);
         check(baitMixed.showBait && baitMixed.showSessions && baitMixed.totalSessions == 6
                 && baitMixed.bgSessions == 1,
                 "bait hits with normal sessions shows both");
 
-        TripwirePresenter.ChannelDisplay baitOnly = TripwirePresenter.describeChannel(16, 2, 0, 0, 2);
+        TripwirePresenter.ChannelDisplay baitOnly = TripwirePresenter.describeChannel(16, 2, 0, 0, 2, 0);
         check(baitOnly.showBait && !baitOnly.showSessions,
                 "bait-only channel does not duplicate count as regular sessions");
+
+        // A read under Storage Scopes can be denied and substituted at once (TRP-029, ADR-508).
+        TripwirePresenter.ChannelDisplay scoped = TripwirePresenter.describeChannel(15, 2, 0, 2, 0, 1);
+        check(scoped.showSubstituted && scoped.substituteSessions == 1 && scoped.showDenied && scoped.deniedAttempts == 2
+                && !scoped.showSessions, "substituted reads are shown beside the denied ones");
+        check(!TripwirePresenter.describeChannel(15, 2, 0, 0, 0, 0).showSubstituted, "no substituted read, no such part");
+        check(!TripwirePresenter.describeChannel(15, 2, 0, 0, 0, -1).showSubstituted, "a negative count is no read");
         passed++;
     }
 }

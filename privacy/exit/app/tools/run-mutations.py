@@ -432,6 +432,9 @@ MUTATIONS = [
     ('choices: the owner can be forgotten', C, 'if (userId <= 0) {\n            throw new IllegalArgumentException', 'if (userId < 0) {\n            throw new IllegalArgumentException'),
     ('choices: the apps of every user are counted', C, 'if (userIdOfKey(k) == userId) {\n                out.add(k);', 'if (true) {\n                out.add(k);'),
     ('choices: the Open apps are the Tor apps', C, 'return ofUser(open, userId);', 'return ofUser(tor, userId);'),
+    # TripwirePresenter: the counts of a channel row
+    ('channel row: substituted reads are never shown', TP, 'this.showSubstituted = substituteSessions > 0;', 'this.showSubstituted = false;'),
+    ('channel row: substituted reads are always shown', TP, 'this.showSubstituted = substituteSessions > 0;', 'this.showSubstituted = true;'),
     # TripwirePresenter: the decoy rows of the app page and the switch of the clipboard decoy
     ('decoy region: the SIM country is ignored', TP, 'if (!sim.isEmpty()) {', 'if (false) {'),
     ('decoy region: the SIM country is not trimmed', TP, 'simCountry.trim()', 'simCountry'),

@@ -539,8 +539,9 @@ public final class TripwireAppActivity extends PageActivity {
                             System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
                     : "";
             TripwirePresenter.ChannelDisplay d = TripwirePresenter.describeChannel(
-                    rec.channel, rec.fgSessions, rec.bgSessions, rec.deniedAttempts, rec.decoyHits);
-            List<CharSequence> parts = new ArrayList<>(4);
+                    rec.channel, rec.fgSessions, rec.bgSessions, rec.deniedAttempts, rec.decoyHits,
+                    rec.substituteSessions);
+            List<CharSequence> parts = new ArrayList<>(5);
             if (d.showBait) {
                 parts.add(getResources().getQuantityString(
                         R.plurals.tripwire_bait_hits, d.decoyHits, d.decoyHits));
@@ -557,6 +558,10 @@ public final class TripwireAppActivity extends PageActivity {
                         ? R.plurals.tripwire_silent_reads_denied
                         : R.plurals.tripwire_denied_attempts;
                 parts.add(getResources().getQuantityString(pluralRes, d.deniedAttempts, d.deniedAttempts));
+            }
+            if (d.showSubstituted) {
+                parts.add(getResources().getQuantityString(
+                        R.plurals.tripwire_substituted_reads, d.substituteSessions, d.substituteSessions));
             }
             if (ago.length() > 0) {
                 parts.add(ago);

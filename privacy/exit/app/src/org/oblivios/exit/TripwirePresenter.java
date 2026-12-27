@@ -40,10 +40,12 @@ public final class TripwirePresenter {
         public final int bgSessions;
         public final int deniedAttempts;
         public final int decoyHits;
+        public final boolean showSubstituted;
+        public final int substituteSessions;
 
         ChannelDisplay(boolean showBait, boolean showDenied, boolean isSilentClipboard,
                 boolean showSessions, int totalSessions, int bgSessions,
-                int deniedAttempts, int decoyHits) {
+                int deniedAttempts, int decoyHits, int substituteSessions) {
             this.showBait = showBait;
             this.showDenied = showDenied;
             this.isSilentClipboard = isSilentClipboard;
@@ -52,6 +54,8 @@ public final class TripwirePresenter {
             this.bgSessions = bgSessions;
             this.deniedAttempts = deniedAttempts;
             this.decoyHits = decoyHits;
+            this.showSubstituted = substituteSessions > 0;
+            this.substituteSessions = substituteSessions;
         }
     }
 
@@ -371,10 +375,11 @@ public final class TripwirePresenter {
     /**
      * Computes non-exclusive display flags for a channel row so denied attempts or bait hits
      * never hide allowed or background sessions, and "silent reads denied" stays scoped to
-     * {@link #CHANNEL_CLIPBOARD_SILENT} (TW-05).
+     * {@link #CHANNEL_CLIPBOARD_SILENT} (TW-05). A session that got substitute data is one of the sessions and can also be a
+     * denied one, so its count stands beside the others and changes none of them (TRP-029).
      */
     public static ChannelDisplay describeChannel(int channel, int fgSessions, int bgSessions,
-            int deniedAttempts, int decoyHits) {
+            int deniedAttempts, int decoyHits, int substituteSessions) {
         int total = Math.max(0, fgSessions) + Math.max(0, bgSessions);
         int bg = Math.max(0, bgSessions);
         int denied = Math.max(0, deniedAttempts);
@@ -384,7 +389,7 @@ public final class TripwirePresenter {
         boolean isSilentClip = channel == CHANNEL_CLIPBOARD_SILENT;
         boolean showSessions = total > 0 && (total > denied + bait || (bg > 0 && !isSilentClip));
         return new ChannelDisplay(showBait, showDenied, isSilentClip, showSessions,
-                total, bg, denied, bait);
+                total, bg, denied, bait, substituteSessions);
     }
 
     /** The state of a decoy row: the region has no packs, or the decoy is off or on for the app. */
