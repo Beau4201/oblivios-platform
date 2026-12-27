@@ -1,0 +1,32 @@
+From 9effbe9501aebeeca0e2f9c4b03af110ab0fd034 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 20:07:41 +0100
+Subject: [PATCH] fix: say what each way to the page does after a lock
+ (PS-REV-154)
+
+The comment said that the page opens again. That holds for a request without a
+dialog of its own; after the link or the rationale the dialog stays.
+
+Consumers: none, a comment only.
+Same pattern: none.
+Tests: none; no run can fail on a comment. The walk of PermissionAppWalkTest
+asks for the reopening and for the link; the rationale is read only.
+---
+ .../permission/ui/GrantPermissionsActivity.java               | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/GrantPermissionsActivity.java b/PermissionController/src/com/android/permissioncontroller/permission/ui/GrantPermissionsActivity.java
+index c80615b..86232c9 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/GrantPermissionsActivity.java
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/GrantPermissionsActivity.java
+@@ -1080,7 +1080,9 @@ public class GrantPermissionsActivity extends FragmentActivity
+             data = new Intent("").putExtra(INTENT_PHOTOS_SELECTED, resultCode == RESULT_OK);
+         }
+         // ObliviOS (ADR-542): the lock of a Private Space closed the page, and not the owner. That is
+-        // no answer to the app, so nothing is counted and the page opens again.
++        // no answer to the app, so nothing is counted. A request without a dialog of its own opens
++        // the page again; after the link of a dialog, that dialog is still there. The rationale of a
++        // dialog is not marked and takes the way below, which counts nothing without an answer.
+         if (requestCode == APP_PERMISSION_REQUEST_CODE && SdkLevel.isAtLeastV()
+                 && PrivateSpacePages.takeClosedForRequest(mSessionId)
+                 && (data == null || !data.hasExtra(

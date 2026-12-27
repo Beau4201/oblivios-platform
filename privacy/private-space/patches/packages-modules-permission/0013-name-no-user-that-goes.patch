@@ -1,0 +1,63 @@
+From c1193f922e05fab51963978c45ab82c966fffeea Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 20:04:45 +0100
+Subject: [PATCH] fix: name no user that goes while the safety label job runs
+ (PS-REV-153)
+
+Making a context of a removed user throws an IllegalStateException whose
+message holds the user number. The job of the safety labels and the live data
+of the install source did not expect it: the job ended with that line, or the
+process ended.
+
+Consumers: getInstallSourceInfo is read by loadDataAndPostValue only, which
+takes the NameNotFoundException and posts INSTALL_SOURCE_UNAVAILABLE as for a
+missing app. getSafetyLabelToPersist gives null as for a missing label.
+Same pattern: PermStateLiveData and UserSensitivityLiveData make the context of
+a user in their constructor through Utils.getUserContext; upstream code, not
+changed, PS-REV-156.
+Failures: both catches answer as for an app that is gone, and keep nothing.
+Tests: jobNamesNoUserThatGoesWhileItRuns of PermissionAppWalkTest, kept in the
+patch package.
+---
+ .../permission/data/v34/LightInstallSourceInfoLiveData.kt | 8 +++++++-
+ .../service/v34/SafetyLabelChangesJobService.kt           | 8 +++++++-
+ 2 files changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/v34/LightInstallSourceInfoLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/v34/LightInstallSourceInfoLiveData.kt
+index 8ddaa65..f3b0584 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/data/v34/LightInstallSourceInfoLiveData.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/data/v34/LightInstallSourceInfoLiveData.kt
+@@ -93,7 +93,13 @@ private constructor(
+             if (user == Process.myUserHandle()) {
+                 app
+             } else {
+-                app.createContextAsUser(user, /* flags= */ 0)
++                // ObliviOS (ADR-542): the user may be removed since the app was listed; its apps are
++                // then gone too, and the exception would name the user.
++                try {
++                    app.createContextAsUser(user, /* flags= */ 0)
++                } catch (e: IllegalStateException) {
++                    throw PackageManager.NameNotFoundException()
++                }
+             }
+         return userContext.packageManager.getInstallSourceInfo(packageName)
+     }
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt b/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt
+index fd74862..12672d6 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt
+@@ -342,7 +342,13 @@ class SafetyLabelChangesJobService : JobService() {
+             if (user == Process.myUserHandle()) {
+                 context
+             } else {
+-                context.createContextAsUser(user, 0)
++                // ObliviOS (ADR-542): a user that is removed since the list was made has no label to
++                // keep, and the exception would name it in the log.
++                try {
++                    context.createContextAsUser(user, 0)
++                } catch (e: IllegalStateException) {
++                    return null
++                }
+             }
+ 
+         // Asl in Apk (V+) is not supported by permissions

@@ -1,0 +1,41 @@
+From bab7c359ce18ce5948827844d6b47c35c6ca3185 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 20:11:48 +0100
+Subject: [PATCH] test: let the animator show in the two tests of the chip view
+ (PS-REV-155)
+
+A mock of the animator answers false, which the controller now takes for a
+refusal and shows the dialog itself. The two tests ask that it does not when
+the animator shows it, so their mock says that it does.
+
+Consumers: none, test code.
+Same pattern: the first version of the controller has no animator.
+Tests: the two tests themselves; they need the layouts of SystemUI and were
+compiled, not run.
+---
+ .../systemui/privacy/PrivacyDialogControllerV2Test.kt        | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PrivacyDialogControllerV2Test.kt b/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PrivacyDialogControllerV2Test.kt
+index 47e6f2b..89cd590 100644
+--- a/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PrivacyDialogControllerV2Test.kt
++++ b/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PrivacyDialogControllerV2Test.kt
+@@ -236,6 +236,9 @@ class PrivacyDialogControllerV2Test : SysuiTestCase() {
+         parent.addView(view)
+         val usage = createMockPermGroupUsage()
+         `when`(permissionManager.getIndicatorAppOpUsageData(anyBoolean())).thenReturn(listOf(usage))
++        // ObliviOS (ADR-542): the controller shows a dialog that the animator refuses itself.
++        `when`(mDialogTransitionAnimator.show(eq(dialog), any(), anyOrNull(), anyBoolean()))
++            .thenReturn(true)
+ 
+         controller.showDialog(context, view)
+         exhaustExecutors()
+@@ -252,6 +255,8 @@ class PrivacyDialogControllerV2Test : SysuiTestCase() {
+         parent.addView(view)
+         val usage = createMockPermGroupUsage()
+         `when`(permissionManager.getIndicatorAppOpUsageData(anyBoolean())).thenReturn(listOf(usage))
++        // ObliviOS (ADR-542): the controller shows a dialog that the animator refuses itself.
++        `when`(mDialogTransitionAnimator.show(eq(dialog), any(), anyBoolean())).thenReturn(true)
+ 
+         controller.showDialog(context, view)
+         exhaustExecutors()

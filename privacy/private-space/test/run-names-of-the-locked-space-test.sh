@@ -63,7 +63,8 @@ else
     parts=(names pages others)
     run names NamesOfTheLockedSpaceTest & pids=($!)
     run pages aLockAnswersNoRequest & pids+=($!)
-    run others dialogOfARequestStaysAndThatOfAPageCloses noMarkOfTheOwnerIsLost jobNamesNoAppThatGoesWhileItRuns & pids+=($!)
+    run others dialogOfARequestStaysAndThatOfAPageCloses noMarkOfTheOwnerIsLost jobNamesNoAppThatGoesWhileItRuns \
+        jobNamesNoUserThatGoesWhileItRuns & pids+=($!)
 fi
 code=0
 for i in "${!parts[@]}"; do

@@ -916,7 +916,7 @@ two together, because `system-logging/0001` and `0119` alone leave the clear to 
 | `frameworks-base/0121-try-a-failed-log-clear-again` | `PS-REV-135` | A clear that failed is tried again every 30 s, twenty times |
 | `frameworks-base/0122-close-privacy-dialog-at-the-lock` | `PS-REV-136` | Both versions of the privacy dialog leave a locked space out right before they show, and close when a space whose app they name locks or goes |
 | `frameworks-base/0123-check-each-part-of-the-log-clear` | `PS-REV-135` | Tests only: each buffer has to succeed, the viewer of the parent closes, an installed app with the uid of the system is cleared |
-| `frameworks-base/0124-clear-log-after-a-system-crash` | `PS-REV-141`, found by the author | `logd` outlives the system server: when that starts again after a crash, `UserManagerService` clears the log for each Private Space, or once without one, on every phone. The pages of the log viewer close when the recents of a user are loaded from storage, at each start |
+| `frameworks-base/0124-clear-log-after-a-system-crash` | `PS-REV-141`, found by the author | `logd` outlives the system server: when that starts again after a crash, `UserManagerService` clears the log for each Private Space, or once without one (since `0129` once always), on every phone. The pages of the log viewer close when the recents of a user are loaded from storage, at each start |
 | `packages-modules-permission/0006-keep-two-more-dialogs-open` | `PS-REV-140` | `RequestReadScreenContextActivity` and `ReviewPermissionsActivity` stay open at the lock |
 | `packages-modules-permission/0007-forget-notices-of-a-removed-space` | `PS-REV-138` | `LocationAccessCheck` drops the entries of an unknown user from its file and does not log them |
 | `packages-modules-permission/0008-name-no-app-in-safety-label-job` | `PS-REV-137` | The log lines of `SafetyLabelChangesJobService` hold numbers, no names |
@@ -1001,6 +1001,38 @@ Checked on 2026-12-27, nothing landed and nothing run on an image:
 
 No run reaches: a page that the system really starts again for the request, `logd` behind the policy of a running phone, and the time
 that an app waits during a clear. They are steps of `PSP-036` and `PSP-038`, the last one is not measured.
+
+### Repairs after the third reading (2026-12-27, `frameworks-base/0129`..`0131`, `packages-modules-permission/0013`, `0014`)
+
+Base: the patches above on the same heads. The findings are in the section "Delta review of the second repairs" of the audit. No
+reader has read these patches.
+
+| Patch | Finding | Change |
+| --- | --- | --- |
+| `frameworks-base/0129-clear-home-lines-at-each-restart` | `PS-REV-152` | After a restart of the system server the home app of every user loses its lines, with and without a space |
+| `frameworks-base/0130-show-the-refused-privacy-dialog` | `PS-REV-155` | The second version of the privacy dialog shows its dialog itself when the animator refuses it |
+| `frameworks-base/0131-let-the-animator-show-in-its-tests` | `PS-REV-155` | Test code: the mock of the animator of the two tests of `PrivacyDialogControllerV2Test` with a chip view says that it showed the dialog. Without this they fail on `0130` |
+| `packages-modules-permission/0013-name-no-user-that-goes` | `PS-REV-153` | The job of the safety labels and the live data of the install source take a user that is gone as a missing app |
+| `packages-modules-permission/0014-say-what-a-lock-leaves-open` | `PS-REV-154` | A comment only |
+
+`selfcheck.py --verify` lists beyond the commit message of `0014`: `isAllowButton`, `onCreate`, `onPause`, `onKeyDown`, `onKeyUp`,
+`onSaveInstanceState`, `onPermissionGrantResult`, `onPermissionRationaleClicked`, `onBackPressed`, `finishAfterTransition`,
+`onDestroy`, `isExpressiveDesignEnabled`, `onEnterAnimationComplete` and `dispatchTouchEvent` are unchanged. Doors: none, no
+behaviour changes. Same pattern: none. The two test methods of `0131` have no caller but the test runner.
+
+Checked on 2026-12-27, nothing landed and nothing run on an image:
+
+- `git apply --cached` in order, in an index of its own: `frameworks-base/0105` to `0131` on `a238fd66a37e` and
+  `packages-modules-permission/0001` to `0014` on `960b368b1c99`. The changed files are byte for byte the tested ones.
+- `run-names-of-the-locked-space-test.sh`: 23 of 23; `jobNamesNoUserThatGoesWhileItRuns` is new.
+- `run-space-log-and-panel.sh`: `removed` 7 of 7, `log` 8 of 8, `service` 4 of 4, `dialog-walk` 3 of 3, `dialog` 37 of 37,
+  `dialog-v2` 39 of 41. The two that fail are the tests of `0131`: they need the layouts of SystemUI, so they are compiled and not run.
+- `fails-before.py` for `PS-REV-152`, `-153` and `-155`: the test passes with its patch and fails without it (`proofs.tsv`).
+  `PS-REV-154` is a comment.
+
+No run reaches: a real restart of the system server, a real removal of a user while the job runs, and the dialog on a phone. The
+`stop` part (`UserControllerTest`) was not run: these patches change nothing of it. No mutation run and no type-check on the
+build server.
 
 ## Apply
 

@@ -87,8 +87,11 @@ object Phone {
     var whenRead = {}
     var whenWritten = {}
     var packages: PackageManager? = null
+    /** How often a context of the space can still be made; after that its user is gone. */
+    var contextsOfSpace = Int.MAX_VALUE
 
     fun reset() {
+        contextsOfSpace = Int.MAX_VALUE
         locked = false
         users = listOf(OWNER, SPACE, WORK, SLOT)
         whenRead = {}
@@ -137,7 +140,11 @@ class PhoneContext(base: Context, private val app: () -> Context, private val us
     override fun getApplicationContext() = app()
     override fun getUserId() = user.identifier
     override fun getPackageManager(): PackageManager = Phone.packages ?: super.getPackageManager()
-    override fun createContextAsUser(user: UserHandle, flags: Int): Context = PhoneContext(baseContext, app, user)
+    override fun createContextAsUser(user: UserHandle, flags: Int): Context {
+        // As ContextImpl for a user that is gone.
+        check(user != SPACE || Phone.contextsOfSpace-- > 0) { "Own package not found for user ${user.identifier}" }
+        return PhoneContext(baseContext, app, user)
+    }
     override fun createPackageContextAsUser(name: String, flags: Int, user: UserHandle) = createContextAsUser(user, flags)
     override fun getSystemService(name: String): Any? = if (name == Context.USER_SERVICE) users else super.getSystemService(name)
 }

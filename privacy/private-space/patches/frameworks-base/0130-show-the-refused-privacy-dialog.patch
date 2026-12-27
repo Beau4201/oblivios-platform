@@ -1,0 +1,54 @@
+From e878800be4bf78a121a5e0c71fc117a727da5ddb Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 20:07:26 +0100
+Subject: [PATCH] fix: show the dialog that the animator refuses (PS-REV-155)
+
+The controller closes its dialog before it shows the next one. While that one
+is going away, the animator shows no other dialog from the same chip, so the
+second of two quick taps could leave the screen without a dialog.
+
+Consumers: showDialog is called by HeaderPrivacyIconsController and
+PrivacyChipInteractor, which read no result and are unchanged.
+Same pattern: the only show of the animator in this package; the first version
+of the controller shows its dialog itself.
+Doors: dismissDialog closes what dialog holds, which is now always a shown one;
+getDefaultManageAppPermissionsIntent does not show a dialog.
+Tests: anyOrderOfTapsAndLocksV2 of PrivacyDialogWalkTest, kept in the patch
+package.
+---
+ .../privacy/PrivacyDialogControllerV2.kt      | 22 +++++++++++--------
+ 1 file changed, 13 insertions(+), 9 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogControllerV2.kt b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogControllerV2.kt
+index da0defe..c36fc4d 100644
+--- a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogControllerV2.kt
++++ b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogControllerV2.kt
+@@ -294,15 +294,19 @@ constructor(
+                         if (controller == null) {
+                             d.show()
+                         } else {
+-                            if (TransitionAnimator.dynamicTargetResolutionEnabled()) {
+-                                dialogTransitionAnimator.show(
+-                                    d,
+-                                    privacyChip.expandable::dialogTransitionController,
+-                                    controller.cuj,
+-                                )
+-                            } else {
+-                                dialogTransitionAnimator.show(d, controller)
+-                            }
++                            val shown =
++                                if (TransitionAnimator.dynamicTargetResolutionEnabled()) {
++                                    dialogTransitionAnimator.show(
++                                        d,
++                                        privacyChip.expandable::dialogTransitionController,
++                                        controller.cuj,
++                                    )
++                                } else {
++                                    dialogTransitionAnimator.show(d, controller)
++                                }
++                            // ObliviOS (ADR-542): the animator shows no dialog from the chip while
++                            // the one that was closed just now is still going away.
++                            if (!shown) d.show()
+                         }
+                     } else {
+                         d.show()

@@ -467,7 +467,7 @@ class PermissionAppWalkTest {
     // PS-REV-150: the job of the safety labels, with an app that goes at each call that it makes
 
     /** Runs the job and gives the lines that name an app or a user. */
-    private fun jobWithAppsGoneAt(call: Int): List<String> {
+    private fun jobWithAppsGoneAt(call: Int, contextsOfSpace: Int = Int.MAX_VALUE): List<String> {
         // Names of their own for each run: the live data of the app stay from one run to the next.
         val new = "app.new$call" to SPACE
         val known = "app.known$call" to SPACE
@@ -487,22 +487,46 @@ class PermissionAppWalkTest {
         Phone.locked = true
         Packages.calls = 0
         Packages.goneAt = call
+        Phone.contextsOfSpace = contextsOfSpace
         ShadowLog.clear()
         val job = SafetyLabelChangesJobService()
         ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java).apply { isAccessible = true }.invoke(job, app)
         val record = job.javaClass.getDeclaredMethod("recordSafetyLabelsIfMissing", Continuation::class.java).apply { isAccessible = true }
         var failure: Throwable? = null
+        // A live data that throws ends the process on a phone; here its coroutine ends and nothing answers the job.
+        val uncaught = java.util.concurrent.ConcurrentLinkedQueue<Throwable>()
+        val handler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> uncaught.add(e) }
         val run = thread {
             runCatching { runBlocking { suspendCoroutineUninterceptedOrReturn<Any?> { record.invoke(job, it) } } }.onFailure { failure = it }
         }
         val end = System.nanoTime() + 20.seconds.inWholeNanoseconds
-        while (run.isAlive && System.nanoTime() < end) {
+        while (run.isAlive && uncaught.isEmpty() && System.nanoTime() < end) {
             idle()
             Thread.sleep(2)
         }
-        assertTrue("the job ends, with an app gone at call $call: $failure", !run.isAlive && failure == null)
+        Thread.setDefaultUncaughtExceptionHandler(handler)
+        assertTrue(
+            "the job ends, with an app gone at call $call: $failure ${uncaught.map { it.message }}",
+            !run.isAlive && failure == null && uncaught.isEmpty())
         return ShadowLog.getLogs().map { "${it.tag}: ${it.msg} ${it.throwable ?: ""}" }
-            .filter { it.contains("$call") && it.contains("app.") || it.contains("UserHandle{") }
+            .filter { it.contains("$call") && it.contains("app.") || it.contains("UserHandle{") || it.contains("for user") }
+    }
+
+    // PS-REV-153: the user of the listed apps is removed while the job runs, after each context that it makes of it.
+    @Test
+    fun jobNamesNoUserThatGoesWhileItRuns() {
+        Phone.packages = Packages()
+        val named = sortedSetOf<String>()
+        var made = 0
+        do {
+            // Names apart from those of the test above, whose live data stay.
+            named += jobWithAppsGoneAt(1000 + made, contextsOfSpace = made).map { it.replace(Regex("\\d+"), "N") }
+            // Below nought once a context was refused; then the next run lets one more through.
+        } while (Phone.contextsOfSpace < 0 && made++ < 20)
+        // The source of the install of each of the two apps and the label of each are read in a context of the space.
+        assertTrue("the job made only $made contexts of the space", made >= 2)
+        assertEquals("the lines that name an app or a user", listOf<String>(), named.toList())
     }
 
     @Test

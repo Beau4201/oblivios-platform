@@ -1,5 +1,6 @@
 package com.android.systemui.privacy
 
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -13,7 +14,9 @@ import android.permission.PermissionManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.internal.logging.UiEventLogger
 import com.android.systemui.SysuiTestCase
+import com.android.systemui.animation.DialogCuj
 import com.android.systemui.animation.DialogTransitionAnimator
+import com.android.systemui.animation.Expandable
 import com.android.systemui.appops.AppOpsController
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.privacy.logging.PrivacyLogger
@@ -53,6 +56,7 @@ class PrivacyDialogWalkTest : SysuiTestCase() {
 
     private enum class Event {
         TAP,
+        TAP_WITHOUT_CHIP,
         LIST_IS_MADE,
         SCREEN_RUNS,
         OWNER_CLOSES,
@@ -61,6 +65,7 @@ class PrivacyDialogWalkTest : SysuiTestCase() {
         SPACE_APP_STOPS,
         SPACE_APP_RUNS,
         LAUNCH_ENDS,
+        EXIT_ENDS,
     }
 
     /** Remembers no calls: a mock that does holds the listener that the delegate may lose. */
@@ -89,6 +94,7 @@ class PrivacyDialogWalkTest : SysuiTestCase() {
         private val dialogs = mutableListOf<Shown>()
         private lateinit var profilesCallback: UserTracker.Callback
         private val showDialog: () -> Unit
+        private var showWithoutChip: () -> Unit = {}
         private var open = true
         private var spaceAppRuns = true
         private var closed = 0
@@ -96,23 +102,32 @@ class PrivacyDialogWalkTest : SysuiTestCase() {
         private var wrong: String? = null
 
         private inner class Shown(val namesSpace: Boolean) {
-            var launching = v2
+            /** The animator shows it, and holds it until its closing has ended. */
+            var animated = false
+            var launching = false
             var toDismiss = false
+            var exiting = false
             var showing = false
             var listener = WeakReference<Any>(null)
 
             val visible
-                get() = showing && !toDismiss
+                get() = showing && !toDismiss && !exiting
 
             fun dismiss() {
-                if (!showing) {
+                if (!showing || exiting) {
                     return
                 }
-                if (launching) {
-                    toDismiss = true
-                    return
+                when {
+                    launching -> toDismiss = true
+                    animated -> exiting = true
+                    else -> close()
                 }
+            }
+
+            fun close() {
                 showing = false
+                animated = false
+                exiting = false
                 closed++
                 when (val it = listener.get()) {
                     is PrivacyDialogDelegate.OnDialogDismissed -> it.onDialogDismissed()
@@ -121,8 +136,53 @@ class PrivacyDialogWalkTest : SysuiTestCase() {
             }
         }
 
+        private val stands = mutableMapOf<Any, Shown>()
+        private var made: Shown? = null
+
+        /** As DialogTransitionAnimator: a second dialog from the chip while the first is up or closing. */
+        private fun animate(dialog: Dialog): Boolean {
+            val opened = dialogs.firstOrNull { it.animated }
+            if (opened != null && opened.exiting) {
+                return false
+            }
+            dialog.show()
+            if (opened == null) {
+                stands.getValue(dialog).animated = true
+                stands.getValue(dialog).launching = true
+            }
+            return true
+        }
+
+        private fun chip(): OngoingPrivacyChip {
+            val controller = stub<DialogTransitionAnimator.Controller>()
+            val expandable = stub<Expandable>()
+            `when`(expandable.dialogTransitionController(Mockito.any())).thenReturn(controller)
+            val chip = stub<OngoingPrivacyChip>()
+            `when`(chip.expandable).thenReturn(expandable)
+            return chip
+        }
+
+        private fun animator(): DialogTransitionAnimator {
+            val animator = stub<DialogTransitionAnimator>()
+            doAnswer { animate(it.getArgument(0)) }
+                .`when`(animator)
+                .show(any<Dialog>(), any<DialogTransitionAnimator.Controller>(), anyBoolean())
+            doAnswer { animate(it.getArgument(0)) }
+                .`when`(animator)
+                .show(
+                    any<Dialog>(),
+                    any<(DialogCuj?) -> DialogTransitionAnimator.Controller?>(),
+                    // Null, which a matcher of a class would not take.
+                    Mockito.any<DialogCuj?>(),
+                    anyBoolean(),
+                )
+            return animator
+        }
+
         private fun dialog(shown: Shown): SystemUIDialog {
             val dialog = stub<SystemUIDialog>()
+            stands[dialog] = shown
+            made = shown
             doAnswer {
                     shown.showing = true
                     dialogs.add(shown)
@@ -218,10 +278,12 @@ class PrivacyDialogWalkTest : SysuiTestCase() {
                         stub<KeyguardStateController>(),
                         stub<AppOpsController>(),
                         stub<UiEventLogger>(),
-                        stub<DialogTransitionAnimator>(),
+                        animator(),
                         factory,
                     )
-                showDialog = { controller.showDialog(context) }
+                val chip = chip()
+                showDialog = { controller.showDialog(context, chip) }
+                showWithoutChip = { controller.showDialog(context) }
             } else {
                 val factory =
                     object : PrivacyDialogDelegate.Factory {
@@ -266,8 +328,17 @@ class PrivacyDialogWalkTest : SysuiTestCase() {
         override fun step(event: Event): Boolean {
             when (event) {
                 Event.TAP -> showDialog()
+                Event.TAP_WITHOUT_CHIP -> showWithoutChip()
                 Event.LIST_IS_MADE -> return background.runNextReady()
-                Event.SCREEN_RUNS -> return screen.runNextReady()
+                Event.SCREEN_RUNS -> {
+                    made = null
+                    val ran = screen.runNextReady()
+                    if (made?.showing == false) {
+                        wrong = "a dialog that a tap made is shown"
+                    }
+                    return ran
+                }
+                Event.EXIT_ENDS -> (dialogs.firstOrNull { it.exiting } ?: return false).close()
                 Event.OWNER_CLOSES -> (dialogs.lastOrNull { it.visible } ?: return false).dismiss()
                 Event.SPACE_LOCKS -> return changes(false)
                 Event.SPACE_OPENS -> return changes(true)
@@ -325,7 +396,9 @@ class PrivacyDialogWalkTest : SysuiTestCase() {
     private fun walk(v2: Boolean) {
         // A dialog takes three events to open, so these come more often.
         val opens = listOf(Event.TAP, Event.LIST_IS_MADE, Event.SCREEN_RUNS)
-        val events = Event.values().filter { v2 || it != Event.LAUNCH_ENDS } + opens + opens
+        // Only the second version animates its dialog from the chip.
+        val animates = listOf(Event.TAP_WITHOUT_CHIP, Event.LAUNCH_ENDS, Event.EXIT_ENDS)
+        val events = Event.values().filter { v2 || it !in animates } + opens + opens
         assertEquals(
             "promises that a walk broke; they are printed",
             0,
@@ -351,6 +424,7 @@ class PrivacyDialogWalkTest : SysuiTestCase() {
             }
             assertEquals(v2, world.step(Event.LAUNCH_ENDS))
             assertTrue(world.step(Event.OWNER_CLOSES))
+            assertEquals(v2, world.step(Event.EXIT_ENDS))
             assertNull(world.broken())
         }
     }

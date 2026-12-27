@@ -197,21 +197,25 @@ public class RemovedSpaceLogTest {
         lifeCycle.onBootPhase(SystemService.PHASE_ACTIVITY_MANAGER_READY);
     }
 
-    // logd does not end with the system server, and the space is locked after it (PS-REV-141).
+    // logd does not end with the system server, and the space is locked after it (PS-REV-141). The
+    // clear that names no space takes the lines of every home app, so it comes with and without one:
+    // no home app learns that another user has a space (PS-REV-152).
     @Test
     public void deathOfTheSystemClearsTheLog() throws Exception {
+        final String everyHome = "clear 0 " + UserHandle.USER_NULL;
         bootPhase(true);
-        assertEquals("without a space", List.of("clear 0 " + UserHandle.USER_NULL), mDone);
+        assertEquals("without a space", List.of(everyHome), mDone);
 
         mDone.clear();
-        for (int space : new int[] {SPACE, 11}) {
-            final UserInfo user = new UserInfo(space, "", null, UserInfo.FLAG_PROFILE,
+        for (int[] space : new int[][] {{SPACE, 0}, {11, 12}}) {
+            final UserInfo user = new UserInfo(space[0], "", null, UserInfo.FLAG_PROFILE,
                     UserManager.USER_TYPE_PROFILE_PRIVATE);
-            user.profileGroupId = 0;
+            user.profileGroupId = space[1];
             mUsers.putUserInfo(user);
         }
         bootPhase(true);
-        assertEquals("with two spaces", List.of("clear 0 10", "clear 0 11"), mDone);
+        assertEquals("with a space of two users",
+                List.of("clear 0 10", "clear 12 11", everyHome), mDone);
     }
 
     @Test
