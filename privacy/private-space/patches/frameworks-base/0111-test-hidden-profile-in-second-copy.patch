@@ -1,0 +1,73 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 08:42:51 +0100
+Subject: [PATCH] pm: test the hidden profile in the second CrossProfileApps
+ test copy (PS-REV-110)
+
+PackageManagerServiceServerTests compiles its own copy of CrossProfileAppsServiceImplTest; it gets the same test. Test only.
+
+Consumers: none, a test method
+Same pattern: the servicestests copy has the test already
+---
+ .../pm/CrossProfileAppsServiceImplTest.java   | 38 +++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+
+diff --git a/services/tests/PackageManagerServiceTests/server/src/com/android/server/pm/CrossProfileAppsServiceImplTest.java b/services/tests/PackageManagerServiceTests/server/src/com/android/server/pm/CrossProfileAppsServiceImplTest.java
+index 3b20808..e0c4661 100644
+--- a/services/tests/PackageManagerServiceTests/server/src/com/android/server/pm/CrossProfileAppsServiceImplTest.java
++++ b/services/tests/PackageManagerServiceTests/server/src/com/android/server/pm/CrossProfileAppsServiceImplTest.java
+@@ -38,6 +38,7 @@ import android.content.pm.PackageManager;
+ import android.content.pm.PackageManagerInternal;
+ import android.content.pm.PermissionInfo;
+ import android.content.pm.ResolveInfo;
++import android.content.pm.UserProperties;
+ import android.os.Binder;
+ import android.os.Bundle;
+ import android.os.IBinder;
+@@ -649,6 +650,43 @@ public class CrossProfileAppsServiceImplTest {
+         return packageInfo;
+     }
+ 
++    // ObliviOS (ADR-462): a caller that the user manager refuses gets the refusal for a hidden
++    // profile too, not a "false" that tells it from an unused id (PS-REV-110).
++    @Test
++    public void configureInteractAcrossProfiles_hiddenProfileAnswersLikeAnUnusedId() {
++        final int hiddenUser = 13;
++        final int unusedUser = 99;
++        final UserProperties hidden = new UserProperties.Builder()
++                .setProfileApiVisibility(UserProperties.PROFILE_API_VISIBILITY_HIDDEN).build();
++        final UserManagerInternal previous = LocalServices.getService(UserManagerInternal.class);
++        final UserManagerInternal umi = mock(UserManagerInternal.class);
++        when(umi.getUserProperties(hiddenUser)).thenReturn(hidden);
++        LocalServices.removeServiceForTest(UserManagerInternal.class);
++        LocalServices.addService(UserManagerInternal.class, umi);
++        try {
++            when(mUserManager.getProfileIdsExcludingHidden(anyInt(), eq(false)))
++                    .thenThrow(new SecurityException("refused"));
++            for (int userId : new int[] {unusedUser, hiddenUser}) {
++                assertThrows(SecurityException.class, () -> mCrossProfileAppsServiceImpl
++                        .canConfigureInteractAcrossProfiles(userId, PACKAGE_ONE));
++                assertThrows(SecurityException.class, () -> mCrossProfileAppsServiceImpl
++                        .canUserAttemptToConfigureInteractAcrossProfiles(userId, PACKAGE_ONE));
++            }
++
++            // A caller that it answers still learns of no profile of the hidden one (PS-REV-53).
++            doReturn(new int[] {hiddenUser, PRIMARY_USER}).when(mUserManager)
++                    .getProfileIdsExcludingHidden(hiddenUser, false);
++            assertThat(mCrossProfileAppsServiceImpl
++                    .canUserAttemptToConfigureInteractAcrossProfiles(hiddenUser, PACKAGE_ONE))
++                    .isFalse();
++        } finally {
++            LocalServices.removeServiceForTest(UserManagerInternal.class);
++            if (previous != null) {
++                LocalServices.addService(UserManagerInternal.class, previous);
++            }
++        }
++    }
++
+     private void mockActivityLaunchIntentResolvedTo(ComponentName componentName) {
+         ResolveInfo resolveInfo = new ResolveInfo();
+         ActivityInfo activityInfo = new ActivityInfo();
+-- 
+2.47.3
+

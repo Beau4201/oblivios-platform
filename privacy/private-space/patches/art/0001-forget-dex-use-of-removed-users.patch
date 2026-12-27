@@ -1,0 +1,149 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 08:45:02 +0100
+Subject: [PATCH] art: forget the dex use of a removed user's apps soon after
+ the removal (PSP-006)
+
+package-dex-usage.pb names each package whose code was loaded. A name left only at cleanup(), which the daily background dexopt job and the shell call, so after the removal of a Private Space the names of its own apps stayed until that job ran. ACTION_USER_REMOVED now runs the same cleanup 30 s later; the save follows after 15 s. The package manager deletes the packages after that broadcast and announces it to no user that is left.
+
+Residual: a package or a file that goes later than 30 s waits for the daily job, as before. The delay is not measured on a device.
+
+Consumers: cleanup is also called by ArtManagerLocal.cleanup (background job and shell command); it is unchanged and takes mLock itself. Debouncer is also used by ArtdRefCache with an instance of its own.
+Same pattern: the ACTION_SHUTDOWN receiver in systemReady saves only, it does not clean; it stays last, which the captor of DexUseManagerTest relies on.
+Doors: cleanup reaches the primary and the secondary records and the package entries; the profiles go in clearAppProfiles, not touched here.
+Kept: mUserRemovalDebouncer holds one pending task; a restart before it runs leaves the records to the daily job; a further removal restarts the wait.
+Failures: a failed save is logged and tried again by the next save, as before.
+---
+ .../server/art/DexUseManagerLocal.java        | 20 +++++++++
+ .../android/server/art/DexUseManagerTest.java | 45 +++++++++++++++++++
+ 2 files changed, 65 insertions(+)
+
+diff --git a/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java b/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java
+index da0171b..20cde68 100644
+--- a/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java
++++ b/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java
+@@ -123,6 +123,13 @@ public class DexUseManagerLocal {
+      */
+     @VisibleForTesting public static final long INTERVAL_MS = 15_000;
+ 
++    /**
++     * ObliviOS (ADR-462): the wait between the removal of a user and the cleanup of the records.
++     *
++     * @hide
++     */
++    @VisibleForTesting public static final long USER_REMOVAL_CLEANUP_DELAY_MS = 30_000;
++
+     /**
+      * The decay rate constant for the package score.
+      *
+@@ -148,6 +155,7 @@ public class DexUseManagerLocal {
+ 
+     @NonNull private final Injector mInjector;
+     @NonNull private final Debouncer mDebouncer;
++    @NonNull private final Debouncer mUserRemovalDebouncer;
+ 
+     // The cache is motivated by the fact that only a handful of packages are commonly used by other
+     // packages. The cache size is arbitrarily decided.
+@@ -200,6 +208,8 @@ public class DexUseManagerLocal {
+     public DexUseManagerLocal(@NonNull Injector injector) {
+         mInjector = injector;
+         mDebouncer = new Debouncer(INTERVAL_MS, mInjector.getAsyncExecutor());
++        mUserRemovalDebouncer =
++                new Debouncer(USER_REMOVAL_CLEANUP_DELAY_MS, mInjector.getAsyncExecutor());
+         load();
+     }
+ 
+@@ -207,6 +217,16 @@ public class DexUseManagerLocal {
+     public void systemReady() {
+         Utils.check(!mInjector.isPreReboot());
+         mInjector.getArtManagerLocal().systemReady();
++        // ObliviOS (ADR-462): the names of the apps that only a removed user had go with that user,
++        // not at the next background dexopt job. The package manager deletes these packages after
++        // this broadcast and announces it to no user that is left, hence the delay; what is not
++        // gone by then waits for the job, as before.
++        mInjector.getContext().registerReceiver(new BroadcastReceiver() {
++            @Override
++            public void onReceive(Context context, Intent intent) {
++                mUserRemovalDebouncer.maybeRunAsync(DexUseManagerLocal.this::cleanup);
++            }
++        }, new IntentFilter(Intent.ACTION_USER_REMOVED));
+         // Save the data when the device is being shut down. The receiver is blocking, with a
+         // 10s timeout.
+         mInjector.getContext().registerReceiver(new BroadcastReceiver() {
+diff --git a/libartservice/service/javatests/com/android/server/art/DexUseManagerTest.java b/libartservice/service/javatests/com/android/server/art/DexUseManagerTest.java
+index 3b5967d..babfc93 100644
+--- a/libartservice/service/javatests/com/android/server/art/DexUseManagerTest.java
++++ b/libartservice/service/javatests/com/android/server/art/DexUseManagerTest.java
+@@ -21,10 +21,12 @@ import static com.android.server.art.testing.TestDataHelper.newPackageState;
+ import static com.android.server.art.testing.TestDataHelper.newSplit;
+ 
+ import static com.google.common.truth.Truth.assertThat;
++import static com.google.common.truth.Truth.assertWithMessage;
+ 
+ import static org.mockito.Mockito.any;
+ import static org.mockito.Mockito.anyInt;
+ import static org.mockito.Mockito.argThat;
++import static org.mockito.Mockito.atLeastOnce;
+ import static org.mockito.Mockito.eq;
+ import static org.mockito.Mockito.lenient;
+ import static org.mockito.Mockito.mock;
+@@ -35,6 +37,7 @@ import static org.mockito.Mockito.when;
+ import android.content.BroadcastReceiver;
+ import android.content.Context;
+ import android.content.Intent;
++import android.content.IntentFilter;
+ import android.os.Binder;
+ import android.os.Environment;
+ import android.os.SystemProperties;
+@@ -794,6 +797,48 @@ public class DexUseManagerTest {
+         verifyCleanup();
+     }
+ 
++    // ObliviOS (ADR-462): the package manager deletes the packages after the broadcast, so the
++    // cleanup must not run at once (PSP-006).
++    @Test
++    public void testCleanupAfterUserRemoval() throws Exception {
++        String deletedPackage = "com.example.deletedpackage";
++        String deletedApk = "/somewhere/app/com.example.deletedpackage/base.apk";
++        PackageState pkgState =
++                newPackageStateWithDefaults(deletedPackage).setAbi("arm64-v8a").build();
++        addPackage(deletedPackage, pkgState, true /* isVisible */);
++        lenient()
++                .when(mArtd.getDexFileVisibility(any()))
++                .thenReturn(FileVisibility.OTHER_READABLE);
++        mDexUseManager.notifyDexContainersLoaded(
++                mSnapshot, deletedPackage, Map.of(deletedApk, "CLC"));
++        mDexUseManager.notifyDexContainersLoaded(
++                mSnapshot, OWNING_PKG_NAME, Map.of(BASE_APK, "CLC"));
++
++        ArgumentCaptor<IntentFilter> filters = ArgumentCaptor.forClass(IntentFilter.class);
++        ArgumentCaptor<BroadcastReceiver> receivers =
++                ArgumentCaptor.forClass(BroadcastReceiver.class);
++        verify(mContext, atLeastOnce()).registerReceiver(receivers.capture(), filters.capture());
++        for (int i = 0; i < filters.getAllValues().size(); i++) {
++            if (filters.getAllValues().get(i).hasAction(Intent.ACTION_USER_REMOVED)) {
++                receivers.getAllValues().get(i).onReceive(mContext, mock(Intent.class));
++            }
++        }
++        removePackage(deletedPackage);
++        mMockClock.advanceTime(DexUseManagerLocal.USER_REMOVAL_CLEANUP_DELAY_MS);
++        mMockClock.advanceTime(DexUseManagerLocal.INTERVAL_MS);
++
++        DexUseProto proto;
++        try (InputStream in = new FileInputStream(mTempFile.getPath())) {
++            proto = DexUseProto.parseFrom(in);
++        }
++        assertWithMessage("names left after the removal")
++                .that(proto.getPackageDexUseList()
++                                .stream()
++                                .map(use -> use.getOwningPackageName())
++                                .toList())
++                .containsExactly(OWNING_PKG_NAME);
++    }
++
+     @Test
+     public void testCleanupDeletedPrimaryDex() throws Exception {
+         // Simulate that a primary dex file is loaded and then deleted.
+-- 
+2.47.3
+

@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 08:36:05 +0100
+Subject: [PATCH] pm: answer an app about a hidden user as about an unused one,
+ native (PS-REV-61)
+
+getPackageInfoWithSigningInfoForUid read the packages of any uid without a user check. For an unused user every package counts as installed, for a Private Space only its own, so the two answers differ. checkPermission of the same interface did not get the mark that IPackageManager sets. Both now go through RemoteUidQuery, as the other questions about a named uid do. A system daemon keeps the real answer: keystore picks the key limit of an app by it.
+
+Consumers: keystore2 app_info_for_uid (utils.rs:770), secure_element android_system_services.rs:104 and procpartition.cpp:182 accept an unknown uid, and a caller below the first application uid gets the real one.
+Same pattern: the uses of RemoteUidQuery in PermissionManagerService (checkPermission, checkUidPermission, finishDataDelivery, checkOp), PackageManagerService and ActivityManagerService take the mark of their own transaction and are unchanged; this interface sets no mark, so it asks answerUid and answerUserId directly.
+Doors: getPackageUid and getPackageInfoWithSigningInfo ask ComputerEngine, which has the gate (getPackageUid, getPackageInfoInternal); getNamesForUids names by app id and uses no user of the uid; getInstallerForPackage, getVersionCodeForPackage, isPackageDebuggable, isAudioPlaybackCaptureAllowed and getLocationFlags ask about the user of the caller; getTargetSdkVersionForPackage, getModuleMetadataPackageName, hasSha256SigningCertificate, hasSystemFeature, registerStagedApexObserver, unregisterStagedApexObserver and getStagedApexInfos take no user; onDeniedSpecialRuntimePermissionOp is for the system uid only.
+Failures: an unknown user manager answers "may not tell", which is the answer of an unused id.
+Tests: none. The test process is the system uid, which RemoteUidQuery leaves alone; tools/world-probe asks as an app.
+---
+ .../android/server/pm/PackageManagerNative.java   | 15 +++++----------
+ 1 file changed, 5 insertions(+), 10 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/PackageManagerNative.java b/services/core/java/com/android/server/pm/PackageManagerNative.java
+index 7fbc1e7..1d6701d 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerNative.java
++++ b/services/core/java/com/android/server/pm/PackageManagerNative.java
+@@ -31,7 +31,6 @@ import android.content.pm.SignatureNative;
+ import android.content.pm.SigningInfoNative;
+ import android.content.pm.StagedApexInfo;
+ import android.os.Binder;
+-import android.os.Process;
+ import android.os.RemoteException;
+ import android.os.UserHandle;
+ import android.system.virtualmachine.BuildFlags;
+@@ -114,14 +113,9 @@ final class PackageManagerNative extends IPackageManagerNative.Stub {
+ 
+     @Override
+     public PackageInfoNative[] getPackageInfoWithSigningInfoForUid(int uid) throws RemoteException {
+-        // ObliviOS (ADR-462): an app gets the same answer about a hidden profile as about a user
+-        // that does not exist (PS-REV-61). A system daemon (keystore asks for the app that uses a
+-        // key) keeps the full answer.
+-        final int callingUid = Binder.getCallingUid();
+-        if (UserHandle.getAppId(callingUid) >= Process.FIRST_APPLICATION_UID
+-                && !mPm.isUserVisibleToCaller(callingUid, UserHandle.getUserId(uid))) {
+-            return null;
+-        }
++        // ObliviOS (ADR-462): an app is answered about no user for a hidden profile; see
++        // RemoteUidQuery (PS-REV-61).
++        uid = RemoteUidQuery.answerUid(uid);
+         String[] packageNames = mPm.snapshotComputer().getPackagesForUid(uid);
+         if (packageNames == null) {
+             return null;
+@@ -143,7 +137,8 @@ final class PackageManagerNative extends IPackageManagerNative.Stub {
+     @Override
+     public int checkPermission(String permName, String packageName, int userId)
+             throws RemoteException {
+-        return mPm.checkPermission(permName, packageName, userId);
++        // ObliviOS (ADR-462): as above; the mark of IPackageManager is not set for this interface.
++        return mPm.checkPermission(permName, packageName, RemoteUidQuery.answerUserId(userId));
+     }
+ 
+     // NB: this differentiates between preloads and sideloads
+-- 
+2.47.3
+

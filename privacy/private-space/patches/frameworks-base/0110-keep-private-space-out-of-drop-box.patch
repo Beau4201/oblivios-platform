@@ -1,0 +1,250 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 08:37:43 +0100
+Subject: [PATCH] am: keep Private Space out of the drop box (PSP-006)
+
+StrictMode of the system server reported each touch of the locked storage of another user, with the path and so the id of a Private Space, also while the space was removed. Apps of the space reported their own paths, uid and package. The drop box outlives the space. A process now reports only the storage of the user it runs as, and the activity manager writes no entry for a process of a Private Space or of a user that is gone.
+
+Consumers: onPathAccess is the only caller of onCredentialProtectedPathAccess. logStrictModeViolationToDropBox is called by handleApplicationStrictModeViolation; addErrorToDropBox by handleApplicationCrashInner, handleApplicationWtfInner, handlePendingSystemServerWtfs, ProcessErrorStateRecord, AppProfiler (lowmem) and Watchdog. The last three of the system server have user 0 and are written as before.
+Same pattern: both writers of the activity manager are closed. /data/tombstones and /data/anr hold the same data of a crashed app and are not closed here.
+Doors: the dialog of PENALTY_DIALOG and the app exit info are not the drop box; the exit info is deleted with the user.
+Failures: an unknown user or a missing user manager counts as a Private Space, so no entry is written.
+States: owner, secondary user, work profile and slot are reported as before; a locked, running or removed Private Space is not.
+Lost: on debug builds, the reports about the system server touching the locked storage of another user.
+---
+ core/java/android/os/StrictMode.java          | 16 +++---
+ .../src/android/os/StrictModeTest.java        | 22 +++++++++
+ .../server/am/ActivityManagerService.java     | 21 +++++++-
+ .../server/am/ActivityManagerServiceTest.java | 49 +++++++++++++++++++
+ 4 files changed, 100 insertions(+), 8 deletions(-)
+
+diff --git a/core/java/android/os/StrictMode.java b/core/java/android/os/StrictMode.java
+index e521f98..821b4d8 100644
+--- a/core/java/android/os/StrictMode.java
++++ b/core/java/android/os/StrictMode.java
+@@ -2743,17 +2743,19 @@ public final class StrictMode {
+         if (!vmCredentialProtectedWhileLockedEnabled()) {
+             return;
+         }
++        // A path of another user is not reported: the report names that user, also a Private Space
++        // that is locked or being removed, and the system server touches the storage of every user
++        // (PSP-006).
++        if (userId != UserHandle.myUserId()) {
++            return;
++        }
+         // We can cache the unlocked state for the userId we're running as,
+         // since any relocking of that user will always result in our
+         // process being killed to release any CE FDs we're holding onto.
+-        if (userId == UserHandle.myUserId()) {
+-            if (sCeStorageUnlocked) {
+-                return;
+-            } else if (isCeStorageUnlocked(userId)) {
+-                sCeStorageUnlocked = true;
+-                return;
+-            }
++        if (sCeStorageUnlocked) {
++            return;
+         } else if (isCeStorageUnlocked(userId)) {
++            sCeStorageUnlocked = true;
+             return;
+         }
+ 
+diff --git a/core/tests/coretests/src/android/os/StrictModeTest.java b/core/tests/coretests/src/android/os/StrictModeTest.java
+index e42d372..324009c 100644
+--- a/core/tests/coretests/src/android/os/StrictModeTest.java
++++ b/core/tests/coretests/src/android/os/StrictModeTest.java
+@@ -22,11 +22,15 @@ import static org.junit.Assert.assertTrue;
+ 
+ import androidx.test.ext.junit.runners.AndroidJUnit4;
+ 
++import dalvik.system.BlockGuard;
++
+ import org.junit.Before;
+ import org.junit.Test;
+ import org.junit.runner.RunWith;
+ 
+ import java.io.File;
++import java.util.ArrayList;
++import java.util.List;
+ 
+ @RunWith(AndroidJUnit4.class)
+ @android.platform.test.annotations.DisabledOnRavenwood(blockedBy = StrictMode.class,
+@@ -75,4 +79,22 @@ public class StrictModeTest {
+         assertTrue(StrictMode.getAndDisableCredentialProtectedWhileLocked());
+         assertFalse(StrictMode.getAndDisableCredentialProtectedWhileLocked());
+     }
++
++    // ObliviOS (ADR-462): a report about the storage of another user would name a locked or removed
++    // Private Space (PSP-006). User 999 does not exist, so its storage counts as locked.
++    @Test
++    public void testCredentialProtectedPathOfAnotherUserIsNotReported() {
++        final StrictMode.VmPolicy previous = StrictMode.getVmPolicy();
++        final List<StrictMode.ViolationInfo> reports = new ArrayList<>();
++        StrictMode.setViolationLogger(reports::add);
++        try {
++            StrictMode.setVmPolicy(new StrictMode.VmPolicy.Builder()
++                    .detectCredentialProtectedWhileLocked().penaltyLog().build());
++            BlockGuard.getVmPolicy().onPathAccess("/data/system_ce/999/recent_tasks");
++            assertEquals("reports about another user", 0, reports.size());
++        } finally {
++            StrictMode.setVmPolicy(previous);
++            StrictMode.setViolationLogger(null);
++        }
++    }
+ }
+diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
+index 1997319..b5b891b 100644
+--- a/services/core/java/com/android/server/am/ActivityManagerService.java
++++ b/services/core/java/com/android/server/am/ActivityManagerService.java
+@@ -10388,6 +10388,23 @@ public class ActivityManagerService extends IActivityManager.Stub
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): the drop box outlives a Private Space and an entry names the uid and the
++     * packages of the process, so no entry is written for one (PSP-006). A user that is not known
++     * any more may have been a Private Space. Takes no lock of the activity manager.
++     */
++    private static boolean isOfPrivateSpaceOrRemovedUser(@Nullable ProcessRecord process) {
++        // A process that is not known any more is judged by its call.
++        final int userId = process != null ? process.userId : UserHandle.getCallingUserId();
++        if (userId == UserHandle.USER_SYSTEM) {
++            return false;
++        }
++        final UserManagerInternal umInternal =
++                LocalServices.getService(UserManagerInternal.class);
++        final UserInfo userInfo = umInternal != null ? umInternal.getUserInfo(userId) : null;
++        return userInfo == null || userInfo.isPrivateProfile();
++    }
++
+     // Depending on the policy in effect, there could be a bunch of
+     // these in quick succession so we try to batch these together to
+     // minimize disk writes, number of dropbox entries, and maximize
+@@ -10395,7 +10412,7 @@ public class ActivityManagerService extends IActivityManager.Stub
+     private void logStrictModeViolationToDropBox(
+             ProcessRecord process,
+             StrictMode.ViolationInfo info) {
+-        if (info == null) {
++        if (info == null || isOfPrivateSpaceOrRemovedUser(process)) {
+             return;
+         }
+         final boolean isSystemApp = process == null ||
+@@ -10714,6 +10731,8 @@ public class ActivityManagerService extends IActivityManager.Stub
+         // NOTE -- this must never acquire the ActivityManagerService lock,
+         // otherwise the watchdog may be prevented from resetting the system.
+ 
++        if (isOfPrivateSpaceOrRemovedUser(process)) return;
++
+         // Bail early if not published yet
+         final DropBoxManager dbox;
+         try {
+diff --git a/services/tests/mockingservicestests/src/com/android/server/am/ActivityManagerServiceTest.java b/services/tests/mockingservicestests/src/com/android/server/am/ActivityManagerServiceTest.java
+index 8660b7a..8fd31f1 100644
+--- a/services/tests/mockingservicestests/src/com/android/server/am/ActivityManagerServiceTest.java
++++ b/services/tests/mockingservicestests/src/com/android/server/am/ActivityManagerServiceTest.java
+@@ -76,6 +76,7 @@ import static org.mockito.Mockito.after;
+ import static org.mockito.Mockito.clearInvocations;
+ import static org.mockito.Mockito.doAnswer;
+ import static org.mockito.Mockito.lenient;
++import static org.mockito.Mockito.mockingDetails;
+ import static org.mockito.Mockito.never;
+ import static org.mockito.Mockito.spy;
+ import static org.mockito.Mockito.timeout;
+@@ -115,11 +116,13 @@ import android.content.pm.PackageManagerInternal;
+ import android.content.pm.ServiceInfo;
+ import android.content.pm.SignedPackage;
+ import android.content.pm.SigningDetails;
++import android.content.pm.UserInfo;
+ import android.graphics.Rect;
+ import android.graphics.drawable.Icon;
+ import android.net.Uri;
+ import android.os.AppZygote;
+ import android.os.Bundle;
++import android.os.DropBoxManager;
+ import android.os.Handler;
+ import android.os.HandlerThread;
+ import android.os.IBinder;
+@@ -133,6 +136,7 @@ import android.os.RemoteException;
+ import android.os.ServiceManager;
+ import android.os.SystemClock;
+ import android.os.UserHandle;
++import android.os.UserManager;
+ import android.os.instrumentation.IOffsetCallback;
+ import android.os.instrumentation.MethodDescriptor;
+ import android.permission.IPermissionManager;
+@@ -164,6 +168,7 @@ import com.android.server.am.UidObserverController.ChangeRecord;
+ import com.android.server.appop.AppOpsService;
+ import com.android.server.job.JobSchedulerInternal;
+ import com.android.server.notification.NotificationManagerInternal;
++import com.android.server.pm.UserManagerInternal;
+ import com.android.server.pm.pkg.AndroidPackage;
+ import com.android.server.privatecompute.PccSandboxManagerInternal;
+ import com.android.server.privatecompute.PrivateComputeStatsLogUtil;
+@@ -305,6 +310,8 @@ public class ActivityManagerServiceTest {
+     private TestHandler mHandler;
+     private MockitoSession mMockingSession;
+     private ProcessRecord mProcessRecord;
++    /** Served by {@link TestContext} instead of the real one while it is set. */
++    private static DropBoxManager sDropBoxManager;
+ 
+     @Before
+     public void setUp() throws Exception {
+@@ -851,6 +858,42 @@ public class ActivityManagerServiceTest {
+                 nullable(String.class), any(Boolean.class))).thenReturn(allowed);
+     }
+ 
++    // ObliviOS (ADR-462): the drop box outlives a Private Space, so no error of its apps goes in
++    // (PSP-006).
++    @Test
++    public void addErrorToDropBox_leavesOutPrivateSpaceAndRemovedUsers() {
++        final UserManagerInternal previous = LocalServices.getService(UserManagerInternal.class);
++        final UserManagerInternal umi = mock(UserManagerInternal.class);
++        when(umi.getUserInfo(10)).thenReturn(new UserInfo(10, "work", null, 0,
++                UserManager.USER_TYPE_PROFILE_MANAGED));
++        when(umi.getUserInfo(13)).thenReturn(new UserInfo(13, "space", null, 0,
++                UserManager.USER_TYPE_PROFILE_PRIVATE));
++        LocalServices.removeServiceForTest(UserManagerInternal.class);
++        LocalServices.addService(UserManagerInternal.class, umi);
++        try {
++            assertEquals("owner", 1, dropBoxQuestionsForErrorOf(0));
++            assertEquals("work profile", 1, dropBoxQuestionsForErrorOf(10));
++            assertEquals("Private Space", 0, dropBoxQuestionsForErrorOf(13));
++            assertEquals("removed user", 0, dropBoxQuestionsForErrorOf(18));
++        } finally {
++            sDropBoxManager = null;
++            LocalServices.removeServiceForTest(UserManagerInternal.class);
++            if (previous != null) {
++                LocalServices.addService(UserManagerInternal.class, previous);
++            }
++        }
++    }
++
++    /** How often an error of an app of the user reaches the drop box, which refuses the tag. */
++    private int dropBoxQuestionsForErrorOf(int userId) {
++        sDropBoxManager = mock(DropBoxManager.class);
++        final ProcessRecord process = new ProcessRecord(mAms, new ApplicationInfo(), TAG,
++                UserHandle.getUid(userId, 10123));
++        mAms.addErrorToDropBox("crash", process, TAG, null, null, null, null, null, null, null,
++                null, null, null, null);
++        return mockingDetails(sDropBoxManager).getInvocations().size();
++    }
++
+     @After
+     public void tearDown() {
+         mHandlerThread.quit();
+@@ -3018,6 +3061,12 @@ public class ActivityManagerServiceTest {
+         public ContentResolver getContentResolver() {
+             return mContentResolver;
+         }
++
++        @Override
++        public Object getSystemService(String name) {
++            return sDropBoxManager != null && Context.DROPBOX_SERVICE.equals(name)
++                    ? sDropBoxManager : super.getSystemService(name);
++        }
+     }
+ 
+     // TODO: [b/302724778] Remove manual JNI load
+-- 
+2.47.3
+

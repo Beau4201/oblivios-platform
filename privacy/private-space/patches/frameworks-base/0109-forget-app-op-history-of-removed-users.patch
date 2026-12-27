@@ -1,0 +1,291 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 08:37:42 +0100
+Subject: [PATCH] appop: forget the history of removed users (PSP-006)
+
+The two databases of the app op history kept every uid and package of a removed Private Space, and appops_accesses.xml listed them until the next slow write. The history now drops every user that the user manager does not know, at the removal and at each boot, and truncates the write-ahead log, which holds the deleted rows. The file of recent accesses is written within ten seconds.
+
+Consumers: removeUidsForUserLocked is called by removeUser only, under the lock that scheduleFastWriteLocked needs. systemReady posts after the registry is ready. prepareInternalCallbacks registers the listener once.
+Same pattern: clearHistory(uid, package) serves the removal of a package; LegacyHistoricalRegistry is behind enable_all_sqlite_appops_accesses, which is on, and keeps the empty default.
+Doors: the short and the long database, their caches and appops_accesses.xml. clearHistory, clearAllHistory, persistPendingHistory and shutdown are unchanged.
+Kept: no new field. A removal that is cut off, a failed delete and a log that a reader keeps busy are done again at the next boot.
+Failures: an exception is logged and the next boot repeats the sweep. Open: an event that a reader or the write handler took out of the cache before the sweep and writes after it stays until the next boot.
+States: the id is still listed while the user is removed, so it is taken out by hand; an id that is in use again at the sweep loses its first events, never keeps old ones.
+---
+ .../server/appop/AppOpHistoryDbHelper.java    | 16 +++++++++
+ .../server/appop/AppOpHistoryHelper.java      | 10 ++++++
+ .../server/appop/AppOpHistoryTable.java       |  6 ++++
+ .../android/server/appop/AppOpsService.java   | 32 ++++++++++++++++-
+ .../server/appop/HistoricalRegistry.java      |  9 +++++
+ .../appop/HistoricalRegistryInterface.java    |  8 +++++
+ .../server/appop/AppOpHistoryHelperTest.java  | 34 +++++++++++++++++++
+ 7 files changed, 114 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/appop/AppOpHistoryDbHelper.java b/services/core/java/com/android/server/appop/AppOpHistoryDbHelper.java
+index f49b961..fb55480 100644
+--- a/services/core/java/com/android/server/appop/AppOpHistoryDbHelper.java
++++ b/services/core/java/com/android/server/appop/AppOpHistoryDbHelper.java
+@@ -24,6 +24,7 @@ import android.app.AppOpsManager;
+ import android.companion.virtual.VirtualDeviceManager;
+ import android.content.Context;
+ import android.database.DatabaseErrorHandler;
++import android.database.DatabaseUtils;
+ import android.database.DefaultDatabaseErrorHandler;
+ import android.database.sqlite.SQLiteDatabase;
+ import android.database.sqlite.SQLiteException;
+@@ -43,6 +44,7 @@ import java.io.File;
+ import java.util.ArrayList;
+ import java.util.List;
+ import java.util.Objects;
++import java.util.StringJoiner;
+ 
+ /**
+  * Sqlite database helper to read/write app op events.
+@@ -344,6 +346,20 @@ class AppOpHistoryDbHelper extends SQLiteOpenHelper {
+         }
+     }
+ 
++    /** ObliviOS (ADR-462): delete the rows of every user that is not in {@code liveUserIds}. */
++    void deleteHistoryOfRemovedUsers(@NonNull int[] liveUserIds) {
++        final StringJoiner ids = new StringJoiner(",", "(", ")");
++        for (int userId : liveUserIds) {
++            ids.add(Integer.toString(userId));
++        }
++        execSQL(AppOpHistoryTable.DELETE_DATA_NOT_OF_USERS + ids);
++        // The write-ahead log keeps the deleted rows until it is checkpointed and truncated.
++        if (DatabaseUtils.longForQuery(getWritableDatabase(),
++                "PRAGMA wal_checkpoint(TRUNCATE)", null) != 0) {
++            Slog.w(LOG_TAG, "Couldn't truncate the log of " + mDatabaseFile.getName());
++        }
++    }
++
+     void execSQL(@NonNull String sql) {
+         execSQL(sql, null);
+     }
+diff --git a/services/core/java/com/android/server/appop/AppOpHistoryHelper.java b/services/core/java/com/android/server/appop/AppOpHistoryHelper.java
+index bd8d0c9..a4ac2ad 100644
+--- a/services/core/java/com/android/server/appop/AppOpHistoryHelper.java
++++ b/services/core/java/com/android/server/appop/AppOpHistoryHelper.java
+@@ -45,6 +45,7 @@ import android.os.Handler;
+ import android.os.Looper;
+ import android.os.Message;
+ import android.os.Process;
++import android.os.UserHandle;
+ import android.util.ArrayMap;
+ import android.util.ArraySet;
+ import android.util.IntArray;
+@@ -53,6 +54,7 @@ import android.util.Pair;
+ import android.util.Slog;
+ 
+ import com.android.internal.annotations.VisibleForTesting;
++import com.android.internal.util.ArrayUtils;
+ import com.android.internal.util.FrameworkStatsLog;
+ import com.android.server.ServiceThread;
+ 
+@@ -305,6 +307,14 @@ public class AppOpHistoryHelper {
+                 new Object[]{uid, packageName});
+     }
+ 
++    /** ObliviOS (ADR-462): forget the events of every user that is not in {@code liveUserIds}. */
++    void clearHistoryOfRemovedUsers(@NonNull int[] liveUserIds) {
++        // The cache first, or a later write brings the events back.
++        mCache.evict(event -> !ArrayUtils.contains(liveUserIds,
++                UserHandle.getUserId(event.mUid)));
++        mDbHelper.deleteHistoryOfRemovedUsers(liveUserIds);
++    }
++
+     long discretizeTimestamp(long timestamp) {
+         return timestamp / mQuantizationMillis * mQuantizationMillis;
+     }
+diff --git a/services/core/java/com/android/server/appop/AppOpHistoryTable.java b/services/core/java/com/android/server/appop/AppOpHistoryTable.java
+index 8194ad9..8d2be8e 100644
+--- a/services/core/java/com/android/server/appop/AppOpHistoryTable.java
++++ b/services/core/java/com/android/server/appop/AppOpHistoryTable.java
+@@ -16,6 +16,8 @@
+ 
+ package com.android.server.appop;
+ 
++import android.os.UserHandle;
++
+ /**
+  * SQLite table for storing aggregated app op access events.
+  * Each row summarizes the count of accessed, rejected events, and duration sum that occurred
+@@ -171,6 +173,10 @@ final class AppOpHistoryTable {
+             + AppOpHistoryTable.TABLE_NAME
+             + " WHERE " + Columns.UID + " = ? AND " + Columns.PACKAGE_NAME + " = ?";
+ 
++    // ObliviOS (ADR-462): a list of user ids in parentheses follows.
++    static final String DELETE_DATA_NOT_OF_USERS = "DELETE FROM " + TABLE_NAME
++            + " WHERE " + Columns.UID + " / " + UserHandle.PER_USER_RANGE + " NOT IN ";
++
+     static final String SELECT_MAX_ATTRIBUTION_CHAIN_ID = "SELECT MAX(" + Columns.CHAIN_ID + ")"
+             + " FROM " + TABLE_NAME;
+ 
+diff --git a/services/core/java/com/android/server/appop/AppOpsService.java b/services/core/java/com/android/server/appop/AppOpsService.java
+index 55d1077..f17f6ba 100644
+--- a/services/core/java/com/android/server/appop/AppOpsService.java
++++ b/services/core/java/com/android/server/appop/AppOpsService.java
+@@ -1179,6 +1179,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+ 
+         mConstants.startMonitoring(mContext.getContentResolver());
+         mHistoricalRegistry.systemReady(mContext.getContentResolver());
++        clearHistoryOfRemovedUsers(UserHandle.USER_NULL);
+ 
+         IntentFilter packageUpdateFilter = new IntentFilter();
+         packageUpdateFilter.addAction(Intent.ACTION_PACKAGE_REPLACED);
+@@ -1269,10 +1270,32 @@ public class AppOpsService extends IAppOpsService.Stub {
+                         initializeUserUidStates(user.id);
+                     }
+ 
+-                    // onUserRemoved handled by #removeUser
++                    // The state in memory is handled by #removeUser.
++                    @Override
++                    public void onUserRemoved(UserInfo user) {
++                        clearHistoryOfRemovedUsers(user.id);
++                    }
+                 });
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): the history on disk forgets every user that is gone (PSP-006). It runs at
++     * the removal and at each boot, which also covers a removal that was cut off.
++     *
++     * @param removedUserId a user that the user manager still lists while it removes it, or
++     *                      {@link UserHandle#USER_NULL}
++     */
++    private void clearHistoryOfRemovedUsers(@UserIdInt int removedUserId) {
++        mIoHandler.post(() -> {
++            try {
++                mHistoricalRegistry.clearHistoryOfRemovedUsers(ArrayUtils.removeInt(
++                        getUserManagerInternal().getUserIds(), removedUserId));
++            } catch (RuntimeException e) {
++                Slog.e(TAG, "Couldn't clear the app op history of removed users", e);
++            }
++        });
++    }
++
+     /**
+      * Initialize uid state objects for state contained in the checking service.
+      */
+@@ -7722,13 +7745,20 @@ public class AppOpsService extends IAppOpsService.Stub {
+ 
+     @GuardedBy("this")
+     private void removeUidsForUserLocked(int userHandle) {
++        boolean removed = false;
+         for (int i = mUidStates.size() - 1; i >= 0; --i) {
+             final int uid = mUidStates.keyAt(i);
+             if (UserHandle.getUserId(uid) == userHandle) {
+                 mUidStates.valueAt(i).clear();
+                 mUidStates.removeAt(i);
++                removed = true;
+             }
+         }
++        if (removed) {
++            // ObliviOS (ADR-462): the file of recent accesses lists the user until it is written
++            // again, which could take half an hour (PSP-006).
++            scheduleFastWriteLocked();
++        }
+     }
+ 
+     private void checkSystemUid(String function) {
+diff --git a/services/core/java/com/android/server/appop/HistoricalRegistry.java b/services/core/java/com/android/server/appop/HistoricalRegistry.java
+index 9ee9fc0..9bd07af 100644
+--- a/services/core/java/com/android/server/appop/HistoricalRegistry.java
++++ b/services/core/java/com/android/server/appop/HistoricalRegistry.java
+@@ -700,6 +700,15 @@ public class HistoricalRegistry implements HistoricalRegistryInterface {
+         mLongIntervalHistoryHelper.clearHistory(uid, packageName);
+     }
+ 
++    @Override
++    public void clearHistoryOfRemovedUsers(@NonNull int[] liveUserIds) {
++        if (isNotReadyOrDisabled()) {
++            return;
++        }
++        mShortIntervalHistoryHelper.clearHistoryOfRemovedUsers(liveUserIds);
++        mLongIntervalHistoryHelper.clearHistoryOfRemovedUsers(liveUserIds);
++    }
++
+     @Override
+     public void clearAllHistory() {
+         if (isNotReadyOrDisabled()) {
+diff --git a/services/core/java/com/android/server/appop/HistoricalRegistryInterface.java b/services/core/java/com/android/server/appop/HistoricalRegistryInterface.java
+index 5e4fdb5..b527ba8 100644
+--- a/services/core/java/com/android/server/appop/HistoricalRegistryInterface.java
++++ b/services/core/java/com/android/server/appop/HistoricalRegistryInterface.java
+@@ -124,6 +124,14 @@ public interface HistoricalRegistryInterface {
+      */
+     void clearHistory(int uid, String packageName);
+ 
++    /**
++     * ObliviOS (ADR-462): remove the app op events of every user that is not in {@code
++     * liveUserIds}, so that the history does not tell of a removed profile (PSP-006). Does disk
++     * work. The XML implementation is not in use and keeps the empty default.
++     */
++    default void clearHistoryOfRemovedUsers(@NonNull int[] liveUserIds) {
++    }
++
+     /**
+      * A periodic callback from {@link AppOpsService} to flush the in memory discrete
+      * app op events to disk/database.
+diff --git a/services/tests/servicestests/src/com/android/server/appop/AppOpHistoryHelperTest.java b/services/tests/servicestests/src/com/android/server/appop/AppOpHistoryHelperTest.java
+index 667884d..e03deb4 100644
+--- a/services/tests/servicestests/src/com/android/server/appop/AppOpHistoryHelperTest.java
++++ b/services/tests/servicestests/src/com/android/server/appop/AppOpHistoryHelperTest.java
+@@ -23,6 +23,7 @@ import android.app.AppOpsManager;
+ import android.companion.virtual.VirtualDeviceManager;
+ import android.content.Context;
+ import android.os.Process;
++import android.os.UserHandle;
+ 
+ import androidx.test.ext.junit.runners.AndroidJUnit4;
+ import androidx.test.platform.app.InstrumentationRegistry;
+@@ -32,6 +33,7 @@ import org.junit.Before;
+ import org.junit.Test;
+ import org.junit.runner.RunWith;
+ 
++import java.io.File;
+ import java.time.Duration;
+ import java.util.ArrayList;
+ import java.util.Calendar;
+@@ -468,6 +470,38 @@ public class AppOpHistoryHelperTest {
+                 "com.example.app1");
+     }
+ 
++    // ObliviOS (ADR-462): no event of a removed user stays, in the cache, the table or the
++    // write-ahead log (PSP-006).
++    @Test
++    public void clearHistoryOfRemovedUsers() {
++        recordAccess(UserHandle.getUid(0, 10123), "com.example.owner");
++        recordAccess(UserHandle.getUid(10, 10123), "com.example.live");
++        recordAccess(UserHandle.getUid(13, 10123), "com.example.removed");
++        recordAccess(UserHandle.getUid(130, 10123), "com.example.removed");
++        mShortIntervalHelper.persistPendingHistory();
++        recordAccess(UserHandle.getUid(10, 10123), "com.example.livecached");
++        recordAccess(UserHandle.getUid(13, 10123), "com.example.removedcached");
++
++        mShortIntervalHelper.clearHistoryOfRemovedUsers(new int[]{0, 10});
++
++        assertWithMessage("packages left after the removal").that(
++                mShortIntervalHelper.getAppOpHistory().stream()
++                        .map(AggregatedAppOpAccessEvent::packageName).toList())
++                .containsExactly("com.example.owner", "com.example.live",
++                        "com.example.livecached");
++        assertWithMessage("size of the write-ahead log").that(
++                new File(mContext.getDatabasePath(APP_OPS_DB_NAME) + "-wal").length())
++                .isEqualTo(0);
++    }
++
++    private void recordAccess(int uid, String packageName) {
++        mShortIntervalHelper.incrementOpAccessedCount(AppOpsManager.OP_FINE_LOCATION, uid,
++                packageName, VirtualDeviceManager.PERSISTENT_DEVICE_ID_DEFAULT, null,
++                AppOpsManager.UID_STATE_FOREGROUND, AppOpsManager.OP_FLAG_SELF,
++                System.currentTimeMillis(), AppOpsManager.ATTRIBUTION_FLAGS_NONE,
++                AppOpsManager.ATTRIBUTION_CHAIN_ID_NONE, 1, false);
++    }
++
+     private long getAccessTimeMillis(int hours, int minutes, int seconds) {
+         Calendar calendar = Calendar.getInstance();
+         calendar.set(Calendar.HOUR_OF_DAY, hours);
+-- 
+2.47.3
+

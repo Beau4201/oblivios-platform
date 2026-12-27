@@ -777,6 +777,65 @@ Callers that `selfcheck.py --verify` lists beyond the commit message:
   reported list whatever the position, as upstream.
 - The other names (`View`, `RecyclerView`, `IncidentService` and the like) are methods of the same name in other classes.
 
+## Fixes of the rows that fail on emulator image `2026122601` (2026-12-27, `frameworks-base/0105`..`0113`, `packages-apps-Launcher3/0011`, `art/0001`)
+
+Base: the emulator tree of that image, `frameworks/base` `a238fd66a37e`, `packages/apps/Launcher3` `8e8df66070d4`,
+`art` `6a459adafb78`. `art` is a project that no package patched before.
+
+| Patch | Finding or row | Change |
+| --- | --- | --- |
+| `0105-refuse-hidden-profile-like-unused-id` | `PS-REV-110` (`PSP-008`) | `CrossProfileApps` asks the user manager first, so a hidden profile is refused like an unused id |
+| `0106-native-package-query-of-hidden-user`, `0107-native-package-query-by-remote-uid`, `0108-make-visibility-check-private-again` | `PS-REV-61` (`PSP-008`) | `getPackageInfoWithSigningInfoForUid` and `checkPermission` of `package_native` answer an app about a hidden user through `RemoteUidQuery`; `0107` replaces the way of `0106`, and the net change of the three is `PackageManagerNative.java` |
+| `0109-forget-app-op-history-of-removed-users` | `PSP-006` | The app op history drops each user that is gone, at the removal and at each boot, and truncates its log; `appops_accesses.xml` is written within ten seconds |
+| `0110-keep-private-space-out-of-drop-box` | `PSP-006` | No drop box entry of a process of a Private Space or of a user that is gone; StrictMode reports only the storage of the own user |
+| `0111-test-hidden-profile-in-second-copy` | `PS-REV-110` | The test of `0105` in the second copy of `CrossProfileAppsServiceImplTest` |
+| `0112-keep-private-space-out-of-frame-stats` | `PSP-006` | `graphicsstats` neither saves, pulls nor dumps the frames of a Private Space |
+| `0113-no-crash-or-trace-outlives-a-space` | `PSP-006` | No tombstone of a space goes to the drop box; at the removal both files of each of its tombstones are emptied and `/data/anr` is cleared |
+| `packages-apps-Launcher3/0011-withhold-bottom-view-of-the-space` | `PSP-029` | The view at the bottom of the drawer is withheld where only the space brings it, so no row index is -1 |
+| `art/0001-forget-dex-use-of-removed-users` | `PSP-006` | `package-dex-usage.pb` forgets the apps of a removed user 30 s after the removal, not at the next daily job |
+
+Checked on 2026-12-27, nothing landed and nothing run on a device:
+
+- `git apply --cached` of every patch in order on the heads above, in an index of its own: all apply.
+- Build-server `javac` type-check of `0105`..`0113` (14 production files of `services`): `errors in base: 25, in head: 4`,
+  `typecheck: OK`; with a planted error `typecheck: FAILED`. The script does not cover `graphics/java`.
+- `GraphicsStatsService` and `DexUseManagerLocal` with the local `javac` against the jars of the emulator build: the same
+  errors in base and head (1 and 2, missing symbols of the class path).
+- Launcher3: the type-check does not end `OK`; its errors are missing symbols that the change does not touch
+  (`android.multiuser.Flags`, `AppsSearchContainerLayout.viewClicked`), and a planted error gives exactly one more.
+- The real class of `art/0001` on the host: before `names left after the removal [com.example.owner, com.example.space]`,
+  after `[com.example.owner]`.
+- The JUnit tests of `0105`, `0109` to `0111` and `art/0001` build only in the tree and were not run. No test reaches
+  `0106` to `0108`, `0112`, `0113` or the Launcher3 patch.
+
+Open:
+
+- While a space exists, `/data/tombstones` and `/data/anr` hold what its apps wrote there, and a bug report of the owner
+  shows it: the apps read their own through `getHistoricalProcessExitReasons`.
+- An app op event that a reader or the write handler took out of the cache before the sweep of `0109` and writes after it
+  stays until the next boot.
+- A package that is deleted later than 30 s after the removal stays in `package-dex-usage.pb` until the daily job; the
+  delay is not measured.
+- `getRowsNotForAccessibility` of upstream can still give a negative row where the main list has letter sections.
+
+Callers that `selfcheck.py --verify` lists beyond the commit messages:
+
+- `0109`: `addHistoricalOps`, `dump`, `dumpAggregatedData`, `dumpDiscreteData`, `getHistoricalOps`,
+  `getHistoricalOpsFromDiskRaw`, `getOpCodes`, `getRecentlyUsedPackageNames`, `increaseOpAccessDuration`,
+  `incrementOpAccessedCount`, `incrementOpRejectedCount`, `offsetDiscreteHistory`, `offsetHistory`, `rebootHistory`,
+  `resetHistoryParameters`, `setHistoryParameters`, `writeAndClearDiscreteHistory` and `onUserCreated` are unchanged and
+  read or write what is left. `PackageManagerService` has a `systemReady` of its own.
+- `0110`: `sCeStorageUnlocked` keeps its meaning and is set for the own user only, as before.
+- `0111`: `getCrossProfileIds` and `UserManagerInternal` are read by the test and unchanged.
+- `0112`: `finalize` of the buffer closes it as before, recorded or not.
+- Launcher3 `0011`, states: no space, a locked, an open and a hidden space, search results; the field is set again in each
+  update. `addPrivateSpaceItems`, `dump`, `getAdapterItems`, `getFastScrollerSections`, `getFocusedChild`,
+  `getFocusedChildIndex`, `getNumAppRows`, `getNumFilteredApps`, `getPrivateProfileManager`, `hasSearchResults`,
+  `setAdapter`, `setNumAppsPerRowAllApps` and `updateItemFilter` are unchanged and do not read it.
+- `art/0001`: `calculateDecayedPackageScore`, `createInstance`, `getPrimaryDexLoaders`, `getSecondaryClassLoaderContext`,
+  `getSecondaryDexContainerFileUseInfo`, `isLoaderOtherApp`, `isPrimaryDexUsedByOtherApps` and
+  `notifyDexContainersLoaded` are unchanged.
+
 ## Apply
 
 With no build running and clean build trees:
@@ -788,6 +847,7 @@ git -C packages/apps/Launcher3 am <path>/privacy/private-space/patches/packages-
 git -C system/vold am <path>/privacy/private-space/patches/system-vold/00*.patch
 git -C system/core am <path>/privacy/private-space/patches/system-core/00*.patch
 git -C packages/modules/DnsResolver am <path>/privacy/private-space/patches/packages-modules-DnsResolver/00*.patch
+git -C art am <path>/privacy/private-space/patches/art/00*.patch
 ```
 
 ## Verification

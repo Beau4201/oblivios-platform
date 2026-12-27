@@ -1,0 +1,152 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 08:45:42 +0100
+Subject: [PATCH] graphics: keep the apps of a Private Space out of the frame
+ statistics (PSP-006)
+
+graphicsstats/<date>/<package> names each app that drew a frame and stays for three days, so the names of the apps of a Private Space outlived its removal, and a bug report of the owner listed them. The service now asks when a process gets its buffer whether its user is a Private Space, and neither saves nor dumps such a buffer. A user that is not known counts as one. The apps of the owner, a work profile, a secondary user and an App Slot are recorded as before.
+
+Files written before the update go with their day, within three days. No test: the constructor needs the native service and /data/system; the run is step 2 of PSP-006.
+
+Consumers: requestBufferForProcess is called by HardwareRenderer, which gets its buffer as before and only logs a refusal; requestBufferForProcessLocked and fetchActiveBuffersLocked have one caller each, both changed; pullGraphicsStats is called by the native statsd puller.
+Emitters: pullGraphicsStatsImpl feeds the statsd atom and leaves the buffers out; the files it adds no longer hold one.
+Doors: addToSaveQueue (process death through processDied and the daily rotate through fetchActiveBuffersLocked), pullGraphicsStatsImpl and dump leave the buffer out; dumpHistoricalLocked reads files only; onAlarm still asks the process to rotate.
+Same pattern: isHiddenUserUid leaves the decoy out at the save only (DUR-116); its live buffer in dump and pull is not changed here.
+Kept: ActiveBuffer.mUnrecorded is final and lives as long as the buffer; the user type of an id does not change while it runs.
+Failures: no catch added; a lookup that throws refuses the buffer as an unknown package does, and the app draws without statistics.
+---
+ .../graphics/GraphicsStatsService.java        | 41 +++++++++++++++----
+ 1 file changed, 33 insertions(+), 8 deletions(-)
+
+diff --git a/graphics/java/android/graphics/GraphicsStatsService.java b/graphics/java/android/graphics/GraphicsStatsService.java
+index 6ce104c..b28c301 100644
+--- a/graphics/java/android/graphics/GraphicsStatsService.java
++++ b/graphics/java/android/graphics/GraphicsStatsService.java
+@@ -21,6 +21,7 @@ import android.app.AppOpsManager;
+ import android.content.Context;
+ import android.content.pm.PackageInfo;
+ import android.content.pm.PackageManager;
++import android.content.pm.UserInfo;
+ import android.os.Binder;
+ import android.os.Environment;
+ import android.os.Handler;
+@@ -33,6 +34,7 @@ import android.os.RemoteException;
+ import android.os.SharedMemory;
+ import android.os.Trace;
+ import android.os.UserHandle;
++import android.os.UserManager;
+ import android.system.ErrnoException;
+ import android.util.Log;
+ import android.view.IGraphicsStats;
+@@ -184,9 +186,10 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
+                     packageName,
+                     0,
+                     UserHandle.getUserId(uid));
++            final boolean unrecorded = isOfPrivateSpaceOrRemovedUser(UserHandle.getUserId(uid));
+             synchronized (mLock) {
+                 pfd = requestBufferForProcessLocked(token, uid, pid, packageName,
+-                        info.getLongVersionCode());
++                        info.getLongVersionCode(), unrecorded);
+             }
+         } catch (PackageManager.NameNotFoundException ex) {
+             throw new RemoteException("Unable to find package: '" + packageName + "'");
+@@ -196,6 +199,19 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
+         return pfd;
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): the files and dumps name each app, so the apps of a Private Space are left
++     * out. Asked when the process gets its buffer, because its save can follow the removal of the
++     * user; a user that is not known is left out too.
++     */
++    private boolean isOfPrivateSpaceOrRemovedUser(int userId) {
++        if (userId == UserHandle.USER_SYSTEM) {
++            return false;
++        }
++        final UserInfo user = mContext.getSystemService(UserManager.class).getUserInfo(userId);
++        return user == null || user.isPrivateProfile();
++    }
++
+     // If lastFullDay is true, pullGraphicsStats returns stats for the last complete day/24h period
+     // that does not include today. If lastFullDay is false, pullGraphicsStats returns stats for the
+     // current day.
+@@ -240,7 +256,7 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
+             buffers = new ArrayList<>(mActive.size());
+             for (int i = 0; i < mActive.size(); i++) {
+                 ActiveBuffer buffer = mActive.get(i);
+-                if (buffer.mInfo.mStartTime == targetDay) {
++                if (buffer.mInfo.mStartTime == targetDay && !buffer.mUnrecorded) {
+                     try {
+                         buffers.add(new HistoricalBuffer(buffer));
+                     } catch (IOException ex) {
+@@ -277,8 +293,10 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
+     }
+ 
+     private ParcelFileDescriptor requestBufferForProcessLocked(IGraphicsStatsCallback token,
+-            int uid, int pid, String packageName, long versionCode) throws RemoteException {
+-        ActiveBuffer buffer = fetchActiveBuffersLocked(token, uid, pid, packageName, versionCode);
++            int uid, int pid, String packageName, long versionCode, boolean unrecorded)
++            throws RemoteException {
++        ActiveBuffer buffer = fetchActiveBuffersLocked(token, uid, pid, packageName, versionCode,
++                unrecorded);
+         scheduleRotateLocked();
+         return buffer.getPfd();
+     }
+@@ -363,7 +381,8 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
+         // owner's file of the same package and merge the decoy's frames into it. The statistics of
+         // a decoy user's process are dropped. Divergence from upstream; it covers the daily rotate
+         // too, which reaches this method through fetchActiveBuffersLocked.
+-        if (BatteryStatsHistory.isHiddenUserUid(buffer.mUid)) {
++        // ObliviOS (ADR-462): nor is a file named after an app of a Private Space (PSP-006).
++        if (buffer.mUnrecorded || BatteryStatsHistory.isHiddenUserUid(buffer.mUid)) {
+             buffer.closeAllBuffers();
+             return;
+         }
+@@ -384,7 +403,7 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
+     }
+ 
+     private ActiveBuffer fetchActiveBuffersLocked(IGraphicsStatsCallback token, int uid, int pid,
+-            String packageName, long versionCode) throws RemoteException {
++            String packageName, long versionCode, boolean unrecorded) throws RemoteException {
+         int size = mActive.size();
+         long today = normalizeDate(System.currentTimeMillis()).getTimeInMillis();
+         for (int i = 0; i < size; i++) {
+@@ -402,7 +421,8 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
+         }
+         // Didn't find one, need to create it
+         try {
+-            ActiveBuffer buffers = new ActiveBuffer(token, uid, pid, packageName, versionCode);
++            ActiveBuffer buffers = new ActiveBuffer(token, uid, pid, packageName, versionCode,
++                    unrecorded);
+             mActive.add(buffers);
+             return buffers;
+         } catch (IOException ex) {
+@@ -451,6 +471,9 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
+         synchronized (mLock) {
+             buffers = new ArrayList<>(mActive.size());
+             for (int i = 0; i < mActive.size(); i++) {
++                if (mActive.get(i).mUnrecorded) {
++                    continue;
++                }
+                 try {
+                     buffers.add(new HistoricalBuffer(mActive.get(i)));
+                 } catch (IOException ex) {
+@@ -509,12 +532,14 @@ public class GraphicsStatsService extends IGraphicsStats.Stub {
+         final int mPid;
+         final IGraphicsStatsCallback mCallback;
+         final IBinder mToken;
++        final boolean mUnrecorded;
+         SharedMemory mProcessBuffer;
+         ByteBuffer mMapping;
+ 
+         ActiveBuffer(IGraphicsStatsCallback token, int uid, int pid, String packageName,
+-                long versionCode)
++                long versionCode, boolean unrecorded)
+                 throws RemoteException, IOException {
++            mUnrecorded = unrecorded;
+             mInfo = new BufferInfo(uid, packageName, versionCode, System.currentTimeMillis());
+             mUid = uid;
+             mPid = pid;
+-- 
+2.47.3
+

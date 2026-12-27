@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 08:32:35 +0100
+Subject: [PATCH] pm: answer an app about a hidden user as about an unused one,
+ native (PS-REV-61)
+
+getPackageInfoWithSigningInfoForUid read the packages of any uid without a user check. For an unused user every package counts as installed, for a Private Space only its own, so the two answers differ. An app now gets null for both. A system daemon keeps the full answer: keystore picks the key limit of an app by it, and a wrong limit would itself tell a space apart.
+
+Consumers: keystore2 app_info_for_uid (utils.rs:770), secure_element android_system_services.rs:104 and procpartition.cpp:182 treat null as "not known". isUserVisibleToCaller is package-private now for this call; its other callers in PackageManagerService are unchanged.
+Same pattern: IPackageManagerBase.getPackagesForUid already refuses with enforceCrossUserOrProfilePermission.
+Doors: getPackageUid and checkPermission take a user id and go through ComputerEngine.getPackageUid and PackageManagerService.checkPermission, which hold the gate; getInstallerForPackage, getVersionCodeForPackage, isPackageDebuggable, isAudioPlaybackCaptureAllowed and getLocationFlags ask about the caller's own user; the other calls name no user.
+Failures: null before any package is read.
+No unit test: the test runs as the system uid, which the gate leaves alone; tools/world-probe asks as an app.
+---
+ .../java/com/android/server/pm/PackageManagerNative.java | 9 +++++++++
+ .../com/android/server/pm/PackageManagerService.java     | 2 +-
+ 2 files changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/pm/PackageManagerNative.java b/services/core/java/com/android/server/pm/PackageManagerNative.java
+index 1a16ddb..7fbc1e7 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerNative.java
++++ b/services/core/java/com/android/server/pm/PackageManagerNative.java
+@@ -31,6 +31,7 @@ import android.content.pm.SignatureNative;
+ import android.content.pm.SigningInfoNative;
+ import android.content.pm.StagedApexInfo;
+ import android.os.Binder;
++import android.os.Process;
+ import android.os.RemoteException;
+ import android.os.UserHandle;
+ import android.system.virtualmachine.BuildFlags;
+@@ -113,6 +114,14 @@ final class PackageManagerNative extends IPackageManagerNative.Stub {
+ 
+     @Override
+     public PackageInfoNative[] getPackageInfoWithSigningInfoForUid(int uid) throws RemoteException {
++        // ObliviOS (ADR-462): an app gets the same answer about a hidden profile as about a user
++        // that does not exist (PS-REV-61). A system daemon (keystore asks for the app that uses a
++        // key) keeps the full answer.
++        final int callingUid = Binder.getCallingUid();
++        if (UserHandle.getAppId(callingUid) >= Process.FIRST_APPLICATION_UID
++                && !mPm.isUserVisibleToCaller(callingUid, UserHandle.getUserId(uid))) {
++            return null;
++        }
+         String[] packageNames = mPm.snapshotComputer().getPackagesForUid(uid);
+         if (packageNames == null) {
+             return null;
+diff --git a/services/core/java/com/android/server/pm/PackageManagerService.java b/services/core/java/com/android/server/pm/PackageManagerService.java
+index c495713..5dc5339 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerService.java
++++ b/services/core/java/com/android/server/pm/PackageManagerService.java
+@@ -4932,7 +4932,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+     // ObliviOS (ADR-462): treat a hidden profile (Private Space) the same as a non-existent user
+     // before permission checks so callers without hidden-profile access cannot distinguish a
+     // Private Space userId from an unused userId (PS-REV-61).
+-    private boolean isUserVisibleToCaller(int callingUid, @UserIdInt int userId) {
++    boolean isUserVisibleToCaller(int callingUid, @UserIdInt int userId) {
+         if (!mUserManager.exists(userId)) {
+             return false;
+         }
+-- 
+2.47.3
+

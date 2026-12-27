@@ -1,0 +1,98 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 08:32:35 +0100
+Subject: [PATCH] pm: refuse a hidden profile in CrossProfileApps like an
+ unused id (PS-REV-110)
+
+getCrossProfileIds answered "no profiles" for a Private Space before it asked the user manager, which refuses a caller without permission. So canConfigureInteractAcrossProfiles and canUserAttemptToConfigureInteractAcrossProfiles gave false for the space and an exception for an unused id. The user manager is now asked first.
+
+Consumers: canRequestInteractAcrossProfilesUnchecked asks about the caller's own user, which needs no permission; getTargetUserProfilesUnchecked and hasOtherProfileWithPackageInstalled run under the system identity; setInteractAcrossProfilesAppOpUnchecked is reached with INTERACT_ACROSS_USERS or from the system, and an unused id is refused there too; canUserAttemptToConfigureInteractAcrossProfiles is the door that this closes. All still get an empty list for a hidden user.
+Same pattern: isSameProfileGroup asks isHiddenProfile first and answers "not the same group", which is the answer for an unused id.
+Doors: the other methods of the service reach a profile list through getCrossProfileIds only.
+Failures: the refusal of the user manager leaves nothing half done; no state is written before it.
+---
+ .../pm/CrossProfileAppsServiceImpl.java       | 11 +++---
+ .../pm/CrossProfileAppsServiceImplTest.java   | 38 +++++++++++++++++++
+ 2 files changed, 44 insertions(+), 5 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java b/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java
+index 729bc35..7bb87d3 100644
+--- a/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java
++++ b/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java
+@@ -730,11 +730,12 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
+         // ObliviOS (ADR-462): hidden profiles (Private Space) never participate in
+         // CrossProfileApps in either direction; UserManagerService.getProfileIdsExcludingHidden
+         // only filters candidate profiles and still returns the parent/work profiles when the
+-        // queried userId itself is hidden (PS-REV-53).
+-        if (isHiddenProfile(userId)) {
+-            return new int[0];
+-        }
+-        return mInjector.getUserManager().getProfileIdsExcludingHidden(userId, enabled);
++        // queried userId itself is hidden (PS-REV-53). The user manager is asked first, so that a
++        // caller it refuses gets the same exception for a hidden profile as for an unused id
++        // (PS-REV-110).
++        final int[] profileIds =
++                mInjector.getUserManager().getProfileIdsExcludingHidden(userId, enabled);
++        return isHiddenProfile(userId) ? new int[0] : profileIds;
+     }
+ 
+     private boolean isHiddenProfile(@UserIdInt int userId) {
+diff --git a/services/tests/servicestests/src/com/android/server/pm/CrossProfileAppsServiceImplTest.java b/services/tests/servicestests/src/com/android/server/pm/CrossProfileAppsServiceImplTest.java
+index e2eddba..7e03c90 100644
+--- a/services/tests/servicestests/src/com/android/server/pm/CrossProfileAppsServiceImplTest.java
++++ b/services/tests/servicestests/src/com/android/server/pm/CrossProfileAppsServiceImplTest.java
+@@ -38,6 +38,7 @@ import android.content.pm.PackageManager;
+ import android.content.pm.PackageManagerInternal;
+ import android.content.pm.PermissionInfo;
+ import android.content.pm.ResolveInfo;
++import android.content.pm.UserProperties;
+ import android.os.Binder;
+ import android.os.Bundle;
+ import android.os.IBinder;
+@@ -649,6 +650,43 @@ public class CrossProfileAppsServiceImplTest {
+         return packageInfo;
+     }
+ 
++    // ObliviOS (ADR-462): a caller that the user manager refuses gets the refusal for a hidden
++    // profile too, not a "false" that tells it from an unused id (PS-REV-110).
++    @Test
++    public void configureInteractAcrossProfiles_hiddenProfileAnswersLikeAnUnusedId() {
++        final int hiddenUser = 13;
++        final int unusedUser = 99;
++        final UserProperties hidden = new UserProperties.Builder()
++                .setProfileApiVisibility(UserProperties.PROFILE_API_VISIBILITY_HIDDEN).build();
++        final UserManagerInternal previous = LocalServices.getService(UserManagerInternal.class);
++        final UserManagerInternal umi = mock(UserManagerInternal.class);
++        when(umi.getUserProperties(hiddenUser)).thenReturn(hidden);
++        LocalServices.removeServiceForTest(UserManagerInternal.class);
++        LocalServices.addService(UserManagerInternal.class, umi);
++        try {
++            when(mUserManager.getProfileIdsExcludingHidden(anyInt(), eq(false)))
++                    .thenThrow(new SecurityException("refused"));
++            for (int userId : new int[] {unusedUser, hiddenUser}) {
++                assertThrows(SecurityException.class, () -> mCrossProfileAppsServiceImpl
++                        .canConfigureInteractAcrossProfiles(userId, PACKAGE_ONE));
++                assertThrows(SecurityException.class, () -> mCrossProfileAppsServiceImpl
++                        .canUserAttemptToConfigureInteractAcrossProfiles(userId, PACKAGE_ONE));
++            }
++
++            // A caller that it answers still learns of no profile of the hidden one (PS-REV-53).
++            doReturn(new int[] {hiddenUser, PRIMARY_USER}).when(mUserManager)
++                    .getProfileIdsExcludingHidden(hiddenUser, false);
++            assertThat(mCrossProfileAppsServiceImpl
++                    .canUserAttemptToConfigureInteractAcrossProfiles(hiddenUser, PACKAGE_ONE))
++                    .isFalse();
++        } finally {
++            LocalServices.removeServiceForTest(UserManagerInternal.class);
++            if (previous != null) {
++                LocalServices.addService(UserManagerInternal.class, previous);
++            }
++        }
++    }
++
+     private void mockActivityLaunchIntentResolvedTo(ComponentName componentName) {
+         ResolveInfo resolveInfo = new ResolveInfo();
+         ActivityInfo activityInfo = new ActivityInfo();
+-- 
+2.47.3
+
