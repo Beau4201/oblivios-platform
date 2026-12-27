@@ -1020,6 +1020,10 @@ reader has read these patches.
 `onDestroy`, `isExpressiveDesignEnabled`, `onEnterAnimationComplete` and `dispatchTouchEvent` are unchanged. Doors: none, no
 behaviour changes. Same pattern: none. The two test methods of `0131` have no caller but the test runner.
 
+`getInstallSourceInfo` of `0013` is private and called by `loadDataAndPostValue` only; other methods of that name are of other
+classes. Doors of `0130`: `dismissDialog` closes what `dialog` holds, `getDefaultManageAppPermissionsIntent` shows nothing. Failures
+of `0013`: both catches answer as for an app that is gone and keep nothing; the next run of the job makes its list anew.
+
 Checked on 2026-12-27, nothing landed and nothing run on an image:
 
 - `git apply --cached` in order, in an index of its own: `frameworks-base/0105` to `0131` on `a238fd66a37e` and
