@@ -86,7 +86,8 @@ removed)
     COMPILE=$LIBS:$SERVICES:$ANDROID
     RUN=$COMPILE
     server=$FWB/services/core/java/com/android/server
-    src=("$server/pm/UserManagerService.java" "$server/am/SystemLogs.java" "$T/RemovedSpaceLogTest.java")
+    src=("$server/pm/UserManagerService.java" "$server/am/SystemLogs.java" "$T/RemovedSpaceLogTest.java"
+        "$T/../../../test-support/StateWalk.java")
     # What 0112 to 0115 add for the removal, where the repository has it.
     for f in DropBoxManagerInternal criticalevents/CriticalEventLog os/NativeTombstoneManager am/StackTracesDumpHelper; do
         [ ! -e "$server/$f.java" ] || src+=("$server/$f.java")
@@ -159,6 +160,6 @@ cd "$OUT"
 code=0
 java -Xmx2g "${opens[@]}" -XX:+EnableDynamicAgentLoading -Djava.io.tmpdir="$OUT" -Drobolectric.offline=true \
     -Drobolectric.dependency.dir="$OUT/sdk" @"$OUT/run.args" HostTests "$CLASS" "$@" > out.txt 2> err.txt || code=$?
-grep -E '^FAILED|^[A-Za-z0-9]+Test: ' out.txt || { cat out.txt; tail -25 err.txt; }
+grep -E '^(FAILED|BROKEN|NEVER|STALE|StateWalk)|^[A-Za-z0-9]+Test: ' out.txt || { cat out.txt; tail -25 err.txt; }
 [ -z "${VERBOSE:-}" ] || cat err.txt
 exit $code

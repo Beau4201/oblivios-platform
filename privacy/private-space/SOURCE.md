@@ -930,7 +930,7 @@ Checked on 2026-12-27, nothing landed and nothing run on an image:
   undefined-behaviour sanitizers.
 - `run-names-of-the-locked-space-test.sh`: 18 of 18. `run-space-log-and-panel.sh`: `log` 8 of 8, `removed` 7 of 7, `stop` with the four
   tests of `0116` and `0124` 4 of 4, `dialog` 37 of 37, `dialog-v2` 39 of 41; the other two need the layouts of SystemUI.
-- `RemovedSpaceLogTest` holds a walk: 100 random orders of new users, removals, keys that cannot be destroyed, crashes of the
+- `RemovedSpaceLogTest` holds a walk (`StateWalk`): 300 random orders of 14 events out of new users, removals, keys that cannot be destroyed, crashes of the
   system and restarts, on the real `UserManagerService` and its real files, in the text format of them. `SystemLogs` is replaced
   there and has its own test.
 - `fails-before.py` for each finding: the test passes with its patch and fails without it (`proofs.tsv`).

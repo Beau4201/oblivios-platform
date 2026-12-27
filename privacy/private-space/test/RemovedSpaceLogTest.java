@@ -2,9 +2,6 @@ package com.android.server.pm;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -41,6 +38,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.MockedStatic;
+import org.oblivios.test.StateWalk;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.shadows.ShadowBinder;
@@ -52,7 +50,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Random;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -71,6 +69,7 @@ public class RemovedSpaceLogTest {
     private MockedStatic<FileIntegrity> mVerity;
     private MockedStatic<SystemLogs> mLogs;
     private UserManagerService mUsers;
+    private int mWalks;
 
     @Before
     public void setUp() throws Exception {
@@ -221,176 +220,230 @@ public class RemovedSpaceLogTest {
         assertEquals(List.of(), mDone);
     }
 
+    private enum Event {
+        ADD_SPACE, ADD_WORK_PROFILE, ADD_CLONE, ADD_SECONDARY_USER, APPS_RUN, REMOVE_FIRST,
+        REMOVE_LAST, STOPPED, STOPPED_WITHOUT_KEYS, SYSTEM_DIES_IN_REMOVAL, ONE_MESSAGE, ONE_CLEAR,
+        ALL_MESSAGES_AND_CLEARS, SYSTEM_DIES, PHONE_RESTARTS
+    }
+
+    @Test
+    public void anyOrderOfRemovalsLeavesNoAppOfASpaceInTheLog() {
+        assertEquals("promises that a walk broke; they are printed", 0,
+                StateWalk.run(World::new, List.of(Event.values()), 300, 14, Map.of()));
+    }
+
     /** A line of the log about an app of a user: from the system or the app, in which start. */
     private record Line(int user, boolean fromSystem, int start) {}
 
+    private static final class Death extends RuntimeException {}
+
     /**
-     * Users come, are marked for removal and go in any order, their apps run, keys cannot be
-     * destroyed, the system dies in the middle of a removal or between two steps, and the phone
-     * restarts, on the real files of the user manager. The log outlives a death of the system and
-     * not a restart of the phone; what the system had still to do is lost in both. The promises
-     * are kept here and never asked of the class.
+     * The users, the log and what the system still has to do, around the real user manager on its
+     * real files. The log outlives a death of the system and not a restart of the phone; what the
+     * system had still to do is lost in both.
      */
-    @Test
-    public void anyOrderOfRemovalsLeavesNoAppOfASpaceInTheLog() throws Exception {
-        final String[] types = {UserManager.USER_TYPE_PROFILE_PRIVATE,
-                UserManager.USER_TYPE_PROFILE_MANAGED, UserManager.USER_TYPE_PROFILE_CLONE,
-                UserManager.USER_TYPE_FULL_SECONDARY};
-        int spacesGone = 0;
-        int deaths = 0;
-        int continued = 0;
-        int lostClears = 0;
-        for (int seed = 0; seed < 100; seed++) {
-            final Random random = new Random(seed);
-            final TreeMap<Integer, String> present = new TreeMap<>();
-            final Set<Integer> marked = new TreeSet<>();
-            final Set<Integer> spaces = new TreeSet<>();
-            final Set<Integer> gone = new TreeSet<>();
-            final List<Line> log = new ArrayList<>();
-            // The clears that are asked for and have not run yet, by the space.
-            final List<Integer> clears = new ArrayList<>();
-            final boolean[] dies = {false};
-            final boolean[] startsAfterDeath = {false};
-            final int[] start = {0};
+    private final class World implements StateWalk.World<Event> {
+        private final String mDirectory = "walk" + mWalks++;
+        private final TreeMap<Integer, String> mPresent = new TreeMap<>();
+        private final TreeSet<Integer> mMarked = new TreeSet<>();
+        private final Set<Integer> mSpaces = new TreeSet<>();
+        private final Set<Integer> mGone = new TreeSet<>();
+        private final List<Line> mLog = new ArrayList<>();
+        // The clears that are asked for and have not run yet, by the space.
+        private final List<Integer> mClears = new ArrayList<>();
+        private boolean mHasKeys = true;
+        private boolean mDies;
+        private boolean mStartsAfterDeath;
+        private int mStart;
+        private String mWrong;
+
+        World() {
             doAnswer(call -> {
                 final int user = call.getArgument(1);
                 for (int app = 0; app < 2; app++) {
-                    mPm.mHandler.post(() -> log.add(new Line(user, true, start[0])));
+                    mPm.mHandler.post(() -> mLog.add(new Line(user, true, mStart)));
                 }
                 return null;
             }).when(mPm).cleanUpUser(any(), anyInt());
             doAnswer(call -> {
-                if (random.nextInt(3) == 0) {
+                if (!mHasKeys) {
                     throw new IllegalStateException("no keys");
                 }
                 return null;
             }).when(mStorage).destroyUserStorageKeys(anyInt());
             doAnswer(call -> {
-                if (dies[0]) {
-                    dies[0] = false;
+                if (mDies) {
                     throw new Death();
                 }
                 return null;
             }).when(mPreparer).destroyUserData(anyInt(), anyInt());
             mLogs.when(() -> SystemLogs.forget(anyInt(), anyInt())).thenAnswer(call -> {
                 final int space = call.getArgument(1);
-                assertEquals("the user whose log viewer closes", 0, (int) call.getArgument(0));
-                assertTrue("cleared for user " + space, startsAfterDeath[0]
-                        ? space == UserHandle.USER_NULL || spaces.contains(space)
-                        : spaces.contains(space) && gone.contains(space));
-                return clears.add(space);
+                if ((int) call.getArgument(0) != 0) {
+                    mWrong = "the log viewer of the owner is closed";
+                } else if (!(mStartsAfterDeath
+                        ? space == UserHandle.USER_NULL || mSpaces.contains(space)
+                        : mSpaces.contains(space) && mGone.contains(space))) {
+                    mWrong = "the log is cleared for a space only, and at no start of the phone";
+                }
+                return mClears.add(space);
             });
-            final Runnable clear = () -> {
-                final int space = clears.remove(0);
-                // As SystemLogs: what an installed app of another user wrote stays.
-                log.removeIf(line -> line.fromSystem || line.user == space
-                        || !present.containsKey(line.user));
-            };
             mPosted.clear();
-            start("walk" + seed);
+            start(mDirectory);
+        }
 
-            for (int step = 0; step < 50; step++) {
-                final String at = "seed " + seed + " step " + step;
-                boolean death = false;
-                boolean reboot = false;
-                final int event = random.nextInt(13);
-                if (event < 3) {
-                    final int id = 10 + present.size() + gone.size();
-                    final String type = types[random.nextInt(types.length)];
-                    final boolean profile = !type.equals(UserManager.USER_TYPE_FULL_SECONDARY);
-                    final UserInfo user = new UserInfo(id, "", null,
-                            profile ? UserInfo.FLAG_PROFILE : UserInfo.FLAG_FULL, type);
-                    user.serialNumber = id;
-                    user.profileGroupId = profile ? 0 : UserInfo.NO_PROFILE_GROUP_ID;
-                    call("writeUserLP", UserManagerService.UserData.class, mUsers.putUserInfo(user));
-                    call("writeUserListLP", null, null);
-                    present.put(id, type);
-                    if (type.equals(UserManager.USER_TYPE_PROFILE_PRIVATE)) {
-                        spaces.add(id);
-                    }
-                } else if (event < 9 && !present.isEmpty()) {
-                    final List<Integer> ids = new ArrayList<>(present.keySet());
-                    final int id = ids.get(random.nextInt(ids.size()));
-                    if (event < 5) {
-                        if (!marked.contains(id)) {
-                            log.add(new Line(id, true, start[0]));
-                            log.add(new Line(id, false, start[0]));
+        @Override
+        public boolean step(Event event) throws Exception {
+            switch (event) {
+                case ADD_SPACE -> add(UserManager.USER_TYPE_PROFILE_PRIVATE);
+                case ADD_WORK_PROFILE -> add(UserManager.USER_TYPE_PROFILE_MANAGED);
+                case ADD_CLONE -> add(UserManager.USER_TYPE_PROFILE_CLONE);
+                case ADD_SECONDARY_USER -> add(UserManager.USER_TYPE_FULL_SECONDARY);
+                case APPS_RUN -> {
+                    final int lines = mLog.size();
+                    for (int id : mPresent.keySet()) {
+                        if (!mMarked.contains(id)) {
+                            mLog.add(new Line(id, true, mStart));
+                            mLog.add(new Line(id, false, mStart));
                         }
-                    } else if (marked.add(id)) {
-                        // As removeUserUnchecked(), before the stop of the user.
-                        mUsers.addRemovingUserId(id);
-                        final UserInfo user = known(id);
-                        user.partial = true;
-                        call("writeUserLP", UserManagerService.UserData.class,
-                                mUsers.putUserInfo(user));
+                    }
+                    return mLog.size() > lines;
+                }
+                case REMOVE_FIRST -> {
+                    return !mPresent.isEmpty() && mark(mPresent.firstKey());
+                }
+                case REMOVE_LAST -> {
+                    return !mPresent.isEmpty() && mark(mPresent.lastKey());
+                }
+                case STOPPED, STOPPED_WITHOUT_KEYS, SYSTEM_DIES_IN_REMOVAL -> {
+                    if (mMarked.isEmpty()) {
+                        return false;
+                    }
+                    mHasKeys = event != Event.STOPPED_WITHOUT_KEYS;
+                    mDies = event == Event.SYSTEM_DIES_IN_REMOVAL;
+                    final int id = mMarked.first();
+                    try {
+                        call("removeUserState", int.class, id);
+                    } catch (InvocationTargetException e) {
+                        if (!(e.getCause() instanceof Death)) {
+                            throw e;
+                        }
+                    }
+                    if (mDies) {
+                        startAgain(true);
                     } else {
-                        dies[0] = random.nextInt(4) == 0;
-                        try {
-                            call("removeUserState", int.class, id);
-                            present.remove(id);
-                            marked.remove(id);
-                            gone.add(id);
-                        } catch (InvocationTargetException e) {
-                            assertTrue(at, e.getCause() instanceof Death);
-                            death = true;
-                        }
-                        dies[0] = false;
+                        gone(id);
                     }
-                } else if (event < 11) {
-                    if (!clears.isEmpty() && random.nextBoolean()) {
-                        clear.run();
-                    } else if (!mPosted.isEmpty()) {
+                }
+                case ONE_MESSAGE -> {
+                    if (mPosted.isEmpty()) {
+                        return false;
+                    }
+                    mPosted.remove(0).getCallback().run();
+                }
+                case ONE_CLEAR -> {
+                    if (mClears.isEmpty()) {
+                        return false;
+                    }
+                    clear();
+                }
+                case ALL_MESSAGES_AND_CLEARS -> {
+                    if (mPosted.isEmpty() && mClears.isEmpty()) {
+                        return false;
+                    }
+                    while (!mPosted.isEmpty()) {
                         mPosted.remove(0).getCallback().run();
                     }
-                } else if (event == 11) {
-                    death = true;
-                } else {
-                    reboot = true;
-                }
-                if (death || reboot) {
-                    lostClears += clears.size();
-                    mPosted.clear();
-                    clears.clear();
-                    if (reboot) {
-                        log.clear();
+                    while (!mClears.isEmpty()) {
+                        clear();
                     }
-                    start[0]++;
-                    continued += marked.size();
-                    deaths += death ? 1 : 0;
-                    start("walk" + seed);
-                    startsAfterDeath[0] = death;
-                    bootPhase(death);
-                    startsAfterDeath[0] = false;
-                    present.keySet().removeAll(marked);
-                    gone.addAll(marked);
-                    marked.clear();
                 }
-                for (int id : present.keySet()) {
-                    assertNotNull(at + ": user " + id, known(id));
-                }
-                for (int id : gone) {
-                    assertNull(at + ": removed user " + id, known(id));
+                case SYSTEM_DIES -> startAgain(true);
+                case PHONE_RESTARTS -> startAgain(false);
+            }
+            return true;
+        }
+
+        private void add(String type) throws Exception {
+            final int id = 10 + mPresent.size() + mGone.size();
+            final boolean profile = !type.equals(UserManager.USER_TYPE_FULL_SECONDARY);
+            final UserInfo user = new UserInfo(id, "", null,
+                    profile ? UserInfo.FLAG_PROFILE : UserInfo.FLAG_FULL, type);
+            user.serialNumber = id;
+            user.profileGroupId = profile ? 0 : UserInfo.NO_PROFILE_GROUP_ID;
+            call("writeUserLP", UserManagerService.UserData.class, mUsers.putUserInfo(user));
+            call("writeUserListLP", null, null);
+            mPresent.put(id, type);
+            if (type.equals(UserManager.USER_TYPE_PROFILE_PRIVATE)) {
+                mSpaces.add(id);
+            }
+        }
+
+        /** As removeUserUnchecked(), before the stop of the user. */
+        private boolean mark(int id) throws Exception {
+            if (!mMarked.add(id)) {
+                return false;
+            }
+            mUsers.addRemovingUserId(id);
+            final UserInfo user = known(id);
+            user.partial = true;
+            call("writeUserLP", UserManagerService.UserData.class, mUsers.putUserInfo(user));
+            return true;
+        }
+
+        private void gone(int id) {
+            mPresent.remove(id);
+            mMarked.remove(id);
+            mGone.add(id);
+        }
+
+        /** As SystemLogs: what an installed app of another user wrote stays. */
+        private void clear() {
+            final int space = mClears.remove(0);
+            mLog.removeIf(line -> line.fromSystem || line.user == space
+                    || !mPresent.containsKey(line.user));
+        }
+
+        private void startAgain(boolean death) throws Exception {
+            mPosted.clear();
+            mClears.clear();
+            if (!death) {
+                mLog.clear();
+            }
+            mStart++;
+            mDies = false;
+            RemovedSpaceLogTest.this.start(mDirectory);
+            mStartsAfterDeath = death;
+            bootPhase(death);
+            mStartsAfterDeath = false;
+            List.copyOf(mMarked).forEach(this::gone);
+        }
+
+        @Override
+        public String broken() throws Exception {
+            if (mWrong != null) {
+                return mWrong;
+            }
+            for (int id : mPresent.keySet()) {
+                if (known(id) == null) {
+                    return "a user that was not removed is there";
                 }
             }
-            while (!mPosted.isEmpty()) {
-                mPosted.remove(0).getCallback().run();
-            }
-            while (!clears.isEmpty()) {
-                clear.run();
+            for (int id : mGone) {
+                if (known(id) != null) {
+                    return "a removed user is gone";
+                }
             }
             // A space is locked at each start, so only its lines since the last one may be there.
-            for (Line line : log) {
-                assertFalse("seed " + seed + ": left in the log: " + line, spaces.contains(line.user)
-                        && (gone.contains(line.user) || line.start < start[0]));
+            if (mPosted.isEmpty() && mClears.isEmpty()) {
+                for (Line line : mLog) {
+                    if (mSpaces.contains(line.user)
+                            && (mGone.contains(line.user) || line.start < mStart)) {
+                        return "the log names no app of a space that is gone or locked";
+                    }
+                }
             }
-            spaces.retainAll(gone);
-            spacesGone += spaces.size();
+            return null;
         }
-        // The walk went where it has to go.
-        assertTrue(spacesGone + " spaces, " + deaths + " deaths, " + continued + " continued, "
-                        + lostClears + " lost clears",
-                spacesGone > 50 && deaths > 50 && continued > 20 && lostClears > 10);
     }
-
-    private static final class Death extends RuntimeException {}
 }
