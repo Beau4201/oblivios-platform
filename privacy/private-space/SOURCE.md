@@ -1039,3 +1039,11 @@ git -C system/logging am <path>/privacy/private-space/patches/system-logging/00*
   `PSP-001`, `PSP-002`, `PSP-010` and `PSP-011`.
 - Landed on the emulator tree on 2026-12-15 (owner): `frameworks/base` `2e225a9483b3` (tree `ed89b2453fbc`),
   `packages/apps/Settings` `79ddd02ced4a`; the blobs of the changed files equal those of the build tree. Not built there.
+
+## One note on the Private space page (PSP-039, 2026-12-27)
+
+`packages-apps-Settings/0008`, written on `packages/apps/Settings` `8d0d1ae0f238`, after the page on `lynx`
+`2026122701` showed two information icons. The VPN sentence leaves its own footer preference (`0005`) and the
+controller of the stock footer adds it to the stock text. Type check of the controller with the decoy set-up sources
+(`typecheck-decoy-setup.sh`): `head` exit 0. `setUpFooter_addsTheVpnSentenceToTheStockText` needs a module build and
+was not run. Not landed, not built.

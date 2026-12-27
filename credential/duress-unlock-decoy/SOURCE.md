@@ -1378,6 +1378,16 @@ the delay exactly. The system server holds one `JobStore`, where the offset beha
 and the method members of the store. Landed on the emulator tree on 2026-12-22 (owner; `git am`, head `frameworks/base` `2256cbab46c5`). The module
 built and `JobStoreTest` passed 31 of 31 in 8 of 8 runs on the emulator (image `2026121801`).
 
+## The country without a SIM and the no-content notice (DUR-187, DUR-188)
+
+Written on 2026-12-27 on `packages/apps/Settings` `8d0d1ae0f238` in `.worktrees/duress-footer`, after `lynx`
+`2026122701` without a SIM showed an empty set-up page. Not landed, not built.
+
+| Patch | Row | Change | Checked |
+| --- | --- | --- | --- |
+| `packages-apps-settings/0075` | `DUR-187` | the set-up takes the SIM's country, else that of the mobile network (`getNetworkCountryIso`, which answers without a SIM), else the language's | `typecheck-decoy-setup.sh`: `head` exit 0, the control fails; `deviceCountryTakesTheNetworkWithoutSim` passes on the host and fails when the network is ignored; `aMailLoginHoldsTheAddressTheServerAndACopyOfThePassword` of the same class fails with and without the patch |
+| `packages-apps-settings/0076` | `DUR-188` | the no-content path gives the page's list an empty adapter; title and notice are the header of that list and were not drawn | the same type check; no test reaches the drawing; not run |
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why

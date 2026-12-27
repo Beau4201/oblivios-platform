@@ -1,0 +1,80 @@
+From c05cb9722091b07b5d7d115f6423350d414af8d1 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 19:20:05 +0100
+Subject: [PATCH] fix: show one information note on the Private space page
+ (PSP-039)
+
+The page held the VPN sentence in a footer of its own, so it showed two
+information icons. The controller of the stock footer now adds it to the
+stock text. Not run: the instrumented controller test needs a module build.
+
+Consumers: the key private_space_vpn_footer had no reader in Settings; setupFooter is called by displayPreference and by its test.
+Same pattern: none; no other page of the package adds a footer of its own.
+---
+ res/xml/private_space_settings.xml                       | 6 ------
+ .../PrivateSpaceFooterPreferenceController.java          | 6 ++++++
+ .../PrivateSpaceFooterPreferenceControllerTest.java      | 9 +++++++++
+ 3 files changed, 15 insertions(+), 6 deletions(-)
+
+diff --git a/res/xml/private_space_settings.xml b/res/xml/private_space_settings.xml
+index 396121f..5bd792c 100644
+--- a/res/xml/private_space_settings.xml
++++ b/res/xml/private_space_settings.xml
+@@ -114,12 +114,6 @@
+ 
+     </PreferenceCategory>
+ 
+-    <!-- ObliviOS (ADR-462): said on its own, so that no translation of the footer below hides it -->
+-    <com.android.settingslib.widget.FooterPreference
+-        android:key="private_space_vpn_footer"
+-        android:title="@string/private_space_vpn_footer_text"
+-        settings:searchable="false"/>
+-
+     <com.android.settingslib.widget.FooterPreference
+         android:key="private_space_footer"
+         android:title="@string/private_space_settings_footer_text"
+diff --git a/src/com/android/settings/privatespace/PrivateSpaceFooterPreferenceController.java b/src/com/android/settings/privatespace/PrivateSpaceFooterPreferenceController.java
+index e7f450b..379b9d5 100644
+--- a/src/com/android/settings/privatespace/PrivateSpaceFooterPreferenceController.java
++++ b/src/com/android/settings/privatespace/PrivateSpaceFooterPreferenceController.java
+@@ -49,6 +49,12 @@ public class PrivateSpaceFooterPreferenceController extends BasePreferenceContro
+ 
+     @VisibleForTesting
+     void setupFooter(FooterPreference preference) {
++        // ObliviOS (ADR-462): the VPN sentence is added here, so that no translation of the
++        // stock footer hides it, and the page keeps one note.
++        if (preference != null) {
++            preference.setTitle(mContext.getString(R.string.private_space_settings_footer_text)
++                    + "\n\n" + mContext.getString(R.string.private_space_vpn_footer_text));
++        }
+         final String helpUri = mContext.getString(R.string.private_space_learn_more_url);
+         if (!TextUtils.isEmpty(helpUri) && preference != null) {
+             preference.setLearnMoreAction(
+diff --git a/tests/unit/src/com/android/settings/privatespace/PrivateSpaceFooterPreferenceControllerTest.java b/tests/unit/src/com/android/settings/privatespace/PrivateSpaceFooterPreferenceControllerTest.java
+index fea65fd..740be28 100644
+--- a/tests/unit/src/com/android/settings/privatespace/PrivateSpaceFooterPreferenceControllerTest.java
++++ b/tests/unit/src/com/android/settings/privatespace/PrivateSpaceFooterPreferenceControllerTest.java
+@@ -28,6 +28,7 @@ import android.content.Context;
+ import androidx.test.core.app.ApplicationProvider;
+ import androidx.test.ext.junit.runners.AndroidJUnit4;
+ 
++import com.android.settings.R;
+ import com.android.settingslib.widget.FooterPreference;
+ 
+ import org.junit.Before;
+@@ -62,4 +63,12 @@ public class PrivateSpaceFooterPreferenceControllerTest {
+         verify(mFooterPreference).setLearnMoreAction(any());
+         verify(mFooterPreference).setLearnMoreText("Learn more about private space");
+     }
++
++    @Test
++    public void setUpFooter_addsTheVpnSentenceToTheStockText() {
++        mController.setupFooter(mFooterPreference);
++        verify(mFooterPreference).setTitle(
++                mContext.getString(R.string.private_space_settings_footer_text) + "\n\n"
++                        + mContext.getString(R.string.private_space_vpn_footer_text));
++    }
+ }
+-- 
+2.47.3
+

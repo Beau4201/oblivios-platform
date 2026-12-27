@@ -1,0 +1,42 @@
+From 8875667cd31cb0c5cf6fac708082c4889fe519b8 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 19:20:19 +0100
+Subject: [PATCH] fix: list the app of each profile in the app drawer (PRF-039)
+
+The main list of the drawer took only the apps of the launcher's own user.
+An app of a slot that is a profile now passes too. No launcher test is run;
+the row on the device is the check.
+
+Consumers: mPersonalMatcher is set on the MAIN adapter at two places (621, 653); search reads all apps without it; the work and private lists have matchers of their own.
+Same pattern: none; the recents and taskbar badge read the same AppProfiles.profileOf.
+---
+ .../launcher3/allapps/ActivityAllAppsContainerView.java      | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java b/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java
+index b800413..f658a1b 100644
+--- a/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java
++++ b/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java
+@@ -80,6 +80,7 @@ import com.android.launcher3.allapps.BaseAllAppsAdapter.AdapterItem;
+ import com.android.launcher3.allapps.search.AllAppsSearchUiDelegate;
+ import com.android.launcher3.allapps.search.SearchAdapterProvider;
+ import com.android.launcher3.allapps.search.SearchSessionManager;
++import com.android.launcher3.appprofiles.AppProfiles;
+ import com.android.launcher3.config.FeatureFlags;
+ import com.android.launcher3.keyboard.FocusedItemDecorator;
+ import com.android.launcher3.keyboard.ViewGroupFocusHelper;
+@@ -131,8 +132,10 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
+ 
+     protected final T mActivityContext;
+     protected final List<AdapterHolder> mAH;
++    // ObliviOS (ADR-371): a profile is an app of a slot user and stands in the main list too.
+     protected final Predicate<ItemInfo> mPersonalMatcher = ItemInfoMatcher.ofUser(
+-            Process.myUserHandle());
++            Process.myUserHandle()).or(item -> AppProfiles.profileOf(
++                    getContext(), item.getTargetPackage(), item.user) != null);
+     protected WorkProfileManager mWorkManager;
+     protected final PrivateProfileManager mPrivateProfileManager;
+     protected final Point mFastScrollerOffset = new Point();
+-- 
+2.47.3
+
