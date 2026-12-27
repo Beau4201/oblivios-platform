@@ -753,7 +753,7 @@ Checked on 2026-12-23:
   reported.
 - Exit app: `run-host-checks.sh` passes, `run-mutations.py` kills 428 of 428 (the new one of `PS-REV-97` with them),
   `typecheck-remote.sh` compiles 62 files and fails on a planted error.
-- Not built, not run (ADR-500: no module build for this round). The Exit app changes are on the emulator tree since
+- In emulator image `2026122601` (2026-12-27), not run (ADR-500: no module build for this round alone). The Exit app changes are on the emulator tree since
   2026-12-24, taken along by the Compartments landing.
 - Landed with `git am` on the emulator tree on 2026-12-26 (owner), after `privacy/app-profiles`, with which they share no
   file: `0094`..`0104` on `frameworks/base` `a25960f269e3`, head `ca34fc052f75`; `packages-apps-Launcher3/0004`..`0010` on

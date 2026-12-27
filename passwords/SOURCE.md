@@ -73,7 +73,7 @@ with a planted-error control; not built.
 
 ## Decoy logins of Tripwire (2026-12-23, ADR-473)
 
-Written, not landed, not module-built, not on a device. A new screen under Settings lists the launchable apps of the
+On the emulator tree and in emulator image `2026122601`, not run. A new screen under Settings lists the launchable apps of the
 user (no browser, no app of the system image); a chosen app gets a made-up login (`tripwire/DecoyLogins`, kept in the file
 `tripwire-decoys` beside the vault, so that it is offered without an unlock). The autofill service and the credential
 provider offer it to that app only, `fill/DecoyFillActivity` and `CredentialAuthActivity` answer the pick, a save request

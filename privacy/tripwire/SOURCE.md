@@ -3,7 +3,7 @@
 Design: `docs/superpowers/specs/2026-12-13-tripwire-design.md` in `oblivios-foundation` (ADR-449, amending ADR-311).
 Open work: `docs/product/status-privacy-and-identity.md` in `oblivios-foundation`, section Tripwire.
 
-State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored and verified by host unit tests, mutation tests, copy checks, SELinux static checks, and read-only remote type-checks against the exact module `javac` classpaths. Landed on the build tree and the emulator tree on 2026-12-14 (with `privacy/exit/app/` copied into `vendor/oblivios/exit`); **not module-built**, **not image-built**, and **not tested on emulator or physical hardware** (`TRP-001`..`TRP-014` remain `NOT_RUN`).
+State: Slice 1 patches and Compartments UI (`privacy/exit/app/`) are authored and verified by host unit tests, mutation tests, copy checks, SELinux static checks, and read-only remote type-checks against the exact module `javac` classpaths. Landed on the build tree and the emulator tree on 2026-12-14 (with `privacy/exit/app/` copied into `vendor/oblivios/exit`) and in the emulator images since; in no phone image. The results of `TRP-001` to `TRP-014` are in `docs/quality/validation-matrix.md` of `oblivios-foundation`. A row below that says "not built" states the day of its landing; what an image holds is read with `tools/docs/image-contents.py --image <number>` there.
 
 ## Base
 
@@ -248,13 +248,12 @@ Read after the landing: each of the 30 patches has a landed commit with the same
 tracked file, and `image-contents.py emulator` lists no file of Tripwire as missing (it lists other areas and stays `NOT
 COMPLETE`).
 
-Not run for Slice 3 and its repairs: module build, image build, emulator, hardware. A module build was started on 2026-12-24 and
-stopped on the owner's word before it compiled anything.
+Slice 3 and its repairs are in emulator image `2026122601` (2026-12-27) and have run on no emulator and no phone.
 
 ## Landing of the repairs of Slices 2 and 3
 
-Landed on the emulator tree on 2026-12-26 (owner: "Rehearse and land"), no module build and no image build. Not landed on the
-build tree.
+Landed on the emulator tree on 2026-12-26 (owner: "Rehearse and land") and built into emulator image `2026122601`, not run
+there. Not landed on the build tree.
 
 | Project | From this repository | Emulator tree, new head on base |
 | --- | --- | --- |
@@ -281,7 +280,7 @@ Read after the landing: 108 of the 111 commits have the patch-id of their file. 
 lines from the merge and the same changed lines, and `MediaProvider.java` differs from the Tripwire line alone by the App Profiles
 changes only. The jar has SHA-256 `c62c974057916ac74b4dec3d623681dfc0c54f7790edd23f1977b2af3dd7bba0`; against the jar before it
 only `TripwirePersona` and `TripwirePersonaFactory` changed. `TripwireAppDetail.aidl` of the Exit app equals that of the framework. No tracked file is changed.
-`image-contents.py emulator` stays `NOT COMPLETE` for other areas, and names `media-bait` because the registry has no line for it;
+`image-contents.py emulator` prints `COMPLETE`; the registry names `media-bait` as a folder that is not copied by itself, because
 its two files are part of the MediaProvider patches (`check-copies.py`).
 
 Not run: module build, image build, emulator, hardware.

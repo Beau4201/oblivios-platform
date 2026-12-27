@@ -132,7 +132,7 @@ git -C frameworks/base am privacy/app-profiles/patches/frameworks-base/00*.patch
 
 Emulator tree only, with `git am` on clean trees with no build running, after a rehearsal in sparse clones; every touched file equals
 the rehearsal, and those of `frameworks/base` and Settings equal the files that the host test ran on. The build server's tree holds none of
-them. Not built, not run on an image; the "not landed" of the rows above is older than this.
+them. In emulator image `2026122601`, not run; the "not landed" and "not built" of the rows above are older than this.
 
 | Project | Patches | Head before | Head after |
 | --- | --- | --- | --- |
