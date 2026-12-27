@@ -1,0 +1,212 @@
+From f5034ffe19003e6fc05d996491a4c4c57b00e3fc Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 14:24:16 +0100
+Subject: [PATCH] security: close permission pages that showed a space that
+ locks (PS-REV-128)
+
+A page of the permission app keeps what it has shown, so after the lock
+the list of apps with a permission, the page of one app of the space and
+the picture in the list of recent apps still told of it. Settings closes
+such pages since ADR-534; this is the same class for this app. ADR-542.
+
+Consumers: PermissionControllerApplication.onCreate calls watch, before
+the first page; watch makes PrivateSpacePages. onReceive and
+onActivityStarted ask isSpaceOpen and call seesSpace. The framework calls
+onActivityPreCreated, onActivityStarted, onActivityStopped,
+onActivityDestroyed and onActivityPostSaveInstanceState; onActivityCreated,
+onActivityResumed, onActivityPaused and onActivitySaveInstanceState are
+empty. onCreate of DeviceStateAppFunctionService and LocationAccessCheck
+are other methods.
+Same pattern: PrivateSpacePages of Settings, unchanged. Left open are the
+dialogs that ask about one app, which waits for the answer:
+GrantPermissionsActivity, RequestRoleActivity, RequestAccessActivity and
+RequestLocationButtonPermissionsActivity; the last one answers through a
+callback only and would leave the app without one.
+Doors: PermissionControllerApplication.get gives the application, no page.
+Kept: mApp, mOnScreen and mSawSpace live with the process and are used on
+its main thread only, without a lock; a page leaves both sets when it
+stops and when it is destroyed. SAW_SPACE is in the saved state of the
+page, so a page that is made again after the process ended closes too.
+Failures: when the space cannot be asked about it counts as locked, and
+the page closes.
+States: open: pages are marked; stopping and stopped: the profile is
+quiet before the stop begins, so the page closes at the broadcast or when
+it comes back; removed: as locked; a work profile or a slot: nothing. No
+user stop is decided here.
+Tests: NamesOfTheLockedSpaceTest, in the package of the patch.
+---
+ .../PermissionControllerApplication.java      |   5 +
+ .../PrivateSpacePages.java                    | 145 ++++++++++++++++++
+ 2 files changed, 150 insertions(+)
+ create mode 100644 PermissionController/src/com/android/permissioncontroller/PrivateSpacePages.java
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java b/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java
+index 50da281..b981376 100644
+--- a/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java
++++ b/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java
+@@ -46,6 +46,11 @@ public final class PermissionControllerApplication extends Application {
+ 
+         sInstance = this;
+ 
++        // ObliviOS (ADR-542): no page keeps what it showed of a Private Space that locks.
++        if (SdkLevel.isAtLeastV()) {
++            PrivateSpacePages.watch(this);
++        }
++
+         PackageItemInfo.forceSafeLabels();
+         RoleParserInitializer.initialize();
+         updateSpecialAppAccessListActivityEnabledState();
+diff --git a/PermissionController/src/com/android/permissioncontroller/PrivateSpacePages.java b/PermissionController/src/com/android/permissioncontroller/PrivateSpacePages.java
+new file mode 100644
+index 0000000..bdf2917
+--- /dev/null
++++ b/PermissionController/src/com/android/permissioncontroller/PrivateSpacePages.java
+@@ -0,0 +1,145 @@
++package com.android.permissioncontroller;
++
++import android.app.Activity;
++import android.app.Application;
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.os.Build;
++import android.os.Bundle;
++import android.os.UserHandle;
++import android.os.UserManager;
++import android.util.ArraySet;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++import androidx.annotation.RequiresApi;
++
++import com.android.permissioncontroller.appfunctions.ui.RequestAccessActivity;
++import com.android.permissioncontroller.permission.ui.GrantPermissionsActivity;
++import com.android.permissioncontroller.permission.ui.v37.RequestLocationButtonPermissionsActivity;
++import com.android.permissioncontroller.role.ui.RequestRoleActivity;
++import com.android.permissioncontroller.role.utils.UserUtils;
++
++import java.util.List;
++import java.util.Set;
++
++/**
++ * ObliviOS (ADR-542): closes each page of this app that was on the screen while the Private Space
++ * was open, once it is locked or gone. A page keeps what it has shown. The same as
++ * {@code PrivateSpacePages} of Settings (ADR-534): the broadcast comes late to a process in the
++ * background, so a page is also judged when it comes back to the screen.
++ */
++@RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
++final class PrivateSpacePages extends BroadcastReceiver
++        implements Application.ActivityLifecycleCallbacks {
++
++    /**
++     * In the saved state of a page: it was on the screen while the space was open. The system makes
++     * a page again from that state, and the state holds what the page has shown.
++     */
++    private static final String SAW_SPACE = "org.oblivios.permissioncontroller.SAW_PRIVATE_SPACE";
++
++    private final Application mApp;
++    private final Set<Activity> mOnScreen = new ArraySet<>();
++    /** The pages that were on the screen while the space was open. */
++    private final Set<Activity> mSawSpace = new ArraySet<>();
++
++    private PrivateSpacePages(Application app) {
++        mApp = app;
++    }
++
++    /** Watches all pages of this process. To be called before the first one is there. */
++    static void watch(@NonNull Application app) {
++        final PrivateSpacePages pages = new PrivateSpacePages(app);
++        app.registerActivityLifecycleCallbacks(pages);
++        final IntentFilter filter = new IntentFilter(Intent.ACTION_PROFILE_UNAVAILABLE);
++        filter.addAction(Intent.ACTION_PROFILE_AVAILABLE);
++        filter.addAction(Intent.ACTION_PROFILE_REMOVED);
++        app.registerReceiver(pages, filter, Context.RECEIVER_NOT_EXPORTED);
++    }
++
++    @Override
++    public void onReceive(Context context, Intent intent) {
++        // The state now, and not the action: of a lock and an unlock in a row only the last one may
++        // be sent.
++        if (isSpaceOpen()) {
++            mOnScreen.forEach(this::seesSpace);
++        } else {
++            List.copyOf(mSawSpace).forEach(Activity::finishAndRemoveTask);
++        }
++    }
++
++    @Override
++    public void onActivityPreCreated(@NonNull Activity activity, @Nullable Bundle savedState) {
++        if (savedState != null && savedState.getBoolean(SAW_SPACE)) {
++            mSawSpace.add(activity);
++        }
++    }
++
++    @Override
++    public void onActivityCreated(@NonNull Activity activity, @Nullable Bundle savedState) {}
++
++    @Override
++    public void onActivityStarted(@NonNull Activity activity) {
++        mOnScreen.add(activity);
++        if (isSpaceOpen()) {
++            seesSpace(activity);
++        } else if (mSawSpace.contains(activity)) {
++            activity.finishAndRemoveTask();
++        }
++    }
++
++    @Override
++    public void onActivityStopped(@NonNull Activity activity) {
++        mOnScreen.remove(activity);
++    }
++
++    @Override
++    public void onActivityDestroyed(@NonNull Activity activity) {
++        mSawSpace.remove(activity);
++    }
++
++    @Override
++    public void onActivityResumed(@NonNull Activity activity) {}
++
++    @Override
++    public void onActivityPaused(@NonNull Activity activity) {}
++
++    @Override
++    public void onActivitySaveInstanceState(@NonNull Activity activity, @NonNull Bundle outState) {}
++
++    @Override
++    public void onActivityPostSaveInstanceState(@NonNull Activity activity,
++            @NonNull Bundle outState) {
++        if (mSawSpace.contains(activity)) {
++            outState.putBoolean(SAW_SPACE, true);
++        }
++    }
++
++    private boolean isSpaceOpen() {
++        try {
++            final UserHandle space = UserUtils.getPrivateProfile(mApp);
++            return space != null
++                    && !mApp.getSystemService(UserManager.class).isQuietModeEnabled(space);
++        } catch (IllegalStateException e) {
++            // The user went while it was asked about.
++            return false;
++        }
++    }
++
++    private void seesSpace(Activity activity) {
++        // These ask the owner about the one app that started them, and it waits for the answer.
++        if (activity instanceof GrantPermissionsActivity
++                || activity instanceof RequestAccessActivity
++                || activity instanceof RequestLocationButtonPermissionsActivity
++                || activity instanceof RequestRoleActivity) {
++            return;
++        }
++        if (mSawSpace.add(activity)) {
++            // The picture in the list of recent apps would outlive the page.
++            activity.setRecentsScreenshotEnabled(false);
++        }
++    }
++}
+-- 
+2.47.3
+

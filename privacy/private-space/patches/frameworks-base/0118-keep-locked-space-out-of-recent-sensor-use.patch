@@ -1,0 +1,152 @@
+From b8df3847dfeb34b7fbe82a91d70cca9728ef09ee Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 14:34:27 +0100
+Subject: [PATCH] security: leave a locked Private Space out of recent sensor
+ use (PS-REV-132)
+
+The privacy dialog shows who used the microphone, the camera or the
+location in the last seconds. A use stays in that list for 15 seconds
+(location 20), also when the space of the app locks meanwhile, so the
+dialog named an app of a locked space. ADR-542.
+
+isHiddenUser: a user that is not to be shown in quiet mode and is in
+quiet mode. A paused work profile is shown as before.
+
+Consumers: getOpUsageDataForIndicatorsByDevice is the one place that
+makes the result. PrivacyDialogController, PrivacyDialogControllerV2,
+HeaderPrivacyIconsController (which hands the list to the Safety Center
+panel), AvControlsChipInteractor and AppOpsManager take it from there;
+each one shows fewer rows. isHiddenUser is called there only.
+Same pattern: the attribution chains of the microphone are kept apart
+from the raw uses; the check is made on the result, so it covers both.
+The name of a proxy app of another user than the app it served was not
+checked.
+Failures: getUserProperties throws for a removed user; that user is
+hidden.
+States: open: shown; locked: not shown; removed: not shown. The sites of
+UserController in the list decide the stop and are not read by this
+class. A dialog that is open closes when the screen goes off, and the
+space locks by itself only after that.
+Tests: listDoesNotContainAppOfLockedPrivateSpace.
+---
+ .../permission/PermissionUsageHelper.java     | 18 +++++++
+ .../privacy/PermissionUsageHelperTest.kt      | 47 +++++++++++++++++++
+ 2 files changed, 65 insertions(+)
+
+diff --git a/core/java/android/permission/PermissionUsageHelper.java b/core/java/android/permission/PermissionUsageHelper.java
+index 751d442..6b5ebfa 100644
+--- a/core/java/android/permission/PermissionUsageHelper.java
++++ b/core/java/android/permission/PermissionUsageHelper.java
+@@ -53,6 +53,7 @@ import android.content.pm.ApplicationInfo;
+ import android.content.pm.Attribution;
+ import android.content.pm.PackageInfo;
+ import android.content.pm.PackageManager;
++import android.content.pm.UserProperties;
+ import android.content.res.Resources;
+ import android.icu.text.ListFormatter;
+ import android.location.LocationManager;
+@@ -356,6 +357,10 @@ public class PermissionUsageHelper implements AppOpsManager.OnOpActiveChangedLis
+ 
+             for (int usageNum = 0; usageNum < usagesWithLabels.size(); usageNum++) {
+                 OpUsage usage = usagesWithLabels.keyAt(usageNum);
++                // ObliviOS (ADR-542): a recent use outlives the lock of a Private Space.
++                if (isHiddenUser(usage.getUser())) {
++                    continue;
++                }
+                 String attributionLabel = subAttributionLabelsMap.getOrDefault(usage.packageName,
+                         new ArrayMap<>()).getOrDefault(usage.attributionTag, null);
+                 usages.add(
+@@ -537,6 +542,19 @@ public class PermissionUsageHelper implements AppOpsManager.OnOpActiveChangedLis
+                 > ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE;
+     }
+ 
++    /** ObliviOS (ADR-542): whether nothing may be shown of the user now: a locked Private Space. */
++    private boolean isHiddenUser(UserHandle user) {
++        UserManager userManager = mContext.getSystemService(UserManager.class);
++        try {
++            return userManager.getUserProperties(user).getShowInQuietMode()
++                    == UserProperties.SHOW_IN_QUIET_MODE_HIDDEN
++                    && userManager.isQuietModeEnabled(user);
++        } catch (IllegalArgumentException e) {
++            // The user was removed.
++            return true;
++        }
++    }
++
+     /**
+      * Get the raw usages from the system, and then parse out the ones that are not recent enough,
+      * determine which permission group each belongs in, and removes duplicates (if the same app
+diff --git a/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PermissionUsageHelperTest.kt b/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PermissionUsageHelperTest.kt
+index e2c33ad..81bb387 100644
+--- a/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PermissionUsageHelperTest.kt
++++ b/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PermissionUsageHelperTest.kt
+@@ -3,14 +3,18 @@ package com.android.systemui.privacy
+ import android.app.ActivityManager
+ import android.app.AppOpsManager
+ import android.content.pm.PackageManager
++import android.content.pm.UserProperties
+ import android.location.LocationManager
+ import android.location.flags.Flags
+ import android.os.UserHandle
++import android.os.UserManager
+ import android.permission.PermissionUsageHelper
+ import android.platform.test.annotations.EnableFlags
++import android.util.LongSparseArray
+ import androidx.test.ext.junit.runners.AndroidJUnit4
+ import androidx.test.filters.SmallTest
+ import com.android.systemui.SysuiTestCase
++import org.junit.Assert.assertEquals
+ import org.junit.Assert.assertFalse
+ import org.junit.Assert.assertTrue
+ import org.junit.Before
+@@ -282,4 +286,47 @@ class PermissionUsageHelperTest : SysuiTestCase() {
+         assertTrue("Mic usage should be present", micUsage != null)
+         assertTrue("Mic usage should be active", micUsage!!.isActive())
+     }
++
++    // ObliviOS (ADR-542): a recent use outlives the lock of a Private Space (PS-REV-132).
++    @Test
++    fun listDoesNotContainAppOfLockedPrivateSpace() {
++        val profile = UserHandle.of(10)
++        val userManager = mock(UserManager::class.java)
++        mContext.addMockSystemService(UserManager::class.java, userManager)
++        val access = LongSparseArray<AppOpsManager.NoteOpEvent>()
++        access.put(
++            AppOpsManager.makeKey(AppOpsManager.UID_STATE_TOP, AppOpsManager.OP_FLAG_SELF),
++            AppOpsManager.NoteOpEvent(System.currentTimeMillis() - 1000L, -1L, null),
++        )
++        val micAttributedOpEntry =
++            AppOpsManager.AttributedOpEntry(AppOpsManager.OP_RECORD_AUDIO, false, access, null)
++        val micOpEntry =
++            AppOpsManager.OpEntry(
++                AppOpsManager.OP_RECORD_AUDIO,
++                AppOpsManager.MODE_ALLOWED,
++                mapOf(null as String? to micAttributedOpEntry),
++            )
++        val uid = UserHandle.getUid(profile.identifier, TEST_UID)
++        `when`(mAppOpsManager.getPackagesForOps(any(Array<String>::class.java), eq(TEST_DEVICE_ID)))
++            .thenReturn(listOf(AppOpsManager.PackageOps(TEST_PKG, uid, listOf(micOpEntry))))
++        val numberOfUsages = {
++            mHelper.getOpUsageDataForIndicatorsByDevice(true, TEST_DEVICE_ID).size
++        }
++
++        `when`(userManager.getUserProperties(profile))
++            .thenReturn(propertiesOf(UserProperties.SHOW_IN_QUIET_MODE_HIDDEN))
++        assertEquals("usages of an open space", 1, numberOfUsages())
++        `when`(userManager.isQuietModeEnabled(profile)).thenReturn(true)
++        assertEquals("usages of a locked space", 0, numberOfUsages())
++
++        `when`(userManager.getUserProperties(profile))
++            .thenReturn(propertiesOf(UserProperties.SHOW_IN_QUIET_MODE_PAUSED))
++        assertEquals("usages of a paused work profile", 1, numberOfUsages())
++
++        `when`(userManager.getUserProperties(profile)).thenThrow(IllegalArgumentException())
++        assertEquals("usages of a removed user", 0, numberOfUsages())
++    }
++
++    private fun propertiesOf(showInQuietMode: Int) =
++        UserProperties.Builder().setShowInQuietMode(showInQuietMode).build()
+ }
+-- 
+2.47.3
+

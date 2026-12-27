@@ -1,0 +1,205 @@
+From a53b5c13f36787c47bc938f53d564b6e84302439 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 14:29:07 +0100
+Subject: [PATCH] security: leave a locked Private Space out of Active apps
+ (PS-REV-130)
+
+"Active apps" of Quick Settings goes by the profiles of the user, and a
+locked Private Space stays one of them. Its count and its dialog kept an
+app of the space, and an app that stopped with the space was even listed
+as stopped, with name and icon, until the dialog closed. The list view
+also kept its rows after a dialog closed, so the next one opened with
+them for a moment. ADR-542.
+
+Consumers: init and onProfilesChanged fill currentProfileIds, which
+getNumVisiblePackagesLocked and updateAppItems read. clearRunningApps is
+called by updateAppItemsLocked when there is no dialog; the empty list is
+set on the main thread, after the list of the closed dialog and before
+that of the next. createFgsManagerController, setUserProfiles and
+testShowUserVisibleJobsOnCreation make the class in the test.
+Same pattern: the readers of the profile list in SystemUI were searched
+(userProfiles, getProfiles, getEnabledProfiles, getProfileIds). The privacy
+dialogs name an app of a locked space for some seconds: PS-REV-132. The
+others compare user ids or look for the work profile; they were not read
+further.
+Doors: onUserChanged does nothing with the profiles; a change of the user
+sends onProfilesChanged as well.
+States: open: counted and listed; locked: neither, from the broadcast of
+the lock on; removed: gone from the profiles; a paused work profile: as
+before. Between the end of an app and that broadcast a dialog that is
+open shows it as stopped. No user stop is decided here: the listed sites
+of UserController are not read by this class.
+Tests: testLockedPrivateSpaceIsNotCounted,
+testLockedPrivateSpaceIsNotCounted_fromTheStart and
+testDialogDropsAppsOfPrivateSpaceThatLocks, with setSpaceProfile and
+runAll as helpers.
+---
+ .../systemui/qs/FgsManagerControllerTest.java | 81 +++++++++++++++++++
+ .../systemui/qs/FgsManagerController.kt       | 13 ++-
+ 2 files changed, 92 insertions(+), 2 deletions(-)
+
+diff --git a/packages/SystemUI/multivalentTests/src/com/android/systemui/qs/FgsManagerControllerTest.java b/packages/SystemUI/multivalentTests/src/com/android/systemui/qs/FgsManagerControllerTest.java
+index 8c20d53..c2feb29 100644
+--- a/packages/SystemUI/multivalentTests/src/com/android/systemui/qs/FgsManagerControllerTest.java
++++ b/packages/SystemUI/multivalentTests/src/com/android/systemui/qs/FgsManagerControllerTest.java
+@@ -36,15 +36,21 @@ import android.app.job.JobScheduler;
+ import android.app.job.UserVisibleJobSummary;
+ import android.content.BroadcastReceiver;
+ import android.content.Context;
++import android.content.DialogInterface;
+ import android.content.Intent;
++import android.content.pm.ApplicationInfo;
+ import android.content.pm.PackageManager;
+ import android.content.pm.UserInfo;
++import android.graphics.drawable.ColorDrawable;
+ import android.os.Binder;
+ import android.os.RemoteException;
+ import android.os.UserHandle;
++import android.os.UserManager;
+ import android.provider.DeviceConfig;
+ import android.testing.TestableLooper;
++import android.view.View;
+ 
++import androidx.recyclerview.widget.RecyclerView;
+ import androidx.test.ext.junit.runners.AndroidJUnit4;
+ import androidx.test.filters.SmallTest;
+ 
+@@ -299,6 +305,81 @@ public class FgsManagerControllerTest extends SysuiTestCase {
+         Assert.assertEquals(2, mFmc.getNumRunningPackages());
+     }
+ 
++    // ObliviOS (ADR-542): a locked Private Space is not told of, a closed work profile is (PS-REV-130).
++    @Test
++    public void testLockedPrivateSpaceIsNotCounted() throws RemoteException {
++        setUserProfiles(0);
++        mIForegroundServiceObserver.onForegroundStateChanged(new Binder(), "pkg1", 0, true);
++        mIForegroundServiceObserver.onForegroundStateChanged(new Binder(), "pkg2", 10, true);
++
++        setSpaceProfile(UserManager.USER_TYPE_PROFILE_PRIVATE, /* locked= */ false);
++        Assert.assertEquals(2, mFmc.getNumRunningPackages());
++        setSpaceProfile(UserManager.USER_TYPE_PROFILE_PRIVATE, /* locked= */ true);
++        Assert.assertEquals(1, mFmc.getNumRunningPackages());
++        setSpaceProfile(UserManager.USER_TYPE_PROFILE_MANAGED, /* locked= */ true);
++        Assert.assertEquals(2, mFmc.getNumRunningPackages());
++    }
++
++    @Test
++    public void testLockedPrivateSpaceIsNotCounted_fromTheStart() throws RemoteException {
++        mUserTrackerCallback = null;
++        setUserProfiles(0);
++        setSpaceProfile(UserManager.USER_TYPE_PROFILE_PRIVATE, /* locked= */ true);
++        Mockito.clearInvocations(mIActivityManager, mUserTracker, mBroadcastDispatcher);
++        mFmc = createFgsManagerController();
++
++        mIForegroundServiceObserver.onForegroundStateChanged(new Binder(), "pkg2", 10, true);
++        Assert.assertEquals(0, mFmc.getNumRunningPackages());
++    }
++
++    @Test
++    public void testDialogDropsAppsOfPrivateSpaceThatLocks() throws Exception {
++        when(mSystemUIDialog.getContext()).thenReturn(mContext);
++        when(mPackageManager.getApplicationInfoAsUser(any(String.class), anyInt(), anyInt()))
++                .thenReturn(new ApplicationInfo());
++        when(mPackageManager.getApplicationLabel(any())).thenReturn("label");
++        when(mPackageManager.getUserBadgedIcon(any(), any())).thenReturn(new ColorDrawable());
++        setUserProfiles(0);
++        setSpaceProfile(UserManager.USER_TYPE_PROFILE_PRIVATE, /* locked= */ false);
++        Binder spaceApp = new Binder();
++        mIForegroundServiceObserver.onForegroundStateChanged(new Binder(), "pkg1", 0, true);
++        mIForegroundServiceObserver.onForegroundStateChanged(spaceApp, "pkg2", 10, true);
++
++        mFmc.showDialog(null);
++        runAll();
++        ArgumentCaptor<View> list = ArgumentCaptor.forClass(View.class);
++        verify(mSystemUIDialog).setView(list.capture(), anyInt(), anyInt(), anyInt(), anyInt());
++        RecyclerView.Adapter<?> adapter = ((RecyclerView) list.getValue()).getAdapter();
++        Assert.assertEquals(2, adapter.getItemCount());
++
++        // The app stops with the space, and a stopped app stays in the list until the dialog closes.
++        mIForegroundServiceObserver.onForegroundStateChanged(spaceApp, "pkg2", 10, false);
++        setSpaceProfile(UserManager.USER_TYPE_PROFILE_PRIVATE, /* locked= */ true);
++        runAll();
++        Assert.assertEquals(1, adapter.getItemCount());
++
++        // A dialog that was closed leaves nothing for the next one to start with.
++        ArgumentCaptor<DialogInterface.OnDismissListener> dismiss =
++                ArgumentCaptor.forClass(DialogInterface.OnDismissListener.class);
++        verify(mSystemUIDialog).setOnDismissListener(dismiss.capture());
++        dismiss.getValue().onDismiss(mSystemUIDialog);
++        runAll();
++        Assert.assertEquals(0, adapter.getItemCount());
++    }
++
++    private void setSpaceProfile(String userType, boolean locked) {
++        mUserProfiles.removeIf(user -> user.id == 10);
++        mUserProfiles.add(new UserInfo(10, "profile", null,
++                UserInfo.FLAG_PROFILE | (locked ? UserInfo.FLAG_QUIET_MODE : 0), userType));
++        if (mUserTrackerCallback != null) {
++            mUserTrackerCallback.onProfilesChanged(mUserProfiles);
++        }
++    }
++
++    private void runAll() {
++        FakeExecutor.exhaustExecutors(mBackgroundExecutor, mMainExecutor);
++    }
++
+     @Test
+     public void testButtonVisibilityOnShowAllowlistButtonFlagChange() throws Exception {
+         setUserProfiles(0);
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/FgsManagerController.kt b/packages/SystemUI/src/com/android/systemui/qs/FgsManagerController.kt
+index a5e1fa8..e4f1721 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/FgsManagerController.kt
++++ b/packages/SystemUI/src/com/android/systemui/qs/FgsManagerController.kt
+@@ -214,9 +214,11 @@ constructor(
+             override fun onProfilesChanged(profiles: List<UserInfo>) {
+                 synchronized(lock) {
+                     currentProfileIds.clear()
+-                    currentProfileIds.addAll(profiles.map { it.id })
++                    currentProfileIds.addAll(profiles.shownIds())
+                     lastNumberOfVisiblePackages = 0
+                     updateNumberOfVisibleRunningPackagesLocked()
++                    // ObliviOS (ADR-542): an open dialog drops the apps of a space that locks.
++                    updateAppItemsLocked()
+                 }
+             }
+         }
+@@ -268,7 +270,7 @@ constructor(
+ 
+             userTracker.addCallback(userTrackerCallback, backgroundExecutor)
+ 
+-            currentProfileIds.addAll(userTracker.userProfiles.map { it.id })
++            currentProfileIds.addAll(userTracker.userProfiles.shownIds())
+ 
+             deviceConfigProxy.addOnPropertiesChangedListener(
+                 NAMESPACE_SYSTEMUI,
+@@ -357,6 +359,10 @@ constructor(
+         synchronized(lock) { onDialogDismissedListeners.remove(listener) }
+     }
+ 
++    // ObliviOS (ADR-542): a locked Private Space is not told of, also not by an app that stopped.
++    private fun List<UserInfo>.shownIds(): List<Int> =
++        filterNot { it.isPrivateProfile && it.isQuietModeEnabled }.map { it.id }
++
+     private fun getNumVisiblePackagesLocked(): Int {
+         return runningTaskIdentifiers.keys.count {
+             it.uiControl != UIControl.HIDE_ENTRY && currentProfileIds.contains(it.userId)
+@@ -481,6 +487,7 @@ constructor(
+                     it.uiControl != UIControl.HIDE_ENTRY &&
+                     runningApps[it]?.stopped != true
+             }
++        runningApps.keys.filter { it.userId !in profileIds }.forEach { runningApps.remove(it) }
+         val removedPackages = runningApps.keys.filter { it !in packages }
+ 
+         addedPackages.forEach {
+@@ -522,6 +529,8 @@ constructor(
+     @WorkerThread
+     private fun clearRunningApps() {
+         runningApps.clear()
++        // ObliviOS (ADR-542): the next dialog starts with what the list holds until it is filled.
++        mainExecutor.execute { appListAdapter.setData(listOf()) }
+     }
+ 
+     private fun stopPackage(userId: Int, packageName: String, timeStarted: Long) {
+-- 
+2.47.3
+

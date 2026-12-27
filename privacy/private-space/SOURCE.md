@@ -833,7 +833,8 @@ Open:
   user and stay.
 - `package-dex-usage.pb` keeps the time of the last load of a package that the owner has too, whoever loaded it. A package
   that is deleted later than 30 s after the removal stays until the next boot or daily job; the delay is not measured.
-- `PS-REV-122`: whether the drawer says that it can scroll still depends on the rows of the withheld space.
+- `PS-REV-122`: whether the drawer says that it can scroll still depends on the rows of the withheld space, a limit that
+  the owner accepted (ADR-543).
 
 Callers that `selfcheck.py --verify` lists beyond the commit messages:
 
@@ -855,6 +856,53 @@ Callers that `selfcheck.py --verify` lists beyond the commit messages:
   `getSecondaryDexContainerFileUseInfo`, `isLoaderOtherApp`, `isPrimaryDexUsedByOtherApps` and
   `notifyDexContainersLoaded` are unchanged; a record that goes is made anew at the next load.
 
+## No app of a locked space on the owner's side (2026-12-27, ADR-542, `frameworks-base/0116`..`0118`, `packages-modules-permission/0001`..`0005`, `system-sepolicy/0001`)
+
+Base: `frameworks/base` `a238fd66a37e` with `0105` to `0115` applied, `packages/modules/Permission` `960b368b1c99`, `system/sepolicy`
+`0c0628e4f995`. `packages/modules/Permission` is a project that no patch of this package changed before. The rule and the
+bounds are in ADR-542, the findings and what still tells of a space in
+`oblivios-foundation/docs/reviews/2026-12-27-private-space-names-audit.md`.
+
+| Patch | Finding | Change |
+| --- | --- | --- |
+| `0116-empty-log-when-a-space-stops`, `system-sepolicy/0001-let-system-server-clear-the-log` | `PS-REV-125` | `SystemLogs` (new) runs `logcat -c` over six buffers and closes the pages of the log viewer when a Private Space has stopped, and again 10 s later; the policy opens the control socket of `logd` to the system server |
+| `0117-keep-locked-space-out-of-active-apps` | `PS-REV-130` | Active apps neither counts nor lists a locked space, and an open dialog drops its apps |
+| `0118-keep-locked-space-out-of-recent-sensor-use` | `PS-REV-132` | `PermissionUsageHelper` gives no use of the microphone, camera or location by a locked space |
+| `packages-modules-permission/0001-keep-locked-space-out-of-unused-apps` | `PS-REV-126` | Each reader of the unused apps and of the data sharing notices filters what the live data kept (`ofShownUsers`) |
+| `packages-modules-permission/0002-keep-locked-space-out-of-custom-groups` | `PS-REV-131` | The names and the number of custom groups leave out those that only a locked space uses |
+| `packages-modules-permission/0003-log-no-names-of-unused-apps` | `PS-REV-127` | Three log lines and one failure line name no app |
+| `packages-modules-permission/0004-close-pages-that-showed-the-space` | `PS-REV-128` | `PrivateSpacePages` (new) closes each page that was on the screen while the space was open, and keeps it without a picture in recents; four dialogs that an app waits for stay |
+| `packages-modules-permission/0005-post-no-location-notice-about-a-locked-space` | `PS-REV-129` | No notice about location in the background names an app of a locked space |
+
+Checked on 2026-12-27, nothing landed and nothing run on an image:
+
+- `git apply --cached` of every patch in order on the heads above, in an index of its own: all apply.
+- The real classes on the host, against the jars of the emulator build. `bash privacy/private-space/test/run-names-of-the-locked-space-test.sh
+  <packages/modules/Permission>`: `NamesOfTheLockedSpaceTest: 14 of 14 passed`. `bash privacy/private-space/test/run-space-log-and-panel.sh
+  <frameworks/base> <part>`: `panel` 16 of 16, `log` 3 of 3, `stop` with the three tests of `0116` 3 of 3, `recent` with the test of
+  `0118` 1 of 1. The other tests of `PermissionUsageHelperTest` mock a class that Mockito cannot change on the host.
+- The whole `UserControllerTest` fails now and then in a test that differs from run to run, with and without the tests of
+  `0116` (each 3 of the first 17 rounds): upstream tests that race on the host.
+- `fails-before.py` for each finding except `PS-REV-129`: the test passes with its patch and fails without it (`proofs.tsv`).
+- Mutation, one planted defect at a time in the guards that a run reaches: 39 of 39 make a test fail (14 in `frameworks-base`,
+  25 in `packages-modules-permission`). The set is not kept as a script. Not planted: the second clear after 10 s, and the catch
+  for a user that goes while `PrivateSpacePages` asks about it.
+- Build-server type-check of `frameworks-base` (`typecheck-duress-frameworks.sh`): the files of `0116` and `0117` with no error;
+  `PermissionUsageHelper.java` with 2 errors in base and head, a library that the class path of the script lacks:
+  `typecheck: OK`. With planted errors `typecheck: FAILED`.
+- All changed files of `packages-modules-permission` with `kotlinc` and `javac` against the class path of the built module: 0 errors.
+- The policy rule put into the built `sepolicy_neverallows.checkpolicy.conf` of the emulator: `checkpolicy` ends with 0; with
+  `allow system_server logd:process ptrace` in its place it names two violated `neverallow` rules. Only the write to
+  `logd_socket` is new; the system server could connect to `logd` already.
+
+No run reaches: the clear of the real log and the second one after 10 s, `onCountUnusedApps`, `DeviceStateAppFunctionService`,
+`SafetyLabelChangesJobService`, `AppDataSharingUpdatesViewModel`, `LocationAccessCheck` and the log lines of `HibernationPolicy` and
+`HibernatedPackagesLiveData`. The rows `PSP-036` to `PSP-038` are for an image.
+
+Corrections of the commit messages, which are not amended: `packages-modules-permission/0001` says that `onCountPermissionAppsLiveData`
+was read; it answers for the user of its process only. The check of `0005` stands in
+`LocationAccessCheck.addLocationNotificationIfNeeded`; the job of that class is its only caller.
+
 ## Apply
 
 With no build running and clean build trees:
@@ -867,6 +915,8 @@ git -C system/vold am <path>/privacy/private-space/patches/system-vold/00*.patch
 git -C system/core am <path>/privacy/private-space/patches/system-core/00*.patch
 git -C packages/modules/DnsResolver am <path>/privacy/private-space/patches/packages-modules-DnsResolver/00*.patch
 git -C art am <path>/privacy/private-space/patches/art/00*.patch
+git -C packages/modules/Permission am <path>/privacy/private-space/patches/packages-modules-permission/00*.patch
+git -C system/sepolicy am <path>/privacy/private-space/patches/system-sepolicy/00*.patch
 ```
 
 ## Verification

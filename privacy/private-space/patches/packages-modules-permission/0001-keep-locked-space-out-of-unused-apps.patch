@@ -1,0 +1,232 @@
+From 5d672c50ed992b7e5a10457d8bec82ba0cddb5c8 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 14:22:09 +0100
+Subject: [PATCH] security: leave a locked Private Space out of the unused apps
+ (PS-REV-126)
+
+The page of unused apps, the number of them in Settings and on the
+permission page, the answers to the device state service and the
+notice about data sharing took the apps of all profiles. The list keeps
+its value when the space locks, and nobody tells it, so filtering at the
+source is not enough: each reader that shows or counts asks for the
+state of the user again. ADR-542.
+
+Consumers: UnusedPackagesLiveData.onUpdate is read by
+UnusedAppsViewModel.loadDataAndPostValue, onCountUnusedApps,
+numAutoRevoked and buildPerScreenDeviceStates, which
+buildDeviceStateResponse calls; all filter again. The list is made anew
+from its sources after an unlock.
+Same pattern: SafetyLabelChangesJobService and
+AppDataSharingUpdatesViewModel read SinglePermGroupPackagesUiInfoLiveData
+and filter now too. PermissionAppsFragment and DefaultAppListViewModel
+filter already. The custom permission groups are PS-REV-131.
+Doors: onGetAppPermissions and onGetHibernationEligibility answer for the
+user of the process only; onCountPermissionAppsLiveData has the package
+of the caller; onDump gives the saved log, see PS-REV-127;
+observeAndCheckForLifecycleState and removeObservers carry any data.
+Failures: a user that is not known any more counts as hidden.
+States: open: listed; locked and removed: left out; a work profile that
+is paused stays listed, as before.
+Tests: NamesOfTheLockedSpaceTest, in the package of the patch: the page,
+the number on the permission page and the source. No run reaches
+onCountUnusedApps, the device state service or the data sharing readers.
+---
+ .../permission/data/UnusedPackagesLiveData.kt | 31 +++++++++++++++++--
+ .../service/DeviceStateAppFunctionService.kt  |  4 ++-
+ .../PermissionControllerServiceModel.kt       |  3 +-
+ .../v34/SafetyLabelChangesJobService.kt       |  2 ++
+ .../ManageStandardPermissionsViewModel.kt     |  4 ++-
+ .../ui/model/UnusedAppsViewModel.kt           |  3 +-
+ .../v34/AppDataSharingUpdatesViewModel.kt     |  2 ++
+ 7 files changed, 43 insertions(+), 6 deletions(-)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/UnusedPackagesLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/UnusedPackagesLiveData.kt
+index c6f7883..075922f 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/data/UnusedPackagesLiveData.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/data/UnusedPackagesLiveData.kt
+@@ -17,6 +17,7 @@
+ package com.android.permissioncontroller.permission.data
+ 
+ import android.os.UserHandle
++import android.os.UserManager
+ import android.provider.DeviceConfig
+ import android.provider.DeviceConfig.NAMESPACE_PERMISSIONS
+ import android.util.ArraySet
+@@ -96,9 +97,10 @@ class UnusedPackagesLiveData(
+             }
+         }
+ 
+-        Log.i(LOG_TAG, "onUpdate() -> $unusedPackages")
++        val shownPackages = unusedPackages.ofShownUsers()
++        Log.i(LOG_TAG, "onUpdate() -> $shownPackages")
+ 
+-        value = unusedPackages
++        value = shownPackages
+     }
+ }
+ 
+@@ -109,3 +111,28 @@ fun getUnusedPackages(): UnusedPackagesLiveData {
+         unusedAutoRevokePackagesLiveData
+     }
+ }
++
++/**
++ * ObliviOS (ADR-542): what is left without the apps of a user that is not to be seen now, a locked
++ * Private Space. A live data keeps its value after the space has locked, so each reader that shows
++ * or counts apps asks again.
++ */
++fun <V> Map<Pair<String, UserHandle>, V>.ofShownUsers(): Map<Pair<String, UserHandle>, V> {
++    val shownUsers = keys.shownUsers()
++    return filterKeys { (_, user) -> user in shownUsers }
++}
++
++private fun Collection<Pair<String, UserHandle>>.shownUsers(): List<UserHandle> {
++    val userManager =
++        PermissionControllerApplication.get().getSystemService(UserManager::class.java)!!
++    return map { (_, user) -> user }
++        .distinct()
++        .filter { user ->
++            try {
++                Utils.shouldShowInSettings(user, userManager)
++            } catch (e: IllegalArgumentException) {
++                // The user was removed.
++                false
++            }
++        }
++}
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/DeviceStateAppFunctionService.kt b/PermissionController/src/com/android/permissioncontroller/permission/service/DeviceStateAppFunctionService.kt
+index b2c0ba9..c4c6f37 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/service/DeviceStateAppFunctionService.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/service/DeviceStateAppFunctionService.kt
+@@ -57,6 +57,7 @@ import com.android.permissioncontroller.permission.data.AllPackageInfosLiveData
+ import com.android.permissioncontroller.permission.data.SinglePermGroupPackagesUiInfoLiveData
+ import com.android.permissioncontroller.permission.data.UsageStatsLiveData
+ import com.android.permissioncontroller.permission.data.getUnusedPackages
++import com.android.permissioncontroller.permission.data.ofShownUsers
+ import com.android.permissioncontroller.permission.model.livedatatypes.LightPackageInfo
+ import com.android.permissioncontroller.permission.model.v31.AppPermissionUsage
+ import com.android.permissioncontroller.permission.model.v31.PermissionUsages
+@@ -246,6 +247,7 @@ class DeviceStateAppFunctionService :
+                                 val packagePermissionInfoMap =
+                                     SinglePermGroupPackagesUiInfoLiveData[permissionGroup]
+                                         .getInitializedValue(staleOk = false, forceUpdate = true)!!
++                                        .ofShownUsers()
+ 
+                                 val deviceStateScreens = mutableListOf<PerScreenDeviceStates>()
+                                 packagePermissionInfoMap.forEach { (packageInfo, permissionInfo) ->
+@@ -293,7 +295,7 @@ class DeviceStateAppFunctionService :
+                 return listOf(UnusedAppsScreen(this).toPerScreenDeviceStates())
+             }
+             UnusedAppLastUsageScreen.KEY -> {
+-                val unusedApps = getUnusedPackages().getInitializedValue()!!
++                val unusedApps = getUnusedPackages().getInitializedValue()!!.ofShownUsers()
+                 val usageStats =
+                     UsageStatsLiveData[MAX_UNUSED_PERIOD_MILLIS].getInitializedValue() ?: emptyMap()
+                 val allPackageInfos = AllPackageInfosLiveData.getInitializedValue()!!
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceModel.kt b/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceModel.kt
+index eea5bcb..613e749 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceModel.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceModel.kt
+@@ -35,6 +35,7 @@ import com.android.permissioncontroller.permission.data.SmartUpdateMediatorLiveD
+ import com.android.permissioncontroller.permission.data.UserPackageInfosLiveData
+ import com.android.permissioncontroller.permission.data.get
+ import com.android.permissioncontroller.permission.data.getUnusedPackages
++import com.android.permissioncontroller.permission.data.ofShownUsers
+ import com.android.permissioncontroller.permission.model.livedatatypes.AppPermGroupUiInfo
+ import com.android.permissioncontroller.permission.model.livedatatypes.AppPermGroupUiInfo.PermGrantState
+ import com.android.permissioncontroller.permission.model.livedatatypes.LightPackageInfo
+@@ -295,7 +296,7 @@ class PermissionControllerServiceModel(private val service: PermissionController
+      */
+     fun onCountUnusedApps(callback: IntConsumer) {
+         GlobalScope.launch(Main.immediate) {
+-            val unusedAppsCount = getUnusedPackages().map { it?.size ?: 0 }
++            val unusedAppsCount = getUnusedPackages().map { it?.ofShownUsers()?.size ?: 0 }
+             observeAndCheckForLifecycleState(unusedAppsCount) { count ->
+                 callback.accept(count ?: 0)
+             }
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt b/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt
+index 6266d11..5a6042c 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt
+@@ -59,6 +59,7 @@ import com.android.permissioncontroller.R
+ import com.android.permissioncontroller.permission.data.LightPackageInfoLiveData
+ import com.android.permissioncontroller.permission.data.SinglePermGroupPackagesUiInfoLiveData
+ import com.android.permissioncontroller.permission.data.get
++import com.android.permissioncontroller.permission.data.ofShownUsers
+ import com.android.permissioncontroller.permission.data.v34.AppDataSharingUpdatesLiveData
+ import com.android.permissioncontroller.permission.data.v34.LightInstallSourceInfoLiveData
+ import com.android.permissioncontroller.permission.model.livedatatypes.AppPermGroupUiInfo
+@@ -506,6 +507,7 @@ class SafetyLabelChangesJobService : JobService() {
+         packageName: String
+     ): List<UserHandle> {
+         return value
++            ?.ofShownUsers()
+             ?.filter {
+                 packageToPermInfoEntry: Map.Entry<Pair<String, UserHandle>, AppPermGroupUiInfo> ->
+                 val appPermGroupUiInfo = packageToPermInfoEntry.value
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageStandardPermissionsViewModel.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageStandardPermissionsViewModel.kt
+index 7973cb9..429fedc 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageStandardPermissionsViewModel.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageStandardPermissionsViewModel.kt
+@@ -31,6 +31,7 @@ import com.android.permissioncontroller.permission.data.PermGroupsPackagesLiveDa
+ import com.android.permissioncontroller.permission.data.PermGroupsPackagesUiInfoLiveData
+ import com.android.permissioncontroller.permission.data.SmartUpdateMediatorLiveData
+ import com.android.permissioncontroller.permission.data.StandardPermGroupNamesLiveData
++import com.android.permissioncontroller.permission.data.ofShownUsers
+ import com.android.permissioncontroller.permission.data.unusedAutoRevokePackagesLiveData
+ import com.android.permissioncontroller.permission.utils.Utils
+ import com.android.permissioncontroller.permission.utils.navigateSafe
+@@ -55,7 +56,8 @@ class ManageStandardPermissionsViewModel(private val app: Application) : Android
+                 value = groupNames.size
+             }
+         }
+-    val numAutoRevoked = unusedAutoRevokePackagesLiveData.map { it?.size ?: 0 }
++    val numAutoRevoked =
++        unusedAutoRevokePackagesLiveData.map { it?.ofShownUsers()?.size ?: 0 }
+ 
+     /**
+      * Navigate to the Custom Permissions screen
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/UnusedAppsViewModel.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/UnusedAppsViewModel.kt
+index 35b7412..54e8852 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/UnusedAppsViewModel.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/UnusedAppsViewModel.kt
+@@ -40,6 +40,7 @@ import com.android.permissioncontroller.permission.data.AllPackageInfosLiveData
+ import com.android.permissioncontroller.permission.data.SmartAsyncMediatorLiveData
+ import com.android.permissioncontroller.permission.data.UsageStatsLiveData
+ import com.android.permissioncontroller.permission.data.getUnusedPackages
++import com.android.permissioncontroller.permission.data.ofShownUsers
+ import com.android.permissioncontroller.permission.model.livedatatypes.LightPackageInfo
+ import com.android.permissioncontroller.permission.utils.IPC
+ import com.android.permissioncontroller.permission.utils.Utils
+@@ -120,7 +121,7 @@ class UnusedAppsViewModel(private val app: Application, private val sessionId: L
+                     return
+                 }
+ 
+-                val unusedApps = getUnusedPackages().value!!
++                val unusedApps = getUnusedPackages().value!!.ofShownUsers()
+                 Log.i(LOG_TAG, "Unused apps: $unusedApps")
+                 val categorizedApps = mutableMapOf<UnusedPeriod, MutableList<UnusedPackageInfo>>()
+                 for (period in UnusedPeriod.allPeriods) {
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/v34/AppDataSharingUpdatesViewModel.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/v34/AppDataSharingUpdatesViewModel.kt
+index e82c87c..d605b63 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/v34/AppDataSharingUpdatesViewModel.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/v34/AppDataSharingUpdatesViewModel.kt
+@@ -36,6 +36,7 @@ import com.android.permissioncontroller.Constants.EXTRA_SESSION_ID
+ import com.android.permissioncontroller.R
+ import com.android.permissioncontroller.permission.data.SinglePermGroupPackagesUiInfoLiveData
+ import com.android.permissioncontroller.permission.data.SmartAsyncMediatorLiveData
++import com.android.permissioncontroller.permission.data.ofShownUsers
+ import com.android.permissioncontroller.permission.data.v34.AppDataSharingUpdatesLiveData
+ import com.android.permissioncontroller.permission.model.livedatatypes.AppPermGroupUiInfo
+ import com.android.permissioncontroller.permission.model.livedatatypes.AppPermGroupUiInfo.PermGrantState.PERMS_ALLOWED_ALWAYS
+@@ -140,6 +141,7 @@ class AppDataSharingUpdatesViewModel(app: Application) {
+         packageName: String
+     ): List<UserHandle> {
+         return value
++            ?.ofShownUsers()
+             ?.filter {
+                 packageToPermInfoEntry: Map.Entry<Pair<String, UserHandle>, AppPermGroupUiInfo> ->
+                 val appPermGroupUiInfo = packageToPermInfoEntry.value
+-- 
+2.47.3
+

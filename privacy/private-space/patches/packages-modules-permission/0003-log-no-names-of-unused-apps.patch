@@ -1,0 +1,84 @@
+From 0c14cc78c4fd5000baf6efea3055ce7e481af34a Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 14:23:43 +0100
+Subject: [PATCH] security: do not log the names of apps while a space is
+ locked (PS-REV-127)
+
+Three lines of the permission app named the apps of a locked Private
+Space: the lists of hibernated and of revoked apps, which are made anew
+at a change of any app, and the nightly job, which takes each app of a
+locked user as unused and logs them all before it passes over the user.
+The log is emptied at the lock (PS-REV-125), so nothing may name them
+after it. The lines keep the user id and the number. ADR-542.
+
+Consumers: getAppsToHibernate is called by onStartJob, postCopyOfMap by
+AutoRevokedPackagesLiveData.loadDataAndPostValue and
+observePermStateLiveDatas; only text of the log changes, and no code
+reads it.
+Same pattern: read all lines of this app that print a package. The
+others of getAppsToHibernate run after the check for an unlocked user or
+print the usage of a user, which is empty for a locked one. The line of
+UnusedPackagesLiveData has shown users only since PS-REV-126.
+Tests: NamesOfTheLockedSpaceTest, in the package of the patch, for
+AutoRevokedPackagesLiveData. No run reaches the other two lines.
+---
+ .../permissioncontroller/hibernation/HibernationPolicy.kt | 4 ++--
+ .../permission/data/AutoRevokedPackagesLiveData.kt        | 3 ++-
+ .../permission/data/HibernatedPackagesLiveData.kt         | 8 +++-----
+ 3 files changed, 7 insertions(+), 8 deletions(-)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/hibernation/HibernationPolicy.kt b/PermissionController/src/com/android/permissioncontroller/hibernation/HibernationPolicy.kt
+index 5777343..16b4936 100644
+--- a/PermissionController/src/com/android/permissioncontroller/hibernation/HibernationPolicy.kt
++++ b/PermissionController/src/com/android/permissioncontroller/hibernation/HibernationPolicy.kt
+@@ -497,8 +497,8 @@ private suspend fun getAppsToHibernate(context: Context): Map<UserHandle, List<L
+         if (Log.isLoggable(LOG_TAG, Log.INFO)) {
+             DumpableLog.i(
+                 LOG_TAG,
+-                "Unused apps for user ${user.identifier}: " +
+-                    "${unusedUserApps.map { it.packageName }}",
++                // ObliviOS (ADR-542): no names, a locked Private Space is passed over only below.
++                "Unused apps for user ${user.identifier}: ${unusedUserApps.size}",
+             )
+         }
+     }
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/AutoRevokedPackagesLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/AutoRevokedPackagesLiveData.kt
+index 2e6fab4..3deda8c 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/data/AutoRevokedPackagesLiveData.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/data/AutoRevokedPackagesLiveData.kt
+@@ -145,7 +145,8 @@ object AutoRevokedPackagesLiveData :
+         for ((userPackage, permGroups) in packageAutoRevokedPermsList) {
+             autoRevokedCopy[userPackage] = permGroups.toSet()
+         }
+-        Log.i(LOG_TAG, "postValue: $autoRevokedCopy")
++        // ObliviOS (ADR-542): no names, this also runs while a Private Space is locked.
++        Log.i(LOG_TAG, "postValue")
+         postValue(autoRevokedCopy)
+     }
+ }
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt
+index a840872..f5a164c 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt
+@@ -52,15 +52,13 @@ object HibernatedPackagesLiveData : SmartAsyncMediatorLiveData<Set<Pair<String,
+                         hibernatingPackages.add(pkg.packageName to user)
+                     }
+                 } catch (e: Exception) {
+-                    DumpableLog.e(
+-                        LOG_TAG,
+-                        "Failed to get hibernation state of package: ${pkg.packageName}",
+-                    )
++                    // ObliviOS (ADR-542): no names, this also runs while a Private Space is locked.
++                    DumpableLog.e(LOG_TAG, "Failed to get the hibernation state of a package")
+                 }
+             }
+         }
+ 
+-        Log.i(LOG_TAG, "postValue: $hibernatingPackages")
++        Log.i(LOG_TAG, "postValue")
+ 
+         postValue(hibernatingPackages)
+     }
+-- 
+2.47.3
+

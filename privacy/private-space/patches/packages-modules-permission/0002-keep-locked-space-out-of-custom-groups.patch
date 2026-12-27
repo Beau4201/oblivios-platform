@@ -1,0 +1,104 @@
+From f301e1bc6d15ed39abd58d27277bd5e1b35b291b Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 14:22:33 +0100
+Subject: [PATCH] security: leave custom groups of a locked space out of the
+ list (PS-REV-131)
+
+"Additional permissions" listed and counted each custom permission group
+of any profile. The title of such a row is the text of the app that made
+the group, so a group that only an app of a locked Private Space asks for
+told of that app. ADR-542.
+
+A custom group that no app asks for is not shown any more either, as the
+class comment says ("used by at least one package").
+
+Consumers: UsedCustomPermGroupNamesLiveData is read by
+ManageCustomPermissionsViewModel, AdditionalPermGroupNamesLiveData and
+ManagePermissionsViewModel, NumCustomPermGroupsWithPackagesLiveData.onUpdate
+by ManageStandardPermissionsViewModel; each takes any list and any number.
+UnusedPackagesLiveData, UnusedAppsViewModel and
+AppDataSharingUpdatesViewModel call an onUpdate of their own.
+Same pattern: the counts in a row leave the space out already
+(PermGroupsPackagesUiInfoLiveData.createPermGroupPackageUiInfo).
+FullStoragePermissionAppsLiveData feeds PermissionAppsViewModel, whose
+page filters, and pages of one app.
+States: open: listed; locked and removed: left out; a group that an app of
+the owner asks for too stays. A page that is open while the space opens
+shows its groups when it is opened again.
+Tests: NamesOfTheLockedSpaceTest, in the package of the patch.
+
+Correction to the message of PS-REV-126: onCountPermissionAppsLiveData
+answers for the user of the process.
+---
+ .../permission/data/UnusedPackagesLiveData.kt            | 9 +++++++++
+ .../ui/model/ManageCustomPermissionsViewModel.kt         | 5 ++++-
+ .../ui/model/ManageStandardPermissionsViewModel.kt       | 3 ++-
+ 3 files changed, 15 insertions(+), 2 deletions(-)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/UnusedPackagesLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/UnusedPackagesLiveData.kt
+index 075922f..493409a 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/data/UnusedPackagesLiveData.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/data/UnusedPackagesLiveData.kt
+@@ -122,6 +122,15 @@ fun <V> Map<Pair<String, UserHandle>, V>.ofShownUsers(): Map<Pair<String, UserHa
+     return filterKeys { (_, user) -> user in shownUsers }
+ }
+ 
++/**
++ * ObliviOS (ADR-542): the permission groups that an app of a shown user asks for. The name of a
++ * custom group tells which app made it.
++ */
++fun Map<String, Set<Pair<String, UserHandle>>>.groupsOfShownUsers(): List<String> {
++    val shownUsers = values.flatten().shownUsers()
++    return filterValues { apps -> apps.any { (_, user) -> user in shownUsers } }.keys.toList()
++}
++
+ private fun Collection<Pair<String, UserHandle>>.shownUsers(): List<UserHandle> {
+     val userManager =
+         PermissionControllerApplication.get().getSystemService(UserManager::class.java)!!
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageCustomPermissionsViewModel.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageCustomPermissionsViewModel.kt
+index 41b2fdd..2b3b0a6 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageCustomPermissionsViewModel.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageCustomPermissionsViewModel.kt
+@@ -30,6 +30,7 @@ import com.android.permissioncontroller.R
+ import com.android.permissioncontroller.permission.data.PermGroupsPackagesLiveData
+ import com.android.permissioncontroller.permission.data.PermGroupsPackagesUiInfoLiveData
+ import com.android.permissioncontroller.permission.data.SmartUpdateMediatorLiveData
++import com.android.permissioncontroller.permission.data.groupsOfShownUsers
+ import com.android.permissioncontroller.permission.utils.Utils
+ import com.android.permissioncontroller.permission.utils.navigateSafe
+ 
+@@ -86,7 +87,9 @@ class ManageCustomPermissionsViewModelFactory(private val app: Application) :
+ class UsedCustomPermGroupNamesLiveData : SmartUpdateMediatorLiveData<List<String>>() {
+ 
+     init {
+-        addSource(PermGroupsPackagesLiveData.get(customGroups = true)) { value = it.keys.toList() }
++        addSource(PermGroupsPackagesLiveData.get(customGroups = true)) {
++            value = it.groupsOfShownUsers()
++        }
+     }
+ 
+     override fun onUpdate() {
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageStandardPermissionsViewModel.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageStandardPermissionsViewModel.kt
+index 429fedc..ec9b2de 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageStandardPermissionsViewModel.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageStandardPermissionsViewModel.kt
+@@ -31,6 +31,7 @@ import com.android.permissioncontroller.permission.data.PermGroupsPackagesLiveDa
+ import com.android.permissioncontroller.permission.data.PermGroupsPackagesUiInfoLiveData
+ import com.android.permissioncontroller.permission.data.SmartUpdateMediatorLiveData
+ import com.android.permissioncontroller.permission.data.StandardPermGroupNamesLiveData
++import com.android.permissioncontroller.permission.data.groupsOfShownUsers
+ import com.android.permissioncontroller.permission.data.ofShownUsers
+ import com.android.permissioncontroller.permission.data.unusedAutoRevokePackagesLiveData
+ import com.android.permissioncontroller.permission.utils.Utils
+@@ -106,7 +107,7 @@ class NumCustomPermGroupsWithPackagesLiveData() : SmartUpdateMediatorLiveData<In
+     }
+ 
+     override fun onUpdate() {
+-        value = customPermGroupPackages.value?.size ?: 0
++        value = customPermGroupPackages.value?.groupsOfShownUsers()?.size ?: 0
+     }
+ }
+ 
+-- 
+2.47.3
+

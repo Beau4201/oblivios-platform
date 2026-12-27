@@ -1,0 +1,381 @@
+package com.android.permissioncontroller
+
+import android.app.Activity
+import android.app.Application
+import android.app.usage.UsageStats
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.pm.UserProperties
+import android.os.Bundle
+import android.os.IUserManager
+import android.os.Looper
+import android.os.UserHandle
+import android.os.UserManager
+import androidx.lifecycle.LiveData
+import com.android.permissioncontroller.appfunctions.ui.RequestAccessActivity
+import com.android.permissioncontroller.permission.data.AllPackageInfosLiveData
+import com.android.permissioncontroller.permission.data.AutoRevokedPackagesLiveData
+import com.android.permissioncontroller.permission.data.HibernatedPackagesLiveData
+import com.android.permissioncontroller.permission.data.PermGroupsPackagesLiveData
+import com.android.permissioncontroller.permission.data.UsageStatsLiveData
+import com.android.permissioncontroller.permission.data.getUnusedPackages
+import com.android.permissioncontroller.permission.data.unusedAutoRevokePackagesLiveData
+import com.android.permissioncontroller.permission.ui.GrantPermissionsActivity
+import com.android.permissioncontroller.permission.ui.model.ManageStandardPermissionsViewModel
+import com.android.permissioncontroller.permission.ui.model.NumCustomPermGroupsWithPackagesLiveData
+import com.android.permissioncontroller.permission.ui.model.UnusedAppsViewModel
+import com.android.permissioncontroller.permission.ui.model.UsedCustomPermGroupNamesLiveData
+import com.android.permissioncontroller.permission.ui.v37.RequestLocationButtonPermissionsActivity
+import com.android.permissioncontroller.role.ui.RequestRoleActivity
+import java.lang.reflect.Proxy
+import kotlin.time.Duration.Companion.days
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.Description
+import org.junit.runner.JUnitCore
+import org.junit.runner.Request
+import org.junit.runner.RunWith
+import org.junit.runner.manipulation.Filter
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
+
+val OWNER: UserHandle = UserHandle.of(0)
+val SPACE: UserHandle = UserHandle.of(11)
+val WORK: UserHandle = UserHandle.of(12)
+val SLOT: UserHandle = UserHandle.of(13)
+
+/** The profiles of the owner. With the space locked, the work profile is quiet too, and that one stays on the screen. */
+object Phone {
+    var locked = false
+    var users = listOf(OWNER, SPACE, WORK, SLOT)
+
+    fun isHidden(user: UserHandle) = user !in users || user == SPACE && locked
+}
+
+class Users(context: Context, private val own: UserHandle) :
+    UserManager(
+        context,
+        Proxy.newProxyInstance(IUserManager::class.java.classLoader, arrayOf(IUserManager::class.java)) { _, method, _ ->
+            if (method.name == "asBinder") android.os.Binder() else throw AssertionError("not modelled: ${method.name}")
+        } as IUserManager,
+    ) {
+    override fun getUserProfiles() = Phone.users
+    override fun getEnabledProfiles() = Phone.users
+    override fun isManagedProfile(userId: Int) = userId == WORK.identifier
+    override fun isPrivateProfile() = own == SPACE
+    override fun isQuietModeEnabled(user: UserHandle) = Phone.locked && user != OWNER
+
+    override fun getUserProperties(user: UserHandle): UserProperties {
+        // As the real one, for a user that is gone.
+        if (user !in Phone.users) throw IllegalArgumentException("no user ${user.identifier}")
+        return UserProperties.Builder()
+            .setShowInQuietMode(if (user == SPACE) UserProperties.SHOW_IN_QUIET_MODE_HIDDEN else UserProperties.SHOW_IN_QUIET_MODE_DEFAULT)
+            .build()
+    }
+}
+
+class PhoneContext(base: Context, private val app: () -> Context, private val user: UserHandle) : ContextWrapper(base) {
+    private val users = Users(base, user)
+
+    override fun getApplicationContext() = app()
+    override fun getUserId() = user.identifier
+    override fun createContextAsUser(user: UserHandle, flags: Int): Context = PhoneContext(baseContext, app, user)
+    override fun getSystemService(name: String): Any? = if (name == Context.USER_SERVICE) users else super.getSystemService(name)
+}
+
+/** A page of the permission app, which notes whether it may have a picture in the list of recent apps. */
+class APage : Activity() {
+    var picture = true
+
+    override fun onCreate(saved: Bundle?) {
+        setTheme(android.R.style.Theme_NoTitleBar)
+        super.onCreate(saved)
+    }
+
+    override fun setRecentsScreenshotEnabled(enabled: Boolean) {
+        picture = enabled
+    }
+}
+
+/** What the permission app tells the owner of the apps of a locked Private Space: PS-REV-126, 127, 128 and 131. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [37], manifest = Config.NONE, application = Application::class)
+class NamesOfTheLockedSpaceTest {
+    private lateinit var app: PermissionControllerApplication
+
+    @Before
+    fun phone() {
+        Phone.locked = false
+        Phone.users = listOf(OWNER, SPACE, WORK, SLOT)
+        app = newProcess()
+    }
+
+    private fun newProcess() = PermissionControllerApplication().also {
+        ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java).apply { isAccessible = true }
+            .invoke(it, PhoneContext(RuntimeEnvironment.getApplication(), { it }, OWNER))
+        // The rest of the start needs a whole phone. The pages are watched before it.
+        runCatching { it.onCreate() }
+    }
+
+    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    // PS-REV-126 and 127: the unused apps
+
+    private val unused = listOf(OWNER, SPACE, WORK, SLOT).associate { ("app.of.u${it.identifier}" to it) to setOf("group") }
+
+    /** What the live data hold when the space was open, and after it nobody told them of the lock. */
+    private fun unusedAppsWereRead() {
+        AllPackageInfosLiveData.value = mapOf()
+        AutoRevokedPackagesLiveData.value = unused
+        HibernatedPackagesLiveData.value = setOf()
+        for (days in listOf(180.days, 90.days)) UsageStatsLiveData[days.inWholeMilliseconds].value = mapOf<UserHandle, List<UsageStats>>()
+        getUnusedPackages().value = unused
+        unusedAutoRevokePackagesLiveData.value = unused
+        idle()
+    }
+
+    private fun shown() = unused.keys.filter { !Phone.isHidden(it.second) }.toSet()
+
+    private fun unusedAppsOnThePage(): Set<Pair<String, UserHandle>> {
+        val page = UnusedAppsViewModel(app, 1L).unusedPackageCategoriesLiveData
+        idle()
+        runBlocking { page.loadDataAndPostValue(Job()) }
+        idle()
+        return page.value!!.values.flatten().map { it.packageName to it.user }.toSet()
+    }
+
+    @Test
+    fun unusedAppsPageHasNoAppOfTheLockedSpace() {
+        unusedAppsWereRead()
+        assertEquals("the page of the open space", unused.keys, unusedAppsOnThePage())
+        Phone.locked = true
+        assertEquals("the page of the locked space", unused.keys.filter { it.second != SPACE }.toSet(), unusedAppsOnThePage())
+    }
+
+    @Test
+    fun unusedAppsPageHasNoAppOfARemovedUser() {
+        unusedAppsWereRead()
+        Phone.users = listOf(OWNER, WORK)
+        assertEquals("the page without the space", shown(), unusedAppsOnThePage())
+    }
+
+    /** The first value that [data] gives to a page that opens now. */
+    private fun <T> firstOf(data: LiveData<T>): T? {
+        val given = ArrayList<T>()
+        data.observeForever { given.add(it) }
+        return given.firstOrNull()
+    }
+
+    @Test
+    fun numberOfUnusedAppsLeavesOutTheLockedSpace() {
+        unusedAppsWereRead()
+        assertEquals("the number for the open space", 4, firstOf(ManageStandardPermissionsViewModel(app).numAutoRevoked))
+        Phone.locked = true
+        assertEquals("the number for the locked space", 3, firstOf(ManageStandardPermissionsViewModel(app).numAutoRevoked))
+    }
+
+    private fun logged() = ShadowLog.getLogs().joinToString("\n") { it.msg.orEmpty() }
+
+    @Test
+    fun unusedAppsAreNotReadOrLoggedWithTheLockedSpace() {
+        unusedAppsWereRead()
+        val data = unusedAutoRevokePackagesLiveData
+        // This one has its sources from the set of revoked apps, which is not told of the lock either.
+        data.javaClass.getDeclaredField("sourceLiveData").apply { isAccessible = true }.get(data).let {
+            LiveData::class.java.getDeclaredMethod("setValue", Any::class.java).apply { isAccessible = true }.invoke(it, unused.keys)
+        }
+        val period = data.javaClass.getDeclaredField("usageStatsLiveData").apply { isAccessible = true }.get(data) as UsageStatsLiveData
+        period.value = mapOf()
+        Phone.locked = true
+        ShadowLog.clear()
+        data.update()
+        assertEquals("the value", shown(), data.value!!.keys)
+        val revoked = AutoRevokedPackagesLiveData.javaClass
+        @Suppress("UNCHECKED_CAST")
+        val read = revoked.getDeclaredField("packageAutoRevokedPermsList").apply { isAccessible = true }.get(null)
+            as MutableMap<Pair<String, UserHandle>, Set<String>>
+        read.putAll(unused.mapValues { it.value.toMutableSet() })
+        revoked.getDeclaredMethod("postCopyOfMap").apply { isAccessible = true }.invoke(AutoRevokedPackagesLiveData)
+        idle()
+        assertEquals("the revoked apps, which the job reads", unused.keys, AutoRevokedPackagesLiveData.value!!.keys)
+        assertTrue("nothing was logged", logged().contains("postValue"))
+        assertFalse("the log names an app of the space:\n${logged()}", logged().contains("app.of.u11"))
+    }
+
+    // PS-REV-131: the custom permission groups
+
+    private val groups = mapOf(
+        "of.both" to setOf("a" to OWNER, "b" to SPACE),
+        "of.the.space" to setOf("b" to SPACE),
+        "of.work" to setOf("c" to WORK),
+        "of.nobody" to setOf(),
+    )
+
+    @Test
+    fun customGroupsOfTheLockedSpaceAreNotNamedOrCounted() {
+        PermGroupsPackagesLiveData.get(customGroups = true).value = groups
+        idle()
+        Phone.locked = true
+        assertEquals("the groups of the locked space", listOf("of.both", "of.work"), firstOf(UsedCustomPermGroupNamesLiveData()))
+        val number = NumCustomPermGroupsWithPackagesLiveData().also { it.update() }
+        assertEquals("the number for the locked space", 2, number.value)
+        Phone.locked = false
+        assertEquals("the groups of the open space", listOf("of.both", "of.the.space", "of.work"), firstOf(UsedCustomPermGroupNamesLiveData()))
+    }
+
+    // PS-REV-128: the pages
+
+    private fun page(): ActivityController<APage> = Robolectric.buildActivity(APage::class.java).also { belongsToTheApp(it.get()) }
+
+    private fun belongsToTheApp(activity: Activity) =
+        Activity::class.java.getDeclaredField("mApplication").apply { isAccessible = true }.set(activity, app)
+
+    private fun started() = page().create().start().resume()
+
+    private fun ActivityController<APage>.leave() = pause().stop()
+
+    /** What the system sends, to a process that is active. */
+    private fun told(action: String, user: UserHandle = SPACE) {
+        RuntimeEnvironment.getApplication().sendBroadcast(Intent(action).putExtra(Intent.EXTRA_USER, user))
+        idle()
+    }
+
+    private fun lock() {
+        Phone.locked = true
+        told(Intent.ACTION_PROFILE_UNAVAILABLE)
+    }
+
+    private fun open() {
+        Phone.locked = false
+        told(Intent.ACTION_PROFILE_AVAILABLE)
+    }
+
+    private fun closed(what: String, page: ActivityController<APage>) = assertEquals("$what is closed", true, page.get().isFinishing)
+    private fun stays(what: String, page: ActivityController<APage>) = assertEquals("$what is closed", false, page.get().isFinishing)
+
+    @Test
+    fun pagesOfTheOpenSpaceCloseWithTheLock() {
+        val visible = started()
+        val left = started().also { it.leave() }
+        assertFalse("a page of the open space has a picture", visible.get().picture)
+        lock()
+        closed("a visible page", visible)
+        closed("a page that was left", left)
+    }
+
+    @Test
+    fun pageThatWasThereWhenTheSpaceOpenedClosesToo() {
+        Phone.locked = true
+        val visible = started()
+        val left = started().also { it.leave() }
+        open()
+        assertFalse("a page that was visible when the space opened has a picture", visible.get().picture)
+        lock()
+        closed("a page that was visible", visible)
+        stays("a page that was left before the space opened", left)
+    }
+
+    @Test
+    fun pageClosesWhenTheBroadcastIsStillOnItsWay() {
+        val left = started().also { it.leave() }
+        Phone.locked = true
+        stays("a page that nobody told", left)
+        closed("a page that comes back", left.apply { restart().start() })
+    }
+
+    @Test
+    fun pageOfTheLockedSpaceStays() {
+        Phone.locked = true
+        val page = started()
+        lock()
+        stays("a page that was made after the lock", page)
+        assertEquals("the page has a picture", true, page.get().picture)
+    }
+
+    @Test
+    fun pageOfTheOpenSpaceStaysWhileItIsOpen() {
+        val page = started()
+        told(Intent.ACTION_PROFILE_UNAVAILABLE, WORK)
+        stays("a page while the work profile stops", page)
+        // Locked and opened again at once: only the last is sent.
+        open()
+        stays("a page after a lock that is over", page)
+    }
+
+    @Test
+    fun pageOfAPhoneWithoutASpaceStays() {
+        Phone.users = listOf(OWNER, WORK, SLOT)
+        val page = started()
+        assertEquals("the page has a picture", true, page.get().picture)
+        told(Intent.ACTION_PROFILE_REMOVED, SLOT)
+        stays("a page while a slot is removed", page)
+    }
+
+    @Test
+    fun pageClosesWhenTheSpaceIsRemoved() {
+        val page = started()
+        Phone.users = listOf(OWNER, WORK, SLOT)
+        told(Intent.ACTION_PROFILE_REMOVED)
+        closed("a page of the removed space", page)
+    }
+
+    @Test
+    fun pageFromAnEndedProcessClosesAfterTheLock() {
+        val old = started()
+        val state = Bundle()
+        old.leave().saveInstanceState(state)
+        app = newProcess()
+        Phone.locked = true
+        closed("a page of the open space", page().create(state).start())
+        stays("the next page", started())
+    }
+
+    @Test
+    fun dialogThatAnAppWaitsForStays() {
+        val dialogs = listOf(
+            GrantPermissionsActivity::class.java,
+            RequestAccessActivity::class.java,
+            RequestLocationButtonPermissionsActivity::class.java,
+            RequestRoleActivity::class.java,
+        ).map { Robolectric.buildActivity(it).get() }
+        val start = Application::class.java.getDeclaredMethod("dispatchActivityStarted", Activity::class.java)
+        start.isAccessible = true
+        for (dialog in dialogs) {
+            belongsToTheApp(dialog)
+            start.invoke(app, dialog)
+        }
+        lock()
+        assertEquals("the closed dialogs", listOf<Activity>(), dialogs.filter { it.isFinishing })
+    }
+
+    @After
+    fun later() = idle()
+}
+
+/** Runs the tests that [names] name, or all. */
+fun main(names: Array<String>) {
+    val all = Request.aClass(NamesOfTheLockedSpaceTest::class.java)
+    val chosen = object : Filter() {
+        override fun shouldRun(test: Description) = test.isSuite || names.isEmpty() || test.methodName in names
+        override fun describe() = names.joinToString()
+    }
+    val result = JUnitCore().run(all.filterWith(chosen))
+    for (failure in result.failures) {
+        println("FAILED ${failure.description.methodName}: ${failure.exception.toString().lineSequence().first()}")
+        failure.exception.printStackTrace()
+    }
+    println("NamesOfTheLockedSpaceTest: ${result.runCount - result.failureCount} of ${result.runCount} passed")
+    System.exit(if (result.wasSuccessful() && result.runCount > 0) 0 else 1)
+}

@@ -1,0 +1,43 @@
+From a1dbe9d312951f6ea475dbf2acc0c133b257e0e2 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 14:25:43 +0100
+Subject: [PATCH] security: post no location notice about an app of a locked
+ space (PS-REV-129)
+
+The daily check picks an app that used the location in the background and
+names it in a notice, also when the app is in a Private Space that is
+locked by then. ADR-542.
+
+The filter stands behind the data for the safety center, which goes to
+the user of the app and would otherwise be emptied at each check while
+the space is locked. The app is not marked as told of, so its turn comes
+at a check while the space is open.
+
+Consumers: addLocationNotificationIfNeeded is called by doInBackground of
+the daily job; an empty list ends the check, as before. A user that is
+gone throws, which the caller logs before it asks for a new run.
+Same pattern: a notice that is there when the space locks belongs to the
+user of the space, and the notification manager takes it away.
+States: open: as before; locked: passed over; a work profile that is
+paused: as before.
+Tests: none. The check needs the app ops of a running system; read only.
+---
+ .../permission/service/LocationAccessCheck.java                 | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
+index 02fb83c..9934f6a 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
++++ b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
+@@ -460,6 +460,8 @@ public class LocationAccessCheck {
+                 sendToSafetyCenter(packages, safetyEvent, alreadyNotifiedPackages, null);
+             }
+             filterAlreadyNotifiedPackagesLocked(packages, alreadyNotifiedPackages);
++            // ObliviOS (ADR-542): the notice names the app, so none is about a locked Private Space.
++            packages.removeIf(pkg -> !Utils.shouldShowInSettings(pkg.user, mUserManager));
+ 
+             // Get a random package and resolve package info
+             PackageInfo pkgInfo = null;
+-- 
+2.47.3
+

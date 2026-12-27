@@ -26,3 +26,12 @@ compile. The call sites in `DomainVerificationService` are not covered on the ho
 ```sh
 bash privacy/private-space/test/run-legacy-settings.sh <frameworks/base at the Slice 2 base commit of SOURCE.md>
 ```
+
+`test/run-names-of-the-locked-space-test.sh` and `test/run-space-log-and-panel.sh` run the patched classes of the permission
+app, the services and SystemUI in Robolectric (ADR-542). They need the output of an emulator build (`AOSP_TREE`, by default
+`~/aosp/platform-primary`) and take a repository with the patches applied:
+
+```sh
+bash privacy/private-space/test/run-names-of-the-locked-space-test.sh <packages/modules/Permission> [<test method> ...]
+bash privacy/private-space/test/run-space-log-and-panel.sh <frameworks/base> <stop|log|panel|recent> [<test method> ...]
+```

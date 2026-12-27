@@ -1,0 +1,261 @@
+From 42a297daa883f6335c09176ece688160f5f1c3ca Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 14:26:24 +0100
+Subject: [PATCH] security: empty the system log when a Private Space stops
+ (PS-REV-125)
+
+The log names each app that starts, stops or crashes, of every user, and
+the owner of the phone reads all of it in Settings with the log viewer.
+After the lock it still told which apps the space holds. It is emptied
+when the space has stopped, and once more ten seconds later for the lines
+that come after the stop. The earlier log of the owner goes with it
+(owner, 2026-12-27). ADR-542.
+
+The pages of the log viewer keep what they have read, so they are closed
+first. The rule for the policy is a change of system/sepolicy.
+
+Consumers: finishUserStopped is called by finishUserStopping and
+stopSingleUserLU, and by the tests testUserLockingFromUserSwitchingForMultipleUsersDelayedLockingMode
+and assertUserLockedOrUnlockedState; what it does for other users is
+unchanged. It calls forgetSystemLogs of the injector, which calls
+SystemLogs.forget; forget posts forgetNow, which calls run.
+Same pattern: the removal of an open space stops it first, so it passes
+here too. The removal of a locked space stops nothing and is open.
+Failures: a clear that fails, is not there or hangs for five seconds is
+logged and tried again by the second run. The step works on the
+background thread, without a lock of the activity manager.
+States: running and stopping: nothing yet; stopped: emptied; a stop that
+is given up because the space was opened again: kept; a work profile, a
+decoy and a slot: kept. setInitialConfig, isStopUserOnSwitchEnabled,
+stopUsersLU, stopSingleUserLU, canDelayDataLockingForUser and dump decide
+or show whether a user stops and locks; this step comes after them and
+changes neither.
+Tests: UserControllerTest for the stops, SystemLogsTest (tearDown and
+testForget_closesTheLogViewerOfTheParent, testRun_tellsHowTheCommandEnded,
+testRun_doesNotWaitForACommandThatHangs); testStopPrivateProfile_forgetsSystemLogs,
+testStopPrivateProfile_openedAgain_keepsSystemLogs and
+testStopManagedProfile_keepsSystemLogs are the new cases. That the log is
+empty shows only on a running system.
+---
+ .../com/android/server/am/SystemLogs.java     | 73 +++++++++++++++++++
+ .../com/android/server/am/UserController.java |  9 +++
+ .../com/android/server/am/SystemLogsTest.java | 51 +++++++++++++
+ .../android/server/am/UserControllerTest.java | 30 ++++++++
+ 4 files changed, 163 insertions(+)
+ create mode 100644 services/core/java/com/android/server/am/SystemLogs.java
+ create mode 100644 services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java
+
+diff --git a/services/core/java/com/android/server/am/SystemLogs.java b/services/core/java/com/android/server/am/SystemLogs.java
+new file mode 100644
+index 0000000..a1d140a
+--- /dev/null
++++ b/services/core/java/com/android/server/am/SystemLogs.java
+@@ -0,0 +1,73 @@
++package com.android.server.am;
++
++import android.annotation.UserIdInt;
++import android.ext.LogViewerApp;
++import android.os.Handler;
++import android.util.Slog;
++
++import com.android.internal.annotations.VisibleForTesting;
++import com.android.internal.os.BackgroundThread;
++import com.android.server.LocalServices;
++import com.android.server.wm.ActivityTaskManagerInternal;
++
++import java.io.IOException;
++import java.util.concurrent.TimeUnit;
++
++/**
++ * ObliviOS (ADR-542): empties the system log when a Private Space has stopped. The log names each
++ * app that starts or stops, of every user, and the owner of the phone can read all of it in Settings.
++ */
++final class SystemLogs {
++    private static final String TAG = "SystemLogs";
++
++    /** Every buffer that the log viewer can show. The security log belongs to a device owner. */
++    private static final String[] CLEAR_COMMAND = {
++            "/system/bin/logcat", "-c", "-b", "main,system,crash,events,kernel,radio"};
++    private static final long CLEAR_TIMEOUT_MS = 5_000;
++
++    /** The deaths of the last processes are logged after the user has stopped. */
++    private static final long LATE_LINES_DELAY_MS = 10_000;
++
++    private SystemLogs() {}
++
++    /**
++     * Closes the pages of the log viewer, which keep what they have read, and empties the log: now,
++     * and once more for the late lines and for a page that was opened in between.
++     *
++     * @param viewerUserId the user that can read the whole log
++     */
++    static void forget(@UserIdInt int viewerUserId) {
++        final Handler handler = BackgroundThread.getHandler();
++        final Runnable forget = () -> forgetNow(viewerUserId);
++        handler.post(forget);
++        handler.postDelayed(forget, LATE_LINES_DELAY_MS);
++    }
++
++    private static void forgetNow(@UserIdInt int viewerUserId) {
++        LocalServices.getService(ActivityTaskManagerInternal.class)
++                .removeRecentTasksByPackageName(LogViewerApp.getPackageName(), viewerUserId);
++        if (!run(CLEAR_TIMEOUT_MS, CLEAR_COMMAND)) {
++            Slog.e(TAG, "The log was not cleared");
++        }
++    }
++
++    /** Whether the command ended by itself, in time and without an error. */
++    @VisibleForTesting
++    static boolean run(long timeoutMs, String... command) {
++        Process process = null;
++        try {
++            process = new ProcessBuilder(command).start();
++            return process.waitFor(timeoutMs, TimeUnit.MILLISECONDS) && process.exitValue() == 0;
++        } catch (IOException e) {
++            Slog.e(TAG, "Unable to run " + command[0], e);
++            return false;
++        } catch (InterruptedException e) {
++            Thread.currentThread().interrupt();
++            return false;
++        } finally {
++            if (process != null) {
++                process.destroyForcibly();
++            }
++        }
++    }
++}
+diff --git a/services/core/java/com/android/server/am/UserController.java b/services/core/java/com/android/server/am/UserController.java
+index 08b3ba3..3febfd8 100644
+--- a/services/core/java/com/android/server/am/UserController.java
++++ b/services/core/java/com/android/server/am/UserController.java
+@@ -1829,6 +1829,11 @@ class UserController implements Handler.Callback {
+             mInjector.taskSupervisorRemoveUser(userId);
+             t.traceEnd();
+ 
++            // ObliviOS (ADR-542): the log names the apps of the space, so it goes when the space locks.
++            if (userInfo.isPrivateProfile()) {
++                mInjector.forgetSystemLogs(userInfo.profileGroupId);
++            }
++
+             // Remove the user if it is ephemeral.
+             if (userInfo.isEphemeral() && !userInfo.preCreated) {
+                 mInjector.getUserManager().removeUserEvenWhenDisallowed(userId);
+@@ -5398,6 +5403,10 @@ class UserController implements Handler.Callback {
+             mService.mAtmInternal.removeUser(userId);
+         }
+ 
++        void forgetSystemLogs(@UserIdInt int viewerUserId) {
++            SystemLogs.forget(viewerUserId);
++        }
++
+         protected boolean taskSupervisorSwitchUser(@UserIdInt int userId, UserState uss) {
+             return mService.mAtmInternal.switchUser(userId, uss);
+         }
+diff --git a/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java b/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java
+new file mode 100644
+index 0000000..be45681
+--- /dev/null
++++ b/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java
+@@ -0,0 +1,51 @@
++package com.android.server.am;
++
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertTrue;
++import static org.mockito.Mockito.atLeastOnce;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.timeout;
++import static org.mockito.Mockito.verify;
++
++import android.ext.LogViewerApp;
++import android.os.SystemClock;
++
++import com.android.server.LocalServices;
++import com.android.server.wm.ActivityTaskManagerInternal;
++
++import org.junit.After;
++import org.junit.Test;
++
++/** ObliviOS (ADR-542): what a Private Space that locks does to the system log (PS-REV-125). */
++public class SystemLogsTest {
++    @After
++    public void tearDown() {
++        LocalServices.removeServiceForTest(ActivityTaskManagerInternal.class);
++    }
++
++    @Test
++    public void testForget_closesTheLogViewerOfTheParent() {
++        final ActivityTaskManagerInternal tasks = mock(ActivityTaskManagerInternal.class);
++        LocalServices.removeServiceForTest(ActivityTaskManagerInternal.class);
++        LocalServices.addService(ActivityTaskManagerInternal.class, tasks);
++
++        SystemLogs.forget(10);
++
++        verify(tasks, timeout(5_000).atLeastOnce())
++                .removeRecentTasksByPackageName(LogViewerApp.getPackageName(), 10);
++    }
++
++    @Test
++    public void testRun_tellsHowTheCommandEnded() {
++        assertTrue(SystemLogs.run(5_000, "sh", "-c", "exit 0"));
++        assertFalse(SystemLogs.run(5_000, "sh", "-c", "exit 1"));
++        assertFalse(SystemLogs.run(5_000, "/there/is/no/such/command"));
++    }
++
++    @Test
++    public void testRun_doesNotWaitForACommandThatHangs() {
++        final long start = SystemClock.elapsedRealtime();
++        assertFalse(SystemLogs.run(100, "sh", "-c", "sleep 30"));
++        assertTrue(SystemClock.elapsedRealtime() - start < 10_000);
++    }
++}
+diff --git a/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java b/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
+index 5be9dd2..544d0ec 100644
+--- a/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
++++ b/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
+@@ -2308,6 +2308,33 @@ public class UserControllerTest {
+                 /* keyEvictedCallback */ null, /* expectLocking= */ false);
+     }
+ 
++    // ObliviOS (ADR-542): the log goes with each stop of a Private Space, and with no other (PS-REV-125).
++    @Test
++    public void testStopPrivateProfile_forgetsSystemLogs() throws Exception {
++        setUpAndStartProfileInBackground(TEST_USER_ID1, UserManager.USER_TYPE_PROFILE_PRIVATE);
++        mInjector.getUserManager().getUserInfo(TEST_USER_ID1).profileGroupId =
++                UserHandle.USER_SYSTEM;
++        assertUserLockedOrUnlockedAfterStopping(TEST_USER_ID1, /* allowDelayedLocking= */ true,
++                /* keyEvictedCallback */ null, /* expectLocking= */ false);
++        verify(mInjector, times(1)).forgetSystemLogs(UserHandle.USER_SYSTEM);
++    }
++
++    @Test
++    public void testStopPrivateProfile_openedAgain_keepsSystemLogs() throws Exception {
++        setUpAndStartProfileInBackground(TEST_USER_ID1, UserManager.USER_TYPE_PROFILE_PRIVATE);
++        // Not in STATE_SHUTDOWN: the stop was given up.
++        mUserController.finishUserStopped(mUserStates.get(TEST_USER_ID1),
++                /* allowDelayedLocking= */ true);
++        verify(mInjector, never()).forgetSystemLogs(anyInt());
++    }
++
++    @Test
++    public void testStopManagedProfile_keepsSystemLogs() throws Exception {
++        setUpAndStartProfileInBackground(TEST_USER_ID1, USER_TYPE_PROFILE_MANAGED);
++        assertProfileLockedOrUnlockedAfterStopping(TEST_USER_ID1, /* expectLocking= */ true);
++        verify(mInjector, never()).forgetSystemLogs(anyInt());
++    }
++
+     /** Delayed-locking users (as opposed to devices) have no limits on how many can be unlocked. */
+     @Test
+     public void testStopPrivateProfileWithDelayedLocking_imperviousToNumberOfRunningUsers()
+@@ -3421,6 +3448,9 @@ public class UserControllerTest {
+         public final List<Intent> mSentIntents = new ArrayList<>();
+         public final List<String> mFilteredActions = new ArrayList<>();
+ 
++        // Without @Override, so that the test compiles, and fails, on the code before ADR-542.
++        void forgetSystemLogs(int viewerUserId) {}
++
+         private final TestHandler mUiHandler;
+ 
+         private final UserManagerInternal mUserManagerInternalMock;
+-- 
+2.47.3
+
