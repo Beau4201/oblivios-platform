@@ -33,5 +33,13 @@ app, the services and SystemUI in Robolectric (ADR-542). They need the output of
 
 ```sh
 bash privacy/private-space/test/run-names-of-the-locked-space-test.sh <packages/modules/Permission> [<test method> ...]
-bash privacy/private-space/test/run-space-log-and-panel.sh <frameworks/base> <stop|log|panel|recent> [<test method> ...]
+bash privacy/private-space/test/run-space-log-and-panel.sh <frameworks/base> <stop|log|removed|panel|recent|dialog|dialog-v2> [<test method> ...]
+```
+
+`test/run-logd-test.sh` builds the unit tests of `logd` with the patched files for the host, under the address and
+undefined-behaviour sanitizers, and adds `on-host-logd/CommandsTest.cpp`: what a client of the command socket gets
+(ADR-544). Sources that the repository does not hold come from `AOSP` (by default `~/aosp/platform-primary`):
+
+```sh
+bash privacy/private-space/test/run-logd-test.sh <system/logging> [<gtest filter>]
 ```

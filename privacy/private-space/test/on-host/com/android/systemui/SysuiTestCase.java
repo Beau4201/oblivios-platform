@@ -14,6 +14,10 @@ import java.util.Map;
 public abstract class SysuiTestCase {
     protected final TestContext mContext = new TestContext(RuntimeEnvironment.getApplication());
 
+    public TestContext getContext() {
+        return mContext;
+    }
+
     protected void overrideResource(int id, String[] value) {
         mContext.mArrays.put(id, value);
     }

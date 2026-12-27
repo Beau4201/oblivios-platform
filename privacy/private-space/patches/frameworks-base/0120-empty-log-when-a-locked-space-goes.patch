@@ -1,0 +1,63 @@
+From 5e17f69199a6355e48dbab849b325efcf873566c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 15:50:29 +0100
+Subject: [PATCH] security: clear the log when a locked Private Space is
+ removed (PS-REV-134)
+
+The log is cleared when a space stops. A space that is locked has stopped
+already, so its removal did not clear, and the package manager then wrote
+"Force stopping" and more with the name of each app that it deleted. The
+clear is now posted behind those deletions.
+
+Consumers: removeUserState is called by finishRemoveUser (from
+performReceive, and for a pre-created user), cleanupPartialUsers and
+cleanupPreCreatedUsers. performReceive removes a user in use,
+cleanupPartialUsers goes on with a removal after a restart; both can be a
+Private Space and clear. A pre-created user is never one.
+UserController.finishUserStopped calls the method of the same name of the
+internal service, which only drops a state.
+Same pattern: getUserInfoNoChecks, as in forgetUserInReports, gives null
+for an unknown user, which clears nothing. The removal of an open space
+stops it first and clears twice, without harm.
+Doors: DeletePackageHelper.removeUnusedPackagesLPw is the one place that
+deletes the apps of a removed user, on the handler that the clear uses.
+Failures: keys that cannot be destroyed do not stop the clear. When the
+phone restarts before it, the log is empty, and cleanupPartialUsers clears
+behind the deletions that are left.
+States: locked, open and half removed: cleared; work profile, decoy, slot
+and secondary user: kept, as at their stop.
+Tests: RemovedSpaceLogTest of the package, on the real UserManagerService,
+with removals, deaths and restarts in any order.
+---
+ .../java/com/android/server/pm/UserManagerService.java    | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index bdc756b..a2d5850 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -196,6 +196,7 @@ import com.android.server.LockGuard;
+ import com.android.server.StorageManagerInternal;
+ import com.android.server.SystemService;
+ import com.android.server.am.StackTracesDumpHelper;
++import com.android.server.am.SystemLogs;
+ import com.android.server.am.UserState;
+ import com.android.server.criticalevents.CriticalEventLog;
+ import com.android.server.locksettings.LockSettingsInternal;
+@@ -8078,6 +8079,13 @@ public class UserManagerService extends IUserManager.Stub {
+         // Cleanup package manager settings
+         mPm.cleanUpUser(this, userId);
+ 
++        // ObliviOS (ADR-542): cleanUpUser() has posted the deletion of each app, which logs its
++        // name. A space that was locked does not stop again, so its log is cleared here, behind them.
++        final UserInfo user = getUserInfoNoChecks(userId);
++        if (user != null && user.isPrivateProfile()) {
++            mPm.mHandler.post(() -> SystemLogs.forget(user.profileGroupId, userId));
++        }
++
+         // Clean up all data before removing metadata
+         mUserDataPreparer.destroyUserData(userId,
+                 StorageManager.FLAG_STORAGE_DE | StorageManager.FLAG_STORAGE_CE);
+-- 
+2.47.3
+

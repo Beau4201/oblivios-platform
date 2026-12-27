@@ -1,0 +1,136 @@
+From 6e940512685b291cf34067c7a04c2bed834e373a Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 15:25:41 +0100
+Subject: [PATCH] security: store no log lines in the permission app
+ (PS-REV-139)
+
+DumpableLog wrote each line also to a file of 64 KB, which dumpsys
+permissionmgr prints. The lines of the check for unused apps name apps,
+those of an open Private Space too, and the file was not emptied by the
+lock or by the removal of the space. The lines now go to the log only,
+which is cleared at both, and the start of the app deletes the file.
+
+Consumers: v, d, i, w and e have the same callers and still log. get is
+read by onDump of PermissionControllerServiceModel, which now gives an
+empty list; no test of the module reads the entries.
+Same pattern: searched the module for files that take a log line: this is
+the only one.
+Doors: the file had one writer, addLogToDump, and one reader, get.
+States: the file goes at the start of the app, before and after the lock.
+Kept: nothing is stored. The entries of the owner and of a work profile
+are gone from the dump too: a line does not say whose app it names, so
+they could not be told apart. They are in the log.
+Failures: a delete that fails is tried at the next start of the app.
+Tests: linesAreNotStoredForADump in NamesOfTheLockedSpaceTest.
+---
+ .../permissioncontroller/DumpableLog.kt       | 55 +++----------------
+ .../PermissionControllerApplication.java      |  2 +
+ 2 files changed, 10 insertions(+), 47 deletions(-)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/DumpableLog.kt b/PermissionController/src/com/android/permissioncontroller/DumpableLog.kt
+index 838cf61..8e2286e 100644
+--- a/PermissionController/src/com/android/permissioncontroller/DumpableLog.kt
++++ b/PermissionController/src/com/android/permissioncontroller/DumpableLog.kt
+@@ -17,78 +17,39 @@
+ package com.android.permissioncontroller
+ 
+ import android.util.Log
+-import com.android.permissioncontroller.Constants.LOGS_TO_DUMP_FILE
+-import java.io.File
+-import java.io.IOException
+ 
+-/** Like {@link Log} but stores the logs in a file which can later be dumped via {@link #dump} */
++/**
++ * Like {@link Log}.
++ *
++ * ObliviOS (ADR-542): the lines are not stored in a file for a dump. They name the apps of a
++ * Private Space, and the file outlives the lock, which clears the log.
++ */
+ object DumpableLog {
+-    private const val LOG_TAG = "DumpableLog"
+-
+-    private const val MAX_FILE_SIZE = 64 * 1024
+-
+-    private val lock = Any()
+-    private val file = File(PermissionControllerApplication.get().filesDir, LOGS_TO_DUMP_FILE)
+-
+-    init {
+-        file.createNewFile()
+-    }
+-
+     /** Equivalent to {@link Log.v} */
+     fun v(tag: String, message: String, exception: Throwable? = null) {
+         Log.v(tag, message, exception)
+-        addLogToDump("v", tag, message, exception)
+     }
+ 
+     /** Equivalent to {@link Log.d} */
+     fun d(tag: String, message: String, exception: Throwable? = null) {
+         Log.d(tag, message, exception)
+-        addLogToDump("d", tag, message, exception)
+     }
+ 
+     /** Equivalent to {@link Log.i} */
+     fun i(tag: String, message: String, exception: Throwable? = null) {
+         Log.i(tag, message, exception)
+-        addLogToDump("i", tag, message, exception)
+     }
+ 
+     /** Equivalent to {@link Log.w} */
+     fun w(tag: String, message: String, exception: Throwable? = null) {
+         Log.w(tag, message, exception)
+-        addLogToDump("w", tag, message, exception)
+     }
+ 
+     /** Equivalent to {@link Log.e} */
+     fun e(tag: String, message: String, exception: Throwable? = null) {
+         Log.e(tag, message, exception)
+-        addLogToDump("e", tag, message, exception)
+-    }
+-
+-    private fun addLogToDump(level: String, tag: String, message: String, exception: Throwable?) {
+-        synchronized(lock) {
+-            try {
+-                // TODO: Needs to be replaced by proper log rotation
+-                if (file.length() > MAX_FILE_SIZE) {
+-                    val dump = file.readLines()
+-
+-                    file.writeText("truncated at ${System.currentTimeMillis()}\n")
+-                    dump.subList(dump.size / 2, dump.size).forEach { file.appendText(it + "\n") }
+-                }
+-
+-                file.appendText(
+-                    "${System.currentTimeMillis()} $tag:$level $message " +
+-                        "${exception?.let { it.message + Log.getStackTraceString(it) } ?: ""}\n"
+-                )
+-            } catch (e: IOException) {
+-                Log.e(LOG_TAG, "IOException in addLogToDump()", e)
+-            }
+-        }
+     }
+ 
+-    /** @return the previously logged entries */
+-    suspend fun get(): List<String> {
+-        synchronized(lock) {
+-            return file.readLines()
+-        }
+-    }
++    /** @return no entries: none are stored */
++    suspend fun get(): List<String> = emptyList()
+ }
+diff --git a/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java b/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java
+index b981376..fa43d41 100644
+--- a/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java
++++ b/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java
+@@ -50,6 +50,8 @@ public final class PermissionControllerApplication extends Application {
+         if (SdkLevel.isAtLeastV()) {
+             PrivateSpacePages.watch(this);
+         }
++        // ObliviOS (ADR-542): what DumpableLog stored before it stopped to store.
++        deleteFile(Constants.LOGS_TO_DUMP_FILE);
+ 
+         PackageItemInfo.forceSafeLabels();
+         RoleParserInitializer.initialize();
+-- 
+2.47.3
+

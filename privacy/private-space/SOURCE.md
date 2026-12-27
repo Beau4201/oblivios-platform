@@ -865,7 +865,7 @@ bounds are in ADR-542, the findings and what still tells of a space in
 
 | Patch | Finding | Change |
 | --- | --- | --- |
-| `0116-empty-log-when-a-space-stops`, `system-sepolicy/0001-let-system-server-clear-the-log` | `PS-REV-125` | `SystemLogs` (new) runs `logcat -c` over six buffers and closes the pages of the log viewer when a Private Space has stopped, and again 10 s later; the policy opens the control socket of `logd` to the system server |
+| `0116-empty-log-when-a-space-stops`, `system-sepolicy/0001-let-system-server-clear-the-log` | `PS-REV-125` | `SystemLogs` (new) runs `logcat -c` over six buffers (replaced by `0119`) and closes the pages of the log viewer when a Private Space has stopped, and again 10 s later; the policy opens the control socket of `logd` to the system server |
 | `0117-keep-locked-space-out-of-active-apps` | `PS-REV-130` | Active apps neither counts nor lists a locked space, and an open dialog drops its apps |
 | `0118-keep-locked-space-out-of-recent-sensor-use` | `PS-REV-132` | `PermissionUsageHelper` gives no use of the microphone, camera or location by a locked space |
 | `packages-modules-permission/0001-keep-locked-space-out-of-unused-apps` | `PS-REV-126` | Each reader of the unused apps and of the data sharing notices filters what the live data kept (`ofShownUsers`) |
@@ -895,13 +895,54 @@ Checked on 2026-12-27, nothing landed and nothing run on an image:
   `allow system_server logd:process ptrace` in its place it names two violated `neverallow` rules. Only the write to
   `logd_socket` is new; the system server could connect to `logd` already.
 
-No run reaches: the clear of the real log and the second one after 10 s, `onCountUnusedApps`, `DeviceStateAppFunctionService`,
-`SafetyLabelChangesJobService`, `AppDataSharingUpdatesViewModel`, `LocationAccessCheck` and the log lines of `HibernationPolicy` and
-`HibernatedPackagesLiveData`. The rows `PSP-036` to `PSP-038` are for an image.
+No run reaches: the clear of the real log, `onCountUnusedApps`, `DeviceStateAppFunctionService`, the filter of
+`SafetyLabelChangesJobService`, `AppDataSharingUpdatesViewModel`, the check of `0005` in `LocationAccessCheck` and the log lines of
+`HibernationPolicy` and `HibernatedPackagesLiveData`. The rows `PSP-036` to `PSP-038` are for an image.
 
 Corrections of the commit messages, which are not amended: `packages-modules-permission/0001` says that `onCountPermissionAppsLiveData`
 was read; it answers for the user of its process only. The check of `0005` stands in
 `LocationAccessCheck.addLocationNotificationIfNeeded`; the job of that class is its only caller.
+
+### Repairs after the reading of that round (2026-12-27, ADR-544, `frameworks-base/0119`..`0124`, `packages-modules-permission/0006`..`0009`, `system-logging/0001`)
+
+Base: as above, and `system/logging` `cb7d51609c1b`, a project that no patch changed before. The findings are in the section
+"Delta review of the fix round" of the audit. No second reader has read these patches.
+
+| Patch | Finding | Change |
+| --- | --- | --- |
+| `system-logging/0001-clear-lines-of-chosen-uids` | `PS-REV-133` | `logd` gets `clearUids <log> <ranges>`, for a client with log credentials only: the lines of those uids go, and a chunk counts the size it had, so the rest is pruned when it would have been. A client without the credentials gets the size of the log in place of how full it is, and no statistics |
+| `frameworks-base/0119-clear-log-unnoticed-by-an-app` | `PS-REV-133` | `SystemLogs` sends that command in place of `logcat -c`, for all uids but those of the apps that were installed in the other users, their sandboxes and isolated processes. System apps, updated ones and the launcher are cleared |
+| `frameworks-base/0120-empty-log-when-a-locked-space-goes` | `PS-REV-134` | `UserManagerService.removeUserState` posts the clear behind the deletions of the apps of a Private Space. Needs `0112` to `0115` below it |
+| `frameworks-base/0121-try-a-failed-log-clear-again` | `PS-REV-135` | A clear that failed is tried again every 30 s, twenty times |
+| `frameworks-base/0122-close-privacy-dialog-at-the-lock` | `PS-REV-136` | Both versions of the privacy dialog leave a locked space out right before they show, and close when a space whose app they name locks or goes |
+| `frameworks-base/0123-check-each-part-of-the-log-clear` | `PS-REV-135` | Tests only: each buffer has to succeed, the viewer of the parent closes, an installed app with the uid of the system is cleared |
+| `frameworks-base/0124-clear-log-after-a-system-crash` | `PS-REV-141`, found by the author | `logd` outlives the system server: when that starts again after a crash, `UserManagerService` clears the log for each Private Space, or once without one, on every phone. The pages of the log viewer close when the recents of a user are loaded from storage, at each start |
+| `packages-modules-permission/0006-keep-two-more-dialogs-open` | `PS-REV-140` | `RequestReadScreenContextActivity` and `ReviewPermissionsActivity` stay open at the lock |
+| `packages-modules-permission/0007-forget-notices-of-a-removed-space` | `PS-REV-138` | `LocationAccessCheck` drops the entries of an unknown user from its file and does not log them |
+| `packages-modules-permission/0008-name-no-app-in-safety-label-job` | `PS-REV-137` | The log lines of `SafetyLabelChangesJobService` hold numbers, no names |
+| `packages-modules-permission/0009-store-no-log-lines` | `PS-REV-139` | `DumpableLog` stores nothing any more and the start of the app deletes its file. The lines of the owner and the work profile are gone from the dump too: a line does not say whose app it names |
+
+Checked on 2026-12-27, nothing landed and nothing run on an image:
+
+- `git apply --cached` of `frameworks-base/0105` to `0124` in order on `a238fd66a37e`, in an index of its own: all apply, and the
+  changed files are byte for byte the tested ones. The patches of the other three projects apply on the heads above.
+- `bash privacy/private-space/test/run-logd-test.sh <system/logging>`: 53 of 53 tests of `logd` under the address and
+  undefined-behaviour sanitizers.
+- `run-names-of-the-locked-space-test.sh`: 18 of 18. `run-space-log-and-panel.sh`: `log` 8 of 8, `removed` 7 of 7, `stop` with the four
+  tests of `0116` and `0124` 4 of 4, `dialog` 37 of 37, `dialog-v2` 39 of 41; the other two need the layouts of SystemUI.
+- `RemovedSpaceLogTest` holds a walk: 100 random orders of new users, removals, keys that cannot be destroyed, crashes of the
+  system and restarts, on the real `UserManagerService` and its real files, in the text format of them. `SystemLogs` is replaced
+  there and has its own test.
+- `fails-before.py` for each finding: the test passes with its patch and fails without it (`proofs.tsv`).
+- Mutation, one planted defect at a time: 67 of 67 make a test fail (14 in `logd`, 45 in `frameworks/base`, 8 in the permission
+  app). The set is not kept as a script. Three defects of the log clear and one of the removal passed at first; `0123` and a test of
+  an unknown user are for them.
+- Build-server type-check of `frameworks/base`: `0119` and `0121` to `0123`, and `0112` to `0121` with `0123` and `0124` for the services:
+  0 errors, `typecheck: OK`. With planted errors 2000 errors in head.
+
+No run reaches: `clearUids` from the system server to the running `logd` through the policy, the pages of the log viewer in the real
+recents, a real crash of the system server, and the line of `SafetyLabelChangesJobService` for an app that is not found. They are
+steps of `PSP-036`.
 
 ## Apply
 
@@ -917,6 +958,7 @@ git -C packages/modules/DnsResolver am <path>/privacy/private-space/patches/pack
 git -C art am <path>/privacy/private-space/patches/art/00*.patch
 git -C packages/modules/Permission am <path>/privacy/private-space/patches/packages-modules-permission/00*.patch
 git -C system/sepolicy am <path>/privacy/private-space/patches/system-sepolicy/00*.patch
+git -C system/logging am <path>/privacy/private-space/patches/system-logging/00*.patch
 ```
 
 ## Verification

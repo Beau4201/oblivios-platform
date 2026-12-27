@@ -1,0 +1,60 @@
+From c071641966b3d32f8da4b4350e22788d18ebcbad Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 15:25:13 +0100
+Subject: [PATCH] security: name no app in the job of the safety labels
+ (PS-REV-137)
+
+The job that notes what each app says of the data it shares runs while a
+Private Space is locked, and wrote the apps of all profiles that ask for
+the location to the log, with their user, and the apps of its own file.
+PS-REV-127 took the names out of three such lines and missed this job. It
+now writes the numbers, and no name when an app is not found.
+
+Consumers: recordSafetyLabelsIfMissing is called by runDetectUpdatesJob
+and runNotificationJob, getSafetyLabelToPersist by getSafetyLabels and
+getSafetyLabelsIfUpdatesMissed; only text of the log changes, and no code
+reads it.
+Same pattern: read the 266 log calls of this app that can name one. The
+two others that this job reaches, in SafetyLabelUtils and
+LightInstallSourceInfoLiveData, are written only when an app has gone
+since the list was made. In a locked space that is its removal, and the
+log is cleared after it (PS-REV-134).
+Kept: the file of the labels stays as it was, private to this app.
+Tests: jobOfTheSafetyLabelsNamesNoApp in NamesOfTheLockedSpaceTest. No run
+reaches the line of an app that is not found.
+---
+ .../permission/service/v34/SafetyLabelChangesJobService.kt | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt b/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt
+index 5a6042c..fd74862 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/service/v34/SafetyLabelChangesJobService.kt
+@@ -261,12 +261,13 @@ class SafetyLabelChangesJobService : JobService() {
+                 packageName in packageNamesWithPersistedSafetyLabels
+             }
+         if (DEBUG) {
++            // ObliviOS (ADR-542): this job runs while a Private Space is locked, so it names no app.
+             Log.d(
+                 LOG_TAG,
+                 "recording safety labels if missing:" +
+                     " packagesRequestingLocation:" +
+-                    " $packagesRequestingLocation, packageNamesWithPersistedSafetyLabels:" +
+-                    " $packageNamesWithPersistedSafetyLabels",
++                    " ${packagesRequestingLocation.size}, packageNamesWithPersistedSafetyLabels:" +
++                    " ${packageNamesWithPersistedSafetyLabels.size}",
+             )
+         }
+         safetyLabelsToRecord.addAll(getSafetyLabels(packagesToInitialize))
+@@ -354,7 +355,7 @@ class SafetyLabelChangesJobService : JobService() {
+                 @Suppress("MissingPermission")
+                 userContext.packageManager.getAppMetadata(packageName)
+             } catch (e: PackageManager.NameNotFoundException) {
+-                Log.w(LOG_TAG, "Package $packageName not found while retrieving app metadata")
++                Log.w(LOG_TAG, "Package not found while retrieving app metadata")
+                 return null
+             }
+         val appMetadataSafetyLabel: AppMetadataSafetyLabel =
+-- 
+2.47.3
+

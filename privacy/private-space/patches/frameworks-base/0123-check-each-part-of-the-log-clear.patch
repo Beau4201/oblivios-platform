@@ -1,0 +1,82 @@
+From a3e4795b8bc82b6286167107296ed1c7dd86d9c7 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 15:48:08 +0100
+Subject: [PATCH] test: check each buffer, the viewer and the system uid of the
+ log clear (PS-REV-135)
+
+Three planted defects passed SystemLogsTest: a clear of which only the
+last buffer had to succeed, the log viewer of user 0 in place of that of
+the parent, and an installed app that shares the uid of the system. Each
+of them now fails a test.
+
+Consumers: only the test changes; SystemLogs is as it was.
+Same pattern: the other planted defects of SystemLogs were found already.
+Tests: testForget_triesAgainWhenOneBufferIsRefused,
+testForget_closesTheLogViewerOfTheParent, and one more app in
+testForget_keepsOnlyTheLinesOfInstalledAppsOfOtherUsers.
+---
+ .../com/android/server/am/SystemLogsTest.java | 22 ++++++++++++++++++-
+ 1 file changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java b/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java
+index 1a6e3f3..4b696d3 100644
+--- a/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java
++++ b/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java
+@@ -43,12 +43,13 @@ public class SystemLogsTest {
+     private final List<Long> mDelays = new ArrayList<>();
+     private final List<String> mCommands = new ArrayList<>();
+     private boolean mLogdAnswers = true;
++    private String mRefused = "no command";
+     private final SystemLogs mLogs = new SystemLogs((runnable, delayMs) -> {
+         mPosted.add(runnable);
+         mDelays.add(delayMs);
+     }, command -> {
+         mCommands.add(command);
+-        return mLogdAnswers;
++        return mLogdAnswers && !command.startsWith(mRefused);
+     });
+ 
+     @Before
+@@ -65,6 +66,7 @@ public class SystemLogsTest {
+                 app("android", 1000, ApplicationInfo.FLAG_SYSTEM),
+                 app("app.system", 10050, ApplicationInfo.FLAG_SYSTEM),
+                 app("app.updated", 10051, ApplicationInfo.FLAG_UPDATED_SYSTEM_APP),
++                app("app.with.system.uid", 1000, 0),
+                 app("app.launcher", 10100, 0), app("app.own", 10123, 0));
+         when(mPackages.getInstalledApplicationsCrossUser(anyLong(), eq(OWNER), anyInt()))
+                 .thenReturn(owner);
+@@ -122,6 +124,13 @@ public class SystemLogsTest {
+         assertTrue(mPosted.isEmpty());
+     }
+ 
++    @Test
++    public void testForget_closesTheLogViewerOfTheParent() {
++        mLogs.schedule(WORK, SPACE);
++        runPosted();
++        verify(mTasks, times(2)).removeRecentTasksByPackageName(LogViewerApp.getPackageName(), WORK);
++    }
++
+     // An app that the owner installed would learn from the gap that a space has locked (PS-REV-133).
+     @Test
+     public void testForget_keepsOnlyTheLinesOfInstalledAppsOfOtherUsers() {
+@@ -152,6 +161,17 @@ public class SystemLogsTest {
+         assertTrue(mPosted.isEmpty());
+     }
+ 
++    @Test
++    public void testForget_triesAgainWhenOneBufferIsRefused() {
++        for (int logId : new int[] {0, 1, 2, 3, 4, 7}) {
++            mRefused = "clearUids " + logId + " ";
++            mLogs.schedule(OWNER, SPACE);
++            runPosted();
++            assertEquals("the retries for buffer " + logId, 2, mPosted.size());
++            mPosted.clear();
++        }
++    }
++
+     @Test
+     public void testForget_givesUpAtLast() {
+         mLogdAnswers = false;
+-- 
+2.47.3
+

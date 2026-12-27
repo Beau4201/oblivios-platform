@@ -33,7 +33,7 @@ for f in "$APP"/{PermissionControllerApplication,PrivateSpacePages,permission/se
     "$APP"/permission/data/{Unused,AutoRevoked,Hibernated}PackagesLiveData.kt \
     "$APP"/permission/ui/model/{UnusedApps,ManageStandardPermissions,ManageCustomPermissions,v34/AppDataSharingUpdates}ViewModel.kt \
     "$APP"/permission/service/{PermissionControllerServiceModel,DeviceStateAppFunctionService,v34/SafetyLabelChangesJobService}.kt \
-    "$APP"/hibernation/HibernationPolicy.kt; do
+    "$APP"/{DumpableLog,hibernation/HibernationPolicy}.kt; do
     [ -e "$f" ] || continue
     case $f in *.java) java+=("$f") ;; *) kotlin+=("$f") ;; esac
 done

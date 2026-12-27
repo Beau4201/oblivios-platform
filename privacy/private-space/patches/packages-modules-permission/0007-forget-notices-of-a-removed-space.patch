@@ -1,0 +1,61 @@
+From 8278811060790b2e246f60aaa1af2a82b5fa4a67 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 15:20:53 +0100
+Subject: [PATCH] security: forget the location notices of a removed space
+ (PS-REV-138)
+
+The permission app keeps a file of the apps that the owner had a notice
+about for their use of the location. After a Private Space was removed,
+its entries stayed until the next notice, and each check wrote every one
+of them, with the name of the app, to the log. The entries of an unknown
+user are now not logged, and the file is written again without them.
+
+Consumers: loadAlreadyNotifiedPackagesLocked is called under sLock by
+markAsNotified, forgetAboutPackage and the check itself; each gets the
+same set as before. The file is read to its end before it is written.
+Same pattern: the other lines of this class that print a package stand
+behind DEBUG, which is false.
+Doors: the file is private to this app and has no other reader.
+States: a locked space is not an unknown user: getUserForSerialNumber
+hides it only from a caller without MANAGE_USERS, and this app has that
+permission. Its entries stay, so its notices do not come again.
+Kept: no new state.
+Failures: a write that fails is logged without a name, and the next load
+tries again. A call that throws leaves the file as it is.
+Tests: noticesOfARemovedSpaceAreForgottenAndNotLogged and
+noticesOfTheLockedSpaceAreKept in NamesOfTheLockedSpaceTest.
+---
+ .../permission/service/LocationAccessCheck.java           | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
+index 9934f6a..3c9e97b 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
++++ b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
+@@ -273,6 +273,7 @@ public class LocationAccessCheck {
+         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+             mContext.openFileInput(LOCATION_ACCESS_CHECK_ALREADY_NOTIFIED_FILE)))) {
+             ArraySet<UserPackage> packages = new ArraySet<>();
++            boolean hasRemovedUser = false;
+ 
+             /*
+              * The format of the file is <package> <serial of user> <dismissed in safety center>,
+@@ -300,9 +301,14 @@ public class LocationAccessCheck {
+                             dismissedInSafetyCenter);
+                     packages.add(userPkg);
+                 } else {
+-                    Log.i(LOG_TAG, "Not restoring state \"" + line + "\" as user is unknown");
++                    hasRemovedUser = true;
+                 }
+             }
++            // ObliviOS (ADR-542): the entries of a removed Private Space name its apps, so they are
++            // not logged at each check, and do not stay in the file.
++            if (hasRemovedUser) {
++                persistAlreadyNotifiedPackagesLocked(packages);
++            }
+             return packages;
+         } catch (FileNotFoundException ignored) {
+             return new ArraySet<>();
+-- 
+2.47.3
+

@@ -1,11 +1,13 @@
 #!/bin/bash
 # Runs the JUnit tests of the patched frameworks/base on the host (Robolectric), with the real classes.
-# Usage: run-space-log-and-panel.sh <frameworks/base with the patches> <stop|log|panel|recent> [<test method> ...]
-#   stop: UserControllerTest   log: SystemLogsTest   panel: FgsManagerControllerTest   recent: PermissionUsageHelperTest
+# Usage: run-space-log-and-panel.sh <frameworks/base with the patches> <part> [<test method> ...]
+#   stop: UserControllerTest   log: SystemLogsTest   removed: RemovedSpaceLogTest   panel: FgsManagerControllerTest
+#   recent: PermissionUsageHelperTest   dialog, dialog-v2: PrivacyDialogControllerTest, PrivacyDialogControllerV2Test
 # It needs the build output of an emulator tree: AOSP_TREE, by default ~/aosp/platform-primary.
 # UserControllerTest has races of its own threads: about one run in four fails in one or two tests, another each time,
 # also without the patches. Name the methods that count. Of PermissionUsageHelperTest only
 # listDoesNotContainAppOfLockedPrivateSpace runs here: the others mock a class that Mockito cannot change on the host.
+# The two tests ...ShowsDialogWithView of dialog-v2 fail here: they need the layouts of SystemUI.
 set -euo pipefail
 T=$(cd "$(dirname "$0")" && pwd)
 FWB=$(cd "$1" && pwd)
@@ -47,10 +49,10 @@ compile() { # <log> <class path> <sources>: javac, which stops at the first clas
     javac -nowarn -proc:none -d "$OUT/classes" @"$OUT/$1.args" "${@:3}" > "$OUT/$1.log" 2>&1 \
         || { grep -A2 'error:' "$OUT/$1.log" | head -40; echo "run-space-log-and-panel: does not compile"; exit 1; }
 }
-kotlin() { # <source>
+kotlin() { # <sources>
     printf -- '-classpath\n%s\n' "$OUT/classes:$COMPILE" > "$OUT/kotlinc.args"
     "$TREE/external/kotlinc/bin/kotlinc" -J-Xmx3g -nowarn -jvm-target 21 -no-stdlib -no-reflect \
-        -Xfriend-paths="$core/kotlin/SystemUI-core.jar" @"$OUT/kotlinc.args" -d "$OUT/classes" "$1" > "$OUT/kotlinc.log" 2>&1 \
+        -Xfriend-paths="$core/kotlin/SystemUI-core.jar" @"$OUT/kotlinc.args" -d "$OUT/classes" "$@" > "$OUT/kotlinc.log" 2>&1 \
         || { grep 'error:' "$OUT/kotlinc.log" | head; echo "run-space-log-and-panel: does not compile"; exit 1; }
 }
 moved() { # <source>: prints a copy with the flags in the package that the build moves them to (jarjar)
@@ -67,6 +69,7 @@ inject=$OUT/mockito/org/mockito/internal/creation/bytebuddy/inject
 mv "$inject/MockMethodDispatcher.class" "$inject/MockMethodDispatcher.raw"
 
 ln -s "$ANDROID" "$OUT/sdk/android-all-current-robolectric-r0.jar"
+KTEST=() # tests in Kotlin, which are compiled after the Java sources
 case $PART in
 stop | log)
     am=services/core/java/com/android/server/am
@@ -79,7 +82,18 @@ stop | log)
     src+=("$tests/$CLASS.java")
     CLASS=com.android.server.am.$CLASS
     ;;
-panel | recent)
+removed)
+    COMPILE=$LIBS:$SERVICES:$ANDROID
+    RUN=$COMPILE
+    server=$FWB/services/core/java/com/android/server
+    src=("$server/pm/UserManagerService.java" "$server/am/SystemLogs.java" "$T/RemovedSpaceLogTest.java")
+    # What 0112 to 0115 add for the removal, where the repository has it.
+    for f in DropBoxManagerInternal criticalevents/CriticalEventLog os/NativeTombstoneManager am/StackTracesDumpHelper; do
+        [ ! -e "$server/$f.java" ] || src+=("$server/$f.java")
+    done
+    CLASS=com.android.server.pm.RemovedSpaceLogTest
+    ;;
+panel | recent | dialog | dialog-v2)
     core=$SYSUI/SystemUI-core/android_common
     deps=$(tr ' ' '\n' < "$core/kotlinc/classpath.rsp" | grep . | grep -v 'mockito\|/junit' | sed "s#^#$TREE/#" | paste -sd:)
     own=$LIBS:$core/kotlin/SystemUI-core.jar:$core/javac/SystemUI-core.jar:$ANDROID
@@ -94,9 +108,21 @@ panel | recent)
         src+=("$tests/qs/FgsManagerControllerTest.java"
             "$fakes"/{DeviceConfigProxyFake,concurrency/FakeExecutor,time/FakeSystemClock}.java)
         CLASS=com.android.systemui.qs.FgsManagerControllerTest
+    elif [ "$PART" = dialog ] || [ "$PART" = dialog-v2 ]; then
+        version=
+        [ "$PART" = dialog ] || version=V2
+        kotlin "$FWB"/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogController{,V2}.kt
+        fakes=$TREE/frameworks/base/packages/SystemUI/tests/utils/src/com/android/systemui/util
+        src+=("$fakes"/{concurrency/FakeExecutor,time/FakeSystemClock}.java)
+        CLASS=com.android.systemui.privacy.PrivacyDialogController${version}Test
+        KTEST=("$fakes/mockito/KotlinMockitoHelpers.kt" "$tests/privacy/PrivacyDialogController${version}Test.kt")
+        own=$I/external/mockito-kotlin/mockito-kotlin2/android_common/kotlin/mockito-kotlin2.jar
+        COMPILE=$COMPILE:$own
+        RUN=$RUN:$own
     else
         src+=("$FWB/core/java/android/permission/PermissionUsageHelper.java")
         CLASS=com.android.systemui.privacy.PermissionUsageHelperTest
+        KTEST=("$tests/privacy/PermissionUsageHelperTest.kt")
     fi
     ;;
 *)
@@ -109,8 +135,10 @@ for f in "${src[@]}"; do
     to+=("$(moved "$f")")
 done
 compile javac "$OUT/classes:$COMPILE" "${to[@]}"
-[ "$PART" != recent ] || kotlin "$(moved "$tests/privacy/PermissionUsageHelperTest.kt")"
-if [ "$PART" != panel ]; then
+for f in "${KTEST[@]}"; do
+    kotlin "$(moved "$f")"
+done
+if [[ $PART != panel && $PART != dialog* ]]; then
     # Robolectric takes a class that its Android jar has from there, so the patched ones go into a copy of that jar.
     jar=$OUT/sdk/android-all-current-robolectric-r0.jar
     rm "$jar"
@@ -131,6 +159,6 @@ cd "$OUT"
 code=0
 java -Xmx2g "${opens[@]}" -XX:+EnableDynamicAgentLoading -Djava.io.tmpdir="$OUT" -Drobolectric.offline=true \
     -Drobolectric.dependency.dir="$OUT/sdk" @"$OUT/run.args" HostTests "$CLASS" "$@" > out.txt 2> err.txt || code=$?
-grep -E '^FAILED|^[A-Za-z]+Test: ' out.txt || { cat out.txt; tail -25 err.txt; }
+grep -E '^FAILED|^[A-Za-z0-9]+Test: ' out.txt || { cat out.txt; tail -25 err.txt; }
 [ -z "${VERBOSE:-}" ] || cat err.txt
 exit $code

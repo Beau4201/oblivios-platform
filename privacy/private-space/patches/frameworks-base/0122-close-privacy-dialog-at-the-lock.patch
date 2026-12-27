@@ -1,0 +1,416 @@
+From d03a5d33ef99e8fe0344088a1d5875b164441036 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 15:30:24 +0100
+Subject: [PATCH] security: close the dialog of the privacy chip at the lock
+ (PS-REV-136)
+
+The dialog behind the camera, microphone and location chip lists the apps
+that use them now or did a moment ago. PS-REV-132 leaves the apps of a
+locked Private Space out of a new list. A dialog that was open when the
+space locked, or was being made at that moment, kept their names and
+icons. The list is now filtered once more right before it shows, and a
+change of the profiles closes a dialog that names an app of a space that
+is locked or removed. Both versions of the dialog do so.
+
+Consumers: showDialog is called by HeaderPrivacyIconsController and
+PrivacyChipInteractor, which get what they got while the space is open.
+onProfilesChanged is called by UserTrackerImpl on the ui executor, where
+the dialog is shown and dismissed too. dismissDialog does nothing without
+a dialog.
+Same pattern: the panel of running apps was done with PS-REV-130.
+Doors: showDialog is the only way to a dialog. After a refused start the
+starter shows the hidden dialog again, and a dialog that went is null
+there.
+States: open, locked, locked while the list is made, removed. The apps of
+the owner and of a paused work profile stay. A phone call may be of a user
+who is no profile, names no app, and stays.
+Kept: the list of users belongs to the dialog that is there and is written
+with it, on the ui thread. UserTracker holds callbacks weakly, so the
+controller, a singleton, has it in a field.
+Failures: UserTracker skips a change during a switch of users and tells of
+the profiles at its end.
+Tests: five in PrivacyDialogControllerTest and PrivacyDialogControllerV2Test.
+---
+ .../privacy/PrivacyDialogControllerTest.kt    | 92 +++++++++++++++++++
+ .../privacy/PrivacyDialogControllerV2Test.kt  | 91 ++++++++++++++++++
+ .../privacy/PrivacyDialogController.kt        | 24 ++++-
+ .../privacy/PrivacyDialogControllerV2.kt      | 32 ++++++-
+ 4 files changed, 237 insertions(+), 2 deletions(-)
+
+diff --git a/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PrivacyDialogControllerTest.kt b/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PrivacyDialogControllerTest.kt
+index 1405709..4b15542 100644
+--- a/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PrivacyDialogControllerTest.kt
++++ b/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PrivacyDialogControllerTest.kt
+@@ -28,6 +28,7 @@ import android.content.pm.UserInfo
+ import android.location.LocationManager
+ import android.os.Process.SYSTEM_UID
+ import android.os.UserHandle
++import android.os.UserManager
+ import android.permission.PermissionGroupUsage
+ import android.permission.PermissionManager
+ import androidx.test.ext.junit.runners.AndroidJUnit4
+@@ -71,6 +72,7 @@ class PrivacyDialogControllerTest : SysuiTestCase() {
+     companion object {
+         private const val USER_ID = 0
+         private const val ENT_USER_ID = 10
++        private const val PRIVATE_USER_ID = 11
+ 
+         private const val TEST_PACKAGE_NAME = "test package name"
+         private const val TEST_ATTRIBUTION_TAG = "test attribution tag"
+@@ -109,6 +111,8 @@ class PrivacyDialogControllerTest : SysuiTestCase() {
+     private lateinit var activityStartedCaptor: ArgumentCaptor<ActivityStarter.Callback>
+     @Captor
+     private lateinit var intentCaptor: ArgumentCaptor<Intent>
++    @Captor
++    private lateinit var profilesCaptor: ArgumentCaptor<UserTracker.Callback>
+     @Mock
+     private lateinit var uiEventLogger: UiEventLogger
+ 
+@@ -760,6 +764,94 @@ class PrivacyDialogControllerTest : SysuiTestCase() {
+         FakeExecutor.exhaustExecutors(backgroundExecutor, uiExecutor)
+     }
+ 
++    @Test
++    fun testPrivateSpaceLocks_dialogWithItsAppCloses() {
++        setUpPrivateSpace(locked = false)
++        showDialogOfAppsOf(USER_ID, PRIVATE_USER_ID)
++        assertThat(shownUsers()).containsExactly(USER_ID, PRIVATE_USER_ID)
++        verify(dialog, never()).dismiss()
++
++        changeProfiles(setUpPrivateSpace(locked = true))
++        verify(dialog).dismiss()
++    }
++
++    @Test
++    fun testPrivateSpaceIsRemoved_dialogWithItsAppCloses() {
++        val users = setUpPrivateSpace(locked = false)
++        showDialogOfAppsOf(PRIVATE_USER_ID)
++
++        changeProfiles(users.filter { it.id != PRIVATE_USER_ID })
++        verify(dialog).dismiss()
++    }
++
++    @Test
++    fun testPrivateSpaceLocks_dialogWithoutItsAppStays() {
++        setUpPrivateSpace(locked = false)
++        showDialogOfAppsOf(USER_ID, ENT_USER_ID)
++
++        changeProfiles(setUpPrivateSpace(locked = true))
++        verify(dialog).show()
++        verify(dialog, never()).dismiss()
++    }
++
++    @Test
++    fun testPrivateSpaceLocks_dialogOfPhoneCallOfAnotherUserStays() {
++        setUpPrivateSpace(locked = false)
++        val call = createMockPermGroupUsage(uid = generateUidForUser(12), isPhoneCall = true)
++        `when`(permissionManager.getIndicatorAppOpUsageData(anyBoolean())).thenReturn(listOf(call))
++        controller.showDialog(context)
++        exhaustExecutors()
++
++        changeProfiles(setUpPrivateSpace(locked = true))
++        verify(dialog).show()
++        verify(dialog, never()).dismiss()
++    }
++
++    @Test
++    fun testPrivateSpaceLocksBeforeDialogShows_itsAppIsLeftOut() {
++        setUpPrivateSpace(locked = false)
++        showDialogOfAppsOf(USER_ID, PRIVATE_USER_ID, ENT_USER_ID) {
++            setUpPrivateSpace(locked = true)
++        }
++        assertThat(shownUsers()).containsExactly(USER_ID, ENT_USER_ID)
++    }
++
++    /** With the space locked, the work profile is paused too, and its apps stay in the dialog. */
++    private fun setUpPrivateSpace(locked: Boolean): List<UserInfo> {
++        val quiet = if (locked) UserInfo.FLAG_QUIET_MODE else 0
++        val users =
++            listOf(
++                UserInfo(USER_ID, "", 0),
++                UserInfo(ENT_USER_ID, "", UserInfo.FLAG_MANAGED_PROFILE or quiet),
++                UserInfo(
++                    PRIVATE_USER_ID,
++                    "",
++                    null,
++                    UserInfo.FLAG_PROFILE or quiet,
++                    UserManager.USER_TYPE_PROFILE_PRIVATE,
++                ),
++            )
++        `when`(userTracker.userProfiles).thenReturn(users)
++        return users
++    }
++
++    private fun showDialogOfAppsOf(vararg users: Int, beforeItShows: () -> Unit = {}) {
++        val usages =
++            users.map { createMockPermGroupUsage(uid = generateUidForUser(it), isActive = true) }
++        `when`(permissionManager.getIndicatorAppOpUsageData(anyBoolean())).thenReturn(usages)
++        controller.showDialog(context)
++        backgroundExecutor.runAllReady()
++        beforeItShows()
++        exhaustExecutors()
++    }
++
++    private fun shownUsers() = dialogDelegateFactory.list!!.map { it.userId }
++
++    private fun changeProfiles(users: List<UserInfo>) {
++        verify(userTracker).addCallback(capture(profilesCaptor), eq(uiExecutor))
++        profilesCaptor.value.onProfilesChanged(users)
++    }
++
+     private fun setUpDefaultMockResponses() {
+         `when`(dialogDelegate.createDialog()).thenReturn(dialog)
+         `when`(permissionManager.getIndicatorAppOpUsageData(anyBoolean())).thenReturn(emptyList())
+diff --git a/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PrivacyDialogControllerV2Test.kt b/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PrivacyDialogControllerV2Test.kt
+index fe7e61e..47e6f2b 100644
+--- a/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PrivacyDialogControllerV2Test.kt
++++ b/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PrivacyDialogControllerV2Test.kt
+@@ -28,6 +28,7 @@ import android.content.pm.UserInfo
+ import android.location.LocationManager
+ import android.os.Process.SYSTEM_UID
+ import android.os.UserHandle
++import android.os.UserManager
+ import android.permission.PermissionGroupUsage
+ import android.permission.PermissionManager
+ import android.platform.test.annotations.DisableFlags
+@@ -77,6 +78,7 @@ class PrivacyDialogControllerV2Test : SysuiTestCase() {
+     companion object {
+         private const val USER_ID = 0
+         private const val ENT_USER_ID = 10
++        private const val PRIVATE_USER_ID = 11
+ 
+         private const val TEST_PACKAGE_NAME = "test package name"
+         private const val TEST_ATTRIBUTION_TAG = "test attribution tag"
+@@ -104,6 +106,7 @@ class PrivacyDialogControllerV2Test : SysuiTestCase() {
+     private lateinit var dialogDismissedCaptor: ArgumentCaptor<PrivacyDialogDelegateV2.OnDialogDismissed>
+     @Captor private lateinit var activityStartedCaptor: ArgumentCaptor<ActivityStarter.Callback>
+     @Captor private lateinit var intentCaptor: ArgumentCaptor<Intent>
++    @Captor private lateinit var profilesCaptor: ArgumentCaptor<UserTracker.Callback>
+     @Mock private lateinit var uiEventLogger: UiEventLogger
+     @Mock private lateinit var mDialogTransitionAnimator: DialogTransitionAnimator
+ 
+@@ -808,6 +811,94 @@ class PrivacyDialogControllerV2Test : SysuiTestCase() {
+         FakeExecutor.exhaustExecutors(backgroundExecutor, uiExecutor)
+     }
+ 
++    @Test
++    fun testPrivateSpaceLocks_dialogWithItsAppCloses() {
++        setUpPrivateSpace(locked = false)
++        showDialogOfAppsOf(USER_ID, PRIVATE_USER_ID)
++        assertThat(shownUsers()).containsExactly(USER_ID, PRIVATE_USER_ID)
++        verify(dialog, never()).dismiss()
++
++        changeProfiles(setUpPrivateSpace(locked = true))
++        verify(dialog).dismiss()
++    }
++
++    @Test
++    fun testPrivateSpaceIsRemoved_dialogWithItsAppCloses() {
++        val users = setUpPrivateSpace(locked = false)
++        showDialogOfAppsOf(PRIVATE_USER_ID)
++
++        changeProfiles(users.filter { it.id != PRIVATE_USER_ID })
++        verify(dialog).dismiss()
++    }
++
++    @Test
++    fun testPrivateSpaceLocks_dialogWithoutItsAppStays() {
++        setUpPrivateSpace(locked = false)
++        showDialogOfAppsOf(USER_ID, ENT_USER_ID)
++
++        changeProfiles(setUpPrivateSpace(locked = true))
++        verify(dialog).show()
++        verify(dialog, never()).dismiss()
++    }
++
++    @Test
++    fun testPrivateSpaceLocks_dialogOfPhoneCallOfAnotherUserStays() {
++        setUpPrivateSpace(locked = false)
++        val call = createMockPermGroupUsage(uid = generateUidForUser(12), isPhoneCall = true)
++        `when`(permissionManager.getIndicatorAppOpUsageData(anyBoolean())).thenReturn(listOf(call))
++        controller.showDialog(context)
++        exhaustExecutors()
++
++        changeProfiles(setUpPrivateSpace(locked = true))
++        verify(dialog).show()
++        verify(dialog, never()).dismiss()
++    }
++
++    @Test
++    fun testPrivateSpaceLocksBeforeDialogShows_itsAppIsLeftOut() {
++        setUpPrivateSpace(locked = false)
++        showDialogOfAppsOf(USER_ID, PRIVATE_USER_ID, ENT_USER_ID) {
++            setUpPrivateSpace(locked = true)
++        }
++        assertThat(shownUsers()).containsExactly(USER_ID, ENT_USER_ID)
++    }
++
++    /** With the space locked, the work profile is paused too, and its apps stay in the dialog. */
++    private fun setUpPrivateSpace(locked: Boolean): List<UserInfo> {
++        val quiet = if (locked) UserInfo.FLAG_QUIET_MODE else 0
++        val users =
++            listOf(
++                UserInfo(USER_ID, "", 0),
++                UserInfo(ENT_USER_ID, "", UserInfo.FLAG_MANAGED_PROFILE or quiet),
++                UserInfo(
++                    PRIVATE_USER_ID,
++                    "",
++                    null,
++                    UserInfo.FLAG_PROFILE or quiet,
++                    UserManager.USER_TYPE_PROFILE_PRIVATE,
++                ),
++            )
++        `when`(userTracker.userProfiles).thenReturn(users)
++        return users
++    }
++
++    private fun showDialogOfAppsOf(vararg users: Int, beforeItShows: () -> Unit = {}) {
++        val usages =
++            users.map { createMockPermGroupUsage(uid = generateUidForUser(it), isActive = true) }
++        `when`(permissionManager.getIndicatorAppOpUsageData(anyBoolean())).thenReturn(usages)
++        controller.showDialog(context)
++        backgroundExecutor.runAllReady()
++        beforeItShows()
++        exhaustExecutors()
++    }
++
++    private fun shownUsers() = dialogDelegateFactory.list!!.map { it.userId }
++
++    private fun changeProfiles(users: List<UserInfo>) {
++        verify(userTracker).addCallback(capture(profilesCaptor), eq(uiExecutor))
++        profilesCaptor.value.onProfilesChanged(users)
++    }
++
+     private fun setUpDefaultMockResponses() {
+         `when`(delegate.createDialog()).thenReturn(dialog)
+         `when`(permissionManager.getIndicatorAppOpUsageData(anyBoolean())).thenReturn(emptyList())
+diff --git a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogController.kt b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogController.kt
+index 80f6195..23b1499 100644
+--- a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogController.kt
++++ b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogController.kt
+@@ -23,6 +23,7 @@ import android.content.ComponentName
+ import android.content.Context
+ import android.content.Intent
+ import android.content.pm.PackageManager
++import android.content.pm.UserInfo
+ import android.location.LocationManager
+ import android.os.UserHandle
+ import android.permission.PermissionGroupUsage
+@@ -73,6 +74,23 @@ constructor(
+ 
+     private var dialog: Dialog? = null
+ 
++    /** The users whose apps [dialog] names. */
++    private var shownUsers: List<Int> = emptyList()
++
++    // ObliviOS (ADR-542): a dialog that names an app of a Private Space goes when the space locks.
++    // UserTracker holds the callback weakly.
++    private val profilesCallback = object : UserTracker.Callback {
++        override fun onProfilesChanged(profiles: List<UserInfo>) {
++            if (!shownUsers.all { profiles.showAppsOf(it) }) {
++                dismissDialog()
++            }
++        }
++    }
++
++    init {
++        userTracker.addCallback(profilesCallback, uiExecutor)
++    }
++
+     private val onDialogDismissed = object : PrivacyDialogDelegate.OnDialogDismissed {
+         override fun onDialogDismissed() {
+             privacyLogger.logPrivacyDialogDismissed()
+@@ -214,7 +232,10 @@ constructor(
+                 }
+             }
+             uiExecutor.execute {
+-                val elements = filterAndSelect(items)
++                // ObliviOS (ADR-542): the space may have locked since the list was made.
++                val profiles = userTracker.userProfiles
++                val elements = filterAndSelect(
++                        items.filter { it.phoneCall || profiles.showAppsOf(it.userId) })
+                 if (elements.isNotEmpty()) {
+                     val delegate = privacyDialogDelegateFactory.create(context, elements, this::startActivity)
+                     val d = delegate.createDialog()
+@@ -223,6 +244,7 @@ constructor(
+                     d.show()
+                     privacyLogger.logShowDialogContents(elements)
+                     dialog = d
++                    shownUsers = elements.filterNot { it.phoneCall }.map { it.userId }
+                 } else {
+                     Log.w(TAG, "Trying to show empty dialog")
+                 }
+diff --git a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogControllerV2.kt b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogControllerV2.kt
+index 5336332..9366759 100644
+--- a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogControllerV2.kt
++++ b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogControllerV2.kt
+@@ -23,6 +23,7 @@ import android.content.ComponentName
+ import android.content.Context
+ import android.content.Intent
+ import android.content.pm.PackageManager
++import android.content.pm.UserInfo
+ import android.location.LocationManager
+ import android.os.UserHandle
+ import android.permission.PermissionGroupUsage
+@@ -45,6 +46,11 @@ import com.android.systemui.statusbar.policy.KeyguardStateController
+ import java.util.concurrent.Executor
+ import javax.inject.Inject
+ 
++/** Whether the apps of [userId] may be named: it is one of these profiles, and no locked space. */
++internal fun List<UserInfo>.showAppsOf(userId: Int): Boolean = any {
++    it.id == userId && !(it.isPrivateProfile && it.isQuietModeEnabled)
++}
++
+ /**
+  * Controller for [PrivacyDialogDelegateV2].
+  *
+@@ -73,6 +79,24 @@ constructor(
+ 
+     private var dialog: Dialog? = null
+ 
++    /** The users whose apps [dialog] names. */
++    private var shownUsers: List<Int> = emptyList()
++
++    // ObliviOS (ADR-542): a dialog that names an app of a Private Space goes when the space locks.
++    // UserTracker holds the callback weakly.
++    private val profilesCallback =
++        object : UserTracker.Callback {
++            override fun onProfilesChanged(profiles: List<UserInfo>) {
++                if (!shownUsers.all { profiles.showAppsOf(it) }) {
++                    dismissDialog()
++                }
++            }
++        }
++
++    init {
++        userTracker.addCallback(profilesCallback, uiExecutor)
++    }
++
+     private val onDialogDismissed =
+         object : PrivacyDialogDelegateV2.OnDialogDismissed {
+             override fun onDialogDismissed() {
+@@ -236,7 +260,12 @@ constructor(
+                     }
+                 }
+             uiExecutor.execute {
+-                val elements = filterAndSelect(items)
++                // ObliviOS (ADR-542): the space may have locked since the list was made.
++                val profiles = userTracker.userProfiles
++                val elements =
++                    filterAndSelect(
++                        items.filter { it.isPhoneCall || profiles.showAppsOf(it.userId) }
++                    )
+                 if (elements.isNotEmpty()) {
+                     val delegate =
+                         privacyDialogDelegateV2Factory.create(
+@@ -269,6 +298,7 @@ constructor(
+                     }
+                     privacyLogger.logShowDialogV2Contents(elements)
+                     dialog = d
++                    shownUsers = elements.filterNot { it.isPhoneCall }.map { it.userId }
+                 } else {
+                     privacyLogger.logEmptyDialog()
+                 }
+-- 
+2.47.3
+

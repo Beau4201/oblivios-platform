@@ -1,35 +1,56 @@
 package com.android.permissioncontroller
 
+import android.Manifest
 import android.app.Activity
 import android.app.Application
 import android.app.usage.UsageStats
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.content.pm.UserProperties
 import android.os.Bundle
 import android.os.IUserManager
 import android.os.Looper
 import android.os.UserHandle
 import android.os.UserManager
+import androidx.arch.core.internal.SafeIterableMap
 import androidx.lifecycle.LiveData
+import androidx.lifecycle.MediatorLiveData
 import com.android.permissioncontroller.appfunctions.ui.RequestAccessActivity
 import com.android.permissioncontroller.permission.data.AllPackageInfosLiveData
 import com.android.permissioncontroller.permission.data.AutoRevokedPackagesLiveData
 import com.android.permissioncontroller.permission.data.HibernatedPackagesLiveData
 import com.android.permissioncontroller.permission.data.PermGroupsPackagesLiveData
+import com.android.permissioncontroller.permission.data.SinglePermGroupPackagesUiInfoLiveData
+import com.android.permissioncontroller.permission.data.SmartUpdateMediatorLiveData
 import com.android.permissioncontroller.permission.data.UsageStatsLiveData
 import com.android.permissioncontroller.permission.data.getUnusedPackages
 import com.android.permissioncontroller.permission.data.unusedAutoRevokePackagesLiveData
+import com.android.permissioncontroller.permission.data.v34.LightInstallSourceInfoLiveData
+import com.android.permissioncontroller.permission.model.livedatatypes.AppPermGroupUiInfo
+import com.android.permissioncontroller.permission.model.livedatatypes.v34.LightInstallSourceInfo
+import com.android.permissioncontroller.permission.service.LocationAccessCheck
+import com.android.permissioncontroller.permission.service.v34.SafetyLabelChangesJobService
 import com.android.permissioncontroller.permission.ui.GrantPermissionsActivity
+import com.android.permissioncontroller.permission.ui.ReviewPermissionsActivity
 import com.android.permissioncontroller.permission.ui.model.ManageStandardPermissionsViewModel
 import com.android.permissioncontroller.permission.ui.model.NumCustomPermGroupsWithPackagesLiveData
 import com.android.permissioncontroller.permission.ui.model.UnusedAppsViewModel
 import com.android.permissioncontroller.permission.ui.model.UsedCustomPermGroupNamesLiveData
 import com.android.permissioncontroller.permission.ui.v37.RequestLocationButtonPermissionsActivity
 import com.android.permissioncontroller.role.ui.RequestRoleActivity
+import com.android.permissioncontroller.role.ui.v37.RequestReadScreenContextActivity
+import com.android.permissioncontroller.safetylabel.AppsSafetyLabelHistory
+import com.android.permissioncontroller.safetylabel.AppsSafetyLabelHistoryPersistence
+import java.io.File
 import java.lang.reflect.Proxy
+import java.time.Instant
+import kotlin.concurrent.thread
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -76,6 +97,9 @@ class Users(context: Context, private val own: UserHandle) :
     override fun isManagedProfile(userId: Int) = userId == WORK.identifier
     override fun isPrivateProfile() = own == SPACE
     override fun isQuietModeEnabled(user: UserHandle) = Phone.locked && user != OWNER
+    override fun getProfileParent(user: UserHandle): UserHandle? = if (user == OWNER) null else OWNER
+    override fun getUserForSerialNumber(serial: Long) = Phone.users.firstOrNull { it.identifier.toLong() == serial }
+    override fun getSerialNumberForUser(user: UserHandle) = user.identifier.toLong()
 
     override fun getUserProperties(user: UserHandle): UserProperties {
         // As the real one, for a user that is gone.
@@ -92,6 +116,7 @@ class PhoneContext(base: Context, private val app: () -> Context, private val us
     override fun getApplicationContext() = app()
     override fun getUserId() = user.identifier
     override fun createContextAsUser(user: UserHandle, flags: Int): Context = PhoneContext(baseContext, app, user)
+    override fun createPackageContextAsUser(name: String, flags: Int, user: UserHandle) = createContextAsUser(user, flags)
     override fun getSystemService(name: String): Any? = if (name == Context.USER_SERVICE) users else super.getSystemService(name)
 }
 
@@ -109,7 +134,7 @@ class APage : Activity() {
     }
 }
 
-/** What the permission app tells the owner of the apps of a locked Private Space: PS-REV-126, 127, 128 and 131. */
+/** What the permission app tells the owner of the apps of a locked Private Space: PS-REV-126 to 128, 131 and 138 to 140. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37], manifest = Config.NONE, application = Application::class)
 class NamesOfTheLockedSpaceTest {
@@ -212,6 +237,90 @@ class NamesOfTheLockedSpaceTest {
         assertEquals("the revoked apps, which the job reads", unused.keys, AutoRevokedPackagesLiveData.value!!.keys)
         assertTrue("nothing was logged", logged().contains("postValue"))
         assertFalse("the log names an app of the space:\n${logged()}", logged().contains("app.of.u11"))
+    }
+
+    // PS-REV-137: the job that notes what each app says of the data it shares
+
+    @Test
+    fun jobOfTheSafetyLabelsNamesNoApp() {
+        val apps = setOf("app.of.u0" to OWNER, "app.of.u11" to SPACE)
+        val read = SinglePermGroupPackagesUiInfoLiveData[Manifest.permission_group.LOCATION]
+        idle()
+        // The apps of all profiles, as the job gets them, and nothing that reads them from a phone.
+        MediatorLiveData::class.java.getDeclaredField("mSources").apply { isAccessible = true }.set(read, SafeIterableMap<Any, Any>())
+        read.value = apps.associateWith { AppPermGroupUiInfo(true, AppPermGroupUiInfo.PermGrantState.PERMS_ALLOWED_ALWAYS, false, false) }
+        for (one in apps) LightInstallSourceInfoLiveData[one].value = LightInstallSourceInfo(PackageInstaller.PACKAGE_SOURCE_STORE, "store")
+        val stale = SmartUpdateMediatorLiveData::class.java.getDeclaredField("isStale").apply { isAccessible = true }
+        for (data in apps.map { LightInstallSourceInfoLiveData[it] } + read) stale.set(data, false)
+        val old = AppsSafetyLabelHistory.AppInfo("app.of.u11.before")
+        val label = AppsSafetyLabelHistory.SafetyLabel(old, Instant.EPOCH, AppsSafetyLabelHistory.DataLabel(mapOf()))
+        AppsSafetyLabelHistoryPersistence.write(
+            AppsSafetyLabelHistoryPersistence.getSafetyLabelHistoryFile(app),
+            AppsSafetyLabelHistory(listOf(AppsSafetyLabelHistory.AppSafetyLabelHistory(old, listOf(label)))),
+        )
+        idle()
+        Phone.locked = true
+        ShadowLog.clear()
+        val job = SafetyLabelChangesJobService()
+        ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java).apply { isAccessible = true }.invoke(job, app)
+        val record = job.javaClass.getDeclaredMethod("recordSafetyLabelsIfMissing", Continuation::class.java).apply { isAccessible = true }
+        val run = thread { runBlocking { suspendCoroutineUninterceptedOrReturn<Any?> { record.invoke(job, it) } } }
+        val end = System.nanoTime() + 20.seconds.inWholeNanoseconds
+        fun lines() = ShadowLog.getLogs().map { it.msg.orEmpty() }.filter { it.startsWith("recording safety labels if missing") }
+        while (lines().isEmpty() && System.nanoTime() < end) {
+            idle()
+            Thread.sleep(5)
+        }
+        // What comes next asks the package manager for the labels, which this phone does not have.
+        run.interrupt()
+        val line = lines().single()
+        assertFalse("the job names an app of the space: $line", line.contains("app.of.u11"))
+        assertEquals("the numbers", listOf("2", "1"), Regex("\\d+").findAll(line).map { it.value }.toList())
+    }
+
+    // PS-REV-138: the apps that the owner had a notice about for their use of the location
+
+    private val notices = "packages_already_notified_location_access"
+    private val noticesOfAll = "app.of.u0 0 true\napp.of.u11 11 false\napp.of.u12 12 false\n"
+
+    private fun numberOfNotices(): Int {
+        app.openFileOutput(notices, Context.MODE_PRIVATE).use { it.write(noticesOfAll.toByteArray()) }
+        ShadowLog.clear()
+        val load = LocationAccessCheck::class.java.getDeclaredMethod("loadAlreadyNotifiedPackagesLocked")
+        load.isAccessible = true
+        return (load.invoke(LocationAccessCheck(app, null)) as Set<*>).size
+    }
+
+    private fun storedNotices() = app.openFileInput(notices).bufferedReader().use { it.readText() }
+
+    @Test
+    fun noticesOfARemovedSpaceAreForgottenAndNotLogged() {
+        Phone.users = listOf(OWNER, WORK)
+        assertEquals(2, numberOfNotices())
+        assertFalse("the log names an app of the removed space", logged().contains("app.of.u11"))
+        assertEquals("the stored notices", setOf("app.of.u0 0 true", "app.of.u12 12 false"), storedNotices().trim().lines().toSet())
+    }
+
+    @Test
+    fun noticesOfTheLockedSpaceAreKept() {
+        Phone.locked = true
+        assertEquals(3, numberOfNotices())
+        assertEquals("the stored notices", noticesOfAll, storedNotices())
+        assertFalse("the log names an app of the space", logged().contains("app.of.u11"))
+    }
+
+    // PS-REV-139: the lines that the permission app stored for a dump
+
+    @Test
+    fun linesAreNotStoredForADump() {
+        val stored = File(app.filesDir, Constants.LOGS_TO_DUMP_FILE)
+        stored.writeText("app.of.u11 of the version before\n")
+        app = newProcess()
+        assertFalse("the lines of the version before are there", stored.exists())
+        DumpableLog.i("Test", "app.of.u11")
+        assertEquals("the dump", listOf<String>(), runBlocking { DumpableLog.get() })
+        assertFalse("the line was stored", stored.exists())
+        assertTrue("the line is not in the log", logged().contains("app.of.u11"))
     }
 
     // PS-REV-131: the custom permission groups
@@ -349,6 +458,8 @@ class NamesOfTheLockedSpaceTest {
             RequestAccessActivity::class.java,
             RequestLocationButtonPermissionsActivity::class.java,
             RequestRoleActivity::class.java,
+            RequestReadScreenContextActivity::class.java,
+            ReviewPermissionsActivity::class.java,
         ).map { Robolectric.buildActivity(it).get() }
         val start = Application::class.java.getDeclaredMethod("dispatchActivityStarted", Activity::class.java)
         start.isAccessible = true

@@ -1,0 +1,667 @@
+From 1b393ee8b8c034d1bf4d1771340b8e1fafa9256a Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 15:16:31 +0100
+Subject: [PATCH] security: clear the lines of chosen uids without a trace for
+ an app (PS-REV-133)
+
+The clear at the lock of a Private Space emptied the whole log. Any app can
+read its own lines and ask how full the log is, so it learned that a space
+exists and when it locks. The new command clearUids takes out the lines of
+the uids that the system names and keeps the rest (owner, 2026-12-27).
+ADR-544.
+
+A chunk keeps the size it counted for, compressed and not, so the lines
+that stay are pruned at the moment they would have been. A client without
+the credentials to read all lines gets the size of the log in place of how
+full it is, and no statistics.
+
+Consumers: ClearUids is called by ClearUidsCmd only; SimpleLogBuffer, and
+RecordingLogBuffer through it, empties the log. RemoveEntries is called by
+SerializedLogBuffer::ClearUids. PruneSize is read by GetSizeUsed and Prune,
+which now count what was taken out; CanLog by LogToLogBuffer. ContainsUid
+and ParseUidRanges are called by RemoveEntries and ClearUidsCmd. FlushTo
+moves the start behind an entry before the write and no longer after the
+loop: LogReaderThread, its first pass, LogReader and Prune read the same
+value as before, and an empty read no longer skips the next entry.
+Has, Log, Write, HeldWriter and Shutdown are of the test.
+Same pattern: UpdateLogsNeeded went one chunk on and now goes on to the
+next one that holds an entry. getPruneList, getLogSize and getEventTag give
+nothing that a clear changes. clear with the uid of an app stays as it is.
+Doors: what an app gets of the log is its own lines through LogReader, and
+the answers of clear, getLogSize, getLogSizeReadable, getLogSizeUsed,
+getStatistics, getPruneList and getEventTag.
+Kept: removed_ and removed_compressed_ go with their chunk; every access is
+under logd_lock.
+Failures: a wrong range, a wrong log or a client without credentials gets
+an error and nothing is cleared.
+Tests: ClearUidsTest, in logd-unit-tests; the answers of the commands are
+tested on the host by the package.
+---
+ logd/Android.bp                 |   1 +
+ logd/ClearUidsTest.cpp          | 247 ++++++++++++++++++++++++++++++++
+ logd/CommandListener.cpp        |  41 +++++-
+ logd/CommandListener.h          |   1 +
+ logd/LogBuffer.h                |   4 +
+ logd/SerializedFlushToState.cpp |  10 +-
+ logd/SerializedLogBuffer.cpp    |  18 ++-
+ logd/SerializedLogBuffer.h      |   1 +
+ logd/SerializedLogChunk.cpp     |  36 ++++-
+ logd/SerializedLogChunk.h       |  16 ++-
+ logd/SimpleLogBuffer.h          |   2 +
+ logd/UidRanges.h                |  38 +++++
+ 12 files changed, 402 insertions(+), 13 deletions(-)
+ create mode 100644 logd/ClearUidsTest.cpp
+ create mode 100644 logd/UidRanges.h
+
+diff --git a/logd/Android.bp b/logd/Android.bp
+index 6446109..c844dae 100644
+--- a/logd/Android.bp
++++ b/logd/Android.bp
+@@ -185,6 +185,7 @@ cc_defaults {
+ 
+     srcs: [
+         "logd_test.cpp",
++        "ClearUidsTest.cpp",
+         "LogBufferTest.cpp",
+         "SerializedLogBufferTest.cpp",
+         "SerializedLogChunkTest.cpp",
+diff --git a/logd/ClearUidsTest.cpp b/logd/ClearUidsTest.cpp
+new file mode 100644
+index 0000000..21d42f4
+--- /dev/null
++++ b/logd/ClearUidsTest.cpp
+@@ -0,0 +1,247 @@
++// ObliviOS (ADR-544): the clear at the lock of a Private Space takes out the lines about the space,
++// and an app that reads its own lines cannot tell that it happened.
++
++#include "SerializedLogBuffer.h"
++
++#include <string>
++#include <vector>
++
++#include <gtest/gtest.h>
++#include <log/log.h>
++
++#include "LogReaderList.h"
++#include "LogSize.h"
++#include "LogStatistics.h"
++#include "LogTags.h"
++#include "UidRanges.h"
++
++namespace {
++
++constexpr uid_t kSystem = 1000;
++constexpr uid_t kApp = 10123;
++constexpr uid_t kSpaceApp = 1010200;
++const UidRanges kAllButApp = {{0, kApp - 1}, {kApp + 1, UINT32_MAX}};
++
++struct Line {
++    uid_t uid;
++    std::string text;
++    bool operator==(const Line& other) const { return uid == other.uid && text == other.text; }
++};
++
++std::ostream& operator<<(std::ostream& out, const Line& line) {
++    return out << line.uid << ":" << line.text.substr(0, 40);
++}
++
++class CollectingWriter : public LogWriter {
++  public:
++    CollectingWriter(uid_t uid, bool privileged) : LogWriter(uid, privileged) {}
++    bool Write(const logger_entry& entry, const char* message) override {
++        lines.push_back({entry.uid, std::string(message, entry.len)});
++        return true;
++    }
++    void Shutdown() override {}
++    std::string name() const override { return "test_writer"; }
++
++    std::vector<Line> lines;
++};
++
++// One phone: the same lines go into two of them, and only one is cleared.
++struct Phone {
++    Phone() { buffer.SetSize(LOG_ID_MAIN, kLogBufferMinSize); }
++
++    void Log(uid_t uid, const std::string& text) {
++        const std::string message = std::string("\x04tag\0", 5) + text;
++        buffer.Log(LOG_ID_MAIN, log_time(1, ++time * 1000 + 1), uid, 1, 1, message.data(),
++                   message.size());
++    }
++
++    std::vector<Line> Read(uid_t uid, bool privileged) {
++        CollectingWriter writer(uid, privileged);
++        auto lock = std::lock_guard{logd_lock};
++        auto state = buffer.CreateFlushToState(1, 1 << LOG_ID_MAIN);
++        buffer.FlushTo(&writer, *state, nullptr);
++        return writer.lines;
++    }
++
++    size_t Used() { return stats.Sizes(LOG_ID_MAIN); }
++
++    LogReaderList readers;
++    LogTags tags;
++    LogStatistics stats{true};
++    SerializedLogBuffer buffer{&readers, &tags, &stats};
++    int time = 0;
++};
++
++// Text that does not compress to nothing, the same in each run.
++std::string Text(int seed, size_t length) {
++    std::string text;
++    uint32_t x = seed * 2654435761u + 1;
++    while (text.size() < length) {
++        x = x * 1664525u + 1013904223u;
++        text += static_cast<char>('!' + (x >> 24) % 90);
++    }
++    return text;
++}
++
++bool Has(const std::vector<Line>& lines, const std::string& text) {
++    for (const auto& line : lines) {
++        if (line.text.find(text) != std::string::npos) return true;
++    }
++    return false;
++}
++
++void Write(Phone& phone, int from, int to) {
++    for (int i = from; i < to; ++i) {
++        phone.Log(kSystem, "Force stopping org.space.app " + Text(i, 200));
++        phone.Log(kApp, "own line " + std::to_string(i) + " " + Text(i + 7, 60));
++        phone.Log(kSpaceApp, "org.space.app " + Text(i + 13, 120));
++    }
++}
++
++}  // namespace
++
++TEST(ClearUids, TakesOutTheLinesAboutTheSpaceAndKeepsTheAppsOwn) {
++    Phone phone;
++    Write(phone, 0, 300);
++    const auto before = phone.Read(kApp, false);
++    ASSERT_GT(before.size(), 50u);
++
++    ASSERT_TRUE(phone.buffer.ClearUids(LOG_ID_MAIN, kAllButApp));
++
++    EXPECT_EQ(before, phone.Read(kApp, false)) << "the app sees that its lines changed";
++    const auto all = phone.Read(0, true);
++    EXPECT_FALSE(Has(all, "org.space.app")) << "the log names an app of the space";
++    EXPECT_EQ(before, all);
++}
++
++// A phone that is cleared and one that is not drop the same line of the app at the same moment.
++TEST(ClearUids, AnAppCannotTellFromTheAgeOfItsLinesOrTheSize) {
++    Phone cleared;
++    Phone untouched;
++    Write(cleared, 0, 400);
++    Write(untouched, 0, 400);
++
++    ASSERT_TRUE(cleared.buffer.ClearUids(LOG_ID_MAIN, kAllButApp));
++    ASSERT_TRUE(cleared.buffer.ClearUids(LOG_ID_MAIN, kAllButApp));
++
++    // Lines that are compressed apart take a few bytes more or less than together, so the moment may
++    // move by a line of a thousand.
++    size_t pruned = 0;
++    size_t other = 0;
++    size_t last = untouched.Read(kApp, false).size();
++    for (int i = 400; i < 1400; ++i) {
++        ASSERT_NEAR(untouched.Used(), cleared.Used(), untouched.Used() / 40)
++                << "the size differs after line " << i;
++        const auto own = untouched.Read(kApp, false);
++        other += own != cleared.Read(kApp, false);
++        pruned += own.size() < last;
++        last = own.size();
++        Write(cleared, i, i + 1);
++        Write(untouched, i, i + 1);
++    }
++    EXPECT_LE(other, 3u) << "the own lines of the app differ";
++    EXPECT_GT(pruned, 4u) << "the run has to go round the buffer";
++}
++
++// Whole chunks hold nothing of the app: they become empty, and a reader goes on behind them.
++TEST(ClearUids, AReaderGoesOnBehindAnEmptiedChunk) {
++    Phone phone;
++    phone.Log(kApp, "first");
++    for (int i = 0; i < 100; ++i) phone.Log(kSystem, Text(i, 500));
++    phone.Log(kApp, "last");
++
++    ASSERT_TRUE(phone.buffer.ClearUids(LOG_ID_MAIN, kAllButApp));
++
++    const auto own = phone.Read(kApp, false);
++    ASSERT_FALSE(own.empty());
++    EXPECT_TRUE(Has(own, "last")) << "the reader stops at the emptied chunk";
++    phone.Log(kApp, "later");
++    EXPECT_TRUE(Has(phone.Read(kApp, false), "later"));
++}
++
++// A reader that has read a part before the clear reads the rest once, and nothing twice.
++TEST(ClearUids, AReaderInTheMiddleKeepsItsPlace) {
++    Phone phone;
++    Write(phone, 0, 60);
++    CollectingWriter writer(kApp, false);
++    std::unique_ptr<FlushToState> state;
++    {
++        auto lock = std::lock_guard{logd_lock};
++        state = phone.buffer.CreateFlushToState(1, 1 << LOG_ID_MAIN);
++        phone.buffer.FlushTo(&writer, *state, [](log_id_t, pid_t, uint64_t sequence, log_time) {
++            return sequence > 90 ? FilterResult::kStop : FilterResult::kWrite;
++        });
++    }
++    const size_t part = writer.lines.size();
++    ASSERT_GT(part, 0u);
++
++    ASSERT_TRUE(phone.buffer.ClearUids(LOG_ID_MAIN, kAllButApp));
++
++    {
++        auto lock = std::lock_guard{logd_lock};
++        phone.buffer.FlushTo(&writer, *state, nullptr);
++        state.reset();
++    }
++    // The line at which a filter stops counts as read, also without a clear.
++    auto expected = phone.Read(kApp, false);
++    ASSERT_LT(part, expected.size());
++    expected.erase(expected.begin() + part);
++    EXPECT_EQ(expected, writer.lines);
++}
++
++// An app can hold its reader in the middle of a line, by not reading, until the clear has run.
++TEST(ClearUids, AReaderThatIsHeldDuringTheClearGetsNoLineTwice) {
++    struct HeldWriter : public CollectingWriter {
++        explicit HeldWriter(Phone& phone) : CollectingWriter(kApp, false), phone(phone) {}
++        bool Write(const logger_entry& entry, const char* message) override {
++            CollectingWriter::Write(entry, message);
++            // FlushTo() has released the lock here.
++            EXPECT_TRUE(phone.buffer.ClearUids(LOG_ID_MAIN, kAllButApp));
++            return lines.size() < 1000;  // the same line for ever ends too
++        }
++        Phone& phone;
++    };
++    Phone phone;
++    Write(phone, 0, 40);
++    const auto before = phone.Read(kApp, false);
++    HeldWriter writer(phone);
++    {
++        auto lock = std::lock_guard{logd_lock};
++        auto state = phone.buffer.CreateFlushToState(1, 1 << LOG_ID_MAIN);
++        phone.buffer.FlushTo(&writer, *state, nullptr);
++    }
++    EXPECT_EQ(before, writer.lines) << "the app sees a line twice or misses one";
++}
++
++TEST(ClearUids, AnEmptyLogAndAnotherLogStayAsTheyAre) {
++    Phone phone;
++    ASSERT_TRUE(phone.buffer.ClearUids(LOG_ID_MAIN, kAllButApp));
++    phone.Log(kSystem, "after the clear");
++    ASSERT_TRUE(phone.buffer.ClearUids(LOG_ID_RADIO, kAllButApp));
++    EXPECT_TRUE(Has(phone.Read(0, true), "after the clear"));
++}
++
++TEST(ClearUids, TheTotalsStayInStepWithTheLines) {
++    Phone phone;
++    Write(phone, 0, 400);
++    ASSERT_TRUE(phone.buffer.ClearUids(LOG_ID_MAIN, kAllButApp));
++    ASSERT_TRUE(phone.buffer.Clear(LOG_ID_MAIN, 0));
++    EXPECT_EQ(0u, phone.stats.SizeReadable(LOG_ID_MAIN));
++}
++
++TEST(UidRanges, ReadsRangesAndRefusesTheRest) {
++    UidRanges ranges;
++    EXPECT_TRUE(ParseUidRanges("0-10122,10124-4294967295", &ranges));
++    EXPECT_EQ((UidRanges{{0, 10122}, {10124, UINT32_MAX}}), ranges);
++    EXPECT_TRUE(ContainsUid(ranges, 0));
++    EXPECT_TRUE(ContainsUid(ranges, 10122));
++    EXPECT_FALSE(ContainsUid(ranges, 10123));
++    EXPECT_TRUE(ContainsUid(ranges, 10124));
++    EXPECT_TRUE(ContainsUid(ranges, UINT32_MAX));
++
++    for (const char* wrong : {"", ",", "1", "1-", "-1", "2-1", "1-2,", "1-2-3", "a-b", "-1-5", "1-4294967296"}) {
++        ranges = {{7, 7}};
++        EXPECT_FALSE(ParseUidRanges(wrong, &ranges)) << wrong;
++        EXPECT_TRUE(ranges.empty()) << wrong;
++    }
++}
+diff --git a/logd/CommandListener.cpp b/logd/CommandListener.cpp
+index ff1d34c..543cef6 100644
+--- a/logd/CommandListener.cpp
++++ b/logd/CommandListener.cpp
+@@ -45,6 +45,7 @@ CommandListener::CommandListener(LogBuffer* buf, LogTags* tags, PruneList* prune
+                                  LogStatistics* stats)
+     : FrameworkListener(getLogSocket()), buf_(buf), tags_(tags), prune_(prune), stats_(stats) {
+     registerCmd(new ClearCmd(this));
++    registerCmd(new ClearUidsCmd(this));
+     registerCmd(new GetBufSizeCmd(this));
+     registerCmd(new SetBufSizeCmd(this));
+     registerCmd(new GetBufSizeReadableCmd(this));
+@@ -95,6 +96,24 @@ int CommandListener::ClearCmd::runCommand(SocketClient* cli, int argc, char** ar
+     });
+ }
+ 
++// ObliviOS (ADR-544): "clearUids <log id> <first uid>-<last uid>[,<first uid>-<last uid>...]"
++int CommandListener::ClearUidsCmd::runCommand(SocketClient* cli, int argc, char** argv) {
++    if (!clientHasLogCredentials(cli)) {
++        cli->sendMsg("Permission Denied");
++        return 0;
++    }
++
++    UidRanges ranges;
++    if (argc != 3 || !ParseUidRanges(argv[2], &ranges)) {
++        cli->sendMsg("Range Error");
++        return 0;
++    }
++
++    return LogIdCommand(cli, argc, argv, [&](log_id_t id) {
++        cli->sendMsg(buf()->ClearUids(id, ranges) ? "success" : "busy");
++    });
++}
++
+ template <typename F>
+ static int LogSizeCommand(SocketClient* cli, int argc, char** argv, F&& size_function) {
+     return LogIdCommand(cli, argc, argv, [&](log_id_t log_id) {
+@@ -106,13 +125,20 @@ int CommandListener::GetBufSizeCmd::runCommand(SocketClient* cli, int argc, char
+     return LogSizeCommand(cli, argc, argv, [this](log_id_t id) { return buf()->GetSize(id); });
+ }
+ 
++// ObliviOS (ADR-544): how full a log is tells a client without credentials when the lines of others
++// were cleared, so it gets the size of the log.
+ int CommandListener::GetBufSizeReadableCmd::runCommand(SocketClient* cli, int argc, char** argv) {
+-    return LogSizeCommand(cli, argc, argv,
+-                          [this](log_id_t id) { return stats()->SizeReadable(id); });
++    const bool privileged = clientHasLogCredentials(cli);
++    return LogSizeCommand(cli, argc, argv, [this, privileged](log_id_t id) {
++        return privileged ? stats()->SizeReadable(id) : buf()->GetSize(id);
++    });
+ }
+ 
+ int CommandListener::GetBufSizeUsedCmd::runCommand(SocketClient* cli, int argc, char** argv) {
+-    return LogSizeCommand(cli, argc, argv, [this](log_id_t id) { return stats()->Sizes(id); });
++    const bool privileged = clientHasLogCredentials(cli);
++    return LogSizeCommand(cli, argc, argv, [this, privileged](log_id_t id) {
++        return privileged ? stats()->Sizes(id) : buf()->GetSize(id);
++    });
+ }
+ 
+ int CommandListener::SetBufSizeCmd::runCommand(SocketClient* cli, int argc,
+@@ -157,10 +183,13 @@ static std::string PackageString(const std::string& str) {
+ 
+ int CommandListener::GetStatisticsCmd::runCommand(SocketClient* cli, int argc, char** argv) {
+     setname();
+-    uid_t uid = cli->getUid();
+-    if (clientHasLogCredentials(cli)) {
+-        uid = AID_ROOT;
++    // ObliviOS (ADR-544): the statistics begin with the totals of every uid, see
++    // GetBufSizeReadableCmd.
++    if (!clientHasLogCredentials(cli)) {
++        cli->sendMsg(PackageString("").c_str());
++        return 0;
+     }
++    const uid_t uid = AID_ROOT;
+ 
+     unsigned int logMask = -1;
+     pid_t pid = 0;
+diff --git a/logd/CommandListener.h b/logd/CommandListener.h
+index 8e12634..af71204 100644
+--- a/logd/CommandListener.h
++++ b/logd/CommandListener.h
+@@ -55,6 +55,7 @@ class CommandListener : public FrameworkListener {
+     }
+ 
+     LogCmd(Clear, clear);
++    LogCmd(ClearUids, clearUids);
+     LogCmd(GetBufSize, getLogSize);
+     LogCmd(SetBufSize, setLogSize);
+     LogCmd(GetBufSizeReadable, getLogSizeReadable);
+diff --git a/logd/LogBuffer.h b/logd/LogBuffer.h
+index 8d58523..a31e598 100644
+--- a/logd/LogBuffer.h
++++ b/logd/LogBuffer.h
+@@ -27,6 +27,7 @@
+ 
+ #include "LogWriter.h"
+ #include "LogdLock.h"
++#include "UidRanges.h"
+ 
+ // A mask to represent which log buffers a reader is watching, values are (1 << LOG_ID_MAIN), etc.
+ using LogMask = uint32_t;
+@@ -72,6 +73,9 @@ class LogBuffer {
+                                              log_time realtime)>& filter) REQUIRES(logd_lock) = 0;
+ 
+     virtual bool Clear(log_id_t id, uid_t uid) = 0;
++    // ObliviOS (ADR-544): takes out the lines that the uids of |ranges| wrote. An app that reads its
++    // own lines must not be able to tell.
++    virtual bool ClearUids(log_id_t id, const UidRanges& ranges) = 0;
+     virtual size_t GetSize(log_id_t id) = 0;
+     virtual bool SetSize(log_id_t id, size_t size) = 0;
+ 
+diff --git a/logd/SerializedFlushToState.cpp b/logd/SerializedFlushToState.cpp
+index a514772..cf66063 100644
+--- a/logd/SerializedFlushToState.cpp
++++ b/logd/SerializedFlushToState.cpp
+@@ -80,9 +80,13 @@ void SerializedFlushToState::UpdateLogsNeeded(log_id_t log_id) {
+             logs_needed_from_next_position_[log_id] = true;
+         } else {
+             // Otherwise, if there is another buffer piece, move to that and do the same check.
+-            buffer_it->DetachReader(this);
+-            ++buffer_it;
+-            buffer_it->AttachReader(this);
++            // ObliviOS (ADR-544): ClearUids() can leave a piece empty with more pieces behind it.
++            do {
++                buffer_it->DetachReader(this);
++                ++buffer_it;
++                buffer_it->AttachReader(this);
++            } while (buffer_it->write_offset() == 0 &&
++                     buffer_it != std::prev(logs_[log_id].end()));
+             log_positions_[log_id]->read_offset = 0;
+             if (buffer_it->write_offset() == 0) {
+                 logs_needed_from_next_position_[log_id] = true;
+diff --git a/logd/SerializedLogBuffer.cpp b/logd/SerializedLogBuffer.cpp
+index 24d4343..e5e7c34 100644
+--- a/logd/SerializedLogBuffer.cpp
++++ b/logd/SerializedLogBuffer.cpp
+@@ -262,7 +262,10 @@ bool SerializedLogBuffer::FlushTo(
+         if (entry->sequence() < state.start()) {
+             continue;
+         }
+-        state.set_start(entry->sequence());
++        // ObliviOS (ADR-544): past this entry before the lock is released for the write. A clear in
++        // that time makes the reader find its place again from here, and a client that holds the
++        // write would get the entry twice, which tells it of the clear.
++        state.set_start(entry->sequence() + 1);
+ 
+         if (!writer->privileged() && entry->uid() != writer->uid()) {
+             continue;
+@@ -294,7 +297,6 @@ bool SerializedLogBuffer::FlushTo(
+         logd_lock.lock();
+     }
+ 
+-    state.set_start(state.start() + 1);
+     return true;
+ }
+ 
+@@ -310,6 +312,18 @@ bool SerializedLogBuffer::Clear(log_id_t id, uid_t uid) {
+     return true;
+ }
+ 
++bool SerializedLogBuffer::ClearUids(log_id_t id, const UidRanges& ranges) {
++    auto lock = std::lock_guard{logd_lock};
++    for (auto& chunk : logs_[id]) {
++        // The readers find their place again by the sequence number, see Prune().
++        chunk.NotifyReadersOfPrune(id);
++        chunk.RemoveEntries(ranges, [&](const SerializedLogEntry& entry) {
++            stats_->Subtract(entry.ToLogStatisticsElement(id));
++        });
++    }
++    return true;
++}
++
+ size_t SerializedLogBuffer::GetSizeUsed(log_id_t id) {
+     size_t total_size = 0;
+     for (const auto& chunk : logs_[id]) {
+diff --git a/logd/SerializedLogBuffer.h b/logd/SerializedLogBuffer.h
+index 42f1162..c809d15 100644
+--- a/logd/SerializedLogBuffer.h
++++ b/logd/SerializedLogBuffer.h
+@@ -52,6 +52,7 @@ class SerializedLogBuffer final : public LogBuffer {
+             REQUIRES(logd_lock) override;
+ 
+     bool Clear(log_id_t id, uid_t uid) override;
++    bool ClearUids(log_id_t id, const UidRanges& ranges) override;
+     size_t GetSize(log_id_t id) override;
+     bool SetSize(log_id_t id, size_t size) override;
+ 
+diff --git a/logd/SerializedLogChunk.cpp b/logd/SerializedLogChunk.cpp
+index e6b4f50..4f5eba2 100644
+--- a/logd/SerializedLogChunk.cpp
++++ b/logd/SerializedLogChunk.cpp
+@@ -77,8 +77,42 @@ void SerializedLogChunk::NotifyReadersOfPrune(log_id_t log_id) {
+     }
+ }
+ 
++void SerializedLogChunk::RemoveEntries(
++        const UidRanges& ranges, const std::function<void(const SerializedLogEntry&)>& removed) {
++    CHECK(readers_.empty());
++    IncReaderRefCount();
++
++    SerializedData kept(contents_.size());
++    int kept_offset = 0;
++    for (const auto& entry : *this) {
++        if (ContainsUid(ranges, entry.uid())) {
++            removed(entry);
++        } else {
++            memcpy(kept.data() + kept_offset, &entry, entry.total_len());
++            kept_offset += entry.total_len();
++        }
++    }
++
++    if (kept_offset != write_offset_) {
++        SerializedData before;
++        SerializedData after;
++        CompressionEngine::GetInstance().Compress(contents_, write_offset_, before);
++        CompressionEngine::GetInstance().Compress(kept, kept_offset, after);
++        if (before.size() > after.size()) {
++            removed_compressed_ += before.size() - after.size();
++        }
++        removed_ += write_offset_ - kept_offset;
++        write_offset_ = kept_offset;
++        contents_ = std::move(kept);
++        if (!writer_active_) {
++            compressed_log_ = std::move(after);
++        }
++    }
++    DecReaderRefCount();
++}
++
+ bool SerializedLogChunk::CanLog(size_t len) {
+-    return write_offset_ + len <= contents_.size();
++    return write_offset_ + removed_ + len <= contents_.size();
+ }
+ 
+ SerializedLogEntry* SerializedLogChunk::Log(uint64_t sequence, log_time realtime, uid_t uid,
+diff --git a/logd/SerializedLogChunk.h b/logd/SerializedLogChunk.h
+index 4e8461a..6a95bea 100644
+--- a/logd/SerializedLogChunk.h
++++ b/logd/SerializedLogChunk.h
+@@ -18,6 +18,7 @@
+ 
+ #include <sys/types.h>
+ 
++#include <functional>
+ #include <list>
+ #include <vector>
+ 
+@@ -27,6 +28,7 @@
+ #include "LogdLock.h"
+ #include "SerializedData.h"
+ #include "SerializedLogEntry.h"
++#include "UidRanges.h"
+ 
+ class SerializedFlushToState;
+ 
+@@ -71,11 +73,20 @@ class SerializedLogChunk {
+     SerializedLogEntry* Log(uint64_t sequence, log_time realtime, uid_t uid, pid_t pid, pid_t tid,
+                             const char* msg, uint16_t len) REQUIRES(logd_lock);
+ 
++    // ObliviOS (ADR-544): takes out the entries of |ranges| and gives each to |removed| first.
++    // The chunk keeps the size that it counted for and takes no more new entries than before, so
++    // that the moment at which an entry that stays is pruned does not tell of it. No reader may be
++    // attached.
++    void RemoveEntries(const UidRanges& ranges,
++                       const std::function<void(const SerializedLogEntry&)>& removed)
++            REQUIRES(logd_lock);
++
+     // If this buffer has been compressed, we only consider its compressed size when accounting for
+     // memory consumption for pruning.  This is since the uncompressed log is only by used by
+     // readers, and thus not a representation of how much these logs cost to keep in memory.
+     size_t PruneSize() const {
+-        return sizeof(*this) + (compressed_log_.size() ?: contents_.size());
++        return sizeof(*this) + (compressed_log_.size() ? compressed_log_.size() + removed_compressed_
++                                                       : contents_.size());
+     }
+ 
+     const SerializedLogEntry* log_entry(int offset) const {
+@@ -102,5 +113,8 @@ class SerializedLogChunk {
+     bool writer_active_ = true;
+     uint64_t highest_sequence_number_ = 1;
+     SerializedData compressed_log_;
++    // What RemoveEntries() took out: its bytes in contents_, and what they add once compressed.
++    size_t removed_ = 0;
++    size_t removed_compressed_ = 0;
+     std::vector<SerializedFlushToState*> readers_;
+ };
+diff --git a/logd/SimpleLogBuffer.h b/logd/SimpleLogBuffer.h
+index 369aff3..d60ff7e 100644
+--- a/logd/SimpleLogBuffer.h
++++ b/logd/SimpleLogBuffer.h
+@@ -43,6 +43,8 @@ class SimpleLogBuffer : public LogBuffer {
+             REQUIRES(logd_lock) override;
+ 
+     bool Clear(log_id_t id, uid_t uid) override;
++    // This buffer, which no build of ObliviOS uses, drops the lines of every uid.
++    bool ClearUids(log_id_t id, const UidRanges&) override { return Clear(id, 0); }
+     size_t GetSize(log_id_t id) override;
+     bool SetSize(log_id_t id, size_t size) override final;
+ 
+diff --git a/logd/UidRanges.h b/logd/UidRanges.h
+new file mode 100644
+index 0000000..2751883
+--- /dev/null
++++ b/logd/UidRanges.h
+@@ -0,0 +1,38 @@
++#pragma once
++
++#include <sys/types.h>
++
++#include <algorithm>
++#include <string>
++#include <utility>
++#include <vector>
++
++#include <android-base/parseint.h>
++#include <android-base/strings.h>
++
++// ObliviOS (ADR-544): the uids of which ClearUids() takes the lines out; both ends are included.
++using UidRanges = std::vector<std::pair<uid_t, uid_t>>;
++
++inline bool ContainsUid(const UidRanges& ranges, uid_t uid) {
++    return std::any_of(ranges.begin(), ranges.end(), [uid](const auto& range) {
++        return range.first <= uid && uid <= range.second;
++    });
++}
++
++// Reads "0-10122,10124-10130". Anything else leaves |ranges| empty and gives false.
++inline bool ParseUidRanges(const std::string& text, UidRanges* ranges) {
++    ranges->clear();
++    UidRanges parsed;
++    for (const auto& part : android::base::Split(text, ",")) {
++        const auto ends = android::base::Split(part, "-");
++        uid_t first;
++        uid_t last;
++        if (ends.size() != 2 || !android::base::ParseUint(ends[0], &first) ||
++            !android::base::ParseUint(ends[1], &last) || first > last) {
++            return false;
++        }
++        parsed.emplace_back(first, last);
++    }
++    *ranges = std::move(parsed);
++    return true;
++}
+-- 
+2.47.3
+
