@@ -103,8 +103,8 @@ public final class ProfileRows {
 
     /**
      * The value a profile gives a class, the same table as {@code Profiles.defaultValue} of the policy core: sensors and
-     * location are substitute data for Isolated and real otherwise; loopback and phone settings are real for Trusted and
-     * blocked otherwise.
+     * location are substitute data for Isolated and real otherwise; loopback is blocked for every profile (ADR-374); phone
+     * settings are real for Trusted and blocked otherwise.
      */
     public static int profileDefault(int profile, int cls) {
         requireProfile(profile);
@@ -113,6 +113,7 @@ public final class ProfileRows {
             case CLASS_LOCATION:
                 return profile == PROFILE_ISOLATED ? VALUE_SUBSTITUTE : VALUE_REAL;
             case CLASS_LOOPBACK:
+                return VALUE_BLOCKED;
             case CLASS_SETTINGS:
                 return profile == PROFILE_TRUSTED ? VALUE_REAL : VALUE_BLOCKED;
             default:

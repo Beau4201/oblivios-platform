@@ -62,6 +62,17 @@ public final class TripwirePresenterChecks {
         check(steps.get(1).kind == TripwirePresenter.RestoreStep.KIND_SET_CLASS
                 && steps.get(1).arg1 == ProfileRows.CLASS_SENSORS
                 && steps.get(1).arg2 == ProfileRows.VALUE_SUBSTITUTE, "second step restores Sensors=Substitute");
+
+        // The service blocks other apps on this phone for Trusted too (ADR-374), so "Can reach" is an override.
+        steps = TripwirePresenter.restoreSteps(TripwirePresenter.captureUndo(
+                ProfileRows.PROFILE_TRUSTED,
+                ProfileRows.VALUE_REAL,
+                ProfileRows.VALUE_REAL,
+                ProfileRows.VALUE_REAL,
+                ProfileRows.VALUE_REAL,
+                true));
+        check(steps.size() == 2 && steps.get(1).arg1 == ProfileRows.CLASS_LOOPBACK
+                && steps.get(1).arg2 == ProfileRows.VALUE_REAL, "undo restores Loopback=Real of a Trusted app");
         passed++;
     }
 

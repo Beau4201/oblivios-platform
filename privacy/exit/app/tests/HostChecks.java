@@ -906,7 +906,7 @@ public final class HostChecks {
         for (int p = 0; p < 3; p++) {
             check(ProfileRows.profileDefault(p, ProfileRows.CLASS_SENSORS) == (p == 2 ? 1 : 0), "sensors default of " + p);
             check(ProfileRows.profileDefault(p, ProfileRows.CLASS_LOCATION) == (p == 2 ? 1 : 0), "location default of " + p);
-            check(ProfileRows.profileDefault(p, ProfileRows.CLASS_LOOPBACK) == (p == 0 ? 0 : 2), "loopback default of " + p);
+            check(ProfileRows.profileDefault(p, ProfileRows.CLASS_LOOPBACK) == 2, "loopback default of " + p);
             check(ProfileRows.profileDefault(p, ProfileRows.CLASS_SETTINGS) == (p == 0 ? 0 : 2), "settings default of " + p);
         }
         throwsIae(() -> ProfileRows.profileDefault(3, 0), "default of profile 3");
@@ -917,7 +917,8 @@ public final class HostChecks {
         // the identity of an app: its profile, or Custom when one detail differs from what the profile gives
         check(ProfileRows.identityOf(1, 0, 2, 2, 0) == 1, "Protected as set");
         check(ProfileRows.identityOf(2, 1, 2, 2, 1) == 2, "Isolated as set");
-        check(ProfileRows.identityOf(0, 0, 0, 0, 0) == 0, "Trusted as set");
+        check(ProfileRows.identityOf(0, 0, 2, 0, 0) == 0, "Trusted as set");
+        check(ProfileRows.identityOf(0, 0, 0, 0, 0) == ProfileRows.IDENTITY_CUSTOM, "loopback real under Trusted is Custom");
         check(ProfileRows.identityOf(1, 0, 2, 2, 1) == ProfileRows.IDENTITY_CUSTOM, "location substituted under Protected is Custom");
         check(ProfileRows.identityOf(1, 0, 0, 2, 0) == ProfileRows.IDENTITY_CUSTOM, "loopback real under Protected is Custom");
         check(ProfileRows.identityOf(2, 0, 2, 2, 1) == ProfileRows.IDENTITY_CUSTOM, "sensors real under Isolated is Custom");
