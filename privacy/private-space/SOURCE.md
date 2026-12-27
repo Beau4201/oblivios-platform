@@ -774,7 +774,7 @@ Callers that `selfcheck.py --verify` lists beyond the commit message:
 - `checkAccess`, `checkSlicePermission`, `isOutgoingTransactionsAuditable`, `isPccTrustedSystemComponent`,
   `isPrivateSpaceOwnerBlocked` and `refreshPrivateSpaceAllowMainA11y` get the same answer as before.
 - `onInitializeAccessibilityNodeInfoForItem` subtracts `getRowsNotForAccessibility`, which counts over the whole
-  reported list whatever the position, as upstream.
+  reported list whatever the position, as upstream; since Launcher3 `0014` it counts up to the item.
 - The other names (`View`, `RecyclerView`, `IncidentService` and the like) are methods of the same name in other classes.
 
 ## Fixes of the rows that fail on emulator image `2026122601` (2026-12-27, `frameworks-base/0105`..`0115`, `packages-apps-Launcher3/0011`..`0014`, `art/0001`, `art/0002`)
@@ -814,9 +814,11 @@ Checked on 2026-12-27, nothing landed and nothing run on a device:
 - Launcher3 on the build server: `javac unexpected errors: 0`, `typecheck: OK`; with a planted error in each of five files
   all five are reported. One Kotlin error is expected, the method `isProfileWithheldFromAccessibility` that the built
   framework there lacks.
-- The real class of `art` on the host. Without `0001`: `names left after the removal [com.example.owner, com.example.space]`.
-  With `0001` alone: `names left after a restart [com.example.owner, com.example.space]`. With both: `PASS [com.example.owner]`,
-  with the records of a user whose files cannot be seen yet kept.
+- The real class of `art` on the host (`bash privacy/private-space/test/run-dex-use.sh <AOSP tree at the base commit>`, against
+  the jars of the emulator build). `PATCH=none`: `names left after the removal [com.example.owner, com.example.space]`.
+  `PATCH=0001`: `names left after a restart [com.example.owner, com.example.space]`. With both:
+  `DexUseRemovedUserTest: OK [com.example.owner]`, with the records of a user whose files cannot be seen yet kept. The proofs
+  of `PSP-006` and `PS-REV-120` name this test `DexUseHost`, its name before it was put here.
 - The JUnit tests of `0105`, `0109`, `0110`, `0112`, `0113`, Launcher3 `0011`, `0013`, `0014` and of `art` build only in the
   tree and were not run. No test reaches `0106` to `0108`, `0111`, `0114`, `0115` or Launcher3 `0012`.
 
