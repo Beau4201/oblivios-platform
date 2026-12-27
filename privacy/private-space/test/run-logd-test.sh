@@ -75,11 +75,12 @@ wait
 
 sources=("$work/src"/{LogBufferElement,LogReaderThread,LogSize,LogStatistics,LogTags,LogdLock,PruneList}.cpp
     "$work/src"/{CompressionEngine,SerializedFlushToState,SerializedLogBuffer,SerializedLogChunk}.cpp
-    "$work/src"/{SimpleLogBuffer,LogReaderList,CommandListener}.cpp
+    "$work/src"/{SimpleLogBuffer,LogReaderList,CommandListener,LogdNativeService}.cpp
     "$work/src"/{logd_test,LogBufferTest,SerializedLogBufferTest,SerializedLogChunkTest}.cpp
     "$work/src/SerializedFlushToStateTest.cpp" "$stand_ins"/*.cpp)
 # Without the patch there is nothing that it could compile with; the test of the commands runs then too.
 [[ ! -f $work/src/UidRanges.h ]] || sources+=("$work/src/ClearUidsTest.cpp")
+! grep -q clearUids "$work/src/binder/android/os/ILogd.aidl" || flags+=(-DILOGD_HAS_CLEAR_UIDS)
 rm -f "$work"/*.o "$work/logd-unit-tests"
 for source in "${sources[@]}"; do
     warn=("${strict[@]}")
@@ -99,4 +100,6 @@ echo "compile: OK"
 # logd has one listener, for as long as it runs, and never frees its commands.
 echo "leak:CommandListener::CommandListener" > "$work/leaks"
 export LSAN_OPTIONS=suppressions=$work/leaks:print_suppressions=0 ASAN_SYMBOLIZER_PATH=$clang/bin/llvm-symbolizer
-"$work/logd-unit-tests" --gtest_brief=1 --gtest_filter="$filter"
+# What logd says of the clients that the tests let misbehave is left out.
+"$work/logd-unit-tests" --gtest_brief=1 --gtest_filter="$filter" 2>&1 \
+    | grep -v ' W SocketClient: \| W FrameworkListener: \|This test does nothing'

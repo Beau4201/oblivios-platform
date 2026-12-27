@@ -74,7 +74,7 @@ TEST(Commands, AnAppGetsTheSameAnswersBeforeAndAfterTheClear) {
     for (int i = 0; i < 3; ++i) before[i] = logd.Ask(kSizes[i], false);
     EXPECT_EQ(std::to_string(kLogBufferMinSize), before[0]);
 
-    EXPECT_EQ("success", logd.Ask("clearUids 0 0-10122,10124-4294967295", true));
+    EXPECT_TRUE(logd.buffer.ClearUids(LOG_ID_MAIN, {{0, 10122}, {10124, UINT32_MAX}}));
     EXPECT_EQ(own, logd.stats.SizeReadable(LOG_ID_MAIN)) << "only the app's own line stays";
 
     for (int i = 0; i < 3; ++i) {
@@ -88,19 +88,4 @@ TEST(Commands, TheSystemStillGetsTheRealNumbers) {
     EXPECT_EQ(std::to_string(logd.stats.SizeReadable(LOG_ID_MAIN)), logd.Ask(kSizes[1], true));
     EXPECT_NE(logd.Ask(kSizes[1], false), logd.Ask(kSizes[1], true));
     EXPECT_NE(std::string::npos, logd.Ask(kSizes[2], true).find("Total"));
-}
-
-TEST(Commands, OnlyTheSystemClearsUids) {
-    Logd logd;
-    logd.Log(1000, "a line");
-    const auto readable = logd.stats.SizeReadable(LOG_ID_MAIN);
-    ASSERT_GT(readable, 0u);
-    EXPECT_EQ("Permission Denied", logd.Ask("clearUids 0 0-4294967295", false));
-    for (const char* wrong : {"clearUids", "clearUids 0", "clearUids 0 5-1", "clearUids 0 0-1 2-3",
-                              "clearUids 99 0-4294967295"}) {
-        EXPECT_NE("success", logd.Ask(wrong, true)) << wrong;
-    }
-    EXPECT_EQ(readable, logd.stats.SizeReadable(LOG_ID_MAIN));
-    EXPECT_EQ("success", logd.Ask("clearUids 0 0-4294967295", true));
-    EXPECT_EQ(0u, logd.stats.SizeReadable(LOG_ID_MAIN));
 }

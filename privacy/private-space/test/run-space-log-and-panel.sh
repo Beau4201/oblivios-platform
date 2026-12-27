@@ -1,9 +1,12 @@
 #!/bin/bash
 # Runs the JUnit tests of the patched frameworks/base on the host (Robolectric), with the real classes.
 # Usage: run-space-log-and-panel.sh <frameworks/base with the patches> <part> [<test method> ...]
-#   stop: UserControllerTest   log: SystemLogsTest   removed: RemovedSpaceLogTest   panel: FgsManagerControllerTest
+#   stop: UserControllerTest   log: SystemLogsTest   service: SpaceLogServiceTest   removed: RemovedSpaceLogTest
+#   panel: FgsManagerControllerTest
 #   recent: PermissionUsageHelperTest   dialog, dialog-v2: PrivacyDialogControllerTest, PrivacyDialogControllerV2Test
-# It needs the build output of an emulator tree: AOSP_TREE, by default ~/aosp/platform-primary.
+#   dialog-walk: PrivacyDialogWalkTest, both controllers
+# It needs the build output of an emulator tree: AOSP_TREE, by default ~/aosp/platform-primary, and for the first four
+# parts the logd directory of a system/logging with the patch: LOGD, by default of the repository names-logd here.
 # UserControllerTest has races of its own threads: about one run in four fails in one or two tests, another each time,
 # also without the patches. Name the methods that count. Of PermissionUsageHelperTest only
 # listDoesNotContainAppOfLockedPrivateSpace runs here: the others mock a class that Mockito cannot change on the host.
@@ -14,6 +17,7 @@ FWB=$(cd "$1" && pwd)
 PART=$2
 shift 2
 TREE=${AOSP_TREE:-$HOME/aosp/platform-primary}
+LOGD=${LOGD:-$T/../../../.worktrees/names-logd/logd}
 I=$TREE/out-emulator/soong/.intermediates
 ANDROID=$I/external/robolectric/robolectric-host-android_all/linux_glibc_common/combined/robolectric-host-android_all.jar
 SERVICES=$I/frameworks/base/services/core/services.core.unboosted/android_common/jarjar/services.core.unboosted.jar
@@ -60,6 +64,11 @@ moved() { # <source>: prints a copy with the flags in the package that the build
         > "$OUT/src/${1##*/}"
     echo "$OUT/src/${1##*/}"
 }
+logd_interface() { # the Binder interface of the patched logd, as the build makes it, in $src
+    "$TREE/prebuilts/build-tools/linux-x86/bin/aidl" --lang=java -I "$LOGD/binder" -o "$OUT/aidl" \
+        "$LOGD/binder/android/os/ILogd.aidl"
+    src=("$OUT/aidl/android/os/ILogd.java")
+}
 
 # The Mockito of the build runs on a device only, so its sources are compiled for the host.
 find "$TREE/external/mockito/src/main/java" -name '*.java' > "$OUT/mockito.files"
@@ -71,14 +80,16 @@ mv "$inject/MockMethodDispatcher.class" "$inject/MockMethodDispatcher.raw"
 ln -s "$ANDROID" "$OUT/sdk/android-all-current-robolectric-r0.jar"
 KTEST=() # tests in Kotlin, which are compiled after the Java sources
 case $PART in
-stop | log)
+stop | log | service)
     am=services/core/java/com/android/server/am
     tests=$FWB/services/tests/servicestests/src/com/android/server/am
     COMPILE=$LIBS:$SERVICES:$ANDROID
     RUN=$COMPILE
-    src=("$FWB/$am/UserController.java")
+    logd_interface
+    src+=("$FWB/$am/UserController.java")
     [ ! -e "$FWB/$am/SystemLogs.java" ] || src+=("$FWB/$am/SystemLogs.java")
-    case $PART in stop) CLASS=UserControllerTest ;; log) CLASS=SystemLogsTest ;; esac
+    case $PART in stop) CLASS=UserControllerTest ;; log) CLASS=SystemLogsTest ;; service) CLASS=SpaceLogServiceTest ;; esac
+    [ "$PART" != service ] || tests=$T
     src+=("$tests/$CLASS.java")
     CLASS=com.android.server.am.$CLASS
     ;;
@@ -86,7 +97,8 @@ removed)
     COMPILE=$LIBS:$SERVICES:$ANDROID
     RUN=$COMPILE
     server=$FWB/services/core/java/com/android/server
-    src=("$server/pm/UserManagerService.java" "$server/am/SystemLogs.java" "$T/RemovedSpaceLogTest.java"
+    logd_interface
+    src+=("$server/pm/UserManagerService.java" "$server/am/SystemLogs.java" "$T/RemovedSpaceLogTest.java"
         "$T/../../../test-support/StateWalk.java")
     # What 0112 to 0115 add for the removal, where the repository has it.
     for f in DropBoxManagerInternal criticalevents/CriticalEventLog os/NativeTombstoneManager am/StackTracesDumpHelper; do
@@ -94,7 +106,7 @@ removed)
     done
     CLASS=com.android.server.pm.RemovedSpaceLogTest
     ;;
-panel | recent | dialog | dialog-v2)
+panel | recent | dialog | dialog-v2 | dialog-walk)
     core=$SYSUI/SystemUI-core/android_common
     deps=$(tr ' ' '\n' < "$core/kotlinc/classpath.rsp" | grep . | grep -v 'mockito\|/junit' | sed "s#^#$TREE/#" | paste -sd:)
     own=$LIBS:$core/kotlin/SystemUI-core.jar:$core/javac/SystemUI-core.jar:$ANDROID
@@ -109,14 +121,19 @@ panel | recent | dialog | dialog-v2)
         src+=("$tests/qs/FgsManagerControllerTest.java"
             "$fakes"/{DeviceConfigProxyFake,concurrency/FakeExecutor,time/FakeSystemClock}.java)
         CLASS=com.android.systemui.qs.FgsManagerControllerTest
-    elif [ "$PART" = dialog ] || [ "$PART" = dialog-v2 ]; then
+    elif [[ $PART = dialog* ]]; then
         version=
-        [ "$PART" = dialog ] || version=V2
+        [ "$PART" != dialog-v2 ] || version=V2
         kotlin "$FWB"/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogController{,V2}.kt
         fakes=$TREE/frameworks/base/packages/SystemUI/tests/utils/src/com/android/systemui/util
         src+=("$fakes"/{concurrency/FakeExecutor,time/FakeSystemClock}.java)
         CLASS=com.android.systemui.privacy.PrivacyDialogController${version}Test
         KTEST=("$fakes/mockito/KotlinMockitoHelpers.kt" "$tests/privacy/PrivacyDialogController${version}Test.kt")
+        if [ "$PART" = dialog-walk ]; then
+            src+=("$T/../../../test-support/StateWalk.java")
+            CLASS=com.android.systemui.privacy.PrivacyDialogWalkTest
+            KTEST=("$fakes/mockito/KotlinMockitoHelpers.kt" "$T/PrivacyDialogWalkTest.kt")
+        fi
         own=$I/external/mockito-kotlin/mockito-kotlin2/android_common/kotlin/mockito-kotlin2.jar
         COMPILE=$COMPILE:$own
         RUN=$RUN:$own
