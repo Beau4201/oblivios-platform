@@ -1,0 +1,156 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 09:06:29 +0100
+Subject: [PATCH] criticalevents: forget the events of a removed user
+ (PS-REV-112)
+
+critical_event_log.pb keeps the last 20 crashes, ANRs and excessive binder calls with the uid, and most with the process name. An app of a removed space stayed there until 20 later events pushed it out. The events of a removed user now go, in memory and in the file, before the drop box is emptied, whose reports quote them.
+
+Test: CriticalEventLogTest.removeEventsOfUser, over a reload of the file.
+
+Consumers: removeEventsOfUser is called by forgetUserInReportsNow only, so at the removal of every user, at the boot that ends a removal and two minutes later. removeIf is called by it only. Of getUserInfoNoChecks the callers getUserIcon and exists are not touched; performReceive starts the thread that runs removeUserState; removeUserState of UserManagerInternal is another method, for the state map.
+Same pattern: the other events (watchdog, half watchdog, package install, start of the system server) hold no uid and no app; the subject of a watchdog names threads of the system.
+Doors: every event passes appendAndSave; readers are logLinesForTraceFile and the file.
+Kept: no field. The events that are left keep their order.
+Failures: the work runs on the thread of the log, after the load of the last boot; a restart within that moment leaves the events, and a write that fails is logged and repeated by the next event or the later run.
+---
+ .../criticalevents/CriticalEventLog.java      | 45 +++++++++++++++++++
+ .../android/server/pm/UserManagerService.java |  2 +
+ .../criticalevents/CriticalEventLogTest.java  | 20 +++++++++
+ 3 files changed, 67 insertions(+)
+
+diff --git a/services/core/java/com/android/server/criticalevents/CriticalEventLog.java b/services/core/java/com/android/server/criticalevents/CriticalEventLog.java
+index 5d8dc7e..94690a9 100644
+--- a/services/core/java/com/android/server/criticalevents/CriticalEventLog.java
++++ b/services/core/java/com/android/server/criticalevents/CriticalEventLog.java
+@@ -16,10 +16,12 @@
+ 
+ package com.android.server.criticalevents;
+ 
++import android.annotation.UserIdInt;
+ import android.os.Handler;
+ import android.os.HandlerThread;
+ import android.os.SystemClock;
+ import android.os.SystemProperties;
++import android.os.UserHandle;
+ import android.server.ServerProtoEnums;
+ import android.util.Slog;
+ 
+@@ -46,6 +48,7 @@ import java.nio.file.Paths;
+ import java.time.Duration;
+ import java.util.Arrays;
+ import java.util.UUID;
++import java.util.function.Predicate;
+ 
+ /**
+  * Log of recent critical events such as Watchdogs.
+@@ -254,6 +257,38 @@ public class CriticalEventLog {
+         log(event);
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): forgets the events of a removed user, in memory and on disk (PSP-006). It
++     * runs after the events of the last boot are loaded, on the same thread.
++     */
++    public void removeEventsOfUser(@UserIdInt int userId) {
++        final Runnable remove = () -> {
++            mEvents.removeIf(event -> isOfUser(event, userId));
++            saveLogToFileNow();
++        };
++        if (mLoadAndSaveImmediately) {
++            remove.run();
++        } else {
++            mHandler.post(remove);
++        }
++    }
++
++    private static boolean isOfUser(CriticalEventProto event, @UserIdInt int userId) {
++        final int uid;
++        if (event.hasAnr()) {
++            uid = event.getAnr().uid;
++        } else if (event.hasJavaCrash()) {
++            uid = event.getJavaCrash().uid;
++        } else if (event.hasNativeCrash()) {
++            uid = event.getNativeCrash().uid;
++        } else if (event.hasExcessiveBinderCalls()) {
++            uid = event.getExcessiveBinderCalls().uid;
++        } else {
++            return false;
++        }
++        return UserHandle.getUserId(uid) == userId;
++    }
++
+     private void log(CriticalEventProto event) {
+         event.timestampMs = getUptimeMillis();
+         appendAndSave(event);
+@@ -427,6 +462,16 @@ public class CriticalEventLog {
+             return mBuffer.toArray();
+         }
+ 
++        synchronized void removeIf(Predicate<T> filter) {
++            final T[] all = mBuffer.toArray();
++            mBuffer.clear();
++            for (T t : all) {
++                if (!filter.test(t)) {
++                    mBuffer.append(t);
++                }
++            }
++        }
++
+         int capacity() {
+             return mCapacity;
+         }
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index afad4ba..0883fe7 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -196,6 +196,7 @@ import com.android.server.LockGuard;
+ import com.android.server.StorageManagerInternal;
+ import com.android.server.SystemService;
+ import com.android.server.am.UserState;
++import com.android.server.criticalevents.CriticalEventLog;
+ import com.android.server.locksettings.LockSettingsInternal;
+ import com.android.server.pm.GenericAllowlist.AllowlistMode;
+ import com.android.server.pm.GenericAllowlist.AllowlistStatus;
+@@ -8125,6 +8126,7 @@ public class UserManagerService extends IUserManager.Stub {
+ 
+     private void forgetUserInReportsNow(@UserIdInt int userId, boolean privateSpace) {
+         final List<Runnable> steps = new ArrayList<>();
++        steps.add(() -> CriticalEventLog.getInstance().removeEventsOfUser(userId));
+         if (privateSpace) {
+             // A report lists the processes that stopped since the last sample, so take one.
+             steps.add(() -> getActivityManagerInternal().updateCpuStats());
+diff --git a/services/tests/servicestests/src/com/android/server/criticalevents/CriticalEventLogTest.java b/services/tests/servicestests/src/com/android/server/criticalevents/CriticalEventLogTest.java
+index fd61ea9..82869f5 100644
+--- a/services/tests/servicestests/src/com/android/server/criticalevents/CriticalEventLogTest.java
++++ b/services/tests/servicestests/src/com/android/server/criticalevents/CriticalEventLogTest.java
+@@ -288,6 +288,26 @@ public class CriticalEventLogTest {
+         });
+     }
+ 
++    // ObliviOS (ADR-462): the events of a removed user go, in memory and in the file (PS-REV-112).
++    @Test
++    public void removeEventsOfUser() {
++        final int removedUid = 13 * 100_000 + DATA_APP_UID;
++        mCriticalEventLog.logExcessiveBinderCalls(removedUid);
++        mCriticalEventLog.logAnr("Subject", ServerProtoEnums.DATA_APP, "com.space", removedUid, 1);
++        mCriticalEventLog.logJavaCrash("Exception", ServerProtoEnums.DATA_APP, "com.space",
++                removedUid, 1);
++        mCriticalEventLog.logNativeCrash(ServerProtoEnums.DATA_APP, "com.space", removedUid, 1);
++        mCriticalEventLog.logNativeCrash(ServerProtoEnums.DATA_APP, "com.foo", DATA_APP_UID, 2);
++
++        mCriticalEventLog.removeEventsOfUser(13);
++
++        CriticalEventProto[] left = new CriticalEventProto[]{
++                nativeCrash(START_TIME_MS, ServerProtoEnums.DATA_APP, "com.foo", DATA_APP_UID, 2)};
++        assertProtoArrayEquals(getLogOutput().events, left);
++        setLogInstance(); // Reads the file.
++        assertProtoArrayEquals(getLogOutput().events, left);
++    }
++
+     @Test
+     public void privacyRedaction_anr() {
+         CriticalEventProto systemServerAnr = anr(START_TIME_MS + 1000, "Subject 1",
+-- 
+2.47.3
+

@@ -1,0 +1,149 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 09:06:46 +0100
+Subject: [PATCH] os: empty the tombstones and traces when a removal ends
+ (PS-REV-113, PS-REV-117, PS-REV-119)
+
+The tombstones and ANR traces of a removed space were cleaned at the broadcast of the removal. A removal that a restart cuts off ends at boot without that broadcast, so the files stayed; and the text of a later crash that had taken the same number could be emptied. That code is reverted. The cleaning is now a step of the removal itself, which the boot repeats, and runs again two minutes later.
+
+Both files of a tombstone are opened before one is emptied, the text first: tombstoned links a new proto before its text, so the emptied text is never of a later crash. A text beside a proto that is empty belongs to an app that was uninstalled before, and is emptied too. All ANR traces go with a Private Space: each names every process that it holds. They go before the drop box.
+
+No test: the class works on the fixed folder of tombstoned. The run is a native crash in the space before its removal and an ANR of the owner, with a restart during the removal, with PSP-006 on the emulator. While the space exists its tombstones and traces stay: open. A text that never had a proto, and a crash of a system process that worked for the space, cannot be told by user and stay: open.
+
+Consumers: purgeFilesOfUser and deleteAllTraces are called by forgetUserInReportsNow only, which forgetUserInReports calls twice; purge and purgeUser are as upstream, and their broadcast still empties the listed protos early. dumpLastANRTracesLocked prints "no ANR" for an empty folder; maybePruneOldTraces, dumpStackTraces and createAnrDumpFile make their files anew. The callers of CriticalEventLog.getInstance only write events (logAnr, logJavaCrash, logNativeCrash, logExcessiveBinderCalls, logWatchdog, logHalfWatchdog, logInstallPackagesStarted, logSystemServerStarted) or read them (logLinesForTraceFile, logLinesForSystemServerTraceFile); init loads them.
+Same pattern: AppExitInfoTracker removes its own copies of a removed user. The boot scan runs after the removal at the same phase and finds empty files.
+Doors: getHistoricalProcessExitReasons reads through TombstoneFile, whose descriptor is of the file that is emptied.
+Kept: no field.
+Failures: a file that cannot be opened, read or emptied is logged and the next one is tried; the proto goes last, so the later run finds what is left. The disk work holds no lock.
+States: listed and unlisted processes, isolated ones, a crash that is being written (the later run), other user types (their tombstones go, the shared traces stay).
+---
+ .../server/am/StackTracesDumpHelper.java      | 15 ++++++
+ .../server/os/NativeTombstoneManager.java     | 49 +++++++++++++++++++
+ .../android/server/pm/UserManagerService.java |  5 ++
+ 3 files changed, 69 insertions(+)
+
+diff --git a/services/core/java/com/android/server/am/StackTracesDumpHelper.java b/services/core/java/com/android/server/am/StackTracesDumpHelper.java
+index ecfcb7d..0c5281b 100644
+--- a/services/core/java/com/android/server/am/StackTracesDumpHelper.java
++++ b/services/core/java/com/android/server/am/StackTracesDumpHelper.java
+@@ -619,6 +619,21 @@ public class StackTracesDumpHelper {
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): deletes every trace file. A trace names all the processes that it holds,
++     * of any user, so no file of the time of a removed Private Space can stay (PSP-006).
++     */
++    public static void deleteAllTraces() {
++        final File[] files = new File(ANR_TRACE_DIR).listFiles();
++        if (files == null) return;
++
++        for (File file : files) {
++            if (!file.delete()) {
++                Slog.w(TAG, "Unable to delete trace file: " + file);
++            }
++        }
++    }
++
+     private static long dumpJavaTracesTombstoned(int pid, String fileName, long timeoutMs,
+             AnrLatencyTracker latencyTracker) {
+         try {
+diff --git a/services/core/java/com/android/server/os/NativeTombstoneManager.java b/services/core/java/com/android/server/os/NativeTombstoneManager.java
+index 6e1832e..7d84e49 100644
+--- a/services/core/java/com/android/server/os/NativeTombstoneManager.java
++++ b/services/core/java/com/android/server/os/NativeTombstoneManager.java
+@@ -62,6 +62,7 @@ import java.io.IOException;
+ import java.lang.ref.Reference;
+ import java.util.ArrayList;
+ import java.util.Collections;
++import java.util.Locale;
+ import java.util.Optional;
+ import java.util.concurrent.CompletableFuture;
+ import java.util.concurrent.ExecutionException;
+@@ -256,6 +257,54 @@ public final class NativeTombstoneManager {
+         purge(Optional.of(uid), Optional.empty());
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): empties both files of every tombstone of a removed user (PSP-006).
++     * {@link #purge} empties the proto of the listed ones only, and the list leaves out isolated
++     * processes and apps of the system image.
++     */
++    public void purgeFilesOfUser(@UserIdInt int userId) {
++        for (int number = 0; number <= 99; number++) {
++            final String text = String.format(Locale.ROOT, "tombstone_%02d", number);
++            // The text is opened first. tombstoned links a new proto before its text, so the text
++            // of a later crash with the same number is never the one that is emptied.
++            try (ParcelFileDescriptor textFd = openIfExists(new File(TOMBSTONE_DIR, text));
++                    ParcelFileDescriptor protoFd =
++                            openIfExists(new File(TOMBSTONE_DIR, text + ".pb"))) {
++                if (protoFd == null) {
++                    continue;
++                }
++                // An empty proto was purged when its app was removed; its text is still there.
++                if (protoFd.getStatSize() != 0 && readUserId(protoFd) != userId) {
++                    continue;
++                }
++                // The text first, so that a failure leaves the proto that names its user.
++                if (textFd != null) {
++                    Os.ftruncate(textFd.getFileDescriptor(), 0);
++                }
++                Os.ftruncate(protoFd.getFileDescriptor(), 0);
++            } catch (IOException | ErrnoException | ProtoParseException e) {
++                Slog.e(TAG, "Failed to purge " + text, e);
++            }
++        }
++        purge(Optional.of(userId), Optional.empty());
++    }
++
++    private static @Nullable ParcelFileDescriptor openIfExists(File file) throws IOException {
++        return file.exists() ? ParcelFileDescriptor.open(file, MODE_READ_WRITE) : null;
++    }
++
++    /** The user of the process that crashed, or {@link UserHandle#USER_NULL}. */
++    private static @UserIdInt int readUserId(ParcelFileDescriptor proto) throws IOException {
++        final ProtoInputStream stream =
++                new ProtoInputStream(new FileInputStream(proto.getFileDescriptor()));
++        while (stream.nextField() != ProtoInputStream.NO_MORE_FIELDS) {
++            if (stream.getFieldNumber() == (int) Tombstone.UID) {
++                return UserHandle.getUserId(stream.readInt(Tombstone.UID));
++            }
++        }
++        return UserHandle.USER_NULL;
++    }
++
+     private void registerForPackageRemoval() {
+         final IntentFilter filter = new IntentFilter();
+         filter.addAction(Intent.ACTION_PACKAGE_FULLY_REMOVED);
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index 0883fe7..fc66dca 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -195,9 +195,11 @@ import com.android.server.LocalServices;
+ import com.android.server.LockGuard;
+ import com.android.server.StorageManagerInternal;
+ import com.android.server.SystemService;
++import com.android.server.am.StackTracesDumpHelper;
+ import com.android.server.am.UserState;
+ import com.android.server.criticalevents.CriticalEventLog;
+ import com.android.server.locksettings.LockSettingsInternal;
++import com.android.server.os.NativeTombstoneManager;
+ import com.android.server.pm.GenericAllowlist.AllowlistMode;
+ import com.android.server.pm.GenericAllowlist.AllowlistStatus;
+ import com.android.server.pm.UserFilter.DeathPredictor;
+@@ -8127,9 +8129,12 @@ public class UserManagerService extends IUserManager.Stub {
+     private void forgetUserInReportsNow(@UserIdInt int userId, boolean privateSpace) {
+         final List<Runnable> steps = new ArrayList<>();
+         steps.add(() -> CriticalEventLog.getInstance().removeEventsOfUser(userId));
++        steps.add(() -> LocalServices.getService(NativeTombstoneManager.class)
++                .purgeFilesOfUser(userId));
+         if (privateSpace) {
+             // A report lists the processes that stopped since the last sample, so take one.
+             steps.add(() -> getActivityManagerInternal().updateCpuStats());
++            steps.add(StackTracesDumpHelper::deleteAllTraces);
+             // Each entry can list the processes of every user, whoever it is about.
+             steps.add(() -> LocalServices.getService(DropBoxManagerInternal.class)
+                     .deleteAllEntries());
+-- 
+2.47.3
+

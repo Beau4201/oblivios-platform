@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 09:07:32 +0100
+Subject: [PATCH] appop: remove a user again when its processes are gone
+ (PS-REV-115, PS-REV-116)
+
+The user manager asks the app op service once to remove a user, before it stops it, and the service acts five seconds later. An op that was noted after that brought the uid back into appops_accesses.xml, and a batch of events that was on its way to the database arrived after the sweep of the history. The user manager now asks again when the removal ends, at the boot that ends a removal, and two minutes later. The sweep of the history is part of the same call and no longer a listener of its own.
+
+No test: removeUser works through the handler and the user manager of the running system; AppOpHistoryHelperTest covers the sweep. The run is PSP-006 on the emulator.
+
+Consumers: IAppOpsService.removeUser is called by removeUserUnchecked and forgetUserInReportsNow only; checkSystemUid lets the system server through. forgetUserInReports calls the latter twice. clearHistoryOfRemovedUsers is called by systemReady and removeUser. prepareInternalCallbacks keeps onUserCreated.
+Same pattern: opRestrictions.removeUser does nothing for a user it does not know. collectTombstones reads the list that purge empties; dumpStackTracesTempFile makes its file anew.
+Doors: the restrictions, the uid states, appops_accesses.xml and both databases.
+Kept: no field.
+Failures: a sweep that throws is logged and repeated by the later run and at the next boot. A call before the service is known is logged as a failed step.
+States: running (the first call), stopped (the second), an id in use again (no later run).
+---
+ .../java/com/android/server/appop/AppOpsService.java     | 9 +++------
+ .../java/com/android/server/pm/UserManagerService.java   | 8 ++++++++
+ 2 files changed, 11 insertions(+), 6 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appop/AppOpsService.java b/services/core/java/com/android/server/appop/AppOpsService.java
+index f17f6ba..4af9703 100644
+--- a/services/core/java/com/android/server/appop/AppOpsService.java
++++ b/services/core/java/com/android/server/appop/AppOpsService.java
+@@ -1270,17 +1270,13 @@ public class AppOpsService extends IAppOpsService.Stub {
+                         initializeUserUidStates(user.id);
+                     }
+ 
+-                    // The state in memory is handled by #removeUser.
+-                    @Override
+-                    public void onUserRemoved(UserInfo user) {
+-                        clearHistoryOfRemovedUsers(user.id);
+-                    }
++                    // onUserRemoved handled by #removeUser
+                 });
+     }
+ 
+     /**
+      * ObliviOS (ADR-462): the history on disk forgets every user that is gone (PSP-006). It runs at
+-     * the removal and at each boot, which also covers a removal that was cut off.
++     * each {@link #removeUser} and at each boot.
+      *
+      * @param removedUserId a user that the user manager still lists while it removes it, or
+      *                      {@link UserHandle#USER_NULL}
+@@ -7239,6 +7235,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+                 }
+                 removeUidsForUserLocked(userHandle);
+             }
++            clearHistoryOfRemovedUsers(userHandle);
+         }, REMOVE_USER_DELAY);
+     }
+ 
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index fc66dca..bdc756b 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -8131,6 +8131,14 @@ public class UserManagerService extends IUserManager.Stub {
+         steps.add(() -> CriticalEventLog.getInstance().removeEventsOfUser(userId));
+         steps.add(() -> LocalServices.getService(NativeTombstoneManager.class)
+                 .purgeFilesOfUser(userId));
++        // Asked before the user was stopped too; an op noted since then brought its uid back.
++        steps.add(() -> {
++            try {
++                mAppOpsService.removeUser(userId);
++            } catch (RemoteException e) {
++                throw e.rethrowFromSystemServer();
++            }
++        });
+         if (privateSpace) {
+             // A report lists the processes that stopped since the last sample, so take one.
+             steps.add(() -> getActivityManagerInternal().updateCpuStats());
+-- 
+2.47.3
+

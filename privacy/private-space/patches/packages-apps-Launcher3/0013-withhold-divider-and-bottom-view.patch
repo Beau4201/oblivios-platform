@@ -1,0 +1,213 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 09:10:40 +0100
+Subject: [PATCH] allapps: withhold the divider and bottom view of a space
+ (PS-REV-121)
+
+The count of the drawer left the view at the bottom out, but the view itself was still a node, so a service that asks for unimportant views saw one child more with a space than without. The divider between the user's and the system apps of the space was one too. Both are withheld when they are bound. Whether the bottom view is there for the space is now a mark on its item, so that a change of it binds the view again; the field of the list that said so is gone.
+
+Test: AlphabeticalAppsListTest, bottomView_isForPrivateSpaceOnlyWithoutMainSections and bottomView_isBoundAgainWhenItsReasonChanges. The withholding itself runs with PSP-029 on the emulator.
+
+Consumers: withholdForPrivateSpace is called by onBindViewHolder only. isContentSame is called by MyDiffCallback; CategoryGroupItem has its own. isForPrivateSpace is set by updateAdapterItems and read by isWithheld, which getReportedItems and getNumWithheldRows call. canScrollVertically of AllAppsRecyclerView goes by the view type.
+Same pattern: the header is withheld by bindPrivateSpaceHeaderViewElements, the apps and the install button by applyIconAndLabel (applyFromApplicationInfo). VIEW_TYPE_ALL_APPS_DIVIDER belongs to the search and is no sign of a space.
+Doors: node, events and counts of the list.
+Kept: the wrapper keeps the view with its profile and asks again at a change of the switch; a view that goes back to a list with sections of its own is released at its bind.
+Failures: a profile that is not known any more counts as closed.
+States: space with and without main sections, hidden (no item), being removed (withheld), opted in (shown).
+---
+ .../launcher3/allapps/AllAppsGridAdapter.java |  3 +--
+ .../allapps/AlphabeticalAppsList.java         | 14 +++-------
+ .../launcher3/allapps/BaseAllAppsAdapter.java | 26 ++++++++++++++++++-
+ .../allapps/AlphabeticalAppsListTest.java     | 23 +++++++++++++---
+ 4 files changed, 49 insertions(+), 17 deletions(-)
+
+diff --git a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
+index dd076a9..ba38f8c 100644
+--- a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
++++ b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
+@@ -139,8 +139,7 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+             final UserHandle user;
+             if (item.viewType == VIEW_TYPE_PRIVATE_SPACE_HEADER
+                     || item.viewType == VIEW_TYPE_PRIVATE_SPACE_SYS_APPS_DIVIDER
+-                    || (item.viewType == VIEW_TYPE_BOTTOM_VIEW_TO_SCROLL_TO
+-                            && mApps.isBottomViewForPrivateSpace())) {
++                    || item.isForPrivateSpace) {
+                 user = mApps.getPrivateProfileManager().getProfileUser();
+             } else if (item.itemInfo != null && isViewType(item.viewType, VIEW_TYPE_MASK_ICON)) {
+                 user = item.itemInfo instanceof PrivateSpaceInstallAppButtonInfo button
+diff --git a/src/com/android/launcher3/allapps/AlphabeticalAppsList.java b/src/com/android/launcher3/allapps/AlphabeticalAppsList.java
+index 0a68826..6e16ee0 100644
+--- a/src/com/android/launcher3/allapps/AlphabeticalAppsList.java
++++ b/src/com/android/launcher3/allapps/AlphabeticalAppsList.java
+@@ -125,9 +125,6 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
+     private int mNumAppsPerRowAllApps;
+     private int mNumAppRowsInAdapter;
+     private Predicate<ItemInfo> mItemFilter;
+-    // ObliviOS (ADR-497): whether only the Private Space has fast scroller sections. The view at
+-    // the bottom of the list then tells of the space (PSP-029).
+-    private boolean mBottomViewIsForPrivateSpace;
+ 
+     public AlphabeticalAppsList(ActivityContext activityContext, @Nullable AllAppsStore appsStore,
+             WorkProfileManager workProfileManager, PrivateProfileManager privateProfileManager) {
+@@ -185,11 +182,6 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
+         return mAdapterItems;
+     }
+ 
+-    /** ObliviOS (ADR-497): the view to scroll to at the bottom is there for the space only. */
+-    boolean isBottomViewForPrivateSpace() {
+-        return mBottomViewIsForPrivateSpace;
+-    }
+-
+     /**
+      * Returns the child adapter item with IME launch focus.
+      */
+@@ -312,7 +304,6 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
+         mFastScrollerSections.clear();
+         Log.d(TAG, "Clearing FastScrollerSections.");
+         mAdapterItems.clear();
+-        mBottomViewIsForPrivateSpace = false;
+         mAccessibilityResultsCount = 0;
+ 
+         // Recreate the filtered and sectioned apps (for convenience for the grid layout) from the
+@@ -343,10 +334,11 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
+                 position = addPrivateSpaceItems(position);
+             }
+             if (!mFastScrollerSections.isEmpty()) {
+-                mBottomViewIsForPrivateSpace = !hasMainSections;
+                 // After all the adapterItems are added, add a view to the bottom so that user can
+                 // scroll all the way down.
+-                mAdapterItems.add(new AdapterItem(VIEW_TYPE_BOTTOM_VIEW_TO_SCROLL_TO));
++                final AdapterItem bottomView = new AdapterItem(VIEW_TYPE_BOTTOM_VIEW_TO_SCROLL_TO);
++                bottomView.isForPrivateSpace = !hasMainSections;
++                mAdapterItems.add(bottomView);
+                 mFastScrollerSections.add(new FastScrollSectionInfo(
+                         mFastScrollerSections.get(mFastScrollerSections.size() - 1).sectionName,
+                         position++));
+diff --git a/src/com/android/launcher3/allapps/BaseAllAppsAdapter.java b/src/com/android/launcher3/allapps/BaseAllAppsAdapter.java
+index 40b2397..ec93e16 100644
+--- a/src/com/android/launcher3/allapps/BaseAllAppsAdapter.java
++++ b/src/com/android/launcher3/allapps/BaseAllAppsAdapter.java
+@@ -46,8 +46,11 @@ import com.android.launcher3.allapps.search.SearchAdapterProvider;
+ import com.android.launcher3.model.data.AppInfo;
+ import com.android.launcher3.popup.PopupContainerWithArrow;
+ import com.android.launcher3.touch.CustomActionsListener;
++import com.android.launcher3.util.ApiWrapper;
+ import com.android.launcher3.views.ActivityContext;
+ 
++import java.util.Collections;
++
+ /**
+  * Adapter for all the apps.
+  */
+@@ -117,6 +120,9 @@ public abstract class BaseAllAppsAdapter
+         public AppInfo itemInfo = null;
+         // Private App Decorator
+         public SectionDecorationInfo decorationInfo = null;
++        // ObliviOS (ADR-497): the view at the bottom of the list, when only the Private Space has
++        // fast scroller sections. It then tells of the space (PSP-029).
++        boolean isForPrivateSpace = false;
+         public AdapterItem(int viewType) {
+             this.viewType = viewType;
+         }
+@@ -167,7 +173,8 @@ public abstract class BaseAllAppsAdapter
+          * as well. Returning true will prevent redrawing of thee item.
+          */
+         public boolean isContentSame(AdapterItem other) {
+-            return itemInfo == null && other.itemInfo == null;
++            return itemInfo == null && other.itemInfo == null
++                    && isForPrivateSpace == other.isForPrivateSpace;
+         }
+ 
+         @Nullable
+@@ -357,8 +364,12 @@ public abstract class BaseAllAppsAdapter
+                                 ? null
+                                 : new SectionDecorationInfo(
+                                         mActivityContext.asContext(), ROUND_NOTHING);
++                withholdForPrivateSpace(holder.itemView, true);
+                 break;
+             case VIEW_TYPE_BOTTOM_VIEW_TO_SCROLL_TO:
++                withholdForPrivateSpace(holder.itemView,
++                        mApps.getAdapterItems().get(position).isForPrivateSpace);
++                break;
+             case VIEW_TYPE_ALL_APPS_DIVIDER:
+             case VIEW_TYPE_WORK_DISABLED_CARD:
+                 // nothing to do
+@@ -373,6 +384,19 @@ public abstract class BaseAllAppsAdapter
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): the divider and the view at the bottom show nothing, but a service that
++     * asks for unimportant views finds them, and these are there only with a space (PS-REV-121).
++     */
++    private void withholdForPrivateSpace(View view, boolean isOfSpace) {
++        ApiWrapper.INSTANCE.get(mActivityContext.asContext()).withholdForProfiles(
++                view,
++                isOfSpace ? Collections.singletonList(
++                        mApps.getPrivateProfileManager().getProfileUser())
++                        : Collections.emptyList(),
++                otherProfile -> { });
++    }
++
+     private BubbleTextView getIconOnCreateSetup(ViewGroup parent) {
+         int layout = mActivityContext.getDeviceProfile().inv.enableTwoLinesInAllApps
+                 ? R.layout.all_apps_icon_twoline : R.layout.all_apps_icon;
+diff --git a/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java b/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java
+index 1acb3e6..88904e6 100644
+--- a/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java
++++ b/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java
+@@ -16,6 +16,7 @@
+ 
+ package com.android.launcher3.allapps;
+ 
++import static com.android.launcher3.allapps.BaseAllAppsAdapter.VIEW_TYPE_BOTTOM_VIEW_TO_SCROLL_TO;
+ import static com.android.launcher3.allapps.BaseAllAppsAdapter.VIEW_TYPE_PRIVATE_SPACE_HEADER;
+ import static com.android.launcher3.allapps.BaseAllAppsAdapter.VIEW_TYPE_PRIVATE_SPACE_SYS_APPS_DIVIDER;
+ import static com.android.launcher3.allapps.SectionDecorationInfo.ROUND_BOTTOM_LEFT;
+@@ -39,6 +40,7 @@ import android.platform.test.flag.junit.SetFlagsRule;
+ import androidx.test.runner.AndroidJUnit4;
+ 
+ import com.android.launcher3.Flags;
++import com.android.launcher3.allapps.BaseAllAppsAdapter.AdapterItem;
+ import com.android.launcher3.model.data.AppInfo;
+ import com.android.launcher3.util.TestActivityContext;
+ 
+@@ -247,17 +249,32 @@ public class AlphabeticalAppsListTest {
+         when(mAllAppsStore.getApps()).thenReturn(createAppInfoListForPrivateUser());
+         mAlphabeticalAppsList.updateItemFilter(info -> info != null
+                 && info.user.equals(MAIN_HANDLE));
+-        assertEquals("space only", true, mAlphabeticalAppsList.isBottomViewForPrivateSpace());
++        assertEquals("space only", true, isBottomViewForPrivateSpace());
+ 
+         when(mAllAppsStore.getApps()).thenReturn(createAppInfoListForMainAndPrivateUser());
+         mAlphabeticalAppsList.onAppsUpdated();
+         assertEquals("space and main apps", false,
+-                mAlphabeticalAppsList.isBottomViewForPrivateSpace());
++                isBottomViewForPrivateSpace());
+ 
+         when(mAllAppsStore.getApps()).thenReturn(createAppInfoListForPrivateUser());
+         when(mPrivateProfileManager.isPrivateSpaceHidden()).thenReturn(true);
+         mAlphabeticalAppsList.onAppsUpdated();
+-        assertEquals("hidden space", false, mAlphabeticalAppsList.isBottomViewForPrivateSpace());
++        assertEquals("hidden space", false, isBottomViewForPrivateSpace());
++    }
++
++    private boolean isBottomViewForPrivateSpace() {
++        return mAlphabeticalAppsList.getAdapterItems().stream().anyMatch(item ->
++                item.viewType == VIEW_TYPE_BOTTOM_VIEW_TO_SCROLL_TO && item.isForPrivateSpace);
++    }
++
++    // ObliviOS (ADR-497): else the view keeps the withholding of the list before (PS-REV-121).
++    @Test
++    public void bottomView_isBoundAgainWhenItsReasonChanges() {
++        AdapterItem ofSpace = new AdapterItem(VIEW_TYPE_BOTTOM_VIEW_TO_SCROLL_TO);
++        ofSpace.isForPrivateSpace = true;
++
++        assertEquals(false, ofSpace.isContentSame(
++                new AdapterItem(VIEW_TYPE_BOTTOM_VIEW_TO_SCROLL_TO)));
+     }
+ 
+     @Test
+-- 
+2.47.3
+

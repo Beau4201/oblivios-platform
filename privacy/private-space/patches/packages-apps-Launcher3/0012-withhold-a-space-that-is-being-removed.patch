@@ -1,0 +1,156 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 09:09:23 +0100
+Subject: [PATCH] allapps: withhold the views of a space that is being removed
+ (PS-REV-123)
+
+At the removal of a space its profile leaves the user cache before its items leave the drawer. The header, the divider and the install button then had no profile, and were shown to the services and counted for them until the list was updated. A profile that is not known now counts as closed: null in withholdForProfiles and isWithheldForProfile is withheld.
+
+No test: the withholding is in SystemApiWrapper, on hidden calls of the running system; the tests of the drawer run with the plain ApiWrapper. The run is PSP-029 on the emulator, at the removal of a space.
+
+Consumers: withholdForProfiles is called by applyIconAndLabel and reset of BubbleTextView, bindPrivateSpaceHeaderViewElements, AppPairIcon, TaskView, KeyboardQuickSwitchTaskView and TaskbarView; only the first and the header can pass null. isWithheldForProfile is called by isWithheld of AllAppsGridAdapter, which had answered false for null. register, applyWithheld and reapplyProfileViews carry the null on.
+Same pattern: isWithheld of SystemApiWrapper is the one place that decides. itemInfo.user of an app is never null.
+Doors: the node, the events and the counts of the list ask the same method.
+Kept: a view that was bound with null stays withheld until it is bound again. The items exist only while the cache knows the profile's apps, so a space that is in use is not bound with null.
+Failures: closed.
+States: a space in use (as before), being removed (withheld), no space (no such item).
+---
+ .../launcher3/uioverrides/SystemApiWrapper.kt        | 12 +++++++-----
+ src/com/android/launcher3/BubbleTextView.java        |  2 +-
+ .../launcher3/allapps/AllAppsGridAdapter.java        |  7 ++++---
+ .../launcher3/allapps/PrivateProfileManager.java     |  5 +----
+ src/com/android/launcher3/util/ApiWrapper.java       |  5 +++--
+ 5 files changed, 16 insertions(+), 15 deletions(-)
+
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
+index 57232e3..9b5d3d7 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
++++ b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
+@@ -69,7 +69,8 @@ open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Con
+     // ObliviOS (ADR-462): the views that show another profile, so that a change of a space's switch
+     // reaches the views already bound. A change of the switch starts a new generation; an answer of
+     // an older one is not used, and a view that was set while one arrived is set again.
+-    private val profileViews = WeakHashMap<View, List<UserHandle>>()
++    // A profile that is null is one that is not known any more; it counts as closed (PS-REV-123).
++    private val profileViews = WeakHashMap<View, List<UserHandle?>>()
+     private val answers = ConcurrentHashMap<UserHandle, Pair<Int, Boolean>>()
+     private val switchGeneration = AtomicInteger()
+     private var switchListenerAdded = false
+@@ -86,7 +87,7 @@ open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Con
+ 
+     override fun withholdForProfiles(
+         view: View,
+-        users: List<UserHandle>,
++        users: List<UserHandle?>,
+         bindContent: Consumer<Boolean>,
+     ) {
+         val others = users.filter { it != Process.myUserHandle() }
+@@ -102,13 +103,13 @@ open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Con
+         applyWithheld(view)
+     }
+ 
+-    override fun isWithheldForProfile(user: UserHandle): Boolean {
++    override fun isWithheldForProfile(user: UserHandle?): Boolean {
+         if (user == Process.myUserHandle()) return false
+         listenForSwitch()
+         return isWithheld(user)
+     }
+ 
+-    private fun register(view: View, users: List<UserHandle>) {
++    private fun register(view: View, users: List<UserHandle?>) {
+         synchronized(profileViews) {
+             if (users.isEmpty()) profileViews.remove(view) else profileViews[view] = users
+         }
+@@ -122,7 +123,8 @@ open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Con
+         } while (generation != switchGeneration.get())
+     }
+ 
+-    private fun isWithheld(user: UserHandle): Boolean {
++    private fun isWithheld(user: UserHandle?): Boolean {
++        if (user == null) return true
+         val generation = switchGeneration.get()
+         answers[user]?.let { (answered, withheld) -> if (answered == generation) return withheld }
+         val withheld =
+diff --git a/src/com/android/launcher3/BubbleTextView.java b/src/com/android/launcher3/BubbleTextView.java
+index afafad8..85c4ebf 100644
+--- a/src/com/android/launcher3/BubbleTextView.java
++++ b/src/com/android/launcher3/BubbleTextView.java
+@@ -601,7 +601,7 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
+         // ObliviOS (ADR-462): the icon and name of an app of a closed Private Space are no node and
+         // no event for a service.
+         UserHandle shown = info.user;
+-        if (info instanceof PrivateSpaceInstallAppButtonInfo button && button.spaceUser != null) {
++        if (info instanceof PrivateSpaceInstallAppButtonInfo button) {
+             shown = button.spaceUser;
+         }
+         ApiWrapper.INSTANCE.get(getContext()).withholdForProfiles(
+diff --git a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
+index 8a5901e..dd076a9 100644
+--- a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
++++ b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
+@@ -132,7 +132,8 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+         /**
+          * ObliviOS (ADR-497): the item is part of a Private Space that is withheld from
+          * accessibility: its header, its divider, an app, its install button (PS-REV-79) or the
+-         * view at the bottom that only the space brings (PSP-029).
++         * view at the bottom that only the space brings (PSP-029). Items of a space whose profile
++         * has just been removed have no user any more and are withheld too (PS-REV-123).
+          */
+         private boolean isWithheld(AdapterItem item) {
+             final UserHandle user;
+@@ -145,9 +146,9 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+                 user = item.itemInfo instanceof PrivateSpaceInstallAppButtonInfo button
+                         ? button.spaceUser : item.itemInfo.user;
+             } else {
+-                user = null;
++                return false;
+             }
+-            return user != null && ApiWrapper.INSTANCE.get(mActivityContext.asContext())
++            return ApiWrapper.INSTANCE.get(mActivityContext.asContext())
+                     .isWithheldForProfile(user);
+         }
+ 
+diff --git a/src/com/android/launcher3/allapps/PrivateProfileManager.java b/src/com/android/launcher3/allapps/PrivateProfileManager.java
+index 3debd9d..a42d6ce 100644
+--- a/src/com/android/launcher3/allapps/PrivateProfileManager.java
++++ b/src/com/android/launcher3/allapps/PrivateProfileManager.java
+@@ -391,11 +391,8 @@ public class PrivateProfileManager extends UserProfileManager {
+         Log.d(TAG, "bindPrivateSpaceHeaderViewElements: " + "Binding private space.");
+         // ObliviOS (ADR-462): the header names the Private Space and its lock state, so it is no
+         // node and no event for a service while the space is closed to the services.
+-        final UserHandle profileUser = getProfileUser();
+         ApiWrapper.INSTANCE.get(mAllApps.getContext()).withholdForProfiles(
+-                parent,
+-                profileUser == null ? Collections.emptyList()
+-                        : Collections.singletonList(profileUser),
++                parent, Collections.singletonList(getProfileUser()),
+                 otherProfile -> updateView());
+         if (mOnPSHeaderAdded != null) {
+             mUiExecutor.execute(mOnPSHeaderAdded);
+diff --git a/src/com/android/launcher3/util/ApiWrapper.java b/src/com/android/launcher3/util/ApiWrapper.java
+index ea2074f..ad85015 100644
+--- a/src/com/android/launcher3/util/ApiWrapper.java
++++ b/src/com/android/launcher3/util/ApiWrapper.java
+@@ -118,6 +118,7 @@ public class ApiWrapper {
+      * so that neither old nor new space content is ever readable. The argument of
+      * {@code bindContent} says that the view held content of another set of profiles: it clears
+      * what the new content does not overwrite. It takes hidden APIs, so only the quickstep build implements the withholding.
++     * A null in {@code users} is a space whose profile is not known any more, and counts as closed.
+      */
+     public void withholdForProfiles(
+             View view, List<UserHandle> users, Consumer<Boolean> bindContent) {
+@@ -126,9 +127,9 @@ public class ApiWrapper {
+ 
+     /**
+      * ObliviOS (ADR-497): whether content of {@code user} is withheld from accessibility now, for
+-     * a count that has no view of its own (PS-REV-79).
++     * a count that has no view of its own (PS-REV-79). Null counts as closed.
+      */
+-    public boolean isWithheldForProfile(UserHandle user) {
++    public boolean isWithheldForProfile(@Nullable UserHandle user) {
+         return false;
+     }
+ 
+-- 
+2.47.3
+

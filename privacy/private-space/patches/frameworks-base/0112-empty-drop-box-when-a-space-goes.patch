@@ -1,0 +1,202 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 09:05:21 +0100
+Subject: [PATCH] pm: empty the drop box when a Private Space is removed
+ (PS-REV-111, PS-REV-114, PS-REV-118)
+
+An ANR, low memory or watchdog report of the owner lists the processes of every user, so the drop box named apps of a space that was gone. A check at the writer looked at the failing process only, missed a second writer (imperceptible_app_kill) and marked a dropped StrictMode stack as logged. That check is reverted. The removal of a Private Space now empties the box as a whole, before the user leaves the list, and again two minutes later for a report that was being written. A CPU sample is taken first: a report lists the processes that stopped since the last one.
+
+The reports of the other users go too; none can be told apart from one that names the space. While the space exists its names still stand in the box: open.
+
+Test: DropBoxTest.testDeleteAllEntries. The step in the removal has no test; it runs with PSP-006 on the emulator.
+
+Consumers: removeUserState is called by finishRemoveUser (a thread of its own), its pre-created branch, cleanupPartialUsers and cleanupPreCreatedUsers at boot; for a user that is no Private Space nothing is done. DropBoxManagerInternal has one implementation; its other user, BroadcastQueue, calls addEntry. updateCpuStats only wakes the sampling thread.
+Same pattern: dump, getNextEntry, createEntry and trimToFit use the lists under the same lock; init() is not run again, so the lists are replaced and not set to null.
+Doors: addData, addFile, addEntry and the internal addEntry all end in createEntry. Every reader goes through the lists or the folder.
+Kept: no field. The later run is lost at a restart; the first one is repeated at boot while the user is on record.
+Failures: a step that throws is logged and the next one runs; a file that cannot be deleted is logged, tried again at the later run and else expires after three days. An id that is in use again skips the later run.
+States: stopped (the normal removal), partly removed (boot), an entry in writing (its rename fails and nothing is stored). A user that is not on record counts as a Private Space.
+---
+ .../server/DropBoxManagerInternal.java        |  6 +++
+ .../android/server/DropBoxManagerService.java | 26 +++++++++++
+ .../android/server/pm/UserManagerService.java | 43 +++++++++++++++++++
+ .../src/com/android/server/DropBoxTest.java   | 28 ++++++++++++
+ 4 files changed, 103 insertions(+)
+
+diff --git a/services/core/java/com/android/server/DropBoxManagerInternal.java b/services/core/java/com/android/server/DropBoxManagerInternal.java
+index 6ede8e9..1899b48 100644
+--- a/services/core/java/com/android/server/DropBoxManagerInternal.java
++++ b/services/core/java/com/android/server/DropBoxManagerInternal.java
+@@ -28,6 +28,12 @@ public abstract class DropBoxManagerInternal {
+     public abstract void addEntry(@NonNull String tag, @NonNull EntrySource source,
+             @DropBoxManager.Flags int flags);
+ 
++    /**
++     * ObliviOS (ADR-462): deletes every entry, also one that is being written. An entry lists
++     * processes of all users, so none can be kept when a Private Space is removed (PSP-006).
++     */
++    public abstract void deleteAllEntries();
++
+     /**
+      * Interface which describes a pending entry which knows how to write itself
+      * to the given FD. This abstraction supports implementations which may want
+diff --git a/services/core/java/com/android/server/DropBoxManagerService.java b/services/core/java/com/android/server/DropBoxManagerService.java
+index 727d920..d1affff 100644
+--- a/services/core/java/com/android/server/DropBoxManagerService.java
++++ b/services/core/java/com/android/server/DropBoxManagerService.java
+@@ -1259,6 +1259,27 @@ public final class DropBoxManagerService extends SystemService {
+         return t;
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): see {@link DropBoxManagerInternal#deleteAllEntries}. It goes by the
++     * folder and not by the list: the temporary files go too, so that an entry that is being
++     * written fails at its rename.
++     */
++    private synchronized void deleteAllEntries() {
++        final File[] files = mDropBoxDir.listFiles();
++        if (files != null) {
++            for (File file : files) {
++                if (!file.delete()) {
++                    Slog.e(TAG, "Can't delete: " + file);
++                }
++            }
++        }
++        if (mAllFiles != null) {
++            // Not null: a writer that has passed init() uses the lists.
++            mAllFiles = new FileList();
++            mFilesByTag = new ArrayMap<>();
++        }
++    }
++
+     /**
+      * Trims the files on disk to make sure they aren't using too much space.
+      * @return the overall quota for storage (in bytes)
+@@ -1396,5 +1417,10 @@ public final class DropBoxManagerService extends SystemService {
+         public void addEntry(String tag, EntrySource entry, int flags) {
+             DropBoxManagerService.this.addEntry(tag, entry, flags);
+         }
++
++        @Override
++        public void deleteAllEntries() {
++            DropBoxManagerService.this.deleteAllEntries();
++        }
+     }
+ }
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index c9de5f2..afad4ba 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -190,6 +190,7 @@ import com.android.internal.widget.LockPatternUtils;
+ import com.android.modules.utils.TypedXmlPullParser;
+ import com.android.modules.utils.TypedXmlSerializer;
+ import com.android.server.BundleUtils;
++import com.android.server.DropBoxManagerInternal;
+ import com.android.server.LocalServices;
+ import com.android.server.LockGuard;
+ import com.android.server.StorageManagerInternal;
+@@ -374,6 +375,12 @@ public class UserManagerService extends IUserManager.Stub {
+      */
+     private static final long PRIVATE_SPACE_AUTO_LOCK_INACTIVITY_TIMEOUT_MS = 5 * 60 * 1000;
+ 
++    /**
++     * ObliviOS (ADR-462): the wait before {@link #forgetUserInReports} runs again, longer than the
++     * system takes to write a report.
++     */
++    private static final long LATE_REPORTS_DELAY_MS = 2 * 60 * 1000;
++
+     /**
+      * The time duration (in milliseconds) of the window length for the auto-lock message alarm
+      */
+@@ -8072,6 +8079,8 @@ public class UserManagerService extends IUserManager.Stub {
+         mUserDataPreparer.destroyUserData(userId,
+                 StorageManager.FLAG_STORAGE_DE | StorageManager.FLAG_STORAGE_CE);
+ 
++        forgetUserInReports(userId);
++
+         // Remove this user from the list
+         synchronized (mUsersLock) {
+             removeUserDataLU(userId);
+@@ -8098,6 +8107,40 @@ public class UserManagerService extends IUserManager.Stub {
+         updateUserIds();
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): takes a removed user out of the reports that the system keeps on disk
++     * (PSP-006). It runs while the user is still on record, so that a removal that was cut off does
++     * it again at the next boot, and once more later for what was being written at that moment.
++     */
++    private void forgetUserInReports(@UserIdInt int userId) {
++        final UserInfo user = getUserInfoNoChecks(userId);
++        final boolean privateSpace = user == null || user.isPrivateProfile();
++        forgetUserInReportsNow(userId, privateSpace);
++        BackgroundThread.getHandler().postDelayed(() -> {
++            if (getUserInfoNoChecks(userId) == null) {
++                forgetUserInReportsNow(userId, privateSpace);
++            }
++        }, LATE_REPORTS_DELAY_MS);
++    }
++
++    private void forgetUserInReportsNow(@UserIdInt int userId, boolean privateSpace) {
++        final List<Runnable> steps = new ArrayList<>();
++        if (privateSpace) {
++            // A report lists the processes that stopped since the last sample, so take one.
++            steps.add(() -> getActivityManagerInternal().updateCpuStats());
++            // Each entry can list the processes of every user, whoever it is about.
++            steps.add(() -> LocalServices.getService(DropBoxManagerInternal.class)
++                    .deleteAllEntries());
++        }
++        for (int i = 0; i < steps.size(); i++) {
++            try {
++                steps.get(i).run();
++            } catch (RuntimeException e) {
++                Slogf.e(LOG_TAG, e, "Step %d of forgetting user %d failed", i, userId);
++            }
++        }
++    }
++
+     /**
+      * Send {@link Intent#ACTION_PROFILE_ADDED} broadcast when a user of type
+      * {@link UserInfo#isProfile()} is added. This broadcast is sent only to dynamic receivers
+diff --git a/services/tests/servicestests/src/com/android/server/DropBoxTest.java b/services/tests/servicestests/src/com/android/server/DropBoxTest.java
+index 2c562d2..e119c5b 100644
+--- a/services/tests/servicestests/src/com/android/server/DropBoxTest.java
++++ b/services/tests/servicestests/src/com/android/server/DropBoxTest.java
+@@ -139,6 +139,34 @@ public class DropBoxTest {
+         e2.close();
+     }
+ 
++    // ObliviOS (ADR-462): nothing stays on disk or in the lists, an entry that is being written
++    // does not arrive, and the box works on (PS-REV-111).
++    @Test
++    public void testDeleteAllEntries() throws Exception {
++        File dir = getEmptyDir("testDeleteAllEntries");
++        DropBoxManagerService service = new DropBoxManagerService(getContext(), dir,
++                Looper.getMainLooper());
++        DropBoxManager dropbox = new DropBoxManager(getContext(), service.getServiceStub());
++        DropBoxManagerInternal internal = LocalServices.getService(DropBoxManagerInternal.class);
++        long before = System.currentTimeMillis() - 1;
++        dropbox.addText("DropBoxTest", "TEST0");
++        dropbox.addText("DropBoxTest2", "TEST1");
++
++        internal.addEntry("DropBoxTest", fd -> {
++            new FileOutputStream(fd).write("TEST2".getBytes());
++            internal.deleteAllEntries();
++        }, DropBoxManager.IS_TEXT);
++
++        assertEquals("files left", 0, dir.listFiles().length);
++        assertNull(dropbox.getNextEntry("DropBoxTest", before));
++        assertNull(dropbox.getNextEntry(null, before));
++
++        dropbox.addText("DropBoxTest", "TEST3");
++        DropBoxManager.Entry e = dropbox.getNextEntry("DropBoxTest", before);
++        assertEquals("TEST3", e.getText(80));
++        e.close();
++    }
++
+     @Test
+     public void testAddData() throws Exception {
+         File dir = getEmptyDir("testAddData");
+-- 
+2.47.3
+

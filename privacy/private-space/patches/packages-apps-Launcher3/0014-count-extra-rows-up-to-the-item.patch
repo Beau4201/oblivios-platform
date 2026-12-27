@@ -1,0 +1,116 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 09:10:59 +0100
+Subject: [PATCH] allapps: count the extra rows up to the item (PS-REV-124)
+
+The row that a service is told for an item is its row less the rows above it that are no apps. The count ran to the end of the list, whatever the item, as it does upstream. With a space open to the services, its header, its divider and the bottom view made the first folder row -3 and not 0. The count now stops at the item.
+
+Test: AlphabeticalAppsListTest.rowsNotForAccessibility_countsUpToThePosition.
+
+Consumers: getRowsNotForAccessibility is called by onInitializeAccessibilityEvent for both indexes, onInitializeAccessibilityNodeInfoForItem for the item and getRowCountForAccessibility with the last position, which counts all as before.
+Same pattern: getNumWithheldRows and getReportedItems already stop at the position.
+Doors: the row of a node, the row count of the list, the indexes of a scroll event.
+Kept: no field.
+Failures: a position of -1 (an item that is going) counts nothing.
+States: no space and a closed one give the same rows; without a space the row of an app in the list by letter is one more than upstream gives, since the bottom view is below it.
+---
+ .../launcher3/allapps/AllAppsGridAdapter.java | 16 ++++++-----
+ .../allapps/AlphabeticalAppsListTest.java     | 27 +++++++++++++++++++
+ 2 files changed, 36 insertions(+), 7 deletions(-)
+
+diff --git a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
+index ba38f8c..99aab04 100644
+--- a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
++++ b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
+@@ -22,6 +22,7 @@ import android.view.View;
+ import android.view.ViewGroup;
+ import android.view.accessibility.AccessibilityEvent;
+ 
++import androidx.annotation.VisibleForTesting;
+ import androidx.core.view.accessibility.AccessibilityEventCompat;
+ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
+ import androidx.core.view.accessibility.AccessibilityRecordCompat;
+@@ -224,15 +225,16 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+          * Returns the number of rows before {@param adapterPosition}, including this position
+          * which should not be counted towards the collection info.
+          */
+-        private int getRowsNotForAccessibility(int adapterPosition) {
+-            // ObliviOS (ADR-497): over what a service is told about
+-            List<AdapterItem> items = getReportedItems(mApps.getAdapterItems().size());
+-            adapterPosition = Math.max(adapterPosition, items.size() - 1);
++        @VisibleForTesting
++        int getRowsNotForAccessibility(int adapterPosition) {
+             int extraRows = 0;
+-            for (int i = 0; i <= adapterPosition && i < items.size(); i++) {
++            // ObliviOS (ADR-497): over what a service is told about, and up to the position. Taken
++            // to the end of the list, the rows of a space at the bottom made the row of every item
++            // above it negative (PS-REV-124).
++            for (AdapterItem item : getReportedItems(adapterPosition + 1)) {
+                 // oblivios: a category group is a row of the collection, not an extra row.
+-                if (!isViewType(items.get(i).viewType, VIEW_TYPE_MASK_ICON)
+-                        && items.get(i).viewType != VIEW_TYPE_CATEGORY_GROUP) {
++                if (!isViewType(item.viewType, VIEW_TYPE_MASK_ICON)
++                        && item.viewType != VIEW_TYPE_CATEGORY_GROUP) {
+                     extraRows++;
+                 }
+             }
+diff --git a/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java b/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java
+index 88904e6..9494b3b 100644
+--- a/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java
++++ b/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java
+@@ -29,6 +29,7 @@ import static com.android.launcher3.allapps.UserProfileManager.STATE_TRANSITION;
+ import static org.junit.Assert.assertEquals;
+ import static org.mockito.AdditionalAnswers.answer;
+ import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.Mockito.mock;
+ import static org.mockito.Mockito.when;
+ 
+ import android.content.ComponentName;
+@@ -36,11 +37,13 @@ import android.content.Intent;
+ import android.os.Process;
+ import android.os.UserHandle;
+ import android.platform.test.flag.junit.SetFlagsRule;
++import android.view.LayoutInflater;
+ 
+ import androidx.test.runner.AndroidJUnit4;
+ 
+ import com.android.launcher3.Flags;
+ import com.android.launcher3.allapps.BaseAllAppsAdapter.AdapterItem;
++import com.android.launcher3.allapps.search.SearchAdapterProvider;
+ import com.android.launcher3.model.data.AppInfo;
+ import com.android.launcher3.util.TestActivityContext;
+ 
+@@ -267,6 +270,30 @@ public class AlphabeticalAppsListTest {
+                 item.viewType == VIEW_TYPE_BOTTOM_VIEW_TO_SCROLL_TO && item.isForPrivateSpace);
+     }
+ 
++    // ObliviOS (ADR-497): the header, the divider and the bottom view of a space that is open to the
++    // services take nothing from the row of an app above them (PS-REV-124).
++    @Test
++    public void rowsNotForAccessibility_countsUpToThePosition() {
++        mSetFlagsRule.enableFlags(Flags.FLAG_ENABLE_PRIVATE_SPACE);
++        when(mAllAppsStore.getApps()).thenReturn(createAppInfoListForMainAndPrivateUser());
++        when(mPrivateProfileManager.addPrivateSpaceHeader(any()))
++                .thenAnswer(answer(this::addPrivateSpaceHeader));
++        when(mPrivateProfileManager.getCurrentState()).thenReturn(STATE_DISABLED);
++        mAlphabeticalAppsList.updateItemFilter(info -> info != null
++                && info.user.equals(MAIN_HANDLE));
++        // Not withheld, as with the switch of the space on.
++        when(mPrivateProfileManager.getProfileUser()).thenReturn(MAIN_HANDLE);
++        SearchAdapterProvider<?> provider = mock(SearchAdapterProvider.class);
++        when(provider.getSupportedItemsPerRowArray()).thenReturn(new int[0]);
++        AllAppsGridAdapter.AppsGridLayoutManager manager = new AllAppsGridAdapter(mContext,
++                LayoutInflater.from(mContext), mAlphabeticalAppsList, provider).getLayoutManager();
++
++        assertEquals("first app", 0, manager.getRowsNotForAccessibility(0));
++        assertEquals("header", 1, manager.getRowsNotForAccessibility(MAIN_USER_APP_COUNT));
++        assertEquals("whole list", 2, manager.getRowsNotForAccessibility(
++                mAlphabeticalAppsList.getAdapterItems().size() - 1));
++    }
++
+     // ObliviOS (ADR-497): else the view keeps the withholding of the list before (PS-REV-121).
+     @Test
+     public void bottomView_isBoundAgainWhenItsReasonChanges() {
+-- 
+2.47.3
+

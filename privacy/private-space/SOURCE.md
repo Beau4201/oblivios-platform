@@ -777,7 +777,7 @@ Callers that `selfcheck.py --verify` lists beyond the commit message:
   reported list whatever the position, as upstream.
 - The other names (`View`, `RecyclerView`, `IncidentService` and the like) are methods of the same name in other classes.
 
-## Fixes of the rows that fail on emulator image `2026122601` (2026-12-27, `frameworks-base/0105`..`0113`, `packages-apps-Launcher3/0011`, `art/0001`)
+## Fixes of the rows that fail on emulator image `2026122601` (2026-12-27, `frameworks-base/0105`..`0115`, `packages-apps-Launcher3/0011`..`0014`, `art/0001`, `art/0002`)
 
 Base: the emulator tree of that image, `frameworks/base` `a238fd66a37e`, `packages/apps/Launcher3` `8e8df66070d4`,
 `art` `6a459adafb78`. `art` is a project that no package patched before.
@@ -787,36 +787,51 @@ Base: the emulator tree of that image, `frameworks/base` `a238fd66a37e`, `packag
 | `0105-refuse-hidden-profile-like-unused-id` | `PS-REV-110` (`PSP-008`) | `CrossProfileApps` asks the user manager first, so a hidden profile is refused like an unused id |
 | `0106-native-package-query-of-hidden-user`, `0107-native-package-query-by-remote-uid`, `0108-make-visibility-check-private-again` | `PS-REV-61` (`PSP-008`) | `getPackageInfoWithSigningInfoForUid` and `checkPermission` of `package_native` answer an app about a hidden user through `RemoteUidQuery`; `0107` replaces the way of `0106`, and the net change of the three is `PackageManagerNative.java` |
 | `0109-forget-app-op-history-of-removed-users` | `PSP-006` | The app op history drops each user that is gone, at the removal and at each boot, and truncates its log; `appops_accesses.xml` is written within ten seconds |
-| `0110-keep-private-space-out-of-drop-box` | `PSP-006` | No drop box entry of a process of a Private Space or of a user that is gone; StrictMode reports only the storage of the own user |
-| `0111-test-hidden-profile-in-second-copy` | `PS-REV-110` | The test of `0105` in the second copy of `CrossProfileAppsServiceImplTest` |
-| `0112-keep-private-space-out-of-frame-stats` | `PSP-006` | `graphicsstats` neither saves, pulls nor dumps the frames of a Private Space |
-| `0113-no-crash-or-trace-outlives-a-space` | `PSP-006` | No tombstone of a space goes to the drop box; at the removal both files of each of its tombstones are emptied and `/data/anr` is cleared |
-| `packages-apps-Launcher3/0011-withhold-bottom-view-of-the-space` | `PSP-029` | The view at the bottom of the drawer is withheld where only the space brings it, so no row index is -1 |
+| `0110-test-hidden-profile-in-second-copy` | `PS-REV-110` | The test of `0105` in the second copy of `CrossProfileAppsServiceImplTest` |
+| `0111-keep-private-space-out-of-frame-stats` | `PSP-006` | `graphicsstats` neither saves, pulls nor dumps the frames of a Private Space |
+| `0112-empty-drop-box-when-a-space-goes` | `PS-REV-111`, `-114`, `-118` (`PSP-006`) | The removal of a Private Space empties the drop box, before the user leaves the list and again two minutes later |
+| `0113-forget-critical-events-of-removed-users` | `PS-REV-112` (`PSP-006`) | The same step drops the events of the user from `critical_event_log.pb`, in memory and in the file |
+| `0114-empty-tombstones-and-traces-at-a-removal` | `PS-REV-113`, `-117`, `-119` (`PSP-006`) | The same step empties both files of each tombstone of the user and, for a Private Space, deletes all ANR traces |
+| `0115-forget-app-ops-when-the-processes-are-gone` | `PS-REV-115`, `-116` (`PSP-006`) | The same step asks the app op service again to remove the user, after its processes are gone |
+| `packages-apps-Launcher3/0011-withhold-bottom-view-of-the-space` | `PSP-029` | The view at the bottom of the drawer is left out of the counts where only the space brings it, so no row index is -1 |
+| `packages-apps-Launcher3/0012-withhold-a-space-that-is-being-removed` | `PS-REV-123` (`PSP-029`) | A profile that is not known any more counts as closed |
+| `packages-apps-Launcher3/0013-withhold-divider-and-bottom-view` | `PS-REV-121` (`PSP-029`) | The divider and the bottom view of the space are withheld as nodes too, not only in the counts |
+| `packages-apps-Launcher3/0014-count-extra-rows-up-to-the-item` | `PS-REV-124` (`PSP-029`) | The row of an item subtracts the extra rows above it, not those of the whole list |
 | `art/0001-forget-dex-use-of-removed-users` | `PSP-006` | `package-dex-usage.pb` forgets the apps of a removed user 30 s after the removal, not at the next daily job |
+| `art/0002-forget-removed-users-after-a-boot` | `PS-REV-120` (`PSP-006`) | The same 30 s after each boot, by package and user names only: the files of a user that is still locked look deleted |
+
+`0112` to `0115`, Launcher3 `0012` to `0014` and `art/0002` are the repairs of what the reader of this round found. No
+second reader has read them (ADR-497). Two earlier patches, a check at the drop box writers and a clean-up of the
+tombstones at the broadcast of the removal, were taken out for `0112` and `0114`; they never landed.
 
 Checked on 2026-12-27, nothing landed and nothing run on a device:
 
 - `git apply --cached` of every patch in order on the heads above, in an index of its own: all apply.
-- Build-server `javac` type-check of `0105`..`0113` (14 production files of `services`): `errors in base: 25, in head: 4`,
-  `typecheck: OK`; with a planted error `typecheck: FAILED`. The script does not cover `graphics/java`.
-- `GraphicsStatsService` and `DexUseManagerLocal` with the local `javac` against the jars of the emulator build: the same
-  errors in base and head (1 and 2, missing symbols of the class path).
-- Launcher3: the type-check does not end `OK`; its errors are missing symbols that the change does not touch
-  (`android.multiuser.Flags`, `AppsSearchContainerLayout.viewClicked`), and a planted error gives exactly one more.
-- The real class of `art/0001` on the host: before `names left after the removal [com.example.owner, com.example.space]`,
-  after `[com.example.owner]`.
-- The JUnit tests of `0105`, `0109` to `0111` and `art/0001` build only in the tree and were not run. No test reaches
-  `0106` to `0108`, `0112`, `0113` or the Launcher3 patch.
+- Build-server `javac` type-check of `frameworks-base` (16 production files of `services`): `errors in base: 14, in head: 0`,
+  `typecheck: OK`; with planted errors `typecheck: FAILED`. The script does not cover `graphics/java`.
+- `GraphicsStatsService` with the local `javac` against the jars of the emulator build: the same error in base and head, a
+  missing symbol of the class path.
+- Launcher3 on the build server: `javac unexpected errors: 0`, `typecheck: OK`; with a planted error in each of five files
+  all five are reported. One Kotlin error is expected, the method `isProfileWithheldFromAccessibility` that the built
+  framework there lacks.
+- The real class of `art` on the host. Without `0001`: `names left after the removal [com.example.owner, com.example.space]`.
+  With `0001` alone: `names left after a restart [com.example.owner, com.example.space]`. With both: `PASS [com.example.owner]`,
+  with the records of a user whose files cannot be seen yet kept.
+- The JUnit tests of `0105`, `0109`, `0110`, `0112`, `0113`, Launcher3 `0011`, `0013`, `0014` and of `art` build only in the
+  tree and were not run. No test reaches `0106` to `0108`, `0111`, `0114`, `0115` or Launcher3 `0012`.
 
 Open:
 
-- While a space exists, `/data/tombstones` and `/data/anr` hold what its apps wrote there, and a bug report of the owner
-  shows it: the apps read their own through `getHistoricalProcessExitReasons`.
-- An app op event that a reader or the write handler took out of the cache before the sweep of `0109` and writes after it
-  stays until the next boot.
-- A package that is deleted later than 30 s after the removal stays in `package-dex-usage.pb` until the daily job; the
-  delay is not measured.
-- `getRowsNotForAccessibility` of upstream can still give a negative row where the main list has letter sections.
+- While a space exists, the drop box, `/data/tombstones`, `/data/anr` and `critical_event_log.pb` hold what its apps wrote
+  there, and a bug report of the owner shows it. The apps read their own through `getHistoricalProcessExitReasons`.
+- The drop box and the ANR traces go as a whole at the removal of a space, with those of the owner and of the two minutes
+  after it. An empty folder can tell that something was cleared.
+- A restart within the two minutes loses the second run: a report or crash that was being written then stays.
+- A tombstone text that never had a proto, and a crash of a system process that worked for the space, cannot be told by
+  user and stay.
+- `package-dex-usage.pb` keeps the time of the last load of a package that the owner has too, whoever loaded it. A package
+  that is deleted later than 30 s after the removal stays until the next boot or daily job; the delay is not measured.
+- `PS-REV-122`: whether the drawer says that it can scroll still depends on the rows of the withheld space.
 
 Callers that `selfcheck.py --verify` lists beyond the commit messages:
 
@@ -825,16 +840,18 @@ Callers that `selfcheck.py --verify` lists beyond the commit messages:
   `incrementOpAccessedCount`, `incrementOpRejectedCount`, `offsetDiscreteHistory`, `offsetHistory`, `rebootHistory`,
   `resetHistoryParameters`, `setHistoryParameters`, `writeAndClearDiscreteHistory` and `onUserCreated` are unchanged and
   read or write what is left. `PackageManagerService` has a `systemReady` of its own.
-- `0110`: `sCeStorageUnlocked` keeps its meaning and is set for the own user only, as before.
-- `0111`: `getCrossProfileIds` and `UserManagerInternal` are read by the test and unchanged.
-- `0112`: `finalize` of the buffer closes it as before, recorded or not.
-- Launcher3 `0011`, states: no space, a locked, an open and a hidden space, search results; the field is set again in each
-  update. `addPrivateSpaceItems`, `dump`, `getAdapterItems`, `getFastScrollerSections`, `getFocusedChild`,
-  `getFocusedChildIndex`, `getNumAppRows`, `getNumFilteredApps`, `getPrivateProfileManager`, `hasSearchResults`,
-  `setAdapter`, `setNumAppsPerRowAllApps` and `updateItemFilter` are unchanged and do not read it.
-- `art/0001`: `calculateDecayedPackageScore`, `createInstance`, `getPrimaryDexLoaders`, `getSecondaryClassLoaderContext`,
+- `0110`: `getCrossProfileIds` and `UserManagerInternal` are read by the test and unchanged.
+- `0111`: `finalize` of the buffer closes it as before, recorded or not.
+- Launcher3 `0011` and `0013`, states: no space, a locked, an open and a hidden space, search results; the mark is set on
+  the new item in each update. `addPrivateSpaceItems`, `dump`, `getAdapterItems`, `getFastScrollerSections`,
+  `getFocusedChild`, `getFocusedChildIndex`, `getNumAppRows`, `getNumFilteredApps`, `getPrivateProfileManager`,
+  `hasSearchResults`, `setAdapter`, `setNumAppsPerRowAllApps` and `updateItemFilter` are unchanged and do not read it.
+  `isSameAs` goes by the view type, so a bottom view whose mark changes is the same item and is bound again.
+- Launcher3 `0012`: `applyFromWorkspaceItem`, `applyFromApplicationInfo` and `applyFromItemInfoWithIcon` reach
+  `applyIconAndLabel`; `updateView` and `onBindViewHolder` reach the header.
+- `art`: `calculateDecayedPackageScore`, `createInstance`, `getPrimaryDexLoaders`, `getSecondaryClassLoaderContext`,
   `getSecondaryDexContainerFileUseInfo`, `isLoaderOtherApp`, `isPrimaryDexUsedByOtherApps` and
-  `notifyDexContainersLoaded` are unchanged.
+  `notifyDexContainersLoaded` are unchanged; a record that goes is made anew at the next load.
 
 ## Apply
 

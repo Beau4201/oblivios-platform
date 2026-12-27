@@ -1,0 +1,213 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 09:14:48 +0100
+Subject: [PATCH] art: forget the dex use of removed users after a boot too
+ (PS-REV-120)
+
+The clean-up ran only 30 s after ACTION_USER_REMOVED and the save 15 s later. A restart in between, or a removal that is finished at boot, left the names of the apps of a removed Private Space in package-dex-usage.pb until the daily job. The same timer is now also started in systemReady.
+
+cleanup() itself is no use at that time: it asks artd for each file, and before the first unlock the files in the credential encrypted storage of the users that stay look deleted, so their records would go. forgetRemoved looks at no file. It drops the packages, the loaders and the secondary files of what is gone, by the names of the package manager and the users of the user manager. The timer after a removal uses it too, for the profiles that are locked then.
+
+Test: DexUseManagerTest.testCleanupAfterBoot; the host run of the real class shows the names left before and gone after, and the records of a locked user kept.
+
+Consumers: forgetRemoved is called by the ACTION_USER_REMOVED receiver and by systemReady, which PackageManagerService calls once. The Injector gets getUserHandles; the only subclass is the mock of the test. cleanup is as upstream and keeps its callers, ArtManagerLocal.cleanup.
+Same pattern: cleanupPrimaryDexUsesLocked, cleanupSecondaryDexUsesLocked and cleanupRecordsLocked drop the same records by package and also by file.
+Doors: the package entry, the primary records by loader, the secondary files by user and loader, the saved file. getSecondaryDexContainerFileUseInfo, getPrimaryDexLoaders, getSecondaryDexInfo, getCheckedSecondaryDexInfo and dump read the same map.
+Kept: no new field; the change is saved by the revision. SecondaryDexLocationManager keeps package and user in memory until the restart.
+Failures: a failed save is logged and tried again at the next one, or after the next boot.
+States: a user that is being removed counts as gone; a package that was installed for a second user stays with its primary records, which hold no user.
+Residual: a package that the owner has as well, or a system app, keeps the time of its last load, whoever loaded it.
+---
+ .../server/art/DexUseManagerLocal.java        | 58 ++++++++++++++++++-
+ .../android/server/art/DexUseManagerTest.java | 56 +++++++++++++++---
+ 2 files changed, 104 insertions(+), 10 deletions(-)
+
+diff --git a/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java b/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java
+index 20cde68..0e0eacd 100644
+--- a/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java
++++ b/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java
+@@ -37,6 +37,7 @@ import android.os.Process;
+ import android.os.RemoteException;
+ import android.os.ServiceSpecificException;
+ import android.os.UserHandle;
++import android.os.UserManager;
+ import android.util.LruCache;
+ 
+ import androidx.annotation.RequiresApi;
+@@ -94,6 +95,7 @@ import java.util.Set;
+ import java.util.UUID;
+ import java.util.function.BiFunction;
+ import java.util.function.Function;
++import java.util.function.Predicate;
+ import java.util.stream.Collectors;
+ 
+ /**
+@@ -124,7 +126,8 @@ public class DexUseManagerLocal {
+     @VisibleForTesting public static final long INTERVAL_MS = 15_000;
+ 
+     /**
+-     * ObliviOS (ADR-462): the wait between the removal of a user and the cleanup of the records.
++     * ObliviOS (ADR-462): the wait between the removal of a user, or a boot, and the cleanup of
++     * the records.
+      *
+      * @hide
+      */
+@@ -220,13 +223,15 @@ public class DexUseManagerLocal {
+         // ObliviOS (ADR-462): the names of the apps that only a removed user had go with that user,
+         // not at the next background dexopt job. The package manager deletes these packages after
+         // this broadcast and announces it to no user that is left, hence the delay; what is not
+-        // gone by then waits for the job, as before.
++        // gone by then waits for the job, as before. Once after each boot too, for a removal that
++        // the restart cut off (PS-REV-120).
+         mInjector.getContext().registerReceiver(new BroadcastReceiver() {
+             @Override
+             public void onReceive(Context context, Intent intent) {
+-                mUserRemovalDebouncer.maybeRunAsync(DexUseManagerLocal.this::cleanup);
++                mUserRemovalDebouncer.maybeRunAsync(DexUseManagerLocal.this::forgetRemoved);
+             }
+         }, new IntentFilter(Intent.ACTION_USER_REMOVED));
++        mUserRemovalDebouncer.maybeRunAsync(this::forgetRemoved);
+         // Save the data when the device is being shut down. The receiver is blocking, with a
+         // 10s timeout.
+         mInjector.getContext().registerReceiver(new BroadcastReceiver() {
+@@ -942,6 +947,46 @@ public class DexUseManagerLocal {
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): removes what names a package or a user that is gone. Unlike {@link
++     * #cleanup}, it does not look at the files: before the first unlock after a boot, those in the
++     * credential encrypted storage of the users that stay look deleted.
++     */
++    private void forgetRemoved() {
++        Set<String> packageNames = mInjector.getAllPackageNames();
++        Set<UserHandle> users = new HashSet<>(mInjector.getUserHandles());
++        Predicate<DexLoader> isGone = loader -> !packageNames.contains(loader.loadingPackageName());
++
++        synchronized (mLock) {
++            Map<String, PackageDexUse> dexUses = mDexUse.mPackageDexUseByOwningPackageName;
++            boolean changed = dexUses.keySet().retainAll(packageNames);
++            for (PackageDexUse packageDexUse : dexUses.values()) {
++                var primaryDexUses = packageDexUse.mPrimaryDexUseByDexFile.values();
++                for (PrimaryDexUse dexUse : primaryDexUses) {
++                    changed |= dexUse.mRecordByLoader.keySet().removeIf(isGone);
++                }
++                changed |= primaryDexUses.removeIf(dexUse -> dexUse.mRecordByLoader.isEmpty());
++
++                var secondaryDexUses = packageDexUse.mSecondaryDexUseByDexFile.values();
++                changed |= secondaryDexUses.removeIf(
++                        dexUse -> !users.contains(dexUse.mUserHandle));
++                for (SecondaryDexUse dexUse : secondaryDexUses) {
++                    changed |= dexUse.mRecordByLoader.keySet().removeIf(isGone);
++                }
++                changed |= secondaryDexUses.removeIf(dexUse -> dexUse.mRecordByLoader.isEmpty());
++            }
++            changed |= dexUses.values().removeIf(packageDexUse
++                    -> packageDexUse.mPrimaryDexUseByDexFile.isEmpty()
++                            && packageDexUse.mSecondaryDexUseByDexFile.isEmpty());
++            if (!changed) {
++                return;
++            }
++            mRevision++;
++        }
++
++        maybeSaveAsync();
++    }
++
+     /**
+      * Cleans up obsolete information about dex files and packages that no longer exist.
+      *
+@@ -1556,6 +1601,13 @@ public class DexUseManagerLocal {
+             }
+         }
+ 
++        /** ObliviOS (ADR-462): the users that stay. */
++        @NonNull
++        public List<UserHandle> getUserHandles() {
++            return Objects.requireNonNull(mContext.getSystemService(UserManager.class))
++                    .getUserHandles(true /* excludeDying */);
++        }
++
+         public boolean isPreReboot() {
+             return GlobalInjector.getInstance().isPreReboot();
+         }
+diff --git a/libartservice/service/javatests/com/android/server/art/DexUseManagerTest.java b/libartservice/service/javatests/com/android/server/art/DexUseManagerTest.java
+index babfc93..44ad677 100644
+--- a/libartservice/service/javatests/com/android/server/art/DexUseManagerTest.java
++++ b/libartservice/service/javatests/com/android/server/art/DexUseManagerTest.java
+@@ -194,6 +194,7 @@ public class DexUseManagerTest {
+         lenient().when(mInjector.getAsyncExecutor()).thenReturn(mMockClock.getAsyncExecutor());
+         lenient().when(mInjector.getContext()).thenReturn(mContext);
+         lenient().when(mInjector.getAllPackageNames()).thenReturn(mPackageStates.keySet());
++        lenient().when(mInjector.getUserHandles()).thenReturn(List.of(mUserHandle));
+         lenient().when(mInjector.isPreReboot()).thenReturn(false);
+         lenient().when(mInjector.getArtManagerLocal()).thenReturn(mArtManagerLocal);
+         lenient().when(mInjector.getPackageManagerLocal()).thenReturn(mPackageManagerLocal);
+@@ -827,16 +828,57 @@ public class DexUseManagerTest {
+         mMockClock.advanceTime(DexUseManagerLocal.USER_REMOVAL_CLEANUP_DELAY_MS);
+         mMockClock.advanceTime(DexUseManagerLocal.INTERVAL_MS);
+ 
+-        DexUseProto proto;
+-        try (InputStream in = new FileInputStream(mTempFile.getPath())) {
+-            proto = DexUseProto.parseFrom(in);
+-        }
+         assertWithMessage("names left after the removal")
+-                .that(proto.getPackageDexUseList()
++                .that(savedPackageNames())
++                .containsExactly(OWNING_PKG_NAME);
++    }
++
++    // ObliviOS (ADR-462): a restart that comes before the clean-up of a removal (PS-REV-120). The
++    // files of a user that is not unlocked yet look deleted; its records stay.
++    @Test
++    public void testCleanupAfterBoot() throws Exception {
++        mMockClock.setCurrentTimeMillis(1000L);
++        mDexUseManager.notifyDexContainersLoaded(
++                mSnapshot, LOADING_PKG_NAME, Map.of(BASE_APK, "CLC"));
++        mDexUseManager.notifyDexContainersLoaded(
++                mSnapshot, OWNING_PKG_NAME, Map.of(BASE_APK, "CLC", mCeDir + "/foo.apk", "CLC"));
++        lenient().when(mInjector.getCallingUserHandle()).thenReturn(UserHandle.of(10));
++        String fileOfRemovedUser = Environment.getDataCePackageDirectoryForUser(
++                StorageManager.UUID_DEFAULT, UserHandle.of(10), OWNING_PKG_NAME) + "/foo.apk";
++        mDexUseManager.notifyDexContainersLoaded(
++                mSnapshot, OWNING_PKG_NAME, Map.of(fileOfRemovedUser, "CLC"));
++        mMockClock.advanceTime(DexUseManagerLocal.INTERVAL_MS);
++
++        removePackage(LOADING_PKG_NAME);
++        lenient()
++                .when(mArtd.getDexFileVisibility(any()))
++                .thenReturn(FileVisibility.NOT_FOUND);
++        mDexUseManager = new DexUseManagerLocal(mInjector);
++        assertThat(mDexUseManager.getSecondaryDexInfo(OWNING_PKG_NAME)).hasSize(2);
++        mDexUseManager.systemReady();
++        mMockClock.advanceTime(DexUseManagerLocal.USER_REMOVAL_CLEANUP_DELAY_MS);
++        mMockClock.advanceTime(DexUseManagerLocal.INTERVAL_MS);
++
++        assertWithMessage("loaders left after the boot")
++                .that(mDexUseManager.getPrimaryDexLoaders(OWNING_PKG_NAME, BASE_APK))
++                .containsExactly(DexLoader.create(OWNING_PKG_NAME, false /* isolatedProcess */));
++        assertWithMessage("secondary files left after the boot")
++                .that(mDexUseManager.getSecondaryDexInfo(OWNING_PKG_NAME)
+                                 .stream()
+-                                .map(use -> use.getOwningPackageName())
++                                .map(info -> info.dexPath())
+                                 .toList())
+-                .containsExactly(OWNING_PKG_NAME);
++                .containsExactly(mCeDir + "/foo.apk");
++        assertThat(savedPackageNames()).containsExactly(OWNING_PKG_NAME);
++    }
++
++    private List<String> savedPackageNames() throws Exception {
++        try (InputStream in = new FileInputStream(mTempFile.getPath())) {
++            return DexUseProto.parseFrom(in)
++                    .getPackageDexUseList()
++                    .stream()
++                    .map(use -> use.getOwningPackageName())
++                    .toList();
++        }
+     }
+ 
+     @Test
+-- 
+2.47.3
+
