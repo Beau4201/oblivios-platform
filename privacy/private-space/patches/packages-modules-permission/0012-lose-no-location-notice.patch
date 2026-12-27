@@ -1,0 +1,108 @@
+From b500515b4a4a8187e828c3c5cc603cee0e863590 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 18:22:07 +0100
+Subject: [PATCH] security: lose no location notice to a refresh (PS-REV-151)
+
+Since PS-REV-138 a load of the notices writes the file when it holds a removed
+user. One caller loads without the lock, so a refresh could write an old list
+over a dismissal of the same moment, and each write emptied the file first.
+That caller now takes the lock, and the file is replaced as a whole.
+
+Consumers: getAlreadyDismissedPackages is called by sendToSafetyCenter only,
+with the list from the check, which holds the lock, and without one from
+rescanAndPushSafetyCenterData. persistAlreadyNotifiedPackagesLocked is called
+by the load, markAsNotified, forgetAboutPackage and
+resetAlreadyNotifiedPackagesWithoutPermissionLocked, all under the lock.
+Same pattern: the file of BackupHelper is written the same way upstream and
+has nothing to do with a space.
+Doors: the file has no other reader or writer.
+Kept: no field. AtomicFile leaves "<file>.new" when the process ends in a
+write; the next load deletes it.
+Failures: a write that fails keeps the file that was there; before, it was
+left empty. sLock nests in no other lock, and markAsNotified waits for it on
+the main thread already.
+States: a removed user leaves the file at the next load, as before.
+Tests: noMarkOfTheOwnerIsLost in PermissionAppWalkTest of the package.
+---
+ .../service/LocationAccessCheck.java          | 28 +++++++++++++++----
+ 1 file changed, 23 insertions(+), 5 deletions(-)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
+index 3c9e97b..c12765c 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
++++ b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
+@@ -117,6 +117,7 @@ import android.service.notification.StatusBarNotification;
+ import android.text.TextUtils;
+ import android.util.ArrayMap;
+ import android.util.ArraySet;
++import android.util.AtomicFile;
+ import android.util.Log;
+ 
+ import androidx.annotation.ChecksSdkIntAtLeast;
+@@ -138,6 +139,7 @@ import com.android.permissioncontroller.permission.utils.Utils;
+ import java.io.BufferedReader;
+ import java.io.BufferedWriter;
+ import java.io.FileNotFoundException;
++import java.io.FileOutputStream;
+ import java.io.IOException;
+ import java.io.InputStreamReader;
+ import java.io.OutputStreamWriter;
+@@ -271,7 +273,7 @@ public class LocationAccessCheck {
+      */
+     private @NonNull ArraySet<UserPackage> loadAlreadyNotifiedPackagesLocked() {
+         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+-            mContext.openFileInput(LOCATION_ACCESS_CHECK_ALREADY_NOTIFIED_FILE)))) {
++                notifiedFile().openRead()))) {
+             ArraySet<UserPackage> packages = new ArraySet<>();
+             boolean hasRemovedUser = false;
+ 
+@@ -324,9 +326,13 @@ public class LocationAccessCheck {
+      * @param packages The list of packages we already shown a notification for.
+      */
+     private void persistAlreadyNotifiedPackagesLocked(@NonNull ArraySet<UserPackage> packages) {
+-        try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(
+-                mContext.openFileOutput(LOCATION_ACCESS_CHECK_ALREADY_NOTIFIED_FILE,
+-                        MODE_PRIVATE)))) {
++        // ObliviOS (ADR-542): a load writes too, so the file is replaced as a whole. A process that
++        // ends halfway leaves the marks that were there.
++        AtomicFile file = notifiedFile();
++        FileOutputStream stream = null;
++        try {
++            stream = file.startWrite();
++            BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(stream));
+             /*
+              * The format of the file is <package> <serial of user> <dismissed in safety center>,
+              * e.g.
+@@ -345,11 +351,19 @@ public class LocationAccessCheck {
+                 writer.append(Boolean.toString(userPkg.dismissedInSafetyCenter));
+                 writer.newLine();
+             }
++            writer.flush();
++            file.finishWrite(stream);
+         } catch (IOException e) {
+             Log.e(LOG_TAG, "Could not write " + LOCATION_ACCESS_CHECK_ALREADY_NOTIFIED_FILE, e);
++            file.failWrite(stream);
+         }
+     }
+ 
++    private AtomicFile notifiedFile() {
++        return new AtomicFile(
++                mContext.getFileStreamPath(LOCATION_ACCESS_CHECK_ALREADY_NOTIFIED_FILE));
++    }
++
+     /**
+      * Remember that we showed a notification for a {@link UserPackage}
+      *
+@@ -927,7 +941,11 @@ public class LocationAccessCheck {
+     private Set<UserPackage> getAlreadyDismissedPackages(
+             @Nullable ArraySet<UserPackage> alreadyNotifiedPackages) {
+         if (alreadyNotifiedPackages == null) {
+-            alreadyNotifiedPackages = loadAlreadyNotifiedPackagesLocked();
++            // ObliviOS (ADR-542): a load can write the file, and must not take away a mark that
++            // another thread writes at the same moment.
++            synchronized (sLock) {
++                alreadyNotifiedPackages = loadAlreadyNotifiedPackagesLocked();
++            }
+         }
+         return alreadyNotifiedPackages.stream().filter(
+                 pkg -> pkg.dismissedInSafetyCenter).collect(

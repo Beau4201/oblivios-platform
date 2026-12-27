@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.content.pm.UserProperties
 import android.os.Bundle
 import android.os.IUserManager
@@ -82,6 +83,19 @@ object Phone {
     var locked = false
     var users = listOf(OWNER, SPACE, WORK, SLOT)
 
+    /** Called when the app asks for a user by the number in its file, and for the number of a user that it writes. */
+    var whenRead = {}
+    var whenWritten = {}
+    var packages: PackageManager? = null
+
+    fun reset() {
+        locked = false
+        users = listOf(OWNER, SPACE, WORK, SLOT)
+        whenRead = {}
+        whenWritten = {}
+        packages = null
+    }
+
     fun isHidden(user: UserHandle) = user !in users || user == SPACE && locked
 }
 
@@ -98,8 +112,15 @@ class Users(context: Context, private val own: UserHandle) :
     override fun isPrivateProfile() = own == SPACE
     override fun isQuietModeEnabled(user: UserHandle) = Phone.locked && user != OWNER
     override fun getProfileParent(user: UserHandle): UserHandle? = if (user == OWNER) null else OWNER
-    override fun getUserForSerialNumber(serial: Long) = Phone.users.firstOrNull { it.identifier.toLong() == serial }
-    override fun getSerialNumberForUser(user: UserHandle) = user.identifier.toLong()
+    override fun getUserForSerialNumber(serial: Long): UserHandle? {
+        Phone.whenRead()
+        return Phone.users.firstOrNull { it.identifier.toLong() == serial }
+    }
+
+    override fun getSerialNumberForUser(user: UserHandle): Long {
+        Phone.whenWritten()
+        return user.identifier.toLong()
+    }
 
     override fun getUserProperties(user: UserHandle): UserProperties {
         // As the real one, for a user that is gone.
@@ -115,6 +136,7 @@ class PhoneContext(base: Context, private val app: () -> Context, private val us
 
     override fun getApplicationContext() = app()
     override fun getUserId() = user.identifier
+    override fun getPackageManager(): PackageManager = Phone.packages ?: super.getPackageManager()
     override fun createContextAsUser(user: UserHandle, flags: Int): Context = PhoneContext(baseContext, app, user)
     override fun createPackageContextAsUser(name: String, flags: Int, user: UserHandle) = createContextAsUser(user, flags)
     override fun getSystemService(name: String): Any? = if (name == Context.USER_SERVICE) users else super.getSystemService(name)
@@ -142,8 +164,7 @@ class NamesOfTheLockedSpaceTest {
 
     @Before
     fun phone() {
-        Phone.locked = false
-        Phone.users = listOf(OWNER, SPACE, WORK, SLOT)
+        Phone.reset()
         app = newProcess()
     }
 
@@ -477,9 +498,9 @@ class NamesOfTheLockedSpaceTest {
 
 /** Runs the tests that [names] name, or all. */
 fun main(names: Array<String>) {
-    val all = Request.aClass(NamesOfTheLockedSpaceTest::class.java)
+    val all = Request.classes(NamesOfTheLockedSpaceTest::class.java, PermissionAppWalkTest::class.java)
     val chosen = object : Filter() {
-        override fun shouldRun(test: Description) = test.isSuite || names.isEmpty() || test.methodName in names
+        override fun shouldRun(test: Description) = test.isSuite || names.isEmpty() || test.methodName in names || test.testClass.simpleName in names
         override fun describe() = names.joinToString()
     }
     val result = JUnitCore().run(all.filterWith(chosen))

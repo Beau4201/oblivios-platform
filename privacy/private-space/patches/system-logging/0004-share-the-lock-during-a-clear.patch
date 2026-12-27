@@ -1,0 +1,200 @@
+From cf7e150557a05ce6da7b65085ae9111f22a109a2 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 17:48:06 +0100
+Subject: [PATCH] security: let others have the lock of the log during a clear
+ (PS-REV-145)
+
+The clear at a lock went through a whole log under logd_lock. An app that asks
+logd for something that needs the lock could measure the wait, which is many
+times longer than any other. The clear now takes the lock for one chunk at a
+time. What an app can still measure is a wait of about one chunk, close to
+what logd needs when a chunk is full; it is recorded as a limit.
+
+Consumers: ClearUids is called by LogdNativeService::clearUids only;
+ ClearNextChunk by ClearUids; to_clear and set_to_clear by these two.
+Same pattern: UidClear holds the lock for a whole log too, but at a moment that
+ the app chooses itself; upstream does the same.
+Kept: to_clear_ in a chunk, under logd_lock: set at the start of a clear, gone
+ when the chunk is cleared or pruned. clear_uids_lock_ is taken before
+ logd_lock and by ClearUids only, so no reader or writer can wait for it.
+Failures: none that leave a mark: a chunk that is pruned takes its mark along.
+States: lines that are written during the clear may stay; the second clear,
+ ten seconds later, takes them.
+---
+ logd/ClearUidsTest.cpp       | 56 ++++++++++++++++++++++++++++++++++++
+ logd/SerializedLogBuffer.cpp | 28 ++++++++++++++++--
+ logd/SerializedLogBuffer.h   |  5 ++++
+ logd/SerializedLogChunk.h    |  5 ++++
+ 4 files changed, 92 insertions(+), 2 deletions(-)
+
+diff --git a/logd/ClearUidsTest.cpp b/logd/ClearUidsTest.cpp
+index a8af157..1b2a8be 100644
+--- a/logd/ClearUidsTest.cpp
++++ b/logd/ClearUidsTest.cpp
+@@ -3,7 +3,11 @@
+ 
+ #include "SerializedLogBuffer.h"
+ 
++#include <atomic>
++#include <chrono>
++#include <functional>
+ #include <string>
++#include <thread>
+ #include <vector>
+ 
+ #include <gtest/gtest.h>
+@@ -172,6 +176,58 @@ TEST(ClearUids, AnAppThatClearsItselfFindsNothingOut) {
+     EXPECT_LE(other, 3u) << "the age of the lines tells of the clear";
+ }
+ 
++// An app that asks for something that needs the lock does not wait for the whole clear (PS-REV-145).
++TEST(ClearUids, OthersGetTheLockDuringTheClear) {
++    Phone phone;
++    phone.buffer.SetSize(LOG_ID_MAIN, 4 * 1024 * 1024);
++    Write(phone, 0, 20000);
++    const auto before = phone.Read(kApp, false);
++    std::atomic<bool> done = false;
++    std::atomic<size_t> served = 0;
++    std::thread app([&] {
++        while (!done) {
++            phone.buffer.GetSize(LOG_ID_MAIN);
++            ++served;
++            std::this_thread::sleep_for(std::chrono::microseconds(100));
++        }
++    });
++    while (served == 0) std::this_thread::yield();
++    const size_t at_the_start = served;
++    ASSERT_TRUE(phone.buffer.ClearUids(LOG_ID_MAIN, kAllButApp));
++    const size_t during = served - at_the_start;
++    done = true;
++    app.join();
++    // The log has at least four chunks.
++    EXPECT_GE(during, 4u) << "the clear holds the lock from its start to its end";
++    EXPECT_EQ(before, phone.Read(0, true));
++}
++
++// Other threads write, prune, resize and clear between the chunks, and no line from before the clear
++// that names the space is left.
++TEST(ClearUids, TheLogMayChangeDuringTheClear) {
++    Phone phone;
++    Write(phone, 0, 600);
++    std::atomic<bool> done = false;
++    std::vector<std::thread> others;
++    const auto until_done = [&](const std::function<void(int)>& what) {
++        others.emplace_back([&done, what] {
++            for (int i = 0; !done; ++i) {
++                what(i);
++                std::this_thread::sleep_for(std::chrono::microseconds(200));
++            }
++        });
++    };
++    until_done([&](int i) { phone.Log(kApp, "later " + std::to_string(i) + Text(i, 300)); });
++    until_done([&](int) { phone.buffer.Clear(LOG_ID_MAIN, kApp + 1); });
++    until_done([&](int) { phone.Read(kApp, false); });
++    until_done([&](int) { phone.buffer.ClearUids(LOG_ID_MAIN, {{kApp + 1, kApp + 1}}); });
++    ASSERT_TRUE(phone.buffer.ClearUids(LOG_ID_MAIN, kAllButApp));
++    const auto all = phone.Read(0, true);
++    done = true;
++    for (auto& other : others) other.join();
++    EXPECT_FALSE(Has(all, "org.space.app")) << "the log names an app of the space";
++}
++
+ // Whole chunks hold nothing of the app: they become empty, and a reader goes on behind them.
+ TEST(ClearUids, AReaderGoesOnBehindAnEmptiedChunk) {
+     Phone phone;
+diff --git a/logd/SerializedLogBuffer.cpp b/logd/SerializedLogBuffer.cpp
+index 1798a51..88786a5 100644
+--- a/logd/SerializedLogBuffer.cpp
++++ b/logd/SerializedLogBuffer.cpp
+@@ -18,7 +18,9 @@
+ 
+ #include <sys/prctl.h>
+ 
++#include <chrono>
+ #include <limits>
++#include <thread>
+ 
+ #include <android-base/logging.h>
+ #include <android-base/scopeguard.h>
+@@ -326,11 +328,33 @@ bool SerializedLogBuffer::Clear(log_id_t id, uid_t uid) {
+ }
+ 
+ bool SerializedLogBuffer::ClearUids(log_id_t id, const UidRanges& ranges) {
++    auto one_clear = std::lock_guard{clear_uids_lock_};
++    {
++        auto lock = std::lock_guard{logd_lock};
++        for (auto& chunk : logs_[id]) {
++            chunk.set_to_clear(true);
++        }
++    }
++    // One chunk for each turn of the lock: an app can measure how long it waits for the lock, and a
++    // whole log takes many times longer than anything else that logd does. A chunk that is made in
++    // the meantime has no line from before the clear.
++    while (ClearNextChunk(id, ranges)) {
++        // The lock is not fair, so those that wait for it get the time to take it.
++        std::this_thread::sleep_for(std::chrono::milliseconds(1));
++    }
++    return true;
++}
++
++bool SerializedLogBuffer::ClearNextChunk(log_id_t id, const UidRanges& ranges) {
+     auto lock = std::lock_guard{logd_lock};
+     for (auto& chunk : logs_[id]) {
+-        RemoveFromChunk(id, chunk, ranges);
++        if (chunk.to_clear()) {
++            chunk.set_to_clear(false);
++            RemoveFromChunk(id, chunk, ranges);
++            return true;
++        }
+     }
+-    return true;
++    return false;
+ }
+ 
+ size_t SerializedLogBuffer::GetSizeUsed(log_id_t id) {
+diff --git a/logd/SerializedLogBuffer.h b/logd/SerializedLogBuffer.h
+index 674a217..b5d0ae4 100644
+--- a/logd/SerializedLogBuffer.h
++++ b/logd/SerializedLogBuffer.h
+@@ -63,6 +63,8 @@ class SerializedLogBuffer final : public LogBuffer {
+     void MaybePrune(log_id_t log_id) REQUIRES(logd_lock);
+     void Prune(log_id_t log_id, size_t bytes_to_free) REQUIRES(logd_lock);
+     void UidClear(log_id_t log_id, uid_t uid) REQUIRES(logd_lock);
++    // Clears the oldest chunk that ClearUids() has marked. False when there is none.
++    bool ClearNextChunk(log_id_t id, const UidRanges& ranges);
+     void RemoveFromChunk(log_id_t log_id, SerializedLogChunk& chunk, const UidRanges& ranges)
+             REQUIRES(logd_lock);
+     void RemoveChunkFromStats(log_id_t log_id, SerializedLogChunk& chunk) REQUIRES(logd_lock);
+@@ -76,6 +78,9 @@ class SerializedLogBuffer final : public LogBuffer {
+     std::list<SerializedLogChunk> logs_[LOG_ID_MAX] GUARDED_BY(logd_lock);
+ 
+     std::atomic<uint64_t> sequence_ = 1;
++
++    // Held by ClearUids(), and taken before logd_lock: two clears do not take each other's marks.
++    std::mutex clear_uids_lock_;
+ };
+ 
+ // Exposed for testing.
+diff --git a/logd/SerializedLogChunk.h b/logd/SerializedLogChunk.h
+index 6a95bea..935569e 100644
+--- a/logd/SerializedLogChunk.h
++++ b/logd/SerializedLogChunk.h
+@@ -81,6 +81,10 @@ class SerializedLogChunk {
+                        const std::function<void(const SerializedLogEntry&)>& removed)
+             REQUIRES(logd_lock);
+ 
++    // Whether SerializedLogBuffer::ClearUids() still has to go through this chunk.
++    bool to_clear() const { return to_clear_; }
++    void set_to_clear(bool to_clear) { to_clear_ = to_clear; }
++
+     // If this buffer has been compressed, we only consider its compressed size when accounting for
+     // memory consumption for pruning.  This is since the uncompressed log is only by used by
+     // readers, and thus not a representation of how much these logs cost to keep in memory.
+@@ -111,6 +115,7 @@ class SerializedLogChunk {
+     int write_offset_ = 0;
+     uint32_t reader_ref_count_ = 0;
+     bool writer_active_ = true;
++    bool to_clear_ = false;
+     uint64_t highest_sequence_number_ = 1;
+     SerializedData compressed_log_;
+     // What RemoveEntries() took out: its bytes in contents_, and what they add once compressed.

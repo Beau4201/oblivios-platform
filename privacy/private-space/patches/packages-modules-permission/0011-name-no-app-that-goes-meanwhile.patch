@@ -1,0 +1,90 @@
+From c13cafcacf344ac819e19a85571b43a481759c47 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 18:22:07 +0100
+Subject: [PATCH] security: name no app that goes while its data is read
+ (PS-REV-150)
+
+The job of the safety labels reads the apps of all profiles, also of a locked
+Private Space. Three helpers wrote the name of an app that had gone in the
+meantime to the log, one of them with its user, and the job can run on after
+the log was cleared for the removal. The lines name neither any more.
+
+Consumers: loadDataAndPostValue of both live data is called by
+SmartAsyncMediatorLiveData; isAppMetadataSourceSupported by the job, by
+SafetyLabelInfoLiveData and by SafetyLabelChangedBroadcastReceiver. What each
+returns for a missing app is unchanged, and no code reads the log.
+Same pattern: listed the 609 log calls of this app; the job reaches no other
+that prints an app. AttributionLabelLiveData, SafetyLabelInfoLiveData and
+PackageRepository still name an app that is not found; the job does not use
+them.
+Failures: a read that fails for another reason logs the class of the exception
+and not its text.
+Tests: jobNamesNoAppThatGoesWhileItRuns in PermissionAppWalkTest of the
+package: the app goes at each call that the job makes to the package manager.
+---
+ .../permission/data/LightPackageInfoLiveData.kt     | 13 ++++---------
+ .../data/v34/LightInstallSourceInfoLiveData.kt      |  3 ++-
+ .../permission/utils/v34/SafetyLabelUtils.kt        |  3 ++-
+ 3 files changed, 8 insertions(+), 11 deletions(-)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/LightPackageInfoLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/LightPackageInfoLiveData.kt
+index 586299d..5aeca15 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/data/LightPackageInfoLiveData.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/data/LightPackageInfoLiveData.kt
+@@ -22,7 +22,6 @@ import android.content.Context
+ import android.content.pm.PackageManager
+ import android.content.pm.PackageManager.PackageInfoFlags
+ import android.os.UserHandle
+-import android.os.UserManager
+ import android.util.Log
+ import androidx.annotation.MainThread
+ import androidx.lifecycle.Observer
+@@ -138,16 +137,12 @@ private constructor(
+                     LightPackageInfo(pI)
+                 }
+             } catch (e: Exception) {
++                // ObliviOS (ADR-542): it can be an app of a Private Space that has just gone, so the
++                // lines name no app and no user. The text of an exception can name both.
+                 if (e is PackageManager.NameNotFoundException) {
+-                    Log.w(LOG_TAG, "Package \"$packageName\" not found for user $user")
++                    Log.w(LOG_TAG, "Package not found")
+                 } else {
+-                    val profiles = app.getSystemService(UserManager::class.java)!!.userProfiles
+-                    Log.e(
+-                        LOG_TAG,
+-                        "Failed to create context for user $user. " +
+-                            "User exists : ${user in profiles }",
+-                        e,
+-                    )
++                    Log.e(LOG_TAG, "Failed to read a package: ${e.javaClass.name}")
+                 }
+                 invalidateSingle(Triple(packageName, user, deviceId))
+                 null
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/v34/LightInstallSourceInfoLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/v34/LightInstallSourceInfoLiveData.kt
+index 1b6fa70..8ddaa65 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/data/v34/LightInstallSourceInfoLiveData.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/data/v34/LightInstallSourceInfoLiveData.kt
+@@ -78,7 +78,8 @@ private constructor(
+                     installSourceInfo.initiatingPackageName,
+                 )
+             } catch (e: PackageManager.NameNotFoundException) {
+-                Log.w(LOG_TAG, "InstallSourceInfo for $packageName not found")
++                // ObliviOS (ADR-542): it can be an app of a Private Space that has just gone.
++                Log.w(LOG_TAG, "InstallSourceInfo not found")
+                 invalidateSingle(packageName to user)
+                 INSTALL_SOURCE_UNAVAILABLE
+             }
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/utils/v34/SafetyLabelUtils.kt b/PermissionController/src/com/android/permissioncontroller/permission/utils/v34/SafetyLabelUtils.kt
+index 8f5e094..c4b5f0a 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/utils/v34/SafetyLabelUtils.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/utils/v34/SafetyLabelUtils.kt
+@@ -78,7 +78,8 @@ object SafetyLabelUtils {
+         return try {
+             userContext.packageManager.getAppMetadataSource(packageName) != APP_METADATA_SOURCE_APK
+         } catch (e: PackageManager.NameNotFoundException) {
+-            Log.w(LOG_TAG, "AppMetadataSource for $packageName not found")
++            // ObliviOS (ADR-542): the job of the safety labels asks this while a Private Space is locked.
++            Log.w(LOG_TAG, "AppMetadataSource not found")
+             false
+         }
+     }

@@ -1,0 +1,355 @@
+From 8e1b82dfa078e96f1ef50e1cd9633503e7d9e1f3 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 17:44:11 +0100
+Subject: [PATCH] security: clear the lines of a space through Binder and not
+ the command socket (PS-REV-144)
+
+Every app may connect to the command socket of logd, and one listener serves
+it. An app that reads no answer stopped that listener, and an app that ended
+no command made logd skip the next one, so an app could keep the lines about
+a Private Space in the log. The clear is now a call of ILogd, which only the
+system server may find. The text command and its parser are gone.
+
+Doors: the clear has one entry, LogdNativeService::clearUids; it refuses every
+ caller but the system server.
+Consumers: approve and decline stay oneway (LogcatManagerService:548-575 and
+ LogcatManagerServiceTest); LogReader::onDataAvailable registers the service as
+ before; main registers it at the start and after a restart of the service
+ manager, on the main thread, which only waited; ClearUids is called by the
+ service only; ToUidRanges by clearUids only.
+Same pattern: reinit goes through the command socket too, but clears nothing.
+Kept: no new field outlives logd; the service object holds the two pointers
+ that live as long as logd.
+Failures: no service manager: the main thread waits; a wrong range or log
+ number: nothing is cleared and the answer is false.
+States: before the service manager runs there is no service, and the system
+ server tries again; in recovery there is none at all.
+Not run: main and LogReader are compiled against the headers of the tree, but
+ no test on the host reaches them.
+---
+ logd/ClearUidsTest.cpp            |  9 +++++----
+ logd/CommandListener.cpp          | 19 -------------------
+ logd/CommandListener.h            |  1 -
+ logd/LogReader.cpp                | 10 +++++-----
+ logd/LogReader.h                  |  3 +++
+ logd/LogdNativeService.cpp        | 23 ++++++++++++++++++++++-
+ logd/LogdNativeService.h          |  8 +++++++-
+ logd/UidRanges.h                  | 29 ++++++++++++++---------------
+ logd/binder/android/os/ILogd.aidl | 16 +++++++++++++---
+ logd/main.cpp                     | 12 +++++++++---
+ 10 files changed, 78 insertions(+), 52 deletions(-)
+
+diff --git a/logd/ClearUidsTest.cpp b/logd/ClearUidsTest.cpp
+index 21d42f4..e1fa628 100644
+--- a/logd/ClearUidsTest.cpp
++++ b/logd/ClearUidsTest.cpp
+@@ -231,7 +231,7 @@ TEST(ClearUids, TheTotalsStayInStepWithTheLines) {
+ 
+ TEST(UidRanges, ReadsRangesAndRefusesTheRest) {
+     UidRanges ranges;
+-    EXPECT_TRUE(ParseUidRanges("0-10122,10124-4294967295", &ranges));
++    EXPECT_TRUE(ToUidRanges({0, 10122, 10124, -1}, &ranges));
+     EXPECT_EQ((UidRanges{{0, 10122}, {10124, UINT32_MAX}}), ranges);
+     EXPECT_TRUE(ContainsUid(ranges, 0));
+     EXPECT_TRUE(ContainsUid(ranges, 10122));
+@@ -239,9 +239,10 @@ TEST(UidRanges, ReadsRangesAndRefusesTheRest) {
+     EXPECT_TRUE(ContainsUid(ranges, 10124));
+     EXPECT_TRUE(ContainsUid(ranges, UINT32_MAX));
+ 
+-    for (const char* wrong : {"", ",", "1", "1-", "-1", "2-1", "1-2,", "1-2-3", "a-b", "-1-5", "1-4294967296"}) {
++    const std::vector<std::vector<int32_t>> all_wrong = {{}, {1}, {1, 2, 3}, {2, 1}, {-1, 5}, {0, 1, 5, 4}};
++    for (const auto& wrong : all_wrong) {
+         ranges = {{7, 7}};
+-        EXPECT_FALSE(ParseUidRanges(wrong, &ranges)) << wrong;
+-        EXPECT_TRUE(ranges.empty()) << wrong;
++        EXPECT_FALSE(ToUidRanges(wrong, &ranges));
++        EXPECT_TRUE(ranges.empty());
+     }
+ }
+diff --git a/logd/CommandListener.cpp b/logd/CommandListener.cpp
+index 543cef6..12bb659 100644
+--- a/logd/CommandListener.cpp
++++ b/logd/CommandListener.cpp
+@@ -45,7 +45,6 @@ CommandListener::CommandListener(LogBuffer* buf, LogTags* tags, PruneList* prune
+                                  LogStatistics* stats)
+     : FrameworkListener(getLogSocket()), buf_(buf), tags_(tags), prune_(prune), stats_(stats) {
+     registerCmd(new ClearCmd(this));
+-    registerCmd(new ClearUidsCmd(this));
+     registerCmd(new GetBufSizeCmd(this));
+     registerCmd(new SetBufSizeCmd(this));
+     registerCmd(new GetBufSizeReadableCmd(this));
+@@ -96,24 +95,6 @@ int CommandListener::ClearCmd::runCommand(SocketClient* cli, int argc, char** ar
+     });
+ }
+ 
+-// ObliviOS (ADR-544): "clearUids <log id> <first uid>-<last uid>[,<first uid>-<last uid>...]"
+-int CommandListener::ClearUidsCmd::runCommand(SocketClient* cli, int argc, char** argv) {
+-    if (!clientHasLogCredentials(cli)) {
+-        cli->sendMsg("Permission Denied");
+-        return 0;
+-    }
+-
+-    UidRanges ranges;
+-    if (argc != 3 || !ParseUidRanges(argv[2], &ranges)) {
+-        cli->sendMsg("Range Error");
+-        return 0;
+-    }
+-
+-    return LogIdCommand(cli, argc, argv, [&](log_id_t id) {
+-        cli->sendMsg(buf()->ClearUids(id, ranges) ? "success" : "busy");
+-    });
+-}
+-
+ template <typename F>
+ static int LogSizeCommand(SocketClient* cli, int argc, char** argv, F&& size_function) {
+     return LogIdCommand(cli, argc, argv, [&](log_id_t log_id) {
+diff --git a/logd/CommandListener.h b/logd/CommandListener.h
+index af71204..8e12634 100644
+--- a/logd/CommandListener.h
++++ b/logd/CommandListener.h
+@@ -55,7 +55,6 @@ class CommandListener : public FrameworkListener {
+     }
+ 
+     LogCmd(Clear, clear);
+-    LogCmd(ClearUids, clearUids);
+     LogCmd(GetBufSize, getLogSize);
+     LogCmd(SetBufSize, setLogSize);
+     LogCmd(GetBufSizeReadable, getLogSizeReadable);
+diff --git a/logd/LogReader.cpp b/logd/LogReader.cpp
+index de0e64a..813003b 100644
+--- a/logd/LogReader.cpp
++++ b/logd/LogReader.cpp
+@@ -53,8 +53,8 @@ static std::string SocketClientToName(SocketClient* client) {
+     return android::base::StringPrintf("pid %d, fd %d", client->getPid(), client->getSocket());
+ }
+ 
+-static bool InitLogdBinderServiceStatus(LogReaderList* reader_list) {
+-    sp<LogdNativeService> service = new LogdNativeService(reader_list);
++bool LogReader::AddBinderService() {
++    sp<LogdNativeService> service = new LogdNativeService(reader_list_, log_buffer_);
+     auto service_status = defaultServiceManager()->addService(String16("logd"), service);
+     if (service_status != android::OK) {
+         LOG(ERROR) << "Failed to add logd binder service.";
+@@ -66,8 +66,8 @@ static bool InitLogdBinderServiceStatus(LogReaderList* reader_list) {
+     return true;
+ }
+ 
+-static bool GetLogdBinderServiceStatus(LogReaderList* reader_list) {
+-    static bool service_status = InitLogdBinderServiceStatus(reader_list);
++static bool GetLogdBinderServiceStatus(LogReader* reader) {
++    static bool service_status = reader->AddBinderService();
+     return service_status;
+ }
+ 
+@@ -261,7 +261,7 @@ bool LogReader::onDataAvailable(SocketClient* cli) {
+         only_read_event_logs) {
+         reader_list_->AddAndRunThread(std::move(entry));
+     } else {
+-        if (GetLogdBinderServiceStatus(reader_list_)) {
++        if (GetLogdBinderServiceStatus(this)) {
+             reader_list_->AddPendingThread(std::move(entry));
+         } else {
+             // The logd binder service is not available, we are not able to
+diff --git a/logd/LogReader.h b/logd/LogReader.h
+index a4e52c4..ff0f8fd 100644
+--- a/logd/LogReader.h
++++ b/logd/LogReader.h
+@@ -26,6 +26,9 @@ class LogReader : public SocketListener {
+   public:
+     explicit LogReader(LogBuffer* logbuf, LogReaderList* reader_list);
+ 
++    // Gives the service manager the Binder service of logd, and starts the threads that serve it.
++    bool AddBinderService();
++
+   protected:
+     virtual bool onDataAvailable(SocketClient* cli);
+ 
+diff --git a/logd/LogdNativeService.cpp b/logd/LogdNativeService.cpp
+index a806886..9295dac 100644
+--- a/logd/LogdNativeService.cpp
++++ b/logd/LogdNativeService.cpp
+@@ -17,8 +17,14 @@
+ #include "LogdNativeService.h"
+ 
+ #include <android-base/logging.h>
++#include <binder/IPCThreadState.h>
++#include <private/android_filesystem_config.h>
++
++#include "UidRanges.h"
++
++LogdNativeService::LogdNativeService(LogReaderList* reader_list, LogBuffer* log_buffer)
++    : reader_list_(reader_list), log_buffer_(log_buffer) {}
+ 
+-LogdNativeService::LogdNativeService(LogReaderList* reader_list) : reader_list_(reader_list) {}
+ android::binder::Status LogdNativeService::approve(int32_t uid, int32_t gid, int32_t pid,
+                                                    int32_t fd) {
+     reader_list_->HandlePendingThread(uid, gid, pid, fd, true);
+@@ -30,3 +36,18 @@ android::binder::Status LogdNativeService::decline(int32_t uid, int32_t gid, int
+     reader_list_->HandlePendingThread(uid, gid, pid, fd, false);
+     return android::binder::Status::ok();
+ }
++
++// ObliviOS (ADR-544)
++android::binder::Status LogdNativeService::clearUids(int32_t log_id,
++                                                     const std::vector<int32_t>& uid_ranges,
++                                                     bool* cleared) {
++    *cleared = false;
++    if (android::IPCThreadState::self()->getCallingUid() != AID_SYSTEM) {
++        return android::binder::Status::fromExceptionCode(android::binder::Status::EX_SECURITY);
++    }
++    UidRanges ranges;
++    if (log_id >= LOG_ID_MIN && log_id < LOG_ID_MAX && ToUidRanges(uid_ranges, &ranges)) {
++        *cleared = log_buffer_->ClearUids(static_cast<log_id_t>(log_id), ranges);
++    }
++    return android::binder::Status::ok();
++}
+diff --git a/logd/LogdNativeService.h b/logd/LogdNativeService.h
+index 07e28c1..26a7490 100644
+--- a/logd/LogdNativeService.h
++++ b/logd/LogdNativeService.h
+@@ -16,16 +16,22 @@
+ 
+ #pragma once
+ 
++#include <vector>
++
++#include "LogBuffer.h"
+ #include "LogReaderList.h"
+ #include "android/os/BnLogd.h"
+ 
+ class LogdNativeService : public android::os::BnLogd {
+   public:
+-    LogdNativeService(LogReaderList* reader_list);
++    LogdNativeService(LogReaderList* reader_list, LogBuffer* log_buffer);
+ 
+     android::binder::Status approve(int32_t, int32_t, int32_t, int32_t);
+     android::binder::Status decline(int32_t, int32_t, int32_t, int32_t);
++    android::binder::Status clearUids(int32_t log_id, const std::vector<int32_t>& uid_ranges,
++                                      bool* cleared);
+ 
+   private:
+     LogReaderList* reader_list_;
++    LogBuffer* log_buffer_;
+ };
+diff --git a/logd/UidRanges.h b/logd/UidRanges.h
+index 2751883..1aece6f 100644
+--- a/logd/UidRanges.h
++++ b/logd/UidRanges.h
+@@ -1,15 +1,12 @@
+ #pragma once
+ 
++#include <stdint.h>
+ #include <sys/types.h>
+ 
+ #include <algorithm>
+-#include <string>
+ #include <utility>
+ #include <vector>
+ 
+-#include <android-base/parseint.h>
+-#include <android-base/strings.h>
+-
+ // ObliviOS (ADR-544): the uids of which ClearUids() takes the lines out; both ends are included.
+ using UidRanges = std::vector<std::pair<uid_t, uid_t>>;
+ 
+@@ -19,20 +16,22 @@ inline bool ContainsUid(const UidRanges& ranges, uid_t uid) {
+     });
+ }
+ 
+-// Reads "0-10122,10124-10130". Anything else leaves |ranges| empty and gives false.
+-inline bool ParseUidRanges(const std::string& text, UidRanges* ranges) {
++// Reads the first and the last uid of each range, one range after another. Anything else leaves
++// |ranges| empty and gives false. A uid has 32 bits, so the highest ones come as negative numbers.
++inline bool ToUidRanges(const std::vector<int32_t>& ends, UidRanges* ranges) {
+     ranges->clear();
+-    UidRanges parsed;
+-    for (const auto& part : android::base::Split(text, ",")) {
+-        const auto ends = android::base::Split(part, "-");
+-        uid_t first;
+-        uid_t last;
+-        if (ends.size() != 2 || !android::base::ParseUint(ends[0], &first) ||
+-            !android::base::ParseUint(ends[1], &last) || first > last) {
++    if (ends.empty() || ends.size() % 2 != 0) {
++        return false;
++    }
++    UidRanges read;
++    for (size_t i = 0; i < ends.size(); i += 2) {
++        const auto first = static_cast<uid_t>(ends[i]);
++        const auto last = static_cast<uid_t>(ends[i + 1]);
++        if (first > last) {
+             return false;
+         }
+-        parsed.emplace_back(first, last);
++        read.emplace_back(first, last);
+     }
+-    *ranges = std::move(parsed);
++    *ranges = std::move(read);
+     return true;
+ }
+diff --git a/logd/binder/android/os/ILogd.aidl b/logd/binder/android/os/ILogd.aidl
+index c47e698..5aec1ef 100644
+--- a/logd/binder/android/os/ILogd.aidl
++++ b/logd/binder/android/os/ILogd.aidl
+@@ -17,7 +17,7 @@
+ package android.os;
+ 
+ /** @hide */
+-oneway interface ILogd {
++interface ILogd {
+     /**
+      * The function is called by LogcatManagerService on system_server
+      * to approve the privileged log data access request.
+@@ -27,7 +27,7 @@ oneway interface ILogd {
+      * @param pid The PID of client who makes the request.
+      * @param fd  The FD (Socket) of client who makes the request.
+      */
+-    void approve(in int uid, in int gid, in int pid, in int fd);
++    oneway void approve(in int uid, in int gid, in int pid, in int fd);
+ 
+     /**
+      * The function is called by LogcatManagerService on system_server
+@@ -38,5 +38,15 @@ oneway interface ILogd {
+      * @param pid The PID of client who makes the request.
+      * @param fd  The FD (Socket) of client who makes the request.
+      */
+-    void decline(in int uid, in int gid, in int pid, in int fd);
++    oneway void decline(in int uid, in int gid, in int pid, in int fd);
++
++    /**
++     * ObliviOS (ADR-544): takes the lines of the given uids out of one log, for a Private Space that
++     * locks. It is here and not on logd's command socket, which any app can block.
++     *
++     * @param logId The number of the log, such as 0 for main.
++     * @param uidRanges The first and the last uid of each range, one range after another.
++     * @return whether the lines are gone.
++     */
++    boolean clearUids(int logId, in int[] uidRanges);
+ }
+diff --git a/logd/main.cpp b/logd/main.cpp
+index e37104c..0dc4b18 100644
+--- a/logd/main.cpp
++++ b/logd/main.cpp
+@@ -64,6 +64,7 @@
+ using android::base::GetBoolProperty;
+ using android::base::GetProperty;
+ using android::base::SetProperty;
++using android::base::WaitForProperty;
+ 
+ #define KMSG_PRIORITY(PRI)                                 \
+     '<', '0' + LOG_MAKEPRI(LOG_DAEMON, LOG_PRI(PRI)) / 10, \
+@@ -304,7 +305,12 @@ int main(int argc, char* argv[]) {
+ 
+     TrustyLog::create(log_buffer);
+ 
+-    TEMP_FAILURE_RETRY(pause());
+-
+-    return EXIT_SUCCESS;
++    // ObliviOS (ADR-544): the system server clears lines through the Binder service, so it is there
++    // without a reader that asks for it, and again after a restart of the service manager. In
++    // recovery there is no service manager, and this waits for ever.
++    while (true) {
++        WaitForProperty("servicemanager.ready", "true");
++        reader->AddBinderService();
++        WaitForProperty("servicemanager.ready", "false");
++    }
+ }

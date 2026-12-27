@@ -1,0 +1,110 @@
+From 0321ef7b7e9c055ba0c8eb1f3d40556a08e16087 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 17:55:26 +0100
+Subject: [PATCH] security: keep one privacy dialog, and close that one at a
+ lock (PS-REV-148)
+
+Two quick taps on the privacy chip showed two dialogs, and the dismissal of
+either one made the controller forget the other, which a lock then left on the
+screen with the names of apps of the space. The older dialog goes before the
+new one shows, and a dismissal only forgets its own dialog.
+
+Consumers: showDialog by HeaderPrivacyIconsController and
+ PrivacyChipInteractor; dismissDialog by showDialog, startActivity and the
+ profiles callback; onDialogDismissed by onStop of both delegates.
+Same pattern: both controllers are changed alike.
+Kept: dismissListeners, on the main thread only, in memory; onStop of a dialog
+ removes its entry.
+Failures: none new.
+States: in V2 a dialog that is dismissed while it still opens goes at the end
+ of that animation, as before.
+Run: PrivacyDialogWalkTest, 1000 walks for each controller; it fails without
+ this change.
+---
+ .../privacy/PrivacyDialogController.kt        | 18 ++++++++++++---
+ .../privacy/PrivacyDialogControllerV2.kt      | 23 ++++++++++++++-----
+ 2 files changed, 32 insertions(+), 9 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogController.kt b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogController.kt
+index 23b1499..aca428c 100644
+--- a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogController.kt
++++ b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogController.kt
+@@ -91,11 +91,19 @@ constructor(
+         userTracker.addCallback(profilesCallback, uiExecutor)
+     }
+ 
+-    private val onDialogDismissed = object : PrivacyDialogDelegate.OnDialogDismissed {
++    /** One for each dialog that is not dismissed yet: the delegate holds its listener weakly. */
++    private val dismissListeners = mutableSetOf<DismissListener>()
++
++    private inner class DismissListener(private val of: Dialog) :
++        PrivacyDialogDelegate.OnDialogDismissed {
+         override fun onDialogDismissed() {
+             privacyLogger.logPrivacyDialogDismissed()
+             uiEventLogger.log(PrivacyDialogEvent.PRIVACY_DIALOG_DISMISSED)
+-            dialog = null
++            dismissListeners.remove(this)
++            // ObliviOS (ADR-542): a newer dialog stays known, so that a lock can close it.
++            if (dialog === of) {
++                dialog = null
++            }
+         }
+     }
+ 
+@@ -240,7 +248,11 @@ constructor(
+                     val delegate = privacyDialogDelegateFactory.create(context, elements, this::startActivity)
+                     val d = delegate.createDialog()
+                     d.setShowForAllUsers(true)
+-                    delegate.addOnDismissListener(onDialogDismissed)
++                    // ObliviOS (ADR-542): of two quick taps, only the last dialog stays.
++                    dismissDialog()
++                    val listener = DismissListener(d)
++                    dismissListeners.add(listener)
++                    delegate.addOnDismissListener(listener)
+                     d.show()
+                     privacyLogger.logShowDialogContents(elements)
+                     dialog = d
+diff --git a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogControllerV2.kt b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogControllerV2.kt
+index 9366759..da0defe 100644
+--- a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogControllerV2.kt
++++ b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogControllerV2.kt
+@@ -97,14 +97,21 @@ constructor(
+         userTracker.addCallback(profilesCallback, uiExecutor)
+     }
+ 
+-    private val onDialogDismissed =
+-        object : PrivacyDialogDelegateV2.OnDialogDismissed {
+-            override fun onDialogDismissed() {
+-                privacyLogger.logPrivacyDialogDismissed()
+-                uiEventLogger.log(PrivacyDialogEvent.PRIVACY_DIALOG_DISMISSED)
++    /** One for each dialog that is not dismissed yet: the delegate holds its listener weakly. */
++    private val dismissListeners = mutableSetOf<DismissListener>()
++
++    private inner class DismissListener(private val of: Dialog) :
++        PrivacyDialogDelegateV2.OnDialogDismissed {
++        override fun onDialogDismissed() {
++            privacyLogger.logPrivacyDialogDismissed()
++            uiEventLogger.log(PrivacyDialogEvent.PRIVACY_DIALOG_DISMISSED)
++            dismissListeners.remove(this)
++            // ObliviOS (ADR-542): a newer dialog stays known, so that a lock can close it.
++            if (dialog === of) {
+                 dialog = null
+             }
+         }
++    }
+ 
+     @WorkerThread
+     private fun closeApp(packageName: String, userId: Int) {
+@@ -277,7 +284,11 @@ constructor(
+                         )
+                     val d = delegate.createDialog()
+                     d.setShowForAllUsers(true)
+-                    delegate.addOnDismissListener(onDialogDismissed)
++                    // ObliviOS (ADR-542): of two quick taps, only the last dialog stays.
++                    dismissDialog()
++                    val listener = DismissListener(d)
++                    dismissListeners.add(listener)
++                    delegate.addOnDismissListener(listener)
+                     if (privacyChip != null) {
+                         val controller = getPrivacyDialogController(privacyChip)
+                         if (controller == null) {

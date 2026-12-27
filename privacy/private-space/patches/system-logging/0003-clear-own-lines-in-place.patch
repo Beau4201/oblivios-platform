@@ -1,0 +1,120 @@
+From cfd8efd7f54b9a7906663fc88b92042a704e3f43 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 17:46:23 +0100
+Subject: [PATCH] security: an app that clears its own log lines finds no trace
+ of a lock (PS-REV-143)
+
+The clear of an app wrote the lines that stay into new chunks. Those were
+smaller when the system had cleared before, so the own lines of another app
+of the same maker lived longer, and the two learned that a space had locked.
+The clear of an app now takes its lines out in place, like the clear at a
+lock, and both leave the size as it was.
+
+Consumers: UidClear is called by Clear for a uid other than 0 (CommandListener,
+ ClearCmd); RemoveFromChunk by UidClear and ClearUids; the wake-up of waiting
+ readers stays in UidClear.
+Same pattern: Clear for uid 0 drops whole chunks, only for a caller that may
+ read the whole log. ClearLogsByUid is left to the tests of upstream.
+Kept: no new field. The service_status in LogReader.cpp of the commit before is
+ the one of upstream: whether the first registration worked.
+Failures: none; nothing here can fail halfway, all of it runs under logd_lock.
+States: an app that clears no longer makes room in the log; its lines count
+ until the chunk is pruned.
+---
+ logd/ClearUidsTest.cpp       | 29 +++++++++++++++++++++++++++++
+ logd/SerializedLogBuffer.cpp | 21 +++++++++++++++------
+ logd/SerializedLogBuffer.h   |  2 ++
+ 3 files changed, 46 insertions(+), 6 deletions(-)
+
+diff --git a/logd/ClearUidsTest.cpp b/logd/ClearUidsTest.cpp
+index e1fa628..a8af157 100644
+--- a/logd/ClearUidsTest.cpp
++++ b/logd/ClearUidsTest.cpp
+@@ -143,6 +143,35 @@ TEST(ClearUids, AnAppCannotTellFromTheAgeOfItsLinesOrTheSize) {
+     EXPECT_GT(pruned, 4u) << "the run has to go round the buffer";
+ }
+ 
++// An app may clear its own lines. Another app of the same maker cannot tell from the age of its lines
++// after that whether the system has cleared before (PS-REV-143).
++TEST(ClearUids, AnAppThatClearsItselfFindsNothingOut) {
++    constexpr uid_t kOtherApp = kApp + 1;
++    const UidRanges all_but_both = {{0, kApp - 1}, {kOtherApp + 1, UINT32_MAX}};
++    Phone cleared;
++    Phone untouched;
++    Write(cleared, 0, 400);
++    Write(untouched, 0, 400);
++
++    ASSERT_TRUE(cleared.buffer.ClearUids(LOG_ID_MAIN, all_but_both));
++
++    size_t other = 0;
++    for (int i = 400; i < 1400; ++i) {
++        for (Phone* phone : {&cleared, &untouched}) {
++            phone->Log(kOtherApp, "line of the other app " + std::to_string(i));
++            if (i % 50 == 0) {
++                ASSERT_TRUE(phone->buffer.Clear(LOG_ID_MAIN, kOtherApp));
++                ASSERT_TRUE(phone->Read(kOtherApp, false).empty()) << "its lines are still there";
++            }
++            Write(*phone, i, i + 1);
++        }
++        ASSERT_NEAR(untouched.Used(), cleared.Used(), untouched.Used() / 40)
++                << "the size differs after line " << i;
++        other += untouched.Read(kApp, false) != cleared.Read(kApp, false);
++    }
++    EXPECT_LE(other, 3u) << "the age of the lines tells of the clear";
++}
++
+ // Whole chunks hold nothing of the app: they become empty, and a reader goes on behind them.
+ TEST(ClearUids, AReaderGoesOnBehindAnEmptiedChunk) {
+     Phone phone;
+diff --git a/logd/SerializedLogBuffer.cpp b/logd/SerializedLogBuffer.cpp
+index e5e7c34..1798a51 100644
+--- a/logd/SerializedLogBuffer.cpp
++++ b/logd/SerializedLogBuffer.cpp
+@@ -240,7 +240,20 @@ void SerializedLogBuffer::UidClear(log_id_t log_id, uid_t uid) {
+             reader_thread->TriggerReader();
+         }
+     }
+-    ClearLogsByUid(logs_[log_id], uid, max_size_[log_id], log_id, stats_);
++    // ObliviOS (ADR-544): in place, and not with ClearLogsByUid(). That builds new chunks, which are
++    // smaller when ClearUids() has run before, and an app that clears itself would learn of it.
++    for (auto& chunk : logs_[log_id]) {
++        RemoveFromChunk(log_id, chunk, {{uid, uid}});
++    }
++}
++
++void SerializedLogBuffer::RemoveFromChunk(log_id_t log_id, SerializedLogChunk& chunk,
++                                          const UidRanges& ranges) {
++    // The readers find their place again by the sequence number, see Prune().
++    chunk.NotifyReadersOfPrune(log_id);
++    chunk.RemoveEntries(ranges, [&](const SerializedLogEntry& entry) {
++        stats_->Subtract(entry.ToLogStatisticsElement(log_id));
++    });
+ }
+ 
+ std::unique_ptr<FlushToState> SerializedLogBuffer::CreateFlushToState(uint64_t start,
+@@ -315,11 +328,7 @@ bool SerializedLogBuffer::Clear(log_id_t id, uid_t uid) {
+ bool SerializedLogBuffer::ClearUids(log_id_t id, const UidRanges& ranges) {
+     auto lock = std::lock_guard{logd_lock};
+     for (auto& chunk : logs_[id]) {
+-        // The readers find their place again by the sequence number, see Prune().
+-        chunk.NotifyReadersOfPrune(id);
+-        chunk.RemoveEntries(ranges, [&](const SerializedLogEntry& entry) {
+-            stats_->Subtract(entry.ToLogStatisticsElement(id));
+-        });
++        RemoveFromChunk(id, chunk, ranges);
+     }
+     return true;
+ }
+diff --git a/logd/SerializedLogBuffer.h b/logd/SerializedLogBuffer.h
+index c809d15..674a217 100644
+--- a/logd/SerializedLogBuffer.h
++++ b/logd/SerializedLogBuffer.h
+@@ -63,6 +63,8 @@ class SerializedLogBuffer final : public LogBuffer {
+     void MaybePrune(log_id_t log_id) REQUIRES(logd_lock);
+     void Prune(log_id_t log_id, size_t bytes_to_free) REQUIRES(logd_lock);
+     void UidClear(log_id_t log_id, uid_t uid) REQUIRES(logd_lock);
++    void RemoveFromChunk(log_id_t log_id, SerializedLogChunk& chunk, const UidRanges& ranges)
++            REQUIRES(logd_lock);
+     void RemoveChunkFromStats(log_id_t log_id, SerializedLogChunk& chunk) REQUIRES(logd_lock);
+     size_t GetSizeUsed(log_id_t id) REQUIRES(logd_lock);
+ 

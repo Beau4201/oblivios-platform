@@ -1,0 +1,60 @@
+From f74ef9026360ecc88afadebba7eaa5aebf46d028 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 17:50:09 +0100
+Subject: [PATCH] fix: keep the lines of the home app of another user at a lock
+ (PS-REV-147)
+
+The clear took the lines of the home app of every user, but only the home app
+of the parent knows the apps of a space. The home app of another user could
+learn from the gap that a space had locked. Only for a space that is gone, of
+which the parent is not known, the home app of every user still loses them.
+
+Consumers: keptUids is called by forgetNow only, for a clear and for a retry.
+ The other methods named schedule or forget that a search lists belong to other
+ classes; none of them reaches SystemLogs.
+Same pattern: installed apps of other users kept their lines already.
+Kept: no field.
+Failures: a user without a home app gives null and loses nothing.
+States: a home app that was changed while the space was open counts as an
+ installed app from then on, and what it wrote before stays: open, ADR-544.
+Run: SpaceLogServiceTest, everyUserAndEveryKindOfApp.
+---
+ .../core/java/com/android/server/am/SystemLogs.java   | 11 +++++++----
+ 1 file changed, 7 insertions(+), 4 deletions(-)
+
+diff --git a/services/core/java/com/android/server/am/SystemLogs.java b/services/core/java/com/android/server/am/SystemLogs.java
+index f60380f..54f1558 100644
+--- a/services/core/java/com/android/server/am/SystemLogs.java
++++ b/services/core/java/com/android/server/am/SystemLogs.java
+@@ -96,7 +96,7 @@ public final class SystemLogs {
+             closeViewer(parentUserId);
+         }
+         boolean cleared = true;
+-        final int[] ranges = rangesToClear(keptUids(spaceUserId));
++        final int[] ranges = rangesToClear(keptUids(parentUserId, spaceUserId));
+         for (int logId : LOG_IDS) {
+             cleared &= mLogd.clearUids(logId, ranges);
+         }
+@@ -112,7 +112,7 @@ public final class SystemLogs {
+ 
+     /** The uids whose lines stay, as first and last uid. */
+     @VisibleForTesting
+-    static TreeMap<Long, Long> keptUids(@UserIdInt int spaceUserId) {
++    static TreeMap<Long, Long> keptUids(@UserIdInt int parentUserId, @UserIdInt int spaceUserId) {
+         final PackageManagerInternal packages =
+                 LocalServices.getService(PackageManagerInternal.class);
+         final TreeMap<Long, Long> kept = new TreeMap<>();
+@@ -120,8 +120,11 @@ public final class SystemLogs {
+             if (user.id == spaceUserId) {
+                 continue;
+             }
+-            // The launcher knows the apps of the space, so what it writes can name them.
+-            final ComponentName home = packages.getDefaultHomeActivity(user.id);
++            // The launcher of the parent knows the apps of the space, so what it writes can name
++            // them. Of a space that is gone the parent is not known.
++            final ComponentName home =
++                    user.id == parentUserId || spaceUserId == UserHandle.USER_NULL
++                            ? packages.getDefaultHomeActivity(user.id) : null;
+             final List<ApplicationInfo> apps = packages.getInstalledApplicationsCrossUser(
+                     PackageManager.MATCH_DISABLED_COMPONENTS
+                             | PackageManager.MATCH_DIRECT_BOOT_AWARE

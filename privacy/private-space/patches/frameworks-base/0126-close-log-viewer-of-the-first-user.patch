@@ -1,0 +1,110 @@
+From 9fbe37d65ec53e53412b1bda64bfcb1ecb7409a2 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sun, 27 Dec 2026 17:48:40 +0100
+Subject: [PATCH] security: close the log viewer of the first user for every
+ space (PS-REV-146)
+
+Only the pages of the parent of a space were closed. A secondary user can have
+a Private Space too, and only the first user can open the whole log, so a page
+there kept the names of the apps of that space after the lock. Both are closed
+now.
+
+Consumers: forgetNow by schedule (two posts) and by itself for a retry;
+ schedule by forget; forget by forgetSystemLogs (UserController), and by
+ forgetSpacesAfterRuntimeRestart and removeUserState (UserManagerService),
+ which pass profileGroupId, the parent. closeViewer also by closeLogViewer at
+ the unlock of a user.
+Same pattern: the clear of the lines covers all users already.
+Kept: no field.
+Failures: none new; the pages close before logd is asked, also in a retry.
+States: a page opened between the two clears is closed by the second.
+Run: everyUserAndEveryKindOfApp of SpaceLogServiceTest names no viewer any more.
+---
+ .../com/android/server/am/SystemLogs.java     | 26 +++++++++++--------
+ .../com/android/server/am/SystemLogsTest.java |  7 +++--
+ 2 files changed, 20 insertions(+), 13 deletions(-)
+
+diff --git a/services/core/java/com/android/server/am/SystemLogs.java b/services/core/java/com/android/server/am/SystemLogs.java
+index 0543eea..f60380f 100644
+--- a/services/core/java/com/android/server/am/SystemLogs.java
++++ b/services/core/java/com/android/server/am/SystemLogs.java
+@@ -26,8 +26,8 @@ import java.util.TreeMap;
+ 
+ /**
+  * ObliviOS (ADR-542, ADR-544): takes the lines about a Private Space out of the system log when the
+- * space has stopped or was removed, or the system server started again. The log names each app that starts or stops, of every user, and
+- * the owner of the phone can read all of it in Settings.
++ * space has stopped or was removed, or the system server started again. The log names each app that
++ * starts or stops, of every user, and the owner of the phone can read all of it in Settings.
+  *
+  * <p>What the system and the space wrote goes. The lines of the apps that the owner installed stay:
+  * such an app can read its own lines, and would learn from a gap that a space exists and has locked.
+@@ -68,12 +68,12 @@ public final class SystemLogs {
+      * Closes the pages of the log viewer, which keep what they have read, and clears the log: now,
+      * and once more for the late lines and for a page that was opened in between.
+      *
+-     * @param viewerUserId the user that can read the whole log
++     * @param parentUserId the user that the Private Space belongs to
+      * @param spaceUserId the Private Space, or USER_NULL for one that is gone
+      */
+-    public static void forget(@UserIdInt int viewerUserId, @UserIdInt int spaceUserId) {
++    public static void forget(@UserIdInt int parentUserId, @UserIdInt int spaceUserId) {
+         new SystemLogs(BackgroundThread.getHandler()::postDelayed, SystemLogs::clearThroughLogd)
+-                .schedule(viewerUserId, spaceUserId);
++                .schedule(parentUserId, spaceUserId);
+     }
+ 
+     /** Closes the pages of the log viewer of a user, also those that are only in recents. */
+@@ -83,14 +83,18 @@ public final class SystemLogs {
+     }
+ 
+     @VisibleForTesting
+-    void schedule(@UserIdInt int viewerUserId, @UserIdInt int spaceUserId) {
+-        mScheduler.postDelayed(() -> forgetNow(viewerUserId, spaceUserId, MAX_RETRIES), 0);
+-        mScheduler.postDelayed(() -> forgetNow(viewerUserId, spaceUserId, MAX_RETRIES),
++    void schedule(@UserIdInt int parentUserId, @UserIdInt int spaceUserId) {
++        mScheduler.postDelayed(() -> forgetNow(parentUserId, spaceUserId, MAX_RETRIES), 0);
++        mScheduler.postDelayed(() -> forgetNow(parentUserId, spaceUserId, MAX_RETRIES),
+                 LATE_LINES_DELAY_MS);
+     }
+ 
+-    private void forgetNow(@UserIdInt int viewerUserId, @UserIdInt int spaceUserId, int retries) {
+-        closeViewer(viewerUserId);
++    private void forgetNow(@UserIdInt int parentUserId, @UserIdInt int spaceUserId, int retries) {
++        // The first user can read the lines of all users, also about the space of another one.
++        closeViewer(UserHandle.USER_SYSTEM);
++        if (parentUserId != UserHandle.USER_SYSTEM) {
++            closeViewer(parentUserId);
++        }
+         boolean cleared = true;
+         final int[] ranges = rangesToClear(keptUids(spaceUserId));
+         for (int logId : LOG_IDS) {
+@@ -101,7 +105,7 @@ public final class SystemLogs {
+         }
+         Slog.e(TAG, "The log was not cleared, retries left: " + retries);
+         if (retries > 0) {
+-            mScheduler.postDelayed(() -> forgetNow(viewerUserId, spaceUserId, retries - 1),
++            mScheduler.postDelayed(() -> forgetNow(parentUserId, spaceUserId, retries - 1),
+                     RETRY_DELAY_MS);
+         }
+     }
+diff --git a/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java b/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java
+index 784a7ec..acb000b 100644
+--- a/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java
++++ b/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java
+@@ -128,10 +128,13 @@ public class SystemLogsTest {
+     }
+ 
+     @Test
+-    public void testForget_closesTheLogViewerOfTheParent() {
++    public void testForget_closesTheLogViewerOfTheParentAndTheFirstUser() {
+         mLogs.schedule(WORK, SPACE);
+         runPosted();
+-        verify(mTasks, times(2)).removeRecentTasksByPackageName(LogViewerApp.getPackageName(), WORK);
++        for (int user : new int[] {OWNER, WORK}) {
++            verify(mTasks, times(2)).removeRecentTasksByPackageName(
++                    LogViewerApp.getPackageName(), user);
++        }
+     }
+ 
+     // An app that the owner installed would learn from the gap that a space has locked (PS-REV-133).

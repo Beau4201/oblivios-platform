@@ -856,16 +856,16 @@ Callers that `selfcheck.py --verify` lists beyond the commit messages:
   `getSecondaryDexContainerFileUseInfo`, `isLoaderOtherApp`, `isPrimaryDexUsedByOtherApps` and
   `notifyDexContainersLoaded` are unchanged; a record that goes is made anew at the next load.
 
-## No app of a locked space on the owner's side (2026-12-27, ADR-542, `frameworks-base/0116`..`0118`, `packages-modules-permission/0001`..`0005`, `system-sepolicy/0001`)
+## No app of a locked space on the owner's side (2026-12-27, ADR-542, `frameworks-base/0116`..`0118`, `packages-modules-permission/0001`..`0005`)
 
-Base: `frameworks/base` `a238fd66a37e` with `0105` to `0115` applied, `packages/modules/Permission` `960b368b1c99`, `system/sepolicy`
-`0c0628e4f995`. `packages/modules/Permission` is a project that no patch of this package changed before. The rule and the
+Base: `frameworks/base` `a238fd66a37e` with `0105` to `0115` applied, `packages/modules/Permission` `960b368b1c99`.
+`packages/modules/Permission` is a project that no patch of this package changed before. The rule and the
 bounds are in ADR-542, the findings and what still tells of a space in
 `oblivios-foundation/docs/reviews/2026-12-27-private-space-names-audit.md`.
 
 | Patch | Finding | Change |
 | --- | --- | --- |
-| `0116-empty-log-when-a-space-stops`, `system-sepolicy/0001-let-system-server-clear-the-log` | `PS-REV-125` | `SystemLogs` (new) runs `logcat -c` over six buffers (replaced by `0119`) and closes the pages of the log viewer when a Private Space has stopped, and again 10 s later; the policy opens the control socket of `logd` to the system server |
+| `0116-empty-log-when-a-space-stops` | `PS-REV-125` | `SystemLogs` (new) runs `logcat -c` over six buffers (replaced by `0119`, and that by `0125`) and closes the pages of the log viewer when a Private Space has stopped, and again 10 s later |
 | `0117-keep-locked-space-out-of-active-apps` | `PS-REV-130` | Active apps neither counts nor lists a locked space, and an open dialog drops its apps |
 | `0118-keep-locked-space-out-of-recent-sensor-use` | `PS-REV-132` | `PermissionUsageHelper` gives no use of the microphone, camera or location by a locked space |
 | `packages-modules-permission/0001-keep-locked-space-out-of-unused-apps` | `PS-REV-126` | Each reader of the unused apps and of the data sharing notices filters what the live data kept (`ofShownUsers`) |
@@ -891,9 +891,8 @@ Checked on 2026-12-27, nothing landed and nothing run on an image:
   `PermissionUsageHelper.java` with 2 errors in base and head, a library that the class path of the script lacks:
   `typecheck: OK`. With planted errors `typecheck: FAILED`.
 - All changed files of `packages-modules-permission` with `kotlinc` and `javac` against the class path of the built module: 0 errors.
-- The policy rule put into the built `sepolicy_neverallows.checkpolicy.conf` of the emulator: `checkpolicy` ends with 0; with
-  `allow system_server logd:process ptrace` in its place it names two violated `neverallow` rules. Only the write to
-  `logd_socket` is new; the system server could connect to `logd` already.
+- A policy patch that opened the control socket of `logd` to the system server was part of this round. It was never landed and is
+  out of the package since `0125`.
 
 No run reaches: the clear of the real log, `onCountUnusedApps`, `DeviceStateAppFunctionService`, the filter of
 `SafetyLabelChangesJobService`, `AppDataSharingUpdatesViewModel`, the check of `0005` in `LocationAccessCheck` and the log lines of
@@ -906,7 +905,8 @@ was read; it answers for the user of its process only. The check of `0005` stand
 ### Repairs after the reading of that round (2026-12-27, ADR-544, `frameworks-base/0119`..`0124`, `packages-modules-permission/0006`..`0009`, `system-logging/0001`)
 
 Base: as above, and `system/logging` `cb7d51609c1b`, a project that no patch changed before. The findings are in the section
-"Delta review of the fix round" of the audit. No second reader has read these patches.
+"Delta review of the fix round" of the audit. A second reader found ten defects in them, which the next section repairs: land the
+two together, because `system-logging/0001` and `0119` alone leave the clear to any app that blocks the control socket of `logd`.
 
 | Patch | Finding | Change |
 | --- | --- | --- |
@@ -944,6 +944,64 @@ No run reaches: `clearUids` from the system server to the running `logd` through
 recents, a real crash of the system server, and the line of `SafetyLabelChangesJobService` for an app that is not found. They are
 steps of `PSP-036`.
 
+### Repairs after the second reading (2026-12-27, ADR-542, ADR-544, `frameworks-base/0125`..`0128`, `packages-modules-permission/0010`..`0012`, `system-logging/0002`..`0004`)
+
+Base: the patches above on the same heads. The findings are in the section "Delta review of the repairs" of the audit. No reader has
+read these patches.
+
+| Patch | Finding | Change |
+| --- | --- | --- |
+| `system-logging/0002-clear-lines-through-binder` | `PS-REV-144` | `ILogd.clearUids(logId, uidRanges)` in place of the text command, for the system server only. The policy of upstream lets it find and call the service already, and no app |
+| `system-logging/0003-clear-own-lines-in-place` | `PS-REV-143` | The clear that an app makes of its own lines leaves the size of the log as it was |
+| `system-logging/0004-share-the-lock-during-a-clear` | `PS-REV-145` | The clear takes the lock of the log for one chunk at a time |
+| `frameworks-base/0125-ask-logd-over-binder` | `PS-REV-142` | `SystemLogs` calls that service in place of the socket, whose connect had no time limit. Needs `system-logging/0002` |
+| `frameworks-base/0126-close-log-viewer-of-the-first-user` | `PS-REV-146` | The log viewer of user 0 closes too when the space of another user locks |
+| `frameworks-base/0127-keep-lines-of-other-home-apps` | `PS-REV-147` | Only the home app of the parent of the space loses its lines |
+| `frameworks-base/0128-keep-one-privacy-dialog` | `PS-REV-148` | Both privacy dialog controllers show one dialog at a time and forget only the one that closed |
+| `packages-modules-permission/0010-count-no-lock-as-an-answer` | `PS-REV-149` | A page that a permission request opened and that a lock closed counts as no answer and opens again. The dialogs about a restricted permission and about another device stay when a request opened them |
+| `packages-modules-permission/0011-name-no-app-that-goes-meanwhile` | `PS-REV-150` | Four log lines of three helpers name no app and no user |
+| `packages-modules-permission/0012-lose-no-location-notice` | `PS-REV-151` | The refresh of the notices takes the lock, and the file is replaced as a whole (`AtomicFile`) |
+
+Callers that `selfcheck.py --verify` lists beyond the commit messages:
+
+- `system-logging/0002`: `service_status` of `LogReader` is the one of upstream.
+- `0125`: `forgetSystemLogs` of `UserController`, `forgetSpacesAfterRuntimeRestart` and `removeUserState` of `UserManagerService` call
+  `SystemLogs.forget` as before, which calls `schedule`.
+- `0126`: `continueStartUserInternal`, `processScheduledStopOfBackgroundUser`, `rescheduleStopOfBackgroundUser`,
+  `scheduleAlarmToAutoLockPrivateSpace`, `getUserFile`, `getUserListFile` and `saveLogToFile` call a `schedule` or a file of
+  another class.
+- `0128`: `FgsManagerController` has a `showDialog` of its own; `getDefaultManageAppPermissionsIntent` is unchanged. Doors: the dialog
+  is shown by `showDialog` only.
+- `packages-modules-permission/0010`: `sendDirectlyToSettings` runs again for the same group and finds no callback. `isAllowButton`,
+  `onCreate`, `onPause`, `dispatchTouchEvent`, `onKeyDown`, `onKeyUp`, `onBackPressed`, `onSaveInstanceState`, `saveInstanceState`,
+  `onPermissionRationaleClicked`, `finishAfterTransition`, `onEnterAnimationComplete`, `onDestroy`, `autoGrantNotify`,
+  `shouldReturnPermissionState`, `isExpressiveDesignEnabled`, `logClickedButtons`, `logRequestedPermissionGroups` and the other
+  lifecycle callbacks of `PrivateSpacePages` (`onActivityPreCreated`, `onActivityCreated`, `onActivityResumed`, `onActivityPaused`,
+  `onActivityStopped`, `onActivitySaveInstanceState`, `onActivityPostSaveInstanceState`, `onActivityDestroyed`) are unchanged. The
+  session number of a request is in its saved state, so a request that the system makes again still finds its mark.
+- `packages-modules-permission/0011`: `updateAsync`, `setValue`, `onActive`, `onInactive`, `onPackageUpdate`, `onPermissionChange` and
+  `getSafetyLabelSharingPurposesForGroup` are unchanged. Doors: the log lines of the three helpers that the job calls; the values
+  that they give for a missing app stay.
+
+Checked on 2026-12-27, nothing landed and nothing run on an image:
+
+- `git apply --cached` in order, in an index of its own: `frameworks-base/0105` to `0128` on `a238fd66a37e`,
+  `packages-modules-permission/0001` to `0012` on `960b368b1c99` and `system-logging/0001` to `0004` on `cb7d51609c1b`. The changed
+  files are byte for byte the tested ones.
+- `run-names-of-the-locked-space-test.sh`: 22 of 22, in three processes side by side. `PermissionAppWalkTest` holds two walks
+  (`StateWalk`), 600 of the permission request and its pages and 400 of the notices, and the job of the safety labels with an app
+  that goes at each call to the package manager. On the code before `0010` to `0012` its four tests fail.
+- `run-logd-test.sh`: 58 of 58. `run-space-log-and-panel.sh`: `log` 8 of 8, `service` 4 of 4, `removed` 7 of 7.
+- `fails-before.py` for each finding: the test passes with its patch and fails without it (`proofs.tsv`). For `0003` and `0004` of
+  `system-logging` it needs `--keep logd/ClearUidsTest.cpp`: it does not take a `Test.cpp` for a test.
+- Mutation of `0010` and `0012`, one planted defect at a time: 15 of 15 make a test fail. One passed at first; the event
+  `END_REQUEST` of the walk is for it. The set is not kept as a script. For the other eight patches no
+  mutation run is recorded.
+- The changed classes are compiled by these runs against the jars of the emulator build; no type-check on the build server.
+
+No run reaches: a page that the system really starts again for the request, `logd` behind the policy of a running phone, and the time
+that an app waits during a clear. They are steps of `PSP-036` and `PSP-038`, the last one is not measured.
+
 ## Apply
 
 With no build running and clean build trees:
@@ -957,7 +1015,6 @@ git -C system/core am <path>/privacy/private-space/patches/system-core/00*.patch
 git -C packages/modules/DnsResolver am <path>/privacy/private-space/patches/packages-modules-DnsResolver/00*.patch
 git -C art am <path>/privacy/private-space/patches/art/00*.patch
 git -C packages/modules/Permission am <path>/privacy/private-space/patches/packages-modules-permission/00*.patch
-git -C system/sepolicy am <path>/privacy/private-space/patches/system-sepolicy/00*.patch
 git -C system/logging am <path>/privacy/private-space/patches/system-logging/00*.patch
 ```
 
