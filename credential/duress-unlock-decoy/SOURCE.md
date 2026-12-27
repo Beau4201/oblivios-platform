@@ -1385,7 +1385,7 @@ Written on 2026-12-27 on `packages/apps/Settings` `8d0d1ae0f238` in `.worktrees/
 
 | Patch | Row | Change | Checked |
 | --- | --- | --- | --- |
-| `packages-apps-settings/0075` | `DUR-187` | the set-up takes the SIM's country, else that of the mobile network (`getNetworkCountryIso`, which answers without a SIM), else the language's | `typecheck-decoy-setup.sh`: `head` exit 0, the control fails; `deviceCountryTakesTheNetworkWithoutSim` passes on the host and fails when the network is ignored; `aMailLoginHoldsTheAddressTheServerAndACopyOfThePassword` of the same class fails with and without the patch |
+| `packages-apps-settings/0075` | `DUR-187` | the set-up takes the SIM's country, else that of the mobile network (`getNetworkCountryIso`, which answers without a SIM), else the language's | `typecheck-decoy-setup.sh`: `head` exit 0, the control fails; `deviceCountryTakesTheNetworkWithoutSim` passes on the host and fails when the network is ignored; `aMailLoginHoldsTheAddressTheServerAndACopyOfThePassword` of the same class cannot run there, with or without the patch (`ClassFormatError`: `MailLogin` comes from a header jar) |
 | `packages-apps-settings/0076` | `DUR-188` | the no-content path gives the page's list an empty adapter; title and notice are the header of that list and were not drawn | the same type check; no test reaches the drawing; not run |
 
 ## Verification trail
