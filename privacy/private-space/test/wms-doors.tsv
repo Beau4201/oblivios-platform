@@ -1,0 +1,49 @@
+# entries (comma-separated), decision, text the body must hold (or -), why. Read by wms_doors.py.
+# The doors that brought the defects of this class: windows of another user (PS-REV-32, 79, 85, 90).
+local.isWindowOfUsers	gate	isWindowOfUsers(window, userIds)	the one rule for "a window of these users"
+local.hasVisibleWindowOfUsers	gate	isWindowOfUsers(w, userId	as above
+local.copyWindowSurfacesOfUsers	gate	isWindowOfUsers(w, userId	the capture that leaves out their windows and their keyboard
+local.isImeInputTargetOfUsers	nodata	-	a yes or no about users that the caller names
+local.getWindowOwnerUserId	caller	-	system_server only; the window's show user (PS-REV-32)
+local.hasVisiblePrivateSpaceWindow	caller	-	a flag for system_server, which refuses captures and gestures on it
+local.setPrivateSpaceAccessibilityClosed,local.setPrivateSpaceVisibilityChangedCallback	caller	-	sets or hears that flag
+local.computeWindowsForAccessibility,local.setWindowsForAccessibilityCallback,local.getAccessibilityController,local.getFocusedWindowToken,local.getFocusedWindowTokenFromWindowStates,local.getWindowName,local.getWindowFrame	caller	-	window facts for system_server; the accessibility layer leaves out closed spaces
+local.captureDisplay,local.createMirrorForDisplayContent	caller	-	pictures for system_server; the caller decides whose windows it may take
+local.requestAssistScreenshot,local.takeAssistScreenshot,local.takeContextualSearchScreenshot,local.showImeScreenshot	open	-	not read whether these pictures leave out an open space, its drawing by SystemUI included
+# Our hooks in the class.
+moveUserToForeground	gate	ami.onDecoySwitchApplied(newUserId)	ends only the switch to this user (REB-44)
+deferDecoyHomeStart,startDeferredDecoyHome,hasDeferredDecoyHome,isDecoyHomeDeferred	nodata	-	the deferred home start of the user that was switched to
+isSpaceWindow	gate	isPrivateProfileUser(task.mUserId)	a space's window by show user, owner uid and task
+isPrivateSpaceProtectedWindow	gate	isSpaceWindow(win)	which windows of a space hide overlays
+isExitSpacePage	gate	org.oblivios.exit	the pages of a space that run under user 0
+isKeyboardWindow	gate	TYPE_INPUT_METHOD	one test for every gate on the keyboard
+updateImeInputTargetUsersLocked,updateNonSystemOverlayWindowsVisibilityIfNeeded	nodata	-	keeps the two marks that the gates read
+relayoutWindow	nodata	-	the caller's own window; counts a shown keyboard
+# Permission or caller checks in the body, under another name.
+closeSystemDialogs	gate	checkCanCloseSystemDialogs	refuses other callers
+dump	gate	checkDumpPermission	DUMP
+refreshScreenCaptureDisabled	gate	MY_UID	system only
+onShellCommand	gate	enforceShellCommandUid	shell or root
+addKeyguardLockedStateListener,removeKeyguardLockedStateListener	gate	enforceSubscribeToKeyguardLockedStatePermission	permission
+requestAppKeyboardShortcuts,requestImeKeyboardShortcuts	gate	enforceRegisterWindowManagerListenersPermission	permission
+setInTouchMode,setInTouchModeOnAllDisplays	gate	hasTouchModePermission	refuses a caller without the focus or the permission
+requestEngagementControlState	gate	getUid() != callingUid	own windows only
+getPossibleDisplayInfo	gate	isCallerRecents	recents and system only
+# The caller's own window or token.
+addToSurfaceSyncGroup,markSurfaceSyncGroupReady,attachWindowContextToDisplayContent,openSession,transferTouchGesture,isCallerVirtualDeviceOwner,isWindowToken,registerTrustedPresentationListener,unregisterTrustedPresentationListener,onTransact	nodata	-	acts on the caller's own window, token or session
+# Display, rotation, insets, animation and hardware state.
+enableScreenIfNeeded,freezeRotation,thawRotation,updateRotation,watchRotation,removeRotationWatcher,registerProposedRotationListener,getDefaultDisplayRotation,getDisplayUserRotation,isDisplayRotationFrozen,isRotationFrozen,getAnimationScale,getAnimationScales,getCurrentAnimatorScale	nodata	-	rotation and animation state of the device
+getBaseDisplayDensity,getBaseDisplaySize,getInitialDisplayDensity,getInitialDisplaySize,getDisplayIdByUniqueId,getDisplayEngagementMode,getIgnoreOrientationRequest,getImeDisplayId,getDockedStackSide,getPreferredOptionsPanelGravity,getStableInsets,getWindowInsets,hasNavigationBar,isDisplayTrusted,isInTouchMode,getLetterboxBackgroundColorInArgb,isLetterboxBackgroundMultiColored	nodata	-	facts of a display
+getCameraLensCoverState,getLidState,isGlobalKey,getApplicationLaunchKeyboardShortcuts,isSafeModeEnabled,isTaskSnapshotSupported,isTransitionTraceEnabled,isWindowTraceEnabled,isKeyguardLocked,getSupportedDisplayHashAlgorithms,verifyDisplayHash	nodata	-	facts of the device
+registerCrossWindowBlurEnabledListener,unregisterCrossWindowBlurEnabledListener,registerDisplayEngagementModeCallback,unregisterDisplayEngagementModeCallback,registerDisplayFoldListener,unregisterDisplayFoldListener,registerWallpaperVisibilityListener,unregisterWallpaperVisibilityListener	nodata	-	a state of a display, no window of a user
+registerSystemGestureExclusionListener,unregisterSystemGestureExclusionListener	open	-	the exclusion region of every window of a display, also of a space; not read who can register
+# No Binder method of IWindowManager, or checked behind the call: system_server or a signature permission.
+getWindowManagerLock,holdLock,monitor,onKeyguardShowingAndNotOccludedChanged,onNotificationShadeExpanded,onPowerKeyDown,onUserSwitched,registerPointerEventListener,unregisterPointerEventListener,moveDisplayToTopIfAllowed,notifyKeyguardTrustedChanged,resetFirstKeyguardLockedStateDispatched,screenTurningOff,syncInputTransactions,showStrictModeViolation,setStrictModeVisualIndicatorPreference,setTaskSnapshotEnabled,shutdown,reboot,rebootSafeMode,lockNow,lockDeviceNow,saveWindowTraceToFile,startTransitionTrace,stopTransitionTrace,startWindowTrace,stopWindowTrace	caller	-	device control and system_server callbacks, no window or data of a user
+# The other methods of WindowManagerInternal: system_server only.
+local.addBlockScreenCaptureForApps,local.removeBlockScreenCaptureForApps,local.clearBlockedApps,local.setBlockScreenCaptureForAppsSessionId,local.setSensitiveContentProtectionEnabled,local.isSensitiveContentProtectionEnabled	caller	-	which windows may not be captured
+local.addImeWindowToken,local.addWindowToken,local.removeWindowToken,local.moveWindowTokenToDisplay,local.setImeWindowToken,local.removeTrustedTaskOverlay,local.requestWindowFocus,local.moveDisplayToTopIfAllowed,local.moveFocusToAdjacentEmbeddedActivityIfNeeded,local.updateImeTargetWindow,local.removeImeScreenshot,local.onToggleImeRequested,local.setDismissImeOnBackKeyPressed,local.shouldRestoreImeVisibility,local.isImeInputTargetStaleForUpdate,local.hasInputMethodClientFocus,local.isInputMethodWindow	caller	-	tokens, focus and keyboard placement
+local.getDisplayIdForInputToken,local.getDisplayIdForWindow,local.getDisplayImePolicy,local.getDisplayPolicy,local.getDisplayUiContext,local.getA11yOverlayLayer,local.getHandwritingSurfaceForDisplay,local.getImeFallbackDisplayId,local.getTopFocusedDisplayId,local.getTopFocusedDisplayUiContext,local.getInputTargetInfo,local.getKeyInterceptionInfoFromToken,local.getTargetWindowTokenFromInputToken,local.getMagnificationRegion,local.getWindowTransformationMatrixAndMagnificationSpec,local.isPointInsideWindow,local.isUidFocused,local.isUidAllowedOnDisplay,local.isRecordingContentTask	caller	-	one window or display that the caller names
+local.setMagnificationSpec,local.setMagnificationCallbacks,local.setFullscreenMagnificationActivated,local.setInputFilter,local.setAccessibilityIdToSurfaceMetadata,local.setFocusedA11yEmbeddedConnectionReceiverOnDisplay	caller	-	accessibility wiring
+local.addRefreshRateRangeForPackage,local.removeRefreshRateRangeForPackage,local.backupDisplayWindowSettings,local.restoreDisplayWindowSettings,local.clearDisplaySettings,local.clearForcedDisplaySize,local.setForcedDisplaySize,local.clearSnapshotCache,local.enableClientRenderingLimitationsOnDisplay,local.enablePowerOptimizations,local.setAnimationsDisabledForDisplay,local.setCanStealTopFocusForDisplay,local.setCaptureLayersBelow,local.setContentRecordingSession,local.setFallbackDisplayForImeOnDisplay,local.setHomeSupportedOnDisplay,local.isHomeSupportedOnDisplay,local.shouldPlacePrimaryHomeOnDisplay,local.setIgnoreActivitySizeRestrictionsOnDisplay,local.setNonDefaultDisplayRotation,local.setOrientationRequestPolicy,local.setThemeReady,local.setVr2dDisplayId,local.setWallpaperCropHints,local.setWallpaperShowWhenLocked,local.waitForAllWindowsDrawn,local.onDisplayManagerReceivedDeviceState,local.onDisplayUiModeChanged,local.requestTraversalFromDisplayManager,local.requestHardwareRendererOutputDisabled,local.requestHardwareRendererOutputEnabled	caller	-	display settings and drawing
+local.registerAppTransitionListener,local.registerDragDropControllerCallback,local.registerOnWindowRemovedListener,local.unregisterOnWindowRemovedListener,local.registerTaskSystemBarsListener,local.unregisterTaskSystemBarsListener,local.registerWindowFocusChangeListener,local.unregisterWindowFocusChangeListener,local.setOnHardKeyboardStatusChangeListener,local.setOnImeRequestedChangedListener,local.isHardKeyboardAvailable,local.hasNavigationBar,local.isTouchOrFaketouchDevice	caller	-	listeners and device facts
+local.isKeyguardLocked,local.isKeyguardSecure,local.isKeyguardShowing,local.isKeyguardShowingAndNotOccluded,local.lockNow,local.reportPasswordChanged,local.showGlobalActions	caller	-	the keyguard's state and locking
