@@ -1438,6 +1438,12 @@ With `depth_controller_cleanup` on (`cp4a`), the depth controller sends no zoom,
 window manager draws the wallpaper of a home at 0. The stage takes 0 with that cleanup on. Read in source only; one
 SystemUI test, not run.
 
+## The pad flight under the scene container, 2026-12-28 (`frameworks-base/0112` and `0113`, `REB-38`)
+
+The hold of the user change during the pad flight (ADR-302) was set only by the pre-hide animation of the old lock
+screen. The unlock on the bouncer now marks the flight and clears it when the scenes are idle without the bouncer;
+every end of the exit clears it too. One SystemUI test, not run; the timing (`DUR-058`) is not measured on this base.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
