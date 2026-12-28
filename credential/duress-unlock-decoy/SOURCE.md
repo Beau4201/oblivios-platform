@@ -1468,6 +1468,20 @@ One patch per finding of the Gemini review, `REB-41` to `REB-54` and `REB-56`, i
 changes is in its commit message. All apply with `git am` on `2026121600`. Compiled against the classes of the last
 build, which is the old base: no new error but one that the old jar causes. No test was compiled or run.
 
+## Third review of the upstream move, 2026-12-28 (`frameworks-base/0133` to `0145`)
+
+Repairs of the second Gemini review of the repairs above (20 findings) and of a reading of those repairs (5). One patch
+per group: `0133` `REB-43`, `0134` `REB-48`, `0135` `REB-43`/`51` (SIM lock), `0136` `REB-44`, `0137` `REB-46`, `0138`
+`REB-42`/`49`, `0139` `REB-49`/`50`/`52`, `0140` and `0141` `REB-41`, `0142` `REB-54`, `0143` `REB-53`, `0144` a test
+that passed on the old code, `0145` the findings of the reading. `REB-55` is `0068` of `privacy/tripwire`.
+
+All apply with `git am` on `2026121600`. No test was compiled or run. Open:
+
+- `0141` closes the window after an aborted switch by time (1000 ms), not by an answer of SystemUI.
+- A switch request that arrives while the SIM is locked stays active until the next lock (nothing unlocks).
+- The type check runs against the classes of the old base and ends `FAILED` there also without these patches. Its new
+  errors name types and a signature that the old jar does not hold; files with such errors are barely checked.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why

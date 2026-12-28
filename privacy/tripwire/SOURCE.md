@@ -738,3 +738,8 @@ newer failed question made old, no file with a picture name on the built-in stor
 list is told when the answer comes. It replaces the limit of `TW3-REV-57`, where every file was listed. Limit: a photo
 renamed to a name that is no picture name is listed while there is no answer. Compiled against the old base, where a
 planted error is found; no test reaches it; not built, not run.
+
+`frameworks-base/0068` (`REB-55`): a picture is judged by the canonical name of the file, so a trailing slash or dot no
+longer passes; a folder is never one; a question that failed since the last answer closes the gate also when a photo
+was known. Limit: an asynchronous child query is not told of a later answer; it leaves the pictures out. Not compiled
+for this patch beyond the type check against the old base; no test; not built, not run.
