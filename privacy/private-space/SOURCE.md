@@ -1050,7 +1050,8 @@ built into an image, and no reader has read these patches.
 | `packages-modules-permission/0015-end-data-of-a-removed-user` | `PS-REV-156` | `PermStateLiveData` and `UserSensitivityLiveData` make the context of the user when they load, and give null for a user that is gone |
 
 The other makers of a user context in the permission app keep upstream behaviour: for a user that is gone they can end the
-process, and the message no longer names the user.
+process, and the message no longer names the user. `SmartAsyncMediatorLiveData` runs `loadDataAndPostValue` in its
+coroutine and takes the early return; the other consumers are in the two patch messages.
 
 - `git apply --cached --check` on those two heads: both apply.
 - `run-names-of-the-locked-space-test.sh`: all pass, with `permissionStateOfAUserThatGoesIsThatOfAMissingApp` and
