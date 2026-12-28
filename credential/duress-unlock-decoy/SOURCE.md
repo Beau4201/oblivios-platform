@@ -1425,6 +1425,13 @@ fingerprint match is dropped. SystemUI redeems the grant, drops the match withou
 of the exit, whose request outlives the restart of the collector at the switch (`0108`). Open: a second factor PIN equal to the decoy PIN unlocks the owner. Two host tests and one
 SystemUI test are written; not type-checked, not built, not run.
 
+## A switch that wakes the device, 2026-12-28 (`frameworks-base/0109` and `0110`, `REB-34`)
+
+The exit of a switch from a dark display or a dream woke the device without the unlock mode of a finger. The mediator
+now hands that mode with its unlock request, before the wake, and `DeviceUnlockedInteractor` sets it; it is reset at the
+next going to sleep, as for an ordinary finger. Three SystemUI tests read or use the request; not run, and the picture
+against an ordinary finger is not judged.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
