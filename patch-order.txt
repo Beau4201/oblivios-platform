@@ -16,7 +16,7 @@ privacy/private-space/patches/build-release/0001-switch-off-universal-clipboard.
 privacy/tripwire/patches/build-release/0002-switch-off-the-list-of-deleted-files.patch
 # tree device/generic/goldfish 692bbdadf73710f1d0822040b36afe89ae28580d
 branding/boot/patches/device-generic-goldfish/0001-install-boot-animation-in-emulator.patch
-# tree frameworks/base 5165d71c4061f81325b71636c426c8f577b06fb7
+# tree frameworks/base 2b87a1dd261a6667c784afe9c60b3344e0313956
 credential/duress-unlock-dummy/patches/frameworks-base/0001-hardware-dummy-cost-credential-check.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0001-decoy-user-type-and-routing.patch
 airpods/patches/frameworks-base/0001-multi-toggle-labels-inside-buttons.patch
@@ -523,6 +523,8 @@ credential/duress-unlock-decoy/patches/frameworks-base/0103-pass-a-lockdown-on-t
 privacy/tripwire/patches/frameworks-base/0066-tell-a-folder-search-of-the-answer.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0104-keep-the-slot-of-the-duress-dummy.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0105-name-the-decision-in-the-slot-comments.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0106-open-the-decoy-from-the-second-factor-screen.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0107-name-the-decoy-answer-of-the-second-factor.patch
 # tree frameworks/libs/systemui 4d87dc78c7eef6b2b0cae3dcfbb4a1a0e27421db
 privacy/app-profiles/patches/frameworks-libs-systemui/0001-profile-badge-in-icon-loader.patch
 privacy/app-profiles/patches/frameworks-libs-systemui/0002-harden-badge-provider-bounds-and-cache.patch

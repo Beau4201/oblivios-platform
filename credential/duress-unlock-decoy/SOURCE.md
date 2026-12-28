@@ -1417,6 +1417,14 @@ Weaver use after a reboot, so a later credential could take the slot. `getUsedWe
 whose slot a protector holds is enrolled again in a free one at boot. Two host tests are written; the test storage now
 redirects the dummy file. Not type-checked, not built, not run.
 
+## The decoy PIN on the second factor screen, 2026-12-28 (`frameworks-base/0106` and `0107`, ADR-553)
+
+The check of the biometric second factor PIN took the decoy PIN as a wrong one. It now runs the decoy route and answers
+`PIN_OK`: the owner's software failure is rolled back as on the lock screen (ADR-304) and the auth token of the
+fingerprint match is dropped. SystemUI redeems the grant, drops the match without completing it and requests the unlock
+of the second factor. Open: a second factor PIN equal to the decoy PIN unlocks the owner. Two host tests and one
+SystemUI test are written; not type-checked, not built, not run.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
