@@ -1422,7 +1422,7 @@ redirects the dummy file. Not type-checked, not built, not run.
 The check of the biometric second factor PIN took the decoy PIN as a wrong one. It now runs the decoy route and answers
 `PIN_OK`: the owner's software failure is rolled back as on the lock screen (ADR-304) and the auth token of the
 fingerprint match is dropped. SystemUI redeems the grant, drops the match without completing it and requests the unlock
-of the second factor. Open: a second factor PIN equal to the decoy PIN unlocks the owner. Two host tests and one
+of the exit, whose request outlives the restart of the collector at the switch (`0108`). Open: a second factor PIN equal to the decoy PIN unlocks the owner. Two host tests and one
 SystemUI test are written; not type-checked, not built, not run.
 
 ## Verification trail
