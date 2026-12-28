@@ -16,7 +16,7 @@ privacy/private-space/patches/build-release/0001-switch-off-universal-clipboard.
 privacy/tripwire/patches/build-release/0002-switch-off-the-list-of-deleted-files.patch
 # tree device/generic/goldfish 692bbdadf73710f1d0822040b36afe89ae28580d
 branding/boot/patches/device-generic-goldfish/0001-install-boot-animation-in-emulator.patch
-# tree frameworks/base 81c04fc820046a7fa67e91d981ea70886501eb46
+# tree frameworks/base 1474c9c5e60a46a5a62b95811c46eb6667577f43
 credential/duress-unlock-dummy/patches/frameworks-base/0001-hardware-dummy-cost-credential-check.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0001-decoy-user-type-and-routing.patch
 airpods/patches/frameworks-base/0001-multi-toggle-labels-inside-buttons.patch
@@ -534,6 +534,7 @@ credential/duress-unlock-decoy/patches/frameworks-base/0113-drop-the-pad-flight-
 credential/duress-unlock-decoy/patches/frameworks-base/0114-never-carry-a-home-picture-into-a-later-switch.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0115-keep-the-owner-unreported-after-a-lock.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0116-run-no-waiting-action-on-a-duress-unlock.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0117-reset-the-state-without-a-waiting-action.patch
 # tree frameworks/libs/systemui 4d87dc78c7eef6b2b0cae3dcfbb4a1a0e27421db
 privacy/app-profiles/patches/frameworks-libs-systemui/0001-profile-badge-in-icon-loader.patch
 privacy/app-profiles/patches/frameworks-libs-systemui/0002-harden-badge-provider-bounds-and-cache.patch

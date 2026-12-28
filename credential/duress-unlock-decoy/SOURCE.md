@@ -1454,7 +1454,7 @@ every end of the exit clears it too. One SystemUI test, not run; the timing (`DU
 
 Two SystemUI tests, not run.
 
-## Waiting actions at a duress unlock, 2026-12-28 (`frameworks-base/0116`)
+## Waiting actions at a duress unlock, 2026-12-28 (`frameworks-base/0116` and `0117`)
 
 A dismiss action or dismiss callback that waited for the unlock, such as a tapped notification of the owner, ran or was
 told of success after a duress or decoy PIN. During an authorized switch the action is cancelled and the callback hears
