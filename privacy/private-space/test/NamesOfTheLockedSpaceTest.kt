@@ -89,8 +89,11 @@ object Phone {
     var packages: PackageManager? = null
     /** How often a context of the space can still be made; after that its user is gone. */
     var contextsOfSpace = Int.MAX_VALUE
+    /** The services that a test makes up, by name, for the context that asks. */
+    var services = mapOf<String, (Context) -> Any>()
 
     fun reset() {
+        services = mapOf()
         contextsOfSpace = Int.MAX_VALUE
         locked = false
         users = listOf(OWNER, SPACE, WORK, SLOT)
@@ -146,7 +149,8 @@ class PhoneContext(base: Context, private val app: () -> Context, private val us
         return PhoneContext(baseContext, app, user)
     }
     override fun createPackageContextAsUser(name: String, flags: Int, user: UserHandle) = createContextAsUser(user, flags)
-    override fun getSystemService(name: String): Any? = if (name == Context.USER_SERVICE) users else super.getSystemService(name)
+    override fun getSystemService(name: String): Any? =
+        if (name == Context.USER_SERVICE) users else Phone.services[name]?.invoke(this) ?: super.getSystemService(name)
 }
 
 /** A page of the permission app, which notes whether it may have a picture in the list of recent apps. */

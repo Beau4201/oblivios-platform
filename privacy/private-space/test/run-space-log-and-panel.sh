@@ -88,6 +88,9 @@ stop | log | service)
     logd_interface
     src+=("$FWB/$am/UserController.java")
     [ ! -e "$FWB/$am/SystemLogs.java" ] || src+=("$FWB/$am/SystemLogs.java")
+    # What the start gate of an app slot asks (AP-REV-36), where the repository has it.
+    slots=$FWB/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java
+    [ ! -e "$slots" ] || src+=("$slots")
     case $PART in stop) CLASS=UserControllerTest ;; log) CLASS=SystemLogsTest ;; service) CLASS=SpaceLogServiceTest ;; esac
     [ "$PART" != service ] || tests=$T
     src+=("$tests/$CLASS.java")

@@ -1039,24 +1039,27 @@ No run reaches: a real restart of the system server, a real removal of a user wh
 build server. On `lynx` (`adb shell aflags list`, 2026-12-27) `fix_dialog_anim_collapse_flicker`, `grouped_privacy_chip` and
 `expand_collapse_privacy_dialog` are enabled.
 
-### A user that is removed while its data are made (`frameworks-base/0136`, `packages-modules-permission/0015`)
+### A user that is removed while its data are made (`frameworks-base/0136`, `packages-modules-permission/0015`, `0016`)
 
 Written on 2026-12-28 on `frameworks/base` `8518b07cf1c8` and `packages/modules/Permission` `62c0d92dea11`. Not landed, not
-built into an image. A reading on 2026-12-28 found no defect in them; four more loaders of the permission app still end it
-for a removed user (`PS-REV-157`, open).
+built into an image. A reading on 2026-12-28 found no defect in `0136` and `0015`, and that four more loaders of the permission
+app still end it for a removed user (`PS-REV-157`); `0016` repairs those.
 
 | Patch | Finding | Change |
 | --- | --- | --- |
 | `frameworks-base/0136-no-user-in-context-error` | `PS-REV-156` | The exception of `createContextAsUser` for a user that is gone names no user number |
 | `packages-modules-permission/0015-end-data-of-a-removed-user` | `PS-REV-156` | `PermStateLiveData` and `UserSensitivityLiveData` make the context of the user when they load, and give null for a user that is gone |
+| `packages-modules-permission/0016-end-no-list-over-a-removed-user` | `PS-REV-157` | The special location and storage state of an app of a removed user are those of an app without them; the lists of hibernated apps and of the use of apps leave that user out and keep the others |
 
-The other makers of a user context in the permission app keep upstream behaviour: for a user that is gone they can end the
-process, and the message no longer names the user. `SmartAsyncMediatorLiveData` runs `loadDataAndPostValue` in its
-coroutine and takes the early return; the other consumers are in the two patch messages.
+The other makers of a user context in the permission app, more than forty calls in stock code, keep upstream behaviour: for a
+user that is gone they can end the process, and the message no longer names the user (`PS-REV-158`, open). `SmartAsyncMediatorLiveData` runs `loadDataAndPostValue` in its
+coroutine and takes the early return; the other consumers are in the patch messages.
 
-- `git apply --cached --check` on those two heads: both apply.
+- `git apply --cached` on those two heads: all apply in order.
 - `run-names-of-the-locked-space-test.sh`: all pass, with `permissionStateOfAUserThatGoesIsThatOfAMissingApp` and
   `sensitivityOfAUserThatGoesIsThatOfAMissingApp` new; `fails-before.py`: both fail without `0015` (`proofs.tsv`).
+- `0016`: 29 of 29 tests pass, with `groupOfAUserThatGoesIsNoSpecialOne`, `storageOfAUserThatGoesIsNotGranted`,
+  `hibernatedAppsOfTheOtherUsersStayWhenOneGoes` and `useOfTheOtherUsersStaysWhenOneGoes` new; all four fail without it.
 - `0136` changes the text of an exception and no run reaches it. `typecheck-duress-frameworks.sh` ends `typecheck: OK`,
   and with `TC_PROBE_ALL=1` it ends `typecheck: FAILED`.
 

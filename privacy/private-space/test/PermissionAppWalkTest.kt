@@ -3,6 +3,9 @@ package com.android.permissioncontroller
 import android.Manifest
 import android.app.Activity
 import android.app.Application
+import android.app.usage.IUsageStatsManager
+import android.app.usage.UsageStatsManager
+import android.apphibernation.AppHibernationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
@@ -19,12 +22,18 @@ import android.test.mock.MockPackageManager
 import androidx.arch.core.internal.SafeIterableMap
 import androidx.lifecycle.MediatorLiveData
 import com.android.permissioncontroller.ecm.EnhancedConfirmationDialogActivity
+import com.android.permissioncontroller.permission.data.AllPackageInfosLiveData
+import com.android.permissioncontroller.permission.data.AppPermGroupUiInfoLiveData
+import com.android.permissioncontroller.permission.data.HibernatedPackagesLiveData
+import com.android.permissioncontroller.permission.data.LightAppPermGroupLiveData
 import com.android.permissioncontroller.permission.data.LightPackageInfoLiveData
 import com.android.permissioncontroller.permission.data.PermGroupLiveData
 import com.android.permissioncontroller.permission.data.PermStateLiveData
 import com.android.permissioncontroller.permission.data.SinglePermGroupPackagesUiInfoLiveData
 import com.android.permissioncontroller.permission.data.SmartUpdateMediatorLiveData
+import com.android.permissioncontroller.permission.data.UsageStatsLiveData
 import com.android.permissioncontroller.permission.data.UserSensitivityLiveData
+import com.android.permissioncontroller.permission.data.UsersLiveData
 import com.android.permissioncontroller.permission.data.get
 import com.android.permissioncontroller.permission.utils.ContextCompat
 import com.android.permissioncontroller.permission.utils.Utils
@@ -44,6 +53,7 @@ import com.android.permissioncontroller.permission.ui.model.Prompt
 import com.android.permissioncontroller.safetylabel.AppsSafetyLabelHistory
 import com.android.permissioncontroller.safetylabel.AppsSafetyLabelHistoryPersistence
 import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Proxy
 import java.time.Instant
 import kotlin.concurrent.thread
 import kotlin.coroutines.Continuation
@@ -569,6 +579,62 @@ class PermissionAppWalkTest {
         idle()
         assertTrue("no answer", all.isInitialized)
         assertEquals(null, all.value)
+    }
+
+    // PS-REV-157: the other loaders of the lists, each with the space gone and the other users there.
+    private fun packageOf(user: UserHandle) = LightPackageInfo(PackageInfo().apply {
+        packageName = "app.of.u${user.identifier}"
+        requestedPermissions = arrayOf(Manifest.permission.MANAGE_EXTERNAL_STORAGE)
+        requestedPermissionsFlags = intArrayOf(PackageInfo.REQUESTED_PERMISSION_GRANTED)
+        applicationInfo = ApplicationInfo().also {
+            it.uid = user.getUid(10100)
+            it.targetSdkVersion = 37
+        }
+    })
+
+    @Test
+    fun groupOfAUserThatGoesIsNoSpecialOne() {
+        noContextOfSpace()
+        val app = packageOf(SPACE)
+        AppPermGroupUiInfoLiveData[app.packageName, Manifest.permission_group.LOCATION, SPACE]
+        assertEquals(
+            null,
+            LightAppPermGroupLiveData.isSpecialLocationGranted(this.app, app.packageName, Manifest.permission_group.LOCATION, SPACE))
+    }
+
+    @Test
+    fun storageOfAUserThatGoesIsNotGranted() {
+        noContextOfSpace()
+        val app = packageOf(SPACE)
+        val storage = AppPermGroupUiInfoLiveData[app.packageName, Manifest.permission_group.STORAGE, SPACE]
+        val granted = storage.javaClass.getDeclaredMethod("isFullFilesAccessGranted", LightPackageInfo::class.java)
+        assertEquals(false, granted.apply { isAccessible = true }.invoke(storage, app))
+    }
+
+    @Test
+    fun hibernatedAppsOfTheOtherUsersStayWhenOneGoes() {
+        Phone.services = mapOf(Context.APP_HIBERNATION_SERVICE to { context ->
+            object : AppHibernationManager(context) {
+                override fun isHibernatingForUser(name: String) = true
+            }
+        })
+        noContextOfSpace()
+        AllPackageInfosLiveData.value = listOf(OWNER, SPACE, WORK).associateWith { listOf(packageOf(it)) }
+        runBlocking { HibernatedPackagesLiveData.loadDataAndPostValue(Job()) }
+        idle()
+        assertEquals(setOf("app.of.u0" to OWNER, "app.of.u12" to WORK), HibernatedPackagesLiveData.value)
+    }
+
+    @Test
+    fun useOfTheOtherUsersStaysWhenOneGoes() {
+        val none = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(IUsageStatsManager::class.java)) { _, _, _ -> null }
+        Phone.services = mapOf(Context.USAGE_STATS_SERVICE to { UsageStatsManager(it, none as IUsageStatsManager) })
+        noContextOfSpace()
+        UsersLiveData.value = Phone.users
+        val use = UsageStatsLiveData[1L]
+        runBlocking { use.loadDataAndPostValue(Job()) }
+        idle()
+        assertEquals(setOf(OWNER, SLOT), use.value?.keys)
     }
 
     @Test

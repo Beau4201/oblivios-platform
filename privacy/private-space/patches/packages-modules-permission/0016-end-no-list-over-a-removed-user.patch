@@ -1,0 +1,120 @@
+From 18a7fc5a6da6506657c2e4d1c475ace8377b3aae Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 28 Dec 2026 02:58:44 +0100
+Subject: [PATCH] fix: end no list of the permission app over a removed user
+ (PS-REV-157)
+
+Four loaders made the context of a user without a thought for one that is
+removed since its apps were listed: the exception ended the process. The
+special location state of its app is now null, as for an app that is not
+special, and its storage access is not granted. The list of hibernated apps
+and that of the use of apps leave the user out and keep the others.
+
+Consumers: isSpecialLocationGranted is called by onUpdate of
+LightAppPermGroupLiveData, which gives null once the app is gone, and by the
+constructor and getGrantedIncludingBackground of AppPermGroupUiInfoLiveData,
+which take null; isFullFilesAccessGranted by getGrantedIncludingBackground.
+loadDataAndPostValue of HibernatedPackagesLiveData feeds the unused apps, and
+that of UsageStatsLiveData the unused apps, their page, the hibernation job and
+DeviceStateAppFunctionService, which all take a user that is not in the map.
+Same pattern: the loaders of services for the hibernation job, PackageRepository
+and LightPackageInfo make such a context too: PS-REV-158, open.
+Doors: onLocationStateChange, onActive and onInactive make no context.
+States: user removed before the data are made and before they are loaded;
+context cached already, where the services answer for a user that is gone with
+nothing; own user.
+Failures: the four catches answer as for a missing app and cache nothing.
+Tests: groupOfAUserThatGoesIsNoSpecialOne, storageOfAUserThatGoesIsNotGranted,
+hibernatedAppsOfTheOtherUsersStayWhenOneGoes and useOfTheOtherUsersStaysWhenOneGoes
+of PermissionAppWalkTest, kept in the patch package.
+---
+ .../permission/data/AppPermGroupUiInfoLiveData.kt     | 11 ++++++++---
+ .../permission/data/HibernatedPackagesLiveData.kt     |  8 +++++++-
+ .../permission/data/LightAppPermGroupLiveData.kt      |  8 +++++++-
+ .../permission/data/UsageStatsLiveData.kt             | 10 ++++++++--
+ 4 files changed, 30 insertions(+), 7 deletions(-)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt
+index 66d98c3..66c3dcc 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt
+@@ -393,9 +393,14 @@ private constructor(
+                 fullStoragePackages.find { it.packageName == packageName && it.user == user }
+                     ?: return false
+             } else {
+-                val appOpsManager =
+-                    Utils.getUserContext(app, UserHandle.getUserHandleForUid(pkg.uid))
+-                        .getSystemService(AppOpsManager::class.java)!!
++                // ObliviOS (ADR-542): a user that is gone has no context, and grants nothing.
++                val userContext =
++                    try {
++                        Utils.getUserContext(app, UserHandle.getUserHandleForUid(pkg.uid))
++                    } catch (e: IllegalStateException) {
++                        return false
++                    }
++                val appOpsManager = userContext.getSystemService(AppOpsManager::class.java)!!
+                 FullStoragePermissionAppsLiveData.getFullStorageStateForPackage(appOpsManager, pkg)
+                     ?: return false
+             }
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt
+index f5a164c..02b9f3e 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt
+@@ -43,7 +43,13 @@ object HibernatedPackagesLiveData : SmartAsyncMediatorLiveData<Set<Pair<String,
+         val allPackages = AllPackageInfosLiveData.value!!
+         val hibernatingPackages = mutableSetOf<Pair<String, UserHandle>>()
+         for ((user, pkgs) in allPackages) {
+-            val userContext = getUserContext(PermissionControllerApplication.get(), user)
++            // ObliviOS (ADR-542): a user that is gone has no context. The apps of the other users stay in the set.
++            val userContext =
++                try {
++                    getUserContext(PermissionControllerApplication.get(), user)
++                } catch (e: IllegalStateException) {
++                    continue
++                }
+             val hibernationManager =
+                 userContext.getSystemService(APP_HIBERNATION_SERVICE) as AppHibernationManager
+             for (pkg in pkgs) {
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/LightAppPermGroupLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/LightAppPermGroupLiveData.kt
+index e5a2ff0..bd3a6b4 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/data/LightAppPermGroupLiveData.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/data/LightAppPermGroupLiveData.kt
+@@ -238,7 +238,13 @@ private constructor(
+             permGroupName: String,
+             user: UserHandle,
+         ): Boolean? {
+-            val userContext = Utils.getUserContext(app, user)
++            // ObliviOS (ADR-542): a user that is gone has no context, and no special package.
++            val userContext =
++                try {
++                    Utils.getUserContext(app, user)
++                } catch (e: IllegalStateException) {
++                    return null
++                }
+             return if (
+                 LocationUtils.isLocationGroupAndProvider(userContext, permGroupName, packageName)
+             ) {
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt
+index 527365c..baea2ab 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt
+@@ -57,8 +57,14 @@ private constructor(
+             if (Utils.isUserDisabledOrWorkProfile(user)) {
+                 continue
+             }
+-            val statsManager =
+-                Utils.getUserContext(app, user).getSystemService(UsageStatsManager::class.java)!!
++            // ObliviOS (ADR-542): a user that is gone has no context. The other users stay in the map.
++            val userContext =
++                try {
++                    Utils.getUserContext(app, user)
++                } catch (e: IllegalStateException) {
++                    continue
++                }
++            val statsManager = userContext.getSystemService(UsageStatsManager::class.java)!!
+             statsManager.queryUsageStats(interval, now - searchTimeMs, now)?.let { stats ->
+                 userMap[user] = stats
+             }
+-- 
+2.47.3
+
