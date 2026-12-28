@@ -19,8 +19,9 @@ Both build on the telephony patches of `credential/duress-unlock-decoy`, which a
 ## Checks `[measured]`
 
 2026-12-27: both apply in order. `javac` against the emulator build's jars adds no error to `AppSmsManager` and its test
-and finds a planted one. No test has run, not landed, not built. No reader has read `0002`
-(`2026-12-27-app-profiles-lynx-rows-review.md` of the foundation repository).
+and finds a planted one. No test has run, not landed, not built. A reading of `0002` on 2026-12-28 found
+that a slot with SMS off can still register a token, in the place of the owner's (`AP-REV-44`), gets its time-out (`-45`), and
+that a token of a removed user stays (`-46`): open (`2026-12-27-app-profiles-lynx-rows-review.md` of the foundation repository).
 
 ## Apply
 

@@ -112,7 +112,10 @@ disposable repository `.worktrees/lynx-fail-rows/emu/frameworks-base`), after th
 `2026122701`. Checked `[measured]` 2026-12-27: they apply in order to those files; `typecheck-duress-frameworks.sh` ends
 `typecheck: OK` and fails with a planted error; `javac` compiles `AppSlotSettingsPagesTest` without an error. No test has
 run, not landed, not built. One reader read `0086` to `0092`; its findings and what is still unread are in
-`2026-12-27-app-profiles-lynx-rows-review.md` of the foundation repository: no reader has read `0093` and `0094`.
+`2026-12-27-app-profiles-lynx-rows-review.md` of the foundation repository: `0093` and `0094` were read on 2026-12-28. Open from
+that reading: a slot keeps components that are not direct-boot aware (`AP-REV-40`, `0024`), the start gate lets a slot through
+without the service (`-41`), a failed write of the SMS mark counts as done (`-42`), and a selector still leaves a slot with a
+share or a mail (`-43`).
 
 The host tests run with `package-installer/test/run.sh <frameworks/base>` (`0068` to `0070`),
 `package-manager/test/run.sh <frameworks/base>` (`0071` to `0073`, `0077`) and `settings-apps/test/run.sh <Settings> <frameworks/base>`

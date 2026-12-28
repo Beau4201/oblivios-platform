@@ -1042,7 +1042,8 @@ build server. On `lynx` (`adb shell aflags list`, 2026-12-27) `fix_dialog_anim_c
 ### A user that is removed while its data are made (`frameworks-base/0136`, `packages-modules-permission/0015`)
 
 Written on 2026-12-28 on `frameworks/base` `8518b07cf1c8` and `packages/modules/Permission` `62c0d92dea11`. Not landed, not
-built into an image, and no reader has read these patches.
+built into an image. A reading on 2026-12-28 found no defect in them; four more loaders of the permission app still end it
+for a removed user (`PS-REV-157`, open).
 
 | Patch | Finding | Change |
 | --- | --- | --- |
