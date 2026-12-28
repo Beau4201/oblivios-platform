@@ -1444,6 +1444,16 @@ The hold of the user change during the pad flight (ADR-302) was set only by the 
 screen. The unlock on the bouncer now marks the flight and clears it when the scenes are idle without the bouncer;
 every end of the exit clears it too. One SystemUI test, not run; the timing (`DUR-058`) is not measured on this base.
 
+## A second switch and a lock during a check, 2026-12-28 (`frameworks-base/0114` and `0115`)
+
+- `0114` (`REB-39`): a switch while the stage of the one before was still up kept the picture of the other user's home,
+  to be revealed in the new switch. `show` replaces it and undoes a fade; the settling and the release of an earlier
+  switch leave the stage alone.
+- `0115` (`REB-32`): a lock between the check and its report ended the exit, and the report then cleared the strong auth
+  requirements of the owner after a duress PIN. The redeem records whose credential took a grant until the next check.
+
+Two SystemUI tests, not run.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
