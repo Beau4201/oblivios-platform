@@ -1410,6 +1410,13 @@ Written on `2026121600`; findings `REB-26` and `REB-29` to `REB-35` of the upstr
 
 `git am` applies the series; type-checked in part against the classes of the old base, not built, not run.
 
+## The Weaver slot of the duress dummy, 2026-12-28 (`frameworks-base/0104` and `0105`, `REB-36`)
+
+The dummy of ADR-040 holds a slot that no protector records, and `refreshActiveSlots` dropped its mark at the first
+Weaver use after a reboot, so a later credential could take the slot. `getUsedWeaverSlots` now counts it, and a dummy
+whose slot a protector holds is enrolled again in a free one at boot. Two host tests are written; the test storage now
+redirects the dummy file. Not type-checked, not built, not run.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
