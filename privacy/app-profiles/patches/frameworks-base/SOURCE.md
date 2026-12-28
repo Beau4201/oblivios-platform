@@ -1,7 +1,7 @@
 # App Profiles — `frameworks/base` patches
 
 **Tree state (2026-12-27):** every patch file of this folder up to `0085` is on the build tree of the phones and in `lynx`
-image `2026122701`; `0086` to `0094` are on no tree. A "not landed" below states the day it was written. What a tree or an image holds is read with
+image `2026122701`; `0086` to `0098` are on no tree. A "not landed" below states the day it was written. What a tree or an image holds is read with
 `tools/docs/image-contents.py` of `oblivios-foundation`.
 
 Base repository: `frameworks/base` (branch `oblivios-2026110200`)
@@ -106,16 +106,29 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | `0092-hold-back-a-slot-where-a-user-starts.patch` | `PRF-033` | One gate in `UserController` for every start of a slot. |
 | `0093-keep-slot-intents-out-of-owner-settings.patch` | `AP-REV-34` | The start is judged by where it ends: no selector leaves a slot but for a share or a mail, and into Settings goes only the slot's own page. `AppSlotSettingsPagesTest`. |
 | `0094-start-only-a-slot-closed-this-boot.patch` | `AP-REV-36` | A slot starts only after this boot has closed its components and set its SMS default, each slot on its own. |
+| `0095-close-parts-that-wait-for-the-unlock.patch` | `AP-REV-40` | The query for the components of a slot names both direct boot flags: the slot is still locked, and the parts that run only after the unlock were left out. |
+| `0096-start-no-slot-without-its-sms-mark.patch` | `AP-REV-42` | A slot whose SMS default was not noted is not closed and does not start, so no later boot overrules the owner's choice. |
+| `0097-start-no-slot-without-its-service.patch` | `AP-REV-41` | The start gate refuses every slot when the app profiles service is not there. |
+| `0098-narrow-a-slot-share-to-mail-only.patch` | `AP-REV-43` | A share or a mail leaves a slot with one selector only, the one that picks a mail app (`SENDTO`, `mailto`). `AppSlotSettingsPagesTest`. |
 
 `0086` to `0094` were written on 2026-12-27 against the files of the emulator tree (`frameworks/base` `8518b07cf1c8`, a
 disposable repository `.worktrees/lynx-fail-rows/emu/frameworks-base`), after the App Profiles rows failed on `lynx`
 `2026122701`. Checked `[measured]` 2026-12-27: they apply in order to those files; `typecheck-duress-frameworks.sh` ends
 `typecheck: OK` and fails with a planted error; `javac` compiles `AppSlotSettingsPagesTest` without an error. No test has
 run, not landed, not built. One reader read `0086` to `0092`; its findings and what is still unread are in
-`2026-12-27-app-profiles-lynx-rows-review.md` of the foundation repository: `0093` and `0094` were read on 2026-12-28. Open from
-that reading: a slot keeps components that are not direct-boot aware (`AP-REV-40`, `0024`), the start gate lets a slot through
-without the service (`-41`), a failed write of the SMS mark counts as done (`-42`), and a selector still leaves a slot with a
-share or a mail (`-43`).
+`2026-12-27-app-profiles-lynx-rows-review.md` of the foundation repository: `0093` and `0094` were read on 2026-12-28. `0095` to `0098` repair what
+that reading found.
+
+`0095` to `0098`, checked `[measured]` 2026-12-28: they apply in order after `0094` to `8518b07cf1c8`;
+`typecheck-duress-frameworks.sh` ends `typecheck: OK` and fails with a planted error; `fails-before.py` shows a red test
+without each (`proofs.tsv`). `system-server/test-service/run.sh <folder of the App Profiles service>` walks the real service with
+the direct boot flags and a mark that is not written; three planted defects in it make a test fail.
+`system-server/test-service/run-settings-pages.sh <frameworks/base>` runs `AppSlotSettingsPagesTest`, and
+`private-space/test/run-space-log-and-panel.sh <frameworks/base> stop testStartProfile_appSlot_onlyWhenItsServiceAllowsIt` the
+test of the start gate, all on the host. Not landed, not built, not run on a device.
+
+What stays after `0096`: with a mark that cannot be written the slot does not start in that boot. An SMS choice that the
+owner makes on the profile page meanwhile, or a mark that cannot be read later, is set back to closed at the next boot.
 
 The host tests run with `package-installer/test/run.sh <frameworks/base>` (`0068` to `0070`),
 `package-manager/test/run.sh <frameworks/base>` (`0071` to `0073`, `0077`) and `settings-apps/test/run.sh <Settings> <frameworks/base>`

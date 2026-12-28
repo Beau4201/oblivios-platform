@@ -1,0 +1,35 @@
+#!/bin/bash
+# Walks the real AppSmsManager on the host, on a phone that the test makes up (Robolectric).
+# Usage: run.sh <frameworks/opt/telephony with the patches> [<expression for the names of the tests>]
+# It needs the build output of an emulator tree: AOSP_TREE, by default ~/aosp/platform-primary.
+set -euo pipefail
+T=$(cd "$(dirname "$0")" && pwd)
+SRC=$(cd "$1" && pwd)/src/java/com/android/internal/telephony/AppSmsManager.java
+TREE=${AOSP_TREE:-$HOME/aosp/platform-primary}
+I=$TREE/out-emulator/soong/.intermediates
+M2=$TREE/prebuilts/tools/common/m2/repository/net/bytebuddy
+ANDROID=$I/external/robolectric/robolectric-host-android_all/linux_glibc_common/combined/robolectric-host-android_all.jar
+ROBOLECTRIC=$I/external/robolectric/Robolectric_all/linux_glibc_common/combined/Robolectric_all.jar
+MOCKITO=$TREE/prebuilts/tools/common/m2/repository/org/mockito/mockito-core/5.14.2/mockito-core-5.14.2.jar:$I/external/objenesis/objenesis/android_common/javac/objenesis.jar
+BUDDY=$M2/byte-buddy/1.14.18/byte-buddy-1.14.18.jar:$M2/byte-buddy-agent/1.14.18/byte-buddy-agent-1.14.18.jar
+for f in "$SRC" "$ANDROID" "$ROBOLECTRIC"; do
+    [ -e "$f" ] || { echo "not there: $f"; exit 2; }
+done
+OUT=$(mktemp -d)
+trap 'rm -rf "$OUT"' EXIT
+mkdir -p "$OUT/classes" "$OUT/sdk" "$OUT/tmp"
+# Robolectric takes a class that the Android jar has from that jar: its token manager is that of the build, so it goes.
+SDK=$OUT/sdk/android-all-current-robolectric-r0.jar
+cp "$ANDROID" "$SDK"
+zip -q -d "$SDK" 'com/android/internal/telephony/AppSmsManager*' >/dev/null || [ $? -eq 12 ]
+CP=$ROBOLECTRIC:$SDK:$MOCKITO:$BUDDY
+javac -nowarn -proc:none -d "$OUT/classes" -cp "$CP" "$SRC" "$T/AppSmsManagerWalk.java" \
+    "$T"/../../../../test-support/{StateWalk,RunTests}.java
+opens=()
+for p in java.lang java.util java.io java.net java.security java.text jdk.internal.access java.nio sun.nio.ch; do
+    opens+=("--add-opens=java.base/$p=ALL-UNNAMED")
+done
+cd "$OUT"
+java -Xmx2g "${opens[@]}" -Djava.io.tmpdir="$OUT/tmp" -Drobolectric.offline=true -Drobolectric.dependency.dir="$OUT/sdk" \
+    -Drobolectric.logging=false -cp "$OUT/classes:$CP" org.oblivios.test.RunTests \
+    com.android.internal.telephony.AppSmsManagerWalk "${@:2}" 2>"$OUT/err.txt" || { grep -m40 -E 'Exception|^\s+at ' "$OUT/err.txt"; exit 1; }

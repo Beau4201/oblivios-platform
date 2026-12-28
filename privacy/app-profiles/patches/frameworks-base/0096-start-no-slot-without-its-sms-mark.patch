@@ -1,0 +1,67 @@
+From 529613cb7f7dae8f4ec5861a9204d150f45b9d98 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 28 Dec 2026 02:48:35 +0100
+Subject: [PATCH] fix: start no slot whose SMS default was not noted
+ (AP-REV-42)
+
+The mark that says that a slot was given its closed SMS default can fail to
+be written, which putIntForUser tells with its answer alone. The slot then
+ran, the owner could allow it SMS, and the next boot took that away again.
+A slot without the mark is not closed now and does not start.
+
+Consumers: closeSmsOnce is called by closeSlot only; closeSlot is called by
+ensureSettingsInExistingSlots, which goes on with the next slot, and by
+createAppSlotUser, which removes the new user.
+Same pattern: the other writes of a setting for another user are those of the
+decoy set-up, which read the answer or are no gate.
+Failures: a restriction that throws and a mark that is not written both leave
+the slot closed; the next boot tries again. The restriction stays the first of
+the two steps, as the other order leaves SMS open when the second fails. A
+choice made on the profile page while the slot could not start is overruled by
+that try, towards closed.
+Tests: AppProfilesServiceWalk, kept in the patch package.
+---
+ .../server/appprofiles/AppProfilesService.java     | 14 ++++++++++----
+ 1 file changed, 10 insertions(+), 4 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index 67b2158..24a9cc0 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -224,7 +224,10 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+             if (!restrictSlotPackages(slotUserId)) {
+                 return false;
+             }
+-            closeSmsOnce(slotUserId);
++            if (!closeSmsOnce(slotUserId)) {
++                Slog.e(TAG, "Failed to note the SMS default of slot " + slotUserId);
++                return false;
++            }
+         } catch (RuntimeException e) {
+             Slog.e(TAG, "Failed to close slot " + slotUserId, e);
+             return false;
+@@ -297,15 +300,18 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+     /**
+      * ObliviOS (ADR-545): a slot sends and receives no SMS until the owner turns that on for it, which
+      * lifts the restriction on the profile page. Given once, so that the owner's choice stays.
++     *
++     * @return false when the mark was not written: the next boot would give the default again, so the
++     *         slot must not run, and the owner has no choice to lose
+      */
+-    private void closeSmsOnce(int slotUserId) {
++    private boolean closeSmsOnce(int slotUserId) {
+         final ContentResolver resolver = mContext.getContentResolver();
+         if (Settings.Secure.getIntForUser(resolver, SETTING_SMS_DEFAULT_SET, 0, slotUserId) == 1) {
+-            return;
++            return true;
+         }
+         mContext.getSystemService(UserManager.class).setUserRestriction(
+                 UserManager.DISALLOW_SMS, true, UserHandle.of(slotUserId));
+-        Settings.Secure.putIntForUser(resolver, SETTING_SMS_DEFAULT_SET, 1, slotUserId);
++        return Settings.Secure.putIntForUser(resolver, SETTING_SMS_DEFAULT_SET, 1, slotUserId);
+     }
+ 
+     private void registerSlotPackageRemovalReceiver() {
+-- 
+2.47.3
+

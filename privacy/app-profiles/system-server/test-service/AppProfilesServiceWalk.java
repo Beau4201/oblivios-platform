@@ -56,9 +56,10 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Which slot may start, on the real {@link AppProfilesService} (ADR-524, AP-REV-36): any order of boots, new and removed
- * slots, and a failure of the package manager, of the user restriction or of the list of users. What a slot has closed
- * is kept by the phone of this test and never asked of the service.
+ * Which slot may start, on the real {@link AppProfilesService} (ADR-524, AP-REV-36, -40, -42): any order of boots, new and
+ * removed slots, SMS that the owner allows, and a failure of the package manager, of the user restriction, of the mark
+ * of the SMS default or of the list of users. What a slot has closed is kept by the phone of this test and never asked
+ * of the service.
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 37, manifest = Config.NONE,
@@ -85,20 +86,27 @@ public class AppProfilesServiceWalk {
     @Implements(Settings.Secure.class)
     public static class UserSettings extends ShadowSettings.ShadowSecure {
         static final Map<String, Integer> sValues = new HashMap<>();
+        /** The user whose settings take no write now, 0 for none. */
+        static int sFailing;
 
         @Implementation
         public static int getIntForUser(ContentResolver resolver, String name, int def, int user) {
             return sValues.getOrDefault(user + " " + name, def);
         }
 
+        /** As the real one, which tells of a failed write with its answer alone. */
         @Implementation
         public static boolean putIntForUser(ContentResolver resolver, String name, int value, int user) {
+            if (user == sFailing) {
+                return false;
+            }
             sValues.put(user + " " + name, value);
             return true;
         }
     }
 
-    enum Event { BOOT, CREATE, REMOVE, FAIL_COMPONENTS, FAIL_COMPONENTS_UNCHECKED, FAIL_RESTRICTION, FAIL_USERS, HEAL }
+    enum Event { BOOT, CREATE, REMOVE, ALLOW_SMS, FAIL_COMPONENTS, FAIL_COMPONENTS_UNCHECKED, FAIL_RESTRICTION, FAIL_MARK,
+        FAIL_USERS, HEAL }
 
     private static final class Phone implements StateWalk.World<Event> {
         final Set<Integer> slots = new LinkedHashSet<>(Arrays.asList(10, 11));
@@ -106,6 +114,9 @@ public class AppProfilesServiceWalk {
         /** Per slot: the components that are disabled, and whether the SMS restriction was ever set. */
         final Map<Integer, Set<String>> disabled = new HashMap<>();
         final Set<Integer> restricted = new HashSet<>();
+        /** The slots that the owner allowed SMS while they could start, and those of them that lost it again. */
+        final Set<Integer> allowed = new HashSet<>();
+        final Set<Integer> overruled = new HashSet<>();
         /** The slot whose calls fail now, 0 for none, and how. */
         int failing;
         Event failure;
@@ -118,6 +129,7 @@ public class AppProfilesServiceWalk {
         Phone() throws Exception {
             new File(Environment.getDataSystemDirectory(), "app_profiles.bin").delete();
             UserSettings.sValues.clear();
+            UserSettings.sFailing = 0;
             Packages.sPackages = packages();
             LocalServices.removeServiceForTest(UserManagerInternal.class);
             LocalServices.addService(UserManagerInternal.class, users());
@@ -128,7 +140,7 @@ public class AppProfilesServiceWalk {
                     new Class<?>[] {IPackageManager.class}, (proxy, method, args) -> {
                         switch (method.getName()) {
                             case "getPackageInfo":
-                                return info((String) args[0]);
+                                return info((String) args[0], ((Number) args[1]).longValue());
                             case "getInstalledApplications": {
                                 final int user = (int) args[args.length - 1];
                                 final ApplicationInfo app = new ApplicationInfo();
@@ -160,7 +172,12 @@ public class AppProfilesServiceWalk {
                     });
         }
 
-        private static PackageInfo info(String name) {
+        /**
+         * As the package manager for a slot, whose storage is locked whenever the service closes it: without a direct boot
+         * flag it leaves out the parts that do not run before the unlock (ComputerEngine.updateFlags). Of the three
+         * packages Settings and the telephony provider run before it as a whole, the contacts package does not.
+         */
+        private static PackageInfo info(String name, long flags) {
             final PackageInfo info = new PackageInfo();
             info.packageName = name;
             info.applicationInfo = new ApplicationInfo();
@@ -169,9 +186,10 @@ public class AppProfilesServiceWalk {
                 final ActivityInfo activity = new ActivityInfo();
                 activity.name = "settings.Activity";
                 info.activities = new ActivityInfo[] {activity};
-            } else if (name.equals(CONTACTS)) {
+            } else if (name.equals(CONTACTS) && (flags & PackageManager.MATCH_DIRECT_BOOT_UNAWARE) != 0) {
                 info.providers = providers(CONTACTS + ".ContactsProvider2", CONTACTS + ".CallLogProvider");
-            } else if (name.equals(TELEPHONY)) {
+            } else if (name.equals(TELEPHONY) && ((flags & PackageManager.MATCH_DIRECT_BOOT_AWARE) != 0
+                    || (flags & PackageManager.MATCH_DIRECT_BOOT_UNAWARE) == 0)) {
                 info.providers = providers(TELEPHONY + ".TelephonyProvider", TELEPHONY + ".SmsProvider");
             }
             return info;
@@ -228,6 +246,9 @@ public class AppProfilesServiceWalk {
                     throw new IllegalStateException("refused");
                 }
                 restricted.add(user.getIdentifier());
+                if (allowed.contains(user.getIdentifier())) {
+                    overruled.add(user.getIdentifier());
+                }
                 return null;
             }).when(manager).setUserRestriction(eq(UserManager.DISALLOW_SMS), eq(true), any(UserHandle.class));
             return new ContextWrapper(RuntimeEnvironment.getApplication()) {
@@ -250,9 +271,22 @@ public class AppProfilesServiceWalk {
                     boot.invoke(service);
                     if (!usersFail) {
                         healthy.addAll(slots);
-                        healthy.remove(failing);
+                        // A mark that was written before needs no write now.
+                        if (failure != Event.FAIL_MARK || !allowed.contains(failing)) {
+                            healthy.remove(failing);
+                        }
                     }
                     return true;
+                }
+                case ALLOW_SMS: {
+                    // The owner turns SMS on for a slot that runs.
+                    for (int id : slots) {
+                        if (service != null && !allowed.contains(id) && mayStart(id)) {
+                            allowed.add(id);
+                            return true;
+                        }
+                    }
+                    return false;
                 }
                 case CREATE: {
                     if (service == null || slots.size() >= 4 || next > 15 || usersFail) {
@@ -277,11 +311,13 @@ public class AppProfilesServiceWalk {
                 case FAIL_COMPONENTS:
                 case FAIL_COMPONENTS_UNCHECKED:
                 case FAIL_RESTRICTION:
+                case FAIL_MARK:
                     if (slots.isEmpty()) {
                         return false;
                     }
                     failing = slots.iterator().next();
                     failure = event;
+                    UserSettings.sFailing = event == Event.FAIL_MARK ? failing : 0;
                     return true;
                 case FAIL_USERS:
                     usersFail = true;
@@ -291,6 +327,7 @@ public class AppProfilesServiceWalk {
                         return false;
                     }
                     failing = 0;
+                    UserSettings.sFailing = 0;
                     usersFail = false;
                     return true;
             }
@@ -323,6 +360,9 @@ public class AppProfilesServiceWalk {
             if (service == null) {
                 return null;
             }
+            if (!overruled.isEmpty()) {
+                return "a slot lost the SMS that the owner allowed it";
+            }
             for (int id : slots) {
                 if (mayStart(id)) {
                     if (!disabled.getOrDefault(id, Set.of()).containsAll(CLOSED)) {
@@ -342,6 +382,22 @@ public class AppProfilesServiceWalk {
             }
             return null;
         }
+    }
+
+    /** AP-REV-42, an order that the random walks rarely take: the mark fails, and the owner allows SMS after that. */
+    @Test
+    public void aFailedMarkOverrulesNoChoiceOfTheOwner() throws Exception {
+        final Phone phone = new Phone();
+        for (Event event : List.of(Event.FAIL_MARK, Event.BOOT, Event.HEAL, Event.BOOT, Event.ALLOW_SMS, Event.BOOT)) {
+            phone.step(event);
+            assertEquals("after " + event, null, phone.broken());
+        }
+        final Phone failing = new Phone();
+        for (Event event : List.of(Event.FAIL_MARK, Event.BOOT, Event.ALLOW_SMS, Event.HEAL, Event.BOOT)) {
+            failing.step(event);
+            assertEquals("after " + event, null, failing.broken());
+        }
+        assertEquals("the slots that ran, so that the owner could allow them SMS", Set.of(11), failing.allowed);
     }
 
     @Test

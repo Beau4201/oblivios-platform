@@ -1,0 +1,47 @@
+From 49321b52a339963772f0acd600d993b8709e7ed4 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 28 Dec 2026 02:51:40 +0100
+Subject: [PATCH] fix: tell a slot with SMS off of no time-out (AP-REV-45)
+
+The end of the wait for a text is sent to the app when the next text comes
+in, whoever that is for. A slot with SMS off so learned of a text of the
+owner. Its request goes without that message now.
+
+Consumers: removeExpiredTokenLocked is called by handleSmsReceivedIntent only.
+Same pattern: the delivery itself asks mayReceive in the search. These are the
+two places of the class that send an intent.
+Failures: a user that cannot be read counts as SMS off and gets no message.
+States: SMS turned on after the wait ended and before the next text gives the
+message; turned off, none. The request goes in both.
+Tests: AppSmsManagerWalk, kept in the patch package.
+---
+ src/java/com/android/internal/telephony/AppSmsManager.java | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/src/java/com/android/internal/telephony/AppSmsManager.java b/src/java/com/android/internal/telephony/AppSmsManager.java
+index 2dcc961..0a4ff06 100644
+--- a/src/java/com/android/internal/telephony/AppSmsManager.java
++++ b/src/java/com/android/internal/telephony/AppSmsManager.java
+@@ -210,6 +210,11 @@ public class AppSmsManager {
+             AppRequestInfo request = iterator.next();
+             if (request.packageBasedToken
+                     && (currentTimeMillis - TIMEOUT_MILLIS > request.timestamp)) {
++                iterator.remove();
++                // ObliviOS (ADR-547): it is sent when a text comes in, so it tells of that text.
++                if (!mayReceive(request)) {
++                    continue;
++                }
+                 // Send the provided intent with SMS retriever status
+                 try {
+                     Intent fillIn = new Intent()
+@@ -220,7 +225,6 @@ public class AppSmsManager {
+                 } catch (PendingIntent.CanceledException e) {
+                     // do nothing
+                 }
+-                iterator.remove();
+             }
+         }
+     }
+-- 
+2.47.3
+

@@ -1,0 +1,223 @@
+From bdfb961825bbbdf2f49486bbb5b78315f91682ac Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 28 Dec 2026 02:51:38 +0100
+Subject: [PATCH] fix: keep the SMS tokens of an app apart per user (AP-REV-44)
+
+The requests were kept by package name and by token, and the token of a
+package is made from its name and signature, the same for each user. An app
+in a slot, also one with SMS off, so took the place of the owner's app and
+the owner's verification text reached no token. The requests are now kept by
+user and package. A text looks at all requests whose token it holds, passes
+those that may have no text and takes the newest of the others.
+
+Whether a request may have a text is asked of the user that asked and of the
+creator of the intent: an app in a slot can hold the intent of an app of the
+owner, which got the text on behalf of a slot with SMS off.
+
+Consumers: SmsController makes the requests on the Binder thread with the
+caller's identity, so the user is the caller's; InboundSmsHandler hands over
+the text and sends it on as any other when the answer is false. mayReceive is
+called by findAppRequestInfoSmsIntentLocked, isSmsOffSlot by mayReceive,
+hasPrefix by the search, key by addRequestLocked and removeRequestLocked;
+createAppSpecificSmsToken, createAppSpecificSmsTokenWithPackageInfo,
+handleSmsReceivedIntent and removeExpiredTokenLocked keep their contract.
+Same pattern: the time-out of removeExpiredTokenLocked asks no switch yet
+(AP-REV-45); a request of a removed user stays (AP-REV-46).
+Doors: createAppSpecificSmsToken and createAppSpecificSmsTokenWithPackageInfo
+write, handleSmsReceivedIntent reads; there is no other.
+Kept: mRequests is in memory of the phone process, as the two maps before it.
+States: owner, secondary user, Private Space and a slot with SMS on get their
+text as upstream; a slot with SMS off gets none and its request waits.
+Failures: a user that cannot be read counts as SMS off, so the text goes on.
+Tests: AppSmsManagerWalk, kept in the patch package.
+---
+ .../internal/telephony/AppSmsManager.java     | 76 ++++++++++---------
+ 1 file changed, 39 insertions(+), 37 deletions(-)
+
+diff --git a/src/java/com/android/internal/telephony/AppSmsManager.java b/src/java/com/android/internal/telephony/AppSmsManager.java
+index c777582..2dcc961 100644
+--- a/src/java/com/android/internal/telephony/AppSmsManager.java
++++ b/src/java/com/android/internal/telephony/AppSmsManager.java
+@@ -31,7 +31,6 @@ import android.telephony.SmsManager;
+ import android.telephony.SmsMessage;
+ import android.telephony.SubscriptionManager;
+ import android.text.TextUtils;
+-import android.util.ArrayMap;
+ import android.util.Base64;
+ import android.util.Log;
+ 
+@@ -39,6 +38,7 @@ import com.android.internal.annotations.GuardedBy;
+ 
+ import java.security.SecureRandom;
+ import java.util.Iterator;
++import java.util.LinkedHashMap;
+ import java.util.Map;
+ import java.util.Objects;
+ import java.util.concurrent.TimeUnit;
+@@ -60,15 +60,16 @@ public class AppSmsManager {
+     private final Context mContext;
+     private final Object mLock = new Object();
+ 
++    /**
++     * ObliviOS (ADR-547): the requests by user and package, the newest last. Upstream keeps them by
++     * token and by package, so that the same app in a slot takes the place of the one of the owner:
++     * the token of a package is the same for each user.
++     */
+     @GuardedBy("mLock")
+-    private final Map<String, AppRequestInfo> mTokenMap;
+-    @GuardedBy("mLock")
+-    private final Map<String, AppRequestInfo> mPackageMap;
++    private final Map<String, AppRequestInfo> mRequests = new LinkedHashMap<>();
+ 
+     public AppSmsManager(Context context) {
+         mRandom = new SecureRandom();
+-        mTokenMap = new ArrayMap<>();
+-        mPackageMap = new ArrayMap<>();
+         mContext = context;
+     }
+ 
+@@ -92,11 +93,7 @@ public class AppSmsManager {
+         // Generate a nonce to store the request under.
+         String token = generateNonce();
+         synchronized (mLock) {
+-            // Only allow one request in flight from a package.
+-            if (mPackageMap.containsKey(callingPkg)) {
+-                removeRequestLocked(mPackageMap.get(callingPkg));
+-            }
+-            // Store state.
++            // Only allow one request in flight from a package. Store state.
+             AppRequestInfo info = new AppRequestInfo(callingPkg, intent, token);
+             addRequestLocked(info);
+         }
+@@ -131,11 +128,7 @@ public class AppSmsManager {
+         String token = PackageBasedTokenUtil.generateToken(mContext, callingPackageName);
+         if (token != null) {
+             synchronized (mLock) {
+-                // Only allow one request in flight from a package.
+-                if (mPackageMap.containsKey(callingPackageName)) {
+-                    removeRequestLocked(mPackageMap.get(callingPackageName));
+-                }
+-                // Store state.
++                // Only allow one request in flight from a package. Store state.
+                 AppRequestInfo info = new AppRequestInfo(
+                         callingPackageName, intent, token, prefixes, subId, true);
+                 addRequestLocked(info);
+@@ -168,12 +161,6 @@ public class AppSmsManager {
+                 return false;
+             }
+ 
+-            // ObliviOS (ADR-547): a profile with SMS off gets no text, also not one with its token.
+-            // The text goes on as any other, and the token stays for when the owner turns SMS on.
+-            if (isSmsOffSlot(info.pendingIntent.getCreatorUserHandle())) {
+-                return false;
+-            }
+-
+             try {
+                 Intent fillIn = new Intent()
+                         .putExtras(intent.getExtras())
+@@ -194,6 +181,15 @@ public class AppSmsManager {
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-547): whether the app that asked and the one that gets the answer may both have
++     * texts. They differ when an app holds the intent of an app of another profile.
++     */
++    private boolean mayReceive(AppRequestInfo request) {
++        return !isSmsOffSlot(UserHandle.of(request.userId))
++                && !isSmsOffSlot(request.pendingIntent.getCreatorUserHandle());
++    }
++
+     /** ObliviOS (ADR-547): whether {@code user} is an app slot whose SMS switch is off. */
+     private boolean isSmsOffSlot(@Nullable UserHandle user) {
+         if (user == null) {
+@@ -209,10 +205,9 @@ public class AppSmsManager {
+     private void removeExpiredTokenLocked() {
+         final long currentTimeMillis = System.currentTimeMillis();
+ 
+-        Iterator<Map.Entry<String, AppRequestInfo>> iterator = mTokenMap.entrySet().iterator();
++        Iterator<AppRequestInfo> iterator = mRequests.values().iterator();
+         while (iterator.hasNext()) {
+-            Map.Entry<String, AppRequestInfo> entry = iterator.next();
+-            AppRequestInfo request = entry.getValue();
++            AppRequestInfo request = iterator.next();
+             if (request.packageBasedToken
+                     && (currentTimeMillis - TIMEOUT_MILLIS > request.timestamp)) {
+                 // Send the provided intent with SMS retriever status
+@@ -225,8 +220,6 @@ public class AppSmsManager {
+                 } catch (PendingIntent.CanceledException e) {
+                     // do nothing
+                 }
+-                // Remove from mTokenMap and mPackageMap
+-                mPackageMap.remove(entry.getValue().packageName);
+                 iterator.remove();
+             }
+         }
+@@ -250,12 +243,16 @@ public class AppSmsManager {
+ 
+     private AppRequestInfo findAppRequestInfoSmsIntentLocked(String fullMessage) {
+         // Look for any tokens in the full message.
+-        for (String token : mTokenMap.keySet()) {
+-            if (fullMessage.trim().contains(token) && hasPrefix(token, fullMessage)) {
+-                return mTokenMap.get(token);
++        // ObliviOS (ADR-547): a profile with SMS off gets no text, also not one with its token, and
++        // stands in the way of no other app. Its token stays for when the owner turns SMS on.
++        AppRequestInfo newest = null;
++        for (AppRequestInfo request : mRequests.values()) {
++            if (fullMessage.trim().contains(request.token) && hasPrefix(request, fullMessage)
++                    && mayReceive(request)) {
++                newest = request;
+             }
+         }
+-        return null;
++        return newest;
+     }
+ 
+     private String generateNonce() {
+@@ -264,8 +261,7 @@ public class AppSmsManager {
+         return Base64.encodeToString(bytes, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+     }
+ 
+-    private boolean hasPrefix(String token, String message) {
+-        AppRequestInfo request = mTokenMap.get(token);
++    private boolean hasPrefix(AppRequestInfo request, String message) {
+         if (TextUtils.isEmpty(request.prefixes)) {
+             return true;
+         }
+@@ -280,16 +276,18 @@ public class AppSmsManager {
+     }
+ 
+     private void removeRequestLocked(AppRequestInfo info) {
+-        mTokenMap.remove(info.token);
+-        mPackageMap.remove(info.packageName);
++        mRequests.remove(info.key());
+     }
+ 
+     private void addRequestLocked(AppRequestInfo info) {
+-        mTokenMap.put(info.token, info);
+-        mPackageMap.put(info.packageName, info);
++        // Take an older one out first: a put alone leaves the new one at the old place.
++        removeRequestLocked(info);
++        mRequests.put(info.key(), info);
+     }
+ 
+     private final class AppRequestInfo {
++        /** ObliviOS (ADR-547): the user of the app that asked; made on its Binder call. */
++        public final int userId = UserHandle.getCallingUserId();
+         public final String packageName;
+         public final PendingIntent pendingIntent;
+         public final String token;
+@@ -313,6 +311,10 @@ public class AppSmsManager {
+             this.subId = subId;
+             this.packageBasedToken = packageBasedToken;
+         }
++
++        String key() {
++            return userId + ":" + packageName;
++        }
+     }
+ 
+ }
+-- 
+2.47.3
+

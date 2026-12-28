@@ -1,0 +1,84 @@
+From 3bbd7579c7b38153fc79b261fab88c015d153772 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 28 Dec 2026 02:48:35 +0100
+Subject: [PATCH] fix: start no app slot without the service that closes slots
+ (AP-REV-41)
+
+The start gate let a slot through when AppProfilesInternal was not there. No
+start reaches that today, as SystemServer starts the service before any user
+and dies when it fails; the gate answers closed now all the same.
+
+Consumers: startUserInternal answers false as for a slot that is not closed;
+startProfiles and startProfileWithListener take that answer already.
+Same pattern: RealUserQuiescer, NotificationManagerService and TripwireService
+ask AppProfilesInternal too; none of them starts a user.
+Failures: no service is no start.
+Tests: testStartProfile_appSlot_onlyWhenItsServiceAllowsIt.
+---
+ .../com/android/server/am/UserController.java |  5 ++--
+ .../android/server/am/UserControllerTest.java | 23 +++++++++++++++++++
+ 2 files changed, 26 insertions(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/am/UserController.java b/services/core/java/com/android/server/am/UserController.java
+index 7c49b2d..ee94d40 100644
+--- a/services/core/java/com/android/server/am/UserController.java
++++ b/services/core/java/com/android/server/am/UserController.java
+@@ -2378,11 +2378,12 @@ class UserController implements Handler.Callback {
+                 return false;
+             }
+             // ObliviOS (ADR-545): every start of a slot goes through here, the one with its parent
+-            // too. A slot in which a component could not be disabled is not started.
++            // too. A slot in which a component could not be disabled is not started, nor is any slot
++            // without the service that knows.
+             if (userInfo.isAppSlotProfile()) {
+                 final AppProfilesInternal slots =
+                         LocalServices.getService(AppProfilesInternal.class);
+-                if (slots != null && !slots.mayStartSlot(userId)) {
++                if (slots == null || !slots.mayStartSlot(userId)) {
+                     Slogf.w(TAG, "Cannot start User #" + userId + ": its components are not restricted");
+                     return false;
+                 }
+diff --git a/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java b/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
+index 39ccadd..d909b59 100644
+--- a/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
++++ b/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
+@@ -122,6 +122,7 @@ import com.android.internal.widget.LockPatternUtils;
+ import com.android.server.AlarmManagerInternal;
+ import com.android.server.FgThread;
+ import com.android.server.LocalServices;
++import com.android.server.appprofiles.AppProfilesInternal;
+ import com.android.server.SystemService;
+ import com.android.server.SystemServiceManager;
+ import com.android.server.am.UserController.UserAndLmkThreshold;
+@@ -288,6 +289,28 @@ public class UserControllerTest {
+         validateMockitoUsage();
+     }
+ 
++    /** ObliviOS (ADR-545): an app slot starts only when the service that closes slots allows it. */
++    @Test
++    public void testStartProfile_appSlot_onlyWhenItsServiceAllowsIt() {
++        setUpUser(TEST_USER_ID1, UserInfo.FLAG_PROFILE, /* preCreated= */ false,
++                UserManager.USER_TYPE_PROFILE_APP_SLOT);
++        LocalServices.removeServiceForTest(AppProfilesInternal.class);
++        assertWithMessage("a slot without the service")
++                .that(mUserController.startProfile(TEST_USER_ID1, true, null)).isFalse();
++
++        final AppProfilesInternal slots = mock(AppProfilesInternal.class);
++        LocalServices.addService(AppProfilesInternal.class, slots);
++        try {
++            assertWithMessage("a slot that is not closed")
++                    .that(mUserController.startProfile(TEST_USER_ID1, true, null)).isFalse();
++            when(slots.mayStartSlot(TEST_USER_ID1)).thenReturn(true);
++            assertWithMessage("a closed slot")
++                    .that(mUserController.startProfile(TEST_USER_ID1, true, null)).isTrue();
++        } finally {
++            LocalServices.removeServiceForTest(AppProfilesInternal.class);
++        }
++    }
++
+     @Test
+     public void testStartUser_foreground_notReady() {
+         var e = assertThrows(IllegalStateException.class,
+-- 
+2.47.3
+

@@ -1,0 +1,47 @@
+From ab8d0a6cea06fc4fa3ea0efd2d5e62c787d4fdda Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 28 Dec 2026 02:44:16 +0100
+Subject: [PATCH] fix: close a slot's parts that run only after the unlock
+ (AP-REV-40)
+
+A slot is closed while its storage is locked. The query for its components
+named no direct boot flag, so the package manager gave only those that run
+before the unlock, and ContactsProvider2 with the rest of the contacts
+package stayed enabled in every slot. The query names both kinds now.
+
+Consumers: disableInSlot is called by restrictSlotPackages only, for each
+package of SLOT_COMPONENTS; closeSlot takes its answer. More components are in
+the list, all of the three packages and outside the kept names. A slot app
+still reads the owner's contacts: ContentProviderHelper takes the parent
+before it looks for a provider in the slot.
+Same pattern: the other package queries of the service ask for a package or an
+app and no component, which the flags do not filter.
+Failures: unchanged, a package that cannot be read leaves the slot closed.
+Tests: AppProfilesServiceWalk, kept in the patch package.
+---
+ .../com/android/server/appprofiles/AppProfilesService.java  | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index f9e6aef..67b2158 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -252,10 +252,14 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+     private boolean disableInSlot(String packageName, Set<String> kept, int slotUserId) {
+         final IPackageManager ipm = AppGlobals.getPackageManager();
+         try {
++            // Both direct boot flags: the slot is still locked here, and without them the package
++            // manager leaves out every component that does not run before the unlock.
+             final PackageInfo info = ipm.getPackageInfo(packageName,
+                     PackageManager.GET_ACTIVITIES | PackageManager.GET_SERVICES
+                             | PackageManager.GET_RECEIVERS | PackageManager.GET_PROVIDERS
+-                            | PackageManager.MATCH_DISABLED_COMPONENTS, slotUserId);
++                            | PackageManager.MATCH_DISABLED_COMPONENTS
++                            | PackageManager.MATCH_DIRECT_BOOT_AWARE
++                            | PackageManager.MATCH_DIRECT_BOOT_UNAWARE, slotUserId);
+             if (info == null) {
+                 Slog.w(TAG, packageName + " is not installed in slot " + slotUserId);
+                 return true;
+-- 
+2.47.3
+

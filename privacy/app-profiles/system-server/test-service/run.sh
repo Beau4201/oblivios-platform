@@ -1,6 +1,6 @@
 #!/bin/bash
 # Walks the real AppProfilesService on the host, on a phone that the test makes up (Robolectric).
-# Usage: run.sh <folder with the sources of com.android.server.appprofiles>
+# Usage: run.sh <folder with the sources of com.android.server.appprofiles> [<expression for the names of the tests>]
 # It needs the build output of an emulator tree: AOSP_TREE, by default ~/aosp/platform-primary.
 set -euo pipefail
 T=$(cd "$(dirname "$0")" && pwd)
@@ -27,12 +27,12 @@ CP=$ROBOLECTRIC:$SERVICES:$SDK:$MOCKITO:$BUDDY
 # The build can be older than the newest constants of the tree: compile their source along.
 javac -nowarn -proc:none -d "$OUT/classes" -cp "$CP" "$SRC"/*.java "$T/AppProfilesServiceWalk.java" \
     "$TREE/frameworks/base/core/java/android/content/pm/GosPackageStateFlag.java" \
-    "$T/../../../../test-support/StateWalk.java"
+    "$T"/../../../../test-support/{StateWalk,RunTests}.java
 opens=()
 for p in java.lang java.util java.io java.net java.security java.text jdk.internal.access java.nio sun.nio.ch; do
     opens+=("--add-opens=java.base/$p=ALL-UNNAMED")
 done
 cd "$OUT"
 java -Xmx2g "${opens[@]}" -Djava.io.tmpdir="$OUT/tmp" -Drobolectric.offline=true -Drobolectric.dependency.dir="$OUT/sdk" \
-    -Drobolectric.logging=false -cp "$OUT/classes:$CP" org.junit.runner.JUnitCore \
-    com.android.server.appprofiles.AppProfilesServiceWalk 2>"$OUT/err.txt" || { grep -m40 -E 'Exception|^\s+at ' "$OUT/err.txt"; exit 1; }
+    -Drobolectric.logging=false -cp "$OUT/classes:$CP" org.oblivios.test.RunTests \
+    com.android.server.appprofiles.AppProfilesServiceWalk "${@:2}" 2>"$OUT/err.txt" || { grep -m40 -E 'Exception|^\s+at ' "$OUT/err.txt"; exit 1; }
