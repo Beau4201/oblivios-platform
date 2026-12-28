@@ -1,0 +1,37 @@
+From 92fc9facf99faf38925f1fc355de52bcab5cc6a6 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 28 Dec 2026 17:42:11 +0100
+Subject: [PATCH] oblivios: switch off the list of deleted files
+
+A query of MediaStore deleted_files returns before the query builder, past
+the separation of app profiles and the filter of the decoy photo of
+Tripwire (ADR-552, REB-27).
+
+Doors: the query of DeletedFilesHelper, which refuses with the flag off;
+insert, update and delete are refused by upstream; recording and clean-up
+hang on the same flag.
+Consumers: apps of MediaStore.DeletedFiles get UnsupportedOperationException;
+no other caller in the patched repositories.
+Same pattern: the folder search of Files (REB-28) is fixed on its own.
+---
+ .../enable_deleted_files_api_flag_values.textproto        | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+ create mode 100644 aconfig/cp4a/com.android.providers.media.flags/enable_deleted_files_api_flag_values.textproto
+
+diff --git a/aconfig/cp4a/com.android.providers.media.flags/enable_deleted_files_api_flag_values.textproto b/aconfig/cp4a/com.android.providers.media.flags/enable_deleted_files_api_flag_values.textproto
+new file mode 100644
+index 00000000..fcf97df9
+--- /dev/null
++++ b/aconfig/cp4a/com.android.providers.media.flags/enable_deleted_files_api_flag_values.textproto
+@@ -0,0 +1,8 @@
++# ObliviOS (ADR-552): off. The list of deleted files passes the separation of app profiles
++# and the filter of the decoy photo.
++flag_value {
++  package: "com.android.providers.media.flags"
++  name: "enable_deleted_files_api"
++  state: DISABLED
++  permission: READ_ONLY
++}
+-- 
+2.47.3
+

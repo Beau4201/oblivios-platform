@@ -717,3 +717,16 @@ its id. Limit of `-31`: two threads may finish out of order, until the next ask.
 Upstream's maintenance job of `ContactsProvider` reads the real numbers and addresses and asks every people directory
 app with `READ_CONTACTS` about them, a served app included. The manifest keeps the provider and the job service behind
 this flag. `git am` applies it; not built, and the manifest of a build without them was not read.
+
+## List of deleted files off (ADR-552, `REB-27`)
+
+`build-release/0002`, written on `2026121600`: `com.android.providers.media.flags.enable_deleted_files_api` is `DISABLED`
+under `cp4a`, over the `ENABLED` of `cp3a`. A query of `MediaStore` `deleted_files` returns before `getQueryBuilder`,
+past the separation of app profiles and the filter of the decoy photo. With the flag off `DeletedFilesHelper.query`
+refuses, and nothing is recorded. `git am` applies it; not built and not run.
+
+## A search of one folder is told of the answer (`REB-28`)
+
+`frameworks-base/0066`, written on `2026121600`: the new upstream `querySearchDocuments` by document id goes through
+`toldOfDecoy` like the other three lists. No test reaches `toldOfDecoy`; not built, not run. Open: the asynchronous lists
+behind `espAsyncLoadingSequence` (off) would have their loading URI replaced by it.

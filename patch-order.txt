@@ -9,13 +9,14 @@ branding/boot/patches/branding/0001-do-not-install-upstream-boot-zip.patch
 # tree build/make 49276ab5f1612277bf9bea6d34a1e0e570f14384
 branding/boot/patches/build-make/0001-do-not-ship-upstream-boot-zip.patch
 passwords/patches/build-make/0001-ship-passwords-app-everywhere.patch
-# tree build/release e428ae1a52e8cc9c1b9c0751965ecdce03fc4fe4
+# tree build/release 237497cb6cd8f62188d2ba154c31a35b7c26e682
 credential/duress-unlock-decoy/patches/build-release/0001-squash-credential-capture-history.patch
 privacy/tripwire/patches/build-release/0001-switch-off-the-people-provider.patch
 privacy/private-space/patches/build-release/0001-switch-off-universal-clipboard.patch
+privacy/tripwire/patches/build-release/0002-switch-off-the-list-of-deleted-files.patch
 # tree device/generic/goldfish 692bbdadf73710f1d0822040b36afe89ae28580d
 branding/boot/patches/device-generic-goldfish/0001-install-boot-animation-in-emulator.patch
-# tree frameworks/base bcc3a9e276cb8e96e854e3d1e8fbe232e45ee188
+# tree frameworks/base 233c9f76b3fd4824869becf7ec892048cd218afb
 credential/duress-unlock-dummy/patches/frameworks-base/0001-hardware-dummy-cost-credential-check.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0001-decoy-user-type-and-routing.patch
 airpods/patches/frameworks-base/0001-multi-toggle-labels-inside-buttons.patch
@@ -508,6 +509,18 @@ privacy/app-profiles/patches/frameworks-base/0097-start-no-slot-without-its-serv
 privacy/app-profiles/patches/frameworks-base/0098-narrow-a-slot-share-to-mail-only.patch
 privacy/app-profiles/patches/frameworks-base/0099-start-no-slot-with-an-unread-sms-mark.patch
 privacy/app-profiles/patches/frameworks-base/0100-start-no-slot-with-a-refused-sms-mark.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0093-hold-the-lock-screen-hide-during-a-switch.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0094-pass-a-switch-through-the-bouncer-wait.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0095-redeem-the-grant-before-the-unlock.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0096-report-no-owner-presence-on-duress.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0097-tell-the-opened-user-of-the-unlock.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0098-unlock-a-switch-without-a-check.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0099-keep-the-exit-over-the-user-change.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0100-let-the-switch-exit-run-and-end.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0101-wake-the-display-for-a-switch.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0102-end-the-exit-at-every-lock.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0103-pass-a-lockdown-on-the-return.patch
+privacy/tripwire/patches/frameworks-base/0066-tell-a-folder-search-of-the-answer.patch
 # tree frameworks/libs/systemui 4d87dc78c7eef6b2b0cae3dcfbb4a1a0e27421db
 privacy/app-profiles/patches/frameworks-libs-systemui/0001-profile-badge-in-icon-loader.patch
 privacy/app-profiles/patches/frameworks-libs-systemui/0002-harden-badge-provider-bounds-and-cache.patch

@@ -1390,6 +1390,26 @@ Written on 2026-12-27 on `packages/apps/Settings` `8d0d1ae0f238` in `.worktrees/
 | `packages-apps-settings/0076` | `DUR-188` | the no-content path gives the page's list an empty adapter; title and notice are the header of that list and were not drawn | the same type check; no test reaches the drawing; not run |
 | `packages-apps-settings/0077` | `DUR-188` | where the phone's country has no content, the page offers a country with content and warns about the difference (ADR-546) | written on the emulator tree (`packages/apps/Settings` `47afceed5f83`), where `0075` to `0077` apply in order; `javac` adds no error and finds a planted one; no test has run, not seen on a screen |
 
+## The exit on the scene container, 2026-12-28 (`frameworks-base/0093` to `0103`, ADR-551)
+
+Written on `2026121600`; findings `REB-26` and `REB-29` to `REB-35` of the upstream move review.
+
+| Patch | Finding | What it does |
+| --- | --- | --- |
+| `0093` | `REB-29` | the hide of the lock screen waits while an authorized switch is in flight |
+| `0094` | `REB-31` | an authorized switch passes the wait for the bouncer |
+| `0095` | `REB-26` | the grant is redeemed before the unlock is published |
+| `0096` | `REB-32` | no presence of the owner is reported for a duress credential |
+| `0097` | `REB-30` | the opened user is told of the unlock |
+| `0098` | `REB-26` | a switch without a credential check unlocks once, for its target |
+| `0099` | `REB-26` | the exit keeps its two users over the user change |
+| `0100` | `REB-26` | the exit runs and ends as usual, after the first frame of the stage |
+| `0101` | `REB-33` | the display wakes for a finger that opens another user |
+| `0102` | `REB-26` | every lock ends the exit |
+| `0103` | `REB-35` | the return passes a lockdown of the owner |
+
+`git am` applies the series; type-checked in part against the classes of the old base, not built, not run.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why

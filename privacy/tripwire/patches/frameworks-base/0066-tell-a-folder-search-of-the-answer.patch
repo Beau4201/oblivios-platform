@@ -1,0 +1,40 @@
+From de100e7079d72688315dda452a32f737cff23dd7 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 28 Dec 2026 17:43:33 +0100
+Subject: [PATCH] fix: tell a folder search of the answer on the decoy photo
+ (REB-28)
+
+The search of one folder is a new upstream entry. A list it made before
+MediaProvider answered was not told of the first answer and could keep the
+decoy photo on screen.
+
+Doors: child list, trash and root search are told already; this is the
+fourth. The base method is final, so there is no shared point lower.
+States: before the first answer it is told; after it nothing changes.
+Consumers: callers of querySearchDocuments by document id get the same
+cursor, with a notification URI only when the question had failed.
+Same pattern: the asynchronous lists behind espAsyncLoadingSequence, off;
+their loading URI would be replaced, not changed here.
+---
+ .../com/android/externalstorage/ExternalStorageProvider.java | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index d62ed205e..867e8fad6 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -1207,7 +1207,10 @@ public class ExternalStorageProvider extends FileSystemProvider {
+             CancellationSignal signal)
+             throws FileNotFoundException {
+         final File parent = getFileForDocId(parentDocumentId);
+-        return querySearchDocuments(parent, projection, Collections.emptySet(), queryArgs);
++        // ObliviOS (ADR-472): a search of one folder is told of the answer on the decoy photo too.
++        final boolean unanswered = mDecoyPathAskedAt == 0;
++        return toldOfDecoy(unanswered,
++                querySearchDocuments(parent, projection, Collections.emptySet(), queryArgs));
+     }
+ 
+     @Override
+-- 
+2.47.3
+
