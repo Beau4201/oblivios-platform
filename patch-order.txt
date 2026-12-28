@@ -16,7 +16,7 @@ privacy/private-space/patches/build-release/0001-switch-off-universal-clipboard.
 privacy/tripwire/patches/build-release/0002-switch-off-the-list-of-deleted-files.patch
 # tree device/generic/goldfish 692bbdadf73710f1d0822040b36afe89ae28580d
 branding/boot/patches/device-generic-goldfish/0001-install-boot-animation-in-emulator.patch
-# tree frameworks/base 9098c6300411f4aab2b8c728d82a8d425b15c0bb
+# tree frameworks/base cbf71d62c1a8ac4f4e9b45da25d3e0c2741c5f6a
 credential/duress-unlock-dummy/patches/frameworks-base/0001-hardware-dummy-cost-credential-check.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0001-decoy-user-type-and-routing.patch
 airpods/patches/frameworks-base/0001-multi-toggle-labels-inside-buttons.patch
@@ -528,6 +528,7 @@ credential/duress-unlock-decoy/patches/frameworks-base/0107-name-the-decoy-answe
 credential/duress-unlock-decoy/patches/frameworks-base/0108-ask-the-exit-for-the-second-factor-unlock.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0109-draw-a-switch-wake-as-a-finger-wake.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0110-adapt-two-tests-to-the-unlock-listener.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0111-draw-the-stage-wallpaper-at-home-zoom.patch
 # tree frameworks/libs/systemui 4d87dc78c7eef6b2b0cae3dcfbb4a1a0e27421db
 privacy/app-profiles/patches/frameworks-libs-systemui/0001-profile-badge-in-icon-loader.patch
 privacy/app-profiles/patches/frameworks-libs-systemui/0002-harden-badge-provider-bounds-and-cache.patch

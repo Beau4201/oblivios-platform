@@ -1432,6 +1432,12 @@ now hands that mode with its unlock request, before the wake, and `DeviceUnlocke
 next going to sleep, as for an ordinary finger. Three SystemUI tests read or use the request; not run, and the picture
 against an ordinary finger is not judged.
 
+## The wallpaper zoom of the stage, 2026-12-28 (`frameworks-base/0111`, `REB-37`)
+
+With `depth_controller_cleanup` on (`cp4a`), the depth controller sends no zoom, and the stage kept zoomOut 1 while the
+window manager draws the wallpaper of a home at 0. The stage takes 0 with that cleanup on. Read in source only; one
+SystemUI test, not run.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
