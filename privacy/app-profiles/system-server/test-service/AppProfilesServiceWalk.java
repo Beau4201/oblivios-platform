@@ -10,7 +10,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import android.app.AppGlobals;
+import android.content.ContentProvider;
 import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.pm.ActivityInfo;
@@ -21,6 +23,9 @@ import android.content.pm.PackageManager;
 import android.content.pm.ParceledListSlice;
 import android.content.pm.ProviderInfo;
 import android.content.pm.UserInfo;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.RemoteException;
@@ -39,6 +44,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
+import org.robolectric.shadows.ShadowContentResolver;
 import org.robolectric.shadows.ShadowSettings;
 
 import java.io.File;
@@ -56,9 +62,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Which slot may start, on the real {@link AppProfilesService} (ADR-524, AP-REV-36, -40, -42): any order of boots, new and
- * removed slots, SMS that the owner allows, and a failure of the package manager, of the user restriction, of the mark
- * of the SMS default or of the list of users. What a slot has closed is kept by the phone of this test and never asked
+ * Which slot may start, on the real {@link AppProfilesService} (ADR-524, AP-REV-36, -40, -42, -47, -48): any order of boots,
+ * new and removed slots, SMS that the owner allows, and a failure of the package manager, of the user restriction, of the
+ * settings that hold the mark of the SMS default or of the list of users. What a slot has closed is kept by the phone of this test and never asked
  * of the service.
  */
 @RunWith(RobolectricTestRunner.class)
@@ -86,27 +92,72 @@ public class AppProfilesServiceWalk {
     @Implements(Settings.Secure.class)
     public static class UserSettings extends ShadowSettings.ShadowSecure {
         static final Map<String, Integer> sValues = new HashMap<>();
-        /** The user whose settings take no write now, 0 for none. */
-        static int sFailing;
+        /** The users whose settings give no answer now, and whose settings refuse a write; 0 for none. */
+        static int sAway;
+        static int sRefusing;
 
+        /** As the real one, which gives the default also when the provider gives no answer. */
         @Implementation
         public static int getIntForUser(ContentResolver resolver, String name, int def, int user) {
-            return sValues.getOrDefault(user + " " + name, def);
+            return user == sAway ? def : sValues.getOrDefault(user + " " + name, def);
         }
 
-        /** As the real one, which tells of a failed write with its answer alone. */
+        /** As the real one, which tells of a provider that is away, and not of one that refused the write. */
         @Implementation
         public static boolean putIntForUser(ContentResolver resolver, String name, int value, int user) {
-            if (user == sFailing) {
-                return false;
+            if (user != sAway && user != sRefusing) {
+                sValues.put(user + " " + name, value);
             }
-            sValues.put(user + " " + name, value);
-            return true;
+            return user != sAway;
         }
     }
 
-    enum Event { BOOT, CREATE, REMOVE, ALLOW_SMS, FAIL_COMPONENTS, FAIL_COMPONENTS_UNCHECKED, FAIL_RESTRICTION, FAIL_MARK,
-        FAIL_USERS, HEAL }
+    /** The settings provider: no bundle when it is away, one with an empty value for what is not set. */
+    private static final class SettingsProvider extends ContentProvider {
+        @Override
+        public Bundle call(String method, String name, Bundle args) {
+            assertEquals(Settings.CALL_METHOD_GET_SECURE, method);
+            final int user = args.getInt(Settings.CALL_METHOD_USER_KEY, -1);
+            if (user == UserSettings.sAway) {
+                return null;
+            }
+            final Integer value = UserSettings.sValues.get(user + " " + name);
+            return Bundle.forPair(Settings.NameValueTable.VALUE, value == null ? null : value.toString());
+        }
+
+        @Override
+        public boolean onCreate() {
+            return true;
+        }
+
+        @Override
+        public Cursor query(Uri uri, String[] columns, String where, String[] args, String order) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public String getType(Uri uri) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Uri insert(Uri uri, ContentValues values) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int delete(Uri uri, String where, String[] args) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int update(Uri uri, ContentValues values, String where, String[] args) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    enum Event { BOOT, CREATE, REMOVE, ALLOW_SMS, FAIL_COMPONENTS, FAIL_COMPONENTS_UNCHECKED, FAIL_RESTRICTION, FAIL_SETTINGS,
+        REFUSE_MARK, FAIL_USERS, HEAL }
 
     private static final class Phone implements StateWalk.World<Event> {
         final Set<Integer> slots = new LinkedHashSet<>(Arrays.asList(10, 11));
@@ -129,7 +180,9 @@ public class AppProfilesServiceWalk {
         Phone() throws Exception {
             new File(Environment.getDataSystemDirectory(), "app_profiles.bin").delete();
             UserSettings.sValues.clear();
-            UserSettings.sFailing = 0;
+            UserSettings.sAway = 0;
+            UserSettings.sRefusing = 0;
+            ShadowContentResolver.registerProviderInternal(Settings.AUTHORITY, new SettingsProvider());
             Packages.sPackages = packages();
             LocalServices.removeServiceForTest(UserManagerInternal.class);
             LocalServices.addService(UserManagerInternal.class, users());
@@ -272,7 +325,7 @@ public class AppProfilesServiceWalk {
                     if (!usersFail) {
                         healthy.addAll(slots);
                         // A mark that was written before needs no write now.
-                        if (failure != Event.FAIL_MARK || !allowed.contains(failing)) {
+                        if (failure != Event.REFUSE_MARK || !allowed.contains(failing)) {
                             healthy.remove(failing);
                         }
                     }
@@ -311,13 +364,15 @@ public class AppProfilesServiceWalk {
                 case FAIL_COMPONENTS:
                 case FAIL_COMPONENTS_UNCHECKED:
                 case FAIL_RESTRICTION:
-                case FAIL_MARK:
+                case FAIL_SETTINGS:
+                case REFUSE_MARK:
                     if (slots.isEmpty()) {
                         return false;
                     }
                     failing = slots.iterator().next();
                     failure = event;
-                    UserSettings.sFailing = event == Event.FAIL_MARK ? failing : 0;
+                    UserSettings.sAway = event == Event.FAIL_SETTINGS ? failing : 0;
+                    UserSettings.sRefusing = event == Event.REFUSE_MARK ? failing : 0;
                     return true;
                 case FAIL_USERS:
                     usersFail = true;
@@ -327,7 +382,8 @@ public class AppProfilesServiceWalk {
                         return false;
                     }
                     failing = 0;
-                    UserSettings.sFailing = 0;
+                    UserSettings.sAway = 0;
+                    UserSettings.sRefusing = 0;
                     usersFail = false;
                     return true;
             }
@@ -384,20 +440,35 @@ public class AppProfilesServiceWalk {
         }
     }
 
-    /** AP-REV-42, an order that the random walks rarely take: the mark fails, and the owner allows SMS after that. */
+    /** The orders of AP-REV-42, -47 and -48 that the random walks rarely take. Gives the slots that got SMS. */
+    private static Set<Integer> after(Event... events) throws Exception {
+        final Phone phone = new Phone();
+        for (Event event : events) {
+            phone.step(event);
+            assertEquals("after " + event + " of " + Arrays.toString(events), null, phone.broken());
+        }
+        return phone.allowed;
+    }
+
+    /** AP-REV-42: the settings are away when the default is set, and the owner allows SMS after that. */
     @Test
     public void aFailedMarkOverrulesNoChoiceOfTheOwner() throws Exception {
-        final Phone phone = new Phone();
-        for (Event event : List.of(Event.FAIL_MARK, Event.BOOT, Event.HEAL, Event.BOOT, Event.ALLOW_SMS, Event.BOOT)) {
-            phone.step(event);
-            assertEquals("after " + event, null, phone.broken());
-        }
-        final Phone failing = new Phone();
-        for (Event event : List.of(Event.FAIL_MARK, Event.BOOT, Event.ALLOW_SMS, Event.HEAL, Event.BOOT)) {
-            failing.step(event);
-            assertEquals("after " + event, null, failing.broken());
-        }
-        assertEquals("the slots that ran, so that the owner could allow them SMS", Set.of(11), failing.allowed);
+        after(Event.FAIL_SETTINGS, Event.BOOT, Event.HEAL, Event.BOOT, Event.ALLOW_SMS, Event.BOOT);
+        assertEquals("the slots that ran, so that the owner could allow them SMS", Set.of(11),
+                after(Event.FAIL_SETTINGS, Event.BOOT, Event.ALLOW_SMS, Event.HEAL, Event.BOOT));
+    }
+
+    /** AP-REV-47: the settings are away in a boot after the owner allowed SMS. */
+    @Test
+    public void anUnreadableMarkOverrulesNoChoiceOfTheOwner() throws Exception {
+        assertEquals(Set.of(10), after(Event.BOOT, Event.ALLOW_SMS, Event.FAIL_SETTINGS, Event.BOOT, Event.HEAL, Event.BOOT));
+    }
+
+    /** AP-REV-48: the provider refuses the mark, and the call that writes it does not tell. */
+    @Test
+    public void aRefusedMarkOverrulesNoChoiceOfTheOwner() throws Exception {
+        assertEquals("the slots that ran, so that the owner could allow them SMS", Set.of(11),
+                after(Event.REFUSE_MARK, Event.BOOT, Event.ALLOW_SMS, Event.HEAL, Event.BOOT));
     }
 
     @Test

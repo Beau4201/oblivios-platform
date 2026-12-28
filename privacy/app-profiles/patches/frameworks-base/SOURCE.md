@@ -1,7 +1,7 @@
 # App Profiles — `frameworks/base` patches
 
 **Tree state (2026-12-27):** every patch file of this folder up to `0085` is on the build tree of the phones and in `lynx`
-image `2026122701`; `0086` to `0098` are on no tree. A "not landed" below states the day it was written. What a tree or an image holds is read with
+image `2026122701`; `0086` to `0100` are on no tree. A "not landed" below states the day it was written. What a tree or an image holds is read with
 `tools/docs/image-contents.py` of `oblivios-foundation`.
 
 Base repository: `frameworks/base` (branch `oblivios-2026110200`)
@@ -110,6 +110,8 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 | `0096-start-no-slot-without-its-sms-mark.patch` | `AP-REV-42` | A slot whose SMS default was not noted is not closed and does not start, so no later boot overrules the owner's choice. |
 | `0097-start-no-slot-without-its-service.patch` | `AP-REV-41` | The start gate refuses every slot when the app profiles service is not there. |
 | `0098-narrow-a-slot-share-to-mail-only.patch` | `AP-REV-43` | A share or a mail leaves a slot with one selector only, the one that picks a mail app (`SENDTO`, `mailto`). `AppSlotSettingsPagesTest`. |
+| `0099-start-no-slot-with-an-unread-sms-mark.patch` | `AP-REV-47` | The service asks the settings provider itself for the mark; without an answer nothing changes and the slot does not start in that boot. |
+| `0100-start-no-slot-with-a-refused-sms-mark.patch` | `AP-REV-48` | The mark is read back after the write, because the write call does not tell that the provider refused it. |
 
 `0086` to `0094` were written on 2026-12-27 against the files of the emulator tree (`frameworks/base` `8518b07cf1c8`, a
 disposable repository `.worktrees/lynx-fail-rows/emu/frameworks-base`), after the App Profiles rows failed on `lynx`
@@ -117,18 +119,19 @@ disposable repository `.worktrees/lynx-fail-rows/emu/frameworks-base`), after th
 `typecheck: OK` and fails with a planted error; `javac` compiles `AppSlotSettingsPagesTest` without an error. No test has
 run, not landed, not built. One reader read `0086` to `0092`; its findings and what is still unread are in
 `2026-12-27-app-profiles-lynx-rows-review.md` of the foundation repository: `0093` and `0094` were read on 2026-12-28. `0095` to `0098` repair what
-that reading found.
+that reading found. A reader read them on 2026-12-28 and found the two defects that `0099` and `0100` repair; nobody has read those.
 
-`0095` to `0098`, checked `[measured]` 2026-12-28: they apply in order after `0094` to `8518b07cf1c8`;
+`0095` to `0100`, checked `[measured]` 2026-12-28: they apply in order after `0094` to `8518b07cf1c8`;
 `typecheck-duress-frameworks.sh` ends `typecheck: OK` and fails with a planted error; `fails-before.py` shows a red test
 without each (`proofs.tsv`). `system-server/test-service/run.sh <folder of the App Profiles service>` walks the real service with
-the direct boot flags and a mark that is not written; three planted defects in it make a test fail.
+the direct boot flags, settings that are away and a mark that is refused; three planted defects in it make a test fail.
 `system-server/test-service/run-settings-pages.sh <frameworks/base>` runs `AppSlotSettingsPagesTest`, and
 `private-space/test/run-space-log-and-panel.sh <frameworks/base> stop testStartProfile_appSlot_onlyWhenItsServiceAllowsIt` the
 test of the start gate, all on the host. Not landed, not built, not run on a device.
 
-What stays after `0096`: with a mark that cannot be written the slot does not start in that boot. An SMS choice that the
-owner makes on the profile page meanwhile, or a mark that cannot be read later, is set back to closed at the next boot.
+What stays after `0100`: the settings and the user restrictions are written to the disk up to 2 s later, and a write that
+fails there is not seen; a mark that is lost that way sets SMS back to off at the next boot. An SMS choice that the owner
+makes on the profile page of a slot that did not start, because its mark was not written, is set back too.
 
 The host tests run with `package-installer/test/run.sh <frameworks/base>` (`0068` to `0070`),
 `package-manager/test/run.sh <frameworks/base>` (`0071` to `0073`, `0077`) and `settings-apps/test/run.sh <Settings> <frameworks/base>`

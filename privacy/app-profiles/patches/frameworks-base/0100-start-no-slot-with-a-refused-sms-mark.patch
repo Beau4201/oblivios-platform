@@ -1,0 +1,46 @@
+From efcc977b65014e37e9018562e0d7eb9892cc968c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 28 Dec 2026 03:16:16 +0100
+Subject: [PATCH] fix: start no slot whose SMS mark was refused (AP-REV-48)
+
+Settings.Secure.putIntForUser drops the answer of the provider and gives
+true for a mark that was refused. The slot then ran, the owner could
+allow it SMS, and the next boot found no mark and set DISALLOW_SMS over
+that choice. The mark is read back from the provider before the slot
+counts as closed.
+
+What stays: the provider and the user manager write their files later
+(200 ms to 2 s), so a write to the disk that fails after that is not
+seen here. The mark can then be gone at the next boot, which closes SMS
+again. Waiting for the disk would hold up the boot.
+
+Consumers: closeSmsOnce is called by closeSlot alone, which gives false
+for a slot without a mark; the boot pass goes on with the next slot and
+createAppSlotUser removes the new user.
+Same pattern: the other settings writes of the service: none.
+Failures: a refused mark gives false, a provider that went away between
+the write and the read throws; closeSlot answers both as not closed.
+States: new slot, slot of an earlier build without a mark; a slot whose
+mark is there returns before the write.
+---
+ .../com/android/server/appprofiles/AppProfilesService.java    | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index 14b6712..f85af90 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -312,7 +312,9 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+         }
+         mContext.getSystemService(UserManager.class).setUserRestriction(
+                 UserManager.DISALLOW_SMS, true, UserHandle.of(slotUserId));
+-        return Settings.Secure.putIntForUser(resolver, SETTING_SMS_DEFAULT_SET, 1, slotUserId);
++        // Read back: the call is true also for a mark that the provider refused.
++        Settings.Secure.putIntForUser(resolver, SETTING_SMS_DEFAULT_SET, 1, slotUserId);
++        return isSmsDefaultSet(resolver, slotUserId);
+     }
+ 
+     /**
+-- 
+2.47.3
+

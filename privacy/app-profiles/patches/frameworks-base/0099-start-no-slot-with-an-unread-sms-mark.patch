@@ -1,0 +1,81 @@
+From 547b2b5bbf11ef286232230943165a03ad7907bc Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 28 Dec 2026 03:16:02 +0100
+Subject: [PATCH] fix: start no slot whose SMS mark cannot be read (AP-REV-47)
+
+Settings.Secure.getIntForUser gives the default for "not set" and for a
+provider that is away. At a boot in which the settings did not answer,
+an existing slot got DISALLOW_SMS over the owner's choice, and the next
+boot found the mark and left it. The provider is asked itself now: no
+bundle is no answer, and then nothing is changed and the slot stays shut
+for this boot.
+
+Consumers: closeSmsOnce is called by closeSlot alone, which catches the
+exception, logs it and gives false; its callers are the boot pass, which
+goes on with the next slot, and createAppSlotUser, which removes the new
+user. Both run with the identity of the system (onBootReady and
+createProfile clear it), as the call needs.
+Same pattern: the other settings reads of the service: none (the only
+Settings.Secure calls are those of the mark).
+Failures: no provider throws IllegalArgumentException, a provider that
+does not answer gives null; both end in closeSlot as not closed.
+States: new slot, slot with SMS on, slot with SMS off, slot of an
+earlier build without a mark; the restriction is written only after a
+certain "not set".
+---
+ .../appprofiles/AppProfilesService.java       | 22 ++++++++++++++++---
+ 1 file changed, 19 insertions(+), 3 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+index 24a9cc0..14b6712 100644
+--- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
++++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
+@@ -27,6 +27,7 @@ import android.content.pm.PackageManagerInternal;
+ import android.content.pm.UserInfo;
+ import android.ext.PackageId;
+ import android.os.Binder;
++import android.os.Bundle;
+ import android.os.Debug;
+ import android.os.Environment;
+ import android.os.Handler;
+@@ -301,12 +302,12 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+      * ObliviOS (ADR-545): a slot sends and receives no SMS until the owner turns that on for it, which
+      * lifts the restriction on the profile page. Given once, so that the owner's choice stays.
+      *
+-     * @return false when the mark was not written: the next boot would give the default again, so the
+-     *         slot must not run, and the owner has no choice to lose
++     * @return false when the mark was not written: the next boot would give the default again, over
++     *         what the owner chose by then, so the slot must not run
+      */
+     private boolean closeSmsOnce(int slotUserId) {
+         final ContentResolver resolver = mContext.getContentResolver();
+-        if (Settings.Secure.getIntForUser(resolver, SETTING_SMS_DEFAULT_SET, 0, slotUserId) == 1) {
++        if (isSmsDefaultSet(resolver, slotUserId)) {
+             return true;
+         }
+         mContext.getSystemService(UserManager.class).setUserRestriction(
+@@ -314,6 +315,21 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
+         return Settings.Secure.putIntForUser(resolver, SETTING_SMS_DEFAULT_SET, 1, slotUserId);
+     }
+ 
++    /**
++     * Asks the settings provider itself: {@link Settings.Secure#getIntForUser} gives the default also
++     * when the provider does not answer, and the owner's choice would be taken for none.
++     */
++    private static boolean isSmsDefaultSet(ContentResolver resolver, int slotUserId) {
++        final Bundle args = new Bundle();
++        args.putInt(Settings.CALL_METHOD_USER_KEY, slotUserId);
++        final Bundle answer = resolver.call(Settings.Secure.CONTENT_URI,
++                Settings.CALL_METHOD_GET_SECURE, SETTING_SMS_DEFAULT_SET, args);
++        if (answer == null) {
++            throw new IllegalStateException("no answer from the settings");
++        }
++        return "1".equals(answer.getString(Settings.NameValueTable.VALUE));
++    }
++
+     private void registerSlotPackageRemovalReceiver() {
+         final IntentFilter filter = new IntentFilter(Intent.ACTION_PACKAGE_REMOVED);
+         filter.addDataScheme("package");
+-- 
+2.47.3
+
