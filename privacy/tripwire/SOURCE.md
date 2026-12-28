@@ -741,5 +741,5 @@ planted error is found; no test reaches it; not built, not run.
 
 `frameworks-base/0068` (`REB-55`): a picture is judged by the canonical name of the file, so a trailing slash or dot no
 longer passes; a folder is never one; a question that failed since the last answer closes the gate also when a photo
-was known. Limit: an asynchronous child query is not told of a later answer; it leaves the pictures out. Not compiled
-for this patch beyond the type check against the old base; no test; not built, not run.
+was known. Limit: an asynchronous child query is not told of a later answer; it leaves the pictures out. Not
+type-checked (`typecheck-duress-frameworks.sh` does not cover this provider); no test; not built, not run.
