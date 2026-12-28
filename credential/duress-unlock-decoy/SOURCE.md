@@ -1381,7 +1381,8 @@ built and `JobStoreTest` passed 31 of 31 in 8 of 8 runs on the emulator (image `
 ## The country without a SIM and the no-content notice (DUR-187, DUR-188)
 
 Written on 2026-12-27 on `packages/apps/Settings` `8d0d1ae0f238` in `.worktrees/duress-footer`, after `lynx`
-`2026122701` without a SIM showed an empty set-up page. Not landed, not built.
+`2026122701` without a SIM showed an empty set-up page. Landed on the emulator tree and on the build tree of the phones on
+2026-12-28, in no image.
 
 | Patch | Row | Change | Checked |
 | --- | --- | --- | --- |

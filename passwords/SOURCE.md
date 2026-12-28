@@ -1,7 +1,7 @@
 # Passwords app — Source Provenance
 
-**Tree state (2026-12-27):** every patch file of this package, `frameworks-base/0002` and `0003` excepted, and the app
-are on the build tree of the phones and in `lynx` image `2026122701`; `0002` and `0003` are on no tree. A "not landed"
+**Tree state (2026-12-28):** every patch file of this package and the app are on the emulator tree and on the build tree of the
+phones, and in `lynx` image `2026122701` except `frameworks-base/0002` and `0003` (landed 2026-12-28), which are in no image. A "not landed"
 below states the day it was written. What a tree or an image holds is read with
 `tools/docs/image-contents.py` of `oblivios-foundation`.
 
@@ -100,7 +100,7 @@ old package of this app (`lynx` `2026122701`).
 | `frameworks-base/0003` | `UpgradeControllerTest` covers the rewrite. |
 
 Written on the files of the emulator tree (`frameworks/base` `8518b07cf1c8`). The provider and its test compile with
-`javac` against the build's jars and a planted error is found `[measured]` 2026-12-27. No test has run, not landed, not
+`javac` against the build's jars and a planted error is found `[measured]` 2026-12-27. No test has run, not
 built; the device row is the proof.
 
 ## Not shipped

@@ -1,7 +1,7 @@
 # App Profiles — `packages/apps/Launcher3` patches
 
-**Tree state (2026-12-27):** every patch file of this folder up to `0006` is on the build tree of the phones and in `lynx`
-image `2026122701`; `0007` is on no tree. A "not landed" below states the day it was written. What a tree or an image holds is read with
+**Tree state (2026-12-28):** every patch file of this folder is on the emulator tree and on the build tree of the phones; those
+up to `0006` are in `lynx` image `2026122701`, `0007` (landed 2026-12-28) is in no image. A "not landed" below states the day it was written. What a tree or an image holds is read with
 `tools/docs/image-contents.py` of `oblivios-foundation`.
 
 Base repository: `packages/apps/Launcher3`

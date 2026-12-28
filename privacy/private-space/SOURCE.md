@@ -1041,8 +1041,8 @@ build server. On `lynx` (`adb shell aflags list`, 2026-12-27) `fix_dialog_anim_c
 
 ### A user that is removed while its data are made (`frameworks-base/0136`, `packages-modules-permission/0015` to `0022`)
 
-Written on 2026-12-28 on `frameworks/base` `8518b07cf1c8` and `packages/modules/Permission` `62c0d92dea11`. Not landed, not
-built into an image. A reading on 2026-12-28 found no defect in `0136` and `0015`, and that four more loaders of the permission
+Written on 2026-12-28 on `frameworks/base` `8518b07cf1c8` and `packages/modules/Permission` `62c0d92dea11`. Landed on both
+trees the same day, in no image. A reading on 2026-12-28 found no defect in `0136` and `0015`, and that four more loaders of the permission
 app still end it for a removed user (`PS-REV-157`); `0016` repairs those, and `0017` to `0019` every other call that makes the
 context of a user (`PS-REV-158`; owner, 2026-12-28: patch them too). A reader of `0016` to `0019` found two defects on the same day,
 and the author one more; `0020` to `0022` repair them and nobody else has read these.
@@ -1104,6 +1104,15 @@ Landed with `git am`, everything of the package that the tree did not hold:
 `git am` equals that of a dry run in an index of its own, and each commit equals its patch by `git patch-id --stable`. No module
 and no image was built and nothing was run. The build server's tree was not touched.
 
+### Landing on both trees (2026-12-28, owner)
+
+The emulator tree got `frameworks-base/0132` to `0136` and `packages-modules-permission/0015` to `0022`. The build tree of the
+phones got everything it did not hold: `frameworks-base/0116` to `0136`, `packages-apps-Settings/0008`,
+`packages-modules-permission/0001` to `0022` and `system-logging/0001` to `0004`. Both trees now hold the whole package. The
+heads, which other packages share, and the checks are in the foundation repository
+(`docs/research/build-and-signing-engineering-notes.md`, "The landing on both trees of 2026-12-28"). No module and no image
+was built and nothing was run.
+
 ## Apply
 
 With no build running and clean build trees:
@@ -1148,7 +1157,7 @@ git -C system/logging am <path>/privacy/private-space/patches/system-logging/00*
 `2026122701` showed two information icons. The VPN sentence leaves its own footer preference (`0005`) and the
 controller of the stock footer adds it to the stock text. Type check of the controller with the decoy set-up sources
 (`typecheck-decoy-setup.sh`): `head` exit 0. `setUpFooter_addsTheVpnSentenceToTheStockText` needs a module build and
-was not run. Not landed, not built.
+was not run. On the emulator tree since 2026-12-27 and on the build tree of the phones since 2026-12-28, in no image.
 
 ## Traces that a removal and an uninstall leave (PSP-040 to PSP-043, 2026-12-27)
 
@@ -1163,4 +1172,4 @@ Written against the files of the emulator tree (`frameworks/base` `8518b07cf1c8`
 | `frameworks-base/0135` | `PSP-043` | No registered-services cache is written for a user that is being removed. |
 
 `typecheck-duress-frameworks.sh` ends `typecheck: OK` and fails with a planted error `[measured]` 2026-12-27. The device
-rows have not run, not landed, not built. Read once by one reader, which reported nothing on them.
+rows have not run. Landed on both trees on 2026-12-28, in no image. Read once by one reader, which reported nothing on them.
