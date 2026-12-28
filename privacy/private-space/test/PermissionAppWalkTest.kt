@@ -763,6 +763,10 @@ class PermissionAppWalkTest {
                     .putExtra("user", user.identifier))
             },
             "context for a role" to { UserUtils.getUserContext(app, user).packageManager.queryIntentServices(Intent("an.action"), 0) },
+            "context in the role library" to {
+                com.android.role.controller.util.UserUtils.getUserContext(app, user).packageManager.queryIntentServices(Intent("an.action"), 0)
+            },
+            "kind in the role library" to { com.android.role.controller.util.UserUtils.isCloneProfile(user, app) },
             "service" to { Utils.getSystemServiceSafe(app, android.app.NotificationManager::class.java, user).javaClass.simpleName },
             "notice of the admin" to {
                 AutoGrantPermissionsNotifier(app, PackageInfo().apply { applicationInfo = ApplicationInfo().also { it.uid = user.getUid(10100) } })

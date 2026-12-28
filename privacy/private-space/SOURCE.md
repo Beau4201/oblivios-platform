@@ -1039,11 +1039,11 @@ No run reaches: a real restart of the system server, a real removal of a user wh
 build server. On `lynx` (`adb shell aflags list`, 2026-12-27) `fix_dialog_anim_collapse_flicker`, `grouped_privacy_chip` and
 `expand_collapse_privacy_dialog` are enabled.
 
-### A user that is removed while its data are made (`frameworks-base/0136`, `packages-modules-permission/0015` to `0018`)
+### A user that is removed while its data are made (`frameworks-base/0136`, `packages-modules-permission/0015` to `0019`)
 
 Written on 2026-12-28 on `frameworks/base` `8518b07cf1c8` and `packages/modules/Permission` `62c0d92dea11`. Not landed, not
 built into an image. A reading on 2026-12-28 found no defect in `0136` and `0015`, and that four more loaders of the permission
-app still end it for a removed user (`PS-REV-157`); `0016` repairs those, and `0017` and `0018` every other call that makes the
+app still end it for a removed user (`PS-REV-157`); `0016` repairs those, and `0017` to `0019` every other call that makes the
 context of a user (`PS-REV-158`; owner, 2026-12-28: patch them too).
 
 | Patch | Finding | Change |
@@ -1053,10 +1053,12 @@ context of a user (`PS-REV-158`; owner, 2026-12-28: patch them too).
 | `packages-modules-permission/0016-end-no-list-over-a-removed-user` | `PS-REV-157` | The special location and storage state of an app of a removed user are those of an app without them; the lists of hibernated apps and of the use of apps leave that user out and keep the others |
 | `packages-modules-permission/0017-answer-for-a-removed-user` | `PS-REV-158` | `Utils.getUserContext` gives a context for a user that is gone too, through which the system finds no apps; `getUserContextOrNull` gives null, for what writes, starts or lists. All makers go through the two, and the catches of `0015` and `0016` became that null. The log lines that such a user reaches name nothing |
 | `packages-modules-permission/0018-log-no-app-of-a-removed-user` | `PS-REV-158` | `disableApp` asks for the user before it logs the app |
+| `packages-modules-permission/0019-answer-in-the-role-library` | `PS-REV-158` | `UserUtils.getUserContext` of `role-controller`, which the pages of the default apps use, gives the same context for a user that is gone |
 
 The context for a user that is gone is that of the package `android`, which `ContextImpl.createPackageContextAsUser` makes without a
 lookup. Its files are those of the own user, so no file goes through it: `BackupHelper` keeps the throw, inside the `try` of each
-caller. `LightInstallSourceInfoLiveData` and `SafetyLabelChangesJobService` keep the catch of `0013`. The services of the module in
+caller, and so does `LegacyRoleFallbackEnabledUtils`, which runs only without `system_server_role_controller_enabled`, a flag that
+every release configuration of the tree has on. `LightInstallSourceInfoLiveData` and `SafetyLabelChangesJobService` keep the catch of `0013`. The services of the module in
 the system server run as `android`, so their `createContextAsUser` never throws. A context that was made before the user went is
 cached and works on, as in stock code. `SmartAsyncMediatorLiveData` runs `loadDataAndPostValue` in its
 coroutine and takes the early return; the other consumers are in the patch messages.
@@ -1066,9 +1068,10 @@ coroutine and takes the early return; the other consumers are in the patch messa
   `sensitivityOfAUserThatGoesIsThatOfAMissingApp` new; `fails-before.py`: both fail without `0015` (`proofs.tsv`).
 - `0016`: 29 of 29 tests pass, with `groupOfAUserThatGoesIsNoSpecialOne`, `storageOfAUserThatGoesIsNotGranted`,
   `hibernatedAppsOfTheOtherUsersStayWhenOneGoes` and `useOfTheOtherUsersStaysWhenOneGoes` new; all four fail without it.
-- `0017` and `0018`: 32 of 32 tests pass. `aUserThatGoesIsAskedInVain` asks the app in 36 ways about an app of a user that is gone
+- `0017` to `0019`: 32 of 32 tests pass. `aUserThatGoesIsAskedInVain` asks the app in 38 ways about an app of a user that is gone
   and of a user that lacks the app, and compares the answers and the log; `aUserThatGoesGetsNothing` and
-  `marksOfTheOwnerStayWhenAUserGoes` are new too. All three fail without `0017`, the second also without `0018`. Ten changes that
+  `marksOfTheOwnerStayWhenAUserGoes` are new too. All three fail without `0017`, the second also without `0018` and the first without `0019`. The whole
+  app compiles with the flags of the module, and no warning is about a changed file (the module fails on a warning). Ten changes that
   undo one choice each, in one copy, are each named by the failing tests. Read and not run: the two preferences of the
   safety center, `WorkPolicyInfo` and `EnhancedConfirmationDialogActivity`. The test makes up the packages and the services of the
   phone; that the real ones answer a user that is gone in the same way was read in their source.

@@ -39,6 +39,7 @@ for f in "$APP"/{PermissionControllerApplication,PrivateSpacePages,permission/se
     "$APP"/permission/service/{PermissionControllerServiceModel,DeviceStateAppFunctionService,v34/SafetyLabelChangesJobService}.kt \
     "$APP"/{DumpableLog,hibernation/HibernationPolicy}.kt \
     "$APP"/permission/utils/{Utils,v31/AdminRestrictedPermissionsUtils}.java "$APP"/role/utils/UserUtils.java \
+    "$APP"/../../../../role-controller/java/com/android/role/controller/util/UserUtils.java \
     "$APP"/permission/{service/PermissionControllerServiceImpl,ui/AutoGrantPermissionsNotifier}.java \
     "$APP"/safetycenter/ui/StaticSafetyEntryPreference.java "$APP"/safetycenter/ui/SafetySubpageEntryPreference.kt \
     "$APP"/safetycenter/service/SafetyCenterSearchIndexablesProvider.kt "$APP"/safetylabel/SafetyLabelChangedBroadcastReceiver.kt \

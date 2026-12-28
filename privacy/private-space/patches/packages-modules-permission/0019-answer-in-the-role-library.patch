@@ -1,0 +1,70 @@
+From 455493f43574d27a6ae2cad1c3d6530b749412d7 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 28 Dec 2026 03:58:57 +0100
+Subject: [PATCH] fix: answer for a removed user in the role library too
+ (PS-REV-158)
+
+The role library has a getUserContext of its own, which the pages of the
+default apps use for each profile, on a background thread. A user that was
+removed while such a page was open ended the process. It now gets the same
+context as in Utils of the app, which the library cannot call.
+
+Consumers: isProfile, isManagedProfile, isCloneProfile, isAppSlotProfile,
+isPrivateProfile, getProfileParent, getProfileParentOrSelf and getUserProfiles
+of UserUtils ask the user service, which answers no, null or nothing. Role,
+Permissions, Permission, PreferredActivity, the four required components,
+PackageUtils, NotificationUtils and the role behaviours ask a package manager
+or a service; through RoleLiveData, RoleListLiveData and DefaultAppActivity a
+user that is gone has no app for a role. RoleManagerCompat asks RoleService,
+which ignores a user that is not there. RoleControllerServiceImpl runs for its
+own user in the app, and in the system server with the context of "android",
+which never threw.
+Same pattern: LegacyRoleFallbackEnabledUtils reads and writes the file of the
+permission app of a user and keeps the throw; it runs only without the flag
+system_server_role_controller_enabled, which is on in every release
+configuration of the tree.
+Doors: every other method of UserUtils goes through getUserContext.
+Kept: nothing is cached.
+States: user removed; own user, which gives the context itself; user there.
+Failures: the first exception is thrown again if the context of "android"
+cannot be made, which ContextImpl never does.
+Tests: aUserThatGoesIsAskedInVain of PermissionAppWalkTest, with two more
+questions, kept in the patch package.
+---
+ .../com/android/role/controller/util/UserUtils.java  | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/PermissionController/role-controller/java/com/android/role/controller/util/UserUtils.java b/PermissionController/role-controller/java/com/android/role/controller/util/UserUtils.java
+index 8da5bda..4f66725 100644
+--- a/PermissionController/role-controller/java/com/android/role/controller/util/UserUtils.java
++++ b/PermissionController/role-controller/java/com/android/role/controller/util/UserUtils.java
+@@ -17,6 +17,7 @@
+ package com.android.role.controller.util;
+ 
+ import android.content.Context;
++import android.content.pm.PackageManager;
+ import android.os.Build;
+ import android.os.Process;
+ import android.os.UserHandle;
+@@ -123,8 +124,17 @@ public final class UserUtils {
+     public static Context getUserContext(@NonNull Context context, @NonNull UserHandle user) {
+         if (Process.myUserHandle().equals(user)) {
+             return context;
+-        } else {
++        }
++        try {
+             return context.createContextAsUser(user, 0);
++        } catch (IllegalStateException e) {
++            // ObliviOS (ADR-542): the user is removed. The system finds no apps for it through this
++            // context, for which no package of the user is asked. Its files are those of this app.
++            try {
++                return context.createPackageContextAsUser("android", 0, user);
++            } catch (PackageManager.NameNotFoundException neverHappens) {
++                throw e;
++            }
+         }
+     }
+ 
+-- 
+2.47.3
+
