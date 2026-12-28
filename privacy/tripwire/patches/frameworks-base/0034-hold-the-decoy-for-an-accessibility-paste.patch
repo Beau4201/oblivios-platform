@@ -33,7 +33,7 @@ Not run: the tree has no clipboard unit test and no build was asked for.
  4 files changed, 36 insertions(+), 14 deletions(-)
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/SecurePasteAccessibility.java b/services/accessibility/java/com/android/server/accessibility/SecurePasteAccessibility.java
-index 8e3422a..0e6f88c 100644
+index c725065df..19c30a9b5 100644
 --- a/services/accessibility/java/com/android/server/accessibility/SecurePasteAccessibility.java
 +++ b/services/accessibility/java/com/android/server/accessibility/SecurePasteAccessibility.java
 @@ -20,6 +20,16 @@ final class SecurePasteAccessibility {
@@ -64,7 +64,7 @@ index 8e3422a..0e6f88c 100644
 -        }
 -
          final AccessibilityWindowInfo targetWindowInfo =
-                 windowManager.findA11yWindowInfoByIdLocked(windowId);
+                 windowManager.findA11yWindowInfoByIdLocked(userId, windowId);
          final int targetUid = targetConnection.getUid();
 @@ -50,12 +54,6 @@ final class SecurePasteAccessibility {
              return;
@@ -80,7 +80,7 @@ index 8e3422a..0e6f88c 100644
      }
  }
 diff --git a/services/core/java/com/android/server/clipboard/ClipboardAccess.java b/services/core/java/com/android/server/clipboard/ClipboardAccess.java
-index d2967eb..054bd4b 100644
+index d2967eb63..054bd4bf4 100644
 --- a/services/core/java/com/android/server/clipboard/ClipboardAccess.java
 +++ b/services/core/java/com/android/server/clipboard/ClipboardAccess.java
 @@ -41,7 +41,7 @@ final class ClipboardAccess {
@@ -93,13 +93,13 @@ index d2967eb..054bd4b 100644
      // Clipboard clients such as Chromium-based browsers may read several representations. The
      // first payload read starts this fixed window; later reads must not renew it.
 diff --git a/services/core/java/com/android/server/clipboard/ClipboardManagerInternal.java b/services/core/java/com/android/server/clipboard/ClipboardManagerInternal.java
-index d279712..615df98 100644
+index b4ea2518a..fef387c77 100644
 --- a/services/core/java/com/android/server/clipboard/ClipboardManagerInternal.java
 +++ b/services/core/java/com/android/server/clipboard/ClipboardManagerInternal.java
-@@ -43,4 +43,10 @@ public interface ClipboardManagerInternal {
-      *
+@@ -116,4 +116,10 @@ public interface ClipboardManagerInternal {
       */
-     void createPasteGrantForDisplay(int uid, int displayId);
+     @Nullable
+     ClipData getPrimaryClip(@UserIdInt int userId, int deviceId);
 +
 +    /**
 +     * ObliviOS (ADR-471): a paste from outside the app is under way for {@code uid}. For as long as a paste grant
@@ -108,10 +108,10 @@ index d279712..615df98 100644
 +    void holdDecoyForPaste(int uid);
  }
 diff --git a/services/core/java/com/android/server/clipboard/ClipboardService.java b/services/core/java/com/android/server/clipboard/ClipboardService.java
-index 75936a5..d05b50c 100644
+index b9c1df370..b29d8a0be 100644
 --- a/services/core/java/com/android/server/clipboard/ClipboardService.java
 +++ b/services/core/java/com/android/server/clipboard/ClipboardService.java
-@@ -201,6 +201,10 @@ public class ClipboardService extends SystemService {
+@@ -215,6 +215,10 @@ public class ClipboardService extends SystemService {
      @GuardedBy("mLock")
      private final SparseLongArray mLastAccessDeniedNotificationTimes = new SparseLongArray();
  
@@ -122,9 +122,9 @@ index 75936a5..d05b50c 100644
      @GuardedBy("mLock")
      private boolean mShowAccessNotifications =
              ClipboardManager.DEVICE_CONFIG_DEFAULT_SHOW_ACCESS_NOTIFICATIONS;
-@@ -1017,6 +1021,14 @@ public class ClipboardService extends SystemService {
-                     : mVdmInternal.getDeviceIdForDisplayId(displayId);
-             mAccess.createPasteGrantForDevice(uid, deviceId);
+@@ -1302,6 +1306,14 @@ public class ClipboardService extends SystemService {
+                 return clipboard != null ? clipboard.primaryClip : null;
+             }
          }
 +
 +        @Override
@@ -136,8 +136,8 @@ index 75936a5..d05b50c 100644
 +        }
      }
  
-     @GuardedBy("mLock")
-@@ -1970,7 +1982,8 @@ public class ClipboardService extends SystemService {
+     void notifyUserAuthorizedClipAccessInternal(int uid) {
+@@ -2286,7 +2298,8 @@ public class ClipboardService extends SystemService {
  
      /**
       * ObliviOS (ADR-449, ADR-471): counts one silent denied read and returns the decoy clip of an app that is served
@@ -147,7 +147,7 @@ index 75936a5..d05b50c 100644
       */
      private ClipData tripwireDeniedRead(int uid, String pkg) {
          if (UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {
-@@ -1982,6 +1995,11 @@ public class ClipboardService extends SystemService {
+@@ -2298,6 +2311,11 @@ public class ClipboardService extends SystemService {
          if (tw == null) {
              return null;
          }

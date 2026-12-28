@@ -14,20 +14,20 @@ Same pattern: none; the other policy reads of 0054 fail closed.
  1 file changed, 2 insertions(+), 4 deletions(-)
 
 diff --git a/services/core/java/com/android/server/wm/DragState.java b/services/core/java/com/android/server/wm/DragState.java
-index 7f1dd15..95b633d 100644
+index 0c1dc833a..8745a6375 100644
 --- a/services/core/java/com/android/server/wm/DragState.java
 +++ b/services/core/java/com/android/server/wm/DragState.java
-@@ -110,8 +110,7 @@ class DragState {
-     int mUid;
-     int mSourceUserId;
+@@ -118,8 +118,7 @@ class DragState {
      boolean mCrossProfileCopyAllowed;
+     int mInputSource;
+     int mMetaState;
 -    private boolean mExportAllowed = true;
 -    private boolean mClipboardPolicyPreloaded;
 +    private boolean mExportAllowed;
      private final android.util.SparseBooleanArray mImportAllowed = new android.util.SparseBooleanArray();
      ClipData mData;
      ClipDescription mDataDescription;
-@@ -654,7 +653,6 @@ class DragState {
+@@ -701,7 +700,6 @@ class DragState {
                  mImportAllowed.put(importAllowedByUser.keyAt(i), importAllowedByUser.valueAt(i));
              }
          }
@@ -35,7 +35,7 @@ index 7f1dd15..95b633d 100644
      }
  
      // ObliviOS (ADR-462): read preloaded target setting under mGlobalLock with no IPC;
-@@ -664,7 +662,7 @@ class DragState {
+@@ -711,7 +709,7 @@ class DragState {
          if (index >= 0) {
              return mImportAllowed.valueAt(index);
          }
@@ -43,7 +43,7 @@ index 7f1dd15..95b633d 100644
 +        return false;
      }
  
-     private boolean targetWindowSupportsGlobalDrag(WindowState targetWin) {
+     boolean isWindowNotified(DragWindow dragWindow) {
 -- 
 2.47.3
 

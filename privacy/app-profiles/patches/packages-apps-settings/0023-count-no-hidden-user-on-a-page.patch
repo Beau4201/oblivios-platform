@@ -40,22 +40,19 @@ were not run.
 Test: privacy/app-profiles/settings-apps/test, the five tests of AP-AUD-58.
 WifiConfigController2 and WifiDetailPreferenceController2 are compiled, not run.
 ---
- src/com/android/settings/Utils.java                   | 10 ++++++++--
- .../appinfo/AppButtonsPreferenceController.java       |  4 +++-
- .../appinfo/AppInfoDashboardFragment.java             |  3 ++-
- .../settings/network/VpnPreferenceController.java     |  4 +++-
- .../android/settings/wifi/WifiConfigController2.java  |  6 ++++--
- .../android/settings/wifi/WifiEntryPreference.java    |  8 ++++----
- src/com/android/settings/wifi/WifiUtils.java          | 11 ++++-------
- .../details2/WifiDetailPreferenceController2.java     |  9 ++++-----
- .../appinfo/AppInfoDashboardFragmentTest.java         |  9 ++++++---
- 9 files changed, 38 insertions(+), 26 deletions(-)
+ src/com/android/settings/Utils.java                    | 10 ++++++++--
+ .../appinfo/AppButtonsPreferenceController.java        |  4 +++-
+ .../applications/appinfo/AppInfoDashboardFragment.java |  3 ++-
+ .../settings/network/VpnPreferenceController.java      |  4 +++-
+ src/com/android/settings/wifi/WifiUtils.java           |  8 ++++----
+ .../appinfo/AppInfoDashboardFragmentTest.java          |  9 ++++++---
+ 6 files changed, 26 insertions(+), 12 deletions(-)
 
 diff --git a/src/com/android/settings/Utils.java b/src/com/android/settings/Utils.java
-index 0ec725e..1b459b7 100644
+index 4ea1e2d..ae4aad0 100644
 --- a/src/com/android/settings/Utils.java
 +++ b/src/com/android/settings/Utils.java
-@@ -418,9 +418,15 @@ public final class Utils extends com.android.settingslib.Utils {
+@@ -433,9 +433,15 @@ public final class Utils extends com.android.settingslib.Utils {
          }
      }
  
@@ -74,7 +71,7 @@ index 0ec725e..1b459b7 100644
  
      /**
 diff --git a/src/com/android/settings/applications/appinfo/AppButtonsPreferenceController.java b/src/com/android/settings/applications/appinfo/AppButtonsPreferenceController.java
-index d84e0ec..6e4fd11 100644
+index e02c660..aee620a 100644
 --- a/src/com/android/settings/applications/appinfo/AppButtonsPreferenceController.java
 +++ b/src/com/android/settings/applications/appinfo/AppButtonsPreferenceController.java
 @@ -66,6 +66,7 @@ import com.android.settingslib.RestrictedLockUtils;
@@ -85,7 +82,7 @@ index d84e0ec..6e4fd11 100644
  import com.android.settingslib.core.instrumentation.MetricsFeatureProvider;
  import com.android.settingslib.core.lifecycle.Lifecycle;
  import com.android.settingslib.core.lifecycle.LifecycleObserver;
-@@ -450,9 +451,10 @@ public class AppButtonsPreferenceController extends BasePreferenceController imp
+@@ -452,9 +453,10 @@ public class AppButtonsPreferenceController extends BasePreferenceController imp
              enabled = handleDisableable();
          } else {
              if ((mPackageInfo.applicationInfo.flags & ApplicationInfo.FLAG_INSTALLED) == 0
@@ -98,7 +95,7 @@ index d84e0ec..6e4fd11 100644
              }
          }
 diff --git a/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java b/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
-index deaf084..82fc81c 100644
+index f38fb73..177da2c 100644
 --- a/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
 +++ b/src/com/android/settings/applications/appinfo/AppInfoDashboardFragment.java
 @@ -69,6 +69,7 @@ import com.android.settingslib.RestrictedLockUtilsInternal;
@@ -109,7 +106,7 @@ index deaf084..82fc81c 100644
  import com.android.settingslib.core.AbstractPreferenceController;
  import com.android.settingslib.core.lifecycle.Lifecycle;
  
-@@ -605,7 +606,7 @@ public class AppInfoDashboardFragment extends DashboardFragment
+@@ -616,7 +617,7 @@ public class AppInfoDashboardFragment extends DashboardFragment
              showIt = false;
          } else if (!mUserManager.isAdminUser()) {
              showIt = false;
@@ -140,62 +137,11 @@ index 660fd14..41b6e5c 100644
                  .map(user -> vpnManager.getVpnConfig(user.id))
                  .filter(cfg -> (cfg != null) && (!cfg.legacy))
                  .count();
-diff --git a/src/com/android/settings/wifi/WifiConfigController2.java b/src/com/android/settings/wifi/WifiConfigController2.java
-index 2ad1e83..27d70f9 100644
---- a/src/com/android/settings/wifi/WifiConfigController2.java
-+++ b/src/com/android/settings/wifi/WifiConfigController2.java
-@@ -82,6 +82,7 @@ import com.android.settings.wifi.dpp.WifiDppUtils;
- import com.android.settings.wifi.utils.TextInputGroup;
- import com.android.settings.wifi.utils.TextInputValidator;
- import com.android.settings.wifi.utils.WifiPasswordInput;
-+import com.android.settingslib.applications.HiddenUsers;
- import com.android.settingslib.utils.ThreadUtils;
- import com.android.wifi.flags.Flags;
- import com.android.wifitrackerlib.WifiEntry;
-@@ -287,8 +288,9 @@ public class WifiConfigController2 implements TextWatcher,
-         mContext = mConfigUi.getContext();
-         mWifiManager = wifiManager;
-         mAndroidKeystoreAliasLoader = androidKeystoreAliasLoader;
--        mIsMultiUser = mContext.getSystemService(UserManager.class)
--                .getUsersForUiDisplay(false /* excludeDying */).size() > 1;
-+        // ObliviOS (ADR-534): the fields for sharing would tell of a hidden user.
-+        mIsMultiUser = HiddenUsers.getShownUsers(
-+                mContext.getSystemService(UserManager.class)).size() > 1;
-         if (mWifiEntry != null) {
-             mIsNetworkEditable = WifiUtils.isNetworkEditable(mWifiEntry, mContext);
-         }
-diff --git a/src/com/android/settings/wifi/WifiEntryPreference.java b/src/com/android/settings/wifi/WifiEntryPreference.java
-index a5fa7fe..35e66d9 100644
---- a/src/com/android/settings/wifi/WifiEntryPreference.java
-+++ b/src/com/android/settings/wifi/WifiEntryPreference.java
-@@ -36,6 +36,7 @@ import androidx.preference.PreferenceViewHolder;
- import com.android.settingslib.R;
- import com.android.settingslib.RestrictedPreference;
- import com.android.settingslib.Utils;
-+import com.android.settingslib.applications.HiddenUsers;
- import com.android.settingslib.widget.SettingsThemeHelper;
- import com.android.settingslib.wifi.WifiUtils;
- import com.android.wifitrackerlib.HotspotNetworkEntry;
-@@ -171,11 +172,10 @@ public class WifiEntryPreference extends RestrictedPreference implements
-             return false;
-         }
- 
--        // getUsersForUiDisplay(true) is getUserCount()'s own semantics plus ObliviOS Duress
--        // Unlock decoy-session filtering: without it, this "shared" badge would leak that
--        // another real user exists on the device during a decoy session.
-+        // ObliviOS (ADR-534): this "shared" badge would tell of a hidden user, and in a decoy
-+        // session of the real one.
-         UserManager userManager = getContext().getSystemService(UserManager.class);
--        if (userManager.getUsersForUiDisplay(true).size() <= 1) {
-+        if (HiddenUsers.getShownUsers(userManager).size() <= 1) {
-             return false;
-         }
- 
 diff --git a/src/com/android/settings/wifi/WifiUtils.java b/src/com/android/settings/wifi/WifiUtils.java
-index 5b73f1c..c93d7f3 100644
+index 751a172..436cc1a 100644
 --- a/src/com/android/settings/wifi/WifiUtils.java
 +++ b/src/com/android/settings/wifi/WifiUtils.java
-@@ -46,6 +46,7 @@ import androidx.core.view.WindowInsetsCompat;
+@@ -47,6 +47,7 @@ import androidx.core.view.WindowInsetsCompat;
  
  import com.android.settings.R;
  import com.android.settings.Utils;
@@ -203,50 +149,20 @@ index 5b73f1c..c93d7f3 100644
  import com.android.wifitrackerlib.WifiEntry;
  
  import java.nio.charset.StandardCharsets;
-@@ -384,13 +385,9 @@ public class WifiUtils extends com.android.settingslib.wifi.WifiUtils {
+@@ -381,10 +382,9 @@ public class WifiUtils extends com.android.settingslib.wifi.WifiUtils {
+             return false;
          }
  
-         UserManager userManager = context.getSystemService(UserManager.class);
--        // oblivios: getUsersForUiDisplay, not getUserCount -- a decoy session must see itself as
--        // the sole user of this network, matching the other Component B/D call sites in this
--        // package (Utils#hasMultipleUsers, WifiConfigController2#mIsMultiUser). Found missing
--        // during this plan's closing whole-branch review: with the unfiltered getUserCount(),
--        // a network created by the real owner before the decoy existed showed as not-owned-by-
--        // -the-current-user in a decoy session, a real ownership-based multi-user tell.
--        int userCount = userManager.getUsersForUiDisplay(false /* excludeDying */).size();
-+        // ObliviOS (ADR-534): not getUserCount. A network that a hidden user made would show as
-+        // not owned by the current user, and in a decoy session one that the real owner made.
-+        int userCount = HiddenUsers.getShownUsers(userManager).size();
-         int currentUserId = Process.myUserHandle().getIdentifier();
-         int creatorUserId = config.getCreatorUserId();
- 
-diff --git a/src/com/android/settings/wifi/details2/WifiDetailPreferenceController2.java b/src/com/android/settings/wifi/details2/WifiDetailPreferenceController2.java
-index fa6c6bb..cc5cb17 100644
---- a/src/com/android/settings/wifi/details2/WifiDetailPreferenceController2.java
-+++ b/src/com/android/settings/wifi/details2/WifiDetailPreferenceController2.java
-@@ -70,6 +70,7 @@ import com.android.settings.wifi.WifiDialog2.WifiDialog2Listener;
- import com.android.settings.wifi.WifiUtils;
- import com.android.settings.wifi.details.WifiNetworkDetailsFragment;
- import com.android.settings.wifi.dpp.WifiDppUtils;
-+import com.android.settingslib.applications.HiddenUsers;
- import com.android.settingslib.core.AbstractPreferenceController;
- import com.android.settingslib.core.instrumentation.MetricsFeatureProvider;
- import com.android.settingslib.core.lifecycle.Lifecycle;
-@@ -911,11 +912,9 @@ public class WifiDetailPreferenceController2 extends AbstractPreferenceControlle
-             return;
-         } else if (WifiUtils.isWifiMultiuserEnabled()
-                         && mWifiEntry.isSharedWithOtherUsers()
--                        // getUsersForUiDisplay(true) is getUserCount()'s own semantics plus
--                        // ObliviOS Duress Unlock decoy-session filtering: without it, this
--                        // "affects other users" dialog would leak that another real user
--                        // exists on the device during a decoy session.
--                        && mUserManager.getUsersForUiDisplay(true).size() > 1) {
-+                        // ObliviOS (ADR-534): this "affects other users" dialog would tell of a
-+                        // hidden user, and in a decoy session of the real one.
-+                        && HiddenUsers.getShownUsers(mUserManager).size() > 1) {
-             showConfirmForgetDialog(
-                     R.string.wifi_forget_dialog_title,
-                     mContext.getString(
+-        // oblivios: getUsersForUiDisplay(true) is getAliveUsers() plus the Duress Unlock
+-        // decoy-session filtering: a decoy session must see itself as the only user, or the
+-        // Wi-Fi "shared" badge, dialogs and ownership checks would tell of the real owner.
+-        List<UserInfo> aliveUsers = userManager.getUsersForUiDisplay(true);
++        // ObliviOS (ADR-534): not getAliveUsers. The Wi-Fi "shared" badge, dialogs and ownership
++        // checks would tell of a hidden user, and in a decoy session of the real owner.
++        List<UserInfo> aliveUsers = HiddenUsers.getShownUsers(userManager);
+         if (aliveUsers == null) {
+             return false;
+         }
 diff --git a/tests/robotests/src/com/android/settings/applications/appinfo/AppInfoDashboardFragmentTest.java b/tests/robotests/src/com/android/settings/applications/appinfo/AppInfoDashboardFragmentTest.java
 index 2699058..58078c1 100644
 --- a/tests/robotests/src/com/android/settings/applications/appinfo/AppInfoDashboardFragmentTest.java

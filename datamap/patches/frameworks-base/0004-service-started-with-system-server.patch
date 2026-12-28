@@ -16,7 +16,7 @@ a history; derives the links on read; audits what the user changed, never what w
  create mode 100644 services/core/java/com/android/server/datamap/DataMapService.java
 
 diff --git a/services/core/java/com/android/server/EventLogTags.logtags b/services/core/java/com/android/server/EventLogTags.logtags
-index c604779..0f2beea 100644
+index bdf75f189..233b36841 100644
 --- a/services/core/java/com/android/server/EventLogTags.logtags
 +++ b/services/core/java/com/android/server/EventLogTags.logtags
 @@ -303,3 +303,8 @@ option java_package com.android.server
@@ -30,7 +30,7 @@ index c604779..0f2beea 100644
 +51702 datamap_cleared (user|1)
 diff --git a/services/core/java/com/android/server/datamap/DataMapCollector.java b/services/core/java/com/android/server/datamap/DataMapCollector.java
 new file mode 100644
-index 0000000..a7261a6
+index 000000000..a7261a624
 --- /dev/null
 +++ b/services/core/java/com/android/server/datamap/DataMapCollector.java
 @@ -0,0 +1,93 @@
@@ -129,7 +129,7 @@ index 0000000..a7261a6
 +}
 diff --git a/services/core/java/com/android/server/datamap/DataMapService.java b/services/core/java/com/android/server/datamap/DataMapService.java
 new file mode 100644
-index 0000000..7a67989
+index 000000000..88af3a976
 --- /dev/null
 +++ b/services/core/java/com/android/server/datamap/DataMapService.java
 @@ -0,0 +1,651 @@
@@ -785,18 +785,18 @@ index 0000000..7a67989
 +    }
 +}
 diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
-index d34efa7..59fe56b 100644
+index 996fc8831..6d630f481 100644
 --- a/services/java/com/android/server/SystemServer.java
 +++ b/services/java/com/android/server/SystemServer.java
-@@ -175,6 +175,7 @@ import com.android.server.coverage.CoverageService;
- import com.android.server.cpu.CpuMonitorService;
- import com.android.server.credentials.CredentialManagerService;
+@@ -176,6 +176,7 @@ import com.android.server.credentials.CredentialManagerService;
  import com.android.server.criticalevents.CriticalEventLog;
+ import com.android.server.customization.clock.ClockManagerService;
+ import com.android.server.dataleakprevention.DataLeakPreventionService;
 +import com.android.server.datamap.DataMapService;
  import com.android.server.devicepolicy.DevicePolicyManagerService;
  import com.android.server.devicestate.DeviceStateManagerService;
  import com.android.server.display.DisplayManagerService;
-@@ -1827,6 +1828,10 @@ public final class SystemServer implements Dumpable {
+@@ -1853,6 +1854,10 @@ public final class SystemServer implements Dumpable {
              mSystemServiceManager.startService(NetworkWatchlistService.Lifecycle.class);
              t.traceEnd();
  
@@ -807,3 +807,6 @@ index d34efa7..59fe56b 100644
              t.traceBegin("PinnerService");
              mSystemServiceManager.startService(PinnerService.class);
              t.traceEnd();
+-- 
+2.47.3
+

@@ -19,11 +19,11 @@ Failures: a failed save is logged and tried again by the next save, as before.
  2 files changed, 65 insertions(+)
 
 diff --git a/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java b/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java
-index da0171b..20cde68 100644
+index a7ec409..28fa9ab 100644
 --- a/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java
 +++ b/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java
-@@ -123,6 +123,13 @@ public class DexUseManagerLocal {
-      */
+@@ -118,6 +118,13 @@ public class DexUseManagerLocal {
+     @Hide
      @VisibleForTesting public static final long INTERVAL_MS = 15_000;
  
 +    /**
@@ -35,8 +35,8 @@ index da0171b..20cde68 100644
 +
      /**
       * The decay rate constant for the package score.
-      *
-@@ -148,6 +155,7 @@ public class DexUseManagerLocal {
+      */
+@@ -145,6 +152,7 @@ public class DexUseManagerLocal {
  
      @NonNull private final Injector mInjector;
      @NonNull private final Debouncer mDebouncer;
@@ -44,7 +44,7 @@ index da0171b..20cde68 100644
  
      // The cache is motivated by the fact that only a handful of packages are commonly used by other
      // packages. The cache size is arbitrarily decided.
-@@ -200,6 +208,8 @@ public class DexUseManagerLocal {
+@@ -197,6 +205,8 @@ public class DexUseManagerLocal {
      public DexUseManagerLocal(@NonNull Injector injector) {
          mInjector = injector;
          mDebouncer = new Debouncer(INTERVAL_MS, mInjector.getAsyncExecutor());
@@ -53,7 +53,7 @@ index da0171b..20cde68 100644
          load();
      }
  
-@@ -207,6 +217,16 @@ public class DexUseManagerLocal {
+@@ -204,6 +214,16 @@ public class DexUseManagerLocal {
      public void systemReady() {
          Utils.check(!mInjector.isPreReboot());
          mInjector.getArtManagerLocal().systemReady();

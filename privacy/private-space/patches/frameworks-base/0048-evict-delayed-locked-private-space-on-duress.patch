@@ -6,16 +6,16 @@ Subject: [PATCH] Evict delayed-locked Private Space CE key on Duress Unlock
 
 In UserManagerService.LocalService.lockPrivateSpaceOnDuressAsync, also invoke setQuietModeEnabledAsync(..., alwaysLockImmediately=true) when quiet mode is already enabled if StorageManager.isCeStorageUnlocked(privateProfileUserId) is true (or fails to read). Also record UserState.forceLockOnStop in UserController.stopSingleUserLU when allowDelayedLocking is false so an immediate lock arriving during an in-flight delayed stop (STATE_STOPPING/STATE_SHUTDOWN) still evicts the CE key in finishUserStopped.
 ---
- .../com/android/server/am/UserController.java   | 17 +++++++++++++----
- .../java/com/android/server/am/UserState.java   | 10 ++++++++++
- .../android/server/pm/UserManagerService.java   | 16 ++++++++++++++--
- 3 files changed, 37 insertions(+), 6 deletions(-)
+ .../com/android/server/am/UserController.java | 17 ++++++++---
+ .../java/com/android/server/am/UserState.java | 10 +++++++
+ .../android/server/pm/UserManagerService.java | 28 +++++++++++++++++--
+ 3 files changed, 48 insertions(+), 7 deletions(-)
 
 diff --git a/services/core/java/com/android/server/am/UserController.java b/services/core/java/com/android/server/am/UserController.java
-index 01cb475..6cebb85 100644
+index 07473dcce..b6e00a4b1 100644
 --- a/services/core/java/com/android/server/am/UserController.java
 +++ b/services/core/java/com/android/server/am/UserController.java
-@@ -1611,6 +1611,11 @@ class UserController implements Handler.Callback {
+@@ -1621,6 +1621,11 @@ class UserController implements Handler.Callback {
          if (keyEvictedCallback != null) {
              uss.mKeyEvictedCallbacks.add(keyEvictedCallback);
          }
@@ -27,7 +27,7 @@ index 01cb475..6cebb85 100644
  
          if (uss.state != UserState.STATE_STOPPING
                  && uss.state != UserState.STATE_SHUTDOWN) {
-@@ -1770,10 +1775,14 @@ class UserController implements Handler.Callback {
+@@ -1780,10 +1785,14 @@ class UserController implements Handler.Callback {
                  mUserLru.remove(Integer.valueOf(userId));
                  updateStartedUserArrayLU();
  
@@ -47,7 +47,7 @@ index 01cb475..6cebb85 100644
                  }
                  userIdToLock = updateUserToLockLU(userInfo, allowDelayedLocking);
 diff --git a/services/core/java/com/android/server/am/UserState.java b/services/core/java/com/android/server/am/UserState.java
-index 0668709..b62943a 100644
+index 06687092c..b62943a13 100644
 --- a/services/core/java/com/android/server/am/UserState.java
 +++ b/services/core/java/com/android/server/am/UserState.java
 @@ -63,6 +63,13 @@ public final class UserState {
@@ -75,18 +75,30 @@ index 0668709..b62943a 100644
  
      public static String stateToString(int state) {
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index d40a6d1..8d10f1d 100644
+index 44c3a094a..6cdaeb123 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -9807,8 +9807,20 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -10260,9 +10260,31 @@ public class UserManagerService extends IUserManager.Stub {
+ 
          @Override
          public void lockPrivateSpaceOnDuressAsync(@UserIdInt int parentUserId) {
-             final int privateProfileUserId = getPrivateProfileUserId(parentUserId);
+-            final int privateProfileUserId = getPrivateProfileUserId(parentUserId);
 -            if (privateProfileUserId != UserHandle.USER_NULL
 -                    && !isQuietModeEnabledUnchecked(privateProfileUserId)) {
-+            if (privateProfileUserId == UserHandle.USER_NULL) {
-+                return;
++            // ObliviOS (ADR-481): upstream lets every full user own a Private Space, so lock each
++            // one of this parent: a space that is missed keeps its CE key in RAM
++            final IntArray privateProfileIds;
++            synchronized (mUsersLock) {
++                privateProfileIds = getProfileIdsLU(parentUserId,
++                        UserManager.USER_TYPE_PROFILE_PRIVATE, /* enabledOnly= */ true,
++                        /* excludeHidden= */ false);
 +            }
++            for (int i = 0; i < privateProfileIds.size(); i++) {
++                lockPrivateProfileOnDuressAsync(privateProfileIds.get(i));
++            }
++        }
++
++        private void lockPrivateProfileOnDuressAsync(@UserIdInt int privateProfileUserId) {
 +            // ObliviOS (ADR-481): even when quiet mode is already set (delayed locking),
 +            // CE storage can still be unlocked in RAM; lock immediately so UserController
 +            // evicts the CE key during Duress Unlock (PS-REV-51).
@@ -103,3 +115,4 @@ index d40a6d1..8d10f1d 100644
                          mContext.getPackageName(),
 -- 
 2.47.3
+

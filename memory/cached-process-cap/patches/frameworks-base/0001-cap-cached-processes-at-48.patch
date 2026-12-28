@@ -14,10 +14,10 @@ the Pixel vendor overlay is no longer carried (vendor/adevtool).
  1 file changed, 5 insertions(+), 1 deletion(-)
 
 diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
-index d7a4004a27d6..fe141dfd5b35 100644
+index 2ae4c1920..f51e235e4 100644
 --- a/core/res/res/values/config.xml
 +++ b/core/res/res/values/config.xml
-@@ -7150,7 +7150,11 @@
+@@ -7365,7 +7365,11 @@
      </string-array>
  
      <!-- the number of the max cached processes in the system. -->
@@ -28,8 +28,8 @@ index d7a4004a27d6..fe141dfd5b35 100644
 +         vendor overlay of 1024 is not carried (vendor/adevtool overlay-inclusion.yml). -->
 +    <integer name="config_customizedMaxCachedProcesses">48</integer>
  
-     <!-- Whether this device should support taking app snapshots on closure -->
-     <bool name="config_disableTaskSnapshots">false</bool>
+     <!-- The number of the max empty processes in the system. Note that this limit is
+          only applied when ActivityManager.isLowRamDeviceStatic() is true. -->
 -- 
-2.39.5
+2.47.3
 

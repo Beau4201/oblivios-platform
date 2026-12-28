@@ -22,10 +22,10 @@ States: space with and without main sections, hidden (no item), being removed (w
  4 files changed, 49 insertions(+), 17 deletions(-)
 
 diff --git a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
-index dd076a9..ba38f8c 100644
+index dd71daa..8c94132 100644
 --- a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
 +++ b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
-@@ -139,8 +139,7 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+@@ -165,8 +165,7 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
              final UserHandle user;
              if (item.viewType == VIEW_TYPE_PRIVATE_SPACE_HEADER
                      || item.viewType == VIEW_TYPE_PRIVATE_SPACE_SYS_APPS_DIVIDER
@@ -36,10 +36,10 @@ index dd076a9..ba38f8c 100644
              } else if (item.itemInfo != null && isViewType(item.viewType, VIEW_TYPE_MASK_ICON)) {
                  user = item.itemInfo instanceof PrivateSpaceInstallAppButtonInfo button
 diff --git a/src/com/android/launcher3/allapps/AlphabeticalAppsList.java b/src/com/android/launcher3/allapps/AlphabeticalAppsList.java
-index 0a68826..6e16ee0 100644
+index 54716e0..09058c3 100644
 --- a/src/com/android/launcher3/allapps/AlphabeticalAppsList.java
 +++ b/src/com/android/launcher3/allapps/AlphabeticalAppsList.java
-@@ -125,9 +125,6 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
+@@ -126,9 +126,6 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
      private int mNumAppsPerRowAllApps;
      private int mNumAppRowsInAdapter;
      private Predicate<ItemInfo> mItemFilter;
@@ -49,7 +49,7 @@ index 0a68826..6e16ee0 100644
  
      public AlphabeticalAppsList(ActivityContext activityContext, @Nullable AllAppsStore appsStore,
              WorkProfileManager workProfileManager, PrivateProfileManager privateProfileManager) {
-@@ -185,11 +182,6 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
+@@ -186,11 +183,6 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
          return mAdapterItems;
      }
  
@@ -61,7 +61,7 @@ index 0a68826..6e16ee0 100644
      /**
       * Returns the child adapter item with IME launch focus.
       */
-@@ -312,7 +304,6 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
+@@ -330,7 +322,6 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
          mFastScrollerSections.clear();
          Log.d(TAG, "Clearing FastScrollerSections.");
          mAdapterItems.clear();
@@ -69,7 +69,7 @@ index 0a68826..6e16ee0 100644
          mAccessibilityResultsCount = 0;
  
          // Recreate the filtered and sectioned apps (for convenience for the grid layout) from the
-@@ -343,10 +334,11 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
+@@ -361,10 +352,11 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
                  position = addPrivateSpaceItems(position);
              }
              if (!mFastScrollerSections.isEmpty()) {
@@ -84,12 +84,12 @@ index 0a68826..6e16ee0 100644
                          mFastScrollerSections.get(mFastScrollerSections.size() - 1).sectionName,
                          position++));
 diff --git a/src/com/android/launcher3/allapps/BaseAllAppsAdapter.java b/src/com/android/launcher3/allapps/BaseAllAppsAdapter.java
-index 40b2397..ec93e16 100644
+index e77c1f1..398de12 100644
 --- a/src/com/android/launcher3/allapps/BaseAllAppsAdapter.java
 +++ b/src/com/android/launcher3/allapps/BaseAllAppsAdapter.java
-@@ -46,8 +46,11 @@ import com.android.launcher3.allapps.search.SearchAdapterProvider;
- import com.android.launcher3.model.data.AppInfo;
+@@ -49,8 +49,11 @@ import com.android.launcher3.model.data.AppInfo;
  import com.android.launcher3.popup.PopupContainerWithArrow;
+ import com.android.launcher3.testing.shared.TestProtocol;
  import com.android.launcher3.touch.CustomActionsListener;
 +import com.android.launcher3.util.ApiWrapper;
  import com.android.launcher3.views.ActivityContext;
@@ -99,7 +99,7 @@ index 40b2397..ec93e16 100644
  /**
   * Adapter for all the apps.
   */
-@@ -117,6 +120,9 @@ public abstract class BaseAllAppsAdapter
+@@ -120,6 +123,9 @@ public abstract class BaseAllAppsAdapter
          public AppInfo itemInfo = null;
          // Private App Decorator
          public SectionDecorationInfo decorationInfo = null;
@@ -109,7 +109,7 @@ index 40b2397..ec93e16 100644
          public AdapterItem(int viewType) {
              this.viewType = viewType;
          }
-@@ -167,7 +173,8 @@ public abstract class BaseAllAppsAdapter
+@@ -170,7 +176,8 @@ public abstract class BaseAllAppsAdapter
           * as well. Returning true will prevent redrawing of thee item.
           */
          public boolean isContentSame(AdapterItem other) {
@@ -119,7 +119,7 @@ index 40b2397..ec93e16 100644
          }
  
          @Nullable
-@@ -357,8 +364,12 @@ public abstract class BaseAllAppsAdapter
+@@ -372,8 +379,12 @@ public abstract class BaseAllAppsAdapter
                                  ? null
                                  : new SectionDecorationInfo(
                                          mActivityContext.asContext(), ROUND_NOTHING);
@@ -132,7 +132,7 @@ index 40b2397..ec93e16 100644
              case VIEW_TYPE_ALL_APPS_DIVIDER:
              case VIEW_TYPE_WORK_DISABLED_CARD:
                  // nothing to do
-@@ -373,6 +384,19 @@ public abstract class BaseAllAppsAdapter
+@@ -388,6 +399,19 @@ public abstract class BaseAllAppsAdapter
          }
      }
  
@@ -153,7 +153,7 @@ index 40b2397..ec93e16 100644
          int layout = mActivityContext.getDeviceProfile().inv.enableTwoLinesInAllApps
                  ? R.layout.all_apps_icon_twoline : R.layout.all_apps_icon;
 diff --git a/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java b/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java
-index 1acb3e6..88904e6 100644
+index 9e6c69d..25637cf 100644
 --- a/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java
 +++ b/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java
 @@ -16,6 +16,7 @@
@@ -170,9 +170,9 @@ index 1acb3e6..88904e6 100644
  import com.android.launcher3.Flags;
 +import com.android.launcher3.allapps.BaseAllAppsAdapter.AdapterItem;
  import com.android.launcher3.model.data.AppInfo;
+ import com.android.launcher3.util.AppInfoTestUtils;
  import com.android.launcher3.util.TestActivityContext;
- 
-@@ -247,17 +249,32 @@ public class AlphabeticalAppsListTest {
+@@ -248,17 +250,32 @@ public class AlphabeticalAppsListTest {
          when(mAllAppsStore.getApps()).thenReturn(createAppInfoListForPrivateUser());
          mAlphabeticalAppsList.updateItemFilter(info -> info != null
                  && info.user.equals(MAIN_HANDLE));

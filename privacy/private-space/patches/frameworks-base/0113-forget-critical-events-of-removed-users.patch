@@ -20,7 +20,7 @@ Failures: the work runs on the thread of the log, after the load of the last boo
  3 files changed, 67 insertions(+)
 
 diff --git a/services/core/java/com/android/server/criticalevents/CriticalEventLog.java b/services/core/java/com/android/server/criticalevents/CriticalEventLog.java
-index 5d8dc7e..94690a9 100644
+index 5d8dc7eaa..94690a9ad 100644
 --- a/services/core/java/com/android/server/criticalevents/CriticalEventLog.java
 +++ b/services/core/java/com/android/server/criticalevents/CriticalEventLog.java
 @@ -16,10 +16,12 @@
@@ -101,18 +101,18 @@ index 5d8dc7e..94690a9 100644
              return mCapacity;
          }
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index afad4ba..0883fe7 100644
+index 81da86a4c..e5f394e07 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -196,6 +196,7 @@ import com.android.server.LockGuard;
- import com.android.server.StorageManagerInternal;
+@@ -199,6 +199,7 @@ import com.android.server.StorageManagerInternal;
  import com.android.server.SystemService;
+ import com.android.server.am.ActivityManagerService;
  import com.android.server.am.UserState;
 +import com.android.server.criticalevents.CriticalEventLog;
  import com.android.server.locksettings.LockSettingsInternal;
+ import com.android.server.om.OverlayManagerInternal;
  import com.android.server.pm.GenericAllowlist.AllowlistMode;
- import com.android.server.pm.GenericAllowlist.AllowlistStatus;
-@@ -8125,6 +8126,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8476,6 +8477,7 @@ public class UserManagerService extends IUserManager.Stub {
  
      private void forgetUserInReportsNow(@UserIdInt int userId, boolean privateSpace) {
          final List<Runnable> steps = new ArrayList<>();
@@ -121,7 +121,7 @@ index afad4ba..0883fe7 100644
              // A report lists the processes that stopped since the last sample, so take one.
              steps.add(() -> getActivityManagerInternal().updateCpuStats());
 diff --git a/services/tests/servicestests/src/com/android/server/criticalevents/CriticalEventLogTest.java b/services/tests/servicestests/src/com/android/server/criticalevents/CriticalEventLogTest.java
-index fd61ea9..82869f5 100644
+index fd61ea9dc..82869f589 100644
 --- a/services/tests/servicestests/src/com/android/server/criticalevents/CriticalEventLogTest.java
 +++ b/services/tests/servicestests/src/com/android/server/criticalevents/CriticalEventLogTest.java
 @@ -288,6 +288,26 @@ public class CriticalEventLogTest {

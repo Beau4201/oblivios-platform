@@ -17,7 +17,7 @@ the drawer's own list is covered by AllAppsGridAdapter.
  1 file changed, 13 insertions(+), 1 deletion(-)
 
 diff --git a/src/com/android/launcher3/allapps/search/DefaultAppSearchAlgorithm.java b/src/com/android/launcher3/allapps/search/DefaultAppSearchAlgorithm.java
-index 5fc5fd6..e16d4fb 100644
+index e8d546d..2900021 100644
 --- a/src/com/android/launcher3/allapps/search/DefaultAppSearchAlgorithm.java
 +++ b/src/com/android/launcher3/allapps/search/DefaultAppSearchAlgorithm.java
 @@ -27,6 +27,7 @@ import androidx.annotation.AnyThread;
@@ -31,7 +31,7 @@ index 5fc5fd6..e16d4fb 100644
 @@ -136,7 +137,18 @@ public class DefaultAppSearchAlgorithm implements SearchAlgorithm<AdapterItem> {
                  mUserCache.getUserManagerState().getCachedInfo(info.user);
          return !PRIVATE_SPACE_PACKAGE.equals(info.getTargetPackage())
-                 && (!userInfo.getIconInfo().isPrivate()
+                 && (!(userInfo.getIconInfo().isPrivate() || userInfo.getIconInfo().isWork())
 -                        || (userInfo.isUnlocked() && !userInfo.isQuietModeEnabled()));
 +                        || (userInfo.isUnlocked() && !userInfo.isQuietModeEnabled()
 +                                && !isKeptFromServices(info)));

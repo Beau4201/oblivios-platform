@@ -1173,3 +1173,15 @@ Written against the files of the emulator tree (`frameworks/base` `8518b07cf1c8`
 
 `typecheck-duress-frameworks.sh` ends `typecheck: OK` and fails with a planted error `[measured]` 2026-12-27. The device
 rows have not run. Landed on both trees on 2026-12-28, in no image. Read once by one reader, which reported nothing on them.
+
+`0132` on `2026121600` (moved 2026-12-28, not compiled there): upstream added the contextual mode service
+(`Flags.refactorModesCode`), under which `NotificationManagerService` has no zen mode helper and no condition providers
+of its own. The patch now removes the rules only where the helper exists, and takes the call that cleared the policy
+access of the current user out of `ContextualModeManagerService` too. The flag is on under `cp4a` (read in
+`build/release`, not on a device).
+
+## Universal Clipboard off (ADR-550, `REB-12`)
+
+`build-release/0001`, written on `2026121600`: `android.companion.universal_clipboard` is `DISABLED` under `cp4a`.
+Upstream's service reads and sets the clipboard through `ClipboardManagerInternal`, past the clipboard gates. With the
+flag off `TaskContinuityManagerService` registers no listener and enables no controller. `git am` applies it; not built.

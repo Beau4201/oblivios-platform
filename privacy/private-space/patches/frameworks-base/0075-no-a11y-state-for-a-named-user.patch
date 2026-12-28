@@ -17,18 +17,18 @@ system's own or one tested by a permission.
  1 file changed, 8 insertions(+), 1 deletion(-)
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
-index 7aad47a..858b6af 100644
+index 0c72b25f5..9bdbf8853 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
-@@ -219,6 +219,7 @@ import com.android.server.accessibility.magnification.MagnificationController;
+@@ -228,6 +228,7 @@ import com.android.server.accessibility.magnification.MagnificationController;
  import com.android.server.accessibility.magnification.MagnificationProcessor;
  import com.android.server.accessibility.magnification.MagnificationScaleProvider;
  import com.android.server.inputmethod.InputMethodManagerInternal;
 +import com.android.server.pm.RemoteUidQuery;
  import com.android.server.pm.UserManagerInternal;
- import com.android.server.policy.WindowManagerPolicy;
  import com.android.server.statusbar.StatusBarManagerInternal;
-@@ -5719,8 +5720,14 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+ import com.android.server.utils.Slogf;
+@@ -6249,8 +6250,14 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
      @Override
      @RequiresNoPermission
      public boolean isAccessibilityServiceTargetAllowed(AccessibilityServiceInfo info, int userId) {
@@ -39,7 +39,7 @@ index 7aad47a..858b6af 100644
 -            final AccessibilityUserState userState = getUserStateLocked(userId);
 +            AccessibilityUserState userState = mayTell ? mUserStates.get(userId) : null;
 +            if (userState == null) {
-+                userState = new AccessibilityUserState(userId, mContext, this);
++                userState = new AccessibilityUserState(userId, mContext, this, mLock);
 +            }
              return userState.isAccessibilityFeaturePermittedLocked(
                      info.getComponentName().flattenToString());

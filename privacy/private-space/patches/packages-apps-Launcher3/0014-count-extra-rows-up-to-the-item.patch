@@ -19,18 +19,18 @@ States: no space and a closed one give the same rows; without a space the row of
  2 files changed, 36 insertions(+), 7 deletions(-)
 
 diff --git a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
-index ba38f8c..99aab04 100644
+index 8c94132..9a91c31 100644
 --- a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
 +++ b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
-@@ -22,6 +22,7 @@ import android.view.View;
- import android.view.ViewGroup;
+@@ -23,6 +23,7 @@ import android.view.ViewGroup;
  import android.view.accessibility.AccessibilityEvent;
  
+ import androidx.annotation.NonNull;
 +import androidx.annotation.VisibleForTesting;
  import androidx.core.view.accessibility.AccessibilityEventCompat;
  import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
  import androidx.core.view.accessibility.AccessibilityRecordCompat;
-@@ -224,15 +225,16 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+@@ -250,15 +251,16 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
           * Returns the number of rows before {@param adapterPosition}, including this position
           * which should not be counted towards the collection info.
           */
@@ -55,7 +55,7 @@ index ba38f8c..99aab04 100644
                  }
              }
 diff --git a/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java b/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java
-index 88904e6..9494b3b 100644
+index 25637cf..c5575fb 100644
 --- a/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java
 +++ b/tests/multivalentTests/src/com/android/launcher3/allapps/AlphabeticalAppsListTest.java
 @@ -29,6 +29,7 @@ import static com.android.launcher3.allapps.UserProfileManager.STATE_TRANSITION;
@@ -78,9 +78,9 @@ index 88904e6..9494b3b 100644
  import com.android.launcher3.allapps.BaseAllAppsAdapter.AdapterItem;
 +import com.android.launcher3.allapps.search.SearchAdapterProvider;
  import com.android.launcher3.model.data.AppInfo;
+ import com.android.launcher3.util.AppInfoTestUtils;
  import com.android.launcher3.util.TestActivityContext;
- 
-@@ -267,6 +270,30 @@ public class AlphabeticalAppsListTest {
+@@ -268,6 +271,30 @@ public class AlphabeticalAppsListTest {
                  item.viewType == VIEW_TYPE_BOTTOM_VIEW_TO_SCROLL_TO && item.isForPrivateSpace);
      }
  

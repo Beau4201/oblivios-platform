@@ -24,10 +24,10 @@ No run: ActiveDeviceManagerTest needs the module build.
  1 file changed, 17 insertions(+), 2 deletions(-)
 
 diff --git a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
-index d02d261..2557aa2 100644
+index 9e5b1c7..17d8afe 100644
 --- a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
 +++ b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
-@@ -544,7 +544,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -549,7 +549,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                      mHandler.postDelayed(
                              () -> {
                                  Log.w(TAG, "HFP connection timeout. Activate A2DP for " + device);
@@ -36,9 +36,9 @@ index d02d261..2557aa2 100644
 +                                    setA2dpActiveDevice(device, /* stopAudio= */ true);
 +                                }
                              },
-                             mPendingClassicActiveDevice,
+                             mClassicA2dpHpfSyncDevice,
                              A2DP_HFP_SYNC_CONNECTION_TIMEOUT_MS);
-@@ -625,7 +627,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -630,7 +632,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                      mHandler.postDelayed(
                              () -> {
                                  Log.w(TAG, "A2DP connection timeout. Activate HFP for " + device);
@@ -47,9 +47,9 @@ index d02d261..2557aa2 100644
 +                                    setHfpActiveDevice(device);
 +                                }
                              },
-                             mPendingClassicActiveDevice,
+                             mClassicA2dpHpfSyncDevice,
                              A2DP_HFP_SYNC_CONNECTION_TIMEOUT_MS);
-@@ -1750,6 +1754,13 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -1708,6 +1712,13 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
              headsetFallbackDevice = headset.get().getFallbackDevice();
              Log.d(TAG, "headsetFallbackDevice: " + headsetFallbackDevice);
          }
@@ -63,7 +63,7 @@ index d02d261..2557aa2 100644
  
          List<BluetoothDevice> connectedDevices = new ArrayList<>();
          if (leAudio.isPresent()) {
-@@ -1946,6 +1957,10 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -1900,6 +1911,10 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
       *
       * @return true when everything that had to be removed was removed (also when nothing had to be)
       */

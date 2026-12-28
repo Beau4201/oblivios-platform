@@ -29,10 +29,10 @@ and video queries cannot hold the row.
  create mode 100644 src/com/android/providers/media/TripwireBait.java
 
 diff --git a/src/com/android/providers/media/MediaDocumentsProvider.java b/src/com/android/providers/media/MediaDocumentsProvider.java
-index fca7e6a..5d3e6b3 100644
+index ebfee67..7817ad2 100644
 --- a/src/com/android/providers/media/MediaDocumentsProvider.java
 +++ b/src/com/android/providers/media/MediaDocumentsProvider.java
-@@ -696,8 +696,16 @@ public class MediaDocumentsProvider extends DocumentsProvider {
+@@ -699,8 +699,16 @@ public class MediaDocumentsProvider extends DocumentsProvider {
          return result;
      }
  
@@ -49,7 +49,7 @@ index fca7e6a..5d3e6b3 100644
          enforceShellRestrictions();
          final ContentResolver resolver = getContext().getContentResolver();
          final MatrixCursor result = new MatrixCursor(resolveDocumentProjection(projection));
-@@ -826,6 +834,13 @@ public class MediaDocumentsProvider extends DocumentsProvider {
+@@ -829,6 +837,13 @@ public class MediaDocumentsProvider extends DocumentsProvider {
      @Override
      public Cursor queryChildDocuments(String docId, String[] projection, String sortOrder)
              throws FileNotFoundException {
@@ -63,7 +63,7 @@ index fca7e6a..5d3e6b3 100644
          enforceShellRestrictions();
          final ContentResolver resolver = getContext().getContentResolver();
          final MatrixCursor result = new MatrixCursor(resolveDocumentProjection(projection));
-@@ -943,6 +958,14 @@ public class MediaDocumentsProvider extends DocumentsProvider {
+@@ -946,6 +961,14 @@ public class MediaDocumentsProvider extends DocumentsProvider {
      public Cursor queryRecentDocuments(String rootId, String[] projection,
              @Nullable Bundle queryArgs, @Nullable CancellationSignal signal)
              throws FileNotFoundException {
@@ -78,7 +78,7 @@ index fca7e6a..5d3e6b3 100644
          enforceShellRestrictions();
          final ContentResolver resolver = getContext().getContentResolver();
          final MatrixCursor result = new MatrixCursor(resolveDocumentProjection(projection));
-@@ -1017,6 +1040,13 @@ public class MediaDocumentsProvider extends DocumentsProvider {
+@@ -1020,6 +1043,13 @@ public class MediaDocumentsProvider extends DocumentsProvider {
      @Override
      public Cursor querySearchDocuments(String rootId, String[] projection, Bundle queryArgs)
              throws FileNotFoundException {
@@ -93,10 +93,10 @@ index fca7e6a..5d3e6b3 100644
          final ContentResolver resolver = getContext().getContentResolver();
          final MatrixCursor result = new MatrixCursor(resolveDocumentProjection(projection));
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index 4e025a8..f6903af 100644
+index bef7c76..b0c03f5 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -1722,6 +1722,8 @@ public class MediaProvider extends ContentProvider {
+@@ -1746,6 +1746,8 @@ public class MediaProvider extends ContentProvider {
          } else {
              mTranscodeHelper = new TranscodeHelperNoOp();
          }
@@ -105,9 +105,9 @@ index 4e025a8..f6903af 100644
  
          final IntentFilter packageFilter = new IntentFilter();
          packageFilter.setPriority(10);
-@@ -7162,6 +7164,23 @@ public class MediaProvider extends ContentProvider {
- 
-         filterGeolocationClauses(qb, extras, type);
+@@ -7346,6 +7348,23 @@ public class MediaProvider extends ContentProvider {
+             }
+         }
  
 +        // ObliviOS (ADR-472): the decoy photo of Tripwire is in the images and the files only
 +        String bait = TripwireBait.path();
@@ -129,7 +129,7 @@ index 4e025a8..f6903af 100644
          return qb;
      }
  
-@@ -7851,6 +7870,26 @@ public class MediaProvider extends ContentProvider {
+@@ -8039,6 +8058,26 @@ public class MediaProvider extends ContentProvider {
  
      private Bundle callInternal(String method, String arg, Bundle extras) {
          switch (method) {
@@ -156,7 +156,7 @@ index 4e025a8..f6903af 100644
              case MediaStore.RESOLVE_PLAYLIST_MEMBERS_CALL: {
                  return getResultForResolvePlaylistMembers(extras);
              }
-@@ -11344,6 +11383,9 @@ public class MediaProvider extends ContentProvider {
+@@ -11628,6 +11667,9 @@ public class MediaProvider extends ContentProvider {
  
          Trace.beginSection("MP.ensureThumbnail");
          checkAccessForThumbnail(uri, match, signal);
@@ -166,7 +166,7 @@ index 4e025a8..f6903af 100644
          final LocalCallingIdentity token = clearLocalCallingIdentity();
          try {
              switch (match) {
-@@ -11733,6 +11775,7 @@ public class MediaProvider extends ContentProvider {
+@@ -12026,6 +12068,7 @@ public class MediaProvider extends ContentProvider {
          } else {
              checkAccess(redactedUri, Bundle.EMPTY, file, false);
          }
@@ -174,7 +174,7 @@ index 4e025a8..f6903af 100644
  
          // We don't check ownership for files with IS_PENDING set by FUSE
          if (isPending && !isPendingFromFuse(file)) {
-@@ -12498,6 +12541,9 @@ public class MediaProvider extends ContentProvider {
+@@ -12793,6 +12836,9 @@ public class MediaProvider extends ContentProvider {
              if (isSuccess && logTransformsMetrics) {
                  notifyTranscodeHelperOnFileOpen(path, ioPath, originalUid, transformsReason);
              }
@@ -184,7 +184,7 @@ index 4e025a8..f6903af 100644
              restoreLocalCallingIdentity(token);
          }
      }
-@@ -13730,6 +13776,7 @@ public class MediaProvider extends ContentProvider {
+@@ -14069,6 +14115,7 @@ public class MediaProvider extends ContentProvider {
      private ConfigStore mConfigStore;
      private PickerSyncController mPickerSyncController;
      private TranscodeHelper mTranscodeHelper;
@@ -461,7 +461,7 @@ index 0000000..08a60bd
 +    }
 +}
 diff --git a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
-index 4fe14ac..5723909 100644
+index 72bbb83..ce8933b 100644
 --- a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
 +++ b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
 @@ -75,6 +75,7 @@ import androidx.annotation.VisibleForTesting;
@@ -472,7 +472,7 @@ index 4fe14ac..5723909 100644
  import com.android.providers.media.VolumeCache;
  import com.android.providers.media.flags.Flags;
  import com.android.providers.media.photopicker.PickerSyncController;
-@@ -784,12 +785,22 @@ public class ExternalDbFacade {
+@@ -841,12 +842,22 @@ public class ExternalDbFacade {
          return qb;
      }
  
@@ -495,7 +495,7 @@ index 4fe14ac..5723909 100644
  
          // the file is corrupted if both datetaken and takenmodified are null.
          // hence exclude those files.
-@@ -811,6 +822,7 @@ public class ExternalDbFacade {
+@@ -868,6 +879,7 @@ public class ExternalDbFacade {
          qb.appendWhereStandalone(WHERE_MEDIA_TYPE);
          qb.appendWhereStandalone(WHERE_NOT_TRASHED);
          qb.appendWhereStandalone(WHERE_NOT_PENDING);
@@ -503,3 +503,6 @@ index 4fe14ac..5723909 100644
  
          // the file is corrupted if both datetaken and date_modified are null.
          // hence exclude those files.
+-- 
+2.47.3
+

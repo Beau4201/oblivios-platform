@@ -16,10 +16,10 @@ MediaProvider.
  1 file changed, 33 insertions(+), 1 deletion(-)
 
 diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
-index 6fe19b9..fbc9dfd 100644
+index 7dd2d891b..ed8b5c31f 100644
 --- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
 +++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
-@@ -37,6 +37,7 @@ import android.os.Binder;
+@@ -39,6 +39,7 @@ import android.os.Binder;
  import android.os.Bundle;
  import android.os.CancellationSignal;
  import android.os.Environment;
@@ -27,7 +27,7 @@ index 6fe19b9..fbc9dfd 100644
  import android.os.UserHandle;
  import android.os.UserManager;
  import android.os.storage.DiskInfo;
-@@ -102,6 +103,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+@@ -108,6 +109,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
              new Uri.Builder().scheme(ContentResolver.SCHEME_CONTENT).authority(AUTHORITY).build();
  
      private static final String PRIMARY_EMULATED_STORAGE_PATH = "/storage/emulated/";
@@ -35,7 +35,7 @@ index 6fe19b9..fbc9dfd 100644
  
      private static final String STORAGE_PATH = "/storage/";
  
-@@ -367,12 +369,42 @@ public class ExternalStorageProvider extends FileSystemProvider {
+@@ -438,12 +440,42 @@ public class ExternalStorageProvider extends FileSystemProvider {
          try {
              final RootInfo root = getRootFromDocId(documentId);
              final String canonicalPath = getPathFromDocId(documentId);
@@ -77,5 +77,8 @@ index 6fe19b9..fbc9dfd 100644
 +    }
 +
      /**
-      * Based on the given root id and path, we restrict path access if file is Android/data or
-      * Android/obb or Android/sandbox or one of their subdirectories.
+      * Based on the given root id and path, we restrict path access if file is Android/data,
+      * Android/obb, Android/sandbox, .trash-storage, or one of their subdirectories.
+-- 
+2.47.3
+

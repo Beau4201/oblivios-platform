@@ -25,10 +25,10 @@ AppProfiles reads the profile list from the oblivios_app_profiles service (READ_
  create mode 100644 src/com/android/launcher3/appprofiles/AppProfiles.kt
 
 diff --git a/AndroidManifest-common.xml b/AndroidManifest-common.xml
-index 342a8c9..14f764a 100644
+index b910a7a..d5d7fed 100644
 --- a/AndroidManifest-common.xml
 +++ b/AndroidManifest-common.xml
-@@ -40,6 +40,10 @@
+@@ -41,6 +41,10 @@
      <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
      <uses-permission android:name="android.permission.READ_DEVICE_CONFIG" />
      <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
@@ -40,10 +40,10 @@ index 342a8c9..14f764a 100644
      <!-- for rotating surface by arbitrary degree -->
      <uses-permission android:name="android.permission.ROTATE_SURFACE_FLINGER" />
 diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
-index ce56b79..220a92f 100644
+index 3c9137d..3f32234 100644
 --- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
 +++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
-@@ -544,6 +544,10 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+@@ -572,6 +572,10 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
          shortcuts.add(WIDGETS);
          shortcuts.add(STORAGE_SCOPES);
          shortcuts.add(CONTACT_SCOPES);
@@ -290,10 +290,10 @@ index b6e42d3..74f792d 100644
  
          if (info is PendingAddShortcutInfo) {
 diff --git a/src/com/android/launcher3/icons/IconCache.kt b/src/com/android/launcher3/icons/IconCache.kt
-index d867171..63461e1 100644
+index 9e944ef..ee2ec3b 100644
 --- a/src/com/android/launcher3/icons/IconCache.kt
 +++ b/src/com/android/launcher3/icons/IconCache.kt
-@@ -38,6 +38,7 @@ import com.android.launcher3.InvariantDeviceProfile
+@@ -37,6 +37,7 @@ import com.android.launcher3.InvariantDeviceProfile
  import com.android.launcher3.LauncherSettings.Favorites
  import com.android.launcher3.LauncherSettings.Favorites.ITEM_TYPE_DEEP_SHORTCUT
  import com.android.launcher3.Utilities
@@ -301,7 +301,7 @@ index d867171..63461e1 100644
  import com.android.launcher3.Utilities.ATLEAST_V
  import com.android.launcher3.dagger.ApplicationContext
  import com.android.launcher3.dagger.LauncherAppSingleton
-@@ -581,6 +582,16 @@ constructor(
+@@ -590,6 +591,16 @@ constructor(
                      entry.contentDescription,
                  )
              else entry.contentDescription
@@ -319,7 +319,7 @@ index d867171..63461e1 100644
          // Clear any previously set appTitle, if the packageOverride is no longer valid
          info.appTitle = null
 diff --git a/src/com/android/launcher3/model/data/ItemInfoWithIcon.java b/src/com/android/launcher3/model/data/ItemInfoWithIcon.java
-index c9d0460..f01672c 100644
+index 726ed3c..81ce980 100644
 --- a/src/com/android/launcher3/model/data/ItemInfoWithIcon.java
 +++ b/src/com/android/launcher3/model/data/ItemInfoWithIcon.java
 @@ -26,6 +26,7 @@ import androidx.annotation.NonNull;
@@ -330,7 +330,7 @@ index c9d0460..f01672c 100644
  import com.android.launcher3.automation.AutomationRepository;
  import com.android.launcher3.graphics.ThemeManager;
  import com.android.launcher3.homescreenfiles.HomeScreenFilesUtilsKt;
-@@ -369,11 +370,21 @@ public abstract class ItemInfoWithIcon extends ItemInfo {
+@@ -370,11 +371,21 @@ public abstract class ItemInfoWithIcon extends ItemInfo {
          if (!themeManager.isIconThemeEnabled()) {
              creationFlags &= ~FLAG_THEMED;
          }
@@ -354,10 +354,10 @@ index c9d0460..f01672c 100644
       * Returns true if the current BitmapInfo can support cropping to custom icon shapes.
       */
 diff --git a/src/com/android/launcher3/popup/SystemShortcut.java b/src/com/android/launcher3/popup/SystemShortcut.java
-index cec74d8..193be7c 100644
+index 275aea9..13d2b56 100644
 --- a/src/com/android/launcher3/popup/SystemShortcut.java
 +++ b/src/com/android/launcher3/popup/SystemShortcut.java
-@@ -13,6 +13,7 @@ import static com.android.launcher3.testing.shared.ResourceUtils.INVALID_RESOURC
+@@ -15,6 +15,7 @@ import static com.android.launcher3.util.PackageManagerHelper.parseTargetForAppI
  
  import android.content.ComponentName;
  import android.content.Context;
@@ -365,15 +365,15 @@ index cec74d8..193be7c 100644
  import android.content.Intent;
  import android.content.pm.GosPackageState;
  import android.content.pm.GosPackageStateFlag;
-@@ -38,6 +39,7 @@ import com.android.launcher3.Flags;
+@@ -39,6 +40,7 @@ import com.android.launcher3.Flags;
  import com.android.launcher3.LauncherModel;
  import com.android.launcher3.LauncherSettings;
  import com.android.launcher3.R;
 +import com.android.launcher3.appprofiles.AppProfiles;
  import com.android.launcher3.SecondaryDropTarget;
  import com.android.launcher3.Utilities;
- import com.android.launcher3.accessibility.LauncherAccessibilityDelegate;
-@@ -349,6 +351,58 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
+ import com.android.launcher3.allapps.PrivateProfileManager;
+@@ -390,6 +392,58 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
          }
      }
  

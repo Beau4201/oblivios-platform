@@ -4,36 +4,24 @@ Date: Thu, 17 Dec 2026 04:45:21 +0100
 Subject: [PATCH 16/17] close accessibility input to a private space
 
 ---
- ...bstractAccessibilityServiceConnection.java | 11 +++++
+ ...bstractAccessibilityServiceConnection.java |  5 ++
  .../AccessibilityInputFilter.java             | 10 ++++
  .../AccessibilityManagerService.java          | 21 ++++++++
  .../AccessibilityServiceConnection.java       | 11 ++++-
- .../accessibility/KeyEventDispatcher.java     | 29 ++++++++---
+ .../AccessibilitySystemSupport.java           |  6 +++
+ .../accessibility/KeyEventDispatcher.java     | 30 +++++++++---
  .../accessibility/PrivateSpaceA11yGate.java   | 39 +++++++++++++++
  .../accessibility/PrivateSpaceMotionGate.java | 49 +++++++++++++++++++
  .../server/wm/WindowManagerInternal.java      |  7 +++
  .../server/wm/WindowManagerService.java       | 24 ++++++---
- 9 files changed, 186 insertions(+), 15 deletions(-)
+ 10 files changed, 186 insertions(+), 16 deletions(-)
  create mode 100644 services/accessibility/java/com/android/server/accessibility/PrivateSpaceMotionGate.java
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-index bad6266..66589a9 100644
+index 0e3ae28e4..fa5ec23e7 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-@@ -277,6 +277,12 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
-          */
-         @Nullable MotionEventInjector getMotionEventInjectorForDisplayLocked(int displayId);
- 
-+        /**
-+         * ObliviOS (PS-21, PS-23): a window of a Private Space that is closed to the services is on
-+         * screen. Not to be called with the service lock held.
-+         */
-+        boolean isClosedPrivateSpaceVisible();
-+
-         /**
-          * @return The current dispatcher for fingerprint gestures, if one exists
-          */
-@@ -1139,6 +1145,11 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -1066,6 +1066,11 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
          enforceCurrentUserIfVisibleBackgroundEnabled();
          final long identity = Binder.clearCallingIdentity();
          try {
@@ -46,10 +34,10 @@ index bad6266..66589a9 100644
          } finally {
              Binder.restoreCallingIdentity(identity);
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
-index f529b23..d67c10b 100644
+index 9f1f8b8a2..dbbb76138 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
-@@ -761,6 +761,9 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
+@@ -855,6 +855,9 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
              addFirstEventHandler(displayId, mAutoclickController);
          }
  
@@ -57,9 +45,9 @@ index f529b23..d67c10b 100644
 +        final EventStreamTransformation pastServices = mEventHandler.get(displayId);
 +
          if ((mEnabledFeatures & FLAG_FEATURE_TOUCH_EXPLORATION) != 0) {
-             TouchExplorer explorer = new TouchExplorer(displayContext, mAms);
-             if ((mEnabledFeatures & FLAG_SERVICE_HANDLES_DOUBLE_TAP) != 0) {
-@@ -810,6 +813,13 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
+             Handler handler = null;
+             if (Flags.inputSharedLooper()) {
+@@ -908,6 +911,13 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
                      });
          }
  
@@ -74,10 +62,10 @@ index f529b23..d67c10b 100644
              final MagnificationGestureHandler magnificationGestureHandler =
                      createMagnificationGestureHandler(displayId, displayContext);
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
-index f23ae4b..3b04f37 100644
+index b47d736a1..5dd70f688 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
-@@ -2343,16 +2343,37 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+@@ -2700,16 +2700,37 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
  
      @VisibleForTesting
      public boolean notifyKeyEvent(KeyEvent event, int policyFlags) {
@@ -116,10 +104,10 @@ index f23ae4b..3b04f37 100644
       * Called by the MagnificationController when the state of display
       * magnification changes.
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java
-index 69b2795..fdaf2cf 100644
+index d33223b7f..a3d70627e 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityServiceConnection.java
-@@ -598,6 +598,15 @@ class AccessibilityServiceConnection extends AbstractAccessibilityServiceConnect
+@@ -712,6 +712,15 @@ class AccessibilityServiceConnection extends AbstractAccessibilityServiceConnect
      @RequiresNoPermission
      @Override
      public void dispatchGesture(int sequence, ParceledListSlice gestureSteps, int displayId) {
@@ -135,7 +123,7 @@ index 69b2795..fdaf2cf 100644
          synchronized (mLock) {
              if (mClient != null && mSecurityPolicy.canPerformGestures(this)) {
                  final long identity = Binder.clearCallingIdentity();
-@@ -607,7 +616,7 @@ class AccessibilityServiceConnection extends AbstractAccessibilityServiceConnect
+@@ -721,7 +730,7 @@ class AccessibilityServiceConnection extends AbstractAccessibilityServiceConnect
                      if (wmTracingEnabled()) {
                          logTraceWM("isTouchOrFaketouchDevice", "");
                      }
@@ -144,11 +132,28 @@ index 69b2795..fdaf2cf 100644
                              && mWindowManagerService.isTouchOrFaketouchDevice()) {
                          motionEventInjector.injectEvents(
                                  gestureSteps.getList(), mClient, sequence, displayId,
+diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilitySystemSupport.java b/services/accessibility/java/com/android/server/accessibility/AccessibilitySystemSupport.java
+index bb30adc59..c57904067 100644
+--- a/services/accessibility/java/com/android/server/accessibility/AccessibilitySystemSupport.java
++++ b/services/accessibility/java/com/android/server/accessibility/AccessibilitySystemSupport.java
+@@ -55,6 +55,12 @@ public interface AccessibilitySystemSupport {
+      */
+     @Nullable MotionEventInjector getMotionEventInjectorForDisplayLocked(int displayId);
+ 
++    /**
++     * ObliviOS (PS-21, PS-23): a window of a Private Space that is closed to the services is on
++     * screen. Not to be called with the service lock held.
++     */
++    boolean isClosedPrivateSpaceVisible();
++
+     /**
+      * @return The current dispatcher for fingerprint gestures, if one exists
+      */
 diff --git a/services/accessibility/java/com/android/server/accessibility/KeyEventDispatcher.java b/services/accessibility/java/com/android/server/accessibility/KeyEventDispatcher.java
-index 8f2bae9..4e4792b 100644
+index 49adef2bb..9cd85fb98 100644
 --- a/services/accessibility/java/com/android/server/accessibility/KeyEventDispatcher.java
 +++ b/services/accessibility/java/com/android/server/accessibility/KeyEventDispatcher.java
-@@ -155,6 +155,27 @@ public class KeyEventDispatcher implements Handler.Callback {
+@@ -153,6 +153,27 @@ public class KeyEventDispatcher implements Handler.Callback {
          return true;
      }
  
@@ -169,21 +174,22 @@ index 8f2bae9..4e4792b 100644
 +        }
 +        mHandlerToSendKeyEventsToInputFilter
 +                .obtainMessage(mMessageTypeForSendKeyEvent,
-+                        policyFlags | WindowManagerPolicy.FLAG_PASS_TO_USER, 0, event)
++                        policyFlags | WindowManagerPolicyConstants.FLAG_PASS_TO_USER, 0, event)
 +                .sendToTarget();
 +    }
 +
      /**
       * Set the result from onKeyEvent from one service.
       *
-@@ -280,13 +301,7 @@ public class KeyEventDispatcher implements Handler.Callback {
+@@ -274,14 +295,7 @@ public class KeyEventDispatcher implements Handler.Callback {
              if (DEBUG) {
                  Slog.i(LOG_TAG, "Injecting event: " + pendingEvent.event);
              }
 -            if (mSentEventsVerifier != null) {
 -                mSentEventsVerifier.onKeyEvent(pendingEvent.event, 0);
 -            }
--            int policyFlags = pendingEvent.policyFlags | WindowManagerPolicy.FLAG_PASS_TO_USER;
+-            int policyFlags =
+-                    pendingEvent.policyFlags | WindowManagerPolicyConstants.FLAG_PASS_TO_USER;
 -            mHandlerToSendKeyEventsToInputFilter
 -                    .obtainMessage(mMessageTypeForSendKeyEvent, policyFlags, 0, pendingEvent.event)
 -                    .sendToTarget();
@@ -192,7 +198,7 @@ index 8f2bae9..4e4792b 100644
              pendingEvent.event.recycle();
          }
 diff --git a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
-index 9a81fa0..f142e3f 100644
+index 9a81fa0ae..f142e3f47 100644
 --- a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
 +++ b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
 @@ -5,6 +5,8 @@
@@ -248,7 +254,7 @@ index 9a81fa0..f142e3f 100644
  }
 diff --git a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceMotionGate.java b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceMotionGate.java
 new file mode 100644
-index 0000000..89b1b4f
+index 000000000..89b1b4fe2
 --- /dev/null
 +++ b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceMotionGate.java
 @@ -0,0 +1,49 @@
@@ -302,10 +308,10 @@ index 0000000..89b1b4f
 +    }
 +}
 diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-index fbbade3..3c6cdd8 100644
+index 4b52d9e63..0567e43ee 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-@@ -1169,6 +1169,13 @@ public abstract class WindowManagerInternal {
+@@ -1219,6 +1219,13 @@ public abstract class WindowManagerInternal {
       */
      public abstract SurfaceControl[] copyWindowSurfacesOfUsers(int displayId, int[] userIds);
  
@@ -320,10 +326,10 @@ index fbbade3..3c6cdd8 100644
       * Device has a software navigation bar (separate from the status bar) on specific display.
       *
 diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
-index 37bce0d..e045eed 100644
+index 38d75828c..355e8998c 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerService.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerService.java
-@@ -9532,13 +9532,7 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -9866,13 +9866,7 @@ public class WindowManagerService extends IWindowManager.Stub
                  }
                  displayContent.forAllWindows(w -> {
                      final SurfaceControl surface = w.getSurfaceControl();
@@ -338,7 +344,7 @@ index 37bce0d..e045eed 100644
                          copies.add(new SurfaceControl(surface, "PrivateSpaceA11yExclude"));
                      }
                  }, false /* traverseTopToBottom */);
-@@ -9546,6 +9540,22 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -9880,6 +9874,22 @@ public class WindowManagerService extends IWindowManager.Stub
              return copies.toArray(new SurfaceControl[0]);
          }
  

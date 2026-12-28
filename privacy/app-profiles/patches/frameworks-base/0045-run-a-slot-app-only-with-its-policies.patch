@@ -43,18 +43,18 @@ off and changes no policy; the next boot tries again.
  4 files changed, 207 insertions(+), 150 deletions(-)
 
 diff --git a/core/java/android/content/pm/GosPackageStateFlag.java b/core/java/android/content/pm/GosPackageStateFlag.java
-index ab6429f..2fe8f77 100644
+index bb950ba5b..3496b6113 100644
 --- a/core/java/android/content/pm/GosPackageStateFlag.java
 +++ b/core/java/android/content/pm/GosPackageStateFlag.java
 @@ -41,6 +41,9 @@ public interface GosPackageStateFlag {
-     /** @hide */ int ALLOW_CLIPBOARD_READ_NON_DEFAULT = 31;
-     /** @hide */ int ALLOW_CLIPBOARD_READ = 32;
-     /** @hide */ int SUPPRESS_CLIPBOARD_ACCESS_DENIAL_NOTIF = 33;
+     @Hide int ALLOW_CLIPBOARD_READ_NON_DEFAULT = 31;
+     @Hide int ALLOW_CLIPBOARD_READ = 32;
+     @Hide int SUPPRESS_CLIPBOARD_ACCESS_DENIAL_NOTIF = 33;
 +    // ObliviOS (ADR-371): AppProfilesService gave this installation its initial scopes. Kept in the same record as the
 +    // scopes, so that both are written or lost together. Numbered from the end, away from the next flag of upstream.
-+    /** @hide */ int APP_PROFILE_POLICIES_GIVEN = 62;
++    @Hide int APP_PROFILE_POLICIES_GIVEN = 62;
  
-     /** @hide */
+     @Hide
      @IntDef(value = {
 @@ -74,6 +77,7 @@ public interface GosPackageStateFlag {
              ALLOW_CLIPBOARD_READ_NON_DEFAULT,
@@ -65,7 +65,7 @@ index ab6429f..2fe8f77 100644
      @Retention(RetentionPolicy.SOURCE)
      @interface Enum {}
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index 392552f..a6ec4c7 100644
+index 392552f9e..a6ec4c79c 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -6,7 +6,6 @@ import com.android.server.appprofiles.AppProfilesStore.SlotRecord;
@@ -258,7 +258,7 @@ index 392552f..a6ec4c7 100644
          mPorts.removeCompartmentsPolicy(rec.packageName, rec.slotUserId);
          forget(rec);
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index 26cd157..89d6a3f 100644
+index 26cd157a8..89d6a3fca 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -22,6 +22,7 @@ import android.content.pm.IPackageDeleteObserver;
@@ -315,7 +315,7 @@ index 26cd157..89d6a3f 100644
          public boolean uninstallPackageFromSlot(String packageName, int slotUserId) {
              final IPackageManager ipm = AppGlobals.getPackageManager();
 diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
-index daa0a9c..51e4be0 100644
+index daa0a9c54..51e4be05a 100644
 --- a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 @@ -54,6 +54,8 @@ public final class AppProfilesControllerTest {

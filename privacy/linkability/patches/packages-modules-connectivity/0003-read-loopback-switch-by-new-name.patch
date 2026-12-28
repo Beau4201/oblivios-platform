@@ -13,27 +13,22 @@ Same pattern: the other old name read at run time was the mask list path of the 
  1 file changed, 3 insertions(+), 3 deletions(-)
 
 diff --git a/service/src/com/android/server/BpfNetMaps.java b/service/src/com/android/server/BpfNetMaps.java
-index 2ac530e..df1ad82 100644
+index fc530d4..f6a3f85 100644
 --- a/service/src/com/android/server/BpfNetMaps.java
 +++ b/service/src/com/android/server/BpfNetMaps.java
-@@ -817,14 +817,14 @@ public class BpfNetMaps {
+@@ -618,9 +618,9 @@ public class BpfNetMaps {
      }
  
      /**
--     * FreeholdOS: the loopback check now judges two apps of one user. The global setting
--     * freeholdos_loopback_open = 1 switches the check off for the whole device (read once, at
-+     * ObliviOS (ADR-174): the loopback check now judges two apps of one user. The global setting
-+     * oblivios_loopback_open = 1 switches the check off for the whole device (read once, at
-      * boot). Unset or unreadable means the check stays on.
+-     * ObliviOS: netd.c refuses loopback traffic between two apps of one user. The global setting
+-     * oblivios_loopback_open = 1 switches that refusal off for the whole device (read once, at
+-     * boot), not Android's own loopback checks. Unset or unreadable means the refusal stays on.
++     * ObliviOS (ADR-174): netd.c refuses loopback traffic between two apps of one user. The global
++     * setting oblivios_loopback_open = 1 switches that refusal off for the whole device (read once,
++     * at boot), not Android's own loopback checks. Unset or unreadable means the refusal stays on.
       */
      private static boolean isLoopbackOpenSetting(final Context context) {
          try {
-             return Settings.Global.getInt(context.getContentResolver(),
--                    "freeholdos_loopback_open", 0) != 0;
-+                    "oblivios_loopback_open", 0) != 0;
-         } catch (RuntimeException e) {
-             return false;
-         }
 -- 
 2.47.3
 

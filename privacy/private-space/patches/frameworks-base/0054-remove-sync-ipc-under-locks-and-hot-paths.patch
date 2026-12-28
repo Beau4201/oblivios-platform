@@ -32,7 +32,7 @@ input/SystemUI main threads:
  8 files changed, 298 insertions(+), 40 deletions(-)
 
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
-index a03a1b0..c1a1386 100644
+index a03a1b0dd..dda7fac09 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
 @@ -1,6 +1,9 @@
@@ -141,10 +141,10 @@ index a03a1b0..c1a1386 100644
      }
  }
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
-index 32b9d16..2726bc5 100644
+index db13e5a9f..4645c3939 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
-@@ -443,6 +443,8 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+@@ -466,6 +466,8 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
      private SparseArray<SurfaceControl> mA11yOverlayLayers = new SparseArray<>();
      /** ObliviOS (PS-25): child container for third-party service overlays, hidden over Private Space. */
      private final SparseArray<SurfaceControl> mServiceA11yOverlayLayers = new SparseArray<>();
@@ -153,7 +153,7 @@ index 32b9d16..2726bc5 100644
      private ComponentName mTrustedAccessibilityServiceForTesting = null;
  
      private final FlashNotificationsController mFlashNotificationsController;
-@@ -697,10 +699,18 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+@@ -723,10 +725,18 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
          registerBroadcastReceivers();
          mAccessibilityContentObserver = new AccessibilityContentObserver(mMainHandler);
          mAccessibilityContentObserver.register(mContext.getContentResolver());
@@ -171,8 +171,8 @@ index 32b9d16..2726bc5 100644
 +        });
  
          List<Integer> supportedGestures = new ArrayList<>();
-         if (enableColorInversionKeyGestures()) {
-@@ -2407,11 +2417,11 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+         supportedGestures.add(KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_DISPLAY_COLOR_INVERSION);
+@@ -2764,11 +2774,11 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
       */
      @Override
      public boolean isClosedPrivateSpaceVisible() {
@@ -189,8 +189,8 @@ index 32b9d16..2726bc5 100644
      }
  
      /**
-@@ -2629,6 +2639,10 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
-                 }
+@@ -3025,6 +3035,10 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+                         re);
              }
          }
 +        mMainHandler.post(() -> {
@@ -200,7 +200,7 @@ index 32b9d16..2726bc5 100644
      }
  
      private void unlockUser(int userId) {
-@@ -2639,12 +2653,18 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+@@ -3035,6 +3049,10 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
                  onUserStateChangedLocked(userState);
              }
          }
@@ -211,15 +211,16 @@ index 32b9d16..2726bc5 100644
      }
  
      private void removeUser(int userId) {
-         synchronized (mLock) {
-             mUserStates.remove(userId);
+@@ -3046,6 +3064,8 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+         if (bridge != null) {
+             bridge.clear();
          }
 +        mSecurityPolicy.onUserRemoved(userId);
 +        mMainHandler.post(this::updatePrivateSpaceOverlayVisibility);
          getMagnificationController().onUserRemoved(userId);
      }
  
-@@ -6578,8 +6598,10 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+@@ -7171,8 +7191,10 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
                          || mRepeatKeysTimeoutMsUri.equals(uri)) {
                      readRepeatKeysSettingsLocked(userState);
                  } else if (mPrivateSpaceAllowMainA11yUri.equals(uri)) {
@@ -232,7 +233,7 @@ index 32b9d16..2726bc5 100644
                  }
              }
          }
-@@ -7495,6 +7517,7 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+@@ -8174,6 +8196,7 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
              blocked = mSecurityPolicy.getBlockedPrivateSpaceUserIdsLocked();
          }
          final boolean closed = blocked.length > 0;
@@ -241,10 +242,10 @@ index 32b9d16..2726bc5 100644
              mWindowManagerService.setPrivateSpaceAccessibilityClosed(closed);
          }
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
-index 07bb5e9..6e40d01 100644
+index 6a870ec99..7ad29d04e 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
-@@ -51,12 +51,16 @@ import com.android.internal.util.ArrayUtils;
+@@ -50,12 +50,16 @@ import com.android.internal.util.ArrayUtils;
  import com.android.server.LocalServices;
  import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
  import com.android.server.inputmethod.InputMethodManagerInternal;
@@ -261,7 +262,7 @@ index 07bb5e9..6e40d01 100644
  
  /**
   * This class provides APIs of accessibility security policies for accessibility manager
-@@ -107,6 +111,12 @@ public class AccessibilitySecurityPolicy {
+@@ -121,6 +125,12 @@ public class AccessibilitySecurityPolicy {
      private final PackageManager mPackageManager;
      private final PackageManagerInternal mPackageManagerInternal;
      private final UserManager mUserManager;
@@ -274,7 +275,7 @@ index 07bb5e9..6e40d01 100644
      private final AppOpsManager mAppOpsManager;
      private final AccessibilityUserManager mAccessibilityUserManager;
      private final PolicyWarningUIController mPolicyWarningUIController;
-@@ -592,16 +602,94 @@ public class AccessibilitySecurityPolicy {
+@@ -614,16 +624,94 @@ public class AccessibilitySecurityPolicy {
                  && isPrivateSpaceOwnerBlocked(UserHandle.getCallingUserId());
      }
  
@@ -373,7 +374,7 @@ index 07bb5e9..6e40d01 100644
                      blocked.add(profile.id);
                  }
              }
-@@ -633,6 +721,14 @@ public class AccessibilitySecurityPolicy {
+@@ -655,6 +743,14 @@ public class AccessibilitySecurityPolicy {
      }
  
      boolean isPrivateSpaceUser(int userId) {
@@ -388,7 +389,7 @@ index 07bb5e9..6e40d01 100644
          final long identity = Binder.clearCallingIdentity();
          try {
              final UserInfo info = mUserManager.getUserInfo(userId);
-@@ -644,15 +740,8 @@ public class AccessibilitySecurityPolicy {
+@@ -666,15 +762,8 @@ public class AccessibilitySecurityPolicy {
  
      private boolean isPrivateSpaceOwnerBlocked(int ownerUserId) {
          return PrivateSpaceA11yGate.blocks(mAccessibilityUserManager.getCurrentUserIdLocked(),
@@ -407,10 +408,10 @@ index 07bb5e9..6e40d01 100644
  
      private boolean isShellAllowedToRetrieveWindowLocked(int userId, int windowId) {
 diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
-index 764084f..d03bb62 100644
+index 0f7386d2a..08a399f3b 100644
 --- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
 +++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
-@@ -209,6 +209,7 @@ import java.util.Objects;
+@@ -204,6 +204,7 @@ import java.util.Objects;
  import java.util.OptionalInt;
  import java.util.Set;
  import java.util.WeakHashMap;
@@ -418,7 +419,7 @@ index 764084f..d03bb62 100644
  import java.util.concurrent.CopyOnWriteArrayList;
  import java.util.concurrent.TimeUnit;
  import java.util.function.Consumer;
-@@ -774,6 +775,14 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -650,6 +651,14 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
      @NonNull
      private final ImeTrackerService mImeTrackerService;
  
@@ -433,7 +434,7 @@ index 764084f..d03bb62 100644
      @GuardedBy("ImfLock.class")
      private void onSecureSettingsChangedLocked(@NonNull String key, @UserIdInt int userId) {
          switch (key) {
-@@ -1218,12 +1227,17 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -1069,12 +1078,17 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
              final int userId = user.id;
              AdditionalSubtypeMapRepository.onUserCreated(userId);
              initializeUsersAsync(new int[]{ userId });
@@ -451,7 +452,7 @@ index 764084f..d03bb62 100644
              SecureSettingsWrapper.onUserRemoved(userId);
              AdditionalSubtypeMapRepository.remove(userId);
              InputMethodSettingsRepository.remove(userId);
-@@ -1687,7 +1701,14 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -1540,7 +1554,14 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
                                  Settings.Secure.SELECTED_INPUT_METHOD_SUBTYPE,
                                  Settings.Secure.STYLUS_HANDWRITING_ENABLED,
                                  Settings.Secure.IME_SWITCHER_BUTTON_IN_NAVBAR_ENABLED,
@@ -466,7 +467,7 @@ index 764084f..d03bb62 100644
                              synchronized (ImfLock.class) {
                                  onSecureSettingsChangedLocked(key, userId);
                              }
-@@ -1704,6 +1725,14 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -1551,6 +1572,14 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
                  for (int userId : mUserManagerInternal.getUserIds()) {
                      onUserReadyLocked(userId);
                  }
@@ -481,7 +482,7 @@ index 764084f..d03bb62 100644
              }
          }
      }
-@@ -2662,22 +2691,53 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -2576,22 +2605,53 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
      }
  
      /**
@@ -544,10 +545,10 @@ index 764084f..d03bb62 100644
       * Finishes and clears the current IME session of the given IME client.
       *
 diff --git a/services/core/java/com/android/server/wm/DragDropController.java b/services/core/java/com/android/server/wm/DragDropController.java
-index 3b38403..642764c 100644
+index 05cf08f96..be3f2406a 100644
 --- a/services/core/java/com/android/server/wm/DragDropController.java
 +++ b/services/core/java/com/android/server/wm/DragDropController.java
-@@ -38,7 +38,9 @@ import android.os.Looper;
+@@ -39,7 +39,9 @@ import android.os.Looper;
  import android.os.Message;
  import android.os.RemoteException;
  import android.os.Trace;
@@ -557,7 +558,7 @@ index 3b38403..642764c 100644
  import android.view.Display;
  import android.view.DragEvent;
  import android.view.IWindow;
-@@ -51,6 +53,8 @@ import android.window.IGlobalDragListener;
+@@ -52,6 +54,8 @@ import android.window.IGlobalDragListener;
  import android.window.IUnhandledDragCallback;
  
  import com.android.internal.annotations.VisibleForTesting;
@@ -566,7 +567,7 @@ index 3b38403..642764c 100644
  import com.android.server.wm.WindowManagerInternal.IDragDropCallback;
  
  import java.util.Objects;
-@@ -171,6 +175,23 @@ class DragDropController {
+@@ -194,6 +198,23 @@ class DragDropController {
          final IBinder dragToken = new Binder();
          final boolean callbackResult = mCallback.get().prePerformDrag(window, dragToken,
                  touchSource, touchX, touchY, thumbCenterX, thumbCenterY, data);
@@ -587,32 +588,32 @@ index 3b38403..642764c 100644
 +                                .isImportAccessAllowed(mService.mContext, uid));
 +            }
 +        }
+         DragState createdDragState = null;
          try {
              DisplayContent displayContent = null;
-             CompletableFuture<Boolean> touchFocusTransferredFuture = null;
-@@ -225,6 +246,8 @@ class DragDropController {
+@@ -257,6 +278,8 @@ class DragDropController {
                      mDragState.mStartDragDisplayContent = displayContent;
                      mDragState.mCurrentDisplayContent = displayContent;
                      mDragState.mData = data;
 +                    mDragState.setCrossProfileClipboardPolicy(
 +                            sourceExportAllowed, importAllowedByUser);
-                     mDragState.mCallingTaskIdToHide = shouldMoveCallingTaskToBack(callingWin,
+                     mDragState.mCallingTaskIdToHide = shouldMoveCallingTaskToBack(dragWindow,
                              flags);
                      if (DEBUG_DRAG) {
 diff --git a/services/core/java/com/android/server/wm/DragState.java b/services/core/java/com/android/server/wm/DragState.java
-index a4329b8..c0cbce3 100644
+index 2d6d7a419..0c1dc833a 100644
 --- a/services/core/java/com/android/server/wm/DragState.java
 +++ b/services/core/java/com/android/server/wm/DragState.java
-@@ -110,6 +110,8 @@ class DragState {
-     int mUid;
-     int mSourceUserId;
+@@ -118,6 +118,8 @@ class DragState {
      boolean mCrossProfileCopyAllowed;
+     int mInputSource;
+     int mMetaState;
 +    private boolean mExportAllowed = true;
 +    private boolean mClipboardPolicyPreloaded;
      private final android.util.SparseBooleanArray mImportAllowed = new android.util.SparseBooleanArray();
      ClipData mData;
      ClipDescription mDataDescription;
-@@ -515,8 +517,7 @@ class DragState {
+@@ -532,8 +534,7 @@ class DragState {
          final UserManagerInternal userManager = LocalServices.getService(UserManagerInternal.class);
          mCrossProfileCopyAllowed = !userManager.getUserRestriction(
                  mSourceUserId, UserManager.DISALLOW_CROSS_PROFILE_COPY_PASTE);
@@ -622,7 +623,7 @@ index a4329b8..c0cbce3 100644
              mCrossProfileCopyAllowed = false;
          }
  
-@@ -643,16 +644,27 @@ class DragState {
+@@ -690,16 +691,27 @@ class DragState {
                          mCrossProfileCopyAllowed, this::isImportAllowed);
      }
  
@@ -654,12 +655,12 @@ index a4329b8..c0cbce3 100644
 +        return !mClipboardPolicyPreloaded;
      }
  
-     private boolean targetWindowSupportsGlobalDrag(WindowState targetWin) {
+     boolean isWindowNotified(DragWindow dragWindow) {
 diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-index 37b06fb..e5e941f 100644
+index 28bfa8a93..874815ed5 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-@@ -1196,6 +1196,14 @@ public abstract class WindowManagerInternal {
+@@ -1246,6 +1246,14 @@ public abstract class WindowManagerInternal {
      public void setPrivateSpaceVisibilityChangedCallback(@Nullable Runnable callback) {
      }
  
@@ -675,10 +676,10 @@ index 37b06fb..e5e941f 100644
       * Device has a software navigation bar (separate from the status bar) on specific display.
       *
 diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
-index 1e2c040..48693de 100644
+index 35985dd98..c1acea960 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerService.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerService.java
-@@ -698,6 +698,8 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -709,6 +709,8 @@ public class WindowManagerService extends IWindowManager.Stub
  
      /** ObliviOS (PS-25): visible Private Space / SpaceActivity windows hiding cross-user overlays. */
      private final ArraySet<WindowState> mVisiblePrivateSpaceWindows = new ArraySet<>();
@@ -687,7 +688,7 @@ index 1e2c040..48693de 100644
      /** ObliviOS (PS-25): fail-closed until AccessibilityManagerService reports toggle state. */
      private boolean mPrivateSpaceAccessibilityClosed = true;
      private volatile Runnable mPrivateSpaceVisibilityChangedCallback;
-@@ -9643,6 +9645,11 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -9977,6 +9979,11 @@ public class WindowManagerService extends IWindowManager.Stub
              mPrivateSpaceVisibilityChangedCallback = callback;
          }
  
@@ -699,7 +700,7 @@ index 1e2c040..48693de 100644
          // A window belongs to a user by whom it is shown, by its app and by its task:
          // a starting window or a dialog of the system inside a space task counts too.
          // ObliviOS (PS-REV-25): Private Space's Compartments pages run in org.oblivios.exit under
-@@ -9890,6 +9897,7 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -10229,6 +10236,7 @@ public class WindowManagerService extends IWindowManager.Stub
                  ? mVisiblePrivateSpaceWindows.add(win)
                  : mVisiblePrivateSpaceWindows.remove(win);
          final boolean isPrivateSpaceVisible = !mVisiblePrivateSpaceWindows.isEmpty();
@@ -709,3 +710,4 @@ index 1e2c040..48693de 100644
              if (callback != null) {
 -- 
 2.47.3
+

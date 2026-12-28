@@ -42,7 +42,7 @@ index 069d119..819276e 100644
          if (userId <= UserHandle.USER_SYSTEM) {
              return false;
 diff --git a/src/java/com/android/internal/telephony/IccSmsInterfaceManager.java b/src/java/com/android/internal/telephony/IccSmsInterfaceManager.java
-index 3790e14..e900981 100644
+index ecc2fdb..86c6f63 100644
 --- a/src/java/com/android/internal/telephony/IccSmsInterfaceManager.java
 +++ b/src/java/com/android/internal/telephony/IccSmsInterfaceManager.java
 @@ -263,11 +263,12 @@ public class IccSmsInterfaceManager {
@@ -71,16 +71,16 @@ index 3790e14..e900981 100644
              return false;
          }
          if (mAppOps.noteOp(AppOpsManager.OPSTR_WRITE_ICC_SMS, Binder.getCallingUid(),
-@@ -354,7 +355,7 @@ public class IccSmsInterfaceManager {
-                 "), smsc=(" + Arrays.toString(smsc) +")");
+@@ -355,7 +356,7 @@ public class IccSmsInterfaceManager {
          enforceReceiveAndSend("Copying message to Icc");
+         enforceAccessMessageOnICC("Copying message to Icc");
          enforceNotOnHandlerThread("copyMessageToIccEf");
 -        if (isDecoyCaller()) {
 +        if (isCallerWithoutOwnerMessages()) {
              return false;
          }
          if (mAppOps.noteOp(AppOpsManager.OPSTR_WRITE_ICC_SMS, Binder.getCallingUid(),
-@@ -393,7 +394,7 @@ public class IccSmsInterfaceManager {
+@@ -394,7 +395,7 @@ public class IccSmsInterfaceManager {
                  "Reading messages from Icc");
          enforceAccessMessageOnICC("Reading messages from Icc");
          enforceNotOnHandlerThread("getAllMessagesFromIccEf");
@@ -89,7 +89,7 @@ index 3790e14..e900981 100644
              return new ArrayList<SmsRawData>();
          }
          if (mAppOps.noteOp(AppOpsManager.OPSTR_READ_ICC_SMS, Binder.getCallingUid(),
-@@ -1346,7 +1347,7 @@ public class IccSmsInterfaceManager {
+@@ -1347,7 +1348,7 @@ public class IccSmsInterfaceManager {
              return;
          }
          // ObliviOS (ADR-423): the stored message is read from the owner's store and sent.
@@ -98,7 +98,7 @@ index 3790e14..e900981 100644
              returnUnspecifiedFailure(sentIntent);
              return;
          }
-@@ -1398,7 +1399,7 @@ public class IccSmsInterfaceManager {
+@@ -1399,7 +1400,7 @@ public class IccSmsInterfaceManager {
              return;
          }
          // ObliviOS (ADR-423): as sendStoredText.

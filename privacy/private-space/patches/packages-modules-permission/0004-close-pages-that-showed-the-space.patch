@@ -41,12 +41,12 @@ Tests: NamesOfTheLockedSpaceTest, in the package of the patch.
  create mode 100644 PermissionController/src/com/android/permissioncontroller/PrivateSpacePages.java
 
 diff --git a/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java b/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java
-index 50da281..b981376 100644
+index 8c4b44e..14e5437 100644
 --- a/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java
 +++ b/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java
-@@ -46,6 +46,11 @@ public final class PermissionControllerApplication extends Application {
+@@ -48,6 +48,11 @@ public final class PermissionControllerApplication extends Application {
  
-         sInstance = this;
+         DumpableLog.INSTANCE.initialize(this);
  
 +        // ObliviOS (ADR-542): no page keeps what it showed of a Private Space that locks.
 +        if (SdkLevel.isAtLeastV()) {

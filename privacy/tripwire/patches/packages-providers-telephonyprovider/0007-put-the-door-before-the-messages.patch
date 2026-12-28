@@ -26,10 +26,10 @@ that selfcheck.py lists.
  5 files changed, 99 insertions(+), 148 deletions(-)
 
 diff --git a/src/com/android/providers/telephony/MmsProvider.java b/src/com/android/providers/telephony/MmsProvider.java
-index be58bf2..a2c3a21 100644
+index df22ffa..578b765 100644
 --- a/src/com/android/providers/telephony/MmsProvider.java
 +++ b/src/com/android/providers/telephony/MmsProvider.java
-@@ -72,7 +72,6 @@ import java.io.FileNotFoundException;
+@@ -74,7 +74,6 @@ import java.io.FileNotFoundException;
  import java.io.IOException;
  import java.util.ArrayList;
  import java.util.List;
@@ -37,7 +37,7 @@ index be58bf2..a2c3a21 100644
  
  /**
   * The class to provide base facility to access MMS related content,
-@@ -166,6 +165,8 @@ public class MmsProvider extends ContentProvider {
+@@ -168,6 +167,8 @@ public class MmsProvider extends ContentProvider {
      @Override
      public boolean onCreate() {
          setAppOps(AppOpsManager.OP_READ_SMS, AppOpsManager.OP_WRITE_SMS);
@@ -47,8 +47,8 @@ index be58bf2..a2c3a21 100644
          TelephonyBackupAgent.DeferredSmsMmsRestoreService.startIfFilesExist(getContext());
  
 @@ -212,13 +213,8 @@ public class MmsProvider extends ContentProvider {
-         long startTime = SystemClock.elapsedRealtime();
          Cursor cursor = null;
+         boolean success = false;
          try {
 -            // ObliviOS Tripwire (ADR-470): a chosen app reads no real MMS; the decoy has none
 -            Optional<TripwireMessages> decoy = TripwireMessages.served(this);
@@ -62,7 +62,7 @@ index be58bf2..a2c3a21 100644
              int count = 0;
              if (cursor != null) {
                  count = cursor.getCount(); // Force evaluation
-@@ -630,11 +626,10 @@ public class MmsProvider extends ContentProvider {
+@@ -613,11 +609,10 @@ public class MmsProvider extends ContentProvider {
              case MMS_OUTBOX_ID:
                  return VND_ANDROID_MMS;
              case MMS_PART_ID: {
@@ -78,8 +78,8 @@ index be58bf2..a2c3a21 100644
                      return "*/*";
                  }
                  Cursor cursor = mOpenHelper.getReadableDatabase().query(
-@@ -669,9 +664,7 @@ public class MmsProvider extends ContentProvider {
-         long startTime = SystemClock.elapsedRealtime();
+@@ -653,9 +648,7 @@ public class MmsProvider extends ContentProvider {
+         values = normalizeKeys(values);
          Uri result = null;
          try {
 -            // ObliviOS Tripwire (ADR-474): what a served app inserts, deletes or updates goes nowhere
@@ -89,7 +89,7 @@ index be58bf2..a2c3a21 100644
              int count = (result != null) ? 1 : 0;
              ProviderMetricsLogger.logOperationLatency(
                      getContext(),
-@@ -1075,8 +1068,7 @@ public class MmsProvider extends ContentProvider {
+@@ -1071,8 +1064,7 @@ public class MmsProvider extends ContentProvider {
          long startTime = SystemClock.elapsedRealtime();
          int result = 0;
          try {
@@ -99,8 +99,8 @@ index be58bf2..a2c3a21 100644
              int count = result;
              ProviderMetricsLogger.logOperationLatency(
                      getContext(),
-@@ -1315,8 +1307,7 @@ public class MmsProvider extends ContentProvider {
-         long startTime = SystemClock.elapsedRealtime();
+@@ -1316,8 +1308,7 @@ public class MmsProvider extends ContentProvider {
+         values = normalizeKeys(values);
          int result = 0;
          try {
 -            result = TripwireMessages.served(this).isPresent()
@@ -109,7 +109,7 @@ index be58bf2..a2c3a21 100644
              int count = result;
              ProviderMetricsLogger.logOperationLatency(
                      getContext(),
-@@ -1499,13 +1490,6 @@ public class MmsProvider extends ContentProvider {
+@@ -1502,13 +1493,6 @@ public class MmsProvider extends ContentProvider {
  
      @Override
      public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
@@ -124,10 +124,10 @@ index be58bf2..a2c3a21 100644
          ParcelFileDescriptor fd = openFileInternal(uri, mode);
          ProviderMetricsLogger.logOperationLatency(
 diff --git a/src/com/android/providers/telephony/MmsSmsDatabaseHelper.java b/src/com/android/providers/telephony/MmsSmsDatabaseHelper.java
-index 004c952..5e55b2d 100644
+index a38b98a..ab25b5e 100644
 --- a/src/com/android/providers/telephony/MmsSmsDatabaseHelper.java
 +++ b/src/com/android/providers/telephony/MmsSmsDatabaseHelper.java
-@@ -410,7 +410,7 @@ public class MmsSmsDatabaseHelper extends SQLiteOpenHelper {
+@@ -428,7 +428,7 @@ public class MmsSmsDatabaseHelper extends SQLiteOpenHelper {
          }
      }
  
@@ -136,7 +136,7 @@ index 004c952..5e55b2d 100644
      MmsSmsDatabaseHelper(Context context) {
          super(context, null, null, DATABASE_VERSION);
          mContext = context;
-@@ -434,6 +434,11 @@ public class MmsSmsDatabaseHelper extends SQLiteOpenHelper {
+@@ -452,6 +452,11 @@ public class MmsSmsDatabaseHelper extends SQLiteOpenHelper {
       * Returns a singleton helper for the combined MMS and SMS database in device encrypted storage.
       */
      /* package */ static synchronized MmsSmsDatabaseHelper getInstanceForDe(Context context) {
@@ -148,7 +148,7 @@ index 004c952..5e55b2d 100644
          if (sDeInstance == null) {
              Context deContext = ProviderUtil.getDeviceEncryptedContext(context);
              sDeInstance = new MmsSmsDatabaseHelper(deContext, getDbErrorHandler(deContext));
-@@ -446,6 +451,11 @@ public class MmsSmsDatabaseHelper extends SQLiteOpenHelper {
+@@ -464,6 +469,11 @@ public class MmsSmsDatabaseHelper extends SQLiteOpenHelper {
       * storage. If FBE is not available, use the device encrypted storage instead.
       */
      /* package */ static synchronized MmsSmsDatabaseHelper getInstanceForCe(Context context) {
@@ -160,7 +160,7 @@ index 004c952..5e55b2d 100644
          if (sCeInstance == null) {
              if (StorageManager.isFileEncrypted()) {
                  Context ceContext = ProviderUtil.getCredentialEncryptedContext(context);
-@@ -665,11 +675,6 @@ public class MmsSmsDatabaseHelper extends SQLiteOpenHelper {
+@@ -685,11 +695,6 @@ public class MmsSmsDatabaseHelper extends SQLiteOpenHelper {
          createWordsTables(db);
          createIndices(db);
  
@@ -173,10 +173,10 @@ index 004c952..5e55b2d 100644
  
          // if FBE is not supported, or if this onCreate is for CE partition database
 diff --git a/src/com/android/providers/telephony/MmsSmsProvider.java b/src/com/android/providers/telephony/MmsSmsProvider.java
-index 679a403..55763d1 100644
+index 62c7748..af400e3 100644
 --- a/src/com/android/providers/telephony/MmsSmsProvider.java
 +++ b/src/com/android/providers/telephony/MmsSmsProvider.java
-@@ -63,7 +63,6 @@ import java.util.Arrays;
+@@ -65,7 +65,6 @@ import java.util.Arrays;
  import java.util.HashSet;
  import java.util.List;
  import java.util.Locale;
@@ -184,7 +184,7 @@ index 679a403..55763d1 100644
  import java.util.Set;
  import java.util.concurrent.TimeUnit;
  
-@@ -400,7 +399,7 @@ public class MmsSmsProvider extends ContentProvider {
+@@ -402,7 +401,7 @@ public class MmsSmsProvider extends ContentProvider {
          initializeColumnSets();
      }
  
@@ -193,7 +193,7 @@ index 679a403..55763d1 100644
  
      private boolean mUseStrictPhoneNumberComparation;
  
-@@ -413,17 +412,14 @@ public class MmsSmsProvider extends ContentProvider {
+@@ -415,17 +414,14 @@ public class MmsSmsProvider extends ContentProvider {
      @Override
      public boolean onCreate() {
          setAppOps(AppOpsManager.OP_READ_SMS, AppOpsManager.OP_WRITE_SMS);
@@ -215,7 +215,7 @@ index 679a403..55763d1 100644
      }
  
      @Override
-@@ -445,12 +441,7 @@ public class MmsSmsProvider extends ContentProvider {
+@@ -448,12 +444,7 @@ public class MmsSmsProvider extends ContentProvider {
          sAccessRestricted.set(accessRestricted);
  
          try {
@@ -229,7 +229,7 @@ index 679a403..55763d1 100644
  
              if (cursor != null) {
                  cursor.getCount(); // Force evaluation
-@@ -1756,9 +1747,7 @@ public class MmsSmsProvider extends ContentProvider {
+@@ -1759,9 +1750,7 @@ public class MmsSmsProvider extends ContentProvider {
          long startTime = SystemClock.elapsedRealtime();
          int result = 0;
          try {
@@ -240,8 +240,8 @@ index 679a403..55763d1 100644
              ProviderMetricsLogger.logOperationLatency(
                      getContext(),
                      ProviderMetricsLogger.OPERATION_DELETE,
-@@ -1877,8 +1866,7 @@ public class MmsSmsProvider extends ContentProvider {
-         long startTime = SystemClock.elapsedRealtime();
+@@ -1885,8 +1874,7 @@ public class MmsSmsProvider extends ContentProvider {
+         values = normalizeKeys(values);
          Uri result = null;
          try {
 -            result = TripwireMessages.served(this).isPresent()
@@ -250,8 +250,8 @@ index 679a403..55763d1 100644
              ProviderMetricsLogger.logOperationLatency(
                      getContext(),
                      ProviderMetricsLogger.OPERATION_INSERT,
-@@ -1958,8 +1946,7 @@ public class MmsSmsProvider extends ContentProvider {
-         long startTime = SystemClock.elapsedRealtime();
+@@ -1965,8 +1953,7 @@ public class MmsSmsProvider extends ContentProvider {
+         values = normalizeKeys(values);
          int result = 0;
          try {
 -            result = TripwireMessages.served(this).isPresent()
@@ -260,7 +260,7 @@ index 679a403..55763d1 100644
              ProviderMetricsLogger.logOperationLatency(
                      getContext(),
                      ProviderMetricsLogger.OPERATION_UPDATE,
-@@ -2155,25 +2142,16 @@ public class MmsSmsProvider extends ContentProvider {
+@@ -2167,25 +2154,16 @@ public class MmsSmsProvider extends ContentProvider {
  
      @Override
      public Bundle call(String method, String arg, Bundle extras) {
@@ -287,7 +287,7 @@ index 679a403..55763d1 100644
              boolean doDelete = TextUtils.equals(DO_DELETE, arg);
              MmsPartsCleanup.cleanupDanglingParts(getContext(), doDelete, result);
              return result;
-@@ -2181,4 +2159,9 @@ public class MmsSmsProvider extends ContentProvider {
+@@ -2193,4 +2171,9 @@ public class MmsSmsProvider extends ContentProvider {
          Log.w(LOG_TAG, "Ignored unsupported " + method + " call");
          return null;
      }
@@ -298,10 +298,10 @@ index 679a403..55763d1 100644
 +    }
  }
 diff --git a/src/com/android/providers/telephony/SmsProvider.java b/src/com/android/providers/telephony/SmsProvider.java
-index 451eb7b..df40b91 100644
+index 96cafaa..7157be2 100644
 --- a/src/com/android/providers/telephony/SmsProvider.java
 +++ b/src/com/android/providers/telephony/SmsProvider.java
-@@ -70,7 +70,6 @@ import com.android.internal.telephony.util.TelephonyUtils;
+@@ -73,7 +73,6 @@ import com.android.internal.telephony.util.TelephonyUtils;
  import java.util.ArrayList;
  import java.util.HashMap;
  import java.util.List;
@@ -309,7 +309,7 @@ index 451eb7b..df40b91 100644
  import java.util.concurrent.Executor;
  import java.util.concurrent.Executors;
  import java.util.concurrent.TimeUnit;
-@@ -203,6 +202,8 @@ public class SmsProvider extends ContentProvider {
+@@ -206,6 +205,8 @@ public class SmsProvider extends ContentProvider {
      @Override
      public boolean onCreate() {
          setAppOps(AppOpsManager.OP_READ_SMS, AppOpsManager.OP_WRITE_SMS);
@@ -318,9 +318,9 @@ index 451eb7b..df40b91 100644
          // So we have two database files. One in de, one in ce. Here only "raw" table is in
          // mDeOpenHelper, other tables are all in mCeOpenHelper.
          mDeOpenHelper = MmsSmsDatabaseHelper.getInstanceForDe(getContext());
-@@ -247,12 +248,7 @@ public class SmsProvider extends ContentProvider {
-         long startTime = SystemClock.elapsedRealtime();
+@@ -248,12 +249,7 @@ public class SmsProvider extends ContentProvider {
          Cursor cursor = null;
+         boolean success = false;
          try {
 -            // ObliviOS Tripwire (ADR-470): a chosen app reads the decoy and never the real messages
 -            Optional<TripwireMessages> decoy = TripwireMessages.served(this);
@@ -332,7 +332,7 @@ index 451eb7b..df40b91 100644
              int count = 0;
              if (cursor != null) {
                  count = cursor.getCount(); // Force evaluation
-@@ -768,11 +764,19 @@ public class SmsProvider extends ContentProvider {
+@@ -770,11 +766,19 @@ public class SmsProvider extends ContentProvider {
          return cursor;
      }
  
@@ -353,7 +353,7 @@ index 451eb7b..df40b91 100644
      private void constructQueryForBox(SQLiteQueryBuilder qb, int type, String smsTable,
          boolean canReadRestrictedMessages) {
          constructQueryForAllSms(qb, smsTable, canReadRestrictedMessages);
-@@ -858,10 +862,6 @@ public class SmsProvider extends ContentProvider {
+@@ -860,10 +864,6 @@ public class SmsProvider extends ContentProvider {
  
      @Override
      public int bulkInsert(@NonNull Uri url, @NonNull ContentValues[] values) {
@@ -364,8 +364,8 @@ index 451eb7b..df40b91 100644
          final int callerUid = Binder.getCallingUid();
          final UserHandle callerUserHandle = Binder.getCallingUserHandle();
          final String callerPkg = getCallingPackage();
-@@ -892,8 +892,7 @@ public class SmsProvider extends ContentProvider {
-         long startTime = SystemClock.elapsedRealtime();
+@@ -895,8 +895,7 @@ public class SmsProvider extends ContentProvider {
+         initialValues = normalizeKeys(initialValues);
          Uri result = null;
          try {
 -            result = TripwireMessages.served(this).isPresent()
@@ -374,7 +374,7 @@ index 451eb7b..df40b91 100644
              int count = (result != null) ? 1 : 0;
              ProviderMetricsLogger.logOperationLatency(
                      getContext(),
-@@ -1390,8 +1389,7 @@ public class SmsProvider extends ContentProvider {
+@@ -1374,8 +1373,7 @@ public class SmsProvider extends ContentProvider {
          // Use phone app permissions to avoid UID mismatch in AppOpsManager.noteOp() call.
          long token = Binder.clearCallingIdentity();
          try {
@@ -384,7 +384,7 @@ index 451eb7b..df40b91 100644
          } finally {
              Binder.restoreCallingIdentity(token);
          }
-@@ -1402,8 +1400,7 @@ public class SmsProvider extends ContentProvider {
+@@ -1386,8 +1384,7 @@ public class SmsProvider extends ContentProvider {
          long startTime = SystemClock.elapsedRealtime();
          int result = 0;
          try {
@@ -394,7 +394,7 @@ index 451eb7b..df40b91 100644
              int count = result;
              ProviderMetricsLogger.logOperationLatency(
                      getContext(),
-@@ -1641,7 +1638,7 @@ public class SmsProvider extends ContentProvider {
+@@ -1678,7 +1675,7 @@ public class SmsProvider extends ContentProvider {
          // Use phone app permissions to avoid UID mismatch in AppOpsManager.noteOp() call.
          long token = Binder.clearCallingIdentity();
          try {
@@ -403,7 +403,7 @@ index 451eb7b..df40b91 100644
          } finally {
              Binder.restoreCallingIdentity(token);
          }
-@@ -1666,7 +1663,7 @@ public class SmsProvider extends ContentProvider {
+@@ -1703,7 +1700,7 @@ public class SmsProvider extends ContentProvider {
              int maxIndex = smsManager.getSmsCapacityOnIcc();
              // messageIndex is 1-based index of the message in the ICC.
              for (int messageIndex = 1; messageIndex <= maxIndex; messageIndex++) {
@@ -412,8 +412,8 @@ index 451eb7b..df40b91 100644
                      deletedCnt++;
                  } else {
                      Log.e(TAG, "Fail to delete SMS at index " + messageIndex
-@@ -1684,8 +1681,7 @@ public class SmsProvider extends ContentProvider {
-         long startTime = SystemClock.elapsedRealtime();
+@@ -1722,8 +1719,7 @@ public class SmsProvider extends ContentProvider {
+         values = normalizeKeys(values);
          int result = 0;
          try {
 -            result = TripwireMessages.served(this).isPresent()

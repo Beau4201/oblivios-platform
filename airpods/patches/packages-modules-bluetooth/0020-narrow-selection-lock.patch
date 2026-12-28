@@ -22,15 +22,15 @@ profile service.
 
 No test: the manager and service tests need a module build.
 ---
- .../btservice/ActiveDeviceManager.java        | 64 ++++++++++++-------
- .../btservice/AirPodsRouteTracker.java        |  7 ++
- 2 files changed, 49 insertions(+), 22 deletions(-)
+ .../btservice/ActiveDeviceManager.java        | 60 +++++++++++++------
+ .../btservice/AirPodsRouteTracker.java        |  7 +++
+ 2 files changed, 49 insertions(+), 18 deletions(-)
 
 diff --git a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
-index 930decb..7905e4a 100644
+index 0cf868a..e2f36d4 100644
 --- a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
 +++ b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
-@@ -126,8 +126,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -127,8 +127,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
      private static final long AIRPODS_FADE_STEP_MS = 40;
      private final AirPodsDuckTracker mAirPodsDuck = new AirPodsDuckTracker();
      private final Object mAirPodsDuckLock = new Object();
@@ -55,21 +55,25 @@ index 930decb..7905e4a 100644
          mEventLogger.logi(
                  TAG,
                  ("[API call] setActiveDevice: " + device + ", profiles=")
-@@ -347,22 +342,27 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -350,26 +345,33 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
          }
  
          // Order matters, some devices do not accept A2DP connection before HFP connection
 +        boolean activated = false;
          if (setHeadset && hfpSupported) {
              Log.i(TAG, "setActiveDevice: Setting active Headset " + device);
--            if (Flags.admUseSetActiveDeviceHelpers()) {
+             if (Flags.admUseSetActiveDeviceHelpers()) {
 -                setHfpActiveDevice(device);
--            } else {
--                headset.get().setActiveDevice(device);
-+            synchronized (mAirPodsRouteChangeLock) {
-+                if (Flags.admUseSetActiveDeviceHelpers()) {
++                synchronized (mAirPodsRouteChangeLock) {
 +                    activated |= setHfpActiveDevice(device);
-+                } else {
++                }
+                 if (device != null) {
+                     setLeAudioActiveDevice(null, /* stopAudio= */ false);
+                     setHearingAidActiveDevice(null, /* stopAudio= */ false);
+                 }
+             } else {
+-                headset.get().setActiveDevice(device);
++                synchronized (mAirPodsRouteChangeLock) {
 +                    activated |= headset.get().setActiveDevice(device);
 +                }
              }
@@ -91,18 +95,23 @@ index 930decb..7905e4a 100644
                  }
              } else {
                  /* Workaround for the controller issue which is not able to handle correctly
-@@ -379,13 +379,19 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -379,7 +381,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+                 if (Flags.admUseSetActiveDeviceHelpers()) {
+                     setLeAudioActiveDevice(null, /* stopAudio= */ false);
+                     setHearingAidActiveDevice(null, /* stopAudio= */ false);
+-                    setA2dpActiveDevice(device, /* stopAudio= */ false);
++                    synchronized (mAirPodsRouteChangeLock) {
++                        activated |= setA2dpActiveDevice(device, /* stopAudio= */ false);
++                    }
+                 } else {
+                     if (leAudio.isPresent()) {
+                         List<BluetoothDevice> activeLeAudioDevices =
+@@ -388,10 +392,16 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+                             leAudio.get().removeActiveDevice(true);
                          }
                      }
-                 }
--                if (Flags.admUseSetActiveDeviceHelpers()) {
--                    setA2dpActiveDevice(device, /* stopAudio= */ false);
--                } else {
 -                    a2dp.get().setActiveDevice(device);
-+                synchronized (mAirPodsRouteChangeLock) {
-+                    if (Flags.admUseSetActiveDeviceHelpers()) {
-+                        activated |= setA2dpActiveDevice(device, /* stopAudio= */ false);
-+                    } else {
++                    synchronized (mAirPodsRouteChangeLock) {
 +                        activated |= a2dp.get().setActiveDevice(device);
 +                    }
                  }
@@ -115,7 +124,7 @@ index 930decb..7905e4a 100644
  
          if (hearingAid.isPresent()) {
              if (device == null
-@@ -2121,8 +2127,10 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -2075,8 +2085,10 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                  return false;
              }
              cancelAirPodsConnectGateTimeoutLocked(address);
@@ -128,7 +137,7 @@ index 930decb..7905e4a 100644
          }
          boolean hfpOk = true;
          boolean a2dpOk = true;
-@@ -2178,11 +2186,13 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -2132,11 +2144,13 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                      !pendingOther
                              && othersIdle
                              && mA2dpActiveDevice == null
@@ -142,17 +151,17 @@ index 930decb..7905e4a 100644
                              && mHfpConnectedDevices.contains(device);
              change = mAirPodsRoute.planBack(address, a2dpEligible, hfpEligible);
          }
-@@ -2203,6 +2213,16 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -2157,6 +2171,16 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
          return hfpOk && a2dpOk;
      }
  
 +    private boolean isAnotherA2dpActive(BluetoothDevice device) {
-+        final var active = mAdapterService.getA2dpService().map(a2dp -> a2dp.getActiveDevice());
++        final var active = mAdapterService.getProfileManager().getA2dp().map(a2dp -> a2dp.getActiveDevice());
 +        return active.isPresent() && !active.get().equals(device);
 +    }
 +
 +    private boolean isAnotherHfpActive(BluetoothDevice device) {
-+        final var active = mAdapterService.getHeadsetService().map(hfp -> hfp.getActiveDevice());
++        final var active = mAdapterService.getProfileManager().getHeadset().map(hfp -> hfp.getActiveDevice());
 +        return active.isPresent() && !active.get().equals(device);
 +    }
 +

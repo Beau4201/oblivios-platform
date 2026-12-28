@@ -22,10 +22,10 @@ error as the control.
  1 file changed, 24 insertions(+), 3 deletions(-)
 
 diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
-index 1faa8dc..fd79c64 100644
+index e8ad098c8..aba07c868 100644
 --- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
 +++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
-@@ -70,9 +70,13 @@ import java.io.File;
+@@ -73,9 +73,13 @@ import java.io.File;
  import java.io.FileDescriptor;
  import java.io.FileNotFoundException;
  import java.io.IOException;
@@ -39,7 +39,7 @@ index 1faa8dc..fd79c64 100644
  import java.text.Normalizer;
  import java.util.Arrays;
  import java.util.Collections;
-@@ -394,7 +398,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+@@ -465,7 +469,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
  
      // ObliviOS (ADR-472): Files never lists the decoy photo of Tripwire; MediaProvider knows it.
      // One value, so that a path is never read with the number of another photo.
@@ -48,7 +48,7 @@ index 1faa8dc..fd79c64 100644
  
      private volatile Decoy mDecoy;
      private volatile long mDecoyPathAskedAt;
-@@ -411,7 +415,8 @@ public class ExternalStorageProvider extends FileSystemProvider {
+@@ -482,7 +486,8 @@ public class ExternalStorageProvider extends FileSystemProvider {
                  if (answer != null) {
                      final String path = answer.getString("path");
                      final Decoy told = path == null ? null
@@ -58,7 +58,7 @@ index 1faa8dc..fd79c64 100644
                      // An answer to an older question than the stored one is dropped. The time is set after the answer,
                      // so that no thread reads an old path as current, and it counts briefly: the photo may be planted,
                      // under a new name as well, a moment later.
-@@ -457,7 +462,9 @@ public class ExternalStorageProvider extends FileSystemProvider {
+@@ -528,7 +533,9 @@ public class ExternalStorageProvider extends FileSystemProvider {
          }
          try {
              final StructStat stat = Os.lstat(path);
@@ -69,7 +69,7 @@ index 1faa8dc..fd79c64 100644
          } catch (ErrnoException e) {
              if (e.errno == OsConstants.ENOENT || e.errno == OsConstants.ENOTDIR) {
                  return false;
-@@ -467,6 +474,20 @@ public class ExternalStorageProvider extends FileSystemProvider {
+@@ -538,6 +545,20 @@ public class ExternalStorageProvider extends FileSystemProvider {
          }
      }
  
@@ -88,8 +88,8 @@ index 1faa8dc..fd79c64 100644
 +    }
 +
      /**
-      * Based on the given root id and path, we restrict path access if file is Android/data or
-      * Android/obb or Android/sandbox or one of their subdirectories.
+      * Based on the given root id and path, we restrict path access if file is Android/data,
+      * Android/obb, Android/sandbox, .trash-storage, or one of their subdirectories.
 -- 
 2.47.3
 

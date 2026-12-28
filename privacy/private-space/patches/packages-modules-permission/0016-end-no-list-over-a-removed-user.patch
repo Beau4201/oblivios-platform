@@ -30,15 +30,15 @@ of PermissionAppWalkTest, kept in the patch package.
 ---
  .../permission/data/AppPermGroupUiInfoLiveData.kt     | 11 ++++++++---
  .../permission/data/HibernatedPackagesLiveData.kt     |  8 +++++++-
- .../permission/data/LightAppPermGroupLiveData.kt      |  8 +++++++-
  .../permission/data/UsageStatsLiveData.kt             | 10 ++++++++--
+ .../permission/utils/LightAppPermGroupUtils.kt        |  8 +++++++-
  4 files changed, 30 insertions(+), 7 deletions(-)
 
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt
-index 66d98c3..66c3dcc 100644
+index 635cc50..583524a 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt
-@@ -393,9 +393,14 @@ private constructor(
+@@ -395,9 +395,14 @@ private constructor(
                  fullStoragePackages.find { it.packageName == packageName && it.user == user }
                      ?: return false
              } else {
@@ -75,31 +75,12 @@ index f5a164c..02b9f3e 100644
              val hibernationManager =
                  userContext.getSystemService(APP_HIBERNATION_SERVICE) as AppHibernationManager
              for (pkg in pkgs) {
-diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/LightAppPermGroupLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/LightAppPermGroupLiveData.kt
-index e5a2ff0..bd3a6b4 100644
---- a/PermissionController/src/com/android/permissioncontroller/permission/data/LightAppPermGroupLiveData.kt
-+++ b/PermissionController/src/com/android/permissioncontroller/permission/data/LightAppPermGroupLiveData.kt
-@@ -238,7 +238,13 @@ private constructor(
-             permGroupName: String,
-             user: UserHandle,
-         ): Boolean? {
--            val userContext = Utils.getUserContext(app, user)
-+            // ObliviOS (ADR-542): a user that is gone has no context, and no special package.
-+            val userContext =
-+                try {
-+                    Utils.getUserContext(app, user)
-+                } catch (e: IllegalStateException) {
-+                    return null
-+                }
-             return if (
-                 LocationUtils.isLocationGroupAndProvider(userContext, permGroupName, packageName)
-             ) {
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt
-index 527365c..baea2ab 100644
+index 6dc490e..627ee21 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt
-@@ -57,8 +57,14 @@ private constructor(
-             if (Utils.isUserDisabledOrWorkProfile(user)) {
+@@ -61,8 +61,14 @@ private constructor(
+             if (Utils.isHsuAppManagementEnabled() && Utils.isHeadlessSystemUser(user)) {
                  continue
              }
 -            val statsManager =
@@ -115,6 +96,25 @@ index 527365c..baea2ab 100644
              statsManager.queryUsageStats(interval, now - searchTimeMs, now)?.let { stats ->
                  userMap[user] = stats
              }
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/utils/LightAppPermGroupUtils.kt b/PermissionController/src/com/android/permissioncontroller/permission/utils/LightAppPermGroupUtils.kt
+index 9e47bc1..1102ab1 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/utils/LightAppPermGroupUtils.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/utils/LightAppPermGroupUtils.kt
+@@ -260,7 +260,13 @@ object LightAppPermGroupUtils {
+         permGroupName: String,
+         user: UserHandle,
+     ): Boolean? {
+-        val userContext = Utils.getUserContext(app, user)
++        // ObliviOS (ADR-542): a user that is gone has no context, and no special package.
++        val userContext =
++            try {
++                Utils.getUserContext(app, user)
++            } catch (e: IllegalStateException) {
++                return null
++            }
+         return if (
+             LocationUtils.isLocationGroupAndProvider(userContext, permGroupName, packageName)
+         ) {
 -- 
 2.47.3
 

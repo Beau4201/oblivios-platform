@@ -7,15 +7,15 @@ Subject: [PATCH] connectivity: key loopback, persona and OEM network
 ---
  .../android/server/ConnectivityService.java   |  41 ++++++-
  .../server/connectivity/LoopbackAppIds.java   |  46 +++++---
- .../connectivity/PermissionMonitor.java       |  19 ++--
+ .../connectivity/PermissionMonitor.java       |  17 ++-
  .../server/connectivity/PersonaFile.java      | 105 ++++++++++--------
- 4 files changed, 135 insertions(+), 76 deletions(-)
+ 4 files changed, 134 insertions(+), 75 deletions(-)
 
 diff --git a/service/src/com/android/server/ConnectivityService.java b/service/src/com/android/server/ConnectivityService.java
-index 27ff80b..d695f49 100644
+index 45716c6..94ec578 100644
 --- a/service/src/com/android/server/ConnectivityService.java
 +++ b/service/src/com/android/server/ConnectivityService.java
-@@ -10119,7 +10119,17 @@ public class ConnectivityService extends IConnectivityManager.Stub
+@@ -10284,7 +10284,17 @@ public class ConnectivityService extends IConnectivityManager.Stub
       * @return true if a mapping exists, false otherwise
       */
      private boolean isMappedInOemNetworkPreference(@NonNull final String packageName) {
@@ -34,7 +34,7 @@ index 27ff80b..d695f49 100644
      }
  
      // The always-on request for an Internet-capable network that apps without a specific default
-@@ -16292,10 +16302,37 @@ public class ConnectivityService extends IConnectivityManager.Stub
+@@ -16639,10 +16649,37 @@ public class ConnectivityService extends IConnectivityManager.Stub
              for (final Map.Entry<String, Integer> entry :
                      preference.getNetworkPreferences().entrySet()) {
                  @OemNetworkPreferences.OemNetworkPreference final int pref = entry.getValue();
@@ -165,42 +165,40 @@ index 7375c03..28f7f75 100644
                  return out;
              }
 diff --git a/service/src/com/android/server/connectivity/PermissionMonitor.java b/service/src/com/android/server/connectivity/PermissionMonitor.java
-index 3bc8b65..36d3395 100755
+index dd1764b..6765def 100755
 --- a/service/src/com/android/server/connectivity/PermissionMonitor.java
 +++ b/service/src/com/android/server/connectivity/PermissionMonitor.java
-@@ -202,11 +202,11 @@ public class PermissionMonitor {
-     private final boolean mUseBroadcastReceiveHelper;
-     private final boolean mIsLoopbackPermissionEnabled;
+@@ -180,10 +180,10 @@ public class PermissionMonitor {
+     private static final int MAX_PERMISSION_UPDATE_LOGS = 40;
+     private final SharedLog mPermissionUpdateLogs = new SharedLog(MAX_PERMISSION_UPDATE_LOGS, TAG);
  
--    // FreeholdOS (ADR-208): an app that the user sets to "Other apps on this phone: Can reach" (the profile Trusted) may use the
+-    // ObliviOS (ADR-208): an app that the user sets to "Other apps on this phone: Can reach" (the profile Trusted) may use the
 -    // loopback interface although it does not declare USE_LOOPBACK_INTERFACE, which a runtime grant needs. The policy service of
 -    // Compartments lists the app ids of those apps in this global setting (LoopbackAppIds), and the bit is added to the uid of
 -    // each of them in every user.
--    private static final String LOOPBACK_APP_IDS_SETTING = "freeholdos_loopback_app_ids";
 +    // ObliviOS (ADR-208, ADR-371): an app that the user sets to "Other apps on this phone: Can reach" (the profile Trusted) may
 +    // use the loopback interface although it does not declare USE_LOOPBACK_INTERFACE, which a runtime grant needs. The policy
 +    // service of Compartments lists the exact ordinary app uids of those apps in this global setting (LoopbackAppIds), and the
 +    // bit is added only to those uids (and their SDK sandboxes in the same user).
-+    private static final String LOOPBACK_APP_IDS_SETTING = "oblivios_loopback_app_ids";
+     private static final String LOOPBACK_APP_IDS_SETTING = "oblivios_loopback_app_ids";
      private final Object mLoopbackLock = new Object();
      // Both guarded by mLoopbackLock, which is also held while the map is written, so that two writers cannot leave the older
-     // value in it: the app ids of the setting, and the permission bits as the permission service sent them last for each uid,
-@@ -292,11 +292,11 @@ public class PermissionMonitor {
+@@ -223,11 +223,11 @@ public class PermissionMonitor {
      public static final int PERMISSION_BPF_MAP_BIT_ACCESS_NETWORK_STATE = 1 << 9;
  
      /**
--     * FreeholdOS (ADR-208): the permission bits of the BPF map for {@code uid}, plus the loopback bit when the user lets the app
+-     * ObliviOS (ADR-208): the permission bits of the BPF map for {@code uid}, plus the loopback bit when the user lets the app
 -     * onto the loopback interface. The caller holds mLoopbackLock.
 +     * ObliviOS (ADR-208, ADR-371): the permission bits of the BPF map for {@code uid}, plus the loopback bit when the exact uid
 +     * is listed in the Trusted loopback setting. The caller holds mLoopbackLock.
       */
      private int withLoopbackGrant(int uid, int chunkPermissions) {
--        if (!mIsLoopbackPermissionEnabled || !mLoopbackAppIds.contains(UserHandle.getAppId(uid))) {
-+        if (!mIsLoopbackPermissionEnabled || !mLoopbackAppIds.contains(uid)) {
+-        if (!mLoopbackAppIds.contains(UserHandle.getAppId(uid))) {
++        if (!mLoopbackAppIds.contains(uid)) {
              return chunkPermissions;
          }
          return chunkPermissions | PERMISSION_BIT_USE_LOOPBACK_INTERFACE;
-@@ -333,8 +333,7 @@ public class PermissionMonitor {
+@@ -264,8 +264,7 @@ public class PermissionMonitor {
              final SparseIntArray changed = new SparseIntArray();
              for (int i = 0; i < mRawPermissionBits.size(); i++) {
                  final int uid = mRawPermissionBits.keyAt(i);
@@ -208,7 +206,7 @@ index 3bc8b65..36d3395 100755
 -                if (before.contains(appId) == next.contains(appId)) continue;
 +                if (before.contains(uid) == next.contains(uid)) continue;
                  final int chunkPermissions = withLoopbackGrant(uid,
-                         convertToChunkPermissionBits(mRawPermissionBits.valueAt(i)));
+                         convertToChunkPermissionBits(uid, mRawPermissionBits.valueAt(i)));
                  changed.put(uid, chunkPermissions);
 diff --git a/service/src/com/android/server/connectivity/PersonaFile.java b/service/src/com/android/server/connectivity/PersonaFile.java
 index db31687..ec8fae7 100644

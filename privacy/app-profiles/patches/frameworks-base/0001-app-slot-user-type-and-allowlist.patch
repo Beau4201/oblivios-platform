@@ -6,19 +6,19 @@ Subject: [PATCH] app-profiles: add USER_TYPE_PROFILE_APP_SLOT and zero-bloat
 
 ---
  core/api/system-current.txt                   |  2 +
- core/java/android/content/pm/UserInfo.java    | 20 ++++++++
+ core/java/android/content/pm/UserInfo.java    | 24 +++++++++
  core/java/android/os/UserManager.java         | 46 +++++++++++++++++
  .../server/pm/UserSystemPackageInstaller.java | 50 +++++++++++++++++++
  .../android/server/pm/UserTypeFactory.java    | 48 ++++++++++++++++++
  .../pm/UserManagerServiceUserTypeTest.java    | 29 +++++++++++
  .../pm/UserSystemPackageInstallerTest.java    | 29 +++++++++++
- 7 files changed, 224 insertions(+)
+ 7 files changed, 228 insertions(+)
 
 diff --git a/core/api/system-current.txt b/core/api/system-current.txt
-index 590f670..59da41d 100644
+index e6315f02f..4d88c0784 100644
 --- a/core/api/system-current.txt
 +++ b/core/api/system-current.txt
-@@ -13275,6 +13275,7 @@ package android.os {
+@@ -14581,6 +14581,7 @@ package android.os {
      method @NonNull @RequiresPermission(anyOf={"android.permission.INTERACT_ACROSS_USERS", "android.permission.MANAGE_USERS"}) public java.util.Set<android.os.UserHandle> getVisibleUsers();
      method @RequiresPermission(android.Manifest.permission.MANAGE_USERS) public boolean hasRestrictedProfiles();
      method @RequiresPermission(anyOf={android.Manifest.permission.MANAGE_USERS, android.Manifest.permission.INTERACT_ACROSS_USERS}, conditional=true) public boolean hasUserRestrictionForUser(@NonNull String, @NonNull android.os.UserHandle);
@@ -26,7 +26,7 @@ index 590f670..59da41d 100644
      method public boolean isCloneProfile();
      method @Deprecated public boolean isCredentialSharableWithParent();
      method @RequiresPermission(anyOf={android.Manifest.permission.MANAGE_USERS, android.Manifest.permission.CREATE_USERS, android.Manifest.permission.QUERY_USERS}) public boolean isGuestUser();
-@@ -13324,6 +13325,7 @@ package android.os {
+@@ -14632,6 +14633,7 @@ package android.os {
      field public static final String USER_TYPE_FULL_OBLIVIOS_DECOY = "org.oblivios.usertype.full.DECOY";
      field public static final String USER_TYPE_FULL_SECONDARY = "android.os.usertype.full.SECONDARY";
      field public static final String USER_TYPE_FULL_SYSTEM = "android.os.usertype.full.SYSTEM";
@@ -35,10 +35,10 @@ index 590f670..59da41d 100644
      field public static final String USER_TYPE_SYSTEM_HEADLESS = "android.os.usertype.system.HEADLESS";
    }
 diff --git a/core/java/android/content/pm/UserInfo.java b/core/java/android/content/pm/UserInfo.java
-index 8b26f52..0d71601 100644
+index 77658ba97..fde4e7fa1 100644
 --- a/core/java/android/content/pm/UserInfo.java
 +++ b/core/java/android/content/pm/UserInfo.java
-@@ -408,6 +408,23 @@ public class UserInfo implements Parcelable {
+@@ -405,6 +405,23 @@ public class UserInfo implements Parcelable {
          return UserManager.isUserTypeCloneProfile(userType);
      }
  
@@ -62,21 +62,25 @@ index 8b26f52..0d71601 100644
      @FlaggedApi(android.multiuser.Flags.FLAG_SUPPORT_COMMUNAL_PROFILE)
      public boolean isCommunalProfile() {
          return UserManager.isUserTypeCommunalProfile(userType);
-@@ -548,6 +565,9 @@ public class UserInfo implements Parcelable {
-      * @hide
+@@ -527,6 +544,13 @@ public class UserInfo implements Parcelable {
       */
+     @Hide
      public boolean canHaveProfile(String userType) {
 +        if (UserManager.isUserTypeAppSlotProfile(userType)) {
 +            return id == UserHandle.USER_SYSTEM && isFull() && !isProfile();
 +        }
-         if (!canHaveProfile()) {
-             if (UserManager.isUserTypePrivateProfile(userType) && UserManager.USER_TYPE_FULL_SECONDARY.equals(this.userType)) {
-                 return true;
++        // ObliviOS (ADR-042): upstream lets every full user have profiles; the decoy gets none
++        if (UserManager.USER_TYPE_FULL_OBLIVIOS_DECOY.equals(this.userType)) {
++            return false;
++        }
+         if (!isFull() || isProfile() || isGuest() || isRestricted() || isDemo()) {
+             return false;
+         }
 diff --git a/core/java/android/os/UserManager.java b/core/java/android/os/UserManager.java
-index 14e5f32..d30fed7 100644
+index ca405f768..9376724a0 100644
 --- a/core/java/android/os/UserManager.java
 +++ b/core/java/android/os/UserManager.java
-@@ -202,6 +202,15 @@ public class UserManager {
+@@ -221,6 +221,15 @@ public class UserManager {
      @FlaggedApi(android.os.Flags.FLAG_ALLOW_PRIVATE_PROFILE)
      public static final String USER_TYPE_PROFILE_CLONE = "android.os.usertype.profile.CLONE";
  
@@ -92,7 +96,7 @@ index 14e5f32..d30fed7 100644
  
      /**
       * User type representing a private profile. Private profile is a user profile that can be used
-@@ -3394,6 +3403,24 @@ public class UserManager {
+@@ -3519,6 +3528,24 @@ public class UserManager {
          return USER_TYPE_PROFILE_CLONE.equals(userType);
      }
  
@@ -117,7 +121,7 @@ index 14e5f32..d30fed7 100644
      /**
       * Returns whether the user type is a
       * {@link UserManager#USER_TYPE_PROFILE_COMMUNAL communal profile}.
-@@ -3757,6 +3784,25 @@ public class UserManager {
+@@ -3845,6 +3872,25 @@ public class UserManager {
          return isUserTypeCloneProfile(getProfileType());
      }
  
@@ -144,7 +148,7 @@ index 14e5f32..d30fed7 100644
       * Checks if the context user is a private profile.
       *
 diff --git a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
-index f1890c5..f2b0cc2 100644
+index f1890c5d0..f2b0cc287 100644
 --- a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
 +++ b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
 @@ -25,6 +25,8 @@ import android.content.pm.PackageManagerInternal;
@@ -220,10 +224,10 @@ index f1890c5..f2b0cc2 100644
          final Set<String> installablePkgs = new ArraySet<>(mAllowlistedPackagesForUserTypes.size());
          for (int i = 0; i < mAllowlistedPackagesForUserTypes.size(); i++) {
 diff --git a/services/core/java/com/android/server/pm/UserTypeFactory.java b/services/core/java/com/android/server/pm/UserTypeFactory.java
-index 4b3482d..40c295c 100644
+index 6c0f83479..958b0b577 100644
 --- a/services/core/java/com/android/server/pm/UserTypeFactory.java
 +++ b/services/core/java/com/android/server/pm/UserTypeFactory.java
-@@ -33,6 +33,7 @@ import static android.os.UserManager.USER_TYPE_FULL_GUEST;
+@@ -34,6 +34,7 @@ import static android.os.UserManager.USER_TYPE_FULL_DEDICATED_TASK;
  import static android.os.UserManager.USER_TYPE_FULL_RESTRICTED;
  import static android.os.UserManager.USER_TYPE_FULL_SECONDARY;
  import static android.os.UserManager.USER_TYPE_FULL_SYSTEM;
@@ -231,15 +235,15 @@ index 4b3482d..40c295c 100644
  import static android.os.UserManager.USER_TYPE_PROFILE_CLONE;
  import static android.os.UserManager.USER_TYPE_PROFILE_COMMUNAL;
  import static android.os.UserManager.USER_TYPE_PROFILE_MANAGED;
-@@ -122,6 +123,7 @@ public final class UserTypeFactory {
-         builders.put(USER_TYPE_FULL_RESTRICTED, getDefaultTypeFullRestricted());
+@@ -127,6 +128,7 @@ public final class UserTypeFactory {
+         }
          builders.put(USER_TYPE_SYSTEM_HEADLESS, getDefaultTypeSystemHeadless());
          builders.put(USER_TYPE_PROFILE_CLONE, getDefaultTypeProfileClone());
 +        builders.put(USER_TYPE_PROFILE_APP_SLOT, getDefaultTypeProfileAppSlot());
          builders.put(USER_TYPE_PROFILE_COMMUNAL, getDefaultTypeProfileCommunal());
          builders.put(USER_TYPE_PROFILE_PRIVATE, getDefaultTypeProfilePrivate());
          builders.put(USER_TYPE_PROFILE_SUPERVISING, getDefaultTypeProfileSupervising());
-@@ -183,6 +185,52 @@ public final class UserTypeFactory {
+@@ -188,6 +190,52 @@ public final class UserTypeFactory {
                                  .CROSS_PROFILE_CONTENT_SHARING_DELEGATE_FROM_PARENT));
      }
  
@@ -293,10 +297,10 @@ index 4b3482d..40c295c 100644
       * Returns the Builder for the default {@link UserManager#USER_TYPE_PROFILE_MANAGED}
       * configuration.
 diff --git a/services/tests/servicestests/src/com/android/server/pm/UserManagerServiceUserTypeTest.java b/services/tests/servicestests/src/com/android/server/pm/UserManagerServiceUserTypeTest.java
-index 1493ed5..a064824 100644
+index 7290e3aa4..23d547729 100644
 --- a/services/tests/servicestests/src/com/android/server/pm/UserManagerServiceUserTypeTest.java
 +++ b/services/tests/servicestests/src/com/android/server/pm/UserManagerServiceUserTypeTest.java
-@@ -820,6 +820,35 @@ public class UserManagerServiceUserTypeTest {
+@@ -955,6 +955,35 @@ public class UserManagerServiceUserTypeTest {
                  () -> UserTypeFactory.parseUserUpgrades(builders, parser));
      }
  
@@ -333,10 +337,10 @@ index 1493ed5..a064824 100644
      private UserTypeDetails.Builder getMinimalBuilder() {
          return new UserTypeDetails.Builder().setName("name").setBaseType(FLAG_FULL);
 diff --git a/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java b/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
-index bfecbc0..ad4ec74 100644
+index 0f9068a3f..79ddbf7a3 100644
 --- a/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
-@@ -568,6 +568,35 @@ public class UserSystemPackageInstallerTest {
+@@ -645,6 +645,35 @@ public class UserSystemPackageInstallerTest {
          assertFalse(mUserSystemPackageInstaller.isIgnoreOtaMode());
      }
  

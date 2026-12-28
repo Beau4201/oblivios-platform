@@ -56,10 +56,9 @@ Tests: decoy-provider/test/CalendarTwinTest in the package, on the real provider
 9 tests, 1224 questions without a difference.
 ---
  AndroidManifest.xml                           |   5 +
- .../calendar/CalendarDatabaseHelper.java      |   7 +-
  .../providers/calendar/CalendarProvider2.java |  26 +--
  .../providers/calendar/TripwireCalendar.java  | 154 +++++++++++++++---
- 4 files changed, 153 insertions(+), 39 deletions(-)
+ 3 files changed, 147 insertions(+), 38 deletions(-)
 
 diff --git a/AndroidManifest.xml b/AndroidManifest.xml
 index ed1fc1a..1e0ed8b 100644
@@ -77,26 +76,8 @@ index ed1fc1a..1e0ed8b 100644
      <application android:label="@string/calendar_storage"
                   android:allowBackup="false"
                   android:icon="@drawable/app_icon"
-diff --git a/src/com/android/providers/calendar/CalendarDatabaseHelper.java b/src/com/android/providers/calendar/CalendarDatabaseHelper.java
-index b96dada..f5caa34 100644
---- a/src/com/android/providers/calendar/CalendarDatabaseHelper.java
-+++ b/src/com/android/providers/calendar/CalendarDatabaseHelper.java
-@@ -316,7 +316,12 @@ import java.util.TimeZone;
-      * {@link #getInstance(android.content.Context)} instead.
-      */
-     /* package */ CalendarDatabaseHelper(Context context) {
--        super(context, DATABASE_NAME, null, DATABASE_VERSION);
-+        // ObliviOS (ADR-533): the name moved to the caller, for the decoy calendar without a file
-+        this(context, DATABASE_NAME);
-+    }
-+
-+    CalendarDatabaseHelper(Context context, String name) {
-+        super(context, name, null, DATABASE_VERSION);
-         if (LOGD) Log.d(TAG, "Creating OpenHelper");
- 
-         mSyncState = new SyncStateContentProviderHelper();
 diff --git a/src/com/android/providers/calendar/CalendarProvider2.java b/src/com/android/providers/calendar/CalendarProvider2.java
-index 2f206c9..13fc6f2 100644
+index c7b8cc3..4023954 100644
 --- a/src/com/android/providers/calendar/CalendarProvider2.java
 +++ b/src/com/android/providers/calendar/CalendarProvider2.java
 @@ -887,7 +887,7 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
@@ -122,7 +103,7 @@ index 2f206c9..13fc6f2 100644
          } finally {
              restoreCallingIdentityInternal(identity);
              mStats.finishOperation(callingUid);
-@@ -2323,9 +2322,11 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+@@ -2336,9 +2335,11 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
          // ObliviOS Tripwire (ADR-474): the operations of a served app are not applied, so none of
          // them reaches insert, update or delete below. Read access counts too: the batch below
          // queries under the provider's own identity, so an assert would test the real rows
@@ -137,7 +118,7 @@ index 2f206c9..13fc6f2 100644
          }
          final int callingUid = Binder.getCallingUid();
          mCallingUid.set(callingUid);
-@@ -2340,8 +2341,10 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+@@ -2353,8 +2354,10 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
  
      @Override
      public Uri insert(Uri uri, ContentValues values) {
@@ -150,8 +131,8 @@ index 2f206c9..13fc6f2 100644
          }
          if (!applyingBatch()) {
              mCallingUid.set(Binder.getCallingUid());
-@@ -4948,8 +4951,7 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
-     private static final int ENTERPRISE_INSTANCES_SEARCH_BY_DAY = 40;
+@@ -4963,8 +4966,7 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+     private static final int ROOT_ID = 42;
  
      private static final UriMatcher sUriMatcher = new UriMatcher(UriMatcher.NO_MATCH);
 -    // ObliviOS Tripwire (ADR-470): read by TripwireCalendar, as the two maps below it are

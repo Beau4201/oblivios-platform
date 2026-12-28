@@ -10,7 +10,7 @@ Review A11. registerSync of an app with a persona returned without calling the c
  1 file changed, 8 insertions(+), 1 deletion(-)
 
 diff --git a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
-index bd582aa..72d288b 100644
+index 2ee0174..e769165 100644
 --- a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
 +++ b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
 @@ -27,6 +27,7 @@ import android.bluetooth.IBluetoothScan
@@ -18,10 +18,10 @@ index bd582aa..72d288b 100644
  import android.bluetooth.le.IPeriodicAdvertisingCallback
  import android.bluetooth.le.IScannerCallback
 +import android.bluetooth.le.PeriodicAdvertisingCallback.SYNC_NO_RESOURCES
+ import android.bluetooth.le.ScanCallback
  import android.bluetooth.le.ScanCallback.SCAN_FAILED_APPLICATION_REGISTRATION_FAILED
- import android.bluetooth.le.ScanCallback.SCAN_FAILED_INTERNAL_ERROR
- import android.bluetooth.le.ScanFilter
-@@ -175,7 +176,13 @@ class ScanBinder(
+ import android.bluetooth.le.ScanCallback.SCAN_FAILED_FEATURE_UNSUPPORTED
+@@ -213,7 +214,13 @@ class ScanBinder(
          callback: IPeriodicAdvertisingCallback,
          source: AttributionSource,
      ) {
@@ -33,9 +33,9 @@ index bd582aa..72d288b 100644
 +            }
 +            return
 +        }
-         withControllerRunOnScanThread(source, "registerSync") {
+         getController(source, "registerSync")?.post {
              registerSync(scanResult, skip, timeout, callback)
          }
 -- 
-2.56.0
+2.47.3
 

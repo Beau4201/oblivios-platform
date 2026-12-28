@@ -5,16 +5,16 @@ Subject: [PATCH 29/32] align accessibility window ownership with WM and fix
  javadoc placement
 
 ---
- .../AccessibilityWindowManager.java           | 16 ++++++-------
+ .../AccessibilityWindowManager.java           |  4 ++--
  .../server/wm/WindowManagerInternal.java      |  6 +++++
  .../server/wm/WindowManagerService.java       | 23 +++++++++++++++++--
- 3 files changed, 35 insertions(+), 10 deletions(-)
+ 3 files changed, 29 insertions(+), 4 deletions(-)
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
-index fdecb38..9283ff1 100644
+index 852f106bb..dc364d6ac 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
-@@ -968,8 +968,8 @@ public class AccessibilityWindowManager {
+@@ -1087,8 +1087,8 @@ public class AccessibilityWindowManager {
              final List<WindowInfo> kept = new ArrayList<>(windows.size());
              for (int i = 0; i < windows.size(); i++) {
                  final WindowInfo window = windows.get(i);
@@ -25,37 +25,11 @@ index fdecb38..9283ff1 100644
                      continue;
                  }
                  kept.add(window);
-@@ -1542,12 +1542,6 @@ public class AccessibilityWindowManager {
-         }
-     }
- 
--    /**
--     * Invoked when accessibility interaction connection of window is removed.
--     *
--     * @param windowId Removed windowId
--     * @param binder Removed window token
--     */
-     /**
-      * ObliviOS (PS-16): the Private Space user that owns {@code windowId}, or the window it is
-      * embedded in, or {@link UserHandle#USER_NULL} for every other window.
-@@ -1564,6 +1558,12 @@ public class AccessibilityWindowManager {
-                 UserHandle.USER_NULL);
-     }
- 
-+    /**
-+     * Invoked when accessibility interaction connection of window is removed.
-+     *
-+     * @param windowId Removed windowId
-+     * @param binder Removed window token
-+     */
-     private void onAccessibilityInteractionConnectionRemovedLocked(
-             int windowId, @Nullable IBinder binder) {
-         mPrivateSpaceWindowOwners.delete(windowId);
 diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-index 3c6cdd8..72d25bc 100644
+index 0567e43ee..4ecb7d484 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-@@ -1176,6 +1176,12 @@ public abstract class WindowManagerInternal {
+@@ -1226,6 +1226,12 @@ public abstract class WindowManagerInternal {
       */
      public abstract boolean hasVisibleWindowOfUsers(int[] userIds);
  
@@ -69,10 +43,10 @@ index 3c6cdd8..72d25bc 100644
       * Device has a software navigation bar (separate from the status bar) on specific display.
       *
 diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
-index e045eed..b5a7f1a 100644
+index 355e8998c..a5c6f5da8 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerService.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerService.java
-@@ -9547,13 +9547,32 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -9881,13 +9881,32 @@ public class WindowManagerService extends IWindowManager.Stub
              }
          }
  
@@ -109,3 +83,4 @@ index e045eed..b5a7f1a 100644
          @Override
 -- 
 2.47.3
+

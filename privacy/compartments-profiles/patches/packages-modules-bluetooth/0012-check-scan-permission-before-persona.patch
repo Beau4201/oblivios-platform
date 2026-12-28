@@ -16,10 +16,10 @@ Failures: no permission or no controller answers nothing, as upstream does.
  1 file changed, 7 insertions(+), 9 deletions(-)
 
 diff --git a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
-index 4b6ebaf..2678422 100644
+index 5bb8fe1..5c5ad9b 100644
 --- a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
 +++ b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
-@@ -185,6 +185,8 @@ class ScanBinder(
+@@ -223,6 +223,8 @@ class ScanBinder(
          callback: IPeriodicAdvertisingCallback,
          source: AttributionSource,
      ) {
@@ -28,18 +28,18 @@ index 4b6ebaf..2678422 100644
          if (isPersonaCaller(source)) {
              // No sync to the real surroundings, and the app is told at once instead of waiting for its timeout.
              runCatching {
-@@ -192,9 +194,7 @@ class ScanBinder(
+@@ -230,9 +232,7 @@ class ScanBinder(
              }
              return
          }
--        withControllerRunOnScanThread(source, "registerSync") {
+-        getController(source, "registerSync")?.post {
 -            registerSync(scanResult, skip, timeout, callback)
 -        }
-+        controller.doOnScanThread { controller.registerSync(scanResult, skip, timeout, callback) }
++        controller.post { registerSync(scanResult, skip, timeout, callback) }
      }
  
      override fun unregisterSync(callback: IPeriodicAdvertisingCallback, source: AttributionSource) {
-@@ -208,12 +208,11 @@ class ScanBinder(
+@@ -246,12 +246,11 @@ class ScanBinder(
          source: AttributionSource,
      ) {
          // ObliviOS (ADR-208): a sync carries the real surroundings; an app with a persona holds none to hand on.
@@ -47,14 +47,14 @@ index 4b6ebaf..2678422 100644
          if (isPersonaCaller(source)) {
              return
          }
--        withControllerRunOnScanThread(source, "transferSync") {
+-        getController(source, "transferSync")?.post {
 -            transferSync(device, serviceData, syncHandle)
 -        }
-+        controller.doOnScanThread { controller.transferSync(device, serviceData, syncHandle) }
++        controller.post { transferSync(device, serviceData, syncHandle) }
      }
  
      override fun transferSetInfo(
-@@ -223,13 +222,12 @@ class ScanBinder(
+@@ -261,13 +260,12 @@ class ScanBinder(
          callback: IPeriodicAdvertisingCallback,
          source: AttributionSource,
      ) {
@@ -63,13 +63,13 @@ index 4b6ebaf..2678422 100644
              runCatching { callback.onSyncTransferred(device, SYNC_NO_RESOURCES) }
              return
          }
--        withControllerRunOnScanThread(source, "transferSetInfo") {
+-        getController(source, "transferSetInfo")?.post {
 -            transferSetInfo(device, serviceData, advHandle, callback)
 -        }
-+        controller.doOnScanThread { controller.transferSetInfo(device, serviceData, advHandle, callback) }
++        controller.post { transferSetInfo(device, serviceData, advHandle, callback) }
      }
  
-     override fun numHwTrackFiltersAvailable(source: AttributionSource): Int {
+     // TODO(b/497584056): Delete on check_scan_hardware_resources_availability_in_binder cleanup
 -- 
 2.47.3
 

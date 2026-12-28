@@ -42,7 +42,7 @@ string files compile with aapt2.
 
 diff --git a/packages/PackageInstaller/res/values-nl/strings_app_profiles.xml b/packages/PackageInstaller/res/values-nl/strings_app_profiles.xml
 new file mode 100644
-index 0000000..b5459fd
+index 000000000..b5459fd40
 --- /dev/null
 +++ b/packages/PackageInstaller/res/values-nl/strings_app_profiles.xml
 @@ -0,0 +1,7 @@
@@ -55,7 +55,7 @@ index 0000000..b5459fd
 +</resources>
 diff --git a/packages/PackageInstaller/res/values/strings_app_profiles.xml b/packages/PackageInstaller/res/values/strings_app_profiles.xml
 new file mode 100644
-index 0000000..38a1dc5
+index 000000000..38a1dc588
 --- /dev/null
 +++ b/packages/PackageInstaller/res/values/strings_app_profiles.xml
 @@ -0,0 +1,9 @@
@@ -69,13 +69,13 @@ index 0000000..38a1dc5
 +    <string name="message_delete_app_profile">Its account and app data are erased. This cannot be undone. Your first <xliff:g id="app">%1$s</xliff:g> stays.</string>
 +</resources>
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-index f3e2067..8e7ed7f 100644
+index 3fbff2eb3..e5b651ef6 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-@@ -19,12 +19,14 @@ package com.android.packageinstaller.v2.model
+@@ -18,12 +18,14 @@ package com.android.packageinstaller.v2.model
+ 
  import android.Manifest
  import android.app.Activity
- import android.app.ActivityOptions
 +import android.app.AppGlobals
  import android.app.AppOpsManager
  import android.app.Notification
@@ -87,7 +87,7 @@ index f3e2067..8e7ed7f 100644
  import android.app.appprofiles.IAppProfilesService
  import android.app.usage.StorageStatsManager
  import android.content.ComponentName
-@@ -45,6 +47,7 @@ import android.os.ServiceManager
+@@ -44,6 +46,7 @@ import android.os.ServiceManager
  import android.os.UserHandle
  import android.os.UserManager
  import android.provider.Settings
@@ -95,7 +95,7 @@ index f3e2067..8e7ed7f 100644
  import android.util.Log
  import androidx.lifecycle.MutableLiveData
  import com.android.packageinstaller.R
-@@ -80,6 +83,9 @@ class UninstallRepository(private val context: Context) {
+@@ -79,6 +82,9 @@ class UninstallRepository(private val context: Context) {
      private var isClonedApp = false
      private var uninstallId = 0
      private var deleteFlags = 0
@@ -105,7 +105,7 @@ index f3e2067..8e7ed7f 100644
  
      fun performPreUninstallChecks(intent: Intent, callerInfo: CallerInfo): UninstallStage {
          this.intent = intent
-@@ -248,10 +254,11 @@ class UninstallRepository(private val context: Context) {
+@@ -247,10 +253,11 @@ class UninstallRepository(private val context: Context) {
      }
  
      /**
@@ -121,7 +121,7 @@ index f3e2067..8e7ed7f 100644
       */
      private fun uninstallFromAppSlot(): UninstallStage {
          val isPlainUninstall = !uninstallFromAllUsers && callback == null
-@@ -269,7 +276,20 @@ class UninstallRepository(private val context: Context) {
+@@ -268,7 +275,20 @@ class UninstallRepository(private val context: Context) {
                  getAppSnippet(context, targetAppInfo!!)
              )
          }
@@ -143,7 +143,7 @@ index f3e2067..8e7ed7f 100644
      }
  
      fun generateUninstallDetails(): UninstallStage {
-@@ -655,8 +675,11 @@ class UninstallRepository(private val context: Context) {
+@@ -631,8 +651,11 @@ class UninstallRepository(private val context: Context) {
              return
          }
          val returnResult = intent.getBooleanExtra(Intent.EXTRA_RETURN_RESULT, false)
@@ -156,7 +156,7 @@ index f3e2067..8e7ed7f 100644
              val intent = Intent()
              intent.putExtra(Intent.EXTRA_INSTALL_RESULT, legacyStatus)
              if (status == PackageInstaller.STATUS_SUCCESS) {
-@@ -788,6 +811,7 @@ class UninstallRepository(private val context: Context) {
+@@ -764,6 +787,7 @@ class UninstallRepository(private val context: Context) {
              uninstallResult.setValue(
                  UninstallFailed(
                      returnResult = false,
@@ -164,7 +164,7 @@ index f3e2067..8e7ed7f 100644
                      uninstallNotificationId = uninstallId,
                      uninstallNotification = uninstallFailedNotification.build()
                  )
-@@ -943,6 +967,18 @@ class UninstallRepository(private val context: Context) {
+@@ -919,6 +943,18 @@ class UninstallRepository(private val context: Context) {
          }
  
          try {
@@ -184,7 +184,7 @@ index f3e2067..8e7ed7f 100644
                  .packageManager.packageInstaller.uninstall(
                      VersionedPackage(packageName, PackageManager.VERSION_CODE_HIGHEST),
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt
-index 76e6a42..589439f 100644
+index 76e6a42bc..589439faa 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt
 @@ -33,15 +33,11 @@ sealed class UninstallStage(val stageCode: Int) {
@@ -231,7 +231,7 @@ index 76e6a42..589439f 100644
                  context.getString(it)
              }
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt
-index 826056a..a0f5f6d 100644
+index cbfaa1855..7c3cca74b 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt
 @@ -35,7 +35,6 @@ import com.android.packageinstaller.R
@@ -264,7 +264,7 @@ index 826056a..a0f5f6d 100644
              else -> {
                  Log.e(LOG_TAG, "Invalid stage: " + uninstallStage.stageCode)
                  showDialogInner(null)
-@@ -233,6 +217,10 @@ class UninstallLaunch : FragmentActivity(), UninstallActionListener {
+@@ -225,6 +209,10 @@ class UninstallLaunch : FragmentActivity(), UninstallActionListener {
              Log.d(LOG_TAG, "onAppSnippetClick")
          }
          val repository = uninstallViewModel!!.repository

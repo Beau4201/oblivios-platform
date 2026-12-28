@@ -30,10 +30,10 @@ Not run: the tree has no clipboard unit test and no build was asked for.
  1 file changed, 45 insertions(+), 2 deletions(-)
 
 diff --git a/services/core/java/com/android/server/clipboard/ClipboardService.java b/services/core/java/com/android/server/clipboard/ClipboardService.java
-index d8a70a9..75936a5 100644
+index a795d7841..b9c1df370 100644
 --- a/services/core/java/com/android/server/clipboard/ClipboardService.java
 +++ b/services/core/java/com/android/server/clipboard/ClipboardService.java
-@@ -97,6 +97,7 @@ import android.util.IntArray;
+@@ -100,6 +100,7 @@ import android.util.IntArray;
  import android.util.Pair;
  import android.util.SafetyProtectionUtils;
  import android.util.Slog;
@@ -41,15 +41,15 @@ index d8a70a9..75936a5 100644
  import android.util.SparseArrayMap;
  import android.util.SparseBooleanArray;
  import android.util.SparseLongArray;
-@@ -124,6 +125,7 @@ import com.android.server.wm.WindowManagerInternal;
- 
+@@ -133,6 +134,7 @@ import java.io.PrintWriter;
  import java.util.HashSet;
  import java.util.List;
+ import java.util.Objects;
 +import java.util.concurrent.ThreadLocalRandom;
  import java.util.concurrent.TimeUnit;
  import java.util.function.Consumer;
  
-@@ -356,6 +358,9 @@ public class ClipboardService extends SystemService {
+@@ -405,6 +407,9 @@ public class ClipboardService extends SystemService {
          /** The text classifier session that is used to annotate the text in the primary clip. */
          TextClassifier mTextClassifier;
  
@@ -59,7 +59,7 @@ index d8a70a9..75936a5 100644
          Clipboard(int userId, int deviceId) {
              this.userId = userId;
              this.deviceId = deviceId;
-@@ -1282,6 +1287,14 @@ public class ClipboardService extends SystemService {
+@@ -1598,6 +1603,14 @@ public class ClipboardService extends SystemService {
              if (clipboard == null) {
                  return;
              }
@@ -74,7 +74,7 @@ index d8a70a9..75936a5 100644
              if (clipboard.primaryClip == clip) {
                  applyClassificationAndSendBroadcastLocked(
                          clipboard, confidences, links, classifier);
-@@ -1959,7 +1972,7 @@ public class ClipboardService extends SystemService {
+@@ -2275,7 +2288,7 @@ public class ClipboardService extends SystemService {
       * ObliviOS (ADR-449, ADR-471): counts one silent denied read and returns the decoy clip of an app that is served
       * one, else null. A real paste never comes here, and nothing here writes the clipboard.
       */
@@ -83,7 +83,7 @@ index d8a70a9..75936a5 100644
          if (UserHandle.getAppId(uid) < Process.FIRST_APPLICATION_UID) {
              return null;
          }
-@@ -1974,7 +1987,37 @@ public class ClipboardService extends SystemService {
+@@ -2290,7 +2303,37 @@ public class ClipboardService extends SystemService {
                  == com.android.server.tripwire.DecoyPolicy.DECOY_SUBSTITUTE ? tw.decoyClipText(uid) : null;
          tw.recordTouch(uid, pkg, com.android.server.tripwire.SurfaceCatalog.CHANNEL_CLIPBOARD_SILENT,
                  true, text != null, text != null);

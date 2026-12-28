@@ -27,10 +27,10 @@ call.
  5 files changed, 109 insertions(+)
 
 diff --git a/core/java/android/view/accessibility/AccessibilityManager.java b/core/java/android/view/accessibility/AccessibilityManager.java
-index 38f0b1b..ab50c22 100644
+index 0b30a2a84..5c1b92074 100644
 --- a/core/java/android/view/accessibility/AccessibilityManager.java
 +++ b/core/java/android/view/accessibility/AccessibilityManager.java
-@@ -1100,6 +1100,31 @@ public final class AccessibilityManager {
+@@ -1224,6 +1224,31 @@ public final class AccessibilityManager {
          }
      }
  
@@ -63,23 +63,23 @@ index 38f0b1b..ab50c22 100644
       * Registers a {@link AccessibilityServicesStateChangeListener}.
       *
 diff --git a/core/java/android/view/accessibility/IAccessibilityManager.aidl b/core/java/android/view/accessibility/IAccessibilityManager.aidl
-index 782a10d..9dd3d9f 100644
+index 79c5f7aa1..e209ecbf1 100644
 --- a/core/java/android/view/accessibility/IAccessibilityManager.aidl
 +++ b/core/java/android/view/accessibility/IAccessibilityManager.aidl
-@@ -210,4 +210,8 @@ interface IAccessibilityManager {
+@@ -217,4 +217,8 @@ interface IAccessibilityManager {
  
-     @EnforcePermission("MANAGE_ACCESSIBILITY")
-     oneway void enableMagnificationAndZoomIn(int displayId);
+     @EnforcePermission("STATUS_BAR_SERVICE")
+     oneway void setMagnificationGestureExclusionBounds(in IBinder token, int displayId, in @nullable Rect rect, int type);
 +
 +    // ObliviOS (ADR-462): a launcher asks what of its own views it must withhold.
 +    @RequiresNoPermission
 +    boolean isProfileWithheldFromAccessibility(int userId);
  }
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
-index 3375e3d..7aad47a 100644
+index 4645c3939..0c72b25f5 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
-@@ -987,6 +987,42 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+@@ -1072,6 +1072,42 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
          }
      }
  
@@ -122,7 +122,7 @@ index 3375e3d..7aad47a 100644
      @Override
      @RequiresNoPermission
      public IAccessibilityManager.WindowTransformationSpec getWindowTransformationSpec(
-@@ -6601,6 +6637,7 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+@@ -7194,6 +7230,7 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
                      mMainHandler.post(() -> {
                          mSecurityPolicy.refreshPrivateSpaceAllowMainA11y(UserHandle.USER_ALL);
                          updatePrivateSpaceOverlayVisibility();
@@ -131,10 +131,10 @@ index 3375e3d..7aad47a 100644
                  }
              }
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
-index ab9e9b8..caf431f 100644
+index 7ad29d04e..c5e605239 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
-@@ -738,6 +738,19 @@ public class AccessibilitySecurityPolicy {
+@@ -760,6 +760,19 @@ public class AccessibilitySecurityPolicy {
          }
      }
  
@@ -155,7 +155,7 @@ index ab9e9b8..caf431f 100644
          return PrivateSpaceA11yGate.blocks(mAccessibilityUserManager.getCurrentUserIdLocked(),
                  ownerUserId, () -> isPrivateSpaceUser(ownerUserId),
 diff --git a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilitySecurityPolicyTest.java b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilitySecurityPolicyTest.java
-index 979ac3d..e4ad7c9 100644
+index 96d246732..6222fc3a9 100644
 --- a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilitySecurityPolicyTest.java
 +++ b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilitySecurityPolicyTest.java
 @@ -48,6 +48,7 @@ import android.content.pm.UserInfo;
@@ -175,7 +175,7 @@ index 979ac3d..e4ad7c9 100644
  
  import org.junit.Before;
  import org.junit.Rule;
-@@ -703,6 +706,33 @@ public class AccessibilitySecurityPolicyTest {
+@@ -772,6 +775,33 @@ public class AccessibilitySecurityPolicyTest {
          verify(mPolicyWarningUIController).enableSendingNonA11yToolNotification(true);
      }
  

@@ -14,24 +14,24 @@ Same pattern: the other callback methods of the class already require it. report
  2 files changed, 19 insertions(+)
 
 diff --git a/services/appfunctions/java/com/android/server/appfunctions/AppFunctionManagerServiceImpl.java b/services/appfunctions/java/com/android/server/appfunctions/AppFunctionManagerServiceImpl.java
-index c504b90..8c243e5 100644
+index 8a10604d5..2024ee664 100644
 --- a/services/appfunctions/java/com/android/server/appfunctions/AppFunctionManagerServiceImpl.java
 +++ b/services/appfunctions/java/com/android/server/appfunctions/AppFunctionManagerServiceImpl.java
-@@ -1101,6 +1101,9 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
+@@ -1142,6 +1142,9 @@ public class AppFunctionManagerServiceImpl extends IAppFunctionManager.Stub {
              @NonNull UserHandle userHandle,
              @AppFunctionManager.EnabledState int enabledState,
              @NonNull ISetAppFunctionEnabledCallback callback) {
 +        // ObliviOS (ADR-493): refused on the calling thread; a null callback ran to the executor
 +        // and ended system_server from reportException (AFN-01).
 +        Objects.requireNonNull(callback);
+         final int callingUid = Binder.getCallingUid();
+         final int callingPid = Binder.getCallingPid();
          try {
-             // Skip validation for shell to allow changing enabled state via shell.
-             if (Binder.getCallingUid() != Process.SHELL_UID) {
 diff --git a/services/tests/appfunctions/src/com/android/server/appfunctions/AppFunctionManagerServiceImplTest.kt b/services/tests/appfunctions/src/com/android/server/appfunctions/AppFunctionManagerServiceImplTest.kt
-index 286eb84..b871b25 100644
+index 88b011c82..2007c3b40 100644
 --- a/services/tests/appfunctions/src/com/android/server/appfunctions/AppFunctionManagerServiceImplTest.kt
 +++ b/services/tests/appfunctions/src/com/android/server/appfunctions/AppFunctionManagerServiceImplTest.kt
-@@ -21,6 +21,7 @@ import android.app.appfunctions.AppFunctionAccessServiceInterface
+@@ -21,6 +21,7 @@ import android.app.IUriGrantsManager
  import android.app.appfunctions.flags.Flags
  import android.content.pm.PackageManagerInternal
  import android.os.IBinder
@@ -39,8 +39,8 @@ index 286eb84..b871b25 100644
  import android.platform.test.annotations.RequiresFlagsEnabled
  import android.platform.test.flag.junit.CheckFlagsRule
  import android.platform.test.flag.junit.DeviceFlagsValueProvider
-@@ -86,6 +87,21 @@ class AppFunctionManagerServiceImplTest {
-             mock<AppFunctionAllowlistReader>(),
+@@ -84,6 +85,21 @@ class AppFunctionManagerServiceImplTest {
+             mock<AppInteractionManagerInternal>(),
          )
  
 +    // ObliviOS (ADR-493): any app could end system_server with a null callback (AFN-01). Java

@@ -33,7 +33,7 @@ Tests: SystemLogsTest and UserControllerTest.
  4 files changed, 276 insertions(+), 59 deletions(-)
 
 diff --git a/services/core/java/com/android/server/am/SystemLogs.java b/services/core/java/com/android/server/am/SystemLogs.java
-index a1d140a..e6ebd87 100644
+index a1d140a8a..e6ebd87a1 100644
 --- a/services/core/java/com/android/server/am/SystemLogs.java
 +++ b/services/core/java/com/android/server/am/SystemLogs.java
 @@ -1,73 +1,183 @@
@@ -253,10 +253,10 @@ index a1d140a..e6ebd87 100644
      }
  }
 diff --git a/services/core/java/com/android/server/am/UserController.java b/services/core/java/com/android/server/am/UserController.java
-index 3febfd8..6bbc995 100644
+index 5f97b26f5..904bd32fe 100644
 --- a/services/core/java/com/android/server/am/UserController.java
 +++ b/services/core/java/com/android/server/am/UserController.java
-@@ -1831,7 +1831,7 @@ class UserController implements Handler.Callback {
+@@ -1842,7 +1842,7 @@ class UserController implements Handler.Callback {
  
              // ObliviOS (ADR-542): the log names the apps of the space, so it goes when the space locks.
              if (userInfo.isPrivateProfile()) {
@@ -265,7 +265,7 @@ index 3febfd8..6bbc995 100644
              }
  
              // Remove the user if it is ephemeral.
-@@ -5403,8 +5403,8 @@ class UserController implements Handler.Callback {
+@@ -5467,8 +5467,8 @@ class UserController implements Handler.Callback {
              mService.mAtmInternal.removeUser(userId);
          }
  
@@ -275,9 +275,9 @@ index 3febfd8..6bbc995 100644
 +            SystemLogs.forget(viewerUserId, spaceUserId);
          }
  
-         protected boolean taskSupervisorSwitchUser(@UserIdInt int userId, UserState uss) {
+         protected void taskSupervisorResumeFocusedStackTopActivity() {
 diff --git a/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java b/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java
-index be45681..f0b8363 100644
+index be456818a..f0b836333 100644
 --- a/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java
 +++ b/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java
 @@ -1,51 +1,158 @@
@@ -460,10 +460,10 @@ index be45681..f0b8363 100644
      }
  }
 diff --git a/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java b/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
-index 544d0ec..bc7d311 100644
+index 7787a25c9..cfa4ba0c2 100644
 --- a/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
-@@ -2316,7 +2316,7 @@ public class UserControllerTest {
+@@ -2409,7 +2409,7 @@ public class UserControllerTest {
                  UserHandle.USER_SYSTEM;
          assertUserLockedOrUnlockedAfterStopping(TEST_USER_ID1, /* allowDelayedLocking= */ true,
                  /* keyEvictedCallback */ null, /* expectLocking= */ false);
@@ -472,7 +472,7 @@ index 544d0ec..bc7d311 100644
      }
  
      @Test
-@@ -2325,14 +2325,14 @@ public class UserControllerTest {
+@@ -2418,14 +2418,14 @@ public class UserControllerTest {
          // Not in STATE_SHUTDOWN: the stop was given up.
          mUserController.finishUserStopped(mUserStates.get(TEST_USER_ID1),
                  /* allowDelayedLocking= */ true);
@@ -489,7 +489,7 @@ index 544d0ec..bc7d311 100644
      }
  
      /** Delayed-locking users (as opposed to devices) have no limits on how many can be unlocked. */
-@@ -3449,7 +3449,7 @@ public class UserControllerTest {
+@@ -3583,7 +3583,7 @@ public class UserControllerTest {
          public final List<String> mFilteredActions = new ArrayList<>();
  
          // Without @Override, so that the test compiles, and fails, on the code before ADR-542.

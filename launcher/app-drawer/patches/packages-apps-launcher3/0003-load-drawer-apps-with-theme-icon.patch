@@ -8,12 +8,12 @@ The drawer draws themed icons (BubbleTextView.shouldUseTheme), but AllAppsList a
 The apps are now loaded with DESKTOP_ICON_FLAG, as the workspace is, so a view binds the themed icon at once and verifyHighRes finds nothing to reload. One unit test: the icon request of an app is high res and carries the theme icon.
 ---
  .../android/launcher3/model/AllAppsList.java  | 10 ++++++---
- .../android/launcher3/model/LoaderTask.java   |  9 ++++----
+ .../android/launcher3/model/LoaderTask.java   |  5 +++--
  .../android/launcher3/model/LoaderTaskTest.kt | 22 +++++++++++++++++++
- 3 files changed, 34 insertions(+), 7 deletions(-)
+ 3 files changed, 32 insertions(+), 5 deletions(-)
 
 diff --git a/src/com/android/launcher3/model/AllAppsList.java b/src/com/android/launcher3/model/AllAppsList.java
-index da4c0ff0e9..7ce15222bf 100644
+index 2f93cc0..8c3a38a 100644
 --- a/src/com/android/launcher3/model/AllAppsList.java
 +++ b/src/com/android/launcher3/model/AllAppsList.java
 @@ -16,7 +16,7 @@
@@ -25,7 +25,7 @@ index da4c0ff0e9..7ce15222bf 100644
  import static com.android.launcher3.model.data.AppInfo.COMPONENT_KEY_COMPARATOR;
  import static com.android.launcher3.model.data.AppInfo.EMPTY_ARRAY;
  
-@@ -163,7 +163,11 @@ public class AllAppsList {
+@@ -162,7 +162,11 @@ public class AllAppsList {
              return;
          }
          if (loadIcon) {
@@ -38,7 +38,7 @@ index da4c0ff0e9..7ce15222bf 100644
              info.sectionName = mIndex.computeSectionName(info.title);
          } else {
              info.title = "";
-@@ -283,7 +287,7 @@ public class AllAppsList {
+@@ -280,7 +284,7 @@ public class AllAppsList {
                      }
                  } else {
                      appInfo.intent = AppInfo.makeLaunchIntent(lai);
@@ -48,7 +48,7 @@ index da4c0ff0e9..7ce15222bf 100644
                      AppInfo.updateRuntimeFlagsForActivityTarget(appInfo, lai,
                              userCache.getUserInfo(user), apiWrapper, pmHelper, automationRepo);
 diff --git a/src/com/android/launcher3/model/LoaderTask.java b/src/com/android/launcher3/model/LoaderTask.java
-index f5dddb74a0..0a411f7a21 100644
+index 16055f2..9f13b78 100644
 --- a/src/com/android/launcher3/model/LoaderTask.java
 +++ b/src/com/android/launcher3/model/LoaderTask.java
 @@ -17,8 +17,8 @@
@@ -61,39 +61,22 @@ index f5dddb74a0..0a411f7a21 100644
  import static com.android.launcher3.model.FirstScreenBroadcastHelper.DISABLE_INSTALLED_APPS_BROADCAST;
  import static com.android.launcher3.model.ModelUtils.WIDGET_FILTER;
  import static com.android.launcher3.model.ModelUtils.currentScreenContentFilter;
-@@ -755,14 +755,14 @@ public class LoaderTask implements Runnable {
-                         activityInfo,
-                         workspaceIconRequest.get().iconBlob,
-                         workspaceIconRequest.get().isBlobFullBleed,
--                        DEFAULT_LOOKUP_FLAG.withUseLowRes(false)
-+                        DESKTOP_ICON_FLAG.withUseLowRes(false)
-                 );
-                 if (!iconRequestInfo.loadIconFromDbBlob(mContext)) {
-                     Log.d(TAG, "AppInfo Icon failed to load from blob, using cache.");
-                     mIconCache.getTitleAndIcon(
-                             appInfo,
-                             iconRequestInfo.launcherActivityInfo,
--                            DEFAULT_LOOKUP_FLAG
-+                            DESKTOP_ICON_FLAG
-                     );
-                 }
-                 return iconRequestInfo;
-@@ -773,8 +773,9 @@ public class LoaderTask implements Runnable {
-                         + ", isArchived: " + activityInfo.getApplicationInfo().isArchived);
-             }
-         }
+@@ -717,8 +717,9 @@ public class LoaderTask implements Runnable {
+             List<IconRequestInfo<WorkspaceItemInfo>> workspaceRequestInfos,
+             boolean isRestoreFromBackup
+     ) {
 +        // oblivios: with the theme icon, as in AllAppsList.add: the drawer draws themed icons.
-         return new IconRequestInfo<>(appInfo, activityInfo,
--                DEFAULT_LOOKUP_FLAG.withUseLowRes(false));
-+                DESKTOP_ICON_FLAG.withUseLowRes(false));
-     }
- 
-     private List<ShortcutInfo> loadDeepShortcuts() {
+         var request = new IconRequestInfo<>(appInfo, activityInfo,
+-                DEFAULT_LOOKUP_FLAG.withUseLowRes(Flags.deferLoadingAllAppsIcons()));
++                DESKTOP_ICON_FLAG.withUseLowRes(Flags.deferLoadingAllAppsIcons()));
+         return (isRestoreFromBackup && activityInfo.getApplicationInfo().isArchived)
+             ? request.dedupeIconBlob(workspaceRequestInfos)
+             : request;
 diff --git a/tests/multivalentTests/src/com/android/launcher3/model/LoaderTaskTest.kt b/tests/multivalentTests/src/com/android/launcher3/model/LoaderTaskTest.kt
-index 793e1ea5b2..d09e7c818c 100644
+index ed2cda4..56048a0 100644
 --- a/tests/multivalentTests/src/com/android/launcher3/model/LoaderTaskTest.kt
 +++ b/tests/multivalentTests/src/com/android/launcher3/model/LoaderTaskTest.kt
-@@ -522,6 +522,28 @@ class LoaderTaskTest {
+@@ -534,6 +534,28 @@ class LoaderTaskTest {
          assertThat(actualIconRequest.itemInfo).isEqualTo(expectedAppInfo)
      }
  
@@ -120,8 +103,8 @@ index 793e1ea5b2..d09e7c818c 100644
 +    }
 +
      @Test
-     @EnableFlags(Flags.FLAG_RESTORE_ARCHIVED_APP_ICONS_FROM_DB)
-     fun `When flag on and restore then unarchived AllApps icons not loaded from db`() {
+     fun `When restore then unarchived AllApps icons not loaded from db`() {
+         // Given
 -- 
-2.39.5
+2.47.3
 

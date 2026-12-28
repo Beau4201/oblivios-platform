@@ -442,10 +442,10 @@ index 0000000..03bc2d3
 +    }
 +}
 diff --git a/src/com/android/phone/PhoneInterfaceManager.java b/src/com/android/phone/PhoneInterfaceManager.java
-index 242cf41..439a74f 100644
+index c634fc0..d2cf61b 100644
 --- a/src/com/android/phone/PhoneInterfaceManager.java
 +++ b/src/com/android/phone/PhoneInterfaceManager.java
-@@ -442,6 +442,9 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+@@ -462,6 +462,9 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
      private final PhoneConfigurationManager mPhoneConfigurationManager;
      private final RadioInterfaceCapabilityController mRadioInterfaceCapabilities;
      private AppOpsManager mAppOps;
@@ -453,9 +453,9 @@ index 242cf41..439a74f 100644
 +    /** ObliviOS (ADR-208): the place and the cells of an app with a persona. */
 +    private final PersonaCells mPersonaCells = new PersonaCells();
      private PackageManager mPackageManager;
+     private RoleManagerAdapter mRoleManagerAdapter;
      private final int mVendorApiLevel;
-     private final TelephonyShellCommand mTelephonyShellCommand;
-@@ -3357,6 +3360,12 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+@@ -3655,6 +3658,12 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
          enforceTelephonyFeatureWithException(callingPackage,
                  PackageManager.FEATURE_TELEPHONY_RADIO_ACCESS, "getCellLocation");
  
@@ -465,10 +465,10 @@ index 242cf41..439a74f 100644
 +            return mPersonaCells.location(personaPlace);
 +        }
 +
-         WorkSource workSource = getWorkSource(Binder.getCallingUid());
+         WorkSource workSource = getWorkSource(Binder.getCallingUid(), callingPackage);
          final long identity = Binder.clearCallingIdentity();
          try {
-@@ -3506,6 +3515,12 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+@@ -3804,6 +3813,12 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
                  Binder.getCallingUid(), callingPackage, callingFeatureId,
                  "getAllCellInfo reporting cell info");
  
@@ -479,9 +479,9 @@ index 242cf41..439a74f 100644
 +        }
 +
          final int targetSdk = TelephonyPermissions.getTargetSdk(mApp, callingPackage);
-         if (targetSdk >= android.os.Build.VERSION_CODES.Q) {
+         if (targetSdk >= Build.VERSION_CODES.Q) {
              return getCachedCellInfo();
-@@ -3587,6 +3602,17 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+@@ -3885,6 +3900,17 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
          mAppOps.noteOpNoThrow(mAppOps.OP_READ_CELL_INFO, Binder.getCallingUid(),
                  callingPackage, callingFeatureId, "requestCellInfoUpdate reporting cell info");
  
@@ -499,8 +499,8 @@ index 242cf41..439a74f 100644
          final Phone phone = getPhoneFromSubId(subId);
          if (phone == null) throw new IllegalArgumentException("Invalid Subscription Id: " + subId);
  
-@@ -6746,6 +6772,10 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
-             IBinder binder, String callingPackage, String callingFeatureId) {
+@@ -7090,6 +7116,10 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+ 
          TelephonyPermissions.enforceCallingOrSelfModifyPermissionOrCarrierPrivilege(
                  mApp, subId, "requestNetworkScan");
 +        // ObliviOS (ADR-208): the scan of an app with a persona carries no location information of the real radio
@@ -510,7 +510,7 @@ index 242cf41..439a74f 100644
          LocationAccessPolicy.LocationPermissionResult locationResult =
                  LocationAccessPolicy.LocationPermissionResult.DENIED_HARD;
          if (!renounceFineLocationAccess) {
-@@ -8512,6 +8542,12 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+@@ -9015,6 +9045,12 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
              return null;
          }
  
@@ -524,5 +524,5 @@ index 242cf41..439a74f 100644
          if (!TelephonyPermissions.checkCallingOrSelfReadPhoneState(
                  mApp, subId, callingPackage, callingFeatureId, "getServiceStateForSubscriber")) {
 -- 
-2.56.0
+2.47.3
 

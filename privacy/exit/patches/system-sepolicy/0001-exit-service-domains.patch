@@ -32,12 +32,12 @@ No neverallow of the tree is changed.
  create mode 100644 private/exitd_route.te
 
 diff --git a/contexts/file_contexts_test_data b/contexts/file_contexts_test_data
-index a00bd98..8c744c6 100644
+index ca0c558..a1aa264 100644
 --- a/contexts/file_contexts_test_data
 +++ b/contexts/file_contexts_test_data
-@@ -192,6 +192,11 @@
- /dev/socket/aconfigd_mainline                                     aconfigd_mainline_socket
- /dev/socket/aconfigd_system                                       aconfigd_socket
+@@ -194,6 +194,11 @@
+ /dev/socket/audioserver                                           audioserver_socket
+ /dev/socket/audioserver/test                                      audioserver_socket
  /dev/socket/dnsproxyd                                             dnsproxyd_socket
 +/dev/socket/exitd                                                 exitd_socket
 +/dev/socket/exitd_route                                           exitd_route_socket
@@ -46,7 +46,7 @@ index a00bd98..8c744c6 100644
 +/data/misc/exitd/test                                             exitd_data_file
  /dev/socket/dumpstate                                             dumpstate_socket
  /dev/socket/fwmarkd                                               fwmarkd_socket
- /dev/socket/lmkd                                                  lmkd_socket
+ /dev/socket/fwmarkd_dgram                                         fwmarkd_socket
 diff --git a/private/exit_app.te b/private/exit_app.te
 new file mode 100644
 index 0000000..280d068
@@ -152,19 +152,19 @@ index 0000000..5c0b930
 +neverallow exitd_route self:{ tcp_socket udp_socket rawip_socket packet_socket } *;
 +neverallow exitd_route self:netlink_tcpdiag_socket *;
 diff --git a/private/file_contexts b/private/file_contexts
-index 1e9cfe9..149fcb4 100644
+index 768a924..d3fdad0 100644
 --- a/private/file_contexts
 +++ b/private/file_contexts
-@@ -158,6 +158,8 @@
- /dev/socket/aconfigd_mainline	u:object_r:aconfigd_mainline_socket:s0
+@@ -198,6 +198,8 @@ define(`ODM_DLKM', `/odm_dlkm$1 $2
  /dev/socket/aconfigd_system	u:object_r:aconfigd_socket:s0
+ /dev/socket/audioserver(/.*)?	u:object_r:audioserver_socket:s0
  /dev/socket/dnsproxyd	u:object_r:dnsproxyd_socket:s0
 +/dev/socket/exitd	u:object_r:exitd_socket:s0
 +/dev/socket/exitd_route	u:object_r:exitd_route_socket:s0
  /dev/socket/dumpstate	u:object_r:dumpstate_socket:s0
  /dev/socket/fwmarkd	u:object_r:fwmarkd_socket:s0
- /dev/socket/lmkd        u:object_r:lmkd_socket:s0
-@@ -295,6 +297,7 @@
+ /dev/socket/fwmarkd_dgram	u:object_r:fwmarkd_socket:s0
+@@ -338,6 +340,7 @@ define(`ODM_DLKM', `/odm_dlkm$1 $2
  /system/bin/netutils-wrapper-1\.0    u:object_r:netutils_wrapper_exec:s0
  /system/bin/vold	u:object_r:vold_exec:s0
  /system/bin/netd	u:object_r:netd_exec:s0
@@ -172,7 +172,7 @@ index 1e9cfe9..149fcb4 100644
  /system/bin/ot-ctl      u:object_r:ot_ctl_exec:s0
  /system/bin/audioserver	u:object_r:audioserver_exec:s0
  /system/bin/mediadrmserver	u:object_r:mediadrmserver_exec:s0
-@@ -716,6 +719,7 @@
+@@ -766,6 +769,7 @@ PRODUCT(/vendor_overlay/[0-9]+/.*,           u:object_r:vendor_file:s0)
  /data/misc/logd(/.*)?           u:object_r:misc_logd_file:s0
  /data/misc/media(/.*)?          u:object_r:media_data_file:s0
  /data/misc/net(/.*)?            u:object_r:net_data_file:s0
@@ -181,10 +181,10 @@ index 1e9cfe9..149fcb4 100644
  /data/misc/telephonyconfig(/.*)? u:object_r:radio_data_file:s0
  /data/misc/nfc/logs(/.*)?       u:object_r:nfc_logs_data_file:s0
 diff --git a/private/seapp_contexts b/private/seapp_contexts
-index 8d0fe3d..af49d4e 100644
+index 8d0956f..f85b727 100644
 --- a/private/seapp_contexts
 +++ b/private/seapp_contexts
-@@ -194,6 +194,7 @@ user=_app isPrivApp=true domain=priv_app_36 type=privapp_data_file levelFrom=use
+@@ -195,6 +195,7 @@ user=_app isPrivApp=true domain=priv_app_36 type=privapp_data_file levelFrom=use
  user=_app seinfo=media isPrivApp=true name=com.android.providers.media.module domain=mediaprovider_app type=privapp_data_file levelFrom=all
  user=_app seinfo=media isPrivApp=true name=com.android.providers.media.module:* domain=mediaprovider_app type=privapp_data_file levelFrom=all
  user=_app seinfo=platform isPrivApp=true name=com.android.permissioncontroller domain=permissioncontroller_app type=privapp_data_file levelFrom=all
@@ -193,5 +193,5 @@ index 8d0fe3d..af49d4e 100644
  user=_app isPrivApp=true name=app.grapheneos.logviewer domain=logviewer_app type=app_data_file levelFrom=all
  user=_app isPrivApp=true name=org.oblivios.datamap domain=datamap_app type=app_data_file levelFrom=all
 -- 
-2.56.0
+2.47.3
 

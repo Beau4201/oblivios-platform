@@ -42,16 +42,16 @@ airpods: add BluetoothDevice#setAirPodsIdentity for the AirPods app
  system/include/hardware/bluetooth.h           |  7 ++
  system/stack/include/hcidefs.h                |  5 +
  system/stack/l2cap/l2c_fcr.cc                 |  7 ++
- system/stack/sdp/sdp_server.cc                | 13 +++
+ system/stack/sdp/sdp_server.cc                | 12 +++
  system/stack/sdp/sdp_utils.cc                 | 30 ++++++
  system/stack/sdp/sdpint.h                     |  2 +
  system/stack/test/sdp/stack_sdp_utils_test.cc | 77 +++++++++++++++
- 20 files changed, 481 insertions(+)
+ 20 files changed, 480 insertions(+)
  create mode 100644 system/device/include/airpods_identity.h
  create mode 100644 system/device/test/airpods_identity_test.cc
 
 diff --git a/android/app/AndroidManifest.xml b/android/app/AndroidManifest.xml
-index d160f2c..0daad67 100644
+index 304aabd..ca628e5 100644
 --- a/android/app/AndroidManifest.xml
 +++ b/android/app/AndroidManifest.xml
 @@ -16,6 +16,16 @@
@@ -72,10 +72,10 @@ index d160f2c..0daad67 100644
      <permission android:name="android.permission.ALLOW_BLUETOOTH_BACKUP_DATA"
          android:label="@string/permlab_bluetoothBackup"
 diff --git a/android/app/aidl/android/bluetooth/IBluetooth.aidl b/android/app/aidl/android/bluetooth/IBluetooth.aidl
-index 16d58b5..0e21c4d 100644
+index 881c95e..e88389b 100644
 --- a/android/app/aidl/android/bluetooth/IBluetooth.aidl
 +++ b/android/app/aidl/android/bluetooth/IBluetooth.aidl
-@@ -197,6 +197,15 @@ interface IBluetooth {
+@@ -207,6 +207,15 @@ interface IBluetooth {
      @JavaPassthrough(annotation="@android.annotation.RequiresPermission(allOf={android.Manifest.permission.BLUETOOTH_CONNECT,android.Manifest.permission.BLUETOOTH_PRIVILEGED})")
      byte[] getMetadata(in BluetoothDevice device, in int key, in AttributionSource attributionSource);
  
@@ -92,10 +92,10 @@ index 16d58b5..0e21c4d 100644
      oneway void requestActivityInfo(in IBluetoothActivityEnergyInfoListener listener, in AttributionSource attributionSource);
  
 diff --git a/android/app/jni/com_android_bluetooth_btservice_AdapterService.cpp b/android/app/jni/com_android_bluetooth_btservice_AdapterService.cpp
-index 05a2cc4..296816f 100644
+index 6fdbdc9..977514a 100644
 --- a/android/app/jni/com_android_bluetooth_btservice_AdapterService.cpp
 +++ b/android/app/jni/com_android_bluetooth_btservice_AdapterService.cpp
-@@ -1736,6 +1736,38 @@ static void interopDatabaseAddRemoveAddrNative(JNIEnv* env, jclass /* clazz */,
+@@ -1685,6 +1685,38 @@ static void interopDatabaseAddRemoveAddrNative(JNIEnv* env, jclass /* clazz */,
    env->ReleaseStringUTFChars(feature_name, feature_name_str);
  }
  
@@ -134,7 +134,7 @@ index 05a2cc4..296816f 100644
  static void interopDatabaseAddRemoveNameNative(JNIEnv* env, jclass /* clazz */, jboolean do_add,
                                                 jstring feature_name, jstring name) {
    log::verbose("");
-@@ -1933,6 +1965,8 @@ static int register_com_android_bluetooth_btservice_AdapterService(JNIEnv* env)
+@@ -1871,6 +1903,8 @@ static int register_com_android_bluetooth_btservice_AdapterService(JNIEnv* env)
             reinterpret_cast<void*>(interopDatabaseAddRemoveAddrNative)},
            {"interopDatabaseAddRemoveNameNative", "(ZLjava/lang/String;Ljava/lang/String;)V",
             reinterpret_cast<void*>(interopDatabaseAddRemoveNameNative)},
@@ -144,7 +144,7 @@ index 05a2cc4..296816f 100644
             reinterpret_cast<void*>(getRemotePbapPceVersionNative)},
            {"pbapPseDynamicVersionUpgradeIsEnabledNative", "()Z",
 diff --git a/android/app/res/values/strings.xml b/android/app/res/values/strings.xml
-index 136aa4c..476f65d 100644
+index 8dbf309..5d3f23d 100644
 --- a/android/app/res/values/strings.xml
 +++ b/android/app/res/values/strings.xml
 @@ -35,6 +35,8 @@
@@ -157,35 +157,35 @@ index 136aa4c..476f65d 100644
      <string name="permdesc_bluetoothAcceptlist">Allows the app to temporarily acceptlist
          a Bluetooth device, allowing that device to send files to this device without user
 diff --git a/android/app/src/com/android/bluetooth/btservice/AdapterNativeInterface.java b/android/app/src/com/android/bluetooth/btservice/AdapterNativeInterface.java
-index ef9f7d4..1b4e56e 100644
+index 93473b4..a0bf1cb 100644
 --- a/android/app/src/com/android/bluetooth/btservice/AdapterNativeInterface.java
 +++ b/android/app/src/com/android/bluetooth/btservice/AdapterNativeInterface.java
-@@ -232,6 +232,10 @@ public class AdapterNativeInterface {
+@@ -233,6 +233,10 @@ public class AdapterNativeInterface {
          return interopMatchAddrOrNameNative(featureName, address);
      }
  
-+    boolean setAirPodsIdentity(String address, boolean recognized) {
++    boolean setAirPodsIdentity(@NonNull String address, boolean recognized) {
 +        return setAirPodsIdentityNative(address, recognized);
 +    }
 +
-     int getRemotePbapPceVersion(String address) {
+     int getRemotePbapPceVersion(@NonNull String address) {
          return getRemotePbapPceVersionNative(address);
      }
 @@ -376,6 +380,8 @@ public class AdapterNativeInterface {
      private native void interopDatabaseAddRemoveAddrNative(
-             boolean doAdd, String featureName, String address, int length);
+             boolean doAdd, @NonNull String featureName, @NonNull String address, int length);
  
 +    private native boolean setAirPodsIdentityNative(String address, boolean recognized);
 +
      private native void interopDatabaseAddRemoveNameNative(
-             boolean doAdd, String featureName, String name);
+             boolean doAdd, @NonNull String featureName, @NonNull String name);
  
 diff --git a/android/app/src/com/android/bluetooth/btservice/AdapterService.java b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
-index 8ac1bbf..15151c2 100644
+index 6629bdb..7b43285 100644
 --- a/android/app/src/com/android/bluetooth/btservice/AdapterService.java
 +++ b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
-@@ -2330,6 +2330,26 @@ public class AdapterService extends Service {
-         return status;
+@@ -2049,6 +2049,26 @@ public class AdapterService extends Service {
+         return true;
      }
  
 +    /**
@@ -211,7 +211,7 @@ index 8ac1bbf..15151c2 100644
      private void logManufacturerInfo(BluetoothDevice device, int key, byte[] bytesValue) {
          String callingApp = getPackageManager().getNameForUid(Binder.getCallingUid());
          String manufacturerName = "";
-@@ -4519,6 +4539,11 @@ public class AdapterService extends Service {
+@@ -4139,6 +4159,11 @@ public class AdapterService extends Service {
  
          mStorage.onBondStateChanged(device, fromState, toState);
  
@@ -224,10 +224,10 @@ index 8ac1bbf..15151c2 100644
          if (toState != BOND_BONDING) {
              CallerInfo callerInfo = mBondAttemptCallerInfo.remove(device.getAddress());
 diff --git a/android/app/src/com/android/bluetooth/btservice/AdapterServiceBinder.java b/android/app/src/com/android/bluetooth/btservice/AdapterServiceBinder.java
-index 6c14a62..f250486 100644
+index f0af929..0cd7fb7 100644
 --- a/android/app/src/com/android/bluetooth/btservice/AdapterServiceBinder.java
 +++ b/android/app/src/com/android/bluetooth/btservice/AdapterServiceBinder.java
-@@ -1449,6 +1449,27 @@ class AdapterServiceBinder extends IBluetooth.Stub {
+@@ -1440,6 +1440,27 @@ class AdapterServiceBinder extends IBluetooth.Stub {
          return service.setMetadata(device, key, value);
      }
  
@@ -256,22 +256,22 @@ index 6c14a62..f250486 100644
      public byte[] getMetadata(BluetoothDevice device, int key, AttributionSource source) {
          requireNonNull(device);
 diff --git a/framework/api/system-current.txt b/framework/api/system-current.txt
-index 8bd1691..7db50a6 100644
+index ae3c257..1133cb3 100644
 --- a/framework/api/system-current.txt
 +++ b/framework/api/system-current.txt
-@@ -272,6 +272,7 @@ package android.bluetooth {
+@@ -274,6 +274,7 @@ package android.bluetooth {
      method @RequiresPermission(allOf={android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_PRIVILEGED}, conditional=true) public boolean removeBond();
      method @RequiresPermission(allOf={android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_PRIVILEGED}) public int requestAudioPolicyAsSink(@NonNull android.bluetooth.BluetoothSinkAudioPolicy);
      method @RequiresPermission(allOf={android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_PRIVILEGED}) public int setActiveAudioDevicePolicy(int);
 +    method @RequiresPermission(android.Manifest.permission.BLUETOOTH_CONNECT) public boolean setAirPodsIdentity(boolean);
-     method @RequiresPermission(allOf={android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_PRIVILEGED}) public boolean setLowLatencyAudioAllowed(boolean);
-     method @RequiresPermission(allOf={android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_PRIVILEGED}) public boolean setMessageAccessPermission(int);
-     method @RequiresPermission(allOf={android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_PRIVILEGED}) public boolean setMetadata(int, @NonNull byte[]);
+     method @FlaggedApi("com.android.bluetooth.flags.add_carkit_rdi_metadata_api") @RequiresPermission(allOf={android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_PRIVILEGED}) public boolean setCarManufacturerName(@NonNull String);
+     method @FlaggedApi("com.android.bluetooth.flags.add_carkit_rdi_metadata_api") @RequiresPermission(allOf={android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_PRIVILEGED}) public boolean setCarModelName(@NonNull String);
+     method @FlaggedApi("com.android.bluetooth.flags.add_carkit_rdi_metadata_api") @RequiresPermission(allOf={android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_PRIVILEGED}) public boolean setCarModelYear(@NonNull String);
 diff --git a/framework/java/android/bluetooth/BluetoothDevice.java b/framework/java/android/bluetooth/BluetoothDevice.java
-index 2b15548..f88ce3d 100644
+index 7d6d682..26bcf86 100644
 --- a/framework/java/android/bluetooth/BluetoothDevice.java
 +++ b/framework/java/android/bluetooth/BluetoothDevice.java
-@@ -3364,6 +3364,34 @@ public final class BluetoothDevice implements Parcelable, Attributable {
+@@ -3470,6 +3470,34 @@ public final class BluetoothDevice implements Parcelable, Attributable {
          }
      }
  
@@ -307,18 +307,18 @@ index 2b15548..f88ce3d 100644
       * Get a keyed metadata for this {@link BluetoothDevice} as {@link String}
       *
 diff --git a/system/btif/src/bluetooth.cc b/system/btif/src/bluetooth.cc
-index 52d5c1a..c92f5e5 100644
+index b10147d..ac5a703 100644
 --- a/system/btif/src/bluetooth.cc
 +++ b/system/btif/src/bluetooth.cc
-@@ -93,6 +93,7 @@
- #include "btif/include/stack_manager_t.h"
+@@ -95,6 +95,7 @@
+ #include "btif/include/stack_manager.h"
  #include "common/address_obfuscator.h"
  #include "common/os_utils.h"
 +#include "device/include/airpods_identity.h"
  #include "device/include/device_iot_config.h"
  #include "device/include/esco_parameters.h"
  #include "device/include/interop.h"
-@@ -122,6 +123,7 @@
+@@ -123,6 +124,7 @@
  #include "stack/include/bnep_api.h"
  #include "stack/include/bt_name.h"
  #include "stack/include/btm_client_interface.h"
@@ -326,7 +326,7 @@ index 52d5c1a..c92f5e5 100644
  #include "stack/include/btm_status.h"
  #include "stack/include/gatt_api.h"
  #include "stack/include/hcidefs.h"
-@@ -1201,6 +1203,19 @@ static void interop_database_add_remove_addr(bool do_add, const char* feature_na
+@@ -1069,6 +1071,19 @@ static void interop_database_add_remove_addr(bool do_add, const char* feature_na
    }
  }
  
@@ -345,20 +345,20 @@ index 52d5c1a..c92f5e5 100644
 +
  static void interop_database_add_remove_name(bool do_add, const char* feature_name,
                                               const char* name) {
-   if (feature_name == NULL || name == NULL) {
-@@ -1281,6 +1296,7 @@ EXPORT_SYMBOL bt_interface_t bluetoothInterface = {
-         .interop_database_add_remove_name = interop_database_add_remove_name,
+   if (feature_name == nullptr || name == nullptr) {
+@@ -1151,6 +1166,7 @@ EXPORT_SYMBOL bt_interface_t bluetoothInterface = {
          .get_remote_pbap_pce_version = get_remote_pbap_pce_version,
          .pbap_pse_dynamic_version_upgrade_is_enabled = pbap_pse_dynamic_version_upgrade_is_enabled,
+         .start_tak_session = start_tak_session,
 +        .set_airpods_identity = set_airpods_identity,
  };
  
  // callback reporting helpers
 diff --git a/system/device/Android.bp b/system/device/Android.bp
-index 6204886..2cb40d1 100644
+index b32296b..78a8db8 100644
 --- a/system/device/Android.bp
 +++ b/system/device/Android.bp
-@@ -50,6 +50,7 @@ cc_test {
+@@ -51,6 +51,7 @@ cc_test {
      host_supported: true,
      include_dirs: ["packages/modules/Bluetooth/system"],
      srcs: [
@@ -368,7 +368,7 @@ index 6204886..2cb40d1 100644
      shared_libs: [
 diff --git a/system/device/include/airpods_identity.h b/system/device/include/airpods_identity.h
 new file mode 100644
-index 0000000..85a6656
+index 0000000..bfc3235
 --- /dev/null
 +++ b/system/device/include/airpods_identity.h
 @@ -0,0 +1,89 @@
@@ -566,13 +566,13 @@ index 0000000..c9d0b3f
 +
 +}  // namespace
 diff --git a/system/include/hardware/bluetooth.h b/system/include/hardware/bluetooth.h
-index e095340..cc2ddc5 100644
+index 2284aa7..fd77825 100644
 --- a/system/include/hardware/bluetooth.h
 +++ b/system/include/hardware/bluetooth.h
-@@ -1165,6 +1165,13 @@ typedef struct {
+@@ -1171,6 +1171,13 @@ typedef struct {
  
-   /** check if pbap pse dynamic version upgrade is enable */
-   bool (*pbap_pse_dynamic_version_upgrade_is_enabled)();
+   /** Start the TAK session */
+   int (*start_tak_session)(RawAddress bd_addr, Tak tak);
 +
 +  /**
 +   * ObliviOS (ADR-115): register (recognized == true) or unregister an
@@ -584,10 +584,10 @@ index e095340..cc2ddc5 100644
  
  #define BLUETOOTH_INTERFACE_STRING "bluetoothInterface"
 diff --git a/system/stack/include/hcidefs.h b/system/stack/include/hcidefs.h
-index fdfd36c..b9cd9fe 100644
+index 235c624..d6b7028 100644
 --- a/system/stack/include/hcidefs.h
 +++ b/system/stack/include/hcidefs.h
-@@ -885,6 +885,11 @@ typedef struct {
+@@ -921,6 +921,11 @@ typedef struct {
  #define HCI_BRCM_ACL_HIGH_PRIORITY_DISABLE_RATE_CONTROL 0xF6
  
  #define LMP_COMPID_GOOGLE 0xE0
@@ -600,7 +600,7 @@ index fdfd36c..b9cd9fe 100644
  
  // TODO(zachoverflow): remove this once broadcom specific hacks are removed
 diff --git a/system/stack/l2cap/l2c_fcr.cc b/system/stack/l2cap/l2c_fcr.cc
-index 60ddaff..1f86047 100644
+index 880b89f..d3bcf9c 100644
 --- a/system/stack/l2cap/l2c_fcr.cc
 +++ b/system/stack/l2cap/l2c_fcr.cc
 @@ -28,6 +28,7 @@
@@ -611,7 +611,7 @@ index 60ddaff..1f86047 100644
  #include "internal_include/bt_target.h"
  #include "osi/include/allocator.h"
  #include "stack/include/bt_hdr.h"
-@@ -1609,6 +1610,12 @@ uint8_t l2c_fcr_chk_chan_modes(tL2C_CCB* p_ccb) {
+@@ -1602,6 +1603,12 @@ uint8_t l2c_fcr_chk_chan_modes(tL2C_CCB* p_ccb) {
      if (l2c_should_skip_ertm(p_ccb->p_lcb->remote_bd_addr)) {
        log::info("candidate device for skip ertm");
        return true;
@@ -625,10 +625,10 @@ index 60ddaff..1f86047 100644
        return false;
      }
 diff --git a/system/stack/sdp/sdp_server.cc b/system/stack/sdp/sdp_server.cc
-index a0ffa83..26dacc2 100644
+index c3d3c08..8ad4097 100644
 --- a/system/stack/sdp/sdp_server.cc
 +++ b/system/stack/sdp/sdp_server.cc
-@@ -31,6 +31,7 @@
+@@ -32,6 +32,7 @@
  
  #include "bta/ag/bta_ag_int.h"
  #include "btif/include/btif_storage.h"
@@ -636,7 +636,7 @@ index a0ffa83..26dacc2 100644
  #include "device/include/interop.h"
  #include "device/include/interop_config.h"
  #include "internal_include/bt_target.h"
-@@ -132,6 +133,7 @@ bool sdp_dynamic_change_hfp_version(const tSDP_ATTRIBUTE* p_attr,
+@@ -134,6 +135,7 @@ bool sdp_dynamic_change_hfp_version(const tSDP_ATTRIBUTE* p_attr,
                 remote_address);
    return true;
  }
@@ -644,7 +644,7 @@ index a0ffa83..26dacc2 100644
  /******************************************************************************
   *
   * Function         hfp_fallback
-@@ -309,6 +311,10 @@ static void process_service_attr_req(tCONN_CB* p_ccb, uint16_t trans_num, uint16
+@@ -310,6 +312,10 @@ static void process_service_attr_req(tCONN_CB* p_ccb, uint16_t trans_num, uint16
    bool is_cont = false;
    bool is_hfp_fallback = false;
    uint16_t attr_len;
@@ -655,15 +655,15 @@ index a0ffa83..26dacc2 100644
  
    if (p_req + sizeof(rec_handle) + sizeof(max_list_len) > p_req_end) {
      sdpu_build_n_send_error(p_ccb, trans_num, tSDP_STATUS::SDP_INVALID_SERV_REC_HDL,
-@@ -426,6 +432,7 @@ static void process_service_attr_req(tCONN_CB* p_ccb, uint16_t trans_num, uint16
-           sdpu_set_avrc_target_features(p_attr, p_ccb->device_address, avrc_sdp_version);
-         }
+@@ -423,6 +429,7 @@ static void process_service_attr_req(tCONN_CB* p_ccb, uint16_t trans_num, uint16
+         sdpu_set_avrc_target_features(p_attr, p_ccb->device_address, avrc_sdp_version);
        }
-+      p_attr = sdpu_airpods_vendor_view(p_attr, airpods_peer, &airpods_view, airpods_view_value);
-       is_hfp_fallback = sdp_dynamic_change_hfp_version(p_attr, p_ccb->device_address);
-       /* Check if attribute fits. Assume 3-byte value type/length */
-       rem_len = max_list_len - (int16_t)(p_rsp - &p_ccb->rsp_list[0]);
-@@ -589,6 +596,10 @@ static void process_service_search_attr_req(tCONN_CB* p_ccb, uint16_t trans_num,
+     }
++    p_attr = sdpu_airpods_vendor_view(p_attr, airpods_peer, &airpods_view, airpods_view_value);
+     is_hfp_fallback = sdp_dynamic_change_hfp_version(p_attr, p_ccb->device_address);
+     // Check if attribute fits. Assume 3-byte value type/length
+     rem_len = max_list_len - (int16_t)(p_rsp - &p_ccb->rsp_list[0]);
+@@ -584,6 +591,10 @@ static void process_service_search_attr_req(tCONN_CB* p_ccb, uint16_t trans_num,
    uint8_t* p_seq_start;
    bool is_hfp_fallback = false;
    uint16_t seq_len, attr_len;
@@ -672,22 +672,21 @@ index a0ffa83..26dacc2 100644
 +  // Once per request: registered AND currently bonded (ADR-115).
 +  const bool airpods_peer = airpods_identity_applies(p_ccb->device_address);
  
-   /* Extract the UUID sequence to search for */
+   // Extract the UUID sequence to search for
    p_req = sdpu_extract_uid_seq(p_req, param_len, &uid_seq);
-@@ -713,6 +724,8 @@ static void process_service_search_attr_req(tCONN_CB* p_ccb, uint16_t trans_num,
-             sdpu_set_avrc_target_features(p_attr, p_ccb->device_address, avrc_sdp_version);
-           }
+@@ -703,6 +714,7 @@ static void process_service_search_attr_req(tCONN_CB* p_ccb, uint16_t trans_num,
+           sdpu_set_avrc_target_features(p_attr, p_ccb->device_address, avrc_sdp_version);
          }
-+        p_attr = sdpu_airpods_vendor_view(p_attr, airpods_peer, &airpods_view,
-+                                          airpods_view_value);
-         is_hfp_fallback = sdp_dynamic_change_hfp_version(p_attr, p_ccb->device_address);
-         /* Check if attribute fits. Assume 3-byte value type/length */
-         rem_len = max_list_len - (int16_t)(p_rsp - &p_ccb->rsp_list[0]);
+       }
++      p_attr = sdpu_airpods_vendor_view(p_attr, airpods_peer, &airpods_view, airpods_view_value);
+       is_hfp_fallback = sdp_dynamic_change_hfp_version(p_attr, p_ccb->device_address);
+       // Check if attribute fits. Assume 3-byte value type/length
+       rem_len = max_list_len - (int16_t)(p_rsp - &p_ccb->rsp_list[0]);
 diff --git a/system/stack/sdp/sdp_utils.cc b/system/stack/sdp/sdp_utils.cc
-index 4473aee..523d2c4 100644
+index a383ce2..351d3f5 100644
 --- a/system/stack/sdp/sdp_utils.cc
 +++ b/system/stack/sdp/sdp_utils.cc
-@@ -50,6 +50,7 @@
+@@ -51,6 +51,7 @@
  #include "stack/include/bt_types.h"
  #include "stack/include/bt_uuid16.h"
  #include "stack/include/btm_sec_api_types.h"
@@ -695,7 +694,7 @@ index 4473aee..523d2c4 100644
  #include "stack/include/l2cap_interface.h"
  #include "stack/include/sdpdefs.h"
  #include "stack/sdp/internal/sdp_api.h"
-@@ -1746,3 +1747,32 @@ size_t sdp_get_num_attributes(const tSDP_DISC_REC& sdp_disc_rec) {
+@@ -1734,3 +1735,32 @@ size_t sdp_get_num_attributes(const tSDP_DISC_REC& sdp_disc_rec) {
    }
    return num_sdp_attributes;
  }
@@ -742,12 +741,12 @@ index 047b64f..e445d58 100644
                                           uint16_t* offset);
  uint16_t sdpu_is_avrcp_profile_description_list(const tSDP_ATTRIBUTE* p_attr);
 diff --git a/system/stack/test/sdp/stack_sdp_utils_test.cc b/system/stack/test/sdp/stack_sdp_utils_test.cc
-index 18e29fd..4ab82a7 100644
+index c7c014a..8476178 100644
 --- a/system/stack/test/sdp/stack_sdp_utils_test.cc
 +++ b/system/stack/test/sdp/stack_sdp_utils_test.cc
-@@ -670,3 +670,80 @@ TEST_F(StackSdpUtilsTest, sdpu_build_partial_attrib_entry_within_bounds) {
-   ASSERT_EQ(p_ret, out_buf + 5);
-   ASSERT_EQ(offset, 5);
+@@ -734,3 +734,80 @@ TEST_F(StackSdpUtilsTest, sdpu_callback_invokes_callbacks) {
+   sdpu_callback(ccb, tSDP_STATUS::SDP_SUCCESS);
+   ASSERT_TRUE(complete_cb_called);
  }
 +
 +// ---- ObliviOS ADR-115: sdpu_airpods_vendor_view ----------------------------
@@ -827,5 +826,5 @@ index 18e29fd..4ab82a7 100644
 +  ASSERT_EQ(0xE0, value[1]);
 +}
 -- 
-2.56.0
+2.47.3
 

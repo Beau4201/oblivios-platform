@@ -56,18 +56,18 @@ index bb460c2..a2f16a2 100644
      static constexpr off_t kMaxFileBytes = 256 * 1024;
  
 diff --git a/services/sensorservice/SensorService.cpp b/services/sensorservice/SensorService.cpp
-index 0c314d0..baed9d2 100644
+index fa1359e..007816f 100644
 --- a/services/sensorservice/SensorService.cpp
 +++ b/services/sensorservice/SensorService.cpp
-@@ -1162,6 +1162,8 @@ void SensorService::handleDeviceReconnection(SensorDevice& device) {
-                 mMapFlushEventsToConnections[0] = nullptr;
+@@ -1156,6 +1156,8 @@ void SensorService::handleDeviceReconnection(SensorDevice& device) {
+             mMapFlushEventsToConnections[0] = nullptr;
  
-                 disconnectDynamicSensor(handle, activeConnections);
-+                // ObliviOS (ADR-208): sendEvents looks at no file; this path holds no lock here
-+                sensorModeSource().table();
-                 sendEventsToAllClients(activeConnections, 1);
-             } else {
-                 ALOGE("Failed to find mDynamicMetaSensorHandle during init.");
+             disconnectDynamicSensor(handle, activeConnections);
++            // ObliviOS (ADR-208): sendEvents looks at no file; this path holds no lock here
++            sensorModeSource().table();
+             sendEventsToAllClients(activeConnections, 1);
+         } else {
+             ALOGE("Failed to find mDynamicMetaSensorHandle during init.");
 -- 
 2.47.3
 

@@ -23,7 +23,7 @@ States: listed and unlisted processes, isolated ones, a crash that is being writ
  3 files changed, 69 insertions(+)
 
 diff --git a/services/core/java/com/android/server/am/StackTracesDumpHelper.java b/services/core/java/com/android/server/am/StackTracesDumpHelper.java
-index ecfcb7d..0c5281b 100644
+index ecfcb7d7a..0c5281b4a 100644
 --- a/services/core/java/com/android/server/am/StackTracesDumpHelper.java
 +++ b/services/core/java/com/android/server/am/StackTracesDumpHelper.java
 @@ -619,6 +619,21 @@ public class StackTracesDumpHelper {
@@ -49,7 +49,7 @@ index ecfcb7d..0c5281b 100644
              AnrLatencyTracker latencyTracker) {
          try {
 diff --git a/services/core/java/com/android/server/os/NativeTombstoneManager.java b/services/core/java/com/android/server/os/NativeTombstoneManager.java
-index 6e1832e..7d84e49 100644
+index 6e1832ee7..7d84e4998 100644
 --- a/services/core/java/com/android/server/os/NativeTombstoneManager.java
 +++ b/services/core/java/com/android/server/os/NativeTombstoneManager.java
 @@ -62,6 +62,7 @@ import java.io.IOException;
@@ -116,22 +116,23 @@ index 6e1832e..7d84e49 100644
          final IntentFilter filter = new IntentFilter();
          filter.addAction(Intent.ACTION_PACKAGE_FULLY_REMOVED);
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index 0883fe7..fc66dca 100644
+index e5f394e07..ed7c0a6dc 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -195,9 +195,11 @@ import com.android.server.LocalServices;
- import com.android.server.LockGuard;
+@@ -198,10 +198,12 @@ import com.android.server.LockGuard;
  import com.android.server.StorageManagerInternal;
  import com.android.server.SystemService;
+ import com.android.server.am.ActivityManagerService;
 +import com.android.server.am.StackTracesDumpHelper;
  import com.android.server.am.UserState;
  import com.android.server.criticalevents.CriticalEventLog;
  import com.android.server.locksettings.LockSettingsInternal;
+ import com.android.server.om.OverlayManagerInternal;
 +import com.android.server.os.NativeTombstoneManager;
  import com.android.server.pm.GenericAllowlist.AllowlistMode;
  import com.android.server.pm.GenericAllowlist.AllowlistStatus;
  import com.android.server.pm.UserFilter.DeathPredictor;
-@@ -8127,9 +8129,12 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8478,9 +8480,12 @@ public class UserManagerService extends IUserManager.Stub {
      private void forgetUserInReportsNow(@UserIdInt int userId, boolean privateSpace) {
          final List<Runnable> steps = new ArrayList<>();
          steps.add(() -> CriticalEventLog.getInstance().removeEventsOfUser(userId));

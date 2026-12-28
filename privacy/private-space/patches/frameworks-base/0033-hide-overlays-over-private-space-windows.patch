@@ -4,18 +4,18 @@ Date: Thu, 17 Dec 2026 15:52:39 +0100
 Subject: [PATCH] wm,a11y: hide overlays over Private Space windows (PS-25)
 
 ---
- ...bstractAccessibilityServiceConnection.java |  16 ++
+ ...bstractAccessibilityServiceConnection.java |  17 ++
  .../AccessibilityManagerService.java          |  98 +++++++++++-
  .../server/wm/WindowManagerInternal.java      |  14 ++
  .../server/wm/WindowManagerService.java       | 148 +++++++++++++++---
  .../com/android/server/wm/WindowState.java    |  37 ++++-
- 5 files changed, 279 insertions(+), 34 deletions(-)
+ 5 files changed, 280 insertions(+), 34 deletions(-)
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-index 66589a9..e7424fe 100644
+index fa5ec23e7..a8ad6cdd9 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-@@ -2882,6 +2882,22 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -2880,6 +2880,23 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
              IAccessibilityInteractionConnectionCallback callback) {
          final long identity = Binder.clearCallingIdentity();
          try {
@@ -35,14 +35,15 @@ index 66589a9..e7424fe 100644
 +                }
 +                return;
 +            }
-             mSystemSupport.attachAccessibilityOverlayToDisplay(
-                     interactionId, displayId, sc, callback);
-             if (scvhSurfaceControlLifetimeFix()) {
++
+             SurfaceControl scForOverlay = new SurfaceControl(
+                     sc, "attachAccessibilityOverlayToDisplay");
+ 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
-index 3b04f37..d0be18c 100644
+index 5dd70f688..66b043bf0 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java
-@@ -441,6 +441,8 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+@@ -464,6 +464,8 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
      boolean mRestarting;
      boolean mInputSessionRequested;
      private SparseArray<SurfaceControl> mA11yOverlayLayers = new SparseArray<>();
@@ -51,7 +52,7 @@ index 3b04f37..d0be18c 100644
      private ComponentName mTrustedAccessibilityServiceForTesting = null;
  
      private final FlashNotificationsController mFlashNotificationsController;
-@@ -695,6 +697,10 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+@@ -721,6 +723,10 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
          registerBroadcastReceivers();
          mAccessibilityContentObserver = new AccessibilityContentObserver(mMainHandler);
          mAccessibilityContentObserver.register(mContext.getContentResolver());
@@ -61,8 +62,8 @@ index 3b04f37..d0be18c 100644
 +        }
  
          List<Integer> supportedGestures = new ArrayList<>();
-         if (enableColorInversionKeyGestures()) {
-@@ -734,6 +740,9 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+         supportedGestures.add(KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_DISPLAY_COLOR_INVERSION);
+@@ -760,6 +766,9 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
              }
          }
          mInputManager.unregisterKeyGestureEventHandler(mKeyGestureEventHandler);
@@ -72,8 +73,8 @@ index 3b04f37..d0be18c 100644
          mAccessibilityContentObserver.unregister(mContext.getContentResolver());
          for (final BroadcastReceiver receiver : mRegisteredBroadcaseReveivers) {
              mContext.unregisterReceiver(receiver);
-@@ -6149,6 +6158,11 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
-                     return;
+@@ -6733,6 +6742,11 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+                     mDisplayToAssignedUser.delete(displayId);
                  }
                  mA11yOverlayLayers.remove(displayId);
 +                final SurfaceControl serviceLayer = mServiceA11yOverlayLayers.get(displayId);
@@ -84,7 +85,7 @@ index 3b04f37..d0be18c 100644
                  if (mInputFilter != null) {
                      mInputFilter.onDisplayRemoved(displayId);
                  }
-@@ -6359,6 +6373,9 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+@@ -6948,6 +6962,9 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
          private final Uri mRepeatKeysTimeoutMsUri = Settings.Secure.getUriFor(
                  Settings.Secure.KEY_REPEAT_TIMEOUT_MS);
  
@@ -94,7 +95,7 @@ index 3b04f37..d0be18c 100644
          public AccessibilityContentObserver(Handler handler) {
              super(handler);
          }
-@@ -6423,6 +6440,8 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+@@ -7014,6 +7031,8 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
                      mRepeatKeysEnabledUri, false, this, UserHandle.USER_ALL);
              contentResolver.registerContentObserver(
                      mRepeatKeysTimeoutMsUri, false, this, UserHandle.USER_ALL);
@@ -103,7 +104,7 @@ index 3b04f37..d0be18c 100644
          }
  
          public void unregister(ContentResolver contentResolver) {
-@@ -6527,6 +6546,9 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+@@ -7120,6 +7139,9 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
                  } else if (mRepeatKeysEnabledUri.equals(uri)
                          || mRepeatKeysTimeoutMsUri.equals(uri)) {
                      readRepeatKeysSettingsLocked(userState);
@@ -113,7 +114,7 @@ index 3b04f37..d0be18c 100644
                  }
              }
          }
-@@ -7409,6 +7431,60 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+@@ -8088,6 +8110,60 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
          return (navigationMode == NAV_BAR_MODE_GESTURAL) ? GESTURE : SOFTWARE;
      }
  
@@ -174,7 +175,7 @@ index 3b04f37..d0be18c 100644
      void attachAccessibilityOverlayToDisplayInternal(
              int interactionId,
              int displayId,
-@@ -7419,15 +7495,27 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
+@@ -8098,15 +8174,27 @@ public class AccessibilityManagerService extends IAccessibilityManager.Stub
              mA11yOverlayLayers.put(displayId, mWindowManagerService.getA11yOverlayLayer(displayId));
          }
          SurfaceControl parent = mA11yOverlayLayers.get(displayId);
@@ -206,12 +207,12 @@ index 3b04f37..d0be18c 100644
 +            }
          }
  
-         if (scvhSurfaceControlLifetimeFix()) {
+         sc.release();
 diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-index 72d25bc..37b06fb 100644
+index 4ecb7d484..28bfa8a93 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-@@ -1182,6 +1182,20 @@ public abstract class WindowManagerInternal {
+@@ -1232,6 +1232,20 @@ public abstract class WindowManagerInternal {
       */
      public abstract boolean isWindowOfUsers(IBinder token, int[] userIds);
  
@@ -233,10 +234,10 @@ index 72d25bc..37b06fb 100644
       * Device has a software navigation bar (separate from the status bar) on specific display.
       *
 diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
-index b5a7f1a..1e2c040 100644
+index a5c6f5da8..35985dd98 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerService.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerService.java
-@@ -187,6 +187,7 @@ import android.content.pm.ApplicationInfo;
+@@ -188,6 +188,7 @@ import android.content.pm.ApplicationInfo;
  import android.content.pm.PackageManager;
  import android.content.pm.PackageManagerInternal;
  import android.content.pm.TestUtilityService;
@@ -244,7 +245,7 @@ index b5a7f1a..1e2c040 100644
  import android.content.res.Configuration;
  import android.content.res.TypedArray;
  import android.database.ContentObserver;
-@@ -695,6 +696,12 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -706,6 +707,12 @@ public class WindowManagerService extends IWindowManager.Stub
      private final ArrayMap<Integer, Integer> mHidingNonSystemOverlayWindowsCountPerUid =
              new ArrayMap<>();
  
@@ -257,7 +258,7 @@ index b5a7f1a..1e2c040 100644
      /**
       * In some cases (e.g. when {@link R.bool.config_reverseDefaultRotation} has value
       * {@value true}) we need to map some orientation to others. This {@link SparseIntArray}
-@@ -1997,6 +2004,8 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -2058,6 +2065,8 @@ public class WindowManagerService extends IWindowManager.Stub
  
              final boolean hideSystemAlertWindows = shouldHideNonSystemOverlayWindow(win);
              win.setForceHideNonSystemOverlayWindowIfNeeded(hideSystemAlertWindows);
@@ -266,7 +267,7 @@ index b5a7f1a..1e2c040 100644
  
              // A presentation window needs a transition because its visibility affects the lifecycle
              // apps below (b/390481865).
-@@ -2292,7 +2301,62 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -2351,7 +2360,62 @@ public class WindowManagerService extends IWindowManager.Stub
          }
      }
  
@@ -329,7 +330,7 @@ index b5a7f1a..1e2c040 100644
          if (mHidingNonSystemOverlayWindows.isEmpty()) {
              return false;
          }
-@@ -9558,6 +9622,27 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -9892,6 +9956,27 @@ public class WindowManagerService extends IWindowManager.Stub
              }
          }
  
@@ -357,7 +358,7 @@ index b5a7f1a..1e2c040 100644
          // A window belongs to a user by whom it is shown, by its app and by its task:
          // a starting window or a dialog of the system inside a space task counts too.
          // ObliviOS (PS-REV-25): Private Space's Compartments pages run in org.oblivios.exit under
-@@ -9797,36 +9882,53 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -10136,36 +10221,53 @@ public class WindowManagerService extends IWindowManager.Stub
      }
  
      void updateNonSystemOverlayWindowsVisibilityIfNeeded(WindowState win, boolean surfaceShown) {
@@ -435,10 +436,10 @@ index b5a7f1a..1e2c040 100644
          }
      }
 diff --git a/services/core/java/com/android/server/wm/WindowState.java b/services/core/java/com/android/server/wm/WindowState.java
-index 0b83cce..6bf9090 100644
+index b7a5a6043..90071f89e 100644
 --- a/services/core/java/com/android/server/wm/WindowState.java
 +++ b/services/core/java/com/android/server/wm/WindowState.java
-@@ -369,6 +369,8 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+@@ -380,6 +380,8 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
      boolean mPermanentlyHidden; // the window should never be shown again
      /** This is a non-system overlay window that is currently force hidden. */
      private boolean mIsForceHiddenNonSystemOverlayWindow;
@@ -447,7 +448,7 @@ index 0b83cce..6bf9090 100644
      boolean mHidden = true;    // Used to determine if to show child windows.
      private boolean mDragResizing;
      private boolean mDragResizingChangeReported = true;
-@@ -3117,8 +3119,8 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+@@ -3287,8 +3289,8 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
              // Being hidden due to owner package being locked by App Lock.
              return false;
          }
@@ -458,7 +459,7 @@ index 0b83cce..6bf9090 100644
              return false;
          }
          if (DEBUG_VISIBILITY) Slog.v(TAG, "Policy visibility true: " + this);
-@@ -3161,8 +3163,8 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+@@ -3328,8 +3330,8 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
              if (!mToken.okToAnimate()) {
                  doAnimation = false;
              }
@@ -469,7 +470,7 @@ index 0b83cce..6bf9090 100644
                  if (isAnimating()) {
                      if (mAnimatingExit) {
                          // Hide immediately if the window is playing an exit animation.
-@@ -3217,7 +3219,27 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+@@ -3381,7 +3383,27 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
      }
  
      boolean isForceHiddenNonSystemOverlayWindow() {
@@ -498,7 +499,7 @@ index 0b83cce..6bf9090 100644
      }
  
      void setForceHideNonSystemOverlayWindowIfNeeded(boolean forceHide) {
-@@ -4366,6 +4388,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+@@ -4696,6 +4718,7 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
          if (!isVisibleByPolicy() || !mLegacyPolicyVisibilityAfterAnim || !mAppOpVisibility
                  || isParentWindowHidden() || mPermanentlyHidden
                  || mIsForceHiddenNonSystemOverlayWindow
@@ -506,7 +507,7 @@ index 0b83cce..6bf9090 100644
                  || mHiddenWhileSuspended || mHiddenWhileLockedByAppLock) {
              pw.println(prefix + "mPolicyVisibility=" + isVisibleByPolicy()
                      + " mLegacyPolicyVisibilityAfterAnim=" + mLegacyPolicyVisibilityAfterAnim
-@@ -4375,7 +4398,9 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+@@ -4705,7 +4728,9 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
                      + " mHiddenWhileSuspended=" + mHiddenWhileSuspended
                      + " mHiddenWhileLockedByAppLock=" + mHiddenWhileLockedByAppLock
                      + " mIsForceHiddenNonSystemOverlayWindow="
@@ -519,3 +520,4 @@ index 0b83cce..6bf9090 100644
              pw.println(prefix + "mRelayoutCalled=" + mRelayoutCalled
 -- 
 2.47.3
+

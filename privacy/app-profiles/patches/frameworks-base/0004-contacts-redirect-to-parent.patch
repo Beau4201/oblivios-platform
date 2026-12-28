@@ -9,10 +9,10 @@ Subject: [PATCH] app-profiles: redirect ContactsContract and ContactScopes to
  1 file changed, 7 insertions(+), 2 deletions(-)
 
 diff --git a/core/java/android/content/ContentProvider.java b/core/java/android/content/ContentProvider.java
-index b4a6c3d..49a910b 100644
+index 5646e5d13..0ffd08ce8 100644
 --- a/core/java/android/content/ContentProvider.java
 +++ b/core/java/android/content/ContentProvider.java
-@@ -60,6 +60,8 @@ import android.os.UserHandle;
+@@ -62,6 +62,8 @@ import android.os.UserHandle;
  import android.os.UserManager;
  import android.os.storage.StorageManager;
  import android.permission.PermissionCheckerManager;
@@ -22,8 +22,8 @@ index b4a6c3d..49a910b 100644
  import android.ravenwood.annotation.RavenwoodKeep;
  import android.ravenwood.annotation.RavenwoodKeepPartialClass;
 @@ -161,8 +163,11 @@ public abstract class ContentProvider implements ContentInterface, ComponentCall
-      * @hide
-      */
+ 
+     @Hide
      public static boolean isAuthorityRedirectedForCloneProfile(String authority) {
 -        // For now, only MediaProvider gets redirected.
 -        return MediaStore.AUTHORITY.equals(authority);

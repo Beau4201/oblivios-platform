@@ -15,7 +15,7 @@ too.
  3 files changed, 225 insertions(+), 10 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/UserJourneyLogger.java b/services/core/java/com/android/server/pm/UserJourneyLogger.java
-index a47c401..9768bbe 100644
+index 75b7455e1..5a8923751 100644
 --- a/services/core/java/com/android/server/pm/UserJourneyLogger.java
 +++ b/services/core/java/com/android/server/pm/UserJourneyLogger.java
 @@ -36,6 +36,7 @@ import android.annotation.UserIdInt;
@@ -66,7 +66,7 @@ index a47c401..9768bbe 100644
      /**
       * Returns event equivalent of given journey
       */
-@@ -297,6 +331,10 @@ public class UserJourneyLogger {
+@@ -295,6 +329,10 @@ public class UserJourneyLogger {
      public void logUserLifecycleJourneyReported(@Nullable UserJourneySession session,
              @UserJourney int journey, @UserIdInt int originalUserId, @UserIdInt int targetUserId,
              int userType, int userFlags, @UserJourneyErrorCode int errorCode) {
@@ -77,8 +77,8 @@ index a47c401..9768bbe 100644
          if (session == null) {
              writeUserLifecycleJourneyReported(-1, journey, originalUserId, targetUserId,
                      userType, userFlags, ERROR_CODE_INVALID_SESSION_ID, -1);
-@@ -328,6 +366,9 @@ public class UserJourneyLogger {
-     public void logUserLifecycleEventOccurred(UserJourneySession session,
+@@ -326,6 +364,9 @@ public class UserJourneyLogger {
+     public void logUserLifecycleEventOccurred(@Nullable UserJourneySession session,
              @UserIdInt int targetUserId, @UserLifecycleEvent int event,
              @UserLifecycleEventState int state, @UserJourneyErrorCode int errorCode) {
 +        if (isPrivateSpace(targetUserId)) {
@@ -87,7 +87,7 @@ index a47c401..9768bbe 100644
          if (session == null) {
              writeUserLifecycleEventOccurred(-1, targetUserId, event,
                      EVENT_STATE_ERROR, ERROR_CODE_INVALID_SESSION_ID);
-@@ -513,10 +554,12 @@ public class UserJourneyLogger {
+@@ -511,10 +552,12 @@ public class UserJourneyLogger {
              final int key = getUserJourneyKey(targetUserId, journey);
              final UserJourneySession session = mUserIdToUserJourneyMap.get(key);
  
@@ -104,7 +104,7 @@ index a47c401..9768bbe 100644
  
              logUserLifecycleJourneyReported(
                      session, journey, currentUserId, targetUserId,
-@@ -566,6 +609,15 @@ public class UserJourneyLogger {
+@@ -564,6 +607,15 @@ public class UserJourneyLogger {
       */
      public UserJourneySession logUserJourneyBegin(@UserIdInt int targetId,
              @UserJourney int journey) {
@@ -120,7 +120,7 @@ index a47c401..9768bbe 100644
          final long newSessionId = ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE);
          synchronized (mLock) {
              final int key = getUserJourneyKey(targetId, journey);
-@@ -573,11 +625,13 @@ public class UserJourneyLogger {
+@@ -571,11 +623,13 @@ public class UserJourneyLogger {
                      new UserJourneySession(newSessionId, journey);
              mUserIdToUserJourneyMap.append(key, userJourneySession);
  
@@ -140,10 +140,10 @@ index a47c401..9768bbe 100644
              return userJourneySession;
          }
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index c54b0e9..80a7e0c 100644
+index 95c62f310..68c0496e2 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -6584,7 +6584,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -6898,7 +6898,7 @@ public class UserManagerService extends IUserManager.Stub {
          final int noneUserId = -1;
          final TimingsTraceAndSlog t = new TimingsTraceAndSlog();
          t.traceBegin("createUser-" + flags);
@@ -152,19 +152,19 @@ index c54b0e9..80a7e0c 100644
          UserInfo newUser = null;
          try {
              newUser = createUserInternalUncheckedNoTracing(name, userType, flags, parentId,
-@@ -8137,6 +8137,10 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8496,6 +8496,10 @@ public class UserManagerService extends IUserManager.Stub {
      private void addUserDataLU(UserData userData) {
          UserManager.invalidateCacheOnUserListChange();
          mUsers.put(userData.info.id, userData);
 +        // Every path that registers a user passes here: the journey logger learns the id while the
 +        // type is known, and forgets it when another type takes the id (PS-07).
 +        mUserJourneyLogger.setPrivateSpace(userData.info.id,
-+                USER_TYPE_PROFILE_PRIVATE.equals(userData.info.userType));
++                UserManager.USER_TYPE_PROFILE_PRIVATE.equals(userData.info.userType));
      }
  
      /**
 diff --git a/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java b/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java
-index 4a8d908..5e4a42c 100644
+index 2da554a58..48a914edd 100644
 --- a/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/pm/UserJourneyLoggerTest.java
 @@ -40,6 +40,10 @@ import static com.android.server.pm.UserJourneyLogger.USER_LIFECYCLE_EVENT_USER_
@@ -178,7 +178,7 @@ index 4a8d908..5e4a42c 100644
  import static org.mockito.Mockito.spy;
  import static org.mockito.Mockito.times;
  import static org.mockito.Mockito.verify;
-@@ -650,6 +654,159 @@ public class UserJourneyLoggerTest {
+@@ -648,6 +652,159 @@ public class UserJourneyLoggerTest {
          assertThat(report.mElapsedTime.getValue() > 0L).isTrue();
      }
  

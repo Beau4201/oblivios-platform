@@ -6,17 +6,17 @@ Subject: [PATCH 3/3] tripwire: add write-only hooks in ComputerEngine,
 
 Includes TW-01 (Clipboard background + metadata hooks), TW-02 (Accessibility node/focus hooks), TW-07 (ComputerEngine broad-enumeration filter + Binder UID check), and TW-13 (AppProfilesService slot uninstall cleanup).
 ---
- ...bstractAccessibilityServiceConnection.java | 30 ++++++
- .../appprofiles/AppProfilesService.java       |  5 +
- .../server/clipboard/ClipboardService.java    | 97 +++++++++++++------
- .../com/android/server/pm/ComputerEngine.java | 38 ++++++++
- 4 files changed, 141 insertions(+), 29 deletions(-)
+ ...bstractAccessibilityServiceConnection.java | 30 +++++++++
+ .../appprofiles/AppProfilesService.java       |  5 ++
+ .../server/clipboard/ClipboardService.java    | 63 +++++++++++++++----
+ .../com/android/server/pm/ComputerEngine.java | 38 +++++++++++
+ 4 files changed, 124 insertions(+), 12 deletions(-)
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-index b5cb564..a6387c2 100644
+index 4ec47b2cc..d255975c6 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-@@ -608,6 +608,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -534,6 +534,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
              if (!mSecurityPolicy.checkAccessibilityAccess(this)) {
                  return null;
              }
@@ -24,7 +24,7 @@ index b5cb564..a6387c2 100644
  
              final long identity = Binder.clearCallingIdentity();
              try {
-@@ -664,6 +665,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -590,6 +591,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
              if (!mSecurityPolicy.checkAccessibilityAccess(this)) {
                  return null;
              }
@@ -32,7 +32,7 @@ index b5cb564..a6387c2 100644
              final long identity = Binder.clearCallingIdentity();
              try {
                  AccessibilityWindowInfo window =
-@@ -727,6 +729,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -654,6 +656,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
          if (!mSecurityPolicy.checkAccessibilityAccess(this)) {
              return null;
          }
@@ -40,7 +40,7 @@ index b5cb564..a6387c2 100644
          final int interrogatingPid = Binder.getCallingPid();
          callback = replaceCallbackIfNeeded(callback, resolvedWindowId, interactionId,
                  interrogatingPid, interrogatingTid);
-@@ -803,6 +806,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -730,6 +733,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
          if (!mSecurityPolicy.checkAccessibilityAccess(this)) {
              return null;
          }
@@ -48,7 +48,7 @@ index b5cb564..a6387c2 100644
          final int interrogatingPid = Binder.getCallingPid();
          callback = replaceCallbackIfNeeded(callback, resolvedWindowId, interactionId,
                  interrogatingPid, interrogatingTid);
-@@ -880,6 +884,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -807,6 +811,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
          if (!mSecurityPolicy.checkAccessibilityAccess(this)) {
              return null;
          }
@@ -56,7 +56,7 @@ index b5cb564..a6387c2 100644
          final int interrogatingPid = Binder.getCallingPid();
          callback = replaceCallbackIfNeeded(callback, resolvedWindowId, interactionId,
                  interrogatingPid, interrogatingTid);
-@@ -959,6 +964,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -886,6 +891,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
          if (!mSecurityPolicy.checkAccessibilityAccess(this)) {
              return null;
          }
@@ -64,7 +64,7 @@ index b5cb564..a6387c2 100644
          final int interrogatingPid = Binder.getCallingPid();
          callback = replaceCallbackIfNeeded(callback, resolvedWindowId, interactionId,
                  interrogatingPid, interrogatingTid);
-@@ -1036,6 +1042,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -963,6 +969,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
          if (!mSecurityPolicy.checkAccessibilityAccess(this)) {
              return null;
          }
@@ -72,7 +72,7 @@ index b5cb564..a6387c2 100644
          final int interrogatingPid = Binder.getCallingPid();
          callback = replaceCallbackIfNeeded(callback, resolvedWindowId, interactionId,
                  interrogatingPid, interrogatingTid);
-@@ -1458,6 +1465,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -1385,6 +1392,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
                      interactionId);
              return;
          }
@@ -80,7 +80,7 @@ index b5cb564..a6387c2 100644
  
          final long identity = Binder.clearCallingIdentity();
          try {
-@@ -1556,6 +1564,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -1509,6 +1517,7 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
                      callback);
              return;
          }
@@ -88,9 +88,9 @@ index b5cb564..a6387c2 100644
  
          // Private virtual displays are created by the ap and is not allowed to access by other
          // aps.  We assume the contents on this display should not be captured.
-@@ -2916,4 +2925,25 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
-         setTestBrailleDisplayData_enforcePermission();
-         throw new UnsupportedOperationException();
+@@ -2946,4 +2955,25 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+         LatencyTracker.getInstance(mContext).onActionEnd(
+                 LatencyTracker.ACTION_A11Y_SERVICE_STARTUP_CLIENT_UI);
      }
 +
 +    /** ObliviOS (ADR-449): write-only Tripwire notification for accessibility screen reads. */
@@ -115,7 +115,7 @@ index b5cb564..a6387c2 100644
 +    }
  }
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index 42b53a5..d679bed 100644
+index 42b53a55d..d679bedb0 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -472,6 +472,11 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
@@ -131,36 +131,29 @@ index 42b53a5..d679bed 100644
              } catch (RemoteException e) {
                  return false;
 diff --git a/services/core/java/com/android/server/clipboard/ClipboardService.java b/services/core/java/com/android/server/clipboard/ClipboardService.java
-index 49d65c7..fb3116b 100644
+index a68a95c35..8ec5c569d 100644
 --- a/services/core/java/com/android/server/clipboard/ClipboardService.java
 +++ b/services/core/java/com/android/server/clipboard/ClipboardService.java
-@@ -694,16 +694,23 @@ public class ClipboardService extends SystemService {
-             final int intendingUserId = UserHandle.getUserId(intendingUid);
-             final int intendingDeviceId = getIntendingDeviceId(deviceId, intendingUid);
-             final boolean isDefaultIme = isDefaultIme(intendingUserId, pkg);
+@@ -792,7 +792,7 @@ public class ClipboardService extends SystemService {
+             final int intendingUserId = getIntendingUserId(callingPackage, userId);
+             final int intendingDeviceId = getIntendingDeviceId(deviceId, callingUid);
+             final boolean isDefaultIme = isDefaultIme(intendingUserId, callingPackage);
 -            if (!clipboardAccessAllowed(
--                            AppOpsManager.OP_READ_CLIPBOARD,
--                            pkg,
--                            attributionTag,
--                            intendingUid,
--                            intendingUserId,
--                            intendingDeviceId,
--                            true /* shouldNoteOp */,
--                            isDefaultIme)
--                    || isDeviceLocked(intendingUserId, deviceId)) {
 +            final boolean accessAllowed = clipboardAccessAllowed(
-+                    AppOpsManager.OP_READ_CLIPBOARD,
-+                    pkg,
-+                    attributionTag,
-+                    intendingUid,
-+                    intendingUserId,
-+                    intendingDeviceId,
-+                    true /* shouldNoteOp */,
+                     AppOpsManager.OP_READ_CLIPBOARD,
+                     callingPackage,
+                     attributionTag,
+@@ -800,8 +800,15 @@ public class ClipboardService extends SystemService {
+                     intendingUserId,
+                     intendingDeviceId,
+                     true /* shouldNoteOp */,
+-                    isDefaultIme)
+-                    || isDeviceLocked(intendingUserId, deviceId)) {
 +                    isDefaultIme);
 +            if (!accessAllowed) {
 +                // ObliviOS (ADR-449, TW-01): mAppOps.checkPackage already verified pkg ownership.
 +                if (intendingDeviceId != DEVICE_ID_INVALID) {
-+                    noteTripwireClipboard(intendingUid, pkg, true);
++                    noteTripwireClipboard(callingUid, callingPackage, true);
 +                }
 +                return null;
 +            }
@@ -168,50 +161,43 @@ index 49d65c7..fb3116b 100644
                  return null;
              }
              final ClipboardAccess.ClipboardReadPolicy readPolicy =
-@@ -714,6 +721,7 @@ public class ClipboardService extends SystemService {
+@@ -812,6 +819,7 @@ public class ClipboardService extends SystemService {
                          mAccess.getPayloadReadAccessLocked(readPolicy.readAllowed,
-                                 intendingUid, intendingUserId, intendingDeviceId);
+                                 callingUid, intendingUserId, intendingDeviceId);
                  if (readAccess == ClipboardAccess.PayloadReadAccess.DENIED) {
-+                    noteTripwireClipboard(intendingUid, pkg, true);
++                    noteTripwireClipboard(callingUid, callingPackage, true);
                      if (readPolicy.showAccessDeniedNotification) {
-                         showAccessDeniedNotificationLocked(pkg, intendingUid, intendingUserId,
+                         showAccessDeniedNotificationLocked(callingPackage, callingUid, intendingUserId,
                                  intendingDeviceId, deviceId);
-@@ -744,6 +752,7 @@ public class ClipboardService extends SystemService {
-                         isDefaultIme);
-                 notifyTextClassifierLocked(clipboard, pkg, intendingUid);
+@@ -861,6 +869,7 @@ public class ClipboardService extends SystemService {
+                         clipAccessSourceFlags);
+                 notifyTextClassifierLocked(clipboard, callingPackage, callingUid);
                  if (clipboard.primaryClip != null) {
-+                    noteTripwireClipboard(intendingUid, pkg, false);
++                    noteTripwireClipboard(callingUid, callingPackage, false);
                      scheduleWriteClipDataStatsLocked(clipboard.primaryClip,
-                             clipboard.primaryClipUid, intendingUid, wasAccessShown,
-                             isUserInitiated);
-@@ -764,16 +773,24 @@ public class ClipboardService extends SystemService {
-             final int intendingUserId = UserHandle.getUserId(intendingUid);
-             final int intendingDeviceId = getIntendingDeviceId(deviceId, intendingUid);
+                             clipboard.primaryClipUid, callingUid, wasAccessShown, isUserInitiated);
+                     scheduleAutoClear(intendingUserId, callingUid, intendingDeviceId,
+@@ -892,7 +901,7 @@ public class ClipboardService extends SystemService {
+             final int intendingUserId = getIntendingUserId(callingPackage, userId);
+             final int intendingDeviceId = getIntendingDeviceId(deviceId, callingUid);
              final boolean isDefaultIme = isDefaultIme(intendingUserId, callingPackage);
 -            if (!clipboardAccessAllowed(
--                            AppOpsManager.OP_READ_CLIPBOARD,
--                            callingPackage,
--                            attributionTag,
--                            intendingUid,
--                            intendingUserId,
--                            intendingDeviceId,
--                            false /* shouldNoteOp */,
--                            isDefaultIme)
--                    || isDeviceLocked(intendingUserId, deviceId)) {
 +            final boolean accessAllowed = clipboardAccessAllowed(
-+                    AppOpsManager.OP_READ_CLIPBOARD,
-+                    callingPackage,
-+                    attributionTag,
-+                    intendingUid,
-+                    intendingUserId,
-+                    intendingDeviceId,
-+                    false /* shouldNoteOp */,
+                     AppOpsManager.OP_READ_CLIPBOARD,
+                     callingPackage,
+                     attributionTag,
+@@ -900,8 +909,16 @@ public class ClipboardService extends SystemService {
+                     intendingUserId,
+                     intendingDeviceId,
+                     false /* shouldNoteOp */,
+-                    isDefaultIme)
+-                    || isDeviceLocked(intendingUserId, deviceId)) {
 +                    isDefaultIme);
 +            if (!accessAllowed) {
 +                // ObliviOS (ADR-449, TW-01): record background/unfocused metadata probes; foreground
 +                // TextView paste-toolbar checks pass clipboardAccessAllowed and stay uncounted here.
 +                if (intendingDeviceId != DEVICE_ID_INVALID) {
-+                    noteTripwireClipboard(intendingUid, callingPackage, true);
++                    noteTripwireClipboard(callingUid, callingPackage, true);
 +                }
 +                return null;
 +            }
@@ -219,31 +205,25 @@ index 49d65c7..fb3116b 100644
                  return null;
              }
              final boolean readAllowedForPackage = mAccess.clipboardReadAllowedForPackage(
-@@ -790,15 +807,22 @@ public class ClipboardService extends SystemService {
-             final int intendingUid = getIntendingUid(callingPackage, userId);
-             final int intendingUserId = UserHandle.getUserId(intendingUid);
-             final int intendingDeviceId = getIntendingDeviceId(deviceId, intendingUid);
+@@ -936,19 +953,26 @@ public class ClipboardService extends SystemService {
+             final int callingUid = getCallingUidFlagged(callingPackage, userId);
+             final int intendingUserId = getIntendingUserId(callingPackage, userId);
+             final int intendingDeviceId = getIntendingDeviceId(deviceId, callingUid);
 -            if (!clipboardAccessAllowed(
--                            AppOpsManager.OP_READ_CLIPBOARD,
--                            callingPackage,
--                            attributionTag,
--                            intendingUid,
--                            intendingUserId,
--                            intendingDeviceId,
--                            false)
--                    || isDeviceLocked(intendingUserId, deviceId)) {
 +            final boolean accessAllowed = clipboardAccessAllowed(
-+                    AppOpsManager.OP_READ_CLIPBOARD,
-+                    callingPackage,
-+                    attributionTag,
-+                    intendingUid,
-+                    intendingUserId,
-+                    intendingDeviceId,
+                     AppOpsManager.OP_READ_CLIPBOARD,
+                     callingPackage,
+                     attributionTag,
+                     callingUid,
+                     intendingUserId,
+                     intendingDeviceId,
+-                    false)
+-                    || isDeviceLocked(intendingUserId, deviceId)) {
 +                    false);
 +            if (!accessAllowed) {
 +                // ObliviOS (ADR-449, TW-01): record background/unfocused presence probes.
 +                if (intendingDeviceId != DEVICE_ID_INVALID) {
-+                    noteTripwireClipboard(intendingUid, callingPackage, true);
++                    noteTripwireClipboard(callingUid, callingPackage, true);
 +                }
 +                return false;
 +            }
@@ -251,7 +231,30 @@ index 49d65c7..fb3116b 100644
                  return false;
              }
              final boolean readAllowedForPackage = mAccess.clipboardReadAllowedForPackage(
-@@ -1930,4 +1954,19 @@ public class ClipboardService extends SystemService {
+-                    callingPackage, intendingUid, intendingUserId,
++                    callingPackage, callingUid, intendingUserId,
+                     isDefaultIme(intendingUserId, callingPackage));
+             synchronized (mLock) {
+                 Clipboard clipboard = getClipboardLocked(intendingUserId, intendingDeviceId);
+@@ -958,7 +982,7 @@ public class ClipboardService extends SystemService {
+                 if (android.app.dataleakprevention.flags.Flags.enableDataLeakPrevention()
+                         && clipboard != null && clipboard.primaryClip != null
+                         && clipboard.mDataLeakPreventionCheckOnReadRequired
+-                        && mAccess.getPayloadReadAccessLocked(readAllowedForPackage, intendingUid,
++                        && mAccess.getPayloadReadAccessLocked(readAllowedForPackage, callingUid,
+                                 intendingUserId, intendingDeviceId)
+                                 != ClipboardAccess.PayloadReadAccess.DENIED
+                         && !mDlpmInternal.precheckClipboardReadAction(
+@@ -969,7 +993,7 @@ public class ClipboardService extends SystemService {
+                                 shouldSuppressAccessNotificationForUidLocked(callingUid))) {
+                     return false;
+                 }
+-                return mAccess.hasPrimaryClipLocked(readAllowedForPackage, intendingUid,
++                return mAccess.hasPrimaryClipLocked(readAllowedForPackage, callingUid,
+                         intendingUserId, intendingDeviceId);
+             }
+         }
+@@ -2246,4 +2270,19 @@ public class ClipboardService extends SystemService {
          }
          return uid;
      }
@@ -272,10 +275,10 @@ index 49d65c7..fb3116b 100644
 +    }
  }
 diff --git a/services/core/java/com/android/server/pm/ComputerEngine.java b/services/core/java/com/android/server/pm/ComputerEngine.java
-index 68a6b1f..0fa7ffe 100644
+index d8f06d4a3..ff51ded53 100644
 --- a/services/core/java/com/android/server/pm/ComputerEngine.java
 +++ b/services/core/java/com/android/server/pm/ComputerEngine.java
-@@ -527,6 +527,13 @@ public class ComputerEngine implements Computer {
+@@ -562,6 +562,13 @@ public class ComputerEngine implements Computer {
              }
          }
  
@@ -289,7 +292,7 @@ index 68a6b1f..0fa7ffe 100644
          flags = updateFlagsForResolve(flags, userId, filterCallingUid, resolveForStart,
                  comp != null || pkgName != null /*onlyExposedExplicitly*/,
                  isImplicitImageCaptureIntentAndNotSetByDpc(intent, userId, resolvedType,
-@@ -1713,6 +1720,7 @@ public class ComputerEngine implements Computer {
+@@ -1768,6 +1775,7 @@ public class ComputerEngine implements Computer {
  
          Slog.i(TAG, "getInstalledPackages: callingUid=" + callingUid + " flags=" + flags
                 + " updatedFlags=" + updatedFlags + " userId=" + userId);
@@ -297,8 +300,8 @@ index 68a6b1f..0fa7ffe 100644
  
          return getInstalledPackagesBody(updatedFlags, userId, callingUid);
      }
-@@ -4736,6 +4744,9 @@ public class ComputerEngine implements Computer {
-                     false /* checkShell */,
+@@ -4910,6 +4918,9 @@ public class ComputerEngine implements Computer {
+                     false /* requirePermissionWhenSameUser */,
                      "get installed application info");
          }
 +        if (Binder.getCallingUid() == callingUid) {
@@ -307,7 +310,7 @@ index 68a6b1f..0fa7ffe 100644
  
          ArrayList<ApplicationInfo> list;
          final ArrayMap<String, ? extends PackageStateInternal> packageStates =
-@@ -6022,4 +6033,31 @@ public class ComputerEngine implements Computer {
+@@ -6271,4 +6282,31 @@ public class ComputerEngine implements Computer {
      public UserInfo[] getUserInfos() {
          return mInjector.getUserManagerInternal().getUserInfos();
      }

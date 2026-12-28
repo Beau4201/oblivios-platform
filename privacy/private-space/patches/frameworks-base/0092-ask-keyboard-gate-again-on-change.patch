@@ -13,10 +13,10 @@ Same pattern: the accessibility input method sessions have their own test of the
  1 file changed, 42 insertions(+), 6 deletions(-)
 
 diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
-index 5e15330..1b34b2c 100644
+index f5f152cdd..e1a9d62e6 100644
 --- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
 +++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
-@@ -794,6 +794,11 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -670,6 +670,11 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
      @GuardedBy("ImfLock.class")
      private void onSecureSettingsChangedLocked(@NonNull String key, @UserIdInt int userId) {
          switch (key) {
@@ -28,7 +28,7 @@ index 5e15330..1b34b2c 100644
              case Settings.Secure.ACCESSIBILITY_SOFT_KEYBOARD_MODE: {
                  final int accessibilitySoftKeyboardSetting = Settings.Secure.getIntForUser(
                          mContext.getContentResolver(),
-@@ -1704,6 +1709,8 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -1557,6 +1562,8 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
                  SecureSettingsChangeCallback.register(mHandler, mContext.getContentResolver(),
                          new String[] {
                                  Settings.Secure.ACCESSIBILITY_SOFT_KEYBOARD_MODE,
@@ -37,7 +37,7 @@ index 5e15330..1b34b2c 100644
                                  Settings.Secure.DEFAULT_INPUT_METHOD,
                                  Settings.Secure.ENABLED_INPUT_METHODS,
                                  Settings.Secure.SELECTED_INPUT_METHOD_SUBTYPE,
-@@ -2740,13 +2747,34 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -2654,13 +2661,34 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
          }
          final long identity = Binder.clearCallingIdentity();
          try {
@@ -74,8 +74,8 @@ index 5e15330..1b34b2c 100644
      /**
       * ObliviOS (ADR-462): whether the client runs in a Private Space that is closed to
       * the accessibility services of the main user (the switch of PS-16). Reads the cached value
-@@ -6007,8 +6035,14 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
-             boolean setSubtypeOnly, @UserIdInt int userId) {
+@@ -5991,8 +6019,14 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+             boolean setSubtypeOnly, @UserIdInt int userId, boolean fromImeSwitcherMenu) {
          final InputMethodSettings settings = InputMethodSettingsRepository.get(userId);
          final var bindingController = getInputMethodBindingController(userId);
 -        settings.saveCurrentInputMethodAndSubtypeToHistory(bindingController.getSelectedImeId(),
@@ -91,7 +91,7 @@ index 5e15330..1b34b2c 100644
  
          // Set Subtype here
          final int newSubtypeHashcode;
-@@ -6029,11 +6063,13 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -6013,11 +6047,13 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
                  newSubtype = bindingController.getCurrentInputMethodSubtype();
              }
          }

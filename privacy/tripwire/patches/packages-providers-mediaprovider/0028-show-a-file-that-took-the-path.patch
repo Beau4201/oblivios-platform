@@ -88,11 +88,11 @@ index 7fa3f2c..898d7b5 100644
          if (identity == null) {
              return null;
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index 8769025..64cd33e 100644
+index a69b52b..ffc44b9 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -1193,8 +1193,10 @@ public class MediaProvider extends ContentProvider {
-                     newRow.getId());
+@@ -1205,8 +1205,10 @@ public class MediaProvider extends ContentProvider {
+             handleUpdatedRowForFuse(helper, oldRow, newRow);
              handleOwnerPackageNameChange(oldRow.getPath(), oldRow.getOwnerPackageName(),
                      newRow.getOwnerPackageName());
 -            // ObliviOS (ADR-520): a rename or a move of the decoy photo is followed
@@ -103,7 +103,7 @@ index 8769025..64cd33e 100644
                  helper.postBackground(() -> mTripwireBait.rowChanged(oldRow.getId()));
              }
              acceptWithExpansion(helper::notifyUpdate, oldRow.getVolumeName(), oldRow.getId(),
-@@ -7193,7 +7195,7 @@ public class MediaProvider extends ContentProvider {
+@@ -7385,7 +7387,7 @@ public class MediaProvider extends ContentProvider {
  
          // ObliviOS (ADR-472): the decoy photo of Tripwire is not in what another app is answered
          String bait = TripwireBait.path();
@@ -112,7 +112,7 @@ index 8769025..64cd33e 100644
              switch (match) {
                  case IMAGES_MEDIA:
                  case IMAGES_MEDIA_ID:
-@@ -7208,7 +7210,10 @@ public class MediaProvider extends ContentProvider {
+@@ -7400,7 +7402,10 @@ public class MediaProvider extends ContentProvider {
                  case DOWNLOADS:
                  case DOWNLOADS_ID:
                      if (mTripwireBait.isHiddenFrom(mCallingIdentity.get().uid)) {
@@ -372,10 +372,10 @@ index e6b85c0..50b93b0 100644
      }
  
 diff --git a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
-index 8167662..6b86bec 100644
+index 7247893..e79fbf9 100644
 --- a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
 +++ b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
-@@ -791,10 +791,10 @@ public class ExternalDbFacade {
+@@ -848,10 +848,10 @@ public class ExternalDbFacade {
          if (bait != null) {
              qb.appendWhereStandalone(
                      MediaColumns.DATA + " IS NOT " + DatabaseUtils.sqlEscapeString(bait));

@@ -46,7 +46,7 @@ its icons. It now listens for the start of a drag and closes, as the stock
 icon menu does, and its view is removed when the drag ends.
 ---
  res/layout/category_group_icon.xml            |   8 +
- res/values/oblivios_app_drawer.xml         |  36 ++
+ res/values/oblivios_app_drawer.xml            |  36 ++
  .../launcher3/AbstractFloatingView.java       |   5 +-
  .../launcher3/allapps/AllAppsGridAdapter.java |  16 +-
  .../allapps/AlphabeticalAppsList.java         |  58 ++-
@@ -65,7 +65,7 @@ icon menu does, and its view is removed when the drag ends.
 
 diff --git a/res/layout/category_group_icon.xml b/res/layout/category_group_icon.xml
 new file mode 100644
-index 0000000..27e0d62
+index 0000000..3136877
 --- /dev/null
 +++ b/res/layout/category_group_icon.xml
 @@ -0,0 +1,8 @@
@@ -79,7 +79,7 @@ index 0000000..27e0d62
 +    launcher:iconSizeOverride="@dimen/app_group_sheet_icon_size" />
 diff --git a/res/values/oblivios_app_drawer.xml b/res/values/oblivios_app_drawer.xml
 new file mode 100644
-index 0000000..0a61c44
+index 0000000..098b3fd
 --- /dev/null
 +++ b/res/values/oblivios_app_drawer.xml
 @@ -0,0 +1,36 @@
@@ -120,7 +120,7 @@ index 0000000..0a61c44
 +    <dimen name="app_group_sheet_blur">22dp</dimen>
 +</resources>
 diff --git a/src/com/android/launcher3/AbstractFloatingView.java b/src/com/android/launcher3/AbstractFloatingView.java
-index 4fd4095..fdb63ad 100644
+index ff46002..f5324e0 100644
 --- a/src/com/android/launcher3/AbstractFloatingView.java
 +++ b/src/com/android/launcher3/AbstractFloatingView.java
 @@ -68,6 +68,7 @@ public abstract class AbstractFloatingView extends LinearLayout implements Touch
@@ -150,10 +150,10 @@ index 4fd4095..fdb63ad 100644
      // Type of popups which should be kept open during launcher rebind
      public static final int TYPE_REBIND_SAFE = TYPE_WIDGETS_BOTTOM_SHEET
 diff --git a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
-index 64bc046..a24ea47 100644
+index 705b1fb..67ed22b 100644
 --- a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
 +++ b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
-@@ -125,6 +125,12 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+@@ -151,6 +151,12 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
          @Override
          public int getColumnCountForAccessibility(RecyclerView.Recycler recycler,
                  RecyclerView.State state) {
@@ -166,7 +166,7 @@ index 64bc046..a24ea47 100644
              return mAppsPerRow;
          }
  
-@@ -157,7 +163,9 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+@@ -183,7 +189,9 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
              adapterPosition = Math.max(adapterPosition, items.size() - 1);
              int extraRows = 0;
              for (int i = 0; i <= adapterPosition && i < items.size(); i++) {
@@ -177,7 +177,7 @@ index 64bc046..a24ea47 100644
                      extraRows++;
                  }
              }
-@@ -176,7 +184,8 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+@@ -202,7 +210,8 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
          protected int incrementTotalHeight(Adapter adapter, int position, int heightUntilLastPos) {
              AllAppsGridAdapter.AdapterItem item = mApps.getAdapterItems().get(position);
              // only account for the first icon in the row since they are the same size within a row
@@ -187,7 +187,7 @@ index 64bc046..a24ea47 100644
                      ? heightUntilLastPos
                      : (heightUntilLastPos + mCachedSizes.get(item.viewType));
          }
-@@ -212,6 +221,9 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+@@ -238,6 +247,9 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
                  return totalSpans;
              }
              int viewType = items.get(position).viewType;
@@ -198,7 +198,7 @@ index 64bc046..a24ea47 100644
                  return totalSpans / mAppsPerRow;
              } else {
 diff --git a/src/com/android/launcher3/allapps/AlphabeticalAppsList.java b/src/com/android/launcher3/allapps/AlphabeticalAppsList.java
-index 33dc0cf..825806d 100644
+index 3d1963c..c8beb78 100644
 --- a/src/com/android/launcher3/allapps/AlphabeticalAppsList.java
 +++ b/src/com/android/launcher3/allapps/AlphabeticalAppsList.java
 @@ -27,6 +27,9 @@ import static com.android.launcher3.logging.StatsLogManager.LauncherEvent.LAUNCH
@@ -222,8 +222,8 @@ index 33dc0cf..825806d 100644
 +import com.android.launcher3.allapps.category.CategoryGroups;
  import com.android.launcher3.model.data.AppInfo;
  import com.android.launcher3.model.data.ItemInfo;
- import com.android.launcher3.util.LabelComparator;
-@@ -46,6 +52,7 @@ import com.android.launcher3.views.ActivityContext;
+ import com.android.launcher3.testing.shared.TestProtocol;
+@@ -47,6 +53,7 @@ import com.android.launcher3.views.ActivityContext;
  
  import java.io.PrintWriter;
  import java.util.ArrayList;
@@ -231,7 +231,7 @@ index 33dc0cf..825806d 100644
  import java.util.List;
  import java.util.Locale;
  import java.util.Map;
-@@ -67,6 +74,10 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
+@@ -68,6 +75,10 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
  
      private final PrivateProfileManager mPrivateProviderManager;
  
@@ -242,7 +242,7 @@ index 33dc0cf..825806d 100644
      /**
       * Info about a fast scroller section, depending if sections are merged, the fast scroller
       * sections will not be the same set as the section headers.
-@@ -314,7 +325,9 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
+@@ -332,7 +343,9 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
                                      R.string.work_profile_edu_section), 0));
                      Log.d(TAG, "Adding FastScrollSection for work edu card.");
                  }
@@ -253,7 +253,7 @@ index 33dc0cf..825806d 100644
              }
              if (Flags.enablePrivateSpace()) {
                  position = addPrivateSpaceItems(position);
-@@ -344,6 +357,15 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
+@@ -362,6 +375,15 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
                          || BaseAllAppsAdapter.isPrivateSpaceHeaderView(item.viewType)
                          || BaseAllAppsAdapter.isPrivateSpaceSysAppsDividerView(item.viewType)) {
                      numAppsInSection = 0;
@@ -269,7 +269,7 @@ index 33dc0cf..825806d 100644
                  } else if (BaseAllAppsAdapter.isIconViewType(item.viewType)) {
                      if (numAppsInSection % mNumAppsPerRowAllApps == 0) {
                          numAppsInRow = 0;
-@@ -454,6 +476,40 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
+@@ -486,6 +508,40 @@ public class AlphabeticalAppsList implements AllAppsStore.OnUpdateListener {
          return position;
      }
  
@@ -311,19 +311,19 @@ index 33dc0cf..825806d 100644
          String lastSectionName = null;
          boolean hasPrivateApps = false;
 diff --git a/src/com/android/launcher3/allapps/BaseAllAppsAdapter.java b/src/com/android/launcher3/allapps/BaseAllAppsAdapter.java
-index 54d42d1..b64e306 100644
+index 53c0f36..e77c1f1 100644
 --- a/src/com/android/launcher3/allapps/BaseAllAppsAdapter.java
 +++ b/src/com/android/launcher3/allapps/BaseAllAppsAdapter.java
-@@ -40,6 +40,8 @@ import androidx.recyclerview.widget.RecyclerView;
- 
- import com.android.launcher3.BubbleTextView;
+@@ -42,6 +42,8 @@ import com.android.launcher3.BubbleTextView;
+ import com.android.launcher3.Flags;
+ import com.android.launcher3.InvariantDeviceProfile;
  import com.android.launcher3.R;
 +import com.android.launcher3.allapps.category.CategoryGroupItem;
 +import com.android.launcher3.allapps.category.CategoryGroupView;
  import com.android.launcher3.allapps.search.SearchAdapterProvider;
  import com.android.launcher3.model.data.AppInfo;
  import com.android.launcher3.popup.PopupContainerWithArrow;
-@@ -68,7 +70,12 @@ public abstract class BaseAllAppsAdapter
+@@ -71,7 +73,12 @@ public abstract class BaseAllAppsAdapter
      public static final int VIEW_TYPE_BOTTOM_VIEW_TO_SCROLL_TO = 1 << 8;
      public static final int VIEW_TYPE_PRIVATE_SPACE_APP_ICON = 1 << 9;
      public static final int VIEW_TYPE_PRIVATE_SPACE_RESULT = 1 << 10;
@@ -337,7 +337,7 @@ index 54d42d1..b64e306 100644
  
      // Common view type masks
      public static final int VIEW_TYPE_MASK_DIVIDER = VIEW_TYPE_ALL_APPS_DIVIDER;
-@@ -244,6 +251,8 @@ public abstract class BaseAllAppsAdapter
+@@ -247,6 +254,8 @@ public abstract class BaseAllAppsAdapter
                      return true;
                  });
                  return new ViewHolder(icon);
@@ -346,7 +346,7 @@ index 54d42d1..b64e306 100644
              case VIEW_TYPE_EMPTY_SEARCH:
                  return new ViewHolder(mLayoutInflater.inflate(R.layout.all_apps_empty_search,
                          parent, false));
-@@ -314,6 +323,13 @@ public abstract class BaseAllAppsAdapter
+@@ -321,6 +330,13 @@ public abstract class BaseAllAppsAdapter
                  }
                  break;
              }
@@ -361,7 +361,7 @@ index 54d42d1..b64e306 100644
                  AppInfo info = mApps.getAdapterItems().get(position).itemInfo;
                  if (info != null) {
 diff --git a/src/com/android/launcher3/allapps/category/AppGrouper.kt b/src/com/android/launcher3/allapps/category/AppGrouper.kt
-index b203135..3197373 100644
+index aeb21b5..e94db16 100644
 --- a/src/com/android/launcher3/allapps/category/AppGrouper.kt
 +++ b/src/com/android/launcher3/allapps/category/AppGrouper.kt
 @@ -28,6 +28,7 @@ enum class AppGroup {
@@ -433,7 +433,7 @@ index b203135..3197373 100644
  }
 diff --git a/src/com/android/launcher3/allapps/category/CategoryGroupSheet.kt b/src/com/android/launcher3/allapps/category/CategoryGroupSheet.kt
 new file mode 100644
-index 0000000..3f1d235
+index 0000000..cd764b2
 --- /dev/null
 +++ b/src/com/android/launcher3/allapps/category/CategoryGroupSheet.kt
 @@ -0,0 +1,343 @@
@@ -782,7 +782,7 @@ index 0000000..3f1d235
 +}
 diff --git a/src/com/android/launcher3/allapps/category/CategoryGroupView.kt b/src/com/android/launcher3/allapps/category/CategoryGroupView.kt
 new file mode 100644
-index 0000000..5af862a
+index 0000000..8d14f60
 --- /dev/null
 +++ b/src/com/android/launcher3/allapps/category/CategoryGroupView.kt
 @@ -0,0 +1,178 @@
@@ -966,7 +966,7 @@ index 0000000..5af862a
 +}
 diff --git a/src/com/android/launcher3/allapps/category/CategoryGroups.kt b/src/com/android/launcher3/allapps/category/CategoryGroups.kt
 new file mode 100644
-index 0000000..a71d0b6
+index 0000000..28c2c86
 --- /dev/null
 +++ b/src/com/android/launcher3/allapps/category/CategoryGroups.kt
 @@ -0,0 +1,81 @@
@@ -1052,7 +1052,7 @@ index 0000000..a71d0b6
 +    }
 +}
 diff --git a/tests/multivalentTests/src/com/android/launcher3/allapps/category/AppGrouperTest.kt b/tests/multivalentTests/src/com/android/launcher3/allapps/category/AppGrouperTest.kt
-index 43fc066..9301214 100644
+index b0c0a11..82ab479 100644
 --- a/tests/multivalentTests/src/com/android/launcher3/allapps/category/AppGrouperTest.kt
 +++ b/tests/multivalentTests/src/com/android/launcher3/allapps/category/AppGrouperTest.kt
 @@ -25,7 +25,7 @@ class AppGrouperTest {
@@ -1136,5 +1136,5 @@ index 43fc066..9301214 100644
      fun noAppIsLostOrDuplicated() {
          val categories = intArrayOf(-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 42)
 -- 
-2.56.0
+2.47.3
 

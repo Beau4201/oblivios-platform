@@ -10,10 +10,10 @@ Replace the non-nested process-wide sVmPolicy mask toggle in getAndDisableCreden
  1 file changed, 28 insertions(+), 14 deletions(-)
 
 diff --git a/core/java/android/os/StrictMode.java b/core/java/android/os/StrictMode.java
-index ce2fe4d..e521f98 100644
+index 032cb5c67..80fca0ac0 100644
 --- a/core/java/android/os/StrictMode.java
 +++ b/core/java/android/os/StrictMode.java
-@@ -1692,6 +1692,11 @@ public final class StrictMode {
+@@ -1781,6 +1781,11 @@ public final class StrictMode {
                          sVmPolicy.mCallbackExecutor);
      }
  
@@ -25,9 +25,9 @@ index ce2fe4d..e521f98 100644
      /**
       * Disable the detection of the access to filesystem paths stored in credential protected
       * storage areas while the user is locked. Used by the system server to disable the
-@@ -1701,17 +1706,16 @@ public final class StrictMode {
-      * @hide
+@@ -1789,17 +1794,16 @@ public final class StrictMode {
       */
+     @Hide
      public static boolean getAndDisableCredentialProtectedWhileLocked() {
 -        synchronized (StrictMode.class) {
 -            final boolean previouslyEnabled =
@@ -52,9 +52,9 @@ index ce2fe4d..e521f98 100644
      }
  
      /**
-@@ -1721,6 +1725,12 @@ public final class StrictMode {
-      * @hide
+@@ -1808,6 +1812,12 @@ public final class StrictMode {
       */
+     @Hide
      public static void enableCredentialProtectedWhileLocked() {
 +        // ObliviOS (ADR-462): clear this thread's suppression if active; otherwise enable the VM
 +        // policy bit for callers that turn detection on directly
@@ -65,7 +65,7 @@ index ce2fe4d..e521f98 100644
          synchronized (StrictMode.class) {
              sVmPolicy =
                      new VmPolicy(
-@@ -2252,6 +2262,8 @@ public final class StrictMode {
+@@ -2338,6 +2348,8 @@ public final class StrictMode {
       * @param policy the policy to put into place
       */
      public static void setVmPolicy(final VmPolicy policy) {
@@ -74,9 +74,9 @@ index ce2fe4d..e521f98 100644
          synchronized (StrictMode.class) {
              sVmPolicy = policy;
              setCloseGuardEnabled(vmClosableObjectLeaksEnabled());
-@@ -2466,7 +2478,9 @@ public final class StrictMode {
-      * @hide
+@@ -2576,7 +2588,9 @@ public final class StrictMode {
       */
+     @Hide
      public static boolean vmCredentialProtectedWhileLockedEnabled() {
 -        return (sVmPolicy.mask & DETECT_VM_CREDENTIAL_PROTECTED_WHILE_LOCKED) != 0;
 +        // ObliviOS (ADR-462): honor per-thread suppression for locked-user removal cleanup
@@ -85,9 +85,9 @@ index ce2fe4d..e521f98 100644
      }
  
      /**
-@@ -2723,9 +2737,9 @@ public final class StrictMode {
+@@ -2850,9 +2864,9 @@ public final class StrictMode {
  
-     /** @hide */
+     @Hide
      private static void onCredentialProtectedPathAccess(String path, int userId) {
 -        // ObliviOS (ADR-462): getAndDisableCredentialProtectedWhileLocked() only clears the policy mask,
 -        // and the BlockGuard hook stays installed; without this the system server reported its own
@@ -100,3 +100,4 @@ index ce2fe4d..e521f98 100644
          }
 -- 
 2.47.3
+

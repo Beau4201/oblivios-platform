@@ -17,10 +17,10 @@ Same pattern: the accessibility input method sessions of a space are closed alre
  create mode 100644 services/tests/InputMethodSystemServerTests/src/com/android/server/inputmethod/PrivateSpaceKeyboardGateTest.java
 
 diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
-index e6f77d2..294fe26 100644
+index e660e9493..d4d19c665 100644
 --- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
 +++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
-@@ -400,6 +400,14 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -395,6 +395,14 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
      final WindowManagerInternal mWindowManagerInternal;
      private final ActivityManagerInternal mActivityManagerInternal;
      final PackageManagerInternal mPackageManagerInternal;
@@ -34,8 +34,8 @@ index e6f77d2..294fe26 100644
 +            new android.util.SparseBooleanArray();
      final InputManagerInternal mInputManagerInternal;
      final ImePlatformCompatUtils mImePlatformCompatUtils;
-     @SharedByAllUsersField
-@@ -2257,6 +2265,15 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+ 
+@@ -2163,6 +2171,15 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
                  visibilityStateComputer.computeImeDisplayId(cs.mSelfReportedDisplayId);
          bindingController.setSelectedDisplayId(imeDisplayId);
  
@@ -51,7 +51,7 @@ index e6f77d2..294fe26 100644
          // Potentially override the selected input method if the new display belongs to a virtual
          // device with a custom IME.
          String selectedImeId = bindingController.getSelectedImeId();
-@@ -2283,6 +2300,21 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -2199,6 +2216,21 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
              return InputBindResult.NO_IME;
          }
  
@@ -73,7 +73,7 @@ index e6f77d2..294fe26 100644
          // If configured, we want to avoid starting up the IME if it is not supposed to be showing
          if (shouldPreventImeStartupLocked(selectedImeId, startInputFlags,
                  unverifiedTargetSdkVersion, userId, editorInfo)) {
-@@ -2743,6 +2775,61 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+@@ -2657,6 +2689,61 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
          return !allowed;
      }
  
@@ -137,7 +137,7 @@ index e6f77d2..294fe26 100644
       *
 diff --git a/services/core/java/com/android/server/inputmethod/PrivateSpaceKeyboardGate.java b/services/core/java/com/android/server/inputmethod/PrivateSpaceKeyboardGate.java
 new file mode 100644
-index 0000000..5c3dc78
+index 000000000..5c3dc7860
 --- /dev/null
 +++ b/services/core/java/com/android/server/inputmethod/PrivateSpaceKeyboardGate.java
 @@ -0,0 +1,51 @@
@@ -194,7 +194,7 @@ index 0000000..5c3dc78
 +}
 diff --git a/services/tests/InputMethodSystemServerTests/src/com/android/server/inputmethod/PrivateSpaceKeyboardGateTest.java b/services/tests/InputMethodSystemServerTests/src/com/android/server/inputmethod/PrivateSpaceKeyboardGateTest.java
 new file mode 100644
-index 0000000..35045f3
+index 000000000..35045f3d2
 --- /dev/null
 +++ b/services/tests/InputMethodSystemServerTests/src/com/android/server/inputmethod/PrivateSpaceKeyboardGateTest.java
 @@ -0,0 +1,49 @@

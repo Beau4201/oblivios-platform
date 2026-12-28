@@ -15,10 +15,10 @@ Same pattern: the accessibility tree of these windows is withheld by the launche
  3 files changed, 93 insertions(+), 2 deletions(-)
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-index 7ac8005..e94d9c1 100644
+index 6aaf8d641..25a34b4b0 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-@@ -1150,6 +1150,11 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -1071,6 +1071,11 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
                      mSystemSupport::isClosedPrivateSpaceVisible)) {
                  return false;
              }
@@ -30,7 +30,7 @@ index 7ac8005..e94d9c1 100644
              return mSystemActionPerformer.performSystemAction(action);
          } finally {
              Binder.restoreCallingIdentity(identity);
-@@ -1484,10 +1489,18 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -1405,10 +1410,18 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
              final int resolvedWindowId = resolveAccessibilityWindowIdLocked(accessibilityWindowId);
              // ObliviOS (PS-16): a window of a Private Space is an invalid window for a service
              final boolean privateSpaceBlocked;
@@ -48,9 +48,9 @@ index 7ac8005..e94d9c1 100644
 +                    .isLauncherWindowOfOpenSpace(windowToken, blockedUsers);
 +            RemoteAccessibilityConnection connection = privateSpaceBlocked || drawsSpace ? null
                      : mA11yWindowManager.getConnectionLocked(
-                             mSystemSupport.getCurrentUserIdLocked(), resolvedWindowId);
+                             resolveCallingUserId(), resolvedWindowId);
              if (connection == null) {
-@@ -1547,6 +1560,16 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -1494,6 +1507,16 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
          }
      }
  
@@ -68,10 +68,10 @@ index 7ac8005..e94d9c1 100644
      @Override
      public void takeScreenshot(int displayId, RemoteCallback callback) {
 diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-index d9668b8..9f69327 100644
+index 957bb0edc..f7e781f88 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-@@ -1182,6 +1182,16 @@ public abstract class WindowManagerInternal {
+@@ -1232,6 +1232,16 @@ public abstract class WindowManagerInternal {
       */
      public abstract boolean isWindowOfUsers(IBinder token, int[] userIds);
  
@@ -89,10 +89,10 @@ index d9668b8..9f69327 100644
       * ObliviOS (PS-25): sets whether third-party accessibility overlays must be hidden while a
       * Private Space window is visible.
 diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
-index 5f4fea5..9c7bd65 100644
+index 2875cd909..9dde07454 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerService.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerService.java
-@@ -9603,16 +9603,21 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -9937,16 +9937,21 @@ public class WindowManagerService extends IWindowManager.Stub
          @Override
          public SurfaceControl[] copyWindowSurfacesOfUsers(int displayId, int[] userIds) {
              final ArrayList<SurfaceControl> copies = new ArrayList<>();
@@ -114,7 +114,7 @@ index 5f4fea5..9c7bd65 100644
                              || (isKeyboardWindow(w) && isImeInputTargetOfUsers(userIds)))) {
                          copies.add(new SurfaceControl(surface, "PrivateSpaceA11yExclude"));
                      }
-@@ -9623,7 +9628,8 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -9957,7 +9962,8 @@ public class WindowManagerService extends IWindowManager.Stub
                  displayContent.forAllActivities(activity -> {
                      final SurfaceControl surface = activity.getSurfaceControl();
                      if (surface != null && surface.isValid()
@@ -124,7 +124,7 @@ index 5f4fea5..9c7bd65 100644
                          copies.add(new SurfaceControl(surface, "PrivateSpaceA11yExclude"));
                      }
                  });
-@@ -9637,6 +9643,58 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -9971,6 +9977,58 @@ public class WindowManagerService extends IWindowManager.Stub
              return copies.toArray(new SurfaceControl[0]);
          }
  

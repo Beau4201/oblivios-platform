@@ -32,15 +32,15 @@ Tests: permissionStateOfAUserThatGoesIsThatOfAMissingApp and
 sensitivityOfAUserThatGoesIsThatOfAMissingApp of PermissionAppWalkTest, kept
 in the patch package.
 ---
- .../permission/data/PermStateLiveData.kt      | 15 ++++++++---
+ .../permission/data/PermStateLiveData.kt      | 13 ++++++++--
  .../data/UserSensitivityLiveData.kt           | 25 +++++++++++++------
- 2 files changed, 29 insertions(+), 11 deletions(-)
+ 2 files changed, 28 insertions(+), 10 deletions(-)
 
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/PermStateLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/PermStateLiveData.kt
-index 8f656da..921cfa2 100644
+index b1164a8..9124663 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/PermStateLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/PermStateLiveData.kt
-@@ -49,12 +49,14 @@ private constructor(
+@@ -48,12 +48,14 @@ private constructor(
      SmartAsyncMediatorLiveData<Map<String, PermState>>(),
      PermissionListenerMultiplexer.PermissionChangeCallback {
  
@@ -56,7 +56,7 @@ index 8f656da..921cfa2 100644
      private val packageInfoLiveData = LightPackageInfoLiveData[packageName, user, deviceId]
      private val groupLiveData = PermGroupLiveData[permGroupName]
  
-@@ -81,7 +83,14 @@ private constructor(
+@@ -80,7 +82,14 @@ private constructor(
  
          val packageInfo = packageInfoLiveData.value
          val permissionGroup = groupLiveData.value
@@ -72,15 +72,6 @@ index 8f656da..921cfa2 100644
              invalidateSingle(KotlinUtils.Quadruple(packageName, permGroupName, user, deviceId))
              postValue(null)
              return
-@@ -91,7 +100,7 @@ private constructor(
-             permissionGroup.permissionInfos[permissionName]?.let { permInfo ->
-                 val packageFlags = packageInfo.requestedPermissionsFlags[index]
-                 val permFlags =
--                    context.packageManager.getPermissionFlags(permInfo.name, packageName, user)
-+                    packageManager.getPermissionFlags(permInfo.name, packageName, user)
-                 val granted =
-                     packageFlags and PackageInfo.REQUESTED_PERMISSION_GRANTED != 0 &&
-                         permFlags and PackageManager.FLAG_PERMISSION_REVOKED_COMPAT == 0
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/UserSensitivityLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/UserSensitivityLiveData.kt
 index 858d0d7..d355f0f 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/UserSensitivityLiveData.kt

@@ -15,7 +15,6 @@ Subject: [PATCH] app-profiles: add AppProfilesService, AIDL, permissions and
  data/etc/com.android.launcher3.xml            |   2 +
  data/etc/com.android.settings.xml             |   2 +
  data/etc/com.android.systemui.xml             |   1 +
- data/etc/privapp-permissions-platform.xml     |   2 +
  .../appprofiles/AppProfilesController.java    | 298 ++++++++
  .../appprofiles/AppProfilesInternal.java      |  21 +
  .../appprofiles/AppProfilesService.java       | 640 ++++++++++++++++++
@@ -23,7 +22,7 @@ Subject: [PATCH] app-profiles: add AppProfilesService, AIDL, permissions and
  .../server/appprofiles/SlotAllocator.java     |  83 +++
  .../java/com/android/server/SystemServer.java |   5 +
  .../AppProfilesControllerTest.java            | 361 ++++++++++
- 18 files changed, 2175 insertions(+)
+ 17 files changed, 2173 insertions(+)
  create mode 100644 core/java/android/app/appprofiles/AppProfileInfo.aidl
  create mode 100644 core/java/android/app/appprofiles/AppProfileInfo.java
  create mode 100644 core/java/android/app/appprofiles/IAppProfilesService.aidl
@@ -38,7 +37,7 @@ Subject: [PATCH] app-profiles: add AppProfilesService, AIDL, permissions and
 
 diff --git a/core/java/android/app/appprofiles/AppProfileInfo.aidl b/core/java/android/app/appprofiles/AppProfileInfo.aidl
 new file mode 100644
-index 0000000..28f0049
+index 000000000..28f00498c
 --- /dev/null
 +++ b/core/java/android/app/appprofiles/AppProfileInfo.aidl
 @@ -0,0 +1,7 @@
@@ -51,7 +50,7 @@ index 0000000..28f0049
 +parcelable AppProfileInfo;
 diff --git a/core/java/android/app/appprofiles/AppProfileInfo.java b/core/java/android/app/appprofiles/AppProfileInfo.java
 new file mode 100644
-index 0000000..8d48f30
+index 000000000..8d48f3045
 --- /dev/null
 +++ b/core/java/android/app/appprofiles/AppProfileInfo.java
 @@ -0,0 +1,68 @@
@@ -125,7 +124,7 @@ index 0000000..8d48f30
 +}
 diff --git a/core/java/android/app/appprofiles/IAppProfilesService.aidl b/core/java/android/app/appprofiles/IAppProfilesService.aidl
 new file mode 100644
-index 0000000..2487cdc
+index 000000000..2487cdc93
 --- /dev/null
 +++ b/core/java/android/app/appprofiles/IAppProfilesService.aidl
 @@ -0,0 +1,44 @@
@@ -175,7 +174,7 @@ index 0000000..2487cdc
 +}
 diff --git a/core/java/android/app/appprofiles/SlotInfo.aidl b/core/java/android/app/appprofiles/SlotInfo.aidl
 new file mode 100644
-index 0000000..a4ca897
+index 000000000..a4ca8973b
 --- /dev/null
 +++ b/core/java/android/app/appprofiles/SlotInfo.aidl
 @@ -0,0 +1,7 @@
@@ -188,7 +187,7 @@ index 0000000..a4ca897
 +parcelable SlotInfo;
 diff --git a/core/java/android/app/appprofiles/SlotInfo.java b/core/java/android/app/appprofiles/SlotInfo.java
 new file mode 100644
-index 0000000..4c5210c
+index 000000000..4c5210ccc
 --- /dev/null
 +++ b/core/java/android/app/appprofiles/SlotInfo.java
 @@ -0,0 +1,59 @@
@@ -252,10 +251,10 @@ index 0000000..4c5210c
 +    };
 +}
 diff --git a/core/res/AndroidManifest.xml b/core/res/AndroidManifest.xml
-index 8765222..7ed11ae 100644
+index b7defd35b..05e36ab4e 100644
 --- a/core/res/AndroidManifest.xml
 +++ b/core/res/AndroidManifest.xml
-@@ -973,6 +973,22 @@
+@@ -995,6 +995,22 @@
          android:description="@string/permdesc_obliviosReadCompartmentProfile"
          android:protectionLevel="signature|privileged" />
  
@@ -279,10 +278,10 @@ index 8765222..7ed11ae 100644
          <p>This permission is only granted to system apps.
          <p>Protection level: signature|privileged
 diff --git a/core/res/res/values/strings.xml b/core/res/res/values/strings.xml
-index 4435b5e..b359be5 100644
+index a2f8d9361..d867c7446 100644
 --- a/core/res/res/values/strings.xml
 +++ b/core/res/res/values/strings.xml
-@@ -1317,6 +1317,11 @@
+@@ -1359,6 +1359,11 @@
      <string name="permdesc_obliviosReadDataMap">Allows the Data Map app to read the names and counts of the services that apps of the same user contact.</string>
  
      <!-- Title of an application permission, listed so the user can choose whether they want to allow the application to do this. -->
@@ -295,56 +294,43 @@ index 4435b5e..b359be5 100644
      <!-- Description of an application permission. Only the ObliviOS exit app holds it.
       [CHAR LIMIT=NONE] -->
 diff --git a/data/etc/com.android.launcher3.xml b/data/etc/com.android.launcher3.xml
-index 9594194..f01887b 100644
+index fba75b9b9..b82f59f28 100644
 --- a/data/etc/com.android.launcher3.xml
 +++ b/data/etc/com.android.launcher3.xml
-@@ -34,5 +34,7 @@
-         <permission name="android.permission.PERSONAL_CONTEXT_RECEIVE_INSIGHTS"/>
-         <permission name="android.permission.PERSONAL_CONTEXT_HOST_INSIGHT_SURFACE"/>
-         <permission name="android.permission.PERSONAL_CONTEXT_READ_SETTINGS"/>
+@@ -41,5 +41,7 @@
+         <permission name="android.permission.GET_ROLE_HOLDERS"/>
+         <permission name="android.permission.OBSERVE_ROLE_HOLDERS"/>
+         <permission name="android.permission.READ_WALLPAPER_INTERNAL"/>
 +        <permission name="org.oblivios.permission.MANAGE_APP_PROFILES"/>
 +        <permission name="org.oblivios.permission.READ_APP_PROFILES"/>
      </privapp-permissions>
  </permissions>
 diff --git a/data/etc/com.android.settings.xml b/data/etc/com.android.settings.xml
-index c081450..ddbf268 100644
+index 83ab16696..cdbeb37e8 100644
 --- a/data/etc/com.android.settings.xml
 +++ b/data/etc/com.android.settings.xml
-@@ -73,5 +73,7 @@
-         <permission name="android.permission.MANAGE_SAFETY_CENTER" />
-         <permission name="android.permission.CONTROL_SIM_AUTO_PIN_MANAGEMENT"/>
+@@ -76,5 +76,7 @@
+         <permission name="android.permission.PERSONAL_CONTEXT_WRITE_SETTINGS"/>
+         <permission name="android.permission.GET_REGISTERED_APP_STORE_INFO"/>
          <permission name="org.oblivios.permission.READ_COMPARTMENT_PROFILE"/>
 +        <permission name="org.oblivios.permission.MANAGE_APP_PROFILES"/>
 +        <permission name="org.oblivios.permission.READ_APP_PROFILES"/>
      </privapp-permissions>
  </permissions>
 diff --git a/data/etc/com.android.systemui.xml b/data/etc/com.android.systemui.xml
-index eb873ef..3ae9ff6 100644
+index 9b2a648ca..a80d00c38 100644
 --- a/data/etc/com.android.systemui.xml
 +++ b/data/etc/com.android.systemui.xml
-@@ -102,5 +102,6 @@
+@@ -106,5 +106,6 @@
          <permission name="android.permission.OVERRIDE_SYSTEM_KEY_BEHAVIOR_IN_FOCUSED_WINDOW"/>
          <permission name="android.permission.SUBSCRIBE_TO_KEYGUARD_LOCKED_STATE" />
          <permission name="android.permission.SET_UNRESTRICTED_GESTURE_EXCLUSION" />
 +        <permission name="org.oblivios.permission.READ_APP_PROFILES"/>
      </privapp-permissions>
  </permissions>
-diff --git a/data/etc/privapp-permissions-platform.xml b/data/etc/privapp-permissions-platform.xml
-index 593c84d..b7098eb 100644
---- a/data/etc/privapp-permissions-platform.xml
-+++ b/data/etc/privapp-permissions-platform.xml
-@@ -55,6 +55,8 @@ applications that come with the platform
- 
-     <privapp-permissions package="com.android.launcher3">
-         <permission name="android.permission.WRITE_SECURE_SETTINGS"/>
-+        <permission name="org.oblivios.permission.MANAGE_APP_PROFILES"/>
-+        <permission name="org.oblivios.permission.READ_APP_PROFILES"/>
-         <permission name="android.permission.READ_SYSTEM_GRAMMATICAL_GENDER"/>
-         <permission name="android.permission.READ_REMOTE_TASKS"/>
-         <permission name="android.permission.REQUEST_TASK_HANDOFF"/>
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 new file mode 100644
-index 0000000..c7fa39d
+index 000000000..c7fa39d7c
 --- /dev/null
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -0,0 +1,298 @@
@@ -648,7 +634,7 @@ index 0000000..c7fa39d
 +}
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java b/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java
 new file mode 100644
-index 0000000..02fef2e
+index 000000000..02fef2ecd
 --- /dev/null
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesInternal.java
 @@ -0,0 +1,21 @@
@@ -675,7 +661,7 @@ index 0000000..02fef2e
 +}
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 new file mode 100644
-index 0000000..b2430fd
+index 000000000..b2430fd93
 --- /dev/null
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -0,0 +1,640 @@
@@ -1321,7 +1307,7 @@ index 0000000..b2430fd
 +}
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesStore.java b/services/core/java/com/android/server/appprofiles/AppProfilesStore.java
 new file mode 100644
-index 0000000..abc45e2
+index 000000000..abc45e2a9
 --- /dev/null
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesStore.java
 @@ -0,0 +1,554 @@
@@ -1881,7 +1867,7 @@ index 0000000..abc45e2
 +}
 diff --git a/services/core/java/com/android/server/appprofiles/SlotAllocator.java b/services/core/java/com/android/server/appprofiles/SlotAllocator.java
 new file mode 100644
-index 0000000..b2c2ea6
+index 000000000..b2c2ea6c0
 --- /dev/null
 +++ b/services/core/java/com/android/server/appprofiles/SlotAllocator.java
 @@ -0,0 +1,83 @@
@@ -1969,10 +1955,10 @@ index 0000000..b2c2ea6
 +    }
 +}
 diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
-index 8e698dd..c8b4394 100644
+index 2d6ca14ac..611736aa9 100644
 --- a/services/java/com/android/server/SystemServer.java
 +++ b/services/java/com/android/server/SystemServer.java
-@@ -159,6 +159,7 @@ import com.android.server.clipboard.ClipboardService;
+@@ -158,6 +158,7 @@ import com.android.server.clipboard.ClipboardService;
  import com.android.server.companion.CompanionDeviceManagerService;
  import com.android.server.companion.datatransfer.continuity.TaskContinuityManagerService;
  import com.android.server.companion.virtual.VirtualDeviceManagerService;
@@ -1980,7 +1966,7 @@ index 8e698dd..c8b4394 100644
  import com.android.server.compartments.CompartmentsPolicyService;
  import com.android.server.compat.PlatformCompat;
  import com.android.server.compat.PlatformCompatNative;
-@@ -1838,6 +1839,10 @@ public final class SystemServer implements Dumpable {
+@@ -1864,6 +1865,10 @@ public final class SystemServer implements Dumpable {
              mSystemServiceManager.startService(CompartmentsPolicyService.Lifecycle.class);
              t.traceEnd();
  
@@ -1993,7 +1979,7 @@ index 8e698dd..c8b4394 100644
              t.traceEnd();
 diff --git a/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 new file mode 100644
-index 0000000..f447217
+index 000000000..f4472171d
 --- /dev/null
 +++ b/services/tests/servicestests/src/com/android/server/appprofiles/AppProfilesControllerTest.java
 @@ -0,0 +1,361 @@

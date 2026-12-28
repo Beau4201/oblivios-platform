@@ -38,10 +38,10 @@ Not landed, not built.
  3 files changed, 63 insertions(+), 4 deletions(-)
 
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-index 19b446e..d09b957 100644
+index 202f9e122..5c22f69f6 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-@@ -524,8 +524,8 @@ class UninstallRepository(private val context: Context) {
+@@ -523,8 +523,8 @@ class UninstallRepository(private val context: Context) {
      /**
       * ObliviOS (ADR-527): whether this uninstall takes a copy out of an app slot that this user may know of. Its data is then
       * not kept: the slot goes with its last app, and a later profile of the app must not get what an earlier one left. For an
@@ -53,7 +53,7 @@ index 19b446e..d09b957 100644
      private fun removesFromAppSlot(): Boolean =
          usersOfUninstall().any { isAppSlot(it) && holdsTargetPackage(it) }
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesController.java b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
-index aeb691b..b63c79e 100644
+index aeb691b3e..b63c79e1b 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesController.java
 @@ -281,8 +281,8 @@ public final class AppProfilesController {
@@ -68,10 +68,10 @@ index aeb691b..b63c79e 100644
              throw new ServiceException(ERROR_INSTALL_FAILED,
                      "Failed to erase the data left of " + packageName + " in slot " + slotUserId);
 diff --git a/services/core/java/com/android/server/pm/DeletePackageHelper.java b/services/core/java/com/android/server/pm/DeletePackageHelper.java
-index f3bf2d1..8d2d02e 100644
+index 863f088fa..738550948 100644
 --- a/services/core/java/com/android/server/pm/DeletePackageHelper.java
 +++ b/services/core/java/com/android/server/pm/DeletePackageHelper.java
-@@ -127,6 +127,10 @@ final class DeletePackageHelper {
+@@ -124,6 +124,10 @@ final class DeletePackageHelper {
  
          final int removeUser = (deleteFlags & PackageManager.DELETE_ALL_USERS) != 0
                  ? USER_ALL : userId;
@@ -82,15 +82,15 @@ index f3bf2d1..8d2d02e 100644
  
          final PackageSetting uninstalledPs;
          final PackageSetting disabledSystemPs;
-@@ -139,6 +143,7 @@ final class DeletePackageHelper {
-         final SparseArray<TempUserState> priorUserStates;
+@@ -137,6 +141,7 @@ final class DeletePackageHelper {
  
          final boolean isInstallerPackage;
+         final boolean isUninstallingRegisteredAppStore;
 +        final int[] appSlots;
          /** enabled state of the uninstalled application */
          synchronized (mPm.mLock) {
              final Computer computer = mPm.snapshotComputer();
-@@ -245,6 +250,27 @@ final class DeletePackageHelper {
+@@ -261,6 +266,27 @@ final class DeletePackageHelper {
              }
  
              isInstallerPackage = mPm.mSettings.isInstallerPackage(packageName);
@@ -116,9 +116,9 @@ index f3bf2d1..8d2d02e 100644
 +                }
 +            }
          }
- 
-         try (PackageManagerTracedLock installLock = mPm.mInstallLock.acquireLock()) {
-@@ -980,6 +1006,39 @@ final class DeletePackageHelper {
+         mPm.maybeCacheAppLockState(packageName,
+                 removeUser == USER_ALL ? allUsers : new int[]{userId});
+@@ -1029,6 +1055,39 @@ final class DeletePackageHelper {
          });
      }
  

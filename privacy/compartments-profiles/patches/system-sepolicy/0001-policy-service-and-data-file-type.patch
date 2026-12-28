@@ -20,10 +20,10 @@ without the new service, as for the Data Map service.
  create mode 100644 private/compartments_service.te
 
 diff --git a/build/soong/service_fuzzer_bindings.go b/build/soong/service_fuzzer_bindings.go
-index cff8582..274983a 100644
+index cf91885..5fbd5c9 100644
 --- a/build/soong/service_fuzzer_bindings.go
 +++ b/build/soong/service_fuzzer_bindings.go
-@@ -275,6 +275,7 @@ var (
+@@ -281,6 +281,7 @@ var (
  		"com.android.net.IProxyService":                                        EXCEPTION_NO_FUZZER,
  		"companiondevice":                                                      EXCEPTION_NO_FUZZER,
  		"communal":                                                             EXCEPTION_NO_FUZZER,
@@ -56,10 +56,10 @@ index 0000000..8945f98
 +# Nothing but system_server writes the files.
 +neverallow { domain -system_server } compartments_data_file:file { write append create unlink rename setattr };
 diff --git a/private/file_contexts b/private/file_contexts
-index 149fcb4..55eb7ab 100644
+index d3fdad0..9d132e0 100644
 --- a/private/file_contexts
 +++ b/private/file_contexts
-@@ -760,6 +760,7 @@
+@@ -811,6 +811,7 @@ PRODUCT(/vendor_overlay/[0-9]+/.*,           u:object_r:vendor_file:s0)
  /data/misc/update_engine_log(/.*)?  u:object_r:update_engine_log_data_file:s0
  /data/misc/snapuserd_log(/.*)?  u:object_r:snapuserd_log_data_file:s0
  /data/system/aiseal(/.*)?       u:object_r:aiseal_data_file:s0
@@ -68,22 +68,22 @@ index 149fcb4..55eb7ab 100644
  /data/system/heapdump(/.*)?     u:object_r:heapdump_data_file:s0
  /data/misc/trace(/.*)?          u:object_r:method_trace_data_file:s0
 diff --git a/private/service.te b/private/service.te
-index b0b9e50..47b28b6 100644
+index 99c4214..43728b1 100644
 --- a/private/service.te
 +++ b/private/service.te
-@@ -11,6 +11,7 @@ type bg_install_control_service,     system_api_service, system_server_service,
+@@ -13,6 +13,7 @@ type bg_install_control_service,     system_api_service, system_server_service,
  type binder_stats_consumer_service,  system_server_service, service_manager_type;
  type compos_service,                 service_manager_type;
  type communal_service,               app_api_service, system_server_service, service_manager_type;
 +type compartments_service,           system_server_service, service_manager_type;
  type content_restriction_service,    app_api_service, ephemeral_app_api_service, system_server_service, service_manager_type;
- type d2d_connectivity_service,       system_api_service, system_server_service, service_manager_type;
- type dynamic_system_service,         system_api_service, system_server_service, service_manager_type;
+ type cpustatsd_service,              system_api_service, service_manager_type;
+ type cross_device_trust_service, app_api_service, system_server_service, service_manager_type;
 diff --git a/private/service_contexts b/private/service_contexts
-index 3d22cf9..6b3aa22 100644
+index dbcb80e..e47083e 100644
 --- a/private/service_contexts
 +++ b/private/service_contexts
-@@ -265,6 +265,7 @@ cloudsearch_service                       u:object_r:cloudsearch_service:s0
+@@ -271,6 +271,7 @@ cloudsearch_service                       u:object_r:cloudsearch_service:s0
  com.android.net.IProxyService             u:object_r:IProxyService_service:s0
  companiondevice                           u:object_r:companion_device_service:s0
  communal                                  u:object_r:communal_service:s0
@@ -92,10 +92,10 @@ index 3d22cf9..6b3aa22 100644
  platform_compat                           u:object_r:platform_compat_service:s0
  platform_compat_native                    u:object_r:platform_compat_service:s0
 diff --git a/private/shell.te b/private/shell.te
-index d66688f..94beba2 100644
+index 1f0a9ca..9899e6e 100644
 --- a/private/shell.te
 +++ b/private/shell.te
-@@ -382,6 +382,7 @@ allow shell servicemanager:service_manager list;
+@@ -393,6 +393,7 @@ allow shell servicemanager:service_manager list;
  allow shell {
    service_manager_type
    -apex_service
@@ -116,5 +116,5 @@ index 8339618..4b45033 100644
    -dnsresolver_service
    -gatekeeper_service
 -- 
-2.56.0
+2.47.3
 

@@ -60,22 +60,21 @@ PermissionAppWalkTest, kept in the patch package. Read only: the two preferences
 of the safety center, WorkPolicyInfo and EnhancedConfirmationDialogActivity.
 ---
  .../ecm/EnhancedConfirmationDialogActivity.kt |  2 +-
- .../hibernation/v31/HibernationController.kt  |  4 +-
+ .../hibernation/v31/HibernationController.kt  |  3 ++
  .../data/AppPermGroupUiInfoLiveData.kt        |  7 +--
  .../data/AttributionLabelLiveData.kt          |  3 +-
  .../data/HibernatedPackagesLiveData.kt        |  8 +--
- .../data/LightAppPermGroupLiveData.kt         |  7 +--
- .../permission/data/PermStateLiveData.kt      | 23 ++++----
+ .../permission/data/PermStateLiveData.kt      | 27 ++++------
  .../permission/data/UsageStatsLiveData.kt     |  7 +--
  .../data/UserSensitivityLiveData.kt           | 26 +++------
  .../data/v34/SafetyLabelInfoLiveData.kt       |  6 ++-
  .../model/livedatatypes/LightPackageInfo.kt   |  3 +-
- .../service/ExemptRestrictedPermission.kt     |  3 +-
  .../service/LocationAccessCheck.java          | 10 ++--
  .../PermissionControllerServiceImpl.java      |  4 +-
  .../ui/AutoGrantPermissionsNotifier.java      |  2 +-
  .../ui/model/UnusedAppsViewModel.kt           |  5 +-
  .../permission/utils/KotlinUtils.kt           | 11 ++--
+ .../utils/LightAppPermGroupUtils.kt           |  7 +--
  .../permission/utils/Utils.java               | 54 +++++++++++++------
  .../v31/AdminRestrictedPermissionsUtils.java  |  3 +-
  .../data/repository/v31/PackageRepository.kt  |  6 ++-
@@ -85,7 +84,7 @@ of the safety center, WorkPolicyInfo and EnhancedConfirmationDialogActivity.
  .../ui/SafetySubpageEntryPreference.kt        |  4 +-
  .../ui/StaticSafetyEntryPreference.java       |  9 +++-
  .../SafetyLabelChangedBroadcastReceiver.kt    |  8 +--
- 26 files changed, 122 insertions(+), 108 deletions(-)
+ 25 files changed, 122 insertions(+), 108 deletions(-)
 
 diff --git a/PermissionController/src/com/android/permissioncontroller/ecm/EnhancedConfirmationDialogActivity.kt b/PermissionController/src/com/android/permissioncontroller/ecm/EnhancedConfirmationDialogActivity.kt
 index 145dc55..916903d 100644
@@ -101,32 +100,31 @@ index 145dc55..916903d 100644
          try {
              val wasClearRestrictionAllowed = ecm.isClearRestrictionAllowed(packageName)
 diff --git a/PermissionController/src/com/android/permissioncontroller/hibernation/v31/HibernationController.kt b/PermissionController/src/com/android/permissioncontroller/hibernation/v31/HibernationController.kt
-index 702ad46..9c45eda 100644
+index 2cbd296..836a629 100644
 --- a/PermissionController/src/com/android/permissioncontroller/hibernation/v31/HibernationController.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/hibernation/v31/HibernationController.kt
-@@ -27,6 +27,7 @@ import androidx.annotation.RequiresApi
- import com.android.permissioncontroller.DumpableLog
+@@ -28,6 +28,7 @@ import com.android.permissioncontroller.hibernation.data.repository.HibernationR
  import com.android.permissioncontroller.permission.data.HibernatedPackagesLiveData
+ import com.android.permissioncontroller.permission.data.repository.UsageStatsRepository
  import com.android.permissioncontroller.permission.model.livedatatypes.LightPackageInfo
 +import com.android.permissioncontroller.permission.utils.Utils
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.withContext
  
- /** Hibernation controller that handles modifying hibernation state. */
- @RequiresApi(Build.VERSION_CODES.S)
-@@ -52,7 +53,8 @@ class HibernationController(
+@@ -59,6 +60,8 @@ class HibernationController(
      ): Set<Pair<String, UserHandle>> {
          val hibernatedApps = mutableSetOf<Pair<String, UserHandle>>()
          for ((user, userApps) in apps) {
--            val userContext = context.createContextAsUser(user, 0 /* flags */)
 +            // ObliviOS (ADR-542): the apps of a user that is gone are not counted as hibernated.
-+            val userContext = Utils.getUserContextOrNull(context, user) ?: continue
-             val hibernationManager =
-                 userContext.getSystemService(APP_HIBERNATION_SERVICE) as AppHibernationManager
++            if (Utils.getUserContextOrNull(context, user) == null) continue
              for (pkg in userApps) {
+                 try {
+                     if (hibernationRepository.isHibernatingForUser(pkg.packageName, user)) {
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt
-index 66c3dcc..c89a662 100644
+index 583524a..940150d 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt
-@@ -395,11 +395,8 @@ private constructor(
+@@ -397,11 +397,8 @@ private constructor(
              } else {
                  // ObliviOS (ADR-542): a user that is gone has no context, and grants nothing.
                  val userContext =
@@ -180,29 +178,11 @@ index 02b9f3e..a514af1 100644
              val hibernationManager =
                  userContext.getSystemService(APP_HIBERNATION_SERVICE) as AppHibernationManager
              for (pkg in pkgs) {
-diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/LightAppPermGroupLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/LightAppPermGroupLiveData.kt
-index bd3a6b4..bc541b1 100644
---- a/PermissionController/src/com/android/permissioncontroller/permission/data/LightAppPermGroupLiveData.kt
-+++ b/PermissionController/src/com/android/permissioncontroller/permission/data/LightAppPermGroupLiveData.kt
-@@ -239,12 +239,7 @@ private constructor(
-             user: UserHandle,
-         ): Boolean? {
-             // ObliviOS (ADR-542): a user that is gone has no context, and no special package.
--            val userContext =
--                try {
--                    Utils.getUserContext(app, user)
--                } catch (e: IllegalStateException) {
--                    return null
--                }
-+            val userContext = Utils.getUserContextOrNull(app, user) ?: return null
-             return if (
-                 LocationUtils.isLocationGroupAndProvider(userContext, permGroupName, packageName)
-             ) {
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/PermStateLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/PermStateLiveData.kt
-index 921cfa2..d71c41e 100644
+index 9124663..dd8e3e2 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/PermStateLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/PermStateLiveData.kt
-@@ -50,13 +50,13 @@ private constructor(
+@@ -49,13 +49,13 @@ private constructor(
      PermissionListenerMultiplexer.PermissionChangeCallback {
  
      // ObliviOS (ADR-542): made when the data are loaded, not with them: the user can be removed since its app was listed.
@@ -223,7 +203,7 @@ index 921cfa2..d71c41e 100644
      private val packageInfoLiveData = LightPackageInfoLiveData[packageName, user, deviceId]
      private val groupLiveData = PermGroupLiveData[permGroupName]
  
-@@ -83,13 +83,8 @@ private constructor(
+@@ -82,21 +82,16 @@ private constructor(
  
          val packageInfo = packageInfoLiveData.value
          val permissionGroup = groupLiveData.value
@@ -234,16 +214,26 @@ index 921cfa2..d71c41e 100644
 -            } catch (e: IllegalStateException) {
 -                null
 -            }
+-        if (packageInfo == null || permissionGroup == null || packageManager == null) {
 +        // ObliviOS (ADR-542): a user that is gone has no context. That ends as a missing app does.
-+        val packageManager = context?.packageManager
-         if (packageInfo == null || permissionGroup == null || packageManager == null) {
++        val userContext = context
++        if (packageInfo == null || permissionGroup == null || userContext == null) {
              invalidateSingle(KotlinUtils.Quadruple(packageName, permGroupName, user, deviceId))
              postValue(null)
+             return
+         }
+ 
+         val permissionStates =
+-            LightAppPermGroupUtils.getPermStates(context, packageInfo, permissionGroup, user)
++            LightAppPermGroupUtils.getPermStates(userContext, packageInfo, permissionGroup, user)
+ 
+         postValue(permissionStates)
+     }
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt
-index baea2ab..908b29d 100644
+index 627ee21..035a034 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt
-@@ -58,12 +58,7 @@ private constructor(
+@@ -62,12 +62,7 @@ private constructor(
                  continue
              }
              // ObliviOS (ADR-542): a user that is gone has no context. The other users stay in the map.
@@ -353,32 +343,11 @@ index 1ab21ea..43726ae 100644
          }
          return null
      }
-diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/ExemptRestrictedPermission.kt b/PermissionController/src/com/android/permissioncontroller/permission/service/ExemptRestrictedPermission.kt
-index dd43af4..37af1d3 100644
---- a/PermissionController/src/com/android/permissioncontroller/permission/service/ExemptRestrictedPermission.kt
-+++ b/PermissionController/src/com/android/permissioncontroller/permission/service/ExemptRestrictedPermission.kt
-@@ -6,6 +6,7 @@ import android.content.Intent
- import android.content.pm.PackageManager
- import android.os.Process
- import android.os.UserHandle
-+import com.android.permissioncontroller.permission.utils.Utils
- 
- /**
-  * For manually exempting a restricted permission. STOPSHIP This functionality should not be in the
-@@ -17,7 +18,7 @@ class ExemptRestrictedPermission : BroadcastReceiver() {
-         val permission = intent.getStringExtra("permission") ?: return
-         val userId = intent.getIntExtra("user", Process.myUserHandle().identifier)
- 
--        val userContext = context.createContextAsUser(UserHandle.of(userId), 0)
-+        val userContext = Utils.getUserContext(context, UserHandle.of(userId))
- 
-         // Use upgrade flag. If the permission needs to be manually exempted then it probably
-         // should have been done on upgrade.
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
-index c12765c..b40b3d0 100644
+index 296b843..c237955 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
-@@ -980,7 +980,7 @@ public class LocationAccessCheck {
+@@ -981,7 +981,7 @@ public class LocationAccessCheck {
              }
          }
          if (userContext == null && user != null) {
@@ -386,8 +355,8 @@ index c12765c..b40b3d0 100644
 +            userContext = Utils.getUserContext(mContext, user);
          }
          if (userContext != null) {
-             getSystemServiceSafe(userContext, SafetyCenterManager.class).setSafetySourceData(
-@@ -1398,11 +1398,9 @@ public class LocationAccessCheck {
+             SafetyCenterExtensionsKt.trySetSafetySourceData(
+@@ -1400,11 +1400,9 @@ public class LocationAccessCheck {
           */
          UserPackage(@NonNull Context context, @NonNull String pkg, @NonNull UserHandle user,
                  boolean dismissedInSafetyCenter) {
@@ -403,10 +372,10 @@ index c12765c..b40b3d0 100644
              this.pkg = pkg;
              this.user = user;
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceImpl.java b/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceImpl.java
-index 45d46bf..9c3dfdf 100644
+index aed65bb..eb0f8e6 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceImpl.java
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceImpl.java
-@@ -382,9 +382,9 @@ public final class PermissionControllerServiceImpl extends PermissionControllerL
+@@ -386,9 +386,9 @@ public final class PermissionControllerServiceImpl extends PermissionControllerL
  
      private void onGetRuntimePermissionsBackup(@NonNull UserHandle user,
              @NonNull OutputStream backup) {
@@ -490,11 +459,29 @@ index 8439705..e285b20 100644
          ) {
              Log.w(LOG_TAG, "No photo picker in the App Profile user of uid $uid")
              return false
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/utils/LightAppPermGroupUtils.kt b/PermissionController/src/com/android/permissioncontroller/permission/utils/LightAppPermGroupUtils.kt
+index 1102ab1..34479a6 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/utils/LightAppPermGroupUtils.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/utils/LightAppPermGroupUtils.kt
+@@ -261,12 +261,7 @@ object LightAppPermGroupUtils {
+         user: UserHandle,
+     ): Boolean? {
+         // ObliviOS (ADR-542): a user that is gone has no context, and no special package.
+-        val userContext =
+-            try {
+-                Utils.getUserContext(app, user)
+-            } catch (e: IllegalStateException) {
+-                return null
+-            }
++        val userContext = Utils.getUserContextOrNull(app, user) ?: return null
+         return if (
+             LocationUtils.isLocationGroupAndProvider(userContext, permGroupName, packageName)
+         ) {
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/utils/Utils.java b/PermissionController/src/com/android/permissioncontroller/permission/utils/Utils.java
-index 0d3101a..6b6982d 100644
+index 7c8ae00..c438bb8 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/utils/Utils.java
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/utils/Utils.java
-@@ -419,17 +419,42 @@ public final class Utils {
+@@ -420,17 +420,42 @@ public final class Utils {
       * @param context The context of the currently running application
       * @param user The desired user for the context
       *
@@ -543,7 +530,7 @@ index 0d3101a..6b6982d 100644
          }
      }
  
-@@ -446,13 +471,7 @@ public final class Utils {
+@@ -457,13 +482,7 @@ public final class Utils {
       */
      public static @NonNull <M> M getSystemServiceSafe(@NonNull Context context, Class<M> clazz,
              @NonNull UserHandle user) {
@@ -558,7 +545,7 @@ index 0d3101a..6b6982d 100644
      }
  
      /**
-@@ -1699,9 +1718,14 @@ public final class Utils {
+@@ -1710,9 +1729,14 @@ public final class Utils {
      @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
      @NonNull
      public static String getProfileLabel(@NonNull UserHandle profile, @NonNull Context context) {
@@ -597,10 +584,10 @@ index a3b8857..be33523 100644
          UserManager um = userContext.getSystemService(UserManager.class);
          if (um.isManagedProfile(userId) && Manifest.permission.READ_SMS.equals(permission)) {
 diff --git a/PermissionController/src/com/android/permissioncontroller/pm/data/repository/v31/PackageRepository.kt b/PermissionController/src/com/android/permissioncontroller/pm/data/repository/v31/PackageRepository.kt
-index 6242952..c0495a7 100644
+index ebb4a03..05dfcde 100644
 --- a/PermissionController/src/com/android/permissioncontroller/pm/data/repository/v31/PackageRepository.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/pm/data/repository/v31/PackageRepository.kt
-@@ -140,7 +140,8 @@ class PackageRepositoryImpl(
+@@ -162,7 +162,8 @@ class PackageRepositoryImpl(
                          .getPackageInfo(packageName, flags)
                  PackageInfoModel(packageInfo)
              } catch (e: PackageManager.NameNotFoundException) {
@@ -610,7 +597,7 @@ index 6242952..c0495a7 100644
                  null
              }
          }
-@@ -193,7 +194,8 @@ class PackageRepositoryImpl(
+@@ -233,7 +234,8 @@ class PackageRepositoryImpl(
                      PackageAttributionModel(packageName)
                  }
              } catch (e: PackageManager.NameNotFoundException) {
@@ -621,21 +608,21 @@ index 6242952..c0495a7 100644
              }
          }
 diff --git a/PermissionController/src/com/android/permissioncontroller/privacysources/WorkPolicyInfo.kt b/PermissionController/src/com/android/permissioncontroller/privacysources/WorkPolicyInfo.kt
-index f80d338..9fdae1b 100644
+index 70185a2..2d1ee64 100644
 --- a/PermissionController/src/com/android/permissioncontroller/privacysources/WorkPolicyInfo.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/privacysources/WorkPolicyInfo.kt
-@@ -96,9 +96,8 @@ class WorkPolicyInfo(private val workPolicyUtils: WorkPolicyUtils) : PrivacySour
-                 }
-                 profileOwnerIntent != null -> {
-                     val managedProfileContext =
--                        context.createPackageContextAsUser(
--                            context.packageName,
--                            0,
-+                        Utils.getUserContext(
-+                            context,
-                             UserHandle.of(workPolicyUtils.managedProfileUserId),
-                         )
-                     PendingIntent.getActivity(
+@@ -106,9 +106,8 @@ class WorkPolicyInfo(private val workPolicyUtils: WorkPolicyUtils) : PrivacySour
+                         null
+                     } else {
+                         val managedProfileContext =
+-                            context.createPackageContextAsUser(
+-                                context.packageName,
+-                                0,
++                            Utils.getUserContext(
++                                context,
+                                 UserHandle.of(managedProfileUserId),
+                             )
+                         PendingIntent.getActivity(
 diff --git a/PermissionController/src/com/android/permissioncontroller/role/utils/UserUtils.java b/PermissionController/src/com/android/permissioncontroller/role/utils/UserUtils.java
 index 10e8dd0..5093090 100644
 --- a/PermissionController/src/com/android/permissioncontroller/role/utils/UserUtils.java
@@ -668,18 +655,18 @@ index 10e8dd0..5093090 100644
      }
  }
 diff --git a/PermissionController/src/com/android/permissioncontroller/safetycenter/service/SafetyCenterSearchIndexablesProvider.kt b/PermissionController/src/com/android/permissioncontroller/safetycenter/service/SafetyCenterSearchIndexablesProvider.kt
-index ec26786..92e0319 100644
+index 8361825..dc61569 100644
 --- a/PermissionController/src/com/android/permissioncontroller/safetycenter/service/SafetyCenterSearchIndexablesProvider.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/safetycenter/service/SafetyCenterSearchIndexablesProvider.kt
-@@ -49,6 +49,7 @@ import com.android.modules.utils.build.SdkLevel
+@@ -48,6 +48,7 @@ import androidx.annotation.RequiresApi
+ import com.android.modules.utils.build.SdkLevel
  import com.android.permissioncontroller.R
- import com.android.permissioncontroller.flags.Flags
  import com.android.permissioncontroller.permission.service.BaseSearchIndexablesProvider
 +import com.android.permissioncontroller.permission.utils.Utils
  import com.android.permissioncontroller.safetycenter.SafetyCenterConstants.PERSONAL_PROFILE_SUFFIX
  import com.android.permissioncontroller.safetycenter.SafetyCenterConstants.PRIVATE_PROFILE_SUFFIX
  import com.android.permissioncontroller.safetycenter.SafetyCenterConstants.WORK_PROFILE_SUFFIX
-@@ -324,7 +325,8 @@ class SafetyCenterSearchIndexablesProvider : BaseSearchIndexablesProvider() {
+@@ -323,7 +324,8 @@ class SafetyCenterSearchIndexablesProvider : BaseSearchIndexablesProvider() {
          context: Context,
          keysToRemove: MutableSet<String>,
      ) {

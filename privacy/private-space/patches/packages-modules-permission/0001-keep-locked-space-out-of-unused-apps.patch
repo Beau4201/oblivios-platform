@@ -124,10 +124,10 @@ index b2c0ba9..c4c6f37 100644
                      UsageStatsLiveData[MAX_UNUSED_PERIOD_MILLIS].getInitializedValue() ?: emptyMap()
                  val allPackageInfos = AllPackageInfosLiveData.getInitializedValue()!!
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceModel.kt b/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceModel.kt
-index eea5bcb..613e749 100644
+index 4de597a..68e5ac1 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceModel.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceModel.kt
-@@ -35,6 +35,7 @@ import com.android.permissioncontroller.permission.data.SmartUpdateMediatorLiveD
+@@ -38,6 +38,7 @@ import com.android.permissioncontroller.permission.data.SmartUpdateMediatorLiveD
  import com.android.permissioncontroller.permission.data.UserPackageInfosLiveData
  import com.android.permissioncontroller.permission.data.get
  import com.android.permissioncontroller.permission.data.getUnusedPackages
@@ -135,7 +135,7 @@ index eea5bcb..613e749 100644
  import com.android.permissioncontroller.permission.model.livedatatypes.AppPermGroupUiInfo
  import com.android.permissioncontroller.permission.model.livedatatypes.AppPermGroupUiInfo.PermGrantState
  import com.android.permissioncontroller.permission.model.livedatatypes.LightPackageInfo
-@@ -295,7 +296,7 @@ class PermissionControllerServiceModel(private val service: PermissionController
+@@ -298,7 +299,7 @@ class PermissionControllerServiceModel(private val service: PermissionController
       */
      fun onCountUnusedApps(callback: IntConsumer) {
          GlobalScope.launch(Main.immediate) {
@@ -165,10 +165,10 @@ index 6266d11..5a6042c 100644
                  packageToPermInfoEntry: Map.Entry<Pair<String, UserHandle>, AppPermGroupUiInfo> ->
                  val appPermGroupUiInfo = packageToPermInfoEntry.value
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageStandardPermissionsViewModel.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageStandardPermissionsViewModel.kt
-index 7973cb9..429fedc 100644
+index ee075de..9e91acd 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageStandardPermissionsViewModel.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/ManageStandardPermissionsViewModel.kt
-@@ -31,6 +31,7 @@ import com.android.permissioncontroller.permission.data.PermGroupsPackagesLiveDa
+@@ -37,6 +37,7 @@ import com.android.permissioncontroller.permission.data.PermGroupsPackagesLiveDa
  import com.android.permissioncontroller.permission.data.PermGroupsPackagesUiInfoLiveData
  import com.android.permissioncontroller.permission.data.SmartUpdateMediatorLiveData
  import com.android.permissioncontroller.permission.data.StandardPermGroupNamesLiveData
@@ -176,7 +176,7 @@ index 7973cb9..429fedc 100644
  import com.android.permissioncontroller.permission.data.unusedAutoRevokePackagesLiveData
  import com.android.permissioncontroller.permission.utils.Utils
  import com.android.permissioncontroller.permission.utils.navigateSafe
-@@ -55,7 +56,8 @@ class ManageStandardPermissionsViewModel(private val app: Application) : Android
+@@ -61,7 +62,8 @@ class ManageStandardPermissionsViewModel(private val app: Application) : Android
                  value = groupNames.size
              }
          }
@@ -184,8 +184,8 @@ index 7973cb9..429fedc 100644
 +    val numAutoRevoked =
 +        unusedAutoRevokePackagesLiveData.map { it?.ofShownUsers()?.size ?: 0 }
  
-     /**
-      * Navigate to the Custom Permissions screen
+     @SuppressLint("NewApi")
+     val allowedInteractorsCountLiveData =
 diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/UnusedAppsViewModel.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/UnusedAppsViewModel.kt
 index 35b7412..54e8852 100644
 --- a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/UnusedAppsViewModel.kt

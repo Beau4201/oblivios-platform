@@ -34,10 +34,10 @@ Tests: listDoesNotContainAppOfLockedPrivateSpace.
  2 files changed, 65 insertions(+)
 
 diff --git a/core/java/android/permission/PermissionUsageHelper.java b/core/java/android/permission/PermissionUsageHelper.java
-index 751d442..6b5ebfa 100644
+index 26619747c..b2fdc9d10 100644
 --- a/core/java/android/permission/PermissionUsageHelper.java
 +++ b/core/java/android/permission/PermissionUsageHelper.java
-@@ -53,6 +53,7 @@ import android.content.pm.ApplicationInfo;
+@@ -55,6 +55,7 @@ import android.content.pm.ApplicationInfo;
  import android.content.pm.Attribution;
  import android.content.pm.PackageInfo;
  import android.content.pm.PackageManager;
@@ -45,7 +45,7 @@ index 751d442..6b5ebfa 100644
  import android.content.res.Resources;
  import android.icu.text.ListFormatter;
  import android.location.LocationManager;
-@@ -356,6 +357,10 @@ public class PermissionUsageHelper implements AppOpsManager.OnOpActiveChangedLis
+@@ -357,6 +358,10 @@ public class PermissionUsageHelper implements AppOpsManager.OnOpActiveChangedLis
  
              for (int usageNum = 0; usageNum < usagesWithLabels.size(); usageNum++) {
                  OpUsage usage = usagesWithLabels.keyAt(usageNum);
@@ -56,7 +56,7 @@ index 751d442..6b5ebfa 100644
                  String attributionLabel = subAttributionLabelsMap.getOrDefault(usage.packageName,
                          new ArrayMap<>()).getOrDefault(usage.attributionTag, null);
                  usages.add(
-@@ -537,6 +542,19 @@ public class PermissionUsageHelper implements AppOpsManager.OnOpActiveChangedLis
+@@ -556,6 +561,19 @@ public class PermissionUsageHelper implements AppOpsManager.OnOpActiveChangedLis
                  > ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE;
      }
  
@@ -77,12 +77,12 @@ index 751d442..6b5ebfa 100644
       * Get the raw usages from the system, and then parse out the ones that are not recent enough,
       * determine which permission group each belongs in, and removes duplicates (if the same app
 diff --git a/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PermissionUsageHelperTest.kt b/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PermissionUsageHelperTest.kt
-index e2c33ad..81bb387 100644
+index 1f55444d2..c58aa47a7 100644
 --- a/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PermissionUsageHelperTest.kt
 +++ b/packages/SystemUI/multivalentTests/src/com/android/systemui/privacy/PermissionUsageHelperTest.kt
-@@ -3,14 +3,18 @@ package com.android.systemui.privacy
- import android.app.ActivityManager
- import android.app.AppOpsManager
+@@ -5,15 +5,19 @@ import android.app.AppOpsManager
+ import android.companion.virtual.VirtualDevice
+ import android.companion.virtual.VirtualDeviceManager
  import android.content.pm.PackageManager
 +import android.content.pm.UserProperties
  import android.location.LocationManager
@@ -95,13 +95,14 @@ index e2c33ad..81bb387 100644
  import androidx.test.ext.junit.runners.AndroidJUnit4
  import androidx.test.filters.SmallTest
  import com.android.systemui.SysuiTestCase
+ import com.google.common.truth.Truth.assertThat
 +import org.junit.Assert.assertEquals
  import org.junit.Assert.assertFalse
  import org.junit.Assert.assertTrue
  import org.junit.Before
-@@ -282,4 +286,47 @@ class PermissionUsageHelperTest : SysuiTestCase() {
-         assertTrue("Mic usage should be present", micUsage != null)
-         assertTrue("Mic usage should be active", micUsage!!.isActive())
+@@ -392,4 +396,47 @@ class PermissionUsageHelperTest : SysuiTestCase() {
+         assertThat(usages[0].persistentDeviceId)
+             .isEqualTo(VirtualDeviceManager.PERSISTENT_DEVICE_ID_DEFAULT)
      }
 +
 +    // ObliviOS (ADR-542): a recent use outlives the lock of a Private Space (PS-REV-132).

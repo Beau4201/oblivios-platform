@@ -14,10 +14,10 @@ Same pattern: pinned deep shortcuts, folders and widgets still get no profile ac
  4 files changed, 67 insertions(+), 10 deletions(-)
 
 diff --git a/quickstep/src/com/android/launcher3/dagger/Modules.kt b/quickstep/src/com/android/launcher3/dagger/Modules.kt
-index 2d8c318..82f7f4c 100644
+index 58382e6..1b958a7 100644
 --- a/quickstep/src/com/android/launcher3/dagger/Modules.kt
 +++ b/quickstep/src/com/android/launcher3/dagger/Modules.kt
-@@ -336,6 +336,7 @@ object TaskOverlayModule {
+@@ -363,6 +363,7 @@ object TaskOverlayModule {
      ): List<TaskShortcutFactory> =
          listOf(
              TaskShortcutFactory.APP_INFO,
@@ -26,33 +26,33 @@ index 2d8c318..82f7f4c 100644
              TaskShortcutFactory.PIN,
              TaskShortcutFactory.INSTALL,
 diff --git a/quickstep/src/com/android/launcher3/taskbar/TaskbarPopupController.java b/quickstep/src/com/android/launcher3/taskbar/TaskbarPopupController.java
-index facc782..39840c4 100644
+index acf3c4f..4b20b94 100644
 --- a/quickstep/src/com/android/launcher3/taskbar/TaskbarPopupController.java
 +++ b/quickstep/src/com/android/launcher3/taskbar/TaskbarPopupController.java
-@@ -141,6 +141,10 @@ public class TaskbarPopupController implements TaskbarControllers.LoggableTaskba
-         // here will reflect in the popup
+@@ -161,6 +161,10 @@ public class TaskbarPopupController implements TaskbarControllers.LoggableTaskba
          ArrayList<SystemShortcut.Factory<BaseTaskbarContext>> shortcuts = new ArrayList<>();
-         shortcuts.add(APP_INFO);
+         shortcuts.add(castFactory(mContext.getActivityComponent().getPinToTaskbarShortcut()));
+         shortcuts.add(castFactory(APP_INFO));
 +        // ObliviOS (ADR-456): the App Profiles actions of the home screen, also on a taskbar icon.
 +        shortcuts.add(SystemShortcut::appProfileAdd);
 +        shortcuts.add(SystemShortcut::appProfileEdit);
 +        shortcuts.add(SystemShortcut::appProfileDelete);
-         if (mControllers.taskbarStashController.isInOverview()
-             ||!mControllers.taskbarDesktopModeController
-                 .shouldShowDesktopTasksInTaskbar(mContext.getDisplayId())) {
+         shortcuts.add(PAUSE_APP);
+         shortcuts.add(WIDGETS);
+         shortcuts.add(ADD_TO_HOME_SCREEN);
 diff --git a/quickstep/src/com/android/quickstep/TaskShortcutFactory.java b/quickstep/src/com/android/quickstep/TaskShortcutFactory.java
-index 1f7db18..8e05ca6 100644
+index 5866d90..1d3275c 100644
 --- a/quickstep/src/com/android/quickstep/TaskShortcutFactory.java
 +++ b/quickstep/src/com/android/quickstep/TaskShortcutFactory.java
-@@ -60,6 +60,7 @@ import com.android.systemui.shared.recents.view.RecentsTransition;
+@@ -51,6 +51,7 @@ import com.android.systemui.shared.recents.model.Task;
  import com.android.systemui.shared.system.ActivityManagerWrapper;
  import com.android.wm.shell.shared.desktopmode.DesktopModeStatus;
  
 +import java.util.ArrayList;
  import java.util.Collections;
  import java.util.List;
- import java.util.function.Function;
-@@ -124,6 +125,38 @@ public interface TaskShortcutFactory {
+ 
+@@ -113,6 +114,38 @@ public interface TaskShortcutFactory {
          }
      };
  
@@ -92,10 +92,10 @@ index 1f7db18..8e05ca6 100644
          @Nullable
          @Override
 diff --git a/src/com/android/launcher3/popup/SystemShortcut.java b/src/com/android/launcher3/popup/SystemShortcut.java
-index fc9576b..e5a2899 100644
+index a67861b..263ee4c 100644
 --- a/src/com/android/launcher3/popup/SystemShortcut.java
 +++ b/src/com/android/launcher3/popup/SystemShortcut.java
-@@ -354,14 +354,27 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
+@@ -395,14 +395,27 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
      /**
       * oblivios: the App Profiles actions of the long-press menu (ADR-371, ADR-456). An app of the owner can get a
       * profile; the icon of a profile can be edited or deleted. The pages are in Settings, which holders of
@@ -126,7 +126,7 @@ index fc9576b..e5a2899 100644
                  || AppProfiles.profileOf(c, pkg, itemInfo.user) != null
                  || !AppProfiles.canAddFor(c, pkg, itemInfo.user, system)) {
              return null;
-@@ -369,10 +382,13 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
+@@ -410,10 +423,13 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
          return new AppProfileShortcut<>(R.drawable.ic_app_profile_add,
                  R.string.app_profile_shortcut_add, context, itemInfo, view,
                  AppProfiles.addIntent(pkg));
@@ -143,7 +143,7 @@ index fc9576b..e5a2899 100644
              return null;
          }
          final AppProfileInfo profile = AppProfiles.profileOf(
-@@ -380,10 +396,13 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
+@@ -421,10 +437,13 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
          return profile == null ? null : new AppProfileShortcut<>(R.drawable.ic_app_profile_edit,
                  R.string.app_profile_shortcut_edit, context, itemInfo, view,
                  AppProfiles.editIntent(profile));
@@ -160,7 +160,7 @@ index fc9576b..e5a2899 100644
              return null;
          }
          final AppProfileInfo profile = AppProfiles.profileOf(
-@@ -391,7 +410,7 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
+@@ -432,7 +451,7 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
          return profile == null ? null : new AppProfileShortcut<>(R.drawable.ic_app_profile_delete,
                  R.string.app_profile_shortcut_delete, context, itemInfo, view,
                  AppProfiles.deleteIntent(profile));
@@ -169,3 +169,6 @@ index fc9576b..e5a2899 100644
  
      public static class AppProfileShortcut<T extends ActivityContext> extends SystemShortcut<T> {
          private final Intent mIntent;
+-- 
+2.47.3
+

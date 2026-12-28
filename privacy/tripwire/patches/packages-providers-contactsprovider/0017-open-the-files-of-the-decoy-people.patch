@@ -46,10 +46,10 @@ goes by the registry of the test.
  1 file changed, 33 insertions(+), 22 deletions(-)
 
 diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
-index ec721cd..ef1c47f 100644
+index e1488b1..104782e 100644
 --- a/src/com/android/providers/contacts/ContactsProvider2.java
 +++ b/src/com/android/providers/contacts/ContactsProvider2.java
-@@ -6328,7 +6328,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -6685,7 +6685,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
          try {
              Optional<TripwirePeople> decoy = tripwireDecoy(READ_PERMISSION);
              cursor = decoy.isPresent()
@@ -58,7 +58,7 @@ index ec721cd..ef1c47f 100644
                              selection, selectionArgs, sortOrder, cancellationSignal))
                      : queryInternal(uri, projection, selection, selectionArgs, sortOrder,
                              cancellationSignal);
-@@ -6352,6 +6352,10 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -6713,6 +6713,10 @@ public class ContactsProvider2 extends AbstractContactsProvider
       * contacts, or empty when the call goes on as today. Counts one served call.
       */
      private Optional<TripwirePeople> tripwireDecoy(String... permissions) {
@@ -69,7 +69,7 @@ index ec721cd..ef1c47f 100644
          // ObliviOS (ADR-470): the provider also queries itself under its own identity (TW2-REV-07)
          String caller = TripwireDecoy.callingPackage(this);
          if (caller == null) {
-@@ -6376,14 +6380,21 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -6737,14 +6741,21 @@ public class ContactsProvider2 extends AbstractContactsProvider
          return decoy;
      }
  
@@ -95,7 +95,7 @@ index ec721cd..ef1c47f 100644
          } finally {
              mTripwirePeople.remove();
              switchToContactMode();
-@@ -6395,16 +6406,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -6756,16 +6767,6 @@ public class ContactsProvider2 extends AbstractContactsProvider
          return mTripwirePeople.get() != null ? -1 : UserUtils.getCorpUserId(getContext());
      }
  
@@ -112,7 +112,7 @@ index ec721cd..ef1c47f 100644
      private Cursor queryInternal(Uri uri, String[] projection, String selection,
              String[] selectionArgs, String sortOrder, CancellationSignal cancellationSignal) {
          if (VERBOSE_LOGGING) {
-@@ -9924,8 +9925,10 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -10318,8 +10319,10 @@ public class ContactsProvider2 extends AbstractContactsProvider
          boolean success = false;
          try {
              // ObliviOS (ADR-474): as the framework does, a mode without 'w' is a read (TW2-REV-08)
@@ -125,7 +125,7 @@ index ec721cd..ef1c47f 100644
              }
              if (!mode.equals("r") && !areContactWritesEnabled()) {
                  Log.w(TAG, "Blocked openAssetFile with uri [" + uri + "]. Contact writes not "
-@@ -10248,7 +10251,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -10642,7 +10645,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
  
          final Uri remoteUri;
          if (Directory.isEnterpriseDirectoryId(directoryId)) {
@@ -134,7 +134,7 @@ index ec721cd..ef1c47f 100644
              if (corpUserId < 0) {
                  // No corp profile or the currrent profile is not the personal.
                  throw new FileNotFoundException(uri.toString());
-@@ -10308,7 +10311,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -10707,7 +10710,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
              throw new IllegalArgumentException(
                      "Photos retrieved by contact ID can only be read.");
          }
@@ -143,7 +143,7 @@ index ec721cd..ef1c47f 100644
          if (corpUserId < 0) {
              // No corp profile or the current profile is not the personal.
              throw new FileNotFoundException(uri.toString());
-@@ -10355,7 +10358,9 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -10754,7 +10757,9 @@ public class ContactsProvider2 extends AbstractContactsProvider
      private AssetFileDescriptor openDisplayPhotoForRead(
              long photoFileId) throws FileNotFoundException {
  
@@ -154,7 +154,7 @@ index ec721cd..ef1c47f 100644
          if (entry != null) {
              try {
                  return makeAssetFileDescriptor(
-@@ -10410,6 +10415,8 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -10809,6 +10814,8 @@ public class ContactsProvider2 extends AbstractContactsProvider
          private final ParcelFileDescriptor mDescriptor;
          private final long mRawContactId;
          private final long mDataId;
@@ -163,7 +163,7 @@ index ec721cd..ef1c47f 100644
          private PipeMonitor(long rawContactId, long dataId, ParcelFileDescriptor descriptor) {
              mRawContactId = rawContactId;
              mDataId = dataId;
-@@ -10421,7 +10428,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -10820,7 +10827,7 @@ public class ContactsProvider2 extends AbstractContactsProvider
              AutoCloseInputStream is = new AutoCloseInputStream(mDescriptor);
              try {
                  Bitmap b = BitmapFactory.decodeStream(is);
@@ -172,8 +172,8 @@ index ec721cd..ef1c47f 100644
                      waitForAccess(mWriteAccessLatch);
                      PhotoProcessor processor =
                              new PhotoProcessor(b, getMaxDisplayPhotoDim(), getMaxThumbnailDim());
-@@ -10529,7 +10536,11 @@ public class ContactsProvider2 extends AbstractContactsProvider
-         if(uri.getBooleanQueryParameter(Contacts.QUERY_PARAMETER_VCARD_NO_PHOTO, false)) {
+@@ -10940,7 +10947,11 @@ public class ContactsProvider2 extends AbstractContactsProvider
+         if (uri.getBooleanQueryParameter(Contacts.QUERY_PARAMETER_VCARD_NO_PHOTO, false)) {
              vcardconfig |= VCardConfig.FLAG_REFRAIN_IMAGE_EXPORT;
          }
 -        final VCardComposer composer = new VCardComposer(context, vcardconfig, false);

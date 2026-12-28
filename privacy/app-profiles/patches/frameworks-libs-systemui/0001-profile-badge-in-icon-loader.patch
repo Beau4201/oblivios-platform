@@ -6,35 +6,35 @@ Subject: [PATCH] app-profiles: draw the badge of an App Profiles profile in
 
 BitmapInfo carries an optional profileBadge (a glyph of twelve and a colour of eight, in the order Settings uses). It is not persisted, because the owner can rename a profile, so the caller sets it at draw time. BadgeProvider draws it as a UserBadgeDrawable of the glyph on the chosen colour, with the themed colours for a themed icon.
 ---
- res/drawable/ic_app_profile_badge_00.xml      | 14 +++++++++
- res/drawable/ic_app_profile_badge_01.xml      | 14 +++++++++
- res/drawable/ic_app_profile_badge_02.xml      | 14 +++++++++
- res/drawable/ic_app_profile_badge_03.xml      | 14 +++++++++
- res/drawable/ic_app_profile_badge_04.xml      | 14 +++++++++
- res/drawable/ic_app_profile_badge_05.xml      | 14 +++++++++
- res/drawable/ic_app_profile_badge_06.xml      | 14 +++++++++
- res/drawable/ic_app_profile_badge_07.xml      | 14 +++++++++
- res/drawable/ic_app_profile_badge_08.xml      | 14 +++++++++
- res/drawable/ic_app_profile_badge_09.xml      | 14 +++++++++
- res/drawable/ic_app_profile_badge_10.xml      | 14 +++++++++
- res/drawable/ic_app_profile_badge_11.xml      | 14 +++++++++
- res/values/app_profile_badges.xml             | 31 +++++++++++++++++++
- src/com/android/launcher3/BadgeProvider.kt    | 27 ++++++++++++++++
- src/com/android/launcher3/icons/BitmapInfo.kt | 23 ++++++++++++++
+ .../res/drawable/ic_app_profile_badge_00.xml  | 14 +++++++++
+ .../res/drawable/ic_app_profile_badge_01.xml  | 14 +++++++++
+ .../res/drawable/ic_app_profile_badge_02.xml  | 14 +++++++++
+ .../res/drawable/ic_app_profile_badge_03.xml  | 14 +++++++++
+ .../res/drawable/ic_app_profile_badge_04.xml  | 14 +++++++++
+ .../res/drawable/ic_app_profile_badge_05.xml  | 14 +++++++++
+ .../res/drawable/ic_app_profile_badge_06.xml  | 14 +++++++++
+ .../res/drawable/ic_app_profile_badge_07.xml  | 14 +++++++++
+ .../res/drawable/ic_app_profile_badge_08.xml  | 14 +++++++++
+ .../res/drawable/ic_app_profile_badge_09.xml  | 14 +++++++++
+ .../res/drawable/ic_app_profile_badge_10.xml  | 14 +++++++++
+ .../res/drawable/ic_app_profile_badge_11.xml  | 14 +++++++++
+ .../res/values/app_profile_badges.xml         | 31 +++++++++++++++++++
+ .../com/android/launcher3/BadgeProvider.kt    | 27 ++++++++++++++++
+ .../com/android/launcher3/icons/BitmapInfo.kt | 23 ++++++++++++++
  15 files changed, 249 insertions(+)
- create mode 100644 res/drawable/ic_app_profile_badge_00.xml
- create mode 100644 res/drawable/ic_app_profile_badge_01.xml
- create mode 100644 res/drawable/ic_app_profile_badge_02.xml
- create mode 100644 res/drawable/ic_app_profile_badge_03.xml
- create mode 100644 res/drawable/ic_app_profile_badge_04.xml
- create mode 100644 res/drawable/ic_app_profile_badge_05.xml
- create mode 100644 res/drawable/ic_app_profile_badge_06.xml
- create mode 100644 res/drawable/ic_app_profile_badge_07.xml
- create mode 100644 res/drawable/ic_app_profile_badge_08.xml
- create mode 100644 res/drawable/ic_app_profile_badge_09.xml
- create mode 100644 res/drawable/ic_app_profile_badge_10.xml
- create mode 100644 res/drawable/ic_app_profile_badge_11.xml
- create mode 100644 res/values/app_profile_badges.xml
+ create mode 100644 iconloaderlib/res/drawable/ic_app_profile_badge_00.xml
+ create mode 100644 iconloaderlib/res/drawable/ic_app_profile_badge_01.xml
+ create mode 100644 iconloaderlib/res/drawable/ic_app_profile_badge_02.xml
+ create mode 100644 iconloaderlib/res/drawable/ic_app_profile_badge_03.xml
+ create mode 100644 iconloaderlib/res/drawable/ic_app_profile_badge_04.xml
+ create mode 100644 iconloaderlib/res/drawable/ic_app_profile_badge_05.xml
+ create mode 100644 iconloaderlib/res/drawable/ic_app_profile_badge_06.xml
+ create mode 100644 iconloaderlib/res/drawable/ic_app_profile_badge_07.xml
+ create mode 100644 iconloaderlib/res/drawable/ic_app_profile_badge_08.xml
+ create mode 100644 iconloaderlib/res/drawable/ic_app_profile_badge_09.xml
+ create mode 100644 iconloaderlib/res/drawable/ic_app_profile_badge_10.xml
+ create mode 100644 iconloaderlib/res/drawable/ic_app_profile_badge_11.xml
+ create mode 100644 iconloaderlib/res/values/app_profile_badges.xml
 
 diff --git a/iconloaderlib/res/drawable/ic_app_profile_badge_00.xml b/iconloaderlib/res/drawable/ic_app_profile_badge_00.xml
 new file mode 100644
@@ -314,18 +314,18 @@ index 0000000..a20f2bf
 +    </array>
 +</resources>
 diff --git a/iconloaderlib/src/com/android/launcher3/BadgeProvider.kt b/iconloaderlib/src/com/android/launcher3/BadgeProvider.kt
-index 5b51211..ed20e87 100644
+index 16c1248..c81d378 100644
 --- a/iconloaderlib/src/com/android/launcher3/BadgeProvider.kt
 +++ b/iconloaderlib/src/com/android/launcher3/BadgeProvider.kt
-@@ -21,6 +21,7 @@ import android.graphics.Color
- import android.graphics.drawable.Drawable
+@@ -24,6 +24,7 @@ import android.graphics.drawable.InsetDrawable
+ import android.os.Build
  import androidx.annotation.ColorRes
  import androidx.annotation.DrawableRes
 +import com.android.launcher3.icons.BitmapInfo
  import com.android.launcher3.icons.BitmapInfo.Companion.FLAG_THEMED
  import com.android.launcher3.icons.BitmapInfo.Companion.hasMask
  import com.android.launcher3.icons.R
-@@ -35,6 +36,32 @@ interface BadgeProvider {
+@@ -43,6 +44,32 @@ interface BadgeProvider {
  
      fun getDrawable(context: Context, type: BadgeType, creationFlag: Int): Drawable
  

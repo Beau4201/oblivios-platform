@@ -6,17 +6,17 @@ Subject: [PATCH] isolate per-user DNS LRU pool, scrub freed entries and flush
 
 ---
  DnsResolverService.cpp           |  11 +++
- res_cache.cpp                    | 117 ++++++++++++++++++++++++++++++-
+ res_cache.cpp                    | 119 ++++++++++++++++++++++++++++++-
  resolv_cache.h                   |   3 +
- tests/resolv_cache_unit_test.cpp |  35 +++++++++
- 4 files changed, 163 insertions(+), 3 deletions(-)
+ tests/resolv_cache_unit_test.cpp |  53 ++++++++++++--
+ 4 files changed, 177 insertions(+), 9 deletions(-)
 
 diff --git a/DnsResolverService.cpp b/DnsResolverService.cpp
-index 9220434..fb5ca56 100644
+index fb76058..1c0ffa6 100644
 --- a/DnsResolverService.cpp
 +++ b/DnsResolverService.cpp
-@@ -293,6 +293,17 @@ binder_status_t DnsResolverService::dump(int fd, const char** args, uint32_t num
-     // Locking happens in res_cache.cpp functions.
+@@ -301,6 +301,17 @@ binder_status_t DnsResolverService::dump(int fd, const char** args, uint32_t num
+     ENFORCE_INITIALIZED();
      ENFORCE_NETWORK_STACK_PERMISSIONS();
  
 +    // ObliviOS (PS-REV-35): negative netIds <= -1000 encode -(1000 + userId) to flush one user's
@@ -34,10 +34,10 @@ index 9220434..fb5ca56 100644
  
      return statusFromErrcode(res);
 diff --git a/res_cache.cpp b/res_cache.cpp
-index 67eab2d..e151a1f 100644
+index 532aef0..8e9ef96 100644
 --- a/res_cache.cpp
 +++ b/res_cache.cpp
-@@ -810,6 +810,16 @@ static uint32_t answer_getTTL(span<const uint8_t> answer) {
+@@ -814,6 +814,16 @@ static uint32_t answer_getTTL(span<const uint8_t> answer) {
  static void entry_free(Entry* e) {
      /* everything is allocated in a single memory block */
      if (e) {
@@ -54,7 +54,7 @@ index 67eab2d..e151a1f 100644
          free(e);
      }
  }
-@@ -964,6 +974,7 @@ struct Cache {
+@@ -968,6 +978,7 @@ struct Cache {
  
          mru_list.mru_next = mru_list.mru_prev = &mru_list;
          num_entries = 0;
@@ -62,7 +62,7 @@ index 67eab2d..e151a1f 100644
          last_id = 0;
  
          LOG(INFO) << "DNS cache flushed";
-@@ -981,9 +992,14 @@ struct Cache {
+@@ -985,9 +996,14 @@ struct Cache {
          cv.notify_all();
      }
  
@@ -77,7 +77,7 @@ index 67eab2d..e151a1f 100644
  
      // TODO: convert to std::list
      Entry mru_list;
-@@ -993,6 +1009,7 @@ struct Cache {
+@@ -997,6 +1013,7 @@ struct Cache {
      // TODO: convert to std::vector
      struct pending_req_info {
          unsigned int hash;
@@ -85,7 +85,7 @@ index 67eab2d..e151a1f 100644
          struct pending_req_info* next;
      } pending_requests{};
  
-@@ -1091,6 +1108,7 @@ static bool cache_has_pending_request_locked(Cache* cache, const Entry* key,
+@@ -1099,6 +1116,7 @@ static bool cache_has_pending_request_locked(Cache* cache, const Entry* key,
          ri = (Cache::pending_req_info*)calloc(1, sizeof(Cache::pending_req_info));
          if (ri) {
              ri->hash = key->hash;
@@ -93,7 +93,7 @@ index 67eab2d..e151a1f 100644
              prev->next = ri;
          }
      }
-@@ -1184,6 +1202,7 @@ static void _cache_add_p(Cache* cache, Entry** lookup, Entry* e) {
+@@ -1192,6 +1210,7 @@ static void _cache_add_p(Cache* cache, Entry** lookup, Entry* e) {
      e->id = ++cache->last_id;
      entry_mru_add(e, &cache->mru_list);
      cache->num_entries += 1;
@@ -101,7 +101,7 @@ index 67eab2d..e151a1f 100644
  
      LOG(DEBUG) << __func__ << ": entry " << e->id << " added (count=" << cache->num_entries << ")";
  }
-@@ -1198,10 +1217,17 @@ static void _cache_remove_p(Cache* cache, Entry** lookup) {
+@@ -1206,10 +1225,17 @@ static void _cache_remove_p(Cache* cache, Entry** lookup) {
      LOG(DEBUG) << __func__ << ": entry " << e->id << " removed (count=" << cache->num_entries - 1
                 << ")";
  
@@ -119,7 +119,7 @@ index 67eab2d..e151a1f 100644
  }
  
  /* Remove the oldest entry from the hash table.
-@@ -1241,6 +1267,38 @@ static void _cache_remove_expired(Cache* cache) {
+@@ -1249,6 +1275,38 @@ static void _cache_remove_expired(Cache* cache) {
      }
  }
  
@@ -158,7 +158,7 @@ index 67eab2d..e151a1f 100644
  // Get a NetConfig associated with a network, or nullptr if not found.
  static NetConfig* find_netconfig_locked(unsigned netid) REQUIRES(cache_mutex);
  
-@@ -1448,12 +1506,27 @@ int resolv_cache_add(unsigned netid, span<const uint8_t> query, span<const uint8
+@@ -1463,12 +1521,27 @@ int resolv_cache_add(unsigned netid, unsigned configId, span<const uint8_t> quer
          return -EEXIST;
      }
  
@@ -189,43 +189,45 @@ index 67eab2d..e151a1f 100644
          lookup = _cache_lookup_p(cache, key);
          e = *lookup;
          if (e != NULL) {
-@@ -1609,6 +1682,44 @@ int resolv_flush_cache_for_net(unsigned netid) {
+@@ -1659,6 +1732,46 @@ int resolv_flush_cache_for_net(unsigned netid) {
      return 0;
  }
  
 +int resolv_flush_cache_for_user(uint32_t userId) {
 +    std::lock_guard guard(cache_mutex);
 +    for (auto& [netId, netconfig] : sNetConfigMap) {
-+        if (netconfig == nullptr || netconfig->cache == nullptr) {
++        if (netconfig == nullptr) {
 +            continue;
 +        }
-+        Cache* cache = netconfig->cache.get();
-+        for (Entry* e = cache->mru_list.mru_next; e != &cache->mru_list;) {
-+            Entry* next = e->mru_next;
-+            if (e->userId == userId) {
-+                Entry** lookup = _cache_lookup_p(cache, e);
-+                if (*lookup != nullptr) {
-+                    _cache_remove_p(cache, lookup);
++        for (auto& [configId, owned] : netconfig->caches) {
++            Cache* cache = owned.get();
++            for (Entry* e = cache->mru_list.mru_next; e != &cache->mru_list;) {
++                Entry* next = e->mru_next;
++                if (e->userId == userId) {
++                    Entry** lookup = _cache_lookup_p(cache, e);
++                    if (*lookup != nullptr) {
++                        _cache_remove_p(cache, lookup);
++                    }
++                }
++                e = next;
++            }
++            Cache::pending_req_info* prev = &cache->pending_requests;
++            Cache::pending_req_info* ri = prev->next;
++            bool removedPending = false;
++            while (ri) {
++                if (ri->userId == userId) {
++                    prev->next = ri->next;
++                    free(ri);
++                    ri = prev->next;
++                    removedPending = true;
++                } else {
++                    prev = ri;
++                    ri = ri->next;
 +                }
 +            }
-+            e = next;
-+        }
-+        Cache::pending_req_info* prev = &cache->pending_requests;
-+        Cache::pending_req_info* ri = prev->next;
-+        bool removedPending = false;
-+        while (ri) {
-+            if (ri->userId == userId) {
-+                prev->next = ri->next;
-+                free(ri);
-+                ri = prev->next;
-+                removedPending = true;
-+            } else {
-+                prev = ri;
-+                ri = ri->next;
++            if (removedPending) {
++                cv.notify_all();
 +            }
-+        }
-+        if (removedPending) {
-+            cv.notify_all();
 +        }
 +    }
 +    return 0;
@@ -235,10 +237,10 @@ index 67eab2d..e151a1f 100644
      std::lock_guard guard(cache_mutex);
      std::vector<unsigned> result;
 diff --git a/resolv_cache.h b/resolv_cache.h
-index c945b0f..41a8412 100644
+index 7773978..d183b74 100644
 --- a/resolv_cache.h
 +++ b/resolv_cache.h
-@@ -97,6 +97,9 @@ void resolv_delete_cache_for_net(unsigned netid);
+@@ -102,6 +102,9 @@ void resolv_delete_cache_for_net(unsigned netid);
  // Flushes the cache associated with the given network.
  int resolv_flush_cache_for_net(unsigned netid);
  
@@ -249,50 +251,78 @@ index c945b0f..41a8412 100644
  android::net::NetworkType resolv_get_network_types_for_net(unsigned netid);
  
 diff --git a/tests/resolv_cache_unit_test.cpp b/tests/resolv_cache_unit_test.cpp
-index 0d8d36f..a374263 100644
+index bb3dbb2..b471160 100644
 --- a/tests/resolv_cache_unit_test.cpp
 +++ b/tests/resolv_cache_unit_test.cpp
-@@ -406,6 +406,41 @@ TEST_F(ResolvCacheTest, CachePartitionedByUser) {
-     EXPECT_TRUE(cacheLookup(RESOLV_CACHE_FOUND, TEST_NETID, owner));
- }
+@@ -413,21 +413,62 @@ TEST_F(ResolvCacheTest, CacheLookup_CacheFlags) {
+ // ObliviOS (PS-11): the cache of a network is shared by its users, an entry belongs to the user who asked.
+ TEST_F(ResolvCacheTest, CachePartitionedByUser) {
+     EXPECT_EQ(0, cacheCreate(TEST_NETID));
++    EXPECT_EQ(0, cacheSetConfigIdsForNet(TEST_NETID, {CONFIG_ID_1}));
+     const CacheEntry owner = makeCacheEntry(QUERY, "shared.name", ns_c_in, ns_t_a, "1.2.3.4");
+     const CacheEntry space = makeCacheEntry(QUERY, "shared.name", ns_c_in, ns_t_a, "5.6.7.8");
+     std::vector<uint8_t> answer(MAXPACKET);
+     int anslen = 0;
  
+-    EXPECT_EQ(0, cacheAdd(TEST_NETID, owner));
++    EXPECT_EQ(0, cacheAdd(TEST_NETID, CONFIG_ID_1, owner));
+     EXPECT_EQ(RESOLV_CACHE_NOTFOUND,
+-              resolv_cache_lookup(TEST_NETID, space.query, answer, &anslen, 0, 11));
+-    _resolv_cache_query_failed(TEST_NETID, space.query, 0, 11);
+-    EXPECT_EQ(0, resolv_cache_add(TEST_NETID, space.query, space.answer, 11));
++              resolv_cache_lookup(TEST_NETID, CONFIG_ID_1, space.query, answer, &anslen, 0, 11));
++    _resolv_cache_query_failed(TEST_NETID, CONFIG_ID_1, space.query, 0, 11);
++    EXPECT_EQ(0, resolv_cache_add(TEST_NETID, CONFIG_ID_1, space.query, space.answer, 11));
+     EXPECT_EQ(RESOLV_CACHE_FOUND,
+-              resolv_cache_lookup(TEST_NETID, space.query, answer, &anslen, 0, 11));
++              resolv_cache_lookup(TEST_NETID, CONFIG_ID_1, space.query, answer, &anslen, 0, 11));
+     answer.resize(anslen);
+     EXPECT_EQ(space.answer, answer);
+-    EXPECT_TRUE(cacheLookup(RESOLV_CACHE_FOUND, TEST_NETID, owner));
++    EXPECT_TRUE(cacheLookup(RESOLV_CACHE_FOUND, TEST_NETID, CONFIG_ID_1, owner));
++}
++
 +// ObliviOS (PS-REV-35): per-user LRU isolation and explicit user flush on Private Space lock.
 +TEST_F(ResolvCacheTest, CacheLruIsolatedPerUser) {
 +    EXPECT_EQ(0, cacheCreate(TEST_NETID));
++    EXPECT_EQ(0, cacheSetConfigIdsForNet(TEST_NETID, {CONFIG_ID_1}));
 +    const CacheEntry space = makeCacheEntry(QUERY, "private.space.test", ns_c_in, ns_t_a, "5.6.7.8");
-+    EXPECT_EQ(0, resolv_cache_add(TEST_NETID, space.query, space.answer, 11));
++    EXPECT_EQ(0, resolv_cache_add(TEST_NETID, CONFIG_ID_1, space.query, space.answer, 11));
 +
 +    for (int i = 0; i < 700; ++i) {
 +        const std::string host = "owner-" + std::to_string(i) + ".example";
 +        const CacheEntry entry = makeCacheEntry(QUERY, host.c_str(), ns_c_in, ns_t_a, "1.2.3.4");
-+        EXPECT_EQ(0, resolv_cache_add(TEST_NETID, entry.query, entry.answer, 0));
++        EXPECT_EQ(0, resolv_cache_add(TEST_NETID, CONFIG_ID_1, entry.query, entry.answer, 0));
 +    }
 +
 +    std::vector<uint8_t> answer(MAXPACKET);
 +    int anslen = 0;
 +    EXPECT_EQ(RESOLV_CACHE_FOUND,
-+              resolv_cache_lookup(TEST_NETID, space.query, answer, &anslen, 0, 11));
++              resolv_cache_lookup(TEST_NETID, CONFIG_ID_1, space.query, answer, &anslen, 0, 11));
 +}
 +
 +TEST_F(ResolvCacheTest, CacheFlushForUserLeavesOtherUsersIntact) {
 +    EXPECT_EQ(0, cacheCreate(TEST_NETID));
++    EXPECT_EQ(0, cacheSetConfigIdsForNet(TEST_NETID, {CONFIG_ID_1, CONFIG_ID_2}));
 +    const CacheEntry owner = makeCacheEntry(QUERY, "owner.test", ns_c_in, ns_t_a, "1.2.3.4");
 +    const CacheEntry space = makeCacheEntry(QUERY, "space.test", ns_c_in, ns_t_a, "5.6.7.8");
-+    EXPECT_EQ(0, resolv_cache_add(TEST_NETID, owner.query, owner.answer, 0));
-+    EXPECT_EQ(0, resolv_cache_add(TEST_NETID, space.query, space.answer, 11));
++    EXPECT_EQ(0, resolv_cache_add(TEST_NETID, CONFIG_ID_1, owner.query, owner.answer, 0));
++    EXPECT_EQ(0, resolv_cache_add(TEST_NETID, CONFIG_ID_1, space.query, space.answer, 11));
++    EXPECT_EQ(0, resolv_cache_add(TEST_NETID, CONFIG_ID_2, space.query, space.answer, 11));
 +
 +    EXPECT_EQ(0, resolv_flush_cache_for_user(11));
 +
 +    std::vector<uint8_t> answer(MAXPACKET);
 +    int anslen = 0;
 +    EXPECT_EQ(RESOLV_CACHE_NOTFOUND,
-+              resolv_cache_lookup(TEST_NETID, space.query, answer, &anslen, 0, 11));
++              resolv_cache_lookup(TEST_NETID, CONFIG_ID_1, space.query, answer, &anslen, 0, 11));
++    EXPECT_EQ(RESOLV_CACHE_NOTFOUND,
++              resolv_cache_lookup(TEST_NETID, CONFIG_ID_2, space.query, answer, &anslen, 0, 11));
 +    EXPECT_EQ(RESOLV_CACHE_FOUND,
-+              resolv_cache_lookup(TEST_NETID, owner.query, answer, &anslen, 0, 0));
-+}
-+
++              resolv_cache_lookup(TEST_NETID, CONFIG_ID_1, owner.query, answer, &anslen, 0, 0));
+ }
+ 
  TEST_F(ResolvCacheTest, CacheLookup_Types) {
-     EXPECT_EQ(0, cacheCreate(TEST_NETID));
-     static const struct QueryTypes {
 -- 
 2.47.3
+

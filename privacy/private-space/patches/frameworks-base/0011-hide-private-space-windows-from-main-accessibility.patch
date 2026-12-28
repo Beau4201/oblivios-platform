@@ -15,25 +15,25 @@ Subject: [PATCH] hide private space windows from main accessibility
  create mode 100644 services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-index a6387c2..bad6266 100644
+index d255975c6..0e3ae28e4 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-@@ -670,7 +670,8 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
-             try {
+@@ -597,7 +597,8 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
                  AccessibilityWindowInfo window =
-                         mA11yWindowManager.findA11yWindowInfoByIdLocked(windowId);
+                         mA11yWindowManager.findA11yWindowInfoByIdLocked(
+                                 resolveCallingUserId(), windowId);
 -                if (window != null) {
 +                // ObliviOS (PS-16): the switch can change after the list was made
 +                if (window != null && !mSecurityPolicy.isPrivateSpaceWindowBlockedLocked(windowId)) {
                      AccessibilityWindowInfo windowClone = AccessibilityWindowInfo.obtain(window);
                      windowClone.setConnectionId(mId);
                      return windowClone;
-@@ -1469,9 +1470,15 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -1396,9 +1397,15 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
  
          final long identity = Binder.clearCallingIdentity();
          try {
 -            RemoteAccessibilityConnection connection = mA11yWindowManager.getConnectionLocked(
--                    mSystemSupport.getCurrentUserIdLocked(),
+-                    resolveCallingUserId(),
 -                    resolveAccessibilityWindowIdLocked(accessibilityWindowId));
 +            final int resolvedWindowId = resolveAccessibilityWindowIdLocked(accessibilityWindowId);
 +            // ObliviOS (PS-16): a window of a Private Space is an invalid window for a service
@@ -43,11 +43,11 @@ index a6387c2..bad6266 100644
 +            }
 +            RemoteAccessibilityConnection connection = privateSpaceBlocked ? null
 +                    : mA11yWindowManager.getConnectionLocked(
-+                            mSystemSupport.getCurrentUserIdLocked(), resolvedWindowId);
++                            resolveCallingUserId(), resolvedWindowId);
              if (connection == null) {
                  callback.sendTakeScreenshotOfWindowError(
                          AccessibilityService.ERROR_TAKE_SCREENSHOT_INVALID_WINDOW, interactionId);
-@@ -1594,12 +1601,31 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -1547,12 +1554,31 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
              final int secureContentPolicy =
                      canCaptureSecureLayers() ? ScreenCaptureParams.SECURE_CONTENT_POLICY_CAPTURE
                              : ScreenCaptureParams.SECURE_CONTENT_POLICY_REDACT;
@@ -85,7 +85,7 @@ index a6387c2..bad6266 100644
          } catch (Exception e) {
              sendScreenshotFailure(AccessibilityService.ERROR_TAKE_SCREENSHOT_INVALID_DISPLAY,
                      callback);
-@@ -2412,6 +2438,10 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -2416,6 +2442,10 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
          final int windowCount = internalWindowList.size();
          for (int i = 0; i < windowCount; i++) {
              AccessibilityWindowInfo window = internalWindowList.get(i);
@@ -96,7 +96,7 @@ index a6387c2..bad6266 100644
              AccessibilityWindowInfo windowClone =
                      AccessibilityWindowInfo.obtain(window);
              windowClone.setConnectionId(mId);
-@@ -2871,10 +2901,13 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -2875,10 +2905,13 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
              t.setTrustedOverlay(sc, true).apply();
              t.close();
              synchronized (mLock) {
@@ -105,19 +105,19 @@ index a6387c2..bad6266 100644
 +                // ObliviOS (PS-16): no overlay on a window of a Private Space
                  RemoteAccessibilityConnection connection =
 -                        mA11yWindowManager.getConnectionLocked(
--                                mSystemSupport.getCurrentUserIdLocked(),
+-                                resolveCallingUserId(),
 -                                resolveAccessibilityWindowIdLocked(accessibilityWindowId));
 +                        mSecurityPolicy.isPrivateSpaceWindowBlockedLocked(resolvedWindowId) ? null
 +                        : mA11yWindowManager.getConnectionLocked(
-+                                mSystemSupport.getCurrentUserIdLocked(), resolvedWindowId);
++                                resolveCallingUserId(), resolvedWindowId);
                  if (connection == null) {
                      callback.sendAttachOverlayResult(
                              AccessibilityService.OVERLAY_RESULT_INVALID, interactionId);
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
-index 0a3d37b..8e98e75 100644
+index ac0872536..139a41557 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
-@@ -35,6 +35,7 @@ import android.content.pm.PackageManagerInternal;
+@@ -33,6 +33,7 @@ import android.content.pm.PackageManagerInternal;
  import android.content.pm.ResolveInfo;
  import android.content.pm.ServiceInfo;
  import android.content.pm.UserInfo;
@@ -125,7 +125,7 @@ index 0a3d37b..8e98e75 100644
  import android.os.Binder;
  import android.os.IBinder;
  import android.os.Process;
-@@ -177,6 +178,10 @@ public class AccessibilitySecurityPolicy {
+@@ -191,6 +192,10 @@ public class AccessibilitySecurityPolicy {
       */
      public boolean canDispatchAccessibilityEventLocked(int userId,
              @NonNull AccessibilityEvent event) {
@@ -136,7 +136,7 @@ index 0a3d37b..8e98e75 100644
          final int eventType = event.getEventType();
          switch (eventType) {
              // All events that are for changes in a global window
-@@ -324,7 +329,10 @@ public class AccessibilitySecurityPolicy {
+@@ -341,7 +346,10 @@ public class AccessibilitySecurityPolicy {
       */
      public boolean canGetAccessibilityNodeInfoLocked(int userId,
              @NonNull AbstractAccessibilityServiceConnection service, int windowId) {
@@ -147,8 +147,8 @@ index 0a3d37b..8e98e75 100644
                  && isRetrievalAllowingWindowLocked(userId, windowId);
      }
  
-@@ -561,6 +569,71 @@ public class AccessibilitySecurityPolicy {
-         return mAccessibilityWindowManager.findA11yWindowInfoByIdLocked(windowId) != null;
+@@ -583,6 +591,71 @@ public class AccessibilitySecurityPolicy {
+         return mAccessibilityWindowManager.findA11yWindowInfoByIdLocked(userId, windowId) != null;
      }
  
 +    /**
@@ -220,10 +220,10 @@ index 0a3d37b..8e98e75 100644
          final long token = Binder.clearCallingIdentity();
          try {
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
-index c9d965f..fdecb38 100644
+index c95f63b17..852f106bb 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
-@@ -139,6 +139,13 @@ public class AccessibilityWindowManager {
+@@ -156,6 +156,13 @@ public class AccessibilityWindowManager {
       */
      private final SparseArray<IBinder> mWindowIdMap = new SparseArray<>();
  
@@ -237,16 +237,16 @@ index c9d965f..fdecb38 100644
      /**
       * Map of window id and window attribute hierarchy.
       * The key is the window id when the ViewRootImpl register to accessibility, and the value is
-@@ -788,6 +795,8 @@ public class AccessibilityWindowManager {
-          * @param windows The windows to update
+@@ -903,6 +910,8 @@ public class AccessibilityWindowManager {
           */
+         @GuardedBy("AccessibilityWindowManager.this.mLock")
          private void updateWindowsLocked(int userId, @NonNull List<WindowInfo> windows) {
 +            // ObliviOS (PS-16): a blocked Private Space window is not in the list the services see
 +            windows = withoutBlockedPrivateSpaceWindowsLocked(userId, windows);
              if (mWindows == null) {
                  mWindows = new ArrayList<>();
              }
-@@ -948,6 +957,26 @@ public class AccessibilityWindowManager {
+@@ -1067,6 +1076,26 @@ public class AccessibilityWindowManager {
              }
          }
  
@@ -273,7 +273,7 @@ index c9d965f..fdecb38 100644
          private AccessibilityWindowInfo populateReportedWindowLocked(int userId,
                  WindowInfo window, SparseArray<AccessibilityWindowInfo> oldWindowsById) {
              final int windowId = findWindowIdLocked(userId, window.token);
-@@ -1331,6 +1360,8 @@ public class AccessibilityWindowManager {
+@@ -1528,6 +1557,8 @@ public class AccessibilityWindowManager {
              logTraceWM("getDisplayIdForWindow", "token=" + token);
          }
          final int displayId = mWindowManagerInternal.getDisplayIdForWindow(token);
@@ -282,7 +282,7 @@ index c9d965f..fdecb38 100644
          synchronized (mLock) {
              // We treat calls from a profile as if made by its parent as profiles
              // share the accessibility state of the parent. The call below
-@@ -1345,6 +1376,13 @@ public class AccessibilityWindowManager {
+@@ -1541,6 +1572,13 @@ public class AccessibilityWindowManager {
                      Binder.getCallingPid());
  
              windowId = sNextWindowId++;
@@ -296,10 +296,10 @@ index c9d965f..fdecb38 100644
              // If the window is from a process that runs across users such as
              // the system UI or the system we add it to the global state that
              // is shared across users.
-@@ -1510,8 +1548,25 @@ public class AccessibilityWindowManager {
-      * @param windowId Removed windowId
-      * @param binder Removed window token
-      */
+@@ -1704,6 +1742,22 @@ public class AccessibilityWindowManager {
+         }
+     }
+ 
 +    /**
 +     * ObliviOS (PS-16): the Private Space user that owns {@code windowId}, or the window it is
 +     * embedded in, or {@link UserHandle#USER_NULL} for every other window.
@@ -316,15 +316,20 @@ index c9d965f..fdecb38 100644
 +                UserHandle.USER_NULL);
 +    }
 +
+     /**
+      * Invoked when accessibility interaction connection of window is removed.
+      *
+@@ -1714,6 +1768,7 @@ public class AccessibilityWindowManager {
+     @GuardedBy("mLock")
      private void onAccessibilityInteractionConnectionRemovedLocked(
-             int windowId, @Nullable IBinder binder) {
+             @UserIdInt int userId, int windowId, @Nullable IBinder binder) {
 +        mPrivateSpaceWindowOwners.delete(windowId);
          // Active window will not update, if windows callback is unregistered.
          // Update active window to invalid, when its a11y interaction connection is removed.
-         if (!isTrackingWindowsLocked() && windowId >= 0 && mActiveWindowId == windowId) {
+         if (!isTrackingWindowsLocked() && windowId >= 0) {
 diff --git a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
 new file mode 100644
-index 0000000..9a81fa0
+index 000000000..9a81fa0ae
 --- /dev/null
 +++ b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
 @@ -0,0 +1,37 @@
@@ -366,10 +371,10 @@ index 0000000..9a81fa0
 +    }
 +}
 diff --git a/services/core/java/com/android/server/notification/NotificationAttentionHelper.java b/services/core/java/com/android/server/notification/NotificationAttentionHelper.java
-index f0768f2..8a83c2f 100644
+index 04adc98f4..41f6a7f42 100644
 --- a/services/core/java/com/android/server/notification/NotificationAttentionHelper.java
 +++ b/services/core/java/com/android/server/notification/NotificationAttentionHelper.java
-@@ -46,6 +46,7 @@ import android.content.IntentFilter;
+@@ -53,6 +53,7 @@ import android.content.IntentFilter;
  import android.content.pm.PackageManager;
  import android.content.pm.ShortcutInfo;
  import android.content.pm.UserInfo;
@@ -377,7 +382,7 @@ index f0768f2..8a83c2f 100644
  import android.content.res.Resources;
  import android.database.ContentObserver;
  import android.graphics.Color;
-@@ -1268,6 +1269,21 @@ public final class NotificationAttentionHelper {
+@@ -1636,6 +1637,21 @@ public final class NotificationAttentionHelper {
          return UserHandle.USER_NULL;
      }
  
@@ -399,7 +404,7 @@ index f0768f2..8a83c2f 100644
      boolean sendAccessibilityEvent(NotificationRecord record) {
          if (!mAccessibilityManager.isEnabled() || !mEnableNotificationAccessibilityEvents
                  || (mActivityTaskManager != null && mActivityTaskManager.isInLockTaskMode())
-@@ -1275,6 +1291,13 @@ public final class NotificationAttentionHelper {
+@@ -1643,6 +1659,13 @@ public final class NotificationAttentionHelper {
              return false;
          }
  
@@ -414,10 +419,10 @@ index f0768f2..8a83c2f 100644
          final CharSequence packageName = record.getSbn().getPackageName();
          final AccessibilityEvent event =
 diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-index e12ad80..fbbade3 100644
+index 8d7be20ed..4b52d9e63 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-@@ -1162,6 +1162,13 @@ public abstract class WindowManagerInternal {
+@@ -1212,6 +1212,13 @@ public abstract class WindowManagerInternal {
              @Nullable ScreenCaptureInternal.CaptureArgs captureArgs,
              ScreenCaptureInternal.ScreenCaptureListener listener);
  
@@ -432,7 +437,7 @@ index e12ad80..fbbade3 100644
       * Device has a software navigation bar (separate from the status bar) on specific display.
       *
 diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
-index 825d313..37bce0d 100644
+index 2313c2ffc..38d75828c 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerService.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerService.java
 @@ -354,6 +354,7 @@ import com.android.internal.protolog.WmProtoLogGroups;
@@ -443,7 +448,7 @@ index 825d313..37bce0d 100644
  import com.android.internal.util.LatencyTracker;
  import com.android.internal.util.ToBooleanFunction;
  import com.android.internal.view.WindowManagerPolicyThread;
-@@ -9521,6 +9522,30 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -9855,6 +9856,30 @@ public class WindowManagerService extends IWindowManager.Stub
              WindowManagerService.this.captureDisplay(displayId, captureArgs, listener);
          }
  

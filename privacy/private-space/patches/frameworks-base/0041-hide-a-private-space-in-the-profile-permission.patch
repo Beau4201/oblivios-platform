@@ -11,11 +11,11 @@ now treat a profile that is hidden from the caller as outside the profile group.
  1 file changed, 7 insertions(+), 3 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/ComputerEngine.java b/services/core/java/com/android/server/pm/ComputerEngine.java
-index 0fa7ffe..946bb21 100644
+index ff51ded53..bc2cfd5d8 100644
 --- a/services/core/java/com/android/server/pm/ComputerEngine.java
 +++ b/services/core/java/com/android/server/pm/ComputerEngine.java
-@@ -2954,8 +2954,12 @@ public class ComputerEngine implements Computer {
-                 /*requirePermissionWhenSameUser= */ false)) {
+@@ -3081,8 +3081,12 @@ public class ComputerEngine implements Computer {
+                 requireFullOrSingletonPermission, /*requirePermissionWhenSameUser= */ false)) {
              return;
          }
 -        final boolean isSameProfileGroup = isSameProfileGroup(callingUserId, userId);
@@ -29,12 +29,12 @@ index 0fa7ffe..946bb21 100644
                  mContext,
                  android.Manifest.permission.INTERACT_ACROSS_PROFILES,
                  PermissionChecker.PID_UNKNOWN,
-@@ -2965,7 +2969,7 @@ public class ComputerEngine implements Computer {
-             return;
+@@ -3093,7 +3097,7 @@ public class ComputerEngine implements Computer {
          }
          String errorMessage = buildInvalidCrossUserOrProfilePermissionMessage(
--                callingUid, userId, message, requireFullPermission, isSameProfileGroup);
-+                callingUid, userId, message, requireFullPermission, isVisibleProfileGroup);
+                 callingUid, userId, message, requireFullOrSingletonPermission,
+-                isSameProfileGroup);
++                isVisibleProfileGroup);
          Slog.w(TAG, errorMessage);
          throw new SecurityException(errorMessage);
      }

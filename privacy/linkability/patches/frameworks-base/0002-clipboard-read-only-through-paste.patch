@@ -11,11 +11,11 @@ Squash of former patches:
 ---
  core/res/res/values/config_ext.xml            |  2 +-
  .../server/clipboard/ClipboardAccess.java     | 49 +++++++++++++------
- .../server/clipboard/ClipboardService.java    | 20 ++++++--
- 3 files changed, 53 insertions(+), 18 deletions(-)
+ .../server/clipboard/ClipboardService.java    | 45 ++++++++++++-----
+ 3 files changed, 70 insertions(+), 26 deletions(-)
 
 diff --git a/core/res/res/values/config_ext.xml b/core/res/res/values/config_ext.xml
-index bd323af7..f4455547 100644
+index bd323af7a..f4455547f 100644
 --- a/core/res/res/values/config_ext.xml
 +++ b/core/res/res/values/config_ext.xml
 @@ -55,7 +55,7 @@
@@ -28,7 +28,7 @@ index bd323af7..f4455547 100644
  
  </resources>
 diff --git a/services/core/java/com/android/server/clipboard/ClipboardAccess.java b/services/core/java/com/android/server/clipboard/ClipboardAccess.java
-index e9878844..d2967eb6 100644
+index e98788442..d2967eb63 100644
 --- a/services/core/java/com/android/server/clipboard/ClipboardAccess.java
 +++ b/services/core/java/com/android/server/clipboard/ClipboardAccess.java
 @@ -179,19 +179,39 @@ final class ClipboardAccess {
@@ -104,10 +104,27 @@ index e9878844..d2967eb6 100644
          return text != null && text.length() > 0;
      }
 diff --git a/services/core/java/com/android/server/clipboard/ClipboardService.java b/services/core/java/com/android/server/clipboard/ClipboardService.java
-index f89f3b16..49d65c79 100644
+index 714c403f2..a68a95c35 100644
 --- a/services/core/java/com/android/server/clipboard/ClipboardService.java
 +++ b/services/core/java/com/android/server/clipboard/ClipboardService.java
-@@ -801,9 +801,12 @@ public class ClipboardService extends SystemService {
+@@ -908,11 +908,13 @@ public class ClipboardService extends SystemService {
+                     callingPackage, callingUid, intendingUserId, isDefaultIme);
+             synchronized (mLock) {
+                 Clipboard clipboard = getClipboardLocked(intendingUserId, intendingDeviceId);
+-                if (clipboard == null || clipboard.primaryClip == null) {
+-                    return null;
+-                }
++                // ObliviOS: as in hasPrimaryClip, only a reader is checked per clip.
+                 if (android.app.dataleakprevention.flags.Flags.enableDataLeakPrevention()
++                        && clipboard != null && clipboard.primaryClip != null
+                         && clipboard.mDataLeakPreventionCheckOnReadRequired
++                        && mAccess.getPayloadReadAccessLocked(readAllowedForPackage, callingUid,
++                                intendingUserId, intendingDeviceId)
++                                != ClipboardAccess.PayloadReadAccess.DENIED
+                         && !mDlpmInternal.precheckClipboardReadAction(
+                                 clipboard.mPrimaryClipPackage,
+                                 intendingUserId,
+@@ -945,13 +947,20 @@ public class ClipboardService extends SystemService {
                      || isDeviceLocked(intendingUserId, deviceId)) {
                  return false;
              }
@@ -115,14 +132,50 @@ index f89f3b16..49d65c79 100644
 +                    callingPackage, intendingUid, intendingUserId,
 +                    isDefaultIme(intendingUserId, callingPackage));
              synchronized (mLock) {
--                Clipboard clipboard = getClipboardLocked(intendingUserId, intendingDeviceId);
--                return clipboard != null && clipboard.primaryClip != null;
+                 Clipboard clipboard = getClipboardLocked(intendingUserId, intendingDeviceId);
+-                if (clipboard == null || clipboard.primaryClip == null) {
+-                    return false;
+-                }
++                // ObliviOS: a caller that may not read gets one answer for every clip and for
++                // none, so the leak prevention check, which answers per clip, only runs for a
++                // reader.
+                 if (android.app.dataleakprevention.flags.Flags.enableDataLeakPrevention()
++                        && clipboard != null && clipboard.primaryClip != null
+                         && clipboard.mDataLeakPreventionCheckOnReadRequired
++                        && mAccess.getPayloadReadAccessLocked(readAllowedForPackage, intendingUid,
++                                intendingUserId, intendingDeviceId)
++                                != ClipboardAccess.PayloadReadAccess.DENIED
+                         && !mDlpmInternal.precheckClipboardReadAction(
+                                 clipboard.mPrimaryClipPackage,
+                                 intendingUserId,
+@@ -960,7 +969,8 @@ public class ClipboardService extends SystemService {
+                                 shouldSuppressAccessNotificationForUidLocked(callingUid))) {
+                     return false;
+                 }
+-                return true;
 +                return mAccess.hasPrimaryClipLocked(readAllowedForPackage, intendingUid,
 +                        intendingUserId, intendingDeviceId);
              }
          }
  
-@@ -1169,13 +1172,24 @@ public class ClipboardService extends SystemService {
+@@ -1039,11 +1049,13 @@ public class ClipboardService extends SystemService {
+                     callingPackage, callingUid, intendingUserId, isDefaultIme);
+             synchronized (mLock) {
+                 Clipboard clipboard = getClipboardLocked(intendingUserId, intendingDeviceId);
+-                if (clipboard == null || clipboard.primaryClip == null) {
+-                    return false;
+-                }
++                // ObliviOS: as in hasPrimaryClip, only a reader is checked per clip.
+                 if (android.app.dataleakprevention.flags.Flags.enableDataLeakPrevention()
++                        && clipboard != null && clipboard.primaryClip != null
+                         && clipboard.mDataLeakPreventionCheckOnReadRequired
++                        && mAccess.getPayloadReadAccessLocked(readAllowedForPackage, callingUid,
++                                intendingUserId, intendingDeviceId)
++                                != ClipboardAccess.PayloadReadAccess.DENIED
+                         && !mDlpmInternal.precheckClipboardReadAction(
+                                 clipboard.mPrimaryClipPackage,
+                                 intendingUserId,
+@@ -1477,13 +1489,24 @@ public class ClipboardService extends SystemService {
                      ListenerInfo li = (ListenerInfo)
                              clipboard.primaryClipListeners.getBroadcastCookie(i);
  
@@ -148,3 +201,6 @@ index f89f3b16..49d65c79 100644
                          clipboard.primaryClipListeners.getBroadcastItem(i)
                                  .dispatchPrimaryClipChanged();
                      }
+-- 
+2.47.3
+

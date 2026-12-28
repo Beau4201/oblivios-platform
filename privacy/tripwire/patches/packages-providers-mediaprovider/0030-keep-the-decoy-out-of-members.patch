@@ -25,10 +25,10 @@ row and by path, and _id in place of audio_id is refused as ambiguous.
  1 file changed, 22 insertions(+), 12 deletions(-)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index 64cd33e..d5e76e7 100644
+index ffc44b9..fe5e349 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -7196,6 +7196,7 @@ public class MediaProvider extends ContentProvider {
+@@ -7388,6 +7388,7 @@ public class MediaProvider extends ContentProvider {
          // ObliviOS (ADR-472): the decoy photo of Tripwire is not in what another app is answered
          String bait = TripwireBait.path();
          if (bait != null || TripwireBait.rowId() >= 0 || TripwireBait.newRowId() >= 0) {
@@ -36,7 +36,7 @@ index 64cd33e..d5e76e7 100644
              switch (match) {
                  case IMAGES_MEDIA:
                  case IMAGES_MEDIA_ID:
-@@ -7204,27 +7205,36 @@ public class MediaProvider extends ContentProvider {
+@@ -7396,27 +7397,36 @@ public class MediaProvider extends ContentProvider {
                  case VIDEO_MEDIA_ID:
                  case AUDIO_MEDIA:
                  case AUDIO_MEDIA_ID:
@@ -84,7 +84,7 @@ index 64cd33e..d5e76e7 100644
 +            }
          }
  
-         return qb;
+         // ObliviOS (AP-AUD-02): after the switch, which names the table of each URI: the audio views are replaced here.
 -- 
 2.47.3
 

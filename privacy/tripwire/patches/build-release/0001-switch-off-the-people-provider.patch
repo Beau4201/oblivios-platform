@@ -1,0 +1,28 @@
+From 092e5ac9834423be4283452b531126834a5fc480 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 28 Dec 2026 16:00:41 +0100
+Subject: [PATCH] oblivios: switch off the People provider
+
+Its maintenance job reads the real numbers and addresses and asks every
+directory app about them, past Tripwire (ADR-550).
+---
+ .../enable_people_contract_flag_values.textproto              | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/aconfig/cp4a/android.provider/enable_people_contract_flag_values.textproto b/aconfig/cp4a/android.provider/enable_people_contract_flag_values.textproto
+index f400aaf9..ed8669d7 100644
+--- a/aconfig/cp4a/android.provider/enable_people_contract_flag_values.textproto
++++ b/aconfig/cp4a/android.provider/enable_people_contract_flag_values.textproto
+@@ -1,6 +1,8 @@
++# ObliviOS (ADR-550): off. Its maintenance job asks directory apps about the real contacts,
++# past Tripwire.
+ flag_value {
+   package: "android.provider"
+   name: "enable_people_contract"
+-  state: ENABLED
++  state: DISABLED
+   permission: READ_ONLY
+ }
+-- 
+2.47.3
+

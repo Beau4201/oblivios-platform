@@ -38,13 +38,13 @@ Tests: none, no host harness for MediaProvider code.
  3 files changed, 104 insertions(+), 15 deletions(-)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index f74844b..96fe961 100644
+index 921dbae..562a84d 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -1140,6 +1140,10 @@ public class MediaProvider extends ContentProvider {
+@@ -1153,6 +1153,10 @@ public class MediaProvider extends ContentProvider {
              }
  
-             handleInsertedRowForFuse(insertedRow.getId());
+             handleInsertedRowForFuse(helper, insertedRow);
 +            // ObliviOS (ADR-520): a new row may be the decoy photo under another name
 +            if (mTripwireBait != null && VOLUME_EXTERNAL_PRIMARY.equals(insertedRow.getVolumeName())) {
 +                mTripwireBait.rowInserted(insertedRow.getPath());
@@ -52,8 +52,8 @@ index f74844b..96fe961 100644
              acceptWithExpansion(helper::notifyInsert, insertedRow.getVolumeName(),
                      insertedRow.getId(), insertedRow.getMediaType(), insertedRow.isDownload());
  
-@@ -1187,6 +1191,10 @@ public class MediaProvider extends ContentProvider {
-                     newRow.getId());
+@@ -1199,6 +1203,10 @@ public class MediaProvider extends ContentProvider {
+             handleUpdatedRowForFuse(helper, oldRow, newRow);
              handleOwnerPackageNameChange(oldRow.getPath(), oldRow.getOwnerPackageName(),
                      newRow.getOwnerPackageName());
 +            // ObliviOS (ADR-520): a rename or a move of the decoy photo is followed
@@ -63,7 +63,7 @@ index f74844b..96fe961 100644
              acceptWithExpansion(helper::notifyUpdate, oldRow.getVolumeName(), oldRow.getId(),
                      oldRow.getMediaType(), isDownload);
  
-@@ -1272,6 +1280,10 @@ public class MediaProvider extends ContentProvider {
+@@ -1271,6 +1279,10 @@ public class MediaProvider extends ContentProvider {
  
              handleDeletedRowForFuse(deletedRow.getPath(), deletedRow.getOwnerPackageName(),
                      deletedRow.getId());
@@ -71,10 +71,10 @@ index f74844b..96fe961 100644
 +            if (mTripwireBait != null && VOLUME_EXTERNAL_PRIMARY.equals(deletedRow.getVolumeName())) {
 +                mTripwireBait.rowChanged(deletedRow.getId());
 +            }
-             acceptWithExpansion(helper::notifyDelete, deletedRow.getVolumeName(),
-                     deletedRow.getId(), deletedRow.getMediaType(), deletedRow.isDownload());
- 
-@@ -7185,8 +7197,16 @@ public class MediaProvider extends ContentProvider {
+             // Only add entry to the deleted_files table if it's not a folder
+             // and the volume is currently attached.
+             Optional<Long> generation = Optional.empty();
+@@ -7377,8 +7389,16 @@ public class MediaProvider extends ContentProvider {
                  case IMAGES_MEDIA_ID:
                  case FILES:
                  case FILES_ID:
@@ -91,7 +91,7 @@ index f74844b..96fe961 100644
                      }
                      break;
                  default:
-@@ -7915,7 +7935,7 @@ public class MediaProvider extends ContentProvider {
+@@ -8206,7 +8226,7 @@ public class MediaProvider extends ContentProvider {
                      return null;
                  }
                  final Bundle result = new Bundle();
@@ -317,10 +317,10 @@ index 9993d58..7c9a53b 100644
          }
      }
 diff --git a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
-index 5723909..80b536b 100644
+index ce8933b..e48c27e 100644
 --- a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
 +++ b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
-@@ -791,6 +791,8 @@ public class ExternalDbFacade {
+@@ -848,6 +848,8 @@ public class ExternalDbFacade {
          if (bait != null) {
              qb.appendWhereStandalone(
                      MediaColumns.DATA + " IS NOT " + DatabaseUtils.sqlEscapeString(bait));

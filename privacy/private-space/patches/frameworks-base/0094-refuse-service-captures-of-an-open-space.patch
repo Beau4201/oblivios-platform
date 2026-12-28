@@ -31,10 +31,10 @@ capture. No user stop path is changed.
  4 files changed, 77 insertions(+), 63 deletions(-)
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-index 665f3c8..c46fa1a 100644
+index 04e8665f4..1c10204c3 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java
-@@ -1487,21 +1487,19 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -1408,21 +1408,19 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
  
          final long identity = Binder.clearCallingIdentity();
          try {
@@ -61,9 +61,9 @@ index 665f3c8..c46fa1a 100644
 -            RemoteAccessibilityConnection connection = privateSpaceBlocked || drawsSpace ? null
 +            RemoteAccessibilityConnection connection = privateSpaceBlocked ? null
                      : mA11yWindowManager.getConnectionLocked(
-                             mSystemSupport.getCurrentUserIdLocked(), resolvedWindowId);
+                             resolveCallingUserId(), resolvedWindowId);
              if (connection == null) {
-@@ -1625,6 +1623,13 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
+@@ -1572,6 +1570,13 @@ abstract class AbstractAccessibilityServiceConnection extends IAccessibilityServ
          }
          final long identity = Binder.clearCallingIdentity();
          try {
@@ -78,10 +78,10 @@ index 665f3c8..c46fa1a 100644
                      new ScreenCaptureInternal.ScreenCaptureListener(
                              (screenshotBuffer, result) -> {
 diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-index ee0ee76..de6f352 100644
+index 7e9c14ac3..66596a9f0 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-@@ -1182,13 +1182,6 @@ public abstract class WindowManagerInternal {
+@@ -1232,13 +1232,6 @@ public abstract class WindowManagerInternal {
       */
      public abstract boolean isWindowOfUsers(IBinder token, int[] userIds);
  
@@ -96,10 +96,10 @@ index ee0ee76..de6f352 100644
       * ObliviOS (ADR-462): sets whether third-party accessibility overlays must be hidden while a
       * Private Space window is visible.
 diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
-index a21e539..1454aab 100644
+index b9277ea18..269c8f3da 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerService.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerService.java
-@@ -9603,21 +9603,16 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -9937,21 +9937,16 @@ public class WindowManagerService extends IWindowManager.Stub
          @Override
          public SurfaceControl[] copyWindowSurfacesOfUsers(int displayId, int[] userIds) {
              final ArrayList<SurfaceControl> copies = new ArrayList<>();
@@ -121,7 +121,7 @@ index a21e539..1454aab 100644
                              || (isKeyboardWindow(w) && isImeInputTargetOfUsers(userIds)))) {
                          copies.add(new SurfaceControl(surface, "PrivateSpaceA11yExclude"));
                      }
-@@ -9628,8 +9623,7 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -9962,8 +9957,7 @@ public class WindowManagerService extends IWindowManager.Stub
                  displayContent.forAllActivities(activity -> {
                      final SurfaceControl surface = activity.getSurfaceControl();
                      if (surface != null && surface.isValid()
@@ -131,7 +131,7 @@ index a21e539..1454aab 100644
                          copies.add(new SurfaceControl(surface, "PrivateSpaceA11yExclude"));
                      }
                  });
-@@ -9643,46 +9637,6 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -9977,46 +9971,6 @@ public class WindowManagerService extends IWindowManager.Stub
              return copies.toArray(new SurfaceControl[0]);
          }
  
@@ -179,18 +179,18 @@ index a21e539..1454aab 100644
          public boolean hasVisibleWindowOfUsers(int[] userIds) {
              synchronized (mGlobalLock) {
 diff --git a/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java b/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java
-index 49efdb3..74e3b23 100644
+index 256c3c17b..027f143ae 100644
 --- a/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java
 +++ b/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java
-@@ -91,6 +91,7 @@ import android.os.PowerManager;
+@@ -93,6 +93,7 @@ import android.os.PowerManager;
  import android.os.Process;
  import android.os.RemoteCallback;
  import android.os.RemoteException;
 +import android.os.storage.StorageManager;
  import android.os.test.FakePermissionEnforcer;
+ import android.platform.test.annotations.DisableFlags;
  import android.platform.test.annotations.EnableFlags;
- import android.platform.test.flag.junit.SetFlagsRule;
-@@ -108,6 +109,8 @@ import android.view.accessibility.IAccessibilityInteractionConnectionCallback;
+@@ -111,6 +112,8 @@ import android.view.accessibility.IAccessibilityInteractionConnectionCallback;
  import android.view.accessibility.IWindowSurfaceInfoCallback;
  import android.window.ScreenCaptureInternal;
  
@@ -199,7 +199,7 @@ index 49efdb3..74e3b23 100644
  import com.android.server.accessibility.AccessibilityWindowManager.RemoteAccessibilityConnection;
  import com.android.server.accessibility.magnification.MagnificationProcessor;
  import com.android.server.accessibility.test.MessageCapturingHandler;
-@@ -849,6 +852,65 @@ public class AbstractAccessibilityServiceConnectionTest {
+@@ -852,6 +855,65 @@ public class AbstractAccessibilityServiceConnectionTest {
                  new RemoteCallback(mMockListener));
      }
  
@@ -263,8 +263,8 @@ index 49efdb3..74e3b23 100644
 +    }
 +
      @Test
-     public void takeScreenshotOfWindow_standardWindow_standardService_cannotCaptureSecureLayers()
-             throws Exception {
+     @EnableFlags(android.view.accessibility.Flags.FLAG_FIX_TAKE_SCREENSHOT_OF_WINDOW_BOUNDS)
+     public void takeScreenshotOfWindow_flagOn_withBounds_setsSourceCrop() throws Exception {
 -- 
 2.47.3
 

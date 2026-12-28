@@ -20,10 +20,10 @@ Release AirPodsIdentityTracker.mLock before ActiveDeviceManager, AudioManager IP
  create mode 100644 android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsDeathWatchTest.java
 
 diff --git a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
-index e59cc84..ec17060 100644
+index 412889f..ee0e843 100644
 --- a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
 +++ b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
-@@ -746,6 +746,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -697,6 +697,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
      }
  
      private void handleA2dpDisconnected(BluetoothDevice device) {
@@ -33,7 +33,7 @@ index e59cc84..ec17060 100644
          synchronized (mLock) {
              Log.i(
                      TAG,
-@@ -754,8 +757,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -705,8 +708,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                              + ", mA2dpActiveDevice="
                              + mA2dpActiveDevice);
              mA2dpConnectedDevices.remove(device);
@@ -45,7 +45,7 @@ index e59cc84..ec17060 100644
  
              if (Flags.admSuspendFallbackDuringChange()) {
                  if (Objects.equals(mPendingActiveDevice, device)) {
-@@ -769,15 +773,25 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -720,15 +724,25 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                  }
              }
          }
@@ -72,7 +72,7 @@ index e59cc84..ec17060 100644
  
              if (Flags.admSuspendFallbackDuringChange()) {
                  if (Objects.equals(mPendingActiveDevice, device)) {
-@@ -792,6 +806,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -743,6 +757,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
                  setFallbackDeviceActiveLocked(device);
              }
          }
@@ -82,9 +82,9 @@ index e59cc84..ec17060 100644
      }
  
      private void handleHearingAidDisconnected(BluetoothDevice device) {
-@@ -1880,64 +1897,109 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
-             mLeHearingAidActiveDevice = null;
-             mPendingLeHearingAidActiveDevice.clear();
+@@ -1834,64 +1851,109 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+             mLeAudioConnectedDevices.clear();
+             mLeAudioActiveDevice = null;
          }
 +        mAdapterService.clearAirPodsWatches();
      }
@@ -222,7 +222,7 @@ index e59cc84..ec17060 100644
      private boolean isAirPodsA2dpActive(BluetoothDevice device) {
          synchronized (mLock) {
              return Objects.equals(mA2dpActiveDevice, device);
-@@ -1957,12 +2019,18 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -1911,12 +1973,18 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
              if (!AirPodsDuckTracker.isValidPercent(percent) || !isAirPodsA2dpActive(device)) {
                  return false;
              }
@@ -244,7 +244,7 @@ index e59cc84..ec17060 100644
              return true;
          }
      }
-@@ -1982,23 +2050,70 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+@@ -1936,23 +2004,70 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
              int current = mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
              int original = mAirPodsDuck.restore(device.getAddress(), current);
              if (original != AirPodsDuckTracker.NONE) {
@@ -323,10 +323,10 @@ index e59cc84..ec17060 100644
      }
  
 diff --git a/android/app/src/com/android/bluetooth/btservice/AdapterService.java b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
-index 431de16..35f89c9 100644
+index ef090b4..e28e8c1 100644
 --- a/android/app/src/com/android/bluetooth/btservice/AdapterService.java
 +++ b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
-@@ -325,21 +325,26 @@ public class AdapterService extends Service {
+@@ -298,21 +298,26 @@ public class AdapterService extends Service {
      // ObliviOS ADR-115/ADR-117: which bonded peers the AirPods app has registered.
      private final AirPodsIdentityTracker mAirPodsIdentity = new AirPodsIdentityTracker();
  
@@ -366,9 +366,9 @@ index 431de16..35f89c9 100644
 +                        };
 +                    });
  
-     /**
-      * Predicate that tests if the given {@link BluetoothDevice} is well-known to be used for
-@@ -1656,6 +1661,8 @@ public class AdapterService extends Service {
+ 
+     // Only available on devices that have any of the various media or audio sink profile roles
+@@ -1416,6 +1421,8 @@ public class AdapterService extends Service {
  
          mSilenceDeviceManager.cleanup();
  
@@ -377,7 +377,7 @@ index 431de16..35f89c9 100644
          if (mActiveDeviceManager != null) {
              mActiveDeviceManager.cleanup();
          }
-@@ -2373,6 +2380,13 @@ public class AdapterService extends Service {
+@@ -2093,6 +2100,13 @@ public class AdapterService extends Service {
                          recognized,
                          () -> getBondState(device) == BOND_BONDED,
                          () -> mNativeInterface.setAirPodsIdentity(device.getAddress(), recognized));
@@ -391,7 +391,7 @@ index 431de16..35f89c9 100644
          if (!accepted) {
              Log.w(TAG, "setAirPodsIdentity: refused or failed, recognized=" + recognized);
          }
-@@ -2413,22 +2427,37 @@ public class AdapterService extends Service {
+@@ -2133,22 +2147,37 @@ public class AdapterService extends Service {
       */
      public boolean setAirPodsAudioRoute(BluetoothDevice device, boolean away, IBinder token) {
          final String address = device.getAddress();
@@ -445,7 +445,7 @@ index 431de16..35f89c9 100644
      }
  
      /**
-@@ -2443,58 +2472,49 @@ public class AdapterService extends Service {
+@@ -2163,58 +2192,49 @@ public class AdapterService extends Service {
      public boolean setAirPodsMusicDuck(
              BluetoothDevice device, boolean duck, int percent, IBinder token) {
          final String address = device.getAddress();
@@ -542,7 +542,7 @@ index 431de16..35f89c9 100644
      }
  
      /**
-@@ -4718,10 +4738,11 @@ public class AdapterService extends Service {
+@@ -4339,10 +4359,11 @@ public class AdapterService extends Service {
          // ObliviOS ADR-115: an AirPods identity registration never outlives the bond.
          // ADR-117: the Java record is cleared under the same lock the metadata write takes.
          if (toState == BluetoothDevice.BOND_NONE) {

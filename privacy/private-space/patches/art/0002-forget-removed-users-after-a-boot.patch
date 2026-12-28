@@ -23,10 +23,10 @@ Residual: a package that the owner has as well, or a system app, keeps the time 
  2 files changed, 104 insertions(+), 10 deletions(-)
 
 diff --git a/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java b/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java
-index 20cde68..0e0eacd 100644
+index 28fa9ab..b4f70af 100644
 --- a/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java
 +++ b/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java
-@@ -37,6 +37,7 @@ import android.os.Process;
+@@ -35,6 +35,7 @@ import android.os.Process;
  import android.os.RemoteException;
  import android.os.ServiceSpecificException;
  import android.os.UserHandle;
@@ -34,7 +34,7 @@ index 20cde68..0e0eacd 100644
  import android.util.LruCache;
  
  import androidx.annotation.RequiresApi;
-@@ -94,6 +95,7 @@ import java.util.Set;
+@@ -92,6 +93,7 @@ import java.util.Set;
  import java.util.UUID;
  import java.util.function.BiFunction;
  import java.util.function.Function;
@@ -42,7 +42,7 @@ index 20cde68..0e0eacd 100644
  import java.util.stream.Collectors;
  
  /**
-@@ -124,7 +126,8 @@ public class DexUseManagerLocal {
+@@ -119,7 +121,8 @@ public class DexUseManagerLocal {
      @VisibleForTesting public static final long INTERVAL_MS = 15_000;
  
      /**
@@ -52,7 +52,7 @@ index 20cde68..0e0eacd 100644
       *
       * @hide
       */
-@@ -220,13 +223,15 @@ public class DexUseManagerLocal {
+@@ -217,13 +220,15 @@ public class DexUseManagerLocal {
          // ObliviOS (ADR-462): the names of the apps that only a removed user had go with that user,
          // not at the next background dexopt job. The package manager deletes these packages after
          // this broadcast and announces it to no user that is left, hence the delay; what is not
@@ -70,7 +70,7 @@ index 20cde68..0e0eacd 100644
          // Save the data when the device is being shut down. The receiver is blocking, with a
          // 10s timeout.
          mInjector.getContext().registerReceiver(new BroadcastReceiver() {
-@@ -942,6 +947,46 @@ public class DexUseManagerLocal {
+@@ -923,6 +928,46 @@ public class DexUseManagerLocal {
          }
      }
  
@@ -116,8 +116,8 @@ index 20cde68..0e0eacd 100644
 +
      /**
       * Cleans up obsolete information about dex files and packages that no longer exist.
-      *
-@@ -1556,6 +1601,13 @@ public class DexUseManagerLocal {
+      */
+@@ -1532,6 +1577,13 @@ public class DexUseManagerLocal {
              }
          }
  

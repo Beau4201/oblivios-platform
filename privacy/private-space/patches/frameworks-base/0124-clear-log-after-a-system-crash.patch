@@ -41,7 +41,7 @@ UserControllerTest.
  5 files changed, 73 insertions(+), 4 deletions(-)
 
 diff --git a/services/core/java/com/android/server/am/SystemLogs.java b/services/core/java/com/android/server/am/SystemLogs.java
-index a7eb209..d864c68 100644
+index a7eb209c4..d864c6804 100644
 --- a/services/core/java/com/android/server/am/SystemLogs.java
 +++ b/services/core/java/com/android/server/am/SystemLogs.java
 @@ -27,7 +27,7 @@ import java.util.TreeMap;
@@ -85,10 +85,10 @@ index a7eb209..d864c68 100644
          for (String ranges : rangesToClear(keptUids(spaceUserId))) {
              for (int logId : LOG_IDS) {
 diff --git a/services/core/java/com/android/server/am/UserController.java b/services/core/java/com/android/server/am/UserController.java
-index 6bbc995..369c73a 100644
+index 904bd32fe..93e829060 100644
 --- a/services/core/java/com/android/server/am/UserController.java
 +++ b/services/core/java/com/android/server/am/UserController.java
-@@ -4812,6 +4812,9 @@ class UserController implements Handler.Callback {
+@@ -4867,6 +4867,9 @@ class UserController implements Handler.Callback {
                  // Loads recents on a worker thread that allows disk I/O
                  FgThread.getHandler().post(() -> {
                      mInjector.loadUserRecents(userId);
@@ -98,7 +98,7 @@ index 6bbc995..369c73a 100644
                  });
  
                  mInjector.getUserJourneyLogger().logUserLifecycleEvent(msg.arg1,
-@@ -5407,6 +5410,10 @@ class UserController implements Handler.Callback {
+@@ -5471,6 +5474,10 @@ class UserController implements Handler.Callback {
              SystemLogs.forget(viewerUserId, spaceUserId);
          }
  
@@ -106,22 +106,22 @@ index 6bbc995..369c73a 100644
 +            SystemLogs.closeViewer(userId);
 +        }
 +
-         protected boolean taskSupervisorSwitchUser(@UserIdInt int userId, UserState uss) {
-             return mService.mAtmInternal.switchUser(userId, uss);
+         protected void taskSupervisorResumeFocusedStackTopActivity() {
+             mService.mAtmInternal.resumeTopActivities(false /* scheduleIdle */);
          }
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index a2d5850..50f214e 100644
+index c74d84fa6..8b3444e61 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -195,6 +195,7 @@ import com.android.server.LocalServices;
+@@ -197,6 +197,7 @@ import com.android.server.LocalServices;
  import com.android.server.LockGuard;
  import com.android.server.StorageManagerInternal;
  import com.android.server.SystemService;
 +import com.android.server.SystemServiceManager;
+ import com.android.server.am.ActivityManagerService;
  import com.android.server.am.StackTracesDumpHelper;
  import com.android.server.am.SystemLogs;
- import com.android.server.am.UserState;
-@@ -1190,6 +1191,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -1436,6 +1437,7 @@ public class UserManagerService extends IUserManager.Stub {
              mUms.mCurrentBootPhase = phase;
              if (phase == SystemService.PHASE_ACTIVITY_MANAGER_READY) {
                  mUms.cleanupPartialUsers();
@@ -129,7 +129,7 @@ index a2d5850..50f214e 100644
  
                  if (mUms.mPm.isDeviceUpgrading()) {
                      mUms.cleanupPreCreatedUsers();
-@@ -1530,6 +1532,27 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -1822,6 +1824,27 @@ public class UserManagerService extends IUserManager.Stub {
          addUserInfoFlags(ui, UserInfo.FLAG_DISABLED);
      }
  
@@ -158,7 +158,7 @@ index a2d5850..50f214e 100644
      private void cleanupPartialUsers() {
          ArrayList<UserInfo> partials = new ArrayList<>();
 diff --git a/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java b/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java
-index 4b696d3..d5e1259 100644
+index 4b696d352..d5e125989 100644
 --- a/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java
 +++ b/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java
 @@ -16,6 +16,7 @@ import android.content.pm.ApplicationInfo;
@@ -191,10 +191,10 @@ index 4b696d3..d5e1259 100644
      @Test
      public void testForget_triesAgainUntilLogdAnswers() {
 diff --git a/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java b/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
-index bc7d311..39ccadd 100644
+index cfa4ba0c2..464dec74a 100644
 --- a/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
-@@ -70,6 +70,7 @@ import static org.mockito.Mockito.doAnswer;
+@@ -72,6 +72,7 @@ import static org.mockito.Mockito.doAnswer;
  import static org.mockito.Mockito.doCallRealMethod;
  import static org.mockito.Mockito.doNothing;
  import static org.mockito.Mockito.doReturn;
@@ -202,15 +202,15 @@ index bc7d311..39ccadd 100644
  import static org.mockito.Mockito.mock;
  import static org.mockito.Mockito.never;
  import static org.mockito.Mockito.spy;
-@@ -122,6 +123,7 @@ import com.android.server.AlarmManagerInternal;
+@@ -125,6 +126,7 @@ import com.android.server.AlarmManagerInternal;
  import com.android.server.FgThread;
  import com.android.server.LocalServices;
  import com.android.server.SystemService;
 +import com.android.server.SystemServiceManager;
  import com.android.server.am.UserController.UserAndLmkThreshold;
  import com.android.server.am.UserState.KeyEvictedCallback;
- import com.android.server.locksettings.LockSettingsInternal;
-@@ -139,6 +141,7 @@ import org.junit.Before;
+ import com.android.server.am.psc.OomAdjuster;
+@@ -143,6 +145,7 @@ import org.junit.Before;
  import org.junit.Rule;
  import org.junit.Test;
  import org.mockito.ArgumentCaptor;
@@ -218,7 +218,7 @@ index bc7d311..39ccadd 100644
  
  import java.time.Duration;
  import java.util.ArrayList;
-@@ -2335,6 +2338,20 @@ public class UserControllerTest {
+@@ -2428,6 +2431,20 @@ public class UserControllerTest {
          verify(mInjector, never()).forgetSystemLogs(anyInt(), anyInt());
      }
  
@@ -239,7 +239,7 @@ index bc7d311..39ccadd 100644
      /** Delayed-locking users (as opposed to devices) have no limits on how many can be unlocked. */
      @Test
      public void testStopPrivateProfileWithDelayedLocking_imperviousToNumberOfRunningUsers()
-@@ -3451,6 +3468,8 @@ public class UserControllerTest {
+@@ -3585,6 +3602,8 @@ public class UserControllerTest {
          // Without @Override, so that the test compiles, and fails, on the code before ADR-542.
          void forgetSystemLogs(int viewerUserId, int spaceUserId) {}
  

@@ -15,22 +15,22 @@ The scan filter, the discovery check and the Kotlin scan binder ask hasPersona()
  .../bluetooth/le_scan/PersonaFile.java        | 68 ++++++++++++++++---
  .../bluetooth/le_scan/PersonaReader.java      | 18 ++++-
  .../android/bluetooth/le_scan/ScanBinder.kt   |  2 +-
- .../bluetooth/le_scan/ScanController.java     |  2 +-
+ .../bluetooth/le_scan/ScanController.kt       |  2 +-
  5 files changed, 78 insertions(+), 14 deletions(-)
 
 diff --git a/android/app/src/com/android/bluetooth/btservice/AdapterService.java b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
-index ef7caa9..afdd80d 100644
+index 35c692d..ef090b4 100644
 --- a/android/app/src/com/android/bluetooth/btservice/AdapterService.java
 +++ b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
-@@ -3011,7 +3011,7 @@ public class AdapterService extends Service {
-         Log.d(TAG, "startDiscovery");
-         var callingPackage = new CallingPackage(source.getPackageName(), callingUser);
-         mAppOps.checkPackage(Binder.getCallingUid(), callingPackage.packageName);
+@@ -2744,7 +2744,7 @@ public class AdapterService extends Service {
+         UserHandle callingUser = Binder.getCallingUserHandle();
+         String callingPackage = source.getPackageName();
+         mAppOps.checkPackage(Binder.getCallingUid(), callingPackage);
 -        if (mPersona.placeOf(Binder.getCallingUid()) != 0) {
 +        if (mPersona.hasPersona(Binder.getCallingUid())) {
              return false;
          }
-         boolean isQApp = Util.checkCallerTargetSdk(this, source, Build.VERSION_CODES.Q);
+         boolean isQApp = PermissionUtil.callerTargetSdk(this, source, Build.VERSION_CODES.Q);
 diff --git a/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java b/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java
 index 31e0196..3cb4bd9 100644
 --- a/android/app/src/com/android/bluetooth/le_scan/PersonaFile.java
@@ -223,31 +223,31 @@ index d8e719e..298182f 100644
  
      private PersonaFile load() {
 diff --git a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
-index 64f654e..bd582aa 100644
+index 6113554..2ee0174 100644
 --- a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
 +++ b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
-@@ -175,7 +175,7 @@ class ScanBinder(
+@@ -213,7 +213,7 @@ class ScanBinder(
          callback: IPeriodicAdvertisingCallback,
          source: AttributionSource,
      ) {
 -        if (persona.placeOf(Binder.getCallingUid()) != 0) return
 +        if (persona.hasPersona(Binder.getCallingUid())) return
-         withControllerRunOnScanThread(source, "registerSync") {
+         getController(source, "registerSync")?.post {
              registerSync(scanResult, skip, timeout, callback)
          }
-diff --git a/android/app/src/com/android/bluetooth/le_scan/ScanController.java b/android/app/src/com/android/bluetooth/le_scan/ScanController.java
-index 24d3483..15ddb17 100644
---- a/android/app/src/com/android/bluetooth/le_scan/ScanController.java
-+++ b/android/app/src/com/android/bluetooth/le_scan/ScanController.java
-@@ -114,7 +114,7 @@ public class ScanController {
-     private final PersonaReader mPersona = new PersonaReader();
+diff --git a/android/app/src/com/android/bluetooth/le_scan/ScanController.kt b/android/app/src/com/android/bluetooth/le_scan/ScanController.kt
+index 112fa3e..320945e 100644
+--- a/android/app/src/com/android/bluetooth/le_scan/ScanController.kt
++++ b/android/app/src/com/android/bluetooth/le_scan/ScanController.kt
+@@ -114,7 +114,7 @@ constructor(
+      */
+     private val persona = PersonaReader()
  
-     private boolean hasPersona(ScannerApp app) {
--        return mPersona.placeOf(app.getUid()) != 0;
-+        return mPersona.hasPersona(app.getUid());
-     }
-     private final AppOpsManager mAppOps;
-     private final CompanionDeviceManager mCompanionManager;
+-    private fun hasPersona(app: ScannerApp) = persona.placeOf(app.uid) != 0
++    private fun hasPersona(app: ScannerApp) = persona.hasPersona(app.uid)
+ 
+     private val testModeLock = Any()
+ 
 -- 
-2.56.0
+2.47.3
 

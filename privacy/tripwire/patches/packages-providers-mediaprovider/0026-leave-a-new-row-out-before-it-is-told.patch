@@ -33,11 +33,11 @@ error as the control.
  3 files changed, 27 insertions(+), 10 deletions(-)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index 4308bea..8769025 100644
+index cf9b8ed..a69b52b 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -1142,8 +1142,9 @@ public class MediaProvider extends ContentProvider {
-             handleInsertedRowForFuse(insertedRow.getId());
+@@ -1155,8 +1155,9 @@ public class MediaProvider extends ContentProvider {
+             handleInsertedRowForFuse(helper, insertedRow);
              // ObliviOS (ADR-520): a new row may be the decoy photo under another name
              if (mTripwireBait != null && VOLUME_EXTERNAL_PRIMARY.equals(insertedRow.getVolumeName())) {
 -                // after the commit: a transaction changes the database before the file is at its new name
@@ -48,7 +48,7 @@ index 4308bea..8769025 100644
              }
              acceptWithExpansion(helper::notifyInsert, insertedRow.getVolumeName(),
                      insertedRow.getId(), insertedRow.getMediaType(), insertedRow.isDownload());
-@@ -7212,6 +7213,7 @@ public class MediaProvider extends ContentProvider {
+@@ -7404,6 +7405,7 @@ public class MediaProvider extends ContentProvider {
                          // known here. The internal volume counts its ids by itself.
                          if (!MediaStore.VOLUME_INTERNAL.equals(volumeName)) {
                              appendWhereStandalone(qb, FileColumns._ID + " IS NOT ?", TripwireBait.rowId());
@@ -137,10 +137,10 @@ index 6f2765f..9fd308d 100644
          });
      }
 diff --git a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
-index 80b536b..8167662 100644
+index e48c27e..7247893 100644
 --- a/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
 +++ b/src/com/android/providers/media/photopicker/data/ExternalDbFacade.java
-@@ -793,6 +793,7 @@ public class ExternalDbFacade {
+@@ -850,6 +850,7 @@ public class ExternalDbFacade {
                      MediaColumns.DATA + " IS NOT " + DatabaseUtils.sqlEscapeString(bait));
              // ObliviOS (ADR-520): and by its row, whose id a rename does not change
              qb.appendWhereStandalone(MediaColumns._ID + " IS NOT " + TripwireBait.rowId());

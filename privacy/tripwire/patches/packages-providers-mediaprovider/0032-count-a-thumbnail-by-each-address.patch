@@ -51,10 +51,10 @@ handleDeletedRowForFuse are words of comments, locals or parameters.
  1 file changed, 3 insertions(+), 1 deletion(-)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index 8ed8991..3eb4696 100644
+index 3510f17..f7b8d20 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -11449,7 +11449,9 @@ public class MediaProvider extends ContentProvider {
+@@ -11875,7 +11875,9 @@ public class MediaProvider extends ContentProvider {
  
          Trace.beginSection("MP.ensureThumbnail");
          checkAccessForThumbnail(uri, match, signal);
@@ -64,7 +64,7 @@ index 8ed8991..3eb4696 100644
 +                || match == DOWNLOADS_ID) {
              mTripwireBait.noteRow(ContentUris.parseId(uri), Binder.getCallingUid());
          }
-         final LocalCallingIdentity token = clearLocalCallingIdentity();
+         // ObliviOS (ADR-442): the album branch picks a track as self; -1 where no separation applies.
 -- 
 2.47.3
 

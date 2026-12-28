@@ -23,10 +23,10 @@ States: a space in use (as before), being removed (withheld), no space (no such 
  5 files changed, 16 insertions(+), 15 deletions(-)
 
 diff --git a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
-index 57232e3..9b5d3d7 100644
+index c662337..6de7247 100644
 --- a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
 +++ b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
-@@ -69,7 +69,8 @@ open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Con
+@@ -71,7 +71,8 @@ open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Con
      // ObliviOS (ADR-462): the views that show another profile, so that a change of a space's switch
      // reaches the views already bound. A change of the switch starts a new generation; an answer of
      // an older one is not used, and a view that was set while one arrived is set again.
@@ -36,7 +36,7 @@ index 57232e3..9b5d3d7 100644
      private val answers = ConcurrentHashMap<UserHandle, Pair<Int, Boolean>>()
      private val switchGeneration = AtomicInteger()
      private var switchListenerAdded = false
-@@ -86,7 +87,7 @@ open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Con
+@@ -88,7 +89,7 @@ open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Con
  
      override fun withholdForProfiles(
          view: View,
@@ -45,7 +45,7 @@ index 57232e3..9b5d3d7 100644
          bindContent: Consumer<Boolean>,
      ) {
          val others = users.filter { it != Process.myUserHandle() }
-@@ -102,13 +103,13 @@ open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Con
+@@ -104,13 +105,13 @@ open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Con
          applyWithheld(view)
      }
  
@@ -61,7 +61,7 @@ index 57232e3..9b5d3d7 100644
          synchronized(profileViews) {
              if (users.isEmpty()) profileViews.remove(view) else profileViews[view] = users
          }
-@@ -122,7 +123,8 @@ open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Con
+@@ -124,7 +125,8 @@ open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Con
          } while (generation != switchGeneration.get())
      }
  
@@ -72,10 +72,10 @@ index 57232e3..9b5d3d7 100644
          answers[user]?.let { (answered, withheld) -> if (answered == generation) return withheld }
          val withheld =
 diff --git a/src/com/android/launcher3/BubbleTextView.java b/src/com/android/launcher3/BubbleTextView.java
-index afafad8..85c4ebf 100644
+index 69b9194..7acd03b 100644
 --- a/src/com/android/launcher3/BubbleTextView.java
 +++ b/src/com/android/launcher3/BubbleTextView.java
-@@ -601,7 +601,7 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
+@@ -599,7 +599,7 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
          // ObliviOS (ADR-462): the icon and name of an app of a closed Private Space are no node and
          // no event for a service.
          UserHandle shown = info.user;
@@ -85,10 +85,10 @@ index afafad8..85c4ebf 100644
          }
          ApiWrapper.INSTANCE.get(getContext()).withholdForProfiles(
 diff --git a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
-index 8a5901e..dd076a9 100644
+index 2ab2063..dd71daa 100644
 --- a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
 +++ b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
-@@ -132,7 +132,8 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+@@ -158,7 +158,8 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
          /**
           * ObliviOS (ADR-497): the item is part of a Private Space that is withheld from
           * accessibility: its header, its divider, an app, its install button (PS-REV-79) or the
@@ -98,7 +98,7 @@ index 8a5901e..dd076a9 100644
           */
          private boolean isWithheld(AdapterItem item) {
              final UserHandle user;
-@@ -145,9 +146,9 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+@@ -171,9 +172,9 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
                  user = item.itemInfo instanceof PrivateSpaceInstallAppButtonInfo button
                          ? button.spaceUser : item.itemInfo.user;
              } else {
@@ -111,11 +111,11 @@ index 8a5901e..dd076a9 100644
          }
  
 diff --git a/src/com/android/launcher3/allapps/PrivateProfileManager.java b/src/com/android/launcher3/allapps/PrivateProfileManager.java
-index 3debd9d..a42d6ce 100644
+index f6b5dce..42af49c 100644
 --- a/src/com/android/launcher3/allapps/PrivateProfileManager.java
 +++ b/src/com/android/launcher3/allapps/PrivateProfileManager.java
-@@ -391,11 +391,8 @@ public class PrivateProfileManager extends UserProfileManager {
-         Log.d(TAG, "bindPrivateSpaceHeaderViewElements: " + "Binding private space.");
+@@ -410,11 +410,8 @@ public class PrivateProfileManager extends UserProfileManager {
+         }
          // ObliviOS (ADR-462): the header names the Private Space and its lock state, so it is no
          // node and no event for a service while the space is closed to the services.
 -        final UserHandle profileUser = getProfileUser();
@@ -128,7 +128,7 @@ index 3debd9d..a42d6ce 100644
          if (mOnPSHeaderAdded != null) {
              mUiExecutor.execute(mOnPSHeaderAdded);
 diff --git a/src/com/android/launcher3/util/ApiWrapper.java b/src/com/android/launcher3/util/ApiWrapper.java
-index ea2074f..ad85015 100644
+index 101d0f9..df278b7 100644
 --- a/src/com/android/launcher3/util/ApiWrapper.java
 +++ b/src/com/android/launcher3/util/ApiWrapper.java
 @@ -118,6 +118,7 @@ public class ApiWrapper {

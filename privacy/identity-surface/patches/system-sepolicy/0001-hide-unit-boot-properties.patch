@@ -16,10 +16,10 @@ and init keep their access and an app reads an empty value.
  3 files changed, 11 insertions(+)
 
 diff --git a/private/domain.te b/private/domain.te
-index 4c49bef..9a3d9a5 100644
+index 10e564e..94adb59 100644
 --- a/private/domain.te
 +++ b/private/domain.te
-@@ -517,6 +517,9 @@ get_prop(domain, apexd_select_prop)
+@@ -524,6 +524,9 @@ get_prop(domain, apexd_select_prop)
  get_prop(domain, arm64_memtag_prop)
  get_prop(domain, bluetooth_config_prop)
  get_prop(domain, bootloader_prop)
@@ -30,10 +30,10 @@ index 4c49bef..9a3d9a5 100644
  get_prop(domain, build_prop)
  get_prop(domain, build_vendor_prop)
 diff --git a/private/property.te b/private/property.te
-index 384cd3c..c0617ab 100644
+index cfb4423..1a77555 100644
 --- a/private/property.te
 +++ b/private/property.te
-@@ -111,6 +111,8 @@ system_restricted_prop(pm_16kb_app_compat_prop)
+@@ -116,6 +116,8 @@ system_restricted_prop(pm_16kb_app_compat_prop)
  system_restricted_prop(service_sf_present_timestamp_prop)
  system_restricted_prop(statsd_atoms_list_version_prop)
  system_restricted_prop(trusty_coverage_prop)
@@ -41,12 +41,12 @@ index 384cd3c..c0617ab 100644
 +system_restricted_prop(unit_boot_prop)
  system_restricted_prop(pcc_audit_mode_client_prop)
  system_restricted_prop(dumpstate_last_id_prop)
- 
+ system_restricted_prop(binary_transparency_prop)
 diff --git a/private/property_contexts b/private/property_contexts
-index 3839fa0..74df868 100644
+index 8d44433..5def2a1 100644
 --- a/private/property_contexts
 +++ b/private/property_contexts
-@@ -1106,6 +1106,12 @@ ro.boot.vbmeta.avb_version u:object_r:bootloader_prop:s0 exact string
+@@ -1136,6 +1136,12 @@ ro.boot.vbmeta.avb_version u:object_r:bootloader_prop:s0 exact string
  ro.boot.vbmeta.public_key_digest  u:object_r:bootloader_prop:s0 exact string
  ro.boot.verifiedbootstate  u:object_r:bootloader_prop:s0 exact string
  ro.boot.veritymode         u:object_r:bootloader_prop:s0 exact string
@@ -60,5 +60,5 @@ index 3839fa0..74df868 100644
  ro.boot.hypervisor.protected_vm.supported   u:object_r:hypervisor_prop:s0 exact bool
  ro.boot.hypervisor.version                  u:object_r:hypervisor_prop:s0 exact string
 -- 
-2.56.0
+2.47.3
 

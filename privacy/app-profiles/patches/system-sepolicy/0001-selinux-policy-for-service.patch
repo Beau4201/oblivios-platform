@@ -36,22 +36,22 @@ index 0000000..b415086
 +    -exit_app
 +} oblivios_app_profiles_service:service_manager find;
 diff --git a/private/service.te b/private/service.te
-index 47b28b6..6c3001c 100644
+index 43728b1..248de85 100644
 --- a/private/service.te
 +++ b/private/service.te
-@@ -26,6 +26,7 @@ type logd_service,                   service_manager_type;
- type mediacodeclist_generator_service,  service_manager_type;
+@@ -32,6 +32,7 @@ type mediacodeclist_generator_service,  service_manager_type;
  type mediatuner_service,             app_api_service, service_manager_type;
+ type memory_budget_service,          app_api_service, ephemeral_app_api_service, system_server_service, service_manager_type;
  type mmd_service,                    service_manager_type;
 +type oblivios_app_profiles_service,  system_server_service, service_manager_type;
  type on_device_intelligence_service, app_api_service, system_server_service, service_manager_type, isolated_compute_allowed_service;
  type content_safety_service,         app_api_service, system_server_service, service_manager_type, isolated_compute_allowed_service;
  type pcc_sandbox_native_service,     app_api_service, system_server_service, service_manager_type;
 diff --git a/private/service_contexts b/private/service_contexts
-index 6b3aa22..34d3e3a 100644
+index e47083e..89a0431 100644
 --- a/private/service_contexts
 +++ b/private/service_contexts
-@@ -413,6 +413,7 @@ network_time_update_service               u:object_r:network_time_update_service
+@@ -425,6 +425,7 @@ network_time_update_service               u:object_r:network_time_update_service
  nfc                                       u:object_r:nfc_service:s0
  notification                              u:object_r:notification_service:s0
  npu                                       u:object_r:npu_service:s0

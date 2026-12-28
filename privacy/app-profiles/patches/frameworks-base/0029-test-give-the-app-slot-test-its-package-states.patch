@@ -13,13 +13,13 @@ Same pattern: the allowlist assert of the same case is already corrected.
  1 file changed, 26 insertions(+), 1 deletion(-)
 
 diff --git a/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java b/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
-index a0acb2c..48e04c7 100644
+index a0f36c0fa..fd5fab727 100644
 --- a/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
-@@ -34,11 +34,17 @@ import static org.junit.Assert.assertFalse;
- import static org.junit.Assert.assertNotNull;
- import static org.junit.Assert.assertTrue;
+@@ -36,11 +36,17 @@ import static org.junit.Assert.assertTrue;
  import static org.junit.Assert.fail;
+ import static org.junit.Assume.assumeNotNull;
+ import static org.junit.Assume.assumeTrue;
 +import static org.mockito.Mockito.when;
 +import static org.mockito.Mockito.mock;
 +import static org.mockito.Mockito.doReturn;
@@ -34,7 +34,7 @@ index a0acb2c..48e04c7 100644
  import android.content.pm.UserInfo;
  import android.os.Looper;
  import android.os.SystemProperties;
-@@ -60,6 +66,7 @@ import com.android.internal.pm.parsing.pkg.ParsedPackage;
+@@ -62,6 +68,7 @@ import com.android.internal.pm.parsing.pkg.ParsedPackage;
  import com.android.server.LocalServices;
  import com.android.server.SystemConfig;
  import com.android.server.pm.pkg.AndroidPackage;
@@ -42,7 +42,7 @@ index a0acb2c..48e04c7 100644
  
  import org.junit.After;
  import org.junit.Before;
-@@ -72,6 +79,7 @@ import java.util.ArrayList;
+@@ -74,6 +81,7 @@ import java.util.ArrayList;
  import java.util.Arrays;
  import java.util.List;
  import java.util.Set;
@@ -50,7 +50,7 @@ index a0acb2c..48e04c7 100644
  
  /**
   * Tests for UserSystemPackageInstaller.
-@@ -588,13 +596,30 @@ public class UserSystemPackageInstallerTest {
+@@ -665,13 +673,30 @@ public class UserSystemPackageInstallerTest {
          assertFalse(allowlisted.contains("com.android.launcher3"));
          assertFalse(allowlisted.contains("com.android.inputmethod.latin"));
  

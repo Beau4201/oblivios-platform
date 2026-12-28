@@ -6,24 +6,15 @@ Subject: [PATCH] Suppress Private Space verification/dependency/dataloader
 
 Check verifyingSession.getUser() in PackageMetrics.onVerificationFailed, pass target userId from PackageInstallerSession into PackageMetrics.onDependencyInstallationFailure, gate PackageMetrics.reportInstallationToSecurityLog on Private Space target, installer, and newUsers, and suppress PackageInstallerSession.logDataLoaderInstallationSession (PACKAGE_INSTALLER_V2_REPORTED) for Private Space target or installer (failing closed when UserManagerInternal is null).
 ---
- .../server/pm/PackageInstallerSession.java    | 12 +++++-
- .../com/android/server/pm/PackageMetrics.java | 39 ++++++++++++++++---
- 2 files changed, 44 insertions(+), 7 deletions(-)
+ .../server/pm/PackageInstallerSession.java    | 10 ++++
+ .../com/android/server/pm/PackageMetrics.java | 48 +++++++++++++++++--
+ 2 files changed, 54 insertions(+), 4 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/PackageInstallerSession.java b/services/core/java/com/android/server/pm/PackageInstallerSession.java
-index 0e7863e..226fcb4 100644
+index 4a6f9c1b9..d9eca0030 100644
 --- a/services/core/java/com/android/server/pm/PackageInstallerSession.java
 +++ b/services/core/java/com/android/server/pm/PackageInstallerSession.java
-@@ -4291,7 +4291,7 @@ public class PackageInstallerSession extends IPackageInstallerSession.Stub {
-         setSessionFailed(e.error, completeMsg);
-         onSessionDependencyResolveFailure(e.error, completeMsg);
-         PackageMetrics.onDependencyInstallationFailure(
--                sessionId, getPackageName(), e.error, mInstallerUid, params,
-+                sessionId, getPackageName(), e.error, mInstallerUid, userId, params,
-                 mMissingSharedLibraryCount.get());
-     }
- 
-@@ -4395,6 +4395,16 @@ public class PackageInstallerSession extends IPackageInstallerSession.Stub {
+@@ -4569,6 +4569,16 @@ public class PackageInstallerSession extends IPackageInstallerSession.Stub {
      }
  
      private void logDataLoaderInstallationSession(int returnCode) {
@@ -41,10 +32,10 @@ index 0e7863e..226fcb4 100644
          // anywhere; app stores already have a record of the installation and that's why reporting
          // it here is fine
 diff --git a/services/core/java/com/android/server/pm/PackageMetrics.java b/services/core/java/com/android/server/pm/PackageMetrics.java
-index 6e0aa83..2368f51 100644
+index 20164f982..edf7fc643 100644
 --- a/services/core/java/com/android/server/pm/PackageMetrics.java
 +++ b/services/core/java/com/android/server/pm/PackageMetrics.java
-@@ -346,8 +346,8 @@ public final class PackageMetrics {
+@@ -382,8 +382,8 @@ public final class PackageMetrics {
          return UserHandle.getUid(userId, appId);
      }
  
@@ -55,7 +46,7 @@ index 6e0aa83..2368f51 100644
          if (umi == null || userId < 0) {
              return false;
          }
-@@ -497,8 +497,15 @@ public final class PackageMetrics {
+@@ -555,8 +555,15 @@ public final class PackageMetrics {
      public static void onVerificationFailed(VerifyingSession verifyingSession) {
          final UserManagerInternal userManagerInternal =
                  LocalServices.getService(UserManagerInternal.class);
@@ -73,28 +64,7 @@ index 6e0aa83..2368f51 100644
              return;
          }
          boolean isPqcSigned = false;
-@@ -545,13 +552,18 @@ public final class PackageMetrics {
- 
-     static void onDependencyInstallationFailure(
-             int sessionId, String packageName, int errorCode, int installerPackageUid,
--            PackageInstaller.SessionParams params, int missingDependenciesCount) {
-+            int userId, PackageInstaller.SessionParams params, int missingDependenciesCount) {
-         if (params == null) {
-             return;
-         }
-         final UserManagerInternal userManagerInternal =
-                 LocalServices.getService(UserManagerInternal.class);
--        if (isPrivateProfileUser(userManagerInternal, UserHandle.getUserId(installerPackageUid))) {
-+        // ObliviOS (ADR-481): suppress dependency-failure statsd atoms targeting Private Space
-+        // even when initiated from user 0 or adb, and fail closed if UserManagerInternal is absent (PS-REV-52).
-+        if (userManagerInternal == null
-+                || isPrivateProfileUser(userManagerInternal, userId)
-+                || isPrivateProfileUser(userManagerInternal,
-+                        UserHandle.getUserId(installerPackageUid))) {
-             return;
-         }
-         int dataLoaderType = DataLoaderType.NONE;
-@@ -598,6 +610,21 @@ public final class PackageMetrics {
+@@ -607,6 +614,21 @@ public final class PackageMetrics {
          if (!SecurityLog.isLoggingEnabled()) {
              return;
          }
@@ -116,5 +86,38 @@ index 6e0aa83..2368f51 100644
          // TODO: Remove temp try-catch to avoid IllegalStateException. The reason is because
          //  the scan result is null for installExistingPackageAsUser(). Because it's installing
          //  a package that's already existing, there's no scanning or parsing involved
+@@ -657,6 +679,17 @@ public final class PackageMetrics {
+         if (!SecurityLog.isLoggingEnabled()) {
+             return;
+         }
++        // ObliviOS (ADR-481): a failure names no package of a Private Space either; an uninstall for
++        // all users says nothing about where the package is, so any space closes it
++        final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++        if (umi == null || isPrivateProfileUser(umi, userId)) {
++            return;
++        }
++        if (userId == UserHandle.USER_ALL
++                && umi.getUsers(/* excludeDying= */ false).stream()
++                        .anyMatch(UserInfo::isPrivateProfile)) {
++            return;
++        }
+         if (packageName != null) {
+             final PackageDetails event =
+                     PackageMetricsHelper.getPackageDetailsForUninstallFailed(
+@@ -685,6 +718,13 @@ public final class PackageMetrics {
+         if (!SecurityLog.isLoggingEnabled()) {
+             return;
+         }
++        // ObliviOS (ADR-481): the gate of reportInstallationToSecurityLog holds for a failure too
++        final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++        if (umi == null || isPrivateProfileUser(umi, userId)
++                || isPrivateProfileUser(umi,
++                        UserHandle.getUserId(mInstallRequest.getInstallerPackageUid()))) {
++            return;
++        }
+         if (packageName != null) {
+             final PackageDetails event =
+                     PackageMetricsHelper.getPackageDetailsForInstallFailed(
 -- 
 2.47.3
+

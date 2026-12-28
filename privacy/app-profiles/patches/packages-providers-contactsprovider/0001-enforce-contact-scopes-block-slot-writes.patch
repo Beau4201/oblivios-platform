@@ -12,7 +12,7 @@ Subject: [PATCH] app-profiles: enforce calling-user ContactScopes and block
  4 files changed, 63 insertions(+), 4 deletions(-)
 
 diff --git a/src/com/android/providers/contacts/ContactScopesUiHelper.java b/src/com/android/providers/contacts/ContactScopesUiHelper.java
-index ff1d5d1..91c4b2a 100644
+index cd185be..9500113 100644
 --- a/src/com/android/providers/contacts/ContactScopesUiHelper.java
 +++ b/src/com/android/providers/contacts/ContactScopesUiHelper.java
 @@ -10,6 +10,7 @@ import android.ext.cscopes.ContactScopesStorage;
@@ -37,10 +37,10 @@ index ff1d5d1..91c4b2a 100644
          var result = new Bundle();
  
 diff --git a/src/com/android/providers/contacts/ContactsProvider2.java b/src/com/android/providers/contacts/ContactsProvider2.java
-index 37c440a..5363ce6 100644
+index d095fca..cc90d07 100644
 --- a/src/com/android/providers/contacts/ContactsProvider2.java
 +++ b/src/com/android/providers/contacts/ContactsProvider2.java
-@@ -6467,6 +6467,11 @@ public class ContactsProvider2 extends AbstractContactsProvider
+@@ -6828,6 +6828,11 @@ public class ContactsProvider2 extends AbstractContactsProvider
       */
      @VisibleForTesting
      protected boolean areContactWritesEnabled() {
@@ -53,18 +53,18 @@ index 37c440a..5363ce6 100644
                  !UserUtils.shouldUseParentsContacts(getContext());
      }
 diff --git a/src/com/android/providers/contacts/ScopedContactsProvider.java b/src/com/android/providers/contacts/ScopedContactsProvider.java
-index 5d0cf86..7e91ad1 100644
+index e6e7dc7..6e229b1 100644
 --- a/src/com/android/providers/contacts/ScopedContactsProvider.java
 +++ b/src/com/android/providers/contacts/ScopedContactsProvider.java
-@@ -13,6 +13,7 @@ import android.ext.cscopes.ContactScopesStorage;
- import android.net.Uri;
- import android.os.Binder;
- import android.os.Bundle;
+@@ -20,6 +20,7 @@ import android.os.IRemoteCallback;
+ import android.os.LocaleList;
+ import android.os.RemoteCallback;
+ import android.os.RemoteException;
 +import android.os.UserHandle;
- import android.provider.BaseColumns;
  import android.provider.ContactsContract;
  import android.provider.ContactsContract.RawContacts.DefaultAccount.DefaultAccountAndState;
-@@ -75,7 +76,10 @@ public class ScopedContactsProvider extends RedirectedContentProvider {
+ import android.util.SparseArray;
+@@ -197,7 +198,10 @@ public class ScopedContactsProvider extends RedirectedContentProvider {
      }
  
      private GosPackageState getCallerGosPackageState() {
@@ -76,7 +76,7 @@ index 5d0cf86..7e91ad1 100644
      }
  
      @Override
-@@ -544,8 +548,9 @@ public class ScopedContactsProvider extends RedirectedContentProvider {
+@@ -333,8 +337,9 @@ public class ScopedContactsProvider extends RedirectedContentProvider {
              }
              case ContactScopesApi.METHOD_GET_VIEW_MODEL: {
                  checkContactScopesUiCaller();

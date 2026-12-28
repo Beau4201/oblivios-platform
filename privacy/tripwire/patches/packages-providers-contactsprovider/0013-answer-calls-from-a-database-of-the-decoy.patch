@@ -126,7 +126,7 @@ index c39f176..7ca8a9a 100644
          long id = mOpenHelper.getWritableDatabase().insert(TABLE_NAME, null, values);
          return ContentUris.withAppendedId(CallLog.Locations.CONTENT_URI, id);
 diff --git a/src/com/android/providers/contacts/CallLogProvider.java b/src/com/android/providers/contacts/CallLogProvider.java
-index 3fa9b4a..c23098e 100644
+index 5c28d97..48287f3 100644
 --- a/src/com/android/providers/contacts/CallLogProvider.java
 +++ b/src/com/android/providers/contacts/CallLogProvider.java
 @@ -39,7 +39,6 @@ import android.content.OperationApplicationException;
@@ -146,7 +146,7 @@ index 3fa9b4a..c23098e 100644
  
  /**
   * Call log content provider.
-@@ -488,36 +485,18 @@ public class CallLogProvider extends ContentProvider {
+@@ -489,36 +486,18 @@ public class CallLogProvider extends ContentProvider {
  
          mStats.incrementQueryStats(callingUid);
          try {
@@ -189,7 +189,7 @@ index 3fa9b4a..c23098e 100644
          if (VERBOSE_LOGGING) {
              Log.v(TAG, "query: uri=" + uri + "  projection=" + Arrays.toString(projection) +
                      "  selection=[" + selection + "]  args=" + Arrays.toString(selectionArgs) +
-@@ -597,7 +576,7 @@ public class CallLogProvider extends ContentProvider {
+@@ -598,7 +577,7 @@ public class CallLogProvider extends ContentProvider {
              limitClause = offset + "," + limit;
          }
  
@@ -198,7 +198,7 @@ index 3fa9b4a..c23098e 100644
          if (VERBOSE_LOGGING) {
              Log.v(TAG, "projectionMap=" + qb.getProjectionMap()
                      + ", projection=" + Arrays.toString(projection)
-@@ -770,8 +749,10 @@ public class CallLogProvider extends ContentProvider {
+@@ -771,8 +750,10 @@ public class CallLogProvider extends ContentProvider {
  
          mStats.incrementInsertStats(callingUid, applyingBatch());
          try {
@@ -211,7 +211,7 @@ index 3fa9b4a..c23098e 100644
              }
              return insertInternal(uri, values);
          } finally {
-@@ -892,20 +873,19 @@ public class CallLogProvider extends ContentProvider {
+@@ -893,13 +874,12 @@ public class CallLogProvider extends ContentProvider {
                          + " a call composer picture with mode " + mode);
          }
  
@@ -230,9 +230,10 @@ index 3fa9b4a..c23098e 100644
              return ParcelFileDescriptor.open(new File("/dev/null"), modeInt);
          }
  
-         try {
+@@ -907,7 +887,7 @@ public class CallLogProvider extends ContentProvider {
              Path callComposerDir = getCallComposerPictureDirectory(getContext(), uri);
              Path pictureFile = callComposerDir.resolve(uri.getLastPathSegment());
+             enforceValidCallLogPath(callComposerDir, pictureFile, "openFile");
 -            if (Files.notExists(pictureFile)) {
 +            if (served || Files.notExists(pictureFile)) {
                  throw new FileNotFoundException(uri.toString()

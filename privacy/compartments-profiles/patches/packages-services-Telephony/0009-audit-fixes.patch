@@ -361,20 +361,20 @@ index 74da082..21fbd92 100644
              return null;
          } finally {
 diff --git a/src/com/android/phone/PhoneInterfaceManager.java b/src/com/android/phone/PhoneInterfaceManager.java
-index 8d85b71..484f8bd 100644
+index 72393da..7fb63e9 100644
 --- a/src/com/android/phone/PhoneInterfaceManager.java
 +++ b/src/com/android/phone/PhoneInterfaceManager.java
-@@ -3362,7 +3362,8 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+@@ -3660,7 +3660,8 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
  
-         // FreeholdOS (ADR-208): an app with a persona is told the first cell of its place, or no cell when it has no place
+         // ObliviOS (ADR-208): an app with a persona is told the first cell of its place, or no cell when it has no place
          if (mPersonaCells.hasPersona(Binder.getCallingUid())) {
 -            return mPersonaCells.location(mPersonaCells.placeOf(Binder.getCallingUid()));
 +            int uid = Binder.getCallingUid();
 +            return mPersonaCells.location(uid, mPersonaCells.placeOf(uid));
          }
  
-         WorkSource workSource = getWorkSource(Binder.getCallingUid());
-@@ -3383,6 +3384,11 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+         WorkSource workSource = getWorkSource(Binder.getCallingUid(), callingPackage);
+@@ -3681,6 +3682,11 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
              enforceTelephonyFeatureWithException(getCurrentPackageName(),
                      PackageManager.FEATURE_TELEPHONY_RADIO_ACCESS, "getNetworkCountryIsoForPhone");
          }
@@ -386,9 +386,9 @@ index 8d85b71..484f8bd 100644
  
          // Reporting the correct network country is ambiguous when IWLAN could conflict with
          // registered cell info, so return a NULL country instead.
-@@ -3516,7 +3522,8 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+@@ -3814,7 +3820,8 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
  
-         // FreeholdOS (ADR-208): an app with a persona is told the cells of its place (none without a place), never the cells of the radio
+         // ObliviOS (ADR-208): an app with a persona is told the cells of its place (none without a place), never the cells of the radio
          if (mPersonaCells.hasPersona(Binder.getCallingUid())) {
 -            return mPersonaCells.infos(mPersonaCells.placeOf(Binder.getCallingUid()));
 +            int uid = Binder.getCallingUid();
@@ -396,8 +396,8 @@ index 8d85b71..484f8bd 100644
          }
  
          final int targetSdk = TelephonyPermissions.getTargetSdk(mApp, callingPackage);
-@@ -3603,7 +3610,8 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
-         // FreeholdOS (ADR-208): an app with a persona is told the cells of its place (none without a place), never the cells of the radio
+@@ -3901,7 +3908,8 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+         // ObliviOS (ADR-208): an app with a persona is told the cells of its place (none without a place), never the cells of the radio
          if (mPersonaCells.hasPersona(Binder.getCallingUid())) {
              try {
 -                cb.onCellInfo(mPersonaCells.infos(mPersonaCells.placeOf(Binder.getCallingUid())));

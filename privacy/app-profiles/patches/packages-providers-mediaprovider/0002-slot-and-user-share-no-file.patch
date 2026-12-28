@@ -20,10 +20,10 @@ the other user's storage (PRF-004, PRF-025).
  create mode 100644 src/com/android/providers/media/util/UserSeparation.java
 
 diff --git a/jni/FuseDaemon.cpp b/jni/FuseDaemon.cpp
-index 1a506ec..767e14b 100644
+index 00d64cd..8d7e6a0 100644
 --- a/jni/FuseDaemon.cpp
 +++ b/jni/FuseDaemon.cpp
-@@ -848,6 +848,8 @@ static void pf_destroy(void* userdata) {
+@@ -851,6 +851,8 @@ static void pf_destroy(void* userdata) {
      node::DeleteTree(fuse->root);
  }
  
@@ -32,7 +32,7 @@ index 1a506ec..767e14b 100644
  // Return true if the path is accessible for that uid.
  static bool is_app_accessible_path(struct fuse* fuse, const string& path, uid_t uid) {
      MediaProviderWrapper* mp = fuse->mp;
-@@ -862,6 +864,21 @@ static bool is_app_accessible_path(struct fuse* fuse, const string& path, uid_t
+@@ -865,6 +867,21 @@ static bool is_app_accessible_path(struct fuse* fuse, const string& path, uid_t
          return false;
      }
  
@@ -54,7 +54,7 @@ index 1a506ec..767e14b 100644
      std::smatch match;
      if (std::regex_match(path, match, PATTERN_OWNED_PATH)) {
          const std::string& pkg = match[1];
-@@ -928,8 +945,6 @@ void fuse_bpf_install(struct fuse* fuse, struct fuse_entry_param* e, const strin
+@@ -931,8 +948,6 @@ void fuse_bpf_install(struct fuse* fuse, struct fuse_entry_param* e, const strin
      }
  }
  
@@ -64,10 +64,10 @@ index 1a506ec..767e14b 100644
      std::smatch match;
      std::regex_search(path, match, storage_emulated_regex);
 diff --git a/jni/MediaProviderWrapper.cpp b/jni/MediaProviderWrapper.cpp
-index 8c14969..750c70d 100644
+index 7a6947f..12f1085 100644
 --- a/jni/MediaProviderWrapper.cpp
 +++ b/jni/MediaProviderWrapper.cpp
-@@ -258,6 +258,7 @@ MediaProviderWrapper::MediaProviderWrapper(JNIEnv* env, jobject media_provider)
+@@ -259,6 +259,7 @@ MediaProviderWrapper::MediaProviderWrapper(JNIEnv* env, jobject media_provider)
              CacheMethod(env, "isUidAllowedAccessToDataOrObbPath", "(ILjava/lang/String;)Z");
      mid_on_file_created_ = CacheMethod(env, "onFileCreated", "(Ljava/lang/String;)V");
      mid_should_allow_lookup_ = CacheMethod(env, "shouldAllowLookup", "(II)Z");
@@ -75,7 +75,7 @@ index 8c14969..750c70d 100644
      mid_is_app_clone_user_ = CacheMethod(env, "isAppCloneUser", "(I)Z");
      mid_transform_ = CacheMethod(env, "transform", "(Ljava/lang/String;Ljava/lang/String;IIIII)Z");
      mid_file_lookup_ =
-@@ -502,6 +503,18 @@ bool MediaProviderWrapper::ShouldAllowLookup(uid_t uid, int path_user_id) {
+@@ -503,6 +504,18 @@ bool MediaProviderWrapper::ShouldAllowLookup(uid_t uid, int path_user_id) {
      return res;
  }
  
@@ -95,7 +95,7 @@ index 8c14969..750c70d 100644
      JNIEnv* env = MaybeAttachCurrentThread();
  
 diff --git a/jni/MediaProviderWrapper.h b/jni/MediaProviderWrapper.h
-index 0103f8f..ae1f875 100644
+index 983e0a9..060b492 100644
 --- a/jni/MediaProviderWrapper.h
 +++ b/jni/MediaProviderWrapper.h
 @@ -238,6 +238,14 @@ class MediaProviderWrapper final {
@@ -122,10 +122,10 @@ index 0103f8f..ae1f875 100644
      jmethodID mid_transform_;
      jmethodID mid_file_lookup_;
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index 2ac08f7..24a35cb 100644
+index 6f60ad8..c4501d0 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -363,6 +363,7 @@ import com.android.providers.media.util.SQLiteQueryBuilder;
+@@ -367,6 +367,7 @@ import com.android.providers.media.util.SQLiteQueryBuilder;
  import com.android.providers.media.util.SpecialFormatDetector;
  import com.android.providers.media.util.StringUtils;
  import com.android.providers.media.util.UserCache;
@@ -133,7 +133,7 @@ index 2ac08f7..24a35cb 100644
  
  import com.google.common.hash.HashCode;
  import com.google.common.hash.Hashing;
-@@ -5511,6 +5512,7 @@ public class MediaProvider extends ContentProvider {
+@@ -5625,6 +5626,7 @@ public class MediaProvider extends ContentProvider {
          }
  
          assertPrivatePathNotInValues(values);
@@ -141,7 +141,7 @@ index 2ac08f7..24a35cb 100644
  
          // Drop columns that aren't relevant for special tables
          switch (match) {
-@@ -6783,6 +6785,7 @@ public class MediaProvider extends ContentProvider {
+@@ -6940,6 +6942,7 @@ public class MediaProvider extends ContentProvider {
  
          appendAccessCheckQuery(qb, forWrite, uri, match, extras, volumeName,
                  includedDefaultDirectoriesOptional);
@@ -149,8 +149,8 @@ index 2ac08f7..24a35cb 100644
  
          switch (match) {
              case IMAGES_MEDIA_ID:
-@@ -7248,6 +7251,83 @@ public class MediaProvider extends ContentProvider {
-                 || sort.contains(OWNER_PACKAGE_NAME) || having.contains(OWNER_PACKAGE_NAME);
+@@ -7431,6 +7434,83 @@ public class MediaProvider extends ContentProvider {
+                 || containsWord(having, OWNER_PACKAGE_NAME);
      }
  
 +    /**
@@ -351,3 +351,6 @@ index 0000000..1ab7891
 +        return ids.toString();
 +    }
 +}
+-- 
+2.47.3
+

@@ -16,10 +16,10 @@ Same pattern: every red accessibility class of the run of 2026-12-22.
  3 files changed, 11 insertions(+), 1 deletion(-)
 
 diff --git a/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java b/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java
-index c3e1875..49efdb3 100644
+index e2a49c276..256c3c17b 100644
 --- a/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java
 +++ b/services/tests/servicestests/src/com/android/server/accessibility/AbstractAccessibilityServiceConnectionTest.java
-@@ -200,7 +200,12 @@ public class AbstractAccessibilityServiceConnectionTest {
+@@ -203,7 +203,12 @@ public class AbstractAccessibilityServiceConnectionTest {
  
      @Before
      public void setup() {
@@ -33,10 +33,10 @@ index c3e1875..49efdb3 100644
          when(mMockSystemSupport.getCurrentUserIdLocked()).thenReturn(USER_ID);
          when(mMockSystemSupport.getKeyEventDispatcher()).thenReturn(mMockKeyEventDispatcher);
 diff --git a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityInputFilterTest.java b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityInputFilterTest.java
-index 66fcf94..2a68c94 100644
+index 5cab9b848..1a84de5c4 100644
 --- a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityInputFilterTest.java
 +++ b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityInputFilterTest.java
-@@ -128,7 +128,7 @@ public class AccessibilityInputFilterTest {
+@@ -135,7 +135,7 @@ public class AccessibilityInputFilterTest {
      // The expected order of EventStreamTransformations.
      private final Class[] mExpectedEventHandlerTypes =
              {MagnificationKeyHandler.class, KeyboardInterceptor.class, MotionEventInjector.class,
@@ -46,10 +46,10 @@ index 66fcf94..2a68c94 100644
  
      @Mock private WindowManagerInternal.AccessibilityControllerInternal mMockA11yController;
 diff --git a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java
-index 93cd7d5..1826409 100644
+index 8e042de36..0de3e72bf 100644
 --- a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java
-@@ -150,7 +150,12 @@ public class AccessibilityWindowManagerTest {
+@@ -160,7 +160,12 @@ public class AccessibilityWindowManagerTest {
  
      @Before
      public void setUp() throws RemoteException {
@@ -60,8 +60,8 @@ index 93cd7d5..1826409 100644
 +        // ObliviOS (ADR-462): no Private Space on this device
 +        when(mMockA11ySecurityPolicy.getPrivateSpaceUserIds(anyInt())).thenReturn(new int[0]);
          when(mMockA11yUserManager.getCurrentUserIdLocked()).thenReturn(USER_SYSTEM_ID);
-         when(mMockA11ySecurityPolicy.resolveCallingUserIdEnforcingPermissionsLocked(
-                 USER_PROFILE)).thenReturn(USER_PROFILE_PARENT);
+         when(mMockA11yUserManager.getUserAssignedToDisplayLocked(anyInt()))
+                 .thenReturn(USER_SYSTEM_ID);
 -- 
 2.47.3
 

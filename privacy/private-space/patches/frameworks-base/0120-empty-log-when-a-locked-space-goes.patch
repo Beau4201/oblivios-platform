@@ -33,18 +33,18 @@ with removals, deaths and restarts in any order.
  1 file changed, 8 insertions(+)
 
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index bdc756b..a2d5850 100644
+index 01fa4d9df..c74d84fa6 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -196,6 +196,7 @@ import com.android.server.LockGuard;
- import com.android.server.StorageManagerInternal;
+@@ -199,6 +199,7 @@ import com.android.server.StorageManagerInternal;
  import com.android.server.SystemService;
+ import com.android.server.am.ActivityManagerService;
  import com.android.server.am.StackTracesDumpHelper;
 +import com.android.server.am.SystemLogs;
  import com.android.server.am.UserState;
  import com.android.server.criticalevents.CriticalEventLog;
  import com.android.server.locksettings.LockSettingsInternal;
-@@ -8078,6 +8079,13 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8429,6 +8430,13 @@ public class UserManagerService extends IUserManager.Stub {
          // Cleanup package manager settings
          mPm.cleanUpUser(this, userId);
  

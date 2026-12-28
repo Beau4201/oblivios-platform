@@ -41,18 +41,18 @@ noAnswerEver and answeredListIsNotRefreshed in FilesTest.
  1 file changed, 58 insertions(+), 2 deletions(-)
 
 diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
-index 9e7d848..65f0d6f 100644
+index 6316602cc..6e59ab70a 100644
 --- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
 +++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
-@@ -64,6 +64,7 @@ import android.util.Pair;
- import com.android.internal.annotations.GuardedBy;
+@@ -67,6 +67,7 @@ import com.android.internal.annotations.GuardedBy;
  import com.android.internal.annotations.VisibleForTesting;
  import com.android.internal.content.FileSystemProvider;
+ import com.android.internal.content.storage.flags.Flags;
 +import com.android.internal.os.BackgroundThread;
  import com.android.internal.util.IndentingPrintWriter;
  
  import java.io.File;
-@@ -84,6 +85,7 @@ import java.util.List;
+@@ -87,6 +88,7 @@ import java.util.List;
  import java.util.Locale;
  import java.util.Objects;
  import java.util.UUID;
@@ -60,7 +60,7 @@ index 9e7d848..65f0d6f 100644
  import java.util.stream.Collectors;
  
  /**
-@@ -110,6 +112,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+@@ -116,6 +118,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
      private static final String PRIMARY_EMULATED_STORAGE_PATH = "/storage/emulated/";
      private static final long DECOY_PATH_TTL_MS = 1_000L;
      private static final long DECOY_FIRST_ANSWER_WAIT_MS = 100L;
@@ -68,7 +68,7 @@ index 9e7d848..65f0d6f 100644
  
      private static final String STORAGE_PATH = "/storage/";
  
-@@ -407,6 +410,48 @@ public class ExternalStorageProvider extends FileSystemProvider {
+@@ -478,6 +481,48 @@ public class ExternalStorageProvider extends FileSystemProvider {
      private volatile long mDecoyAskFailedAt;
      // Held over the store of an answer only, never over the call into MediaProvider. Two threads may both ask.
      private final Object mDecoyStoreLock = new Object();
@@ -117,7 +117,7 @@ index 9e7d848..65f0d6f 100644
  
      private Decoy decoy() {
          final long now = SystemClock.elapsedRealtime();
-@@ -435,6 +480,9 @@ public class ExternalStorageProvider extends FileSystemProvider {
+@@ -506,6 +551,9 @@ public class ExternalStorageProvider extends FileSystemProvider {
                              mDecoyPathAskedAt = now;
                          }
                      }
@@ -127,7 +127,7 @@ index 9e7d848..65f0d6f 100644
                  } else {
                      mDecoyAskFailedAt = SystemClock.elapsedRealtime();
                  }
-@@ -443,6 +491,10 @@ public class ExternalStorageProvider extends FileSystemProvider {
+@@ -514,6 +562,10 @@ public class ExternalStorageProvider extends FileSystemProvider {
                  mDecoyAskFailedAt = SystemClock.elapsedRealtime();
                  Log.w(TAG, "no answer on the decoy path", e);
              }
@@ -138,7 +138,7 @@ index 9e7d848..65f0d6f 100644
          }
          return mDecoy;
      }
-@@ -918,7 +970,9 @@ public class ExternalStorageProvider extends FileSystemProvider {
+@@ -1044,7 +1096,9 @@ public class ExternalStorageProvider extends FileSystemProvider {
          }
  
          File trashDir = new File(rootInfo.visiblePath, DIRECTORY_TRASH_STORAGE);
@@ -149,7 +149,7 @@ index 9e7d848..65f0d6f 100644
      }
  
      @Override
-@@ -1010,7 +1064,9 @@ public class ExternalStorageProvider extends FileSystemProvider {
+@@ -1136,7 +1190,9 @@ public class ExternalStorageProvider extends FileSystemProvider {
                  : root.path;
          }
  

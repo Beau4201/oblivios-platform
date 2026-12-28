@@ -24,10 +24,10 @@ transactions are marked and each method takes the mark first.
  create mode 100644 services/core/java/com/android/server/pm/RemoteUidQuery.java
 
 diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
-index 0645fe9..ec30992 100644
+index 6afbb9cfe..12bd93374 100644
 --- a/services/core/java/com/android/server/am/ActivityManagerService.java
 +++ b/services/core/java/com/android/server/am/ActivityManagerService.java
-@@ -535,6 +535,7 @@ import com.android.server.job.JobSchedulerInternal;
+@@ -572,6 +572,7 @@ import com.android.server.modes.ContextualModeManagerInternal;
  import com.android.server.net.NetworkManagementInternal;
  import com.android.server.os.NativeTombstoneManager;
  import com.android.server.pm.Installer;
@@ -35,8 +35,8 @@ index 0645fe9..ec30992 100644
  import com.android.server.pm.SaferIntentUtils;
  import com.android.server.pm.UserManagerInternal;
  import com.android.server.pm.permission.PermissionManagerServiceInternal;
-@@ -3296,6 +3297,11 @@ public class ActivityManagerService extends IActivityManager.Stub
-                 data2.recycle();
+@@ -3563,6 +3564,11 @@ public class ActivityManagerService extends IActivityManager.Stub
+                 }
              }
          }
 +        // ObliviOS (ADR-462): a permission question of an app about a hidden profile is answered
@@ -47,7 +47,7 @@ index 0645fe9..ec30992 100644
          try {
              return super.onTransact(code, data, reply, flags);
          } catch (RuntimeException e) {
-@@ -3310,6 +3316,8 @@ public class ActivityManagerService extends IActivityManager.Stub
+@@ -3577,6 +3583,8 @@ public class ActivityManagerService extends IActivityManager.Stub
                          + " TRANS:" + code, e);
              }
              throw e;
@@ -56,10 +56,10 @@ index 0645fe9..ec30992 100644
          }
      }
  
-@@ -6928,6 +6936,19 @@ public class ActivityManagerService extends IActivityManager.Stub
-             mActivityManagerService = activityManagerService;
-         }
+@@ -7342,6 +7350,19 @@ public class ActivityManagerService extends IActivityManager.Stub
  
+     /** Helper Binder implementation for "permission" service. */
+     private final class PermissionController extends IPermissionController.Stub {
 +        // ObliviOS (ADR-462): see onTransact of the activity manager.
 +        @Override
 +        public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
@@ -75,9 +75,9 @@ index 0645fe9..ec30992 100644
 +
          @Override
          public boolean checkPermission(String permission, int pid, int uid) {
-             return mActivityManagerService.checkPermission(permission, pid,
+             return ActivityManagerService.this.checkPermission(permission, pid, uid)
 diff --git a/services/core/java/com/android/server/am/ActivityManagerStructured.java b/services/core/java/com/android/server/am/ActivityManagerStructured.java
-index 2c4185f..6aa6398 100644
+index 2c4185f3b..6aa63985e 100644
 --- a/services/core/java/com/android/server/am/ActivityManagerStructured.java
 +++ b/services/core/java/com/android/server/am/ActivityManagerStructured.java
 @@ -23,9 +23,12 @@ import android.app.IActivityManagerStructured;
@@ -114,10 +114,10 @@ index 2c4185f..6aa6398 100644
      public ParcelFileDescriptor openContentUri(String uriString) throws RemoteException {
          return mAm.openContentUri(uriString);
 diff --git a/services/core/java/com/android/server/appop/AppOpsService.java b/services/core/java/com/android/server/appop/AppOpsService.java
-index 9e9b36c..33d1712 100644
+index dad6b5158..b9b27eb52 100644
 --- a/services/core/java/com/android/server/appop/AppOpsService.java
 +++ b/services/core/java/com/android/server/appop/AppOpsService.java
-@@ -129,6 +129,7 @@ import android.os.Handler;
+@@ -125,6 +125,7 @@ import android.os.Handler;
  import android.os.HandlerExecutor;
  import android.os.IBinder;
  import android.os.PackageTagsList;
@@ -125,7 +125,7 @@ index 9e9b36c..33d1712 100644
  import android.os.Process;
  import android.os.RemoteCallback;
  import android.os.RemoteCallbackList;
-@@ -187,6 +188,7 @@ import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
+@@ -183,6 +184,7 @@ import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
  import com.android.server.pm.PackageList;
  import com.android.server.pm.PackageManagerLocal;
  import com.android.server.pm.ProtectedPackages;
@@ -133,7 +133,7 @@ index 9e9b36c..33d1712 100644
  import com.android.server.pm.UserManagerInternal;
  import com.android.server.pm.pkg.AndroidPackage;
  import com.android.server.pm.pkg.PackageState;
-@@ -2979,9 +2981,27 @@ public class AppOpsService extends IAppOpsService.Stub {
+@@ -2983,9 +2985,27 @@ public class AppOpsService extends IAppOpsService.Stub {
          return appId == Process.ROOT_UID || appId == Process.SYSTEM_UID;
      }
  
@@ -161,7 +161,7 @@ index 9e9b36c..33d1712 100644
          if (Binder.getCallingPid() != Process.myPid()
                  && Flags.appopAccessTrackingLoggingEnabled()) {
              FrameworkStatsLog.write(
-@@ -2996,6 +3016,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+@@ -3000,6 +3020,7 @@ public class AppOpsService extends IAppOpsService.Stub {
      @Override
      public int checkOperationRawForDevice(int code, int uid, @Nullable String packageName,
              @Nullable String attributionTag, int virtualDeviceId) {
@@ -169,7 +169,7 @@ index 9e9b36c..33d1712 100644
          if (Binder.getCallingPid() != Process.myPid()
                  && Flags.appopAccessTrackingLoggingEnabled()) {
              FrameworkStatsLog.write(
-@@ -3009,6 +3030,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+@@ -3013,6 +3034,7 @@ public class AppOpsService extends IAppOpsService.Stub {
  
      @Override
      public int checkOperation(int code, int uid, String packageName) {
@@ -177,7 +177,7 @@ index 9e9b36c..33d1712 100644
          if (Binder.getCallingPid() != Process.myPid()
                  && Flags.appopAccessTrackingLoggingEnabled()) {
              FrameworkStatsLog.write(
-@@ -3023,6 +3045,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+@@ -3027,6 +3049,7 @@ public class AppOpsService extends IAppOpsService.Stub {
      @Override
      public int checkOperationForDevice(int code, int uid, String packageName,
              @Nullable String attributionTag, int virtualDeviceId) {
@@ -185,7 +185,7 @@ index 9e9b36c..33d1712 100644
          if (Binder.getCallingPid() != Process.myPid()
                  && Flags.appopAccessTrackingLoggingEnabled()) {
              FrameworkStatsLog.write(
-@@ -3185,6 +3208,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+@@ -3174,6 +3197,7 @@ public class AppOpsService extends IAppOpsService.Stub {
  
      @Override
      public int checkAudioOperation(int code, int usage, int uid, String packageName) {
@@ -193,7 +193,7 @@ index 9e9b36c..33d1712 100644
          return mCheckOpsDelegateDispatcher.checkAudioOperation(code, usage, uid, packageName);
      }
  
-@@ -3231,6 +3255,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+@@ -3220,6 +3244,7 @@ public class AppOpsService extends IAppOpsService.Stub {
  
      @Override
      public int checkPackage(int uid, String packageName) {
@@ -201,7 +201,7 @@ index 9e9b36c..33d1712 100644
          Objects.requireNonNull(packageName);
          try {
              verifyAndGetBypass(uid, packageName, /* attributionTag= */ null,
-@@ -3270,6 +3295,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+@@ -3259,6 +3284,7 @@ public class AppOpsService extends IAppOpsService.Stub {
      public SyncNotedAppOp noteProxyOperation(int code,
              AttributionSource attributionSource, boolean shouldCollectAsyncNotedOp,
              String message, boolean shouldCollectMessage, boolean skipProxyOperation) {
@@ -209,7 +209,7 @@ index 9e9b36c..33d1712 100644
          return mCheckOpsDelegateDispatcher.noteProxyOperation(code, attributionSource,
                  shouldCollectAsyncNotedOp, message, shouldCollectMessage, skipProxyOperation);
      }
-@@ -3278,6 +3304,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+@@ -3267,6 +3293,7 @@ public class AppOpsService extends IAppOpsService.Stub {
      public SyncNotedAppOp noteProxyOperationWithState(int code,
              AttributionSourceState attributionSourceState, boolean shouldCollectAsyncNotedOp,
              String message, boolean shouldCollectMessage, boolean skipProxyOperation) {
@@ -217,7 +217,7 @@ index 9e9b36c..33d1712 100644
          if (Binder.getCallingPid() != Process.myPid()
                  && Flags.appopAccessTrackingLoggingEnabled()) {
              FrameworkStatsLog.write(
-@@ -3990,6 +4017,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+@@ -3924,6 +3951,7 @@ public class AppOpsService extends IAppOpsService.Stub {
              boolean shouldCollectAsyncNotedOp, String message, boolean shouldCollectMessage,
              boolean skipProxyOperation, @AttributionFlags int proxyAttributionFlags,
              @AttributionFlags int proxiedAttributionFlags, int attributionChainId) {
@@ -225,7 +225,7 @@ index 9e9b36c..33d1712 100644
          return mCheckOpsDelegateDispatcher.startProxyOperation(clientId, code, attributionSource,
                  startIfModeDefault, shouldCollectAsyncNotedOp, message, shouldCollectMessage,
                  skipProxyOperation, proxyAttributionFlags, proxiedAttributionFlags,
-@@ -4002,6 +4030,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+@@ -3936,6 +3964,7 @@ public class AppOpsService extends IAppOpsService.Stub {
              boolean shouldCollectAsyncNotedOp, String message, boolean shouldCollectMessage,
              boolean skipProxyOperation, @AttributionFlags int proxyAttributionFlags,
              @AttributionFlags int proxiedAttributionFlags, int attributionChainId) {
@@ -234,10 +234,10 @@ index 9e9b36c..33d1712 100644
          return mCheckOpsDelegateDispatcher.startProxyOperation(clientId, code, attributionSource,
                  startIfModeDefault, shouldCollectAsyncNotedOp, message, shouldCollectMessage,
 diff --git a/services/core/java/com/android/server/pm/PackageManagerService.java b/services/core/java/com/android/server/pm/PackageManagerService.java
-index 71dd620..c495713 100644
+index d346fc9c5..a1cf20902 100644
 --- a/services/core/java/com/android/server/pm/PackageManagerService.java
 +++ b/services/core/java/com/android/server/pm/PackageManagerService.java
-@@ -7082,6 +7082,11 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+@@ -7453,6 +7453,11 @@ public class PackageManagerService implements PackageSender, TestUtilityService
          @Override
          public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
                  throws RemoteException {
@@ -249,7 +249,7 @@ index 71dd620..c495713 100644
              try {
                  return super.onTransact(code, data, reply, flags);
              } catch (RuntimeException e) {
-@@ -7090,6 +7095,8 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+@@ -7461,6 +7466,8 @@ public class PackageManagerService implements PackageSender, TestUtilityService
                      Slog.wtf(TAG, "Package Manager Unexpected Exception", e);
                  }
                  throw e;
@@ -260,7 +260,7 @@ index 71dd620..c495713 100644
  
 diff --git a/services/core/java/com/android/server/pm/RemoteUidQuery.java b/services/core/java/com/android/server/pm/RemoteUidQuery.java
 new file mode 100644
-index 0000000..92c5f44
+index 000000000..92c5f44ae
 --- /dev/null
 +++ b/services/core/java/com/android/server/pm/RemoteUidQuery.java
 @@ -0,0 +1,112 @@
@@ -377,10 +377,10 @@ index 0000000..92c5f44
 +    }
 +}
 diff --git a/services/core/java/com/android/server/pm/permission/PermissionManagerService.java b/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
-index d5ae520..6526c06 100644
+index 6d89d9e9e..d6a48de86 100644
 --- a/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
 +++ b/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
-@@ -59,6 +59,7 @@ import android.content.pm.permission.SplitPermissionInfoParcelable;
+@@ -58,6 +58,7 @@ import android.content.pm.permission.SplitPermissionInfoParcelable;
  import android.health.connect.HealthConnectManager;
  import android.os.Binder;
  import android.os.IBinder;
@@ -388,7 +388,7 @@ index d5ae520..6526c06 100644
  import android.os.Process;
  import android.os.RemoteException;
  import android.os.ServiceManager;
-@@ -82,6 +83,7 @@ import com.android.server.LocalServices;
+@@ -81,6 +82,7 @@ import com.android.server.LocalServices;
  import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
  import com.android.server.pm.PackageManagerService;
  import com.android.server.pm.PackageMetrics;
@@ -396,7 +396,7 @@ index d5ae520..6526c06 100644
  import com.android.server.pm.UserManagerService;
  import com.android.server.pm.permission.PermissionManagerServiceInternal.CheckPermissionDelegate;
  import com.android.server.pm.permission.PermissionManagerServiceInternal.HotwordDetectionServiceProvider;
-@@ -221,10 +223,27 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+@@ -220,10 +222,27 @@ public class PermissionManagerService extends IPermissionManager.Stub {
          }
      }
  
@@ -417,14 +417,14 @@ index d5ae520..6526c06 100644
 +
      @Override
      @PackageManager.PermissionResult
-     public int checkPermission(String packageName, String permissionName, String persistentDeviceId,
-             @UserIdInt int userId) {
+     public int checkPermission(String packageName, @Nullable String permissionName,
+             String persistentDeviceId, @UserIdInt int userId) {
 +        // First: the IPackageManager and IActivityManager questions end here too.
 +        userId = RemoteUidQuery.askedUserId(userId);
          // Not using Objects.requireNonNull() here for compatibility reasons.
          if (packageName == null || permissionName == null) {
              return PackageManager.PERMISSION_DENIED;
-@@ -246,6 +265,7 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+@@ -245,6 +264,7 @@ public class PermissionManagerService extends IPermissionManager.Stub {
      @Override
      @PackageManager.PermissionResult
      public int checkUidPermission(int uid, String permissionName, int deviceId) {
@@ -432,7 +432,7 @@ index d5ae520..6526c06 100644
          // Not using Objects.requireNonNull() here for compatibility reasons.
          if (permissionName == null) {
              return PackageManager.PERMISSION_DENIED;
-@@ -1093,6 +1113,21 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+@@ -1092,6 +1112,21 @@ public class PermissionManagerService extends IPermissionManager.Stub {
                      LocalServices.getService(PermissionManagerServiceInternal.class);
          }
  
@@ -454,7 +454,7 @@ index d5ae520..6526c06 100644
          @Override
          @PermissionCheckerManager.PermissionResult
          public int checkPermission(@NonNull String permission,
-@@ -1101,6 +1136,7 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+@@ -1100,6 +1135,7 @@ public class PermissionManagerService extends IPermissionManager.Stub {
                  int attributedOp) {
              Objects.requireNonNull(permission);
              Objects.requireNonNull(attributionSourceState);
@@ -462,7 +462,7 @@ index d5ae520..6526c06 100644
              final AttributionSource attributionSource = new AttributionSource(
                      attributionSourceState);
              final int result = checkPermission(mContext, mPermissionManagerServiceInternal,
-@@ -1122,6 +1158,10 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+@@ -1121,6 +1157,10 @@ public class PermissionManagerService extends IPermissionManager.Stub {
          @Override
          public void finishDataDelivery(int op,
                  @NonNull AttributionSourceState attributionSourceState, boolean fromDataSource) {
@@ -473,7 +473,7 @@ index d5ae520..6526c06 100644
              finishDataDelivery(mContext, op, attributionSourceState,
                      fromDataSource);
          }
-@@ -1204,6 +1244,7 @@ public class PermissionManagerService extends IPermissionManager.Stub {
+@@ -1203,6 +1243,7 @@ public class PermissionManagerService extends IPermissionManager.Stub {
          @PermissionCheckerManager.PermissionResult
          public int checkOp(int op, AttributionSourceState attributionSource,
                  String message, boolean forDataDelivery, boolean startDataDelivery) {

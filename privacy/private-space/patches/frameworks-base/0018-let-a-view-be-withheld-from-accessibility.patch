@@ -13,10 +13,10 @@ Subject: [PATCH 18/19] let a view be withheld from accessibility
  create mode 100644 core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java
 
 diff --git a/core/java/android/view/AccessibilityInteractionController.java b/core/java/android/view/AccessibilityInteractionController.java
-index 9175689..af3b806 100644
+index 5261e8305..f13ca845e 100644
 --- a/core/java/android/view/AccessibilityInteractionController.java
 +++ b/core/java/android/view/AccessibilityInteractionController.java
-@@ -168,7 +168,10 @@ public final class AccessibilityInteractionController {
+@@ -173,7 +173,10 @@ public final class AccessibilityInteractionController {
      }
  
      private boolean isShown(View view) {
@@ -29,12 +29,12 @@ index 9175689..af3b806 100644
  
      private boolean isVisibleToAccessibilityService(View view) {
 diff --git a/core/java/android/view/View.java b/core/java/android/view/View.java
-index a250d49..52f6ed4 100644
+index 4e910b69d..d68c647f4 100644
 --- a/core/java/android/view/View.java
 +++ b/core/java/android/view/View.java
-@@ -9274,6 +9274,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
-      * @hide
+@@ -9389,6 +9389,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
       */
+     @Hide
      public void sendAccessibilityEventUncheckedInternal(AccessibilityEvent event) {
 +        // ObliviOS (PS-22): a withheld view, or one below it, sends no event, not even a
 +        // disappearance.
@@ -44,7 +44,7 @@ index a250d49..52f6ed4 100644
          // Panes disappearing are relevant even if though the view is no longer visible.
          boolean isWindowStateChanged =
                  (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);
-@@ -9395,6 +9400,10 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+@@ -9510,6 +9515,10 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
       * @return True if the event population was completed.
       */
      public boolean dispatchPopulateAccessibilityEvent(AccessibilityEvent event) {
@@ -55,7 +55,7 @@ index a250d49..52f6ed4 100644
          if (mAccessibilityDelegate != null) {
              return mAccessibilityDelegate.dispatchPopulateAccessibilityEvent(this, event);
          } else {
-@@ -16097,6 +16106,47 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+@@ -16502,6 +16511,47 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
  
      }
  
@@ -102,17 +102,17 @@ index a250d49..52f6ed4 100644
 +
      /**
       * @see #includeForAccessibility(boolean)
-      * @hide
-@@ -16130,7 +16180,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
-      * @hide
       */
+@@ -16535,7 +16585,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+      */
+     @Hide
      public boolean includeForAccessibility(boolean considerDataSensitivity) {
 -        if (mAttachInfo == null) {
 +        if (mAttachInfo == null || mWithheldFromAccessibility) {
              return false;
          }
  
-@@ -16253,6 +16303,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+@@ -16659,6 +16709,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
              return;
          }
  
@@ -125,10 +125,10 @@ index a250d49..52f6ed4 100644
          // marks them as significant parts of the UI. A visible view with a nulled title may send
          // a disappeared event.
 diff --git a/core/java/android/view/ViewGroup.java b/core/java/android/view/ViewGroup.java
-index 115ae5c..cd315ac 100644
+index 727e0763e..5122f4734 100644
 --- a/core/java/android/view/ViewGroup.java
 +++ b/core/java/android/view/ViewGroup.java
-@@ -2593,6 +2593,11 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager
+@@ -2654,6 +2654,11 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager
              for (int i = 0; i < childrenCount; i++) {
                  View child = children.getChildAt(i);
                  if ((child.mViewFlags & VISIBILITY_MASK) == VISIBLE) {
@@ -140,7 +140,7 @@ index 115ae5c..cd315ac 100644
                      if (child.includeForAccessibility()) {
                          outChildren.add(child);
                      } else {
-@@ -3681,6 +3686,11 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager
+@@ -3859,6 +3864,11 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager
              for (int i = 0; i < childCount; i++) {
                  View child = children.getChildAt(i);
                  if ((child.mViewFlags & VISIBILITY_MASK) == VISIBLE) {
@@ -153,7 +153,7 @@ index 115ae5c..cd315ac 100644
                          // Further restrict population of events to children based on accessibility
                          // importance and data sensitivity.  We intentionally consider the
 diff --git a/core/java/android/widget/ToastPresenter.java b/core/java/android/widget/ToastPresenter.java
-index 17981fa..add7ab3 100644
+index efbf21da7..57cc0cffc 100644
 --- a/core/java/android/widget/ToastPresenter.java
 +++ b/core/java/android/widget/ToastPresenter.java
 @@ -310,6 +310,11 @@ public class ToastPresenter {
@@ -170,7 +170,7 @@ index 17981fa..add7ab3 100644
              return;
 diff --git a/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java b/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java
 new file mode 100644
-index 0000000..fffc0a5
+index 000000000..fffc0a573
 --- /dev/null
 +++ b/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java
 @@ -0,0 +1,161 @@

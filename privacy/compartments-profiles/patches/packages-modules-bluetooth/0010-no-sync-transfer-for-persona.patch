@@ -9,10 +9,10 @@ Subject: [PATCH] persona: hand on no periodic sync for an app with a persona
  1 file changed, 8 insertions(+)
 
 diff --git a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
-index f3663bb..9810264 100644
+index 4a10597..e6a629a 100644
 --- a/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
 +++ b/android/app/src/com/android/bluetooth/le_scan/ScanBinder.kt
-@@ -203,6 +203,10 @@ class ScanBinder(
+@@ -241,6 +241,10 @@ class ScanBinder(
          syncHandle: Int,
          source: AttributionSource,
      ) {
@@ -20,10 +20,10 @@ index f3663bb..9810264 100644
 +        if (isPersonaCaller(source)) {
 +            return
 +        }
-         withControllerRunOnScanThread(source, "transferSync") {
+         getController(source, "transferSync")?.post {
              transferSync(device, serviceData, syncHandle)
          }
-@@ -215,6 +219,10 @@ class ScanBinder(
+@@ -253,6 +257,10 @@ class ScanBinder(
          callback: IPeriodicAdvertisingCallback,
          source: AttributionSource,
      ) {
@@ -31,7 +31,7 @@ index f3663bb..9810264 100644
 +            runCatching { callback.onSyncTransferred(device, SYNC_NO_RESOURCES) }
 +            return
 +        }
-         withControllerRunOnScanThread(source, "transferSetInfo") {
+         getController(source, "transferSetInfo")?.post {
              transferSetInfo(device, serviceData, advHandle, callback)
          }
 -- 

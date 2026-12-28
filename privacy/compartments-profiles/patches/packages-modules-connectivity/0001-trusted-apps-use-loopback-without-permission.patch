@@ -100,10 +100,10 @@ index 0000000..7375c03
 +    }
 +}
 diff --git a/service/src/com/android/server/connectivity/PermissionMonitor.java b/service/src/com/android/server/connectivity/PermissionMonitor.java
-index bf68eba..3bc8b65 100755
+index 1013d91..dd1764b 100755
 --- a/service/src/com/android/server/connectivity/PermissionMonitor.java
 +++ b/service/src/com/android/server/connectivity/PermissionMonitor.java
-@@ -108,6 +108,7 @@ import com.android.server.permission.PermissionBpfMap;
+@@ -100,6 +100,7 @@ import com.android.server.permission.PermissionBpfMap;
  import com.android.server.permission.PermissionManagerLocal;
  
  import java.util.ArrayList;
@@ -111,9 +111,9 @@ index bf68eba..3bc8b65 100755
  import java.util.HashSet;
  import java.util.List;
  import java.util.Map;
-@@ -201,6 +202,18 @@ public class PermissionMonitor {
-     private final boolean mUseBroadcastReceiveHelper;
-     private final boolean mIsLoopbackPermissionEnabled;
+@@ -179,6 +180,18 @@ public class PermissionMonitor {
+     private static final int MAX_PERMISSION_UPDATE_LOGS = 40;
+     private final SharedLog mPermissionUpdateLogs = new SharedLog(MAX_PERMISSION_UPDATE_LOGS, TAG);
  
 +    // ObliviOS (ADR-208): an app that the user sets to "Other apps on this phone: Can reach" (the profile Trusted) may use the
 +    // loopback interface although it does not declare USE_LOOPBACK_INTERFACE, which a runtime grant needs. The policy service of
@@ -127,10 +127,10 @@ index bf68eba..3bc8b65 100755
 +    private Set<Integer> mLoopbackAppIds = Collections.emptySet();
 +    private final SparseIntArray mRawPermissionBits = new SparseIntArray();
 +
-     private final BroadcastReceiver mIntentReceiver = new BroadcastReceiver() {
-         @Override
-         public void onReceive(Context context, Intent intent) {
-@@ -278,6 +291,66 @@ public class PermissionMonitor {
+     // Use this list in PermissionManagerLocal#registerBpfMap().
+     public static final List<String> PERMISSIONS = List.of(
+             ACCESS_LOCAL_NETWORK,
+@@ -209,6 +222,66 @@ public class PermissionMonitor {
      // It does not have a corresponding functional bit in the BPF map.
      public static final int PERMISSION_BPF_MAP_BIT_ACCESS_NETWORK_STATE = 1 << 9;
  
@@ -139,7 +139,7 @@ index bf68eba..3bc8b65 100755
 +     * onto the loopback interface. The caller holds mLoopbackLock.
 +     */
 +    private int withLoopbackGrant(int uid, int chunkPermissions) {
-+        if (!mIsLoopbackPermissionEnabled || !mLoopbackAppIds.contains(UserHandle.getAppId(uid))) {
++        if (!mLoopbackAppIds.contains(UserHandle.getAppId(uid))) {
 +            return chunkPermissions;
 +        }
 +        return chunkPermissions | PERMISSION_BIT_USE_LOOPBACK_INTERFACE;
@@ -179,7 +179,7 @@ index bf68eba..3bc8b65 100755
 +                final int appId = UserHandle.getAppId(uid);
 +                if (before.contains(appId) == next.contains(appId)) continue;
 +                final int chunkPermissions = withLoopbackGrant(uid,
-+                        convertToChunkPermissionBits(mRawPermissionBits.valueAt(i)));
++                        convertToChunkPermissionBits(uid, mRawPermissionBits.valueAt(i)));
 +                changed.put(uid, chunkPermissions);
 +                if (hasSdkSandbox(uid)) {
 +                    changed.put(Process.toSdkSandboxUid(uid), chunkPermissions);
@@ -194,17 +194,17 @@ index bf68eba..3bc8b65 100755
 +        }
 +    }
 +
-     private int convertToChunkPermissionBits(int permissionBits) {
+     private int convertToChunkPermissionBits(int uid, int permissionBits) {
          int chunkPermissions = PERMISSION_BIT_NONE;
          if ((permissionBits & PERMISSION_BPF_MAP_BIT_ACCESS_LOCAL_NETWORK) != 0
-@@ -490,17 +563,21 @@ public class PermissionMonitor {
+@@ -391,17 +464,21 @@ public class PermissionMonitor {
                          long startTimeNanos = SystemClock.elapsedRealtimeNanos();
                          try {
                              SparseIntArray allUidsPermissionBits = new SparseIntArray();
 -                            for (int i = 0; i < uidsPermissionBits.size(); i++){
 -                                int uid = uidsPermissionBits.keyAt(i);
 -                                int chunkPermissions = convertToChunkPermissionBits(
--                                        uidsPermissionBits.valueAt(i));
+-                                        uid, uidsPermissionBits.valueAt(i));
 -                                allUidsPermissionBits.put(uid, chunkPermissions);
 -                                if (hasSdkSandbox(uid)) {
 -                                    allUidsPermissionBits.put(Process.toSdkSandboxUid(uid),
@@ -215,7 +215,7 @@ index bf68eba..3bc8b65 100755
 +                                    mRawPermissionBits.put(uid, uidsPermissionBits.valueAt(i));
 +                                    int chunkPermissions = withLoopbackGrant(uid,
 +                                            convertToChunkPermissionBits(
-+                                                    uidsPermissionBits.valueAt(i)));
++                                                    uid, uidsPermissionBits.valueAt(i)));
 +                                    allUidsPermissionBits.put(uid, chunkPermissions);
 +                                    if (hasSdkSandbox(uid)) {
 +                                        allUidsPermissionBits.put(Process.toSdkSandboxUid(uid),
@@ -228,7 +228,7 @@ index bf68eba..3bc8b65 100755
                          } catch (ServiceSpecificException e) {
                              Log.e(TAG, "Send uid traffic permission failed." + e);
                          } finally {
-@@ -516,6 +593,7 @@ public class PermissionMonitor {
+@@ -417,6 +494,7 @@ public class PermissionMonitor {
                          }
                      },
                      (Integer appId) -> { /* removeAppId */
@@ -236,7 +236,7 @@ index bf68eba..3bc8b65 100755
                          mBpfNetMaps.removePermissionsForAppId(appId);
                          if (hasSdkSandbox(appId)) {
                              int sdkSandboxAppId = Process.toSdkSandboxUid(appId);
-@@ -523,6 +601,7 @@ public class PermissionMonitor {
+@@ -424,6 +502,7 @@ public class PermissionMonitor {
                          }
                      },
                      (Integer userId) -> { /* removeUser */
@@ -244,7 +244,7 @@ index bf68eba..3bc8b65 100755
                          mBpfNetMaps.removePermissionsForUserId(userId);
                      },
                      PERMISSIONS
-@@ -720,6 +799,19 @@ public class PermissionMonitor {
+@@ -572,6 +651,19 @@ public class PermissionMonitor {
          final Handler handler = new Handler(mThread.getLooper());
          final Context userAllContext = mContext.createContextAsUser(UserHandle.ALL, 0 /* flags */);
  
@@ -261,9 +261,9 @@ index bf68eba..3bc8b65 100755
 +                });
 +        onLoopbackAppIdsChanged();
 +
-         if (!mUseBroadcastReceiveHelper) {
-             final IntentFilter intentFilter = new IntentFilter();
-             intentFilter.addAction(Intent.ACTION_PACKAGE_ADDED);
+         // The UIDS_ALLOWED_ON_RESTRICTED_NETWORKS setting is ignored on automotive devices to
+         // ensure only privileged apps can access restricted networks.
+         if (!isAutomotiveDevice()) {
 -- 
-2.56.0
+2.47.3
 

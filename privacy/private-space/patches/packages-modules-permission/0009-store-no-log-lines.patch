@@ -23,17 +23,17 @@ they could not be told apart. They are in the log.
 Failures: a delete that fails is tried at the next start of the app.
 Tests: linesAreNotStoredForADump in NamesOfTheLockedSpaceTest.
 ---
- .../permissioncontroller/DumpableLog.kt       | 55 +++----------------
+ .../permissioncontroller/DumpableLog.kt       | 87 +++----------------
  .../PermissionControllerApplication.java      |  2 +
- 2 files changed, 10 insertions(+), 47 deletions(-)
+ 2 files changed, 12 insertions(+), 77 deletions(-)
 
 diff --git a/PermissionController/src/com/android/permissioncontroller/DumpableLog.kt b/PermissionController/src/com/android/permissioncontroller/DumpableLog.kt
-index 838cf61..8e2286e 100644
+index 7f4e68a..7d69ad9 100644
 --- a/PermissionController/src/com/android/permissioncontroller/DumpableLog.kt
 +++ b/PermissionController/src/com/android/permissioncontroller/DumpableLog.kt
-@@ -17,78 +17,39 @@
- package com.android.permissioncontroller
+@@ -18,109 +18,42 @@ package com.android.permissioncontroller
  
+ import android.content.Context
  import android.util.Log
 -import com.android.permissioncontroller.Constants.LOGS_TO_DUMP_FILE
 -import java.io.File
@@ -52,12 +52,41 @@ index 838cf61..8e2286e 100644
 -    private const val MAX_FILE_SIZE = 64 * 1024
 -
 -    private val lock = Any()
--    private val file = File(PermissionControllerApplication.get().filesDir, LOGS_TO_DUMP_FILE)
 -
--    init {
--        file.createNewFile()
+-    @Volatile private var appContext: Context? = null
+-
+-    /**
+-     * Initializes the DumpableLog with a Context. Stashing the context is extremely fast and does
+-     * ZERO disk I/O. In production, this should be called in Application.onCreate. In tests, this
+-     * can be left uninitialized.
+-     */
+-    fun initialize(context: Context) {
+-        synchronized(lock) {
+-            if (appContext == null) {
+-                appContext = context.applicationContext
+-            }
+-        }
 -    }
 -
+-    private val file: File? by lazy {
+-        val ctx = appContext
+-        if (ctx == null) {
+-            Log.w(LOG_TAG, "Context not initialized. DumpableLog will not persist logs to file.")
+-            null
+-        } else {
+-            val f = File(ctx.filesDir, LOGS_TO_DUMP_FILE)
+-            try {
+-                f.createNewFile()
+-                f
+-            } catch (e: IOException) {
+-                Log.e(LOG_TAG, "IOException in DumpableLog lazy init", e)
+-                null
+-            }
+-        }
+-    }
++    /** Upstream keeps the context here for the log file; there is no file. */
++    fun initialize(context: Context) {}
+ 
      /** Equivalent to {@link Log.v} */
      fun v(tag: String, message: String, exception: Throwable? = null) {
          Log.v(tag, message, exception)
@@ -86,20 +115,23 @@ index 838cf61..8e2286e 100644
      fun e(tag: String, message: String, exception: Throwable? = null) {
          Log.e(tag, message, exception)
 -        addLogToDump("e", tag, message, exception)
--    }
--
+     }
+ 
 -    private fun addLogToDump(level: String, tag: String, message: String, exception: Throwable?) {
+-        val targetFile = file ?: return
 -        synchronized(lock) {
 -            try {
 -                // TODO: Needs to be replaced by proper log rotation
--                if (file.length() > MAX_FILE_SIZE) {
--                    val dump = file.readLines()
+-                if (targetFile.length() > MAX_FILE_SIZE) {
+-                    val dump = targetFile.readLines()
 -
--                    file.writeText("truncated at ${System.currentTimeMillis()}\n")
--                    dump.subList(dump.size / 2, dump.size).forEach { file.appendText(it + "\n") }
+-                    targetFile.writeText("truncated at ${System.currentTimeMillis()}\n")
+-                    dump.subList(dump.size / 2, dump.size).forEach {
+-                        targetFile.appendText(it + "\n")
+-                    }
 -                }
 -
--                file.appendText(
+-                targetFile.appendText(
 -                    "${System.currentTimeMillis()} $tag:$level $message " +
 -                        "${exception?.let { it.message + Log.getStackTraceString(it) } ?: ""}\n"
 -                )
@@ -107,22 +139,23 @@ index 838cf61..8e2286e 100644
 -                Log.e(LOG_TAG, "IOException in addLogToDump()", e)
 -            }
 -        }
-     }
- 
+-    }
+-
 -    /** @return the previously logged entries */
 -    suspend fun get(): List<String> {
+-        val targetFile = file ?: return emptyList()
 -        synchronized(lock) {
--            return file.readLines()
+-            return targetFile.readLines()
 -        }
 -    }
 +    /** @return no entries: none are stored */
 +    suspend fun get(): List<String> = emptyList()
  }
 diff --git a/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java b/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java
-index b981376..fa43d41 100644
+index 14e5437..e0cfc59 100644
 --- a/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java
 +++ b/PermissionController/src/com/android/permissioncontroller/PermissionControllerApplication.java
-@@ -50,6 +50,8 @@ public final class PermissionControllerApplication extends Application {
+@@ -52,6 +52,8 @@ public final class PermissionControllerApplication extends Application {
          if (SdkLevel.isAtLeastV()) {
              PrivateSpacePages.watch(this);
          }

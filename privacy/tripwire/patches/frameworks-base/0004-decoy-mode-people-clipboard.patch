@@ -18,10 +18,10 @@ config gains a trailing switch byte; a config written before it decodes to off.
  6 files changed, 92 insertions(+), 14 deletions(-)
 
 diff --git a/data/etc/privapp-permissions-platform.xml b/data/etc/privapp-permissions-platform.xml
-index b7098eb..92cdadb 100644
+index 7874411d6..e2d818992 100644
 --- a/data/etc/privapp-permissions-platform.xml
 +++ b/data/etc/privapp-permissions-platform.xml
-@@ -212,6 +212,9 @@ applications that come with the platform
+@@ -206,6 +206,9 @@ applications that come with the platform
          <permission name="android.permission.USE_RESERVED_DISK"/>
          <permission name="android.permission.LOG_COMPAT_CHANGE" />
          <permission name="android.permission.READ_COMPAT_CHANGE_CONFIG" />
@@ -31,17 +31,17 @@ index b7098eb..92cdadb 100644
      </privapp-permissions>
  
      <privapp-permissions package="com.android.providers.contacts">
-@@ -225,6 +228,9 @@ applications that come with the platform
-         <permission name="android.permission.USE_RESERVED_DISK"/>
+@@ -220,6 +223,9 @@ applications that come with the platform
          <permission name="android.permission.READ_COMPAT_CHANGE_CONFIG" />
          <permission name="android.permission.LOG_COMPAT_CHANGE" />
+         <permission name="android.permission.START_ACTIVITIES_FROM_BACKGROUND"/>
 +        <!-- Tripwire decoy classes (ADR-470) -->
 +        <permission name="org.oblivios.permission.READ_TRIPWIRE_DECOY_CONFIG"/>
 +        <permission name="org.oblivios.permission.REPORT_TRIPWIRE"/>
      </privapp-permissions>
  
      <privapp-permissions package="com.android.providers.downloads">
-@@ -249,6 +255,9 @@ applications that come with the platform
+@@ -244,6 +250,9 @@ applications that come with the platform
          <permission name="android.permission.READ_COMPAT_CHANGE_CONFIG" />
          <permission name="android.permission.UPDATE_APP_OPS_STATS"/>
          <permission name="android.permission.MANAGE_USERS"/>
@@ -52,7 +52,7 @@ index b7098eb..92cdadb 100644
  
      <privapp-permissions package="com.android.server.security.authenticationpolicy">
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsInternal.java b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
-index 4c44b74..8ccaccc 100644
+index 4c44b74e1..8ccacccc6 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsInternal.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsInternal.java
 @@ -42,6 +42,15 @@ public interface CompartmentsInternal {
@@ -72,10 +72,10 @@ index 4c44b74..8ccaccc 100644
      final class PersonaView {
          public final int placeId;
 diff --git a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-index b413121..5565a91 100644
+index e16a44519..b6bd69e30 100644
 --- a/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
 +++ b/services/core/java/com/android/server/compartments/CompartmentsPolicyService.java
-@@ -60,6 +60,7 @@ import java.util.Map;
+@@ -62,6 +62,7 @@ import java.util.Map;
  import java.util.Set;
  import java.util.TreeSet;
  import java.util.concurrent.ConcurrentHashMap;
@@ -83,7 +83,7 @@ index b413121..5565a91 100644
  
  /**
   * The policy store of Compartments (ADR-208): one profile per app, written only by the exit app and
-@@ -1214,6 +1215,24 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -1220,6 +1221,24 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
  
          @Override
          public boolean isIdentified(int uid) {
@@ -108,7 +108,7 @@ index b413121..5565a91 100644
              uid = appUidOf(uid);
              if (!UserHandle.isApp(uid)) {
                  return false;
-@@ -1226,7 +1245,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
+@@ -1232,7 +1251,7 @@ public final class CompartmentsPolicyService extends ICompartmentsPolicy.Stub {
                      return false;
                  }
                  for (String pkg : pkgs) {
@@ -118,7 +118,7 @@ index b413121..5565a91 100644
                      }
                  }
 diff --git a/services/core/java/com/android/server/tripwire/DecoyPolicy.java b/services/core/java/com/android/server/tripwire/DecoyPolicy.java
-index 06a8141..aac555f 100644
+index 06a8141dc..aac555fb6 100644
 --- a/services/core/java/com/android/server/tripwire/DecoyPolicy.java
 +++ b/services/core/java/com/android/server/tripwire/DecoyPolicy.java
 @@ -27,7 +27,7 @@ public final class DecoyPolicy {
@@ -237,7 +237,7 @@ index 06a8141..aac555f 100644
      }
  }
 diff --git a/services/core/java/com/android/server/tripwire/HistoryCodec.java b/services/core/java/com/android/server/tripwire/HistoryCodec.java
-index 5743850..52cd248 100644
+index 5743850d3..52cd24877 100644
 --- a/services/core/java/com/android/server/tripwire/HistoryCodec.java
 +++ b/services/core/java/com/android/server/tripwire/HistoryCodec.java
 @@ -142,6 +142,7 @@ public final class HistoryCodec {
@@ -266,10 +266,10 @@ index 5743850..52cd248 100644
              return DecoyPolicy.DEFAULT;
          }
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
-index 8ef1a2b..756b537 100644
+index b6ed59c0c..6d4a0d980 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireService.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
-@@ -499,10 +499,11 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -500,10 +500,11 @@ public final class TripwireService extends ITripwireService.Stub {
              int[] modes = new int[SurfaceCatalog.SURFACE_COUNT];
              boolean platformSigned = isPlatformSigned(packageName);
              boolean identified = !platformSigned && isIdentifiedApp(userId, packageName);
@@ -282,7 +282,7 @@ index 8ef1a2b..756b537 100644
              }
              detail.decoyModes = modes;
              return detail;
-@@ -695,8 +696,7 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -697,8 +698,7 @@ public final class TripwireService extends ITripwireService.Stub {
          if (!SurfaceCatalog.validPackage(pkg) || isPlatformSigned(pkg)) {
              return DecoyPolicy.DECOY_OFF;
          }
@@ -292,7 +292,7 @@ index 8ef1a2b..756b537 100644
      }
  
      private long resolveDecoySeed(int uid) {
-@@ -794,6 +794,16 @@ public final class TripwireService extends ITripwireService.Stub {
+@@ -822,6 +822,16 @@ public final class TripwireService extends ITripwireService.Stub {
          return c != null && c.isIdentified(userId, packageName);
      }
  
@@ -309,3 +309,6 @@ index 8ef1a2b..756b537 100644
      @Nullable
      private String resolveProfileLabel(int userId, String packageName) {
          if (userId <= UserHandle.USER_SYSTEM || packageName == null) {
+-- 
+2.47.3
+

@@ -60,11 +60,11 @@ providers: 12 tests, 1420 questions without a difference.
  5 files changed, 117 insertions(+), 65 deletions(-)
 
 diff --git a/src/com/android/providers/telephony/MmsProvider.java b/src/com/android/providers/telephony/MmsProvider.java
-index c22292e..afd3871 100644
+index ebfa695..238bb8d 100644
 --- a/src/com/android/providers/telephony/MmsProvider.java
 +++ b/src/com/android/providers/telephony/MmsProvider.java
 @@ -213,10 +213,10 @@ public class MmsProvider extends ContentProvider {
-         Cursor cursor = null;
+         boolean success = false;
          try {
              // ObliviOS Tripwire (ADR-470): a chosen app reads no real MMS; the decoy has none
 -            Optional<SQLiteDatabase> decoy = TripwireMessages.served(this);
@@ -77,7 +77,7 @@ index c22292e..afd3871 100644
                      : queryInternal(
                              uri, projection, selection, selectionArgs, sortOrder);
              int count = 0;
-@@ -1505,11 +1505,10 @@ public class MmsProvider extends ContentProvider {
+@@ -1508,11 +1508,10 @@ public class MmsProvider extends ContentProvider {
  
      @Override
      public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
@@ -94,10 +94,10 @@ index c22292e..afd3871 100644
                      ParcelFileDescriptor.parseMode(mode));
          }
 diff --git a/src/com/android/providers/telephony/MmsSmsDatabaseHelper.java b/src/com/android/providers/telephony/MmsSmsDatabaseHelper.java
-index 436b5f5..004c952 100644
+index 92c5e86..a38b98a 100644
 --- a/src/com/android/providers/telephony/MmsSmsDatabaseHelper.java
 +++ b/src/com/android/providers/telephony/MmsSmsDatabaseHelper.java
-@@ -410,6 +410,12 @@ public class MmsSmsDatabaseHelper extends SQLiteOpenHelper {
+@@ -428,6 +428,12 @@ public class MmsSmsDatabaseHelper extends SQLiteOpenHelper {
          }
      }
  
@@ -110,7 +110,7 @@ index 436b5f5..004c952 100644
      private static synchronized MmsSmsDatabaseErrorHandler getDbErrorHandler(Context context) {
          if (sDbErrorHandler == null) {
              sDbErrorHandler = new MmsSmsDatabaseErrorHandler(context);
-@@ -659,6 +665,11 @@ public class MmsSmsDatabaseHelper extends SQLiteOpenHelper {
+@@ -679,6 +685,11 @@ public class MmsSmsDatabaseHelper extends SQLiteOpenHelper {
          createWordsTables(db);
          createIndices(db);
  
@@ -123,10 +123,10 @@ index 436b5f5..004c952 100644
  
          // if FBE is not supported, or if this onCreate is for CE partition database
 diff --git a/src/com/android/providers/telephony/MmsSmsProvider.java b/src/com/android/providers/telephony/MmsSmsProvider.java
-index 80c0fab..679a403 100644
+index 92a6b34..62c7748 100644
 --- a/src/com/android/providers/telephony/MmsSmsProvider.java
 +++ b/src/com/android/providers/telephony/MmsSmsProvider.java
-@@ -400,7 +400,7 @@ public class MmsSmsProvider extends ContentProvider {
+@@ -402,7 +402,7 @@ public class MmsSmsProvider extends ContentProvider {
          initializeColumnSets();
      }
  
@@ -135,7 +135,7 @@ index 80c0fab..679a403 100644
  
      private boolean mUseStrictPhoneNumberComparation;
  
-@@ -414,11 +414,16 @@ public class MmsSmsProvider extends ContentProvider {
+@@ -416,11 +416,16 @@ public class MmsSmsProvider extends ContentProvider {
      public boolean onCreate() {
          setAppOps(AppOpsManager.OP_READ_SMS, AppOpsManager.OP_WRITE_SMS);
          mOpenHelper = MmsSmsDatabaseHelper.getInstanceForCe(getContext());
@@ -154,7 +154,7 @@ index 80c0fab..679a403 100644
      }
  
      @Override
-@@ -441,10 +446,10 @@ public class MmsSmsProvider extends ContentProvider {
+@@ -444,10 +449,10 @@ public class MmsSmsProvider extends ContentProvider {
  
          try {
              // ObliviOS Tripwire (ADR-470): a chosen app reads the decoy and never the real messages
@@ -168,7 +168,7 @@ index 80c0fab..679a403 100644
                      : queryInternal(uri, projection, selection, selectionArgs, sortOrder);
  
              if (cursor != null) {
-@@ -2150,18 +2155,25 @@ public class MmsSmsProvider extends ContentProvider {
+@@ -2162,18 +2167,25 @@ public class MmsSmsProvider extends ContentProvider {
  
      @Override
      public Bundle call(String method, String arg, Bundle extras) {
@@ -199,11 +199,11 @@ index 80c0fab..679a403 100644
              MmsPartsCleanup.cleanupDanglingParts(getContext(), doDelete, result);
              return result;
 diff --git a/src/com/android/providers/telephony/SmsProvider.java b/src/com/android/providers/telephony/SmsProvider.java
-index f0184b7..451eb7b 100644
+index 8997af7..96cafaa 100644
 --- a/src/com/android/providers/telephony/SmsProvider.java
 +++ b/src/com/android/providers/telephony/SmsProvider.java
-@@ -248,10 +248,10 @@ public class SmsProvider extends ContentProvider {
-         Cursor cursor = null;
+@@ -249,10 +249,10 @@ public class SmsProvider extends ContentProvider {
+         boolean success = false;
          try {
              // ObliviOS Tripwire (ADR-470): a chosen app reads the decoy and never the real messages
 -            Optional<SQLiteDatabase> decoy = TripwireMessages.served(this);
@@ -216,7 +216,7 @@ index f0184b7..451eb7b 100644
                      : queryInternal(url, projectionIn, selection, selectionArgs, sort);
              int count = 0;
              if (cursor != null) {
-@@ -716,7 +716,7 @@ public class SmsProvider extends ContentProvider {
+@@ -718,7 +718,7 @@ public class SmsProvider extends ContentProvider {
          long token = Binder.clearCallingIdentity();
          try {
              // getMessagesFromIcc() returns a zero-based list of valid messages in the ICC.
@@ -225,7 +225,7 @@ index f0184b7..451eb7b 100644
          } finally {
              Binder.restoreCallingIdentity(token);
          }
-@@ -752,7 +752,7 @@ public class SmsProvider extends ContentProvider {
+@@ -754,7 +754,7 @@ public class SmsProvider extends ContentProvider {
          long token = Binder.clearCallingIdentity();
          try {
              // getMessagesFromIcc() returns a zero-based list of valid messages in the ICC.
@@ -234,7 +234,7 @@ index f0184b7..451eb7b 100644
          } finally {
              Binder.restoreCallingIdentity(token);
          }
-@@ -768,6 +768,11 @@ public class SmsProvider extends ContentProvider {
+@@ -770,6 +770,11 @@ public class SmsProvider extends ContentProvider {
          return cursor;
      }
  

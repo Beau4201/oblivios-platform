@@ -5,15 +5,15 @@ Subject: [PATCH 23/25] suppress private space quiet-mode and package metrics
  statsd atoms
 
 ---
- .../com/android/server/pm/PackageMetrics.java | 76 +++++++++++++++++--
- .../android/server/pm/UserManagerService.java | 12 ++-
- 2 files changed, 78 insertions(+), 10 deletions(-)
+ .../com/android/server/pm/PackageMetrics.java | 71 +++++++++++++++++--
+ .../android/server/pm/UserManagerService.java | 12 ++--
+ 2 files changed, 73 insertions(+), 10 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/PackageMetrics.java b/services/core/java/com/android/server/pm/PackageMetrics.java
-index ab9fddc..6e0aa83 100644
+index 7172c61fc..20164f982 100644
 --- a/services/core/java/com/android/server/pm/PackageMetrics.java
 +++ b/services/core/java/com/android/server/pm/PackageMetrics.java
-@@ -37,6 +37,7 @@ import android.content.pm.PackageInstaller;
+@@ -37,6 +37,7 @@ import android.content.pm.ActivityInfo;
  import android.content.pm.PackageManager;
  import android.content.pm.ResolveInfo;
  import android.content.pm.SigningDetails;
@@ -29,7 +29,7 @@ index ab9fddc..6e0aa83 100644
  import java.util.List;
  import java.util.concurrent.atomic.AtomicLong;
  
-@@ -253,8 +255,20 @@ public final class PackageMetrics {
+@@ -290,8 +292,20 @@ public final class PackageMetrics {
                  System.currentTimeMillis() - mInstallStartTimestampMillis;
          // write to stats
          final Pair<int[], long[]> stepDurations = getInstallStepDurations();
@@ -52,7 +52,7 @@ index ab9fddc..6e0aa83 100644
          final String packageName;
          // only reporting package name for failed non-adb installations
          if (success || mInstallRequest.isInstallFromAdb()) {
-@@ -263,8 +277,6 @@ public final class PackageMetrics {
+@@ -300,8 +314,6 @@ public final class PackageMetrics {
              packageName = mInstallRequest.getName();
          }
  
@@ -61,7 +61,7 @@ index ab9fddc..6e0aa83 100644
          long versionCode = 0, apksSize = 0;
          if (success) {
              if (mInstallRequest.isInstallForUsers()) {
-@@ -334,6 +346,32 @@ public final class PackageMetrics {
+@@ -370,6 +382,32 @@ public final class PackageMetrics {
          return UserHandle.getUid(userId, appId);
      }
  
@@ -94,7 +94,7 @@ index ab9fddc..6e0aa83 100644
      private long getApksSize(File apkDir) {
          // TODO(b/249294752): also count apk sizes for failed installs
          final AtomicLong apksSize = new AtomicLong();
-@@ -433,9 +471,19 @@ public final class PackageMetrics {
+@@ -474,9 +512,19 @@ public final class PackageMetrics {
              // UserManagerService is not available. Skip metrics reporting.
              return;
          }
@@ -116,7 +116,7 @@ index ab9fddc..6e0aa83 100644
          final int[] originalUserTypes = userManagerInternal.getUserTypesForStatsd(originalUsers);
          FrameworkStatsLog.write(FrameworkStatsLog.PACKAGE_UNINSTALLATION_REPORTED,
                  getUid(info.mUid, userId), removedUsers, removedUserTypes, originalUsers,
-@@ -447,6 +495,12 @@ public final class PackageMetrics {
+@@ -505,6 +553,12 @@ public final class PackageMetrics {
      }
  
      public static void onVerificationFailed(VerifyingSession verifyingSession) {
@@ -129,19 +129,7 @@ index ab9fddc..6e0aa83 100644
          boolean isPqcSigned = false;
          if (android.security.Flags.apkPqcHybridSigning()) {
              SigningDetails signingDetails = verifyingSession.getSigningDetails();
-@@ -495,6 +549,11 @@ public final class PackageMetrics {
-         if (params == null) {
-             return;
-         }
-+        final UserManagerInternal userManagerInternal =
-+                LocalServices.getService(UserManagerInternal.class);
-+        if (isPrivateProfileUser(userManagerInternal, UserHandle.getUserId(installerPackageUid))) {
-+            return;
-+        }
-         int dataLoaderType = DataLoaderType.NONE;
-         if (params.dataLoaderParams != null) {
-             dataLoaderType = params.dataLoaderParams.getType();
-@@ -629,6 +688,11 @@ public final class PackageMetrics {
+@@ -701,6 +755,11 @@ public final class PackageMetrics {
              Slog.d(TAG, "Fail to report component state due to metrics is empty");
              return;
          }
@@ -154,10 +142,10 @@ index ab9fddc..6e0aa83 100644
          for (int i = 0; i < metricsSize; i++) {
              final ComponentStateMetrics componentStateMetrics = componentStateMetricsList.get(i);
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index c7b5ec4..825fac4 100644
+index cd7bb8196..7b117f9c0 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -2690,10 +2690,6 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2984,10 +2984,6 @@ public class UserManagerService extends IUserManager.Stub {
  
      private void logQuietModeEnabled(@UserIdInt int userId, boolean enableQuietMode,
              @Nullable String callingPackage) {
@@ -168,7 +156,7 @@ index c7b5ec4..825fac4 100644
          UserData userData;
          synchronized (mUsersLock) {
              userData = getUserDataLU(userId);
-@@ -2701,6 +2697,14 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2995,6 +2991,14 @@ public class UserManagerService extends IUserManager.Stub {
          if (userData == null) {
              return;
          }
@@ -185,3 +173,4 @@ index c7b5ec4..825fac4 100644
                  ? now - userData.getLastRequestQuietModeEnabledMillis()
 -- 
 2.47.3
+

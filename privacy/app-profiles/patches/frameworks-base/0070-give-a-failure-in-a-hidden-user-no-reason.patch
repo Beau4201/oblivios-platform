@@ -27,13 +27,13 @@ Not landed, not built.
  1 file changed, 21 insertions(+), 3 deletions(-)
 
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-index c10c283..19b446e 100644
+index 146a2269c..202f9e122 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-@@ -682,6 +682,12 @@ class UninstallRepository(private val context: Context) {
+@@ -658,6 +658,12 @@ class UninstallRepository(private val context: Context) {
+             uninstallResult.value = UninstallAborted(UninstallAborted.ABORT_REASON_GENERIC_ERROR)
              return
          }
- 
 +        if (isCausedByHiddenUser(legacyStatus)) {
 +            val plain = PackageManager.DELETE_FAILED_INTERNAL_ERROR
 +            handleUninstallResult(PackageInstaller.STATUS_FAILURE, plain, PackageManager.deleteStatusToString(plain), serviceId)
@@ -43,7 +43,7 @@ index c10c283..19b446e 100644
          if (callback != null) {
              // The caller will be informed about the result via a callback
              callback!!.onUninstallComplete(targetPackageName!!, legacyStatus, message)
-@@ -842,6 +848,20 @@ class UninstallRepository(private val context: Context) {
+@@ -818,6 +824,20 @@ class UninstallRepository(private val context: Context) {
      private fun usersOfUninstall(): List<UserHandle> =
          if (uninstallFromAllUsers) shownUsers() else listOf(uninstalledUser!!)
  
@@ -64,7 +64,7 @@ index c10c283..19b446e 100644
      /**
       * @param myUserHandle [UserHandle] of the current user.
       * @param packageName Name of the package being uninstalled.
-@@ -854,9 +874,7 @@ class UninstallRepository(private val context: Context) {
+@@ -830,9 +850,7 @@ class UninstallRepository(private val context: Context) {
              if (isProfileOfOrSame(userManager!!, myUserHandle, otherUserHandle)) {
                  continue
              }

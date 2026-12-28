@@ -8,10 +8,10 @@ that Masked Destinations take the per-uid port-53 path of exitd (C2), never
 caches on TorNet and rejects fake-range answers (C4), and accepts underscores
 in query names (H3).
 ---
- ExitMaskList.cpp | 25 ++++++++++++++++++---
- res_cache.cpp    | 57 +++++++++++++++++++++++++++++++++++++++++++-----
- res_send.cpp     | 13 +++++++++--
- 3 files changed, 84 insertions(+), 11 deletions(-)
+ ExitMaskList.cpp | 25 +++++++++++++++++++---
+ res_cache.cpp    | 55 ++++++++++++++++++++++++++++++++++++++++++++++--
+ res_send.cpp     | 24 ++++++++++++++++++---
+ 3 files changed, 96 insertions(+), 8 deletions(-)
 
 diff --git a/ExitMaskList.cpp b/ExitMaskList.cpp
 index 6c44969..a148345 100644
@@ -69,10 +69,10 @@ index 6c44969..a148345 100644
          if (const Row* row = find(rest)) return row->company != 0;
          const size_t dot = rest.find('.');
 diff --git a/res_cache.cpp b/res_cache.cpp
-index 55c7cde..f1c002d 100644
+index bcad926..27741bf 100644
 --- a/res_cache.cpp
 +++ b/res_cache.cpp
-@@ -1259,8 +1259,47 @@ const android::net::ExitMaskList& exitMaskList() {
+@@ -1268,8 +1268,47 @@ const android::net::ExitMaskList& exitMaskList() {
      return list;
  }
  
@@ -117,27 +117,24 @@ index 55c7cde..f1c002d 100644
 +    return exitMaskList().masksQuery(query);
 +}
 +
- ResolvCacheStatus resolv_cache_lookup(unsigned netid, span<const uint8_t> query,
+ ResolvCacheStatus resolv_cache_lookup(unsigned netid, unsigned configId, span<const uint8_t> query,
                                        span<uint8_t> answer, int* answerlen, uint32_t flags) {
      // Skip cache lookup, return RESOLV_CACHE_NOTFOUND directly so that it is
-@@ -1289,10 +1328,14 @@ ResolvCacheStatus resolv_cache_lookup(unsigned netid, span<const uint8_t> query,
+@@ -1298,6 +1337,13 @@ ResolvCacheStatus resolv_cache_lookup(unsigned netid, unsigned configId, span<co
      /* lookup cache */
      std::unique_lock lock(cache_mutex);
      android::base::ScopedLockAssertion assume_lock(cache_mutex);
--    Cache* cache = find_named_cache_locked(netid);
--    if (cache == nullptr) {
 +    NetConfig* netconfig = find_netconfig_locked(netid);
-+    if (netconfig == nullptr || netconfig->cache == nullptr) {
-         return RESOLV_CACHE_UNSUPPORTED;
-     }
++    if (netconfig == nullptr) {
++        return RESOLV_CACHE_UNSUPPORTED;
++    }
 +    if (isExitTorNetLocked(netconfig)) {
 +        return RESOLV_CACHE_SKIP;
 +    }
-+    Cache* cache = netconfig->cache.get();
- 
-     /* see the description of _lookup_p to understand this.
-      * the function always return a non-NULL pointer.
-@@ -1376,15 +1419,17 @@ int resolv_cache_add(unsigned netid, span<const uint8_t> query, span<const uint8
+     Cache* cache = find_named_cache_locked(netid, configId);
+     if (cache == nullptr) {
+         return RESOLV_CACHE_UNSUPPORTED;
+@@ -1387,11 +1433,16 @@ int resolv_cache_add(unsigned netid, unsigned configId, span<const uint8_t> quer
          return -EINVAL;
      }
  
@@ -148,22 +145,27 @@ index 55c7cde..f1c002d 100644
  
      std::lock_guard guard(cache_mutex);
  
--    cache = find_named_cache_locked(netid);
--    if (cache == nullptr) {
 +    NetConfig* netconfig = find_netconfig_locked(netid);
-+    if (netconfig == nullptr || netconfig->cache == nullptr) {
-         return -ENONET;
-     }
++    if (netconfig == nullptr) {
++        return -ENONET;
++    }
 +    if (isExitTorNetLocked(netconfig)) return -EPERM;
-+    cache = netconfig->cache.get();
- 
-     lookup = _cache_lookup_p(cache, key);
-     e = *lookup;
+     cache = find_named_cache_locked(netid, configId);
+     if (cache == nullptr) {
+         return -ENONET;
 diff --git a/res_send.cpp b/res_send.cpp
-index 4a479ed..c50b930 100644
+index 83dec26..afedf92 100644
 --- a/res_send.cpp
 +++ b/res_send.cpp
-@@ -142,6 +142,9 @@ using android::net::NsRcode;
+@@ -76,6 +76,7 @@
+ 
+ #define LOG_TAG "resolv"
+ 
++#include <algorithm>
+ #include <chrono>
+ 
+ #include <sys/param.h>
+@@ -145,6 +146,9 @@ using android::net::NsRcode;
  using android::net::NsType;
  using android::net::PrivateDnsConfiguration;
  using android::net::PrivateDnsMode;
@@ -172,24 +174,42 @@ index 4a479ed..c50b930 100644
 +bool resolv_exit_masks_query(std::span<const uint8_t> query);
  using android::net::PrivateDnsStatus;
  using android::net::PROTO_DOH;
- using android::net::PROTO_MDNS;
-@@ -533,8 +536,14 @@ int res_nsend(ResState* statp, span<const uint8_t> msg, span<uint8_t> ans, int*
+ using android::net::PROTO_DOT;
+@@ -501,8 +505,16 @@ int res_nsend(ResState* statp, span<const uint8_t> msg, span<uint8_t> ans, int*
+     bool forceCleartext =
+             statp->netcontext_flags & NET_CONTEXT_FLAG_USE_LOCAL_NAMESERVERS;
+     if (!isLegacy) {
++        // Audit C2, as for the single configuration below: a name of the exit mask list goes to
++        // port 53 unless a configuration is strict.
++        const bool masked =
++                resolv_exit_masks_query(msg) &&
++                std::none_of(candidateConfigIds.begin(), candidateConfigIds.end(), [&](unsigned id) {
++                    return PrivateDnsConfiguration::getInstance().getStatus(statp->netid, id).mode ==
++                           PrivateDnsMode::STRICT;
++                });
+         return res_nsend_multi_config(statp, msg, ans, rcode, flags, sleepTimeMs,
+-                                      forceCleartext
++                                      forceCleartext || masked
+                                           ? std::vector<unsigned>{kCleartextConfigId}
+                                           : candidateConfigIds);
+     }
+@@ -526,8 +538,14 @@ int res_nsend(ResState* statp, span<const uint8_t> msg, span<uint8_t> ans, int*
          return -ESRCH;
      }
  
 -    // Private DNS
--    if (!(statp->netcontext_flags & NET_CONTEXT_FLAG_USE_LOCAL_NAMESERVERS)) {
+-    if (!forceCleartext) {
 +    // Private DNS. Audit C2: a name of the exit mask list is not sent over Private DNS unless the
 +    // mode is strict, so that the masked tier sees it on port 53, where exitd steers it per uid.
 +    // Strict Private DNS is the user's own choice and stays in force (the exit app shows
 +    // PRIVATE_DNS_LIMITED); in the automatic mode the resolver may fall back to clear text anyway.
-+    if (!(statp->netcontext_flags & NET_CONTEXT_FLAG_USE_LOCAL_NAMESERVERS) &&
++    if (!forceCleartext &&
 +        !(resolv_exit_masks_query(msg) &&
-+          PrivateDnsConfiguration::getInstance().getStatus(statp->netid).mode !=
++          PrivateDnsConfiguration::getInstance().getStatus(statp->netid, kLegacyConfigId).mode !=
 +                  PrivateDnsMode::STRICT)) {
          bool fallback = false;
-         int resplen =
-                 res_private_dns_send(statp, Slice(const_cast<uint8_t*>(msg.data()), msg.size()),
+         int resplen = res_private_dns_send(statp, kLegacyConfigId,
+                                            Slice(const_cast<uint8_t*>(msg.data()), msg.size()),
 -- 
 2.47.3
 

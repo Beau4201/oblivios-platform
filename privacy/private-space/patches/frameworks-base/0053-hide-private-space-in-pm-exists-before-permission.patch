@@ -19,10 +19,10 @@ in queryIntentReceiversInternal.
  3 files changed, 74 insertions(+), 25 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/ComputerEngine.java b/services/core/java/com/android/server/pm/ComputerEngine.java
-index 946bb21..a4f4cb4 100644
+index bc2cfd5d8..378be26e4 100644
 --- a/services/core/java/com/android/server/pm/ComputerEngine.java
 +++ b/services/core/java/com/android/server/pm/ComputerEngine.java
-@@ -507,7 +507,7 @@ public class ComputerEngine implements Computer {
+@@ -542,7 +542,7 @@ public class ComputerEngine implements Computer {
              @PackageManagerInternal.PrivateResolveFlags long privateResolveFlags,
              int filterCallingUid, int callingPid, int userId, boolean resolveForStart,
              boolean allowDynamicSplits) {
@@ -31,16 +31,16 @@ index 946bb21..a4f4cb4 100644
  
          // Allow to match activities of quarantined packages.
          flags |= PackageManager.MATCH_QUARANTINED_COMPONENTS;
-@@ -657,7 +657,7 @@ public class ComputerEngine implements Computer {
+@@ -692,7 +692,7 @@ public class ComputerEngine implements Computer {
              Intent intent, String resolvedType, @PackageManager.ResolveInfoFlagsBits long flags,
              int userId, int callingUid, int callingPid,
              boolean includeInstantApps, boolean resolveForStart) {
 -        if (!mUserManager.exists(userId)) return Collections.emptyList();
 +        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return Collections.emptyList();
-         enforceCrossUserOrProfilePermission(Binder.getCallingUid(),
+         enforceCrossUserOrProfilePermission(Binder.getCallingPid(), Binder.getCallingUid(),
                  userId,
                  false /*requireFullPermission*/,
-@@ -908,6 +908,10 @@ public class ComputerEngine implements Computer {
+@@ -943,6 +943,10 @@ public class ComputerEngine implements Computer {
      public final ActivityInfo getActivityInfoInternal(ComponentName component,
              @PackageManager.ResolveInfoFlagsBits long flags, int filterCallingUid, int userId) {
          if (!mUserManager.exists(userId)) return null;
@@ -51,7 +51,7 @@ index 946bb21..a4f4cb4 100644
          flags = updateFlagsForComponent(flags, userId);
  
          if (!isRecentsAccessingChildProfiles(Binder.getCallingUid(), userId)) {
-@@ -1005,6 +1009,10 @@ public class ComputerEngine implements Computer {
+@@ -1046,6 +1050,10 @@ public class ComputerEngine implements Computer {
              @PackageManager.ApplicationInfoFlagsBits long flags,
              int filterCallingUid, int userId) {
          if (!mUserManager.exists(userId)) return null;
@@ -62,16 +62,16 @@ index 946bb21..a4f4cb4 100644
          flags = updateFlagsForApplication(flags, userId);
  
          if (!isRecentsAccessingChildProfiles(Binder.getCallingUid(), userId)) {
-@@ -1607,7 +1615,7 @@ public class ComputerEngine implements Computer {
+@@ -1659,7 +1667,7 @@ public class ComputerEngine implements Computer {
       */
      public final PackageInfo getPackageInfoInternal(String packageName, long versionCode,
              long flags, int filterCallingUid, int userId) {
 -        if (!mUserManager.exists(userId)) return null;
 +        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return null;
          flags = updateFlagsForPackage(flags, userId);
-         enforceCrossUserPermission(Binder.getCallingUid(), userId,
-                 false /* requireFullPermission */, false /* checkShell */, "get package info");
-@@ -1712,7 +1720,7 @@ public class ComputerEngine implements Computer {
+         enforceCrossUserPermission(Binder.getCallingPid(), Binder.getCallingUid(), userId,
+                 false /* requireFullPermission */, false /* checkShell */,
+@@ -1766,7 +1774,7 @@ public class ComputerEngine implements Computer {
          if (getInstantAppPackageName(callingUid) != null) {
              return PackageInfoList.emptyList();
          }
@@ -79,17 +79,17 @@ index 946bb21..a4f4cb4 100644
 +        if (!isUserVisibleToCaller(callingUid, userId)) return PackageInfoList.emptyList();
          final long updatedFlags = updateFlagsForPackage(flags, userId);
  
-         enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
-@@ -1836,7 +1844,7 @@ public class ComputerEngine implements Computer {
+         enforceCrossUserPermission(callingPid, callingUid, userId,
+@@ -1891,7 +1899,7 @@ public class ComputerEngine implements Computer {
  
      public final ServiceInfo getServiceInfo(ComponentName component,
              @PackageManager.ResolveInfoFlagsBits long flags, int userId) {
 -        if (!mUserManager.exists(userId)) return null;
 +        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return null;
          final int callingUid = Binder.getCallingUid();
+         final int callingPid = Binder.getCallingPid();
          flags = updateFlagsForComponent(flags, userId);
-         enforceCrossUserOrProfilePermission(callingUid, userId,
-@@ -2537,6 +2545,17 @@ public class ComputerEngine implements Computer {
+@@ -2651,6 +2659,17 @@ public class ComputerEngine implements Computer {
          }
      }
  
@@ -107,34 +107,34 @@ index 946bb21..a4f4cb4 100644
      public final boolean isSameProfileGroup(@UserIdInt int callerUserId,
              @UserIdInt int userId) {
          final long identity = Binder.clearCallingIdentity();
-@@ -3709,7 +3728,7 @@ public class ComputerEngine implements Computer {
+@@ -3812,7 +3831,7 @@ public class ComputerEngine implements Computer {
  
      @Override
      public boolean isPackageAvailable(String packageName, int userId) {
 -        if (!mUserManager.exists(userId)) return false;
 +        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return false;
          final int callingUid = Binder.getCallingUid();
-         enforceCrossUserPermission(callingUid, userId, false /*requireFullPermission*/,
-                 false /*checkShell*/, "is package available");
-@@ -3787,7 +3806,7 @@ public class ComputerEngine implements Computer {
+         final int callingPid = Binder.getCallingPid();
+         enforceCrossUserPermission(callingPid, callingUid, userId,
+@@ -3892,7 +3911,7 @@ public class ComputerEngine implements Computer {
      @Override
      public int[] getPackageGids(@NonNull String packageName,
              @PackageManager.PackageInfoFlagsBits long flags, @UserIdInt int userId) {
 -        if (!mUserManager.exists(userId)) return null;
 +        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return null;
          final int callingUid = Binder.getCallingUid();
+         final int callingPid = Binder.getCallingPid();
          flags = updateFlagsForPackage(flags, userId);
-         enforceCrossUserPermission(callingUid, userId, false /*requireFullPermission*/,
-@@ -3866,7 +3885,7 @@ public class ComputerEngine implements Computer {
+@@ -3975,7 +3994,7 @@ public class ComputerEngine implements Computer {
      @Override
      public ActivityInfo getReceiverInfo(@NonNull ComponentName component,
              @PackageManager.ComponentInfoFlagsBits long flags, @UserIdInt int userId) {
 -        if (!mUserManager.exists(userId)) return null;
 +        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return null;
          final int callingUid = Binder.getCallingUid();
+         final int callingPid = Binder.getCallingPid();
          flags = updateFlagsForComponent(flags, userId);
-         enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
-@@ -3899,7 +3918,7 @@ public class ComputerEngine implements Computer {
+@@ -4013,7 +4032,7 @@ public class ComputerEngine implements Computer {
      @Override
      public ParceledListSlice<SharedLibraryInfo> getSharedLibraries(@NonNull String packageName,
              @PackageManager.PackageInfoFlagsBits long flags, @UserIdInt int userId) {
@@ -143,25 +143,25 @@ index 946bb21..a4f4cb4 100644
          Preconditions.checkArgumentNonnegative(userId, "userId must be >= 0");
          final int callingUid = Binder.getCallingUid();
          if (getInstantAppPackageName(callingUid) != null) {
-@@ -4196,7 +4215,7 @@ public class ComputerEngine implements Computer {
+@@ -4354,7 +4373,7 @@ public class ComputerEngine implements Computer {
      @Override
      public ProviderInfo getProviderInfo(@NonNull ComponentName component,
              @PackageManager.ComponentInfoFlagsBits long flags, @UserIdInt int userId) {
 -        if (!mUserManager.exists(userId)) return null;
 +        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return null;
          final int callingUid = Binder.getCallingUid();
+         final int callingPid = Binder.getCallingPid();
          flags = updateFlagsForComponent(flags, userId);
-         enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
-@@ -4666,7 +4685,7 @@ public class ComputerEngine implements Computer {
+@@ -4836,7 +4855,7 @@ public class ComputerEngine implements Computer {
      public ParceledListSlice<PackageInfo> getPackagesHoldingPermissions(
              @NonNull String[] permissions, @PackageManager.PackageInfoFlagsBits long flags,
              @UserIdInt int userId) {
 -        if (!mUserManager.exists(userId)) return ParceledListSlice.emptyList();
 +        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return ParceledListSlice.emptyList();
          flags = updateFlagsForPackage(flags, userId);
-         enforceCrossUserPermission(Binder.getCallingUid(), userId, true /* requireFullPermission */,
-                 false /* checkShell */, "get packages holding permissions");
-@@ -4735,6 +4754,9 @@ public class ComputerEngine implements Computer {
+         enforceCrossUserPermission(Binder.getCallingPid(), Binder.getCallingUid(), userId,
+                 true /* requireFullOrSingletonPermission */, false /* checkShell */,
+@@ -4907,6 +4926,9 @@ public class ComputerEngine implements Computer {
              return Collections.emptyList();
          }
          if (!mUserManager.exists(userId)) return Collections.emptyList();
@@ -171,35 +171,35 @@ index 946bb21..a4f4cb4 100644
          flags = updateFlagsForApplication(flags, userId);
          final boolean listUninstalled = (flags & MATCH_KNOWN_PACKAGES) != 0;
          final boolean listApex = (flags & MATCH_APEX) != 0;
-@@ -4892,6 +4914,9 @@ public class ComputerEngine implements Computer {
+@@ -5074,6 +5096,9 @@ public class ComputerEngine implements Computer {
              }
  
              if (enforceCrossUser) {
 +                if (!isUserVisibleToCaller(callingUid, userId)) {
 +                    return null;
 +                }
-                 enforceCrossUserPermission(callingUid, userId, false, false,
-                         "resolveContentProvider");
+                 enforceCrossUserPermission(callingPid, callingUid, userId, false, false,
+                         false /* requirePermissionWhenSameUser */, "resolveContentProvider");
              }
-@@ -5317,7 +5342,7 @@ public class ComputerEngine implements Computer {
+@@ -5530,7 +5555,7 @@ public class ComputerEngine implements Computer {
      @PackageManager.EnabledState
      @Override
      public int getApplicationEnabledSetting(@NonNull String packageName, @UserIdInt int userId) {
 -        if (!mUserManager.exists(userId)) return COMPONENT_ENABLED_STATE_DISABLED;
 +        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return COMPONENT_ENABLED_STATE_DISABLED;
          int callingUid = Binder.getCallingUid();
-         enforceCrossUserPermission(callingUid, userId, false /* requireFullPermission */,
-                 false /* checkShell */, "get enabled");
-@@ -5576,7 +5601,7 @@ public class ComputerEngine implements Computer {
+         int callingPid = Binder.getCallingPid();
+         enforceCrossUserPermission(callingPid, callingUid, userId,
+@@ -5793,7 +5818,7 @@ public class ComputerEngine implements Computer {
      public int getPackageUid(@NonNull String packageName,
              @PackageManager.PackageInfoFlagsBits long flags, @UserIdInt int userId,
              boolean forPcc) {
 -        if (!mUserManager.exists(userId)) return -1;
 +        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return -1;
          final int callingUid = Binder.getCallingUid();
+         final int callingPid = Binder.getCallingPid();
          flags = updateFlagsForPackage(flags, userId);
-         enforceCrossUserPermission(callingUid, userId, false /*requireFullPermission*/,
-@@ -5628,7 +5653,7 @@ public class ComputerEngine implements Computer {
+@@ -5850,7 +5875,7 @@ public class ComputerEngine implements Computer {
              @NonNull String[] targetPackageNames, @UserIdInt int userId) {
          final int targetSize = targetPackageNames.length;
          final boolean[] results = new boolean[targetSize];
@@ -209,10 +209,10 @@ index 946bb21..a4f4cb4 100644
          }
          final int callingUid = Binder.getCallingUid();
 diff --git a/services/core/java/com/android/server/pm/PackageManagerService.java b/services/core/java/com/android/server/pm/PackageManagerService.java
-index 201d99a..71dd620 100644
+index cadcfd6b4..d346fc9c5 100644
 --- a/services/core/java/com/android/server/pm/PackageManagerService.java
 +++ b/services/core/java/com/android/server/pm/PackageManagerService.java
-@@ -4929,13 +4929,24 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+@@ -5284,6 +5284,17 @@ public class PackageManagerService implements PackageSender, TestUtilityService
          mHandler.sendMessage(msg);
      }
  
@@ -230,6 +230,7 @@ index 201d99a..71dd620 100644
      void checkPackageStartable(@NonNull Computer snapshot, @NonNull String packageName,
              @UserIdInt int userId) {
          final int callingUid = Binder.getCallingUid();
+@@ -5291,7 +5302,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
          if (snapshot.getInstantAppPackageName(callingUid) != null) {
              throw new SecurityException("Instant applications don't have access to this method");
          }
@@ -237,17 +238,17 @@ index 201d99a..71dd620 100644
 +        if (!isUserVisibleToCaller(callingUid, userId)) {
              throw new SecurityException("User doesn't exist");
          }
-         snapshot.enforceCrossUserPermission(callingUid, userId, false, false,
-@@ -4956,7 +4967,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+         snapshot.enforceCrossUserPermission(callingPid, callingUid, userId, false, false,
+@@ -5312,7 +5323,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
  
      void setPackageStoppedState(@NonNull Computer snapshot, @NonNull String packageName,
              boolean stopped, @UserIdInt int userId) {
 -        if (!mUserManager.exists(userId)) return;
 +        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return;
          final int callingUid = Binder.getCallingUid();
+         final int callingPid = Binder.getCallingPid();
          boolean wasStopped = false;
-         if (snapshot.getInstantAppPackageName(callingUid) == null) {
-@@ -5386,7 +5397,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+@@ -5748,7 +5759,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
              if (snapshot.getInstantAppPackageName(callingUid) != null) {
                  return;
              }
@@ -255,8 +256,8 @@ index 201d99a..71dd620 100644
 +            if (!isUserVisibleToCaller(callingUid, userId)) {
                  return;
              }
-             snapshot.enforceCrossUserPermission(callingUid, userId,
-@@ -5455,7 +5466,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+             snapshot.enforceCrossUserPermission(callingPid, callingUid, userId,
+@@ -5818,7 +5829,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
              if (snapshot.getInstantAppPackageName(callingUid) != null) {
                  return null;
              }
@@ -264,8 +265,8 @@ index 201d99a..71dd620 100644
 +            if (!isUserVisibleToCaller(callingUid, userId)) {
                  return null;
              }
-             snapshot.enforceCrossUserPermission(callingUid, userId, false, false,
-@@ -6215,7 +6226,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+             snapshot.enforceCrossUserPermission(callingPid, callingUid, userId, false, false,
+@@ -6575,7 +6586,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
          @Override
          public void setApplicationEnabledSetting(String appPackageName,
                  int newState, int flags, int userId, String callingPackage) {
@@ -274,7 +275,7 @@ index 201d99a..71dd620 100644
              if (callingPackage == null) {
                  callingPackage = Integer.toString(Binder.getCallingUid());
              }
-@@ -6429,7 +6440,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+@@ -6792,7 +6803,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
          @Override
          public void setComponentEnabledSetting(ComponentName componentName,
                  int newState, int flags, int userId, String callingPackage) {
@@ -283,7 +284,7 @@ index 201d99a..71dd620 100644
              if (callingPackage == null) {
                  callingPackage = Integer.toString(Binder.getCallingUid());
              }
-@@ -6442,7 +6453,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
+@@ -6805,7 +6816,7 @@ public class PackageManagerService implements PackageSender, TestUtilityService
          public void setComponentEnabledSettings(
                  List<PackageManager.ComponentEnabledSetting> settings, int userId,
                  String callingPackage) {
@@ -293,18 +294,18 @@ index 201d99a..71dd620 100644
                  throw new IllegalArgumentException("The list of enabled settings is empty");
              }
 diff --git a/services/core/java/com/android/server/pm/ResolveIntentHelper.java b/services/core/java/com/android/server/pm/ResolveIntentHelper.java
-index 2692d52..a867112 100644
+index 57f3bcd7e..3ff0252ae 100644
 --- a/services/core/java/com/android/server/pm/ResolveIntentHelper.java
 +++ b/services/core/java/com/android/server/pm/ResolveIntentHelper.java
-@@ -52,6 +52,7 @@ import android.util.Slog;
- 
+@@ -51,6 +51,7 @@ import android.util.Log;
+ import android.util.Slog;
  import com.android.internal.app.ResolverActivity;
  import com.android.internal.util.ArrayUtils;
 +import com.android.server.LocalServices;
  import com.android.server.compat.PlatformCompat;
  import com.android.server.pm.pkg.AndroidPackage;
  import com.android.server.pm.pkg.PackageStateInternal;
-@@ -100,6 +101,17 @@ final class ResolveIntentHelper {
+@@ -98,6 +99,17 @@ final class ResolveIntentHelper {
          mInstantAppInstallerActivitySupplier = instantAppInstallerActivitySupplier;
      }
  
@@ -322,7 +323,7 @@ index 2692d52..a867112 100644
      /**
       * Normally instant apps can only be resolved when they're visible to the caller.
       * However, if {@code resolveForStart} is {@code true}, all instant apps are visible
-@@ -112,7 +124,7 @@ final class ResolveIntentHelper {
+@@ -110,7 +122,7 @@ final class ResolveIntentHelper {
          try {
              Trace.traceBegin(TRACE_TAG_PACKAGE_MANAGER, "resolveIntent");
  
@@ -336,10 +337,10 @@ index 2692d52..a867112 100644
          // The identity used to filter the receiver components
          final int queryingUid = forSend ? Process.SYSTEM_UID : filterCallingUid;
 +        if (!isUserVisibleToCaller(queryingUid, userId)) return Collections.emptyList();
-         computer.enforceCrossUserPermission(queryingUid, userId,
-                 false /*requireFullPermission*/, false /*checkShell*/, "query intent receivers");
-         final String instantAppPkgName = computer.getInstantAppPackageName(queryingUid);
-@@ -439,7 +452,7 @@ final class ResolveIntentHelper {
+         // INTERACT_ACROSS_USERS_SINGLETON is not checked here, so passing
+         // Process.INVALID_PID is okay since PID is only used for singleton permission checks.
+         computer.enforceCrossUserPermission(Process.INVALID_PID, queryingUid, userId,
+@@ -442,7 +455,7 @@ final class ResolveIntentHelper {
              @NonNull Computer computer, Intent intent,
              String resolvedType, @PackageManager.ResolveInfoFlagsBits long flags, int userId,
              int callingUid, int callingPid, boolean resolveForStart) {
@@ -348,7 +349,7 @@ index 2692d52..a867112 100644
          flags = computer.updateFlagsForResolve(flags, userId, callingUid, false /*includeInstantApps*/,
                  false /* isImplicitImageCaptureIntentAndNotSetByDpc */);
          List<ResolveInfo> query = computer.queryIntentServicesInternal(
-@@ -458,7 +471,7 @@ final class ResolveIntentHelper {
+@@ -461,7 +474,7 @@ final class ResolveIntentHelper {
      public @NonNull List<ResolveInfo> queryIntentContentProvidersInternal(
              @NonNull Computer computer, Intent intent, String resolvedType,
              @PackageManager.ResolveInfoFlagsBits long flags, int userId) {
@@ -357,14 +358,15 @@ index 2692d52..a867112 100644
          final int callingUid = Binder.getCallingUid();
  
          final String instantAppPkgName = computer.getInstantAppPackageName(callingUid);
-@@ -594,7 +607,7 @@ final class ResolveIntentHelper {
-     public @NonNull List<ResolveInfo> queryIntentActivityOptionsInternal(Computer computer,
-             ComponentName caller, Intent[] specifics, String[] specificTypes, Intent intent,
+@@ -598,7 +611,7 @@ final class ResolveIntentHelper {
+             @Nullable ComponentName caller, @Nullable Intent[] specifics,
+             @Nullable String[] specificTypes, Intent intent,
              String resolvedType, @PackageManager.ResolveInfoFlagsBits long flags, int userId) {
 -        if (!mUserManager.exists(userId)) return Collections.emptyList();
 +        if (!isUserVisibleToCaller(Binder.getCallingUid(), userId)) return Collections.emptyList();
          final int callingUid = Binder.getCallingUid();
+         final int callingPid = Binder.getCallingPid();
          flags = computer.updateFlagsForResolve(flags, userId, callingUid,
-                 false /*includeInstantApps*/,
 -- 
 2.47.3
+

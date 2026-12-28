@@ -11,10 +11,10 @@ Subject: [PATCH 28/28] harden PrivateSpaceA11y null safety and View tree-wide
  3 files changed, 35 insertions(+), 7 deletions(-)
 
 diff --git a/core/java/android/view/View.java b/core/java/android/view/View.java
-index 52f6ed4..6b135c2 100644
+index d68c647f4..8a9fdb4bf 100644
 --- a/core/java/android/view/View.java
 +++ b/core/java/android/view/View.java
-@@ -9400,8 +9400,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+@@ -9515,8 +9515,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
       * @return True if the event population was completed.
       */
      public boolean dispatchPopulateAccessibilityEvent(AccessibilityEvent event) {
@@ -25,9 +25,9 @@ index 52f6ed4..6b135c2 100644
              return false;
          }
          if (mAccessibilityDelegate != null) {
-@@ -16180,7 +16180,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
-      * @hide
+@@ -16585,7 +16585,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
       */
+     @Hide
      public boolean includeForAccessibility(boolean considerDataSensitivity) {
 -        if (mAttachInfo == null || mWithheldFromAccessibility) {
 +        if (mAttachInfo == null || isWithheldFromAccessibilityTree()) {
@@ -35,7 +35,7 @@ index 52f6ed4..6b135c2 100644
          }
  
 diff --git a/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java b/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java
-index fffc0a5..29293f6 100644
+index fffc0a573..29293f6c3 100644
 --- a/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java
 +++ b/core/tests/coretests/src/android/view/accessibility/WithheldViewTest.java
 @@ -158,4 +158,18 @@ public class WithheldViewTest {
@@ -58,7 +58,7 @@ index fffc0a5..29293f6 100644
 +    }
  }
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
-index 6cc08c4..a03a1b0 100644
+index 6cc08c492..a03a1b0dd 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
 @@ -36,20 +36,30 @@ public final class PrivateSpaceA11y {
@@ -110,3 +110,4 @@ index 6cc08c4..a03a1b0 100644
          };
 -- 
 2.47.3
+

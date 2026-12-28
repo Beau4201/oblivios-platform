@@ -14,7 +14,7 @@ after an unbond has completed. Returns true when the stored value already
 equals the request, so the caller can tell refusal from no-change.
 ---
  .../aidl/android/bluetooth/IBluetooth.aidl    |   7 +
- .../bluetooth/btservice/AdapterService.java   |  45 +++-
+ .../bluetooth/btservice/AdapterService.java   |  46 +++-
  .../btservice/AdapterServiceBinder.java       |  21 ++
  .../btservice/AirPodsIdentityTracker.java     |  91 +++++++
  .../btservice/AirPodsMetadataPolicy.java      |  68 +++++
@@ -23,17 +23,17 @@ equals the request, so the caller can tell refusal from no-change.
  .../btservice/AirPodsMetadataPolicyTest.java  | 117 +++++++++
  framework/api/system-current.txt              |   1 +
  .../android/bluetooth/BluetoothDevice.java    |  33 +++
- 10 files changed, 644 insertions(+), 5 deletions(-)
+ 10 files changed, 645 insertions(+), 5 deletions(-)
  create mode 100644 android/app/src/com/android/bluetooth/btservice/AirPodsIdentityTracker.java
  create mode 100644 android/app/src/com/android/bluetooth/btservice/AirPodsMetadataPolicy.java
  create mode 100644 android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsIdentityTrackerTest.java
  create mode 100644 android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsMetadataPolicyTest.java
 
 diff --git a/android/app/aidl/android/bluetooth/IBluetooth.aidl b/android/app/aidl/android/bluetooth/IBluetooth.aidl
-index 0e21c4d..4716910 100644
+index e88389b..1369dc0 100644
 --- a/android/app/aidl/android/bluetooth/IBluetooth.aidl
 +++ b/android/app/aidl/android/bluetooth/IBluetooth.aidl
-@@ -206,6 +206,13 @@ interface IBluetooth {
+@@ -216,6 +216,13 @@ interface IBluetooth {
      @JavaPassthrough(annotation="@android.annotation.RequiresPermission(android.Manifest.permission.BLUETOOTH_CONNECT)")
      boolean setAirPodsIdentity(in BluetoothDevice device, in boolean recognized, in AttributionSource attributionSource);
  
@@ -48,20 +48,21 @@ index 0e21c4d..4716910 100644
      oneway void requestActivityInfo(in IBluetoothActivityEnergyInfoListener listener, in AttributionSource attributionSource);
  
 diff --git a/android/app/src/com/android/bluetooth/btservice/AdapterService.java b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
-index 15151c2..909a7db 100644
+index 7b43285..75d8b21 100644
 --- a/android/app/src/com/android/bluetooth/btservice/AdapterService.java
 +++ b/android/app/src/com/android/bluetooth/btservice/AdapterService.java
-@@ -318,6 +318,9 @@ public class AdapterService extends Service {
-     private final SilenceDeviceManager mSilenceDeviceManager;
-     private final BluetoothStorageManager mStorage;
+@@ -291,6 +291,10 @@ public class AdapterService extends Service {
+ 
+     // End of injected mocks
  
 +    // ObliviOS ADR-115/ADR-117: which bonded peers the AirPods app has registered.
 +    private final AirPodsIdentityTracker mAirPodsIdentity = new AirPodsIdentityTracker();
 +
-     /**
-      * Predicate that tests if the given {@link BluetoothDevice} is well-known to be used for
-      * physical location.
-@@ -2342,12 +2345,41 @@ public class AdapterService extends Service {
++
+     // Only available on devices that have any of the various media or audio sink profile roles
+     private Optional<MediaAudioServer> mMediaAudioServer = Optional.empty();
+ 
+@@ -2061,12 +2065,41 @@ public class AdapterService extends Service {
       *     only) or the native registry is full.
       */
      public boolean setAirPodsIdentity(BluetoothDevice device, boolean recognized) {
@@ -107,7 +108,7 @@ index 15151c2..909a7db 100644
      }
  
      private void logManufacturerInfo(BluetoothDevice device, int key, byte[] bytesValue) {
-@@ -4540,8 +4572,11 @@ public class AdapterService extends Service {
+@@ -4160,8 +4193,11 @@ public class AdapterService extends Service {
          mStorage.onBondStateChanged(device, fromState, toState);
  
          // ObliviOS ADR-115: an AirPods identity registration never outlives the bond.
@@ -121,10 +122,10 @@ index 15151c2..909a7db 100644
  
          // Remove the bond caller info when bonding is concluded
 diff --git a/android/app/src/com/android/bluetooth/btservice/AdapterServiceBinder.java b/android/app/src/com/android/bluetooth/btservice/AdapterServiceBinder.java
-index f250486..4e85f53 100644
+index 0cd7fb7..65de81e 100644
 --- a/android/app/src/com/android/bluetooth/btservice/AdapterServiceBinder.java
 +++ b/android/app/src/com/android/bluetooth/btservice/AdapterServiceBinder.java
-@@ -1470,6 +1470,27 @@ class AdapterServiceBinder extends IBluetooth.Stub {
+@@ -1461,6 +1461,27 @@ class AdapterServiceBinder extends IBluetooth.Stub {
          return service.setAirPodsIdentity(device, recognized);
      }
  
@@ -154,7 +155,7 @@ index f250486..4e85f53 100644
          requireNonNull(device);
 diff --git a/android/app/src/com/android/bluetooth/btservice/AirPodsIdentityTracker.java b/android/app/src/com/android/bluetooth/btservice/AirPodsIdentityTracker.java
 new file mode 100644
-index 0000000..8b94a14
+index 0000000..90e8a45
 --- /dev/null
 +++ b/android/app/src/com/android/bluetooth/btservice/AirPodsIdentityTracker.java
 @@ -0,0 +1,91 @@
@@ -251,7 +252,7 @@ index 0000000..8b94a14
 +}
 diff --git a/android/app/src/com/android/bluetooth/btservice/AirPodsMetadataPolicy.java b/android/app/src/com/android/bluetooth/btservice/AirPodsMetadataPolicy.java
 new file mode 100644
-index 0000000..b6afd5d
+index 0000000..06ba6c7
 --- /dev/null
 +++ b/android/app/src/com/android/bluetooth/btservice/AirPodsMetadataPolicy.java
 @@ -0,0 +1,68 @@
@@ -324,11 +325,11 @@ index 0000000..b6afd5d
 +    }
 +}
 diff --git a/android/app/tests/unit/src/com/android/bluetooth/btservice/AdapterServiceBinderTest.kt b/android/app/tests/unit/src/com/android/bluetooth/btservice/AdapterServiceBinderTest.kt
-index b8627d0..c3fbbd3 100644
+index 5155aef..24f9808 100644
 --- a/android/app/tests/unit/src/com/android/bluetooth/btservice/AdapterServiceBinderTest.kt
 +++ b/android/app/tests/unit/src/com/android/bluetooth/btservice/AdapterServiceBinderTest.kt
-@@ -451,9 +451,40 @@ class AdapterServiceBinderTest {
-         verify(dispatcher).register(eq(callback), eq(expectedEventCodes), eq(expectedAclHandles))
+@@ -510,9 +510,40 @@ class AdapterServiceBinderTest {
+         assertThat(result).isNull()
      }
  
 +    @Test
@@ -733,22 +734,22 @@ index 0000000..a1f96cf
 +    }
 +}
 diff --git a/framework/api/system-current.txt b/framework/api/system-current.txt
-index 7db50a6..cd28399 100644
+index 1133cb3..da13ffd 100644
 --- a/framework/api/system-current.txt
 +++ b/framework/api/system-current.txt
-@@ -273,6 +273,7 @@ package android.bluetooth {
+@@ -275,6 +275,7 @@ package android.bluetooth {
      method @RequiresPermission(allOf={android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_PRIVILEGED}) public int requestAudioPolicyAsSink(@NonNull android.bluetooth.BluetoothSinkAudioPolicy);
      method @RequiresPermission(allOf={android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_PRIVILEGED}) public int setActiveAudioDevicePolicy(int);
      method @RequiresPermission(android.Manifest.permission.BLUETOOTH_CONNECT) public boolean setAirPodsIdentity(boolean);
 +    method @RequiresPermission(android.Manifest.permission.BLUETOOTH_CONNECT) public boolean setAirPodsMetadata(int, @NonNull byte[]);
-     method @RequiresPermission(allOf={android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_PRIVILEGED}) public boolean setLowLatencyAudioAllowed(boolean);
-     method @RequiresPermission(allOf={android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_PRIVILEGED}) public boolean setMessageAccessPermission(int);
-     method @RequiresPermission(allOf={android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_PRIVILEGED}) public boolean setMetadata(int, @NonNull byte[]);
+     method @FlaggedApi("com.android.bluetooth.flags.add_carkit_rdi_metadata_api") @RequiresPermission(allOf={android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_PRIVILEGED}) public boolean setCarManufacturerName(@NonNull String);
+     method @FlaggedApi("com.android.bluetooth.flags.add_carkit_rdi_metadata_api") @RequiresPermission(allOf={android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_PRIVILEGED}) public boolean setCarModelName(@NonNull String);
+     method @FlaggedApi("com.android.bluetooth.flags.add_carkit_rdi_metadata_api") @RequiresPermission(allOf={android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_PRIVILEGED}) public boolean setCarModelYear(@NonNull String);
 diff --git a/framework/java/android/bluetooth/BluetoothDevice.java b/framework/java/android/bluetooth/BluetoothDevice.java
-index f88ce3d..956b231 100644
+index 26bcf86..4d2a18c 100644
 --- a/framework/java/android/bluetooth/BluetoothDevice.java
 +++ b/framework/java/android/bluetooth/BluetoothDevice.java
-@@ -3392,6 +3392,39 @@ public final class BluetoothDevice implements Parcelable, Attributable {
+@@ -3498,6 +3498,39 @@ public final class BluetoothDevice implements Parcelable, Attributable {
          }
      }
  
@@ -789,5 +790,5 @@ index f88ce3d..956b231 100644
       * Get a keyed metadata for this {@link BluetoothDevice} as {@link String}
       *
 -- 
-2.56.0
+2.47.3
 

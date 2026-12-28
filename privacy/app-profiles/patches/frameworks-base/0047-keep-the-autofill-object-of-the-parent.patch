@@ -33,11 +33,11 @@ and a planted error.
  1 file changed, 7 insertions(+)
 
 diff --git a/services/autofill/java/com/android/server/autofill/AutofillManagerService.java b/services/autofill/java/com/android/server/autofill/AutofillManagerService.java
-index 42fa5de..e091c2a 100644
+index 1892eda3e..c1ef531c7 100644
 --- a/services/autofill/java/com/android/server/autofill/AutofillManagerService.java
 +++ b/services/autofill/java/com/android/server/autofill/AutofillManagerService.java
-@@ -569,6 +569,13 @@ public final class AutofillManagerService
-     @Override // from AbstractMasterSystemService
+@@ -562,6 +562,13 @@ public final class AutofillManagerService
+     @GuardedBy("mLock")
      protected AutofillManagerServiceImpl newServiceLocked(@UserIdInt int resolvedUserId,
              boolean disabled) {
 +        // ObliviOS (ADR-452, AP-AUD-21): an App Profiles slot uses the autofill service of its parent. An update, a removal or
@@ -47,9 +47,9 @@ index 42fa5de..e091c2a 100644
 +        if (info != null && info.isAppSlotProfile()) {
 +            getServiceForUserWithLocalBinderIdentityLocked(parentId);
 +        }
-         AutoFillUI ui;
+         AutofillUiPresenter presenter;
          if (sSupportMultiUserMultiDisplay) {
-             ui = mUis.get(resolvedUserId);
+             presenter = mPresenters.get(resolvedUserId);
 -- 
 2.47.3
 

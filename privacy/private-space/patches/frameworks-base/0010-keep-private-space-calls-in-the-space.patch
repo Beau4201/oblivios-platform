@@ -7,12 +7,12 @@ The default cross-profile intent filters of a Private Space send DIAL, CALL, CAL
 ---
  ...DefaultCrossProfileIntentFiltersUtils.java |  27 +++++
  .../server/pm/PrivateProfileCallFilters.java  |  35 ++++++
- .../android/server/pm/UserManagerService.java | 110 +++++++++++++++++-
- 3 files changed, 168 insertions(+), 4 deletions(-)
+ .../android/server/pm/UserManagerService.java | 103 +++++++++++++++++-
+ 3 files changed, 160 insertions(+), 5 deletions(-)
  create mode 100644 services/core/java/com/android/server/pm/PrivateProfileCallFilters.java
 
 diff --git a/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java b/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
-index fb28231..3db78d4 100644
+index fb282319f..3db78d46d 100644
 --- a/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
 +++ b/services/core/java/com/android/server/pm/DefaultCrossProfileIntentFiltersUtils.java
 @@ -795,6 +795,33 @@ public class DefaultCrossProfileIntentFiltersUtils {
@@ -51,7 +51,7 @@ index fb28231..3db78d4 100644
                  DIAL_MIME_PRIVATE_PROFILE,
 diff --git a/services/core/java/com/android/server/pm/PrivateProfileCallFilters.java b/services/core/java/com/android/server/pm/PrivateProfileCallFilters.java
 new file mode 100644
-index 0000000..37521e0
+index 000000000..37521e02f
 --- /dev/null
 +++ b/services/core/java/com/android/server/pm/PrivateProfileCallFilters.java
 @@ -0,0 +1,35 @@
@@ -91,10 +91,10 @@ index 0000000..37521e0
 +    }
 +}
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index ee01dc9..641c63e 100644
+index fdff43117..02acea1fa 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -111,6 +111,7 @@ import android.content.pm.parsing.FrameworkParsingPackageUtils;
+@@ -110,6 +110,7 @@ import android.content.pm.parsing.FrameworkParsingPackageUtils;
  import android.content.res.Configuration;
  import android.content.res.Resources;
  import android.database.ContentObserver;
@@ -102,34 +102,31 @@ index ee01dc9..641c63e 100644
  import android.graphics.Bitmap;
  import android.multiuser.Flags;
  import android.net.Uri;
-@@ -229,6 +230,7 @@ import java.nio.file.Path;
- import java.nio.file.PathMatcher;
- import java.util.ArrayList;
- import java.util.Arrays;
-+import java.util.Collection;
- import java.util.Collections;
- import java.util.HashMap;
- import java.util.LinkedList;
-@@ -708,6 +710,92 @@ public class UserManagerService extends IUserManager.Stub {
-                 setOrUpdateAutoLockPreferenceForPrivateProfile(autoLockPreference);
+@@ -707,13 +708,19 @@ public class UserManagerService extends IUserManager.Stub {
+         @Override
+         public void onChange(boolean selfChange, Collection<Uri> uris, int flags,
+                 @UserIdInt int parentUserId) {
++            // ObliviOS (ADR-462): the calls and SMS key is registered for all users and the change
++            // names the Private Space itself, so keep that user before upstream replaces it
++            final int changedUserId = parentUserId;
+ 
+             if (!android.multiuser.Flags.privateProfilesForAll()) {
+                 parentUserId = getMainUserIdUnchecked();
              }
-         }
-+
-+        // ObliviOS (PS-10): the key is registered for all users; a change of a Private Space installs
-+        // or removes the filters that route its calls and SMS to the parent
-+        @Override
-+        public void onChange(boolean selfChange, Collection<Uri> uris, int flags, UserHandle user) {
-+            for (Uri uri : uris) {
-+                if (TextUtils.equals(uri.getLastPathSegment(),
+             for (Uri uri : uris) {
+                 final String path = uri.getLastPathSegment();
+-                if (TextUtils.equals(path, Settings.Secure.PRIVATE_SPACE_AUTO_LOCK)) {
++                if (TextUtils.equals(path,
 +                        Settings.Secure.PRIVATE_SPACE_ALLOW_CROSS_PROFILE_CALLS_SMS)) {
-+                    reapplyPrivateProfileCallFilters(user.getIdentifier());
-+                } else {
-+                    onChange(selfChange, uri);
-+                }
-+            }
-+        }
-+    }
-+
++                    reapplyPrivateProfileCallFilters(changedUserId);
++                } else if (TextUtils.equals(path, Settings.Secure.PRIVATE_SPACE_AUTO_LOCK)) {
+                     final int autoLockPreference =
+                             Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                                     Settings.Secure.PRIVATE_SPACE_AUTO_LOCK,
+@@ -731,6 +738,78 @@ public class UserManagerService extends IUserManager.Stub {
+         }
+     }
+ 
 +    /**
 +     * ObliviOS (PS-10): false until {@link #systemReady}; the package manager installs the default
 +     * filters of a Private Space on an OTA before the settings provider exists, so the switch cannot
@@ -200,11 +197,13 @@ index ee01dc9..641c63e 100644
 +                reapplyPrivateProfileCallFilters(profileUserId);
 +            }
 +        }
-     }
- 
++    }
++
      private final String ACTION_DISABLE_QUIET_MODE_AFTER_UNLOCK =
-@@ -1337,6 +1425,15 @@ public class UserManagerService extends IUserManager.Stub {
-                             mainUserId));
+             "com.android.server.pm.DISABLE_QUIET_MODE_AFTER_UNLOCK";
+ 
+@@ -1621,6 +1700,15 @@ public class UserManagerService extends IUserManager.Stub {
+             }
          }
  
 +        // ObliviOS (PS-10): from here the switch of a Private Space can be read; a change of it is
@@ -216,10 +215,10 @@ index ee01dc9..641c63e 100644
 +                mPrivateSpaceAutoLockSettingsObserver, UserHandle.ALL);
 +        mHandler.post(this::reapplyAllowedPrivateProfileCallFilters);
 +
-         if (android.multiuser.Flags.enablePrivateSpaceAutolockOnRestarts()) {
-             autoLockPrivateSpace();
-         }
-@@ -7011,8 +7108,14 @@ public class UserManagerService extends IUserManager.Stub {
+         showHsumNotificationIfNeeded();
+ 
+         if (UserManagerInternal.shouldShowNotificationForBackgroundUserSounds()) {
+@@ -7341,8 +7429,14 @@ public class UserManagerService extends IUserManager.Stub {
          if (profileDetails == null || !profileDetails.isProfile()) {
              return;
          }
@@ -235,7 +234,7 @@ index ee01dc9..641c63e 100644
          if (filters.isEmpty()) {
              return;
          }
-@@ -7022,10 +7125,9 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -7352,10 +7446,9 @@ public class UserManagerService extends IUserManager.Stub {
                  profileRestrictions.getBoolean(
                          UserManager.DISALLOW_SHARE_INTO_MANAGED_PROFILE,
                          /* defaultValue = */ false);

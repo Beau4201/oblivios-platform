@@ -29,7 +29,7 @@ remote volume callback demands STATUS_BAR_SERVICE. MediaRouter2 was not read.
  4 files changed, 185 insertions(+), 32 deletions(-)
 
 diff --git a/services/core/java/com/android/server/media/MediaSessionService.java b/services/core/java/com/android/server/media/MediaSessionService.java
-index 7f5903f..4b17766 100644
+index 57f6c2f37..a852ef036 100644
 --- a/services/core/java/com/android/server/media/MediaSessionService.java
 +++ b/services/core/java/com/android/server/media/MediaSessionService.java
 @@ -45,6 +45,7 @@ import android.content.Intent;
@@ -40,24 +40,24 @@ index 7f5903f..4b17766 100644
  import android.media.AudioAttributes;
  import android.media.AudioManager;
  import android.media.AudioPlaybackConfiguration;
-@@ -87,6 +88,7 @@ import android.service.notification.StatusBarNotification;
+@@ -88,6 +89,7 @@ import android.service.notification.StatusBarNotification;
  import android.speech.RecognizerIntent;
  import android.text.TextUtils;
  import android.util.Log;
 +import android.util.Pair;
+ import android.util.Slog;
  import android.util.SparseArray;
  import android.util.SparseIntArray;
- import android.view.KeyEvent;
-@@ -99,6 +101,8 @@ import com.android.server.LocalServices;
- import com.android.server.SystemService;
+@@ -102,6 +104,8 @@ import com.android.server.SystemService;
  import com.android.server.Watchdog;
  import com.android.server.Watchdog.Monitor;
+ import com.android.server.media.router.MediaRouter2ServiceImpl;
 +import com.android.server.pm.RemoteUidQuery;
 +import com.android.server.pm.UserManagerInternal;
  
  import java.io.FileDescriptor;
  import java.io.PrintWriter;
-@@ -232,6 +236,7 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -234,6 +238,7 @@ public class MediaSessionService extends SystemService implements Monitor {
      private MediaSessionPolicyProvider mCustomMediaSessionPolicyProvider;
      private MediaKeyDispatcher mCustomMediaKeyDispatcher;
  
@@ -65,7 +65,7 @@ index 7f5903f..4b17766 100644
      private MediaCommunicationManager mCommunicationManager;
      private final MediaCommunicationManager.SessionCallback mSession2TokenCallback =
              new MediaCommunicationManager.SessionCallback() {
-@@ -273,6 +278,8 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -275,6 +280,8 @@ public class MediaSessionService extends SystemService implements Monitor {
  
      @Override
      public void onStart() {
@@ -74,7 +74,7 @@ index 7f5903f..4b17766 100644
          publishBinderService(Context.MEDIA_SESSION_SERVICE, mSessionManagerImpl);
          Watchdog.getInstance().addMonitor(this);
          mKeyguardManager = (KeyguardManager) mContext.getSystemService(Context.KEYGUARD_SERVICE);
-@@ -429,6 +436,7 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -425,6 +432,7 @@ public class MediaSessionService extends SystemService implements Monitor {
                      // because it or other system components might have been the lastly played media
                      // app.
                      user.mPriorityStack.removeSession(record);
@@ -90,7 +90,7 @@ index 7f5903f..4b17766 100644
              }
          }
  
-@@ -1257,6 +1266,25 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -1246,6 +1255,25 @@ public class MediaSessionService extends SystemService implements Monitor {
          }
      }
  
@@ -116,7 +116,7 @@ index 7f5903f..4b17766 100644
      private FullUserRecord getFullUserRecordLocked(int userId) {
          int fullUserId = mFullUserIds.get(userId, -1);
          if (fullUserId < 0) {
-@@ -1347,6 +1375,10 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -1332,6 +1360,10 @@ public class MediaSessionService extends SystemService implements Monitor {
  
          private MediaButtonReceiverHolder mLastMediaButtonReceiverHolder;
  
@@ -126,8 +126,8 @@ index 7f5903f..4b17766 100644
 +
          private IOnVolumeKeyLongPressListener mOnVolumeKeyLongPressListener;
          private int mOnVolumeKeyLongPressListenerUid;
- 
-@@ -1364,6 +1396,14 @@ public class MediaSessionService extends SystemService implements Monitor {
+         private IBinder.DeathRecipient mOnVolumeKeyLongPressListenerDeathRecipient;
+@@ -1354,6 +1386,14 @@ public class MediaSessionService extends SystemService implements Monitor {
              mLastMediaButtonReceiverHolder =
                      MediaButtonReceiverHolder.unflattenFromString(
                              mContext, mediaButtonReceiverInfo);
@@ -142,7 +142,7 @@ index 7f5903f..4b17766 100644
          }
  
          public void destroySessionsForUserLocked(int userId) {
-@@ -1374,10 +1414,12 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -1364,10 +1404,12 @@ public class MediaSessionService extends SystemService implements Monitor {
          }
  
          public void addOnMediaKeyEventDispatchedListenerLocked(
@@ -157,7 +157,7 @@ index 7f5903f..4b17766 100644
              mOnMediaKeyEventDispatchedListeners.put(cbBinder, cr);
              try {
                  cbBinder.linkToDeath(cr, 0);
-@@ -1396,10 +1438,15 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -1388,10 +1430,15 @@ public class MediaSessionService extends SystemService implements Monitor {
          }
  
          public void addOnMediaKeyEventSessionChangedListenerLocked(
@@ -175,7 +175,7 @@ index 7f5903f..4b17766 100644
              mOnMediaKeyEventSessionChangedListeners.put(cbBinder, cr);
              try {
                  cbBinder.linkToDeath(cr, 0);
-@@ -1458,6 +1505,15 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -1455,6 +1502,15 @@ public class MediaSessionService extends SystemService implements Monitor {
                  Log.d(TAG, "Media button session is changed to " + newMediaButtonSession);
              }
              synchronized (mLock) {
@@ -191,7 +191,7 @@ index 7f5903f..4b17766 100644
                  if (oldMediaButtonSession != null) {
                      mHandler.postSessionsChanged(oldMediaButtonSession);
                  }
-@@ -1476,6 +1532,11 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -1473,6 +1529,11 @@ public class MediaSessionService extends SystemService implements Monitor {
                  return;
              }
              MediaSessionRecord sessionRecord = (MediaSessionRecord) record;
@@ -203,7 +203,7 @@ index 7f5903f..4b17766 100644
              mLastMediaButtonReceiverHolder = sessionRecord.getMediaButtonReceiver();
              String mediaButtonReceiverInfo = (mLastMediaButtonReceiverHolder == null)
                      ? "" : mLastMediaButtonReceiverHolder.flattenToString();
-@@ -1485,24 +1546,24 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -1482,24 +1543,24 @@ public class MediaSessionService extends SystemService implements Monitor {
          }
  
          private void pushAddressedPlayerChangedLocked(
@@ -245,7 +245,7 @@ index 7f5903f..4b17766 100644
              } catch (RemoteException e) {
                  Log.w(TAG, "Failed to pushAddressedPlayerChangedLocked", e);
              }
-@@ -1511,7 +1572,41 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -1508,7 +1569,41 @@ public class MediaSessionService extends SystemService implements Monitor {
          private void pushAddressedPlayerChangedLocked() {
              for (OnMediaKeyEventSessionChangedListenerRecord cr
                      : mOnMediaKeyEventSessionChangedListeners.values()) {
@@ -288,7 +288,7 @@ index 7f5903f..4b17766 100644
              }
          }
  
-@@ -1523,11 +1618,13 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -1520,11 +1615,13 @@ public class MediaSessionService extends SystemService implements Monitor {
          final class OnMediaKeyEventDispatchedListenerRecord implements IBinder.DeathRecipient {
              public final IOnMediaKeyEventDispatchedListener callback;
              public final int uid;
@@ -303,7 +303,7 @@ index 7f5903f..4b17766 100644
              }
  
              @Override
-@@ -1541,11 +1638,16 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -1538,11 +1635,16 @@ public class MediaSessionService extends SystemService implements Monitor {
          final class OnMediaKeyEventSessionChangedListenerRecord implements IBinder.DeathRecipient {
              public final IOnMediaKeyEventSessionChangedListener callback;
              public final int uid;
@@ -321,7 +321,7 @@ index 7f5903f..4b17766 100644
              }
  
              @Override
-@@ -1744,6 +1846,7 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -1741,6 +1843,7 @@ public class MediaSessionService extends SystemService implements Monitor {
                  enforceMediaPermissions(packageName, pid, uid, userId);
  
                  MediaSessionRecordImpl record;
@@ -329,7 +329,7 @@ index 7f5903f..4b17766 100644
                  synchronized (mLock) {
                      FullUserRecord user = getFullUserRecordLocked(userId);
                      if (user == null) {
-@@ -1752,6 +1855,12 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -1749,6 +1852,12 @@ public class MediaSessionService extends SystemService implements Monitor {
                          return null;
                      }
                      record = user.getMediaButtonSessionLocked();
@@ -342,7 +342,7 @@ index 7f5903f..4b17766 100644
                  }
                  if (record instanceof MediaSessionRecord) {
                      return ((MediaSessionRecord) record).getSessionToken();
-@@ -1775,6 +1884,8 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -1772,6 +1881,8 @@ public class MediaSessionService extends SystemService implements Monitor {
                  enforceMediaPermissions(packageName, pid, uid, userId);
  
                  MediaSessionRecordImpl record;
@@ -351,7 +351,7 @@ index 7f5903f..4b17766 100644
                  synchronized (mLock) {
                      FullUserRecord user = getFullUserRecordLocked(userId);
                      if (user == null) {
-@@ -1783,14 +1894,20 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -1780,14 +1891,20 @@ public class MediaSessionService extends SystemService implements Monitor {
                          return "";
                      }
                      record = user.getMediaButtonSessionLocked();
@@ -378,7 +378,7 @@ index 7f5903f..4b17766 100644
              } finally {
                  Binder.restoreCallingIdentity(token);
              }
-@@ -2093,6 +2210,8 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -2133,6 +2250,8 @@ public class MediaSessionService extends SystemService implements Monitor {
                      throw new SecurityException("MEDIA_CONTENT_CONTROL permission is required to"
                              + "  add MediaKeyEventDispatchedListener");
                  }
@@ -387,7 +387,7 @@ index 7f5903f..4b17766 100644
                  synchronized (mLock) {
                      FullUserRecord user = getFullUserRecordLocked(userId);
                      if (user == null || user.mFullUserId != userId) {
-@@ -2100,7 +2219,8 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -2140,7 +2259,8 @@ public class MediaSessionService extends SystemService implements Monitor {
                                  + ", userId=" + userId);
                          return;
                      }
@@ -397,8 +397,8 @@ index 7f5903f..4b17766 100644
                      Log.d(TAG, "The MediaKeyEventDispatchedListener (" + listener.asBinder()
                              + ") is added by " + getCallingPackageName(uid));
                  }
-@@ -2159,6 +2279,8 @@ public class MediaSessionService extends SystemService implements Monitor {
-                 MediaServerUtils.enforcePackageName(mContext, packageName, uid);
+@@ -2199,6 +2319,8 @@ public class MediaSessionService extends SystemService implements Monitor {
+                 packageName = MediaServerUtils.enforcePackageName(mContext, packageName, uid);
                  enforceMediaPermissions(packageName, pid, uid, userId);
  
 +                final boolean mayKnowHiddenProfiles =
@@ -406,7 +406,7 @@ index 7f5903f..4b17766 100644
                  synchronized (mLock) {
                      FullUserRecord user = getFullUserRecordLocked(userId);
                      if (user == null || user.mFullUserId != userId) {
-@@ -2166,7 +2288,8 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -2206,7 +2328,8 @@ public class MediaSessionService extends SystemService implements Monitor {
                                  + ", userId=" + userId);
                          return;
                      }
@@ -416,7 +416,7 @@ index 7f5903f..4b17766 100644
                      Log.d(TAG, "The MediaKeyEventSessionChangedListener (" + listener.asBinder()
                              + ") is added by " + packageName);
                  }
-@@ -2887,6 +3010,11 @@ public class MediaSessionService extends SystemService implements Monitor {
+@@ -2960,6 +3083,11 @@ public class MediaSessionService extends SystemService implements Monitor {
                  try {
                      for (FullUserRecord.OnMediaKeyEventDispatchedListenerRecord cr
                              : mCurrentFullUserRecord.mOnMediaKeyEventDispatchedListeners.values()) {
@@ -429,7 +429,7 @@ index 7f5903f..4b17766 100644
                                  keyEvent, session.getPackageName(), session.getSessionToken());
                      }
 diff --git a/services/core/java/com/android/server/pm/RemoteUidQuery.java b/services/core/java/com/android/server/pm/RemoteUidQuery.java
-index 4ec71e3..08e78bb 100644
+index 4ec71e328..08e78bb5a 100644
 --- a/services/core/java/com/android/server/pm/RemoteUidQuery.java
 +++ b/services/core/java/com/android/server/pm/RemoteUidQuery.java
 @@ -113,6 +113,18 @@ public final class RemoteUidQuery {
@@ -452,10 +452,10 @@ index 4ec71e3..08e78bb 100644
          return mayTell(Binder.getCallingUid(), userId) ? userId : NO_USER_ID;
      }
 diff --git a/services/core/java/com/android/server/pm/UserManagerInternal.java b/services/core/java/com/android/server/pm/UserManagerInternal.java
-index 6bf27e9..0a81009 100644
+index 3f6bf8c3a..46dc8203d 100644
 --- a/services/core/java/com/android/server/pm/UserManagerInternal.java
 +++ b/services/core/java/com/android/server/pm/UserManagerInternal.java
-@@ -701,6 +701,13 @@ public abstract class UserManagerInternal {
+@@ -792,6 +792,13 @@ public abstract class UserManagerInternal {
       */
      public abstract boolean hidesProfileFromCaller(int callingUid, @UserIdInt int targetUserId);
  
@@ -470,10 +470,10 @@ index 6bf27e9..0a81009 100644
       * ObliviOS (ADR-462): for a broadcast that names a hidden profile, the receiver filter that
       * leaves out who may not know it; null for any other user. Not to be called under the activity
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index b09915f..ce7dcad 100644
+index 3a94bd6f9..3d6982591 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -9892,6 +9892,12 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -10346,6 +10346,12 @@ public class UserManagerService extends IUserManager.Stub {
              return hiddenProfileReceiverFilter(userId);
          }
  

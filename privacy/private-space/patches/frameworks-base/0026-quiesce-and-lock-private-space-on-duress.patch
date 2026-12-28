@@ -12,7 +12,7 @@ Subject: [PATCH 26/28] quiesce and asynchronously lock private space on duress
  4 files changed, 26 insertions(+), 1 deletion(-)
 
 diff --git a/services/core/java/com/android/server/am/RealUserQuiescer.java b/services/core/java/com/android/server/am/RealUserQuiescer.java
-index bfc1030..7eb4470 100644
+index bfc1030bb..7eb44701d 100644
 --- a/services/core/java/com/android/server/am/RealUserQuiescer.java
 +++ b/services/core/java/com/android/server/am/RealUserQuiescer.java
 @@ -90,7 +90,8 @@ class RealUserQuiescer {
@@ -26,10 +26,10 @@ index bfc1030..7eb4470 100644
                          && info.id > UserHandle.USER_SYSTEM) {
                      ids.add(info.id);
 diff --git a/services/core/java/com/android/server/locksettings/DecoyProfileHelper.java b/services/core/java/com/android/server/locksettings/DecoyProfileHelper.java
-index e5358c8..7c2948c 100644
+index 0fb5c40f8..4602453cc 100644
 --- a/services/core/java/com/android/server/locksettings/DecoyProfileHelper.java
 +++ b/services/core/java/com/android/server/locksettings/DecoyProfileHelper.java
-@@ -796,6 +796,12 @@ class DecoyProfileHelper {
+@@ -795,6 +795,12 @@ class DecoyProfileHelper {
              DecoyRoutingFailureMarker.record(lockSettingsStorage,
                      DecoyRoutingFailureMarker.REASON_QUIESCE_FAILED);
          }
@@ -43,10 +43,10 @@ index e5358c8..7c2948c 100644
  
      /**
 diff --git a/services/core/java/com/android/server/pm/UserManagerInternal.java b/services/core/java/com/android/server/pm/UserManagerInternal.java
-index f5647a1..8052bb3 100644
+index ef6b9dae4..a5d4166da 100644
 --- a/services/core/java/com/android/server/pm/UserManagerInternal.java
 +++ b/services/core/java/com/android/server/pm/UserManagerInternal.java
-@@ -700,6 +700,12 @@ public abstract class UserManagerInternal {
+@@ -791,6 +791,12 @@ public abstract class UserManagerInternal {
       */
      public abstract boolean hidesProfileFromCaller(int callingUid, @UserIdInt int targetUserId);
  
@@ -60,10 +60,10 @@ index f5647a1..8052bb3 100644
       * Checks whether to show a notification for sounds (e.g., alarms, timers, etc.) from background
       * users.
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index 2275388..1ec9cb8 100644
+index dbe2dfd9d..f6e9dc467 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -9749,6 +9749,18 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -10202,6 +10202,18 @@ public class UserManagerService extends IUserManager.Stub {
                      () -> callerMayKnowHiddenProfiles(callingUid));
          }
  
@@ -81,6 +81,7 @@ index 2275388..1ec9cb8 100644
 +
      } // class LocalService
  
-     /**
+     // =========================================================================
 -- 
 2.47.3
+

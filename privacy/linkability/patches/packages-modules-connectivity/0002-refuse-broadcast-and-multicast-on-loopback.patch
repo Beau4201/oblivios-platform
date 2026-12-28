@@ -14,15 +14,15 @@ interface is now judged by the sender alone, and an app without a loopback
 permission does not receive a looped-back multicast or broadcast datagram.
 oblivios_loopback_open switches both checks off as before.
 ---
- bpf/progs/netd.c | 39 +++++++++++++++++++++++++++++++++++++++
- 1 file changed, 39 insertions(+)
+ bpf/progs/netd.c | 41 +++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 41 insertions(+)
 
 diff --git a/bpf/progs/netd.c b/bpf/progs/netd.c
-index 03125ea031..3e21018cc9 100644
+index 9863be6..0c3b4eb 100644
 --- a/bpf/progs/netd.c
 +++ b/bpf/progs/netd.c
-@@ -533,6 +533,27 @@ function bool uids_have_loopback_permissions(const uint32_t sender_uid,
-     }
+@@ -689,6 +689,27 @@ function bool uids_have_loopback_permissions(const uint32_t sender_uid,
+     return true;
  }
  
 +// ObliviOS (review F07): true if the uid may use the loopback path without being one of two
@@ -30,7 +30,7 @@ index 03125ea031..3e21018cc9 100644
 +function bool uid_may_use_loopback(const uint32_t uid) {
 +    if (is_system_uid(uid)) return true;
 +    const uint32_t perms = get_chunk_permissions(uid);
-+    return can_force_loopback(perms) || (perms & PERMISSION_BIT_USE_LOOPBACK_INTERFACE) != 0;
++    return can_force_loopback(perms, true) || (perms & PERMISSION_BIT_USE_LOOPBACK_INTERFACE) != 0;
 +}
 +
 +// ObliviOS (review F07): true for a broadcast or multicast destination (224.0.0.0/4, the
@@ -49,22 +49,24 @@ index 03125ea031..3e21018cc9 100644
  function bool parse_skb(SkbIpPacketData *const packet,
                          const struct __sk_buff *const skb,
                          const struct kver_uint kver) {
-@@ -624,6 +645,14 @@ procedure bool should_block_loopback_access(const SkbIpPacketData *const packet_
-     struct bpf_sock_tuple sock_tuple = {};
-     uint32_t tuple_size;
- 
-+    // ObliviOS (review F07): judge a broadcast or multicast datagram by its sender alone.
+@@ -807,6 +828,16 @@ function struct bpf_sock *lookup_local_socket(struct __sk_buff *const skb,
+ procedure bool should_block_loopback_access(const SkbIpPacketData *const packet_data,
+                                             struct __sk_buff *const skb,
+                                             const uint32_t sender_uid) {
++    // ObliviOS (review F07): judge a broadcast or multicast datagram by its sender too.
 +    // Reached on the loopback interface only; a socket of the sender that matches the
 +    // destination would otherwise make the lookup below find the sender's own socket, and
-+    // the datagram would still reach the sockets of other apps.
-+    if (is_non_unicast_dst(packet_data)) {
-+        return checks_enabled && !uid_may_use_loopback(sender_uid);
++    // the datagram would still reach the sockets of other apps. This only refuses: a sender
++    // that passes is still judged below.
++    if (is_non_unicast_dst(packet_data) && !oblivios_loopback_open()
++            && !uid_may_use_loopback(sender_uid)) {
++        return true;
 +    }
 +
-     if (packet_data->ip_version == 4) {
-         // IPv4-mapped-v6
-         sock_tuple.ipv4.saddr = packet_data->saddr.s6_addr32[3];
-@@ -941,6 +970,16 @@ function int bpf_traffic_account(struct __sk_buff* skb,
+     struct bpf_sock *local_sk = lookup_local_socket(skb, packet_data);
+     if (!local_sk) return false;
+ 
+@@ -1084,6 +1115,16 @@ function long bpf_traffic_account(struct __sk_buff* skb,
          }
      }
  
@@ -72,15 +74,15 @@ index 03125ea031..3e21018cc9 100644
 +    // own sockets (PACKET_LOOPBACK) is delivered to every socket of the group and never passes
 +    // the loopback egress check above; the sender is not known here. An app that holds no
 +    // loopback permission does not receive such a datagram.
-+    if (API_IS_AT_LEAST(lvl, 25Q4) && parsed && (match != DROP) && !egress.egress
-+        && skb->pkt_type == PACKET_LOOPBACK && loopback_checks_enabled()
++    if (API_IS_AT_LEAST(lvl, 26Q2) && parsed && (match != DROP) && !egress.egress
++        && skb->pkt_type == PACKET_LOOPBACK && !oblivios_loopback_open()
 +        && !uid_may_use_loopback(sock_uid)) {
 +        match = DROP;
 +    }
 +
-     if (API_IS_AT_LEAST(lvl, 25Q2) && parsed && (match != DROP) && !dns) {
+     if (API_IS_AT_LEAST(lvl, 26Q2) && parsed && (match != DROP) && !dns) {
          if (should_block_local_network_packets(&packet_data, skb, sock_uid,
-                                                skb->ifindex, egress, kver)) {
+                                                skb->ifindex, egress)) {
 -- 
-2.39.5
+2.47.3
 

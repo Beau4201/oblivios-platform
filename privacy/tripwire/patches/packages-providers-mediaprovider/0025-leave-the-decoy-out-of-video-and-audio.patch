@@ -20,12 +20,12 @@ error as the control.
  1 file changed, 6 insertions(+), 1 deletion(-)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index 02f2ad5..4308bea 100644
+index 62ae993..cf9b8ed 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -7190,12 +7190,17 @@ public class MediaProvider extends ContentProvider {
- 
-         filterGeolocationClauses(qb, extras, type);
+@@ -7382,12 +7382,17 @@ public class MediaProvider extends ContentProvider {
+             }
+         }
  
 -        // ObliviOS (ADR-472): the decoy photo of Tripwire is in the images and the files only
 +        // ObliviOS (ADR-472): the decoy photo of Tripwire is not in what another app is answered

@@ -15,10 +15,10 @@ Subject: [PATCH] app-profiles: start slots visible, SystemUI in slots without
  7 files changed, 52 insertions(+), 4 deletions(-)
 
 diff --git a/packages/SystemUI/AndroidManifest.xml b/packages/SystemUI/AndroidManifest.xml
-index d2a7ba0..f3a3e91 100644
+index 0ab509172..84aa40c16 100644
 --- a/packages/SystemUI/AndroidManifest.xml
 +++ b/packages/SystemUI/AndroidManifest.xml
-@@ -594,7 +594,10 @@
+@@ -635,7 +635,10 @@
          <service android:name=".recordissue.IssueRecordingService"
                   android:foregroundServiceType="systemExempted"/>
  
@@ -30,10 +30,10 @@ index d2a7ba0..f3a3e91 100644
              <intent-filter>
                  <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
 diff --git a/services/core/java/com/android/server/am/ProcessRecord.java b/services/core/java/com/android/server/am/ProcessRecord.java
-index 869e892..ce73e35 100644
+index 00a2a7b2a..d16657fb4 100644
 --- a/services/core/java/com/android/server/am/ProcessRecord.java
 +++ b/services/core/java/com/android/server/am/ProcessRecord.java
-@@ -42,6 +42,7 @@ import android.content.ComponentName;
+@@ -40,6 +40,7 @@ import android.content.ComponentName;
  import android.content.pm.ApplicationInfo;
  import android.content.pm.PackageManagerInternal;
  import android.content.pm.ProcessInfo;
@@ -41,23 +41,23 @@ index 869e892..ce73e35 100644
  import android.content.pm.VersionedPackage;
  import android.content.res.CompatibilityInfo;
  import android.os.Binder;
-@@ -69,12 +70,14 @@ import com.android.internal.app.procstats.ProcessState;
+@@ -68,12 +69,14 @@ import com.android.internal.app.procstats.ProcessState;
  import com.android.internal.app.procstats.ProcessStats;
  import com.android.internal.os.Zygote;
  import com.android.server.FgThread;
 +import com.android.server.LocalServices;
  import com.android.server.am.psc.Constants.OomAdjust;
+ import com.android.server.am.psc.Constants.SchedGroup;
  import com.android.server.am.psc.OomAdjuster;
  import com.android.server.am.psc.OomAdjusterImpl.ProcessRecordNode;
- import com.android.server.am.psc.PlatformCompatCache.CachedCompatChangeId;
  import com.android.server.am.psc.ProcessRecordInternal;
  import com.android.server.am.psc.ProcessServiceRecordInternal;
 +import com.android.server.pm.UserManagerInternal;
  import com.android.server.wm.WindowProcessController;
  import com.android.server.wm.WindowProcessListener;
  
-@@ -592,6 +595,23 @@ class ProcessRecord extends ProcessRecordInternal implements WindowProcessListen
-         mWindowProcessController.dump(pw, prefix);
+@@ -620,6 +623,23 @@ class ProcessRecord extends ProcessRecordInternal implements WindowProcessListen
+         mWindowProcessController.dump(pw);
      }
  
 +    /** ObliviOS (ADR-371, PRF-001): a system app process in an APP_SLOT user. Fixed at start. */
@@ -77,22 +77,22 @@ index 869e892..ce73e35 100644
 +        return mAppSlotSystemProcess;
 +    }
 +
-     ProcessRecord(ActivityManagerService _service, ApplicationInfo _info, String _processName,
-             int _uid) {
-         this(_service, _info, _processName, _uid, null, -1, null);
-@@ -627,6 +647,7 @@ class ProcessRecord extends ProcessRecordInternal implements WindowProcessListen
+     ProcessRecord(ActivityManagerService service, ApplicationInfo info, String processName,
+             int uid) {
+         this(service, info, processName, uid, null, Process.INVALID_UID, null, false);
+@@ -661,6 +681,7 @@ class ProcessRecord extends ProcessRecordInternal implements WindowProcessListen
              }
          }
          processInfo = procInfo;
-+        mAppSlotSystemProcess = computeAppSlotSystemProcess(_info, userId);
-         appZygote = (UserHandle.getAppId(_uid) >= Process.FIRST_APP_ZYGOTE_ISOLATED_UID
-                 && UserHandle.getAppId(_uid) <= Process.LAST_APP_ZYGOTE_ISOLATED_UID);
-         sdkSandboxClientAppPackage = _sdkSandboxClientAppPackage;
++        mAppSlotSystemProcess = computeAppSlotSystemProcess(info, userId);
+         appZygote = (UserHandle.getAppId(uid) >= Process.FIRST_APP_ZYGOTE_ISOLATED_UID
+                 && UserHandle.getAppId(uid) <= Process.LAST_APP_ZYGOTE_ISOLATED_UID);
+         mHostingDefiningUid = definingUid;
 diff --git a/services/core/java/com/android/server/am/psc/OomAdjuster.java b/services/core/java/com/android/server/am/psc/OomAdjuster.java
-index f927002..2402ab2 100644
+index 46c36e9df..e7fa578b6 100644
 --- a/services/core/java/com/android/server/am/psc/OomAdjuster.java
 +++ b/services/core/java/com/android/server/am/psc/OomAdjuster.java
-@@ -1438,7 +1438,15 @@ public abstract class OomAdjuster {
+@@ -1329,7 +1329,15 @@ public abstract class OomAdjuster {
                          }
                          break;
                      case PROCESS_STATE_CACHED_EMPTY:
@@ -110,10 +110,10 @@ index f927002..2402ab2 100644
                              app.killLocked("empty for " + ((now
                                      - app.getLastActivityTime()) / 1000) + "s",
 diff --git a/services/core/java/com/android/server/am/psc/ProcessRecordInternal.java b/services/core/java/com/android/server/am/psc/ProcessRecordInternal.java
-index 262bfbc..eb03a97 100644
+index 7c8fbaee1..58af23aee 100644
 --- a/services/core/java/com/android/server/am/psc/ProcessRecordInternal.java
 +++ b/services/core/java/com/android/server/am/psc/ProcessRecordInternal.java
-@@ -851,6 +851,14 @@ public abstract class ProcessRecordInternal {
+@@ -865,6 +865,14 @@ public abstract class ProcessRecordInternal {
          }
      }
  
@@ -125,11 +125,11 @@ index 262bfbc..eb03a97 100644
 +        return false;
 +    }
 +
-     /** Initializes the observers and the last time that the state of the process was changed. */
-     public void init(Observer observer, StartedServiceObserver startedServiceObserver, long now) {
+     /** Initializes the observers. */
+     public void init(Observer observer, ComponentStateObserver componentStateObserver) {
          mObserver = observer;
 diff --git a/services/core/java/com/android/server/appprofiles/AppProfilesService.java b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
-index b35e582..f8aeaff 100644
+index b35e582f5..f8aeafff5 100644
 --- a/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 +++ b/services/core/java/com/android/server/appprofiles/AppProfilesService.java
 @@ -419,7 +419,10 @@ public final class AppProfilesService extends IAppProfilesService.Stub {
@@ -145,7 +145,7 @@ index b35e582..f8aeaff 100644
                  return false;
              }
 diff --git a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
-index f2b0cc2..c7bd221 100644
+index f2b0cc287..c7bd2217f 100644
 --- a/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
 +++ b/services/core/java/com/android/server/pm/UserSystemPackageInstaller.java
 @@ -518,7 +518,10 @@ class UserSystemPackageInstaller {
@@ -171,10 +171,10 @@ index f2b0cc2..c7bd221 100644
      @VisibleForTesting
      static @NonNull Set<String> resolveAppSlotAllowlist() {
 diff --git a/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java b/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
-index ad4ec74..919643f 100644
+index 79ddbf7a3..cf72d151d 100644
 --- a/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/pm/UserSystemPackageInstallerTest.java
-@@ -580,6 +580,7 @@ public class UserSystemPackageInstallerTest {
+@@ -657,6 +657,7 @@ public class UserSystemPackageInstallerTest {
          assertTrue(allowlisted.contains("com.android.providers.settings"));
          assertTrue(allowlisted.contains("com.android.permissioncontroller"));
          assertTrue(allowlisted.contains("com.android.intentresolver"));

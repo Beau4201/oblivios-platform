@@ -19,10 +19,10 @@ No host test reaches the SQL.
  3 files changed, 104 insertions(+), 73 deletions(-)
 
 diff --git a/src/com/android/providers/media/DatabaseHelper.java b/src/com/android/providers/media/DatabaseHelper.java
-index 955a8b4..2bda8f4 100644
+index 6ca80df..2f40657 100644
 --- a/src/com/android/providers/media/DatabaseHelper.java
 +++ b/src/com/android/providers/media/DatabaseHelper.java
-@@ -1617,60 +1617,86 @@ public class DatabaseHelper extends SQLiteOpenHelper implements AutoCloseable {
+@@ -1846,60 +1846,86 @@ public class DatabaseHelper extends SQLiteOpenHelper implements AutoCloseable {
                  + getColumnsForCollection(Downloads.class)
                  + " FROM files WHERE is_download=1");
  
@@ -164,11 +164,11 @@ index 955a8b4..2bda8f4 100644
  
      private String getColumnsForCollection(Class<?> collection) {
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index ae80989..2c6e6db 100644
+index fa04c65..bf580dd 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -7277,21 +7277,19 @@ public class MediaProvider extends ContentProvider {
-                 || sort.contains(OWNER_PACKAGE_NAME) || having.contains(OWNER_PACKAGE_NAME);
+@@ -7460,21 +7460,19 @@ public class MediaProvider extends ContentProvider {
+                 || containsWord(having, OWNER_PACKAGE_NAME);
      }
  
 +    /**
@@ -197,7 +197,7 @@ index ae80989..2c6e6db 100644
      private void appendUserSeparationQuery(@NonNull SQLiteQueryBuilder qb, boolean forWrite,
              @NonNull Uri uri, int uriType) {
          // The internal volume holds the system's own sounds, stored under user 0 for everyone.
-@@ -7322,22 +7320,30 @@ public class MediaProvider extends ContentProvider {
+@@ -7505,22 +7503,30 @@ public class MediaProvider extends ContentProvider {
                  break;
              case AUDIO_ARTISTS_ID:
              case AUDIO_ARTISTS:

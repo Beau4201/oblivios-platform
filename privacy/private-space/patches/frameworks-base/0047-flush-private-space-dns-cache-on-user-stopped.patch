@@ -5,14 +5,14 @@ Subject: [PATCH] Flush Private Space DNS cache in onUserStopped (PS-REV-50)
 
 Override UserManagerService.LifeCycle.onUserStopped to flush Private Space DNS entries in netd after UserController.finishUserStopped has terminated user processes on both lock and removal. Recognizes removed spaces via mRecentlyRemovedPrivateIds when UserData is already gone, and performs the Binder IPC outside mUsersLock.
 ---
- .../android/server/pm/UserManagerService.java   | 17 +++++++++++++++++
- 1 file changed, 17 insertions(+)
+ .../android/server/pm/UserManagerService.java  | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
 
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index 021fce4..d40a6d1 100644
+index 95547ac84..44c3a094a 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -1270,6 +1270,23 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -1523,6 +1523,24 @@ public class UserManagerService extends IUserManager.Stub {
              }
          }
  
@@ -33,8 +33,10 @@ index 021fce4..d40a6d1 100644
 +            }
 +        }
 +
- 
-         private void maybeSetQuietModeOnProfilesAndStop(@Nullable UserData user, String reason) {
-             if (user != null) {
++
+         @GuardedBy("mUms.mUsersLock")
+         private void maybeSetQuietModeOnProfilesAndStop(UserData user, String reason) {
+             if (user.info.id == UserHandle.USER_SYSTEM || user.info.isMainUnlogged()
 -- 
 2.47.3
+

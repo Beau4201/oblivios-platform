@@ -15,10 +15,10 @@ launcher (priv_app) and Settings (system_app).
  3 files changed, 10 insertions(+), 1 deletion(-)
 
 diff --git a/private/domain.te b/private/domain.te
-index a44c6df..ee2d5a3 100644
+index 94adb59..ab47a0a 100644
 --- a/private/domain.te
 +++ b/private/domain.te
-@@ -520,6 +520,11 @@ get_prop(domain, bootloader_prop)
+@@ -527,6 +527,11 @@ get_prop(domain, bootloader_prop)
  # ObliviOS (ADR-167): every domain except the apps and the app zygotes, which run app code
  # and are not appdomain; an app can tell devices apart by these.
  get_prop({ domain -appdomain -app_zygote -native_app_zygote }, unit_boot_prop)
@@ -31,10 +31,10 @@ index a44c6df..ee2d5a3 100644
  get_prop(domain, build_prop)
  get_prop(domain, build_vendor_prop)
 diff --git a/private/property.te b/private/property.te
-index a389663..279ee58 100644
+index 9c270d1..b54251c 100644
 --- a/private/property.te
 +++ b/private/property.te
-@@ -115,6 +115,9 @@ system_restricted_prop(statsd_atoms_list_version_prop)
+@@ -120,6 +120,9 @@ system_restricted_prop(statsd_atoms_list_version_prop)
  system_restricted_prop(trusty_coverage_prop)
  # ObliviOS (ADR-167): ro.boot.* values that identify a unit or a production batch.
  system_restricted_prop(unit_boot_prop)
@@ -43,12 +43,12 @@ index a389663..279ee58 100644
 +system_restricted_prop(batch_trait_prop)
  system_restricted_prop(pcc_audit_mode_client_prop)
  system_restricted_prop(dumpstate_last_id_prop)
- 
+ system_restricted_prop(binary_transparency_prop)
 diff --git a/private/property_contexts b/private/property_contexts
-index 046bd63..6da70c6 100644
+index 511e2ec..f67781a 100644
 --- a/private/property_contexts
 +++ b/private/property_contexts
-@@ -1096,7 +1096,8 @@ ro.boot.boottime           u:object_r:bootloader_prop:s0 exact string
+@@ -1124,7 +1124,8 @@ ro.boot.boottime           u:object_r:bootloader_prop:s0 exact string
  ro.boot.console            u:object_r:bootloader_prop:s0 exact string
  ro.boot.ddr_size           u:object_r:bootloader_prop:s0 exact string
  ro.boot.hardware           u:object_r:bootloader_prop:s0 exact string
@@ -59,5 +59,5 @@ index 046bd63..6da70c6 100644
  ro.boot.keymaster          u:object_r:bootloader_prop:s0 exact string
  ro.boot.mode               u:object_r:bootloader_prop:s0 exact string
 -- 
-2.56.0
+2.47.3
 

@@ -19,7 +19,7 @@ intents keep the notification's user.
 
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/AppSlotGutsRouting.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/AppSlotGutsRouting.java
 new file mode 100644
-index 0000000..788d639
+index 000000000..788d639bd
 --- /dev/null
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/AppSlotGutsRouting.java
 @@ -0,0 +1,31 @@
@@ -55,7 +55,7 @@ index 0000000..788d639
 +    }
 +}
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBarNotificationActivityStarter.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBarNotificationActivityStarter.java
-index 7e72f6b..10c71d7 100644
+index 8e7021173..903ee3df4 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBarNotificationActivityStarter.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBarNotificationActivityStarter.java
 @@ -32,12 +32,14 @@ import android.app.TaskStackBuilder;
@@ -73,7 +73,7 @@ index 7e72f6b..10c71d7 100644
  import android.service.dreams.IDreamManager;
  import android.service.notification.StatusBarNotification;
  import android.text.TextUtils;
-@@ -666,6 +668,11 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
+@@ -670,6 +672,11 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
              @Override
              public boolean onDismiss() {
                  AsyncTask.execute(() -> {
@@ -82,10 +82,10 @@ index 7e72f6b..10c71d7 100644
 +                    if (userId == AppSlotGutsRouting.NONE) {
 +                        return;
 +                    }
-                     ActivityTransitionAnimator.Controller animationController =
+                     Controller animationController =
                              new StatusBarTransitionAnimatorController(
                                      mNotificationAnimationProvider.getAnimatorController(row),
-@@ -694,7 +701,7 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
+@@ -698,7 +705,7 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
                                                          displayId,
                                                          transition,
                                                          cookie),
@@ -94,7 +94,7 @@ index 7e72f6b..10c71d7 100644
                      } else {
                          mActivityTransitionAnimator.startIntentWithAnimation(
                                  animationController,
-@@ -704,7 +711,7 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
+@@ -708,7 +715,7 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
                                          .addNextIntentWithParentStack(intent)
                                          .startActivities(
                                                  createActivityOptions(displayId, adapter),
@@ -103,7 +103,7 @@ index 7e72f6b..10c71d7 100644
                      }
                  });
                  return true;
-@@ -719,6 +726,17 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
+@@ -723,6 +730,17 @@ public class StatusBarNotificationActivityStarter implements NotificationActivit
                  false /* afterKeyguardGone */);
      }
  
@@ -120,7 +120,7 @@ index 7e72f6b..10c71d7 100644
 +
      @Override
      public void startSettingsIntent(@NonNull View view, @NonNull SettingsIntent intentInfo) {
-         final int displayId = mContextInteractor.getContext().getDisplayId();
+         startSettingsIntent(Expandable.fromView(view), intentInfo);
 -- 
 2.47.3
 

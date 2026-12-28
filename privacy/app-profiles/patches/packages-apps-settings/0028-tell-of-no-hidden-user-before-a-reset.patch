@@ -17,11 +17,11 @@ Kept: nothing.
 Failures: a user that goes counts as hidden.
 Test: resetPageIsTheSameWithoutTheHiddenProfile in settings-apps/test.
 ---
- src/com/android/settings/MainClear.java | 8 +++++---
- 1 file changed, 5 insertions(+), 3 deletions(-)
+ src/com/android/settings/MainClear.java | 11 ++++++-----
+ 1 file changed, 6 insertions(+), 5 deletions(-)
 
 diff --git a/src/com/android/settings/MainClear.java b/src/com/android/settings/MainClear.java
-index e00c17c..e6b03ce 100644
+index a8e3c1a..06a5957 100644
 --- a/src/com/android/settings/MainClear.java
 +++ b/src/com/android/settings/MainClear.java
 @@ -74,6 +74,7 @@ import com.android.settings.password.ChooseLockSettingsHelper;
@@ -32,7 +32,7 @@ index e00c17c..e6b03ce 100644
  import com.android.settingslib.core.instrumentation.MetricsFeatureProvider;
  import com.android.settingslib.development.DevelopmentSettingsEnabler;
  import com.android.settingslib.utils.StringUtil;
-@@ -567,7 +568,8 @@ public class MainClear extends InstrumentedFragment implements OnGlobalLayoutLis
+@@ -580,7 +581,8 @@ public class MainClear extends InstrumentedFragment implements OnGlobalLayoutLis
          contents.removeAllViews();
  
          Context context = getActivity();
@@ -42,17 +42,20 @@ index e00c17c..e6b03ce 100644
          final int profilesSize = profiles.size();
  
          AccountManager mgr = AccountManager.get(context);
-@@ -665,11 +667,11 @@ public class MainClear extends InstrumentedFragment implements OnGlobalLayoutLis
+@@ -678,13 +680,12 @@ public class MainClear extends InstrumentedFragment implements OnGlobalLayoutLis
              contents.setVisibility(View.VISIBLE);
          }
          // Checking for all other users and their profiles if any.
 -        // getUsersForUiDisplay(true) is getUserCount()'s own semantics plus ObliviOS Duress
-+        // The list behind getShownUsers, getUsersForUiDisplay(true), is getUserCount()'s own semantics plus ObliviOS Duress
-         // Unlock decoy-session filtering: without it, this warning would leak that another
-         // real user exists on the device during a decoy session.
+-        // Unlock decoy-session filtering: without it, this warning would leak that another
+-        // real user exists on the device during a decoy session.
++        // getShownUsers is getUserCount()'s own semantics without a hidden profile and, in a
++        // Duress Unlock decoy session, without the real users: the warning must tell of neither.
          View otherUsers = mContentView.findViewById(R.id.other_users_present);
--        final boolean hasOtherUsers = (um.getUsersForUiDisplay(true).size() - profilesSize) > 0;
-+        final boolean hasOtherUsers = (HiddenUsers.getShownUsers(um).size() - profilesSize) > 0;
+         int nonHumanUsersCount = UserManager.isHeadlessSystemUserMode() ? 1 : 0;
+         boolean hasOtherUsers =
+-                (um.getUsersForUiDisplay(true).size() - profilesSize) > nonHumanUsersCount;
++                (HiddenUsers.getShownUsers(um).size() - profilesSize) > nonHumanUsersCount;
          otherUsers.setVisibility(hasOtherUsers ? View.VISIBLE : View.GONE);
      }
  

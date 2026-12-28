@@ -15,11 +15,11 @@ Tests: none, no host harness for MediaProvider code.
  1 file changed, 4 insertions(+), 3 deletions(-)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index 96fe961..02f2ad5 100644
+index 562a84d..62ae993 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -1142,7 +1142,8 @@ public class MediaProvider extends ContentProvider {
-             handleInsertedRowForFuse(insertedRow.getId());
+@@ -1155,7 +1155,8 @@ public class MediaProvider extends ContentProvider {
+             handleInsertedRowForFuse(helper, insertedRow);
              // ObliviOS (ADR-520): a new row may be the decoy photo under another name
              if (mTripwireBait != null && VOLUME_EXTERNAL_PRIMARY.equals(insertedRow.getVolumeName())) {
 -                mTripwireBait.rowInserted(insertedRow.getPath());
@@ -28,7 +28,7 @@ index 96fe961..02f2ad5 100644
              }
              acceptWithExpansion(helper::notifyInsert, insertedRow.getVolumeName(),
                      insertedRow.getId(), insertedRow.getMediaType(), insertedRow.isDownload());
-@@ -1193,7 +1194,7 @@ public class MediaProvider extends ContentProvider {
+@@ -1205,7 +1206,7 @@ public class MediaProvider extends ContentProvider {
                      newRow.getOwnerPackageName());
              // ObliviOS (ADR-520): a rename or a move of the decoy photo is followed
              if (mTripwireBait != null && VOLUME_EXTERNAL_PRIMARY.equals(oldRow.getVolumeName())) {
@@ -37,15 +37,15 @@ index 96fe961..02f2ad5 100644
              }
              acceptWithExpansion(helper::notifyUpdate, oldRow.getVolumeName(), oldRow.getId(),
                      oldRow.getMediaType(), isDownload);
-@@ -1282,7 +1283,7 @@ public class MediaProvider extends ContentProvider {
+@@ -1281,7 +1282,7 @@ public class MediaProvider extends ContentProvider {
                      deletedRow.getId());
              // ObliviOS (ADR-520): the row also goes when a move is found by a scan
              if (mTripwireBait != null && VOLUME_EXTERNAL_PRIMARY.equals(deletedRow.getVolumeName())) {
 -                mTripwireBait.rowChanged(deletedRow.getId());
 +                helper.postBackground(() -> mTripwireBait.rowChanged(deletedRow.getId()));
              }
-             acceptWithExpansion(helper::notifyDelete, deletedRow.getVolumeName(),
-                     deletedRow.getId(), deletedRow.getMediaType(), deletedRow.isDownload());
+             // Only add entry to the deleted_files table if it's not a folder
+             // and the volume is currently attached.
 -- 
 2.47.3
 

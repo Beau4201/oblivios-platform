@@ -32,10 +32,10 @@ No test: no test of the module builds UninstallRepository on a host.
  6 files changed, 57 insertions(+), 2 deletions(-)
 
 diff --git a/core/res/AndroidManifest.xml b/core/res/AndroidManifest.xml
-index 3d5b3a1..54ae633 100644
+index 34785ae2b..d8e33da8c 100644
 --- a/core/res/AndroidManifest.xml
 +++ b/core/res/AndroidManifest.xml
-@@ -983,8 +983,8 @@
+@@ -1005,8 +1005,8 @@
          android:description="@string/permdesc_obliviosManageAppProfiles"
          android:protectionLevel="signature|privileged" />
  
@@ -47,35 +47,35 @@ index 3d5b3a1..54ae633 100644
      <permission android:name="org.oblivios.permission.READ_APP_PROFILES"
          android:label="@string/permlab_obliviosReadAppProfiles"
 diff --git a/data/etc/privapp-permissions-platform.xml b/data/etc/privapp-permissions-platform.xml
-index 1ec5b8e..3a70a80 100644
+index e2d818992..b9864f32d 100644
 --- a/data/etc/privapp-permissions-platform.xml
 +++ b/data/etc/privapp-permissions-platform.xml
-@@ -130,6 +130,7 @@ applications that come with the platform
-         <permission name="android.permission.PACKAGE_USAGE_STATS"/>
+@@ -122,6 +122,7 @@ applications that come with the platform
          <permission name="android.permission.READ_SYSTEM_GRAMMATICAL_GENDER"/>
          <permission name="android.permission.RESOLVE_COMPONENT_FOR_UID"/>
+         <permission name="android.permission.GET_REGISTERED_APP_STORE_INFO"/>
 +        <permission name="org.oblivios.permission.READ_APP_PROFILES"/>
      </privapp-permissions>
  
      <privapp-permissions package="com.android.phone">
 diff --git a/packages/PackageInstaller/AndroidManifest.xml b/packages/PackageInstaller/AndroidManifest.xml
-index a189c4e..7a50e53 100644
+index 8ac3adfe4..0d6850ddc 100644
 --- a/packages/PackageInstaller/AndroidManifest.xml
 +++ b/packages/PackageInstaller/AndroidManifest.xml
-@@ -28,6 +28,8 @@
-     <uses-permission android:name="android.permission.RESOLVE_COMPONENT_FOR_UID" />
-     <uses-permission android:name="com.google.android.permission.INSTALL_WEARABLE_PACKAGES" />
-     <uses-permission android:name="android.permission.SET_DEVELOPER_VERIFICATION_USER_RESPONSE" />
+@@ -31,6 +31,8 @@
+     <uses-permission android:name="android.permission.GET_REGISTERED_APP_STORE_INFO" />
+     <uses-permission android:name="android.permission.MANAGE_ENHANCED_CONFIRMATION_STATES" />
+     <uses-permission android:name="android.permission.ALLOW_TEMPORARY_INSTALL_UNKNOWN_SOURCES" />
 +    <!-- ObliviOS (ADR-528): finds the App Profile to delete when the target of an uninstall is an app slot. -->
 +    <uses-permission android:name="org.oblivios.permission.READ_APP_PROFILES" />
  
      <application android:name=".PackageInstallerApplication"
              android:label="@string/app_name"
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-index 03d8e3a..945ffd1 100644
+index ec9703675..559038cab 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallRepository.kt
-@@ -25,6 +25,7 @@ import android.app.NotificationChannel
+@@ -24,6 +24,7 @@ import android.app.NotificationChannel
  import android.app.NotificationManager
  import android.app.PendingIntent
  import android.app.admin.DevicePolicyManager
@@ -83,7 +83,7 @@ index 03d8e3a..945ffd1 100644
  import android.app.usage.StorageStatsManager
  import android.content.ComponentName
  import android.content.Context
-@@ -40,6 +41,7 @@ import android.graphics.drawable.Icon
+@@ -39,6 +40,7 @@ import android.graphics.drawable.Icon
  import android.os.Build
  import android.os.Bundle
  import android.os.Process
@@ -91,7 +91,7 @@ index 03d8e3a..945ffd1 100644
  import android.os.UserHandle
  import android.os.UserManager
  import android.provider.Settings
-@@ -220,7 +222,37 @@ class UninstallRepository(private val context: Context) {
+@@ -219,7 +221,37 @@ class UninstallRepository(private val context: Context) {
          deleteFlags = archive or keepData
      }
  
@@ -130,7 +130,7 @@ index 03d8e3a..945ffd1 100644
          var dialogTitleResId = R.string.title_uninstall
          var positiveButtonResId = R.string.button_uninstall
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt
-index c2b2908..76e6a42 100644
+index c2b2908c1..76e6a42bc 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/model/UninstallStages.kt
 @@ -33,11 +33,15 @@ sealed class UninstallStage(val stageCode: Int) {
@@ -150,7 +150,7 @@ index c2b2908..76e6a42 100644
      val titleResId: Int,
      val messageResId: Int? = null,
 diff --git a/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt b/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt
-index c655dbf..826056a 100644
+index 7bb46b9bd..cbfaa1855 100644
 --- a/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt
 +++ b/packages/PackageInstaller/src/com/android/packageinstaller/v2/ui/UninstallLaunch.kt
 @@ -35,6 +35,7 @@ import com.android.packageinstaller.R

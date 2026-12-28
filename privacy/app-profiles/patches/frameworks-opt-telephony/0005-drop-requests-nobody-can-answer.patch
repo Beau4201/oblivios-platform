@@ -25,14 +25,14 @@ Space keeps its request.
 States: removed before and after the wait ended, taken back, no intent.
 Tests: AppSmsManagerWalk, kept in the patch package.
 ---
- .../internal/telephony/AppSmsManager.java     | 54 +++++++++++--------
- 1 file changed, 32 insertions(+), 22 deletions(-)
+ .../internal/telephony/AppSmsManager.java     | 56 ++++++++++---------
+ 1 file changed, 30 insertions(+), 26 deletions(-)
 
 diff --git a/src/java/com/android/internal/telephony/AppSmsManager.java b/src/java/com/android/internal/telephony/AppSmsManager.java
-index 0a4ff06..1366a54 100644
+index 9c5e842..35ab29c 100644
 --- a/src/java/com/android/internal/telephony/AppSmsManager.java
 +++ b/src/java/com/android/internal/telephony/AppSmsManager.java
-@@ -155,29 +155,26 @@ public class AppSmsManager {
+@@ -159,35 +159,26 @@ public class AppSmsManager {
                  return false;
              }
  
@@ -49,16 +49,10 @@ index 0a4ff06..1366a54 100644
 -                        .putExtra(SmsManager.EXTRA_SMS_MESSAGE, message)
 -                        .putExtra(SmsManager.EXTRA_SIM_SUBSCRIPTION_ID, info.subId)
 -                        .addFlags(Intent.FLAG_RECEIVER_VISIBLE_TO_INSTANT_APPS);
--
--                info.pendingIntent.send(mContext, 0, fillIn);
--            } catch (PendingIntent.CanceledException e) {
--                // The pending intent is canceled, send this SMS as normal.
 +            // ObliviOS (ADR-547): a request that was taken back stands in the way of no other app.
 +            AppRequestInfo info;
 +            while ((info = findAppRequestInfoSmsIntentLocked(message)) != null) {
-                 removeRequestLocked(info);
--                return false;
--            }
++                removeRequestLocked(info);
 +                try {
 +                    Intent fillIn = new Intent()
 +                            .putExtras(intent.getExtras())
@@ -67,20 +61,30 @@ index 0a4ff06..1366a54 100644
 +                            .putExtra(SmsManager.EXTRA_SIM_SUBSCRIPTION_ID, info.subId)
 +                            .addFlags(Intent.FLAG_RECEIVER_VISIBLE_TO_INSTANT_APPS);
  
--            removeRequestLocked(info);
--            return true;
-+                    info.pendingIntent.send(mContext, 0, fillIn);
+-                if (info.pendingIntent != null) {
+                     info.pendingIntent.send(mContext, 0, fillIn);
+-                } else {
+-                    Log.w(LOG_TAG, "AppRequestInfo pendingIntent is null, skipping send");
+-                    removeRequestLocked(info);
+-                    return false;
 +                    return true;
 +                } catch (PendingIntent.CanceledException e) {
 +                    // The pending intent is canceled: look for another one.
-+                }
-+            }
+                 }
+-            } catch (PendingIntent.CanceledException e) {
+-                // The pending intent is canceled, send this SMS as normal.
+-                removeRequestLocked(info);
+-                return false;
+             }
+-
+-            removeRequestLocked(info);
+-            return true;
 +            // No request can have the message -- send this SMS as normal.
 +            return false;
          }
      }
  
-@@ -190,6 +187,17 @@ public class AppSmsManager {
+@@ -200,6 +191,17 @@ public class AppSmsManager {
                  && !isSmsOffSlot(request.pendingIntent.getCreatorUserHandle());
      }
  
@@ -98,7 +102,7 @@ index 0a4ff06..1366a54 100644
      /** ObliviOS (ADR-547): whether {@code user} is an app slot whose SMS switch is off. */
      private boolean isSmsOffSlot(@Nullable UserHandle user) {
          if (user == null) {
-@@ -208,7 +216,9 @@ public class AppSmsManager {
+@@ -218,7 +220,9 @@ public class AppSmsManager {
          Iterator<AppRequestInfo> iterator = mRequests.values().iterator();
          while (iterator.hasNext()) {
              AppRequestInfo request = iterator.next();

@@ -10,12 +10,12 @@ getAndDisableCredentialProtectedWhileLocked only cleared the policy mask; the Bl
  2 files changed, 20 insertions(+), 3 deletions(-)
 
 diff --git a/core/java/android/os/StrictMode.java b/core/java/android/os/StrictMode.java
-index 89614af..ce2fe4d 100644
+index 6819fe912..032cb5c67 100644
 --- a/core/java/android/os/StrictMode.java
 +++ b/core/java/android/os/StrictMode.java
-@@ -2723,6 +2723,12 @@ public final class StrictMode {
+@@ -2850,6 +2850,12 @@ public final class StrictMode {
  
-     /** @hide */
+     @Hide
      private static void onCredentialProtectedPathAccess(String path, int userId) {
 +        // ObliviOS (ADR-462): getAndDisableCredentialProtectedWhileLocked() only clears the policy mask,
 +        // and the BlockGuard hook stays installed; without this the system server reported its own
@@ -27,10 +27,10 @@ index 89614af..ce2fe4d 100644
          // since any relocking of that user will always result in our
          // process being killed to release any CE FDs we're holding onto.
 diff --git a/services/core/java/com/android/server/locales/LocaleManagerService.java b/services/core/java/com/android/server/locales/LocaleManagerService.java
-index 9715c1f..98ac65d 100644
+index a34faa2fe..644918bf9 100644
 --- a/services/core/java/com/android/server/locales/LocaleManagerService.java
 +++ b/services/core/java/com/android/server/locales/LocaleManagerService.java
-@@ -41,6 +41,7 @@ import android.os.Process;
+@@ -42,6 +42,7 @@ import android.os.Process;
  import android.os.RemoteException;
  import android.os.ResultReceiver;
  import android.os.ShellCallback;
@@ -38,7 +38,7 @@ index 9715c1f..98ac65d 100644
  import android.os.SystemProperties;
  import android.os.UserHandle;
  import android.provider.Settings;
-@@ -817,9 +818,19 @@ public class LocaleManagerService extends SystemService {
+@@ -820,9 +821,19 @@ public class LocaleManagerService extends SystemService {
      void deleteOverrideLocaleConfig(@NonNull String appPackageName, @UserIdInt int userId) {
          final File file = getXmlFileNameForUser(appPackageName, userId);
  

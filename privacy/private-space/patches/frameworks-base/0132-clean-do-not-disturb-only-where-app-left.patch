@@ -11,39 +11,42 @@ No test reaches it on the host; the run is matrix row PSP-040.
 Consumers: onPackagesChanged of ConditionProviders was the override; its only caller, handleOnPackageChanged, now reaches ManagedServices directly. removeAutomaticZenRules of ZenModeHelper is called with ORIGIN_SYSTEM and the system uid, as the Binder method computed it for this caller.
 Same pattern: mListeners and mAssistants have no own cleanup of another user.
 ---
- .../notification/ConditionProviders.java      | 21 -------------------
- .../NotificationManagerService.java           |  6 ++++++
- 2 files changed, 6 insertions(+), 21 deletions(-)
+ .../server/modes/ConditionProviders.java      | 23 -------------------
+ .../modes/ContextualModeManagerService.java   |  9 +++++++-
+ .../NotificationManagerService.java           |  9 ++++++++
+ 3 files changed, 17 insertions(+), 24 deletions(-)
 
-diff --git a/services/core/java/com/android/server/notification/ConditionProviders.java b/services/core/java/com/android/server/notification/ConditionProviders.java
-index d252d32..6fb5f00 100644
---- a/services/core/java/com/android/server/notification/ConditionProviders.java
-+++ b/services/core/java/com/android/server/notification/ConditionProviders.java
+diff --git a/services/core/java/com/android/server/modes/ConditionProviders.java b/services/core/java/com/android/server/modes/ConditionProviders.java
+index f5c7532b2..879e5bfe2 100644
+--- a/services/core/java/com/android/server/modes/ConditionProviders.java
++++ b/services/core/java/com/android/server/modes/ConditionProviders.java
 @@ -16,8 +16,6 @@
  
- package com.android.server.notification;
+ package com.android.server.modes;
  
 -import android.app.INotificationManager;
 -import android.app.NotificationManager;
  import android.content.ComponentName;
  import android.content.Context;
  import android.content.pm.IPackageManager;
-@@ -223,25 +221,6 @@ public class ConditionProviders extends ManagedServices {
+@@ -225,27 +223,6 @@ public class ConditionProviders extends ManagedServices {
          }
      }
  
 -    @Override
 -    public void onPackagesChanged(boolean removingPackage, String[] pkgList, int[] uid) {
--        if (removingPackage) {
--            INotificationManager inm = NotificationManager.getService();
+-        if (!android.app.Flags.refactorModesCode()) {
+-            if (removingPackage) {
+-                INotificationManager inm = NotificationManager.getService();
 -
--            if (pkgList != null && (pkgList.length > 0)) {
--                for (String pkgName : pkgList) {
--                    try {
--                        inm.removeAutomaticZenRules(pkgName, /* fromUser= */ false);
--                        inm.setNotificationPolicyAccessGranted(pkgName, false);
--                    } catch (Exception e) {
--                        Slog.e(TAG, "Failed to clean up rules for " + pkgName, e);
+-                if (pkgList != null && (pkgList.length > 0)) {
+-                    for (String pkgName : pkgList) {
+-                        try {
+-                            inm.removeAutomaticZenRules(pkgName, /* fromUser= */ false);
+-                            inm.setNotificationPolicyAccessGranted(pkgName, false);
+-                        } catch (Exception e) {
+-                            Slog.e(TAG, "Failed to clean up rules for " + pkgName, e);
+-                        }
 -                    }
 -                }
 -            }
@@ -54,20 +57,50 @@ index d252d32..6fb5f00 100644
      @Override
      protected boolean isValidEntry(String packageOrComponent, int userId) {
          return true;
+diff --git a/services/core/java/com/android/server/modes/ContextualModeManagerService.java b/services/core/java/com/android/server/modes/ContextualModeManagerService.java
+index 70c1c94bf..93118b7dc 100644
+--- a/services/core/java/com/android/server/modes/ContextualModeManagerService.java
++++ b/services/core/java/com/android/server/modes/ContextualModeManagerService.java
+@@ -596,7 +596,9 @@ public final class ContextualModeManagerService extends SystemService {
+                         mZenModeHelper.removeAutomaticZenRules(
+                                 UserHandle.getUserHandleForUid(uid), pkgName, ORIGIN_SYSTEM,
+                                 "pkg removed", Binder.getCallingUid());
+-                        getBinderService().setNotificationPolicyAccessGranted(pkgName, false);
++                        // ObliviOS (ADR-462): no policy access call here. Through the binder it
++                        // acts on the current user, and the list of the app's user is pruned
++                        // by the condition providers below.
+                     } catch (Exception e) {
+                         Slog.e(TAG, "Failed to clean up rules for " + pkgName, e);
+                     }
+@@ -605,6 +607,11 @@ public final class ContextualModeManagerService extends SystemService {
+         }
+ 
+         mConditionProviders.onPackagesChanged(removingPackage, pkgList, uidList);
++        if (removingPackage) {
++            // ObliviOS (ADR-462): the policy access call of upstream also saved the pruned list;
++            // the save of the notification service may run before this one
++            triggerSettingsWrite();
++        }
+     }
+ 
+     @VisibleForTesting
 diff --git a/services/core/java/com/android/server/notification/NotificationManagerService.java b/services/core/java/com/android/server/notification/NotificationManagerService.java
-index 3a3f443..268b4be 100644
+index 0ca9567a8..b4fb08c78 100644
 --- a/services/core/java/com/android/server/notification/NotificationManagerService.java
 +++ b/services/core/java/com/android/server/notification/NotificationManagerService.java
-@@ -12348,6 +12348,12 @@ public class NotificationManagerService extends SystemService {
+@@ -12902,6 +12902,15 @@ public class NotificationManagerService extends SystemService {
                  mHistoryManager.onPackageRemoved(userHandle, pkg);
                  // Remove from NLS Stats (in case the package included an NLS).
                  mNotificationListenerStats.onPackageRemoved(uid, pkg);
 +                // ObliviOS (ADR-462): only in the user the app left. Upstream asked through
 +                // Binder, which acts on the current user, so removing an app from a space took
-+                // the Do Not Disturb rules of the owner's app of the same name.
-+                mZenModeHelper.removeAutomaticZenRules(UserHandle.of(userHandle), pkg,
-+                        ZenModeConfig.ORIGIN_SYSTEM, pkg + "|removeAutomaticZenRules",
-+                        Process.SYSTEM_UID);
++                // the Do Not Disturb rules of the owner's app of the same name. With the
++                // flag on, the contextual mode service does this and there is no helper here.
++                if (!refactorModesCode()) {
++                    mZenModeHelper.removeAutomaticZenRules(UserHandle.of(userHandle), pkg,
++                            ZenModeConfig.ORIGIN_SYSTEM, pkg + "|removeAutomaticZenRules",
++                            Process.SYSTEM_UID);
++                }
              }
          }
          if (preferencesChanged) {

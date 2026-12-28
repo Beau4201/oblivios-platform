@@ -231,10 +231,10 @@ index 7a794d9..74da082 100644
  
      private PersonaFile load() {
 diff --git a/src/com/android/phone/PhoneInterfaceManager.java b/src/com/android/phone/PhoneInterfaceManager.java
-index ed0d422..8d85b71 100644
+index 765b858..72393da 100644
 --- a/src/com/android/phone/PhoneInterfaceManager.java
 +++ b/src/com/android/phone/PhoneInterfaceManager.java
-@@ -3360,10 +3360,9 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+@@ -3658,10 +3658,9 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
          enforceTelephonyFeatureWithException(callingPackage,
                  PackageManager.FEATURE_TELEPHONY_RADIO_ACCESS, "getCellLocation");
  
@@ -247,8 +247,8 @@ index ed0d422..8d85b71 100644
 +            return mPersonaCells.location(mPersonaCells.placeOf(Binder.getCallingUid()));
          }
  
-         WorkSource workSource = getWorkSource(Binder.getCallingUid());
-@@ -3515,10 +3514,9 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+         WorkSource workSource = getWorkSource(Binder.getCallingUid(), callingPackage);
+@@ -3813,10 +3812,9 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
                  Binder.getCallingUid(), callingPackage, callingFeatureId,
                  "getAllCellInfo reporting cell info");
  
@@ -262,7 +262,7 @@ index ed0d422..8d85b71 100644
          }
  
          final int targetSdk = TelephonyPermissions.getTargetSdk(mApp, callingPackage);
-@@ -3602,11 +3600,10 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+@@ -3900,11 +3898,10 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
          mAppOps.noteOpNoThrow(mAppOps.OP_READ_CELL_INFO, Binder.getCallingUid(),
                  callingPackage, callingFeatureId, "requestCellInfoUpdate reporting cell info");
  
@@ -277,7 +277,7 @@ index ed0d422..8d85b71 100644
              } catch (RemoteException re) {
                  // Drop without consequences
              }
-@@ -6773,7 +6770,7 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+@@ -7117,7 +7114,7 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
          TelephonyPermissions.enforceCallingOrSelfModifyPermissionOrCarrierPrivilege(
                  mApp, subId, "requestNetworkScan");
          // ObliviOS (ADR-208): the scan of an app with a persona carries no location information of the real radio
@@ -286,7 +286,7 @@ index ed0d422..8d85b71 100644
              renounceFineLocationAccess = true;
          }
          LocationAccessPolicy.LocationPermissionResult locationResult =
-@@ -8543,7 +8540,7 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
+@@ -9046,7 +9043,7 @@ public class PhoneInterfaceManager extends ITelephony.Stub {
          }
  
          // ObliviOS (ADR-208): the service state of an app with a persona carries no cell and no area of the real radio
@@ -296,5 +296,5 @@ index ed0d422..8d85b71 100644
              renounceFineLocationAccess = true;
              renounceCoarseLocationAccess = true;
 -- 
-2.56.0
+2.47.3
 

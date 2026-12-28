@@ -28,13 +28,13 @@ PrivateSpaceA11y, which now caches only a user it could read (BGT-REV-06).
  .../privacy/PrivacyDialogDelegateV2.kt        |  4 +
  .../notification/PrivateSpaceA11y.java        |  6 +-
  10 files changed, 142 insertions(+), 10 deletions(-)
- create mode 100644 libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java
+ create mode 100644 libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java
 
-diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BadgedImageView.java b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BadgedImageView.java
-index ea61b20..c44eac5 100644
---- a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BadgedImageView.java
-+++ b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BadgedImageView.java
-@@ -159,6 +159,13 @@ public class BadgedImageView extends ConstraintLayout {
+diff --git a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BadgedImageView.java b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BadgedImageView.java
+index 28fc69c6a..5e7991a23 100644
+--- a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BadgedImageView.java
++++ b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BadgedImageView.java
+@@ -163,6 +163,13 @@ public class BadgedImageView extends ConstraintLayout {
       * Updates the view with provided info.
       */
      public void setRenderedBubble(BubbleViewProvider bubble) {
@@ -48,10 +48,10 @@ index ea61b20..c44eac5 100644
          mBubble = bubble;
          bubble.getBubbleIcon().setOnImageView(mBubbleIcon);
          BitmapInfo appBadgeInfo = bubble.getAppBadge();
-diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/Bubble.java b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/Bubble.java
-index 8057782..7bfe1b7 100644
---- a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/Bubble.java
-+++ b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/Bubble.java
+diff --git a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/Bubble.java b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/Bubble.java
+index c170c0b4a..19f5edd7a 100644
+--- a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/Bubble.java
++++ b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/Bubble.java
 @@ -147,6 +147,8 @@ public class Bubble implements BubbleViewProvider {
          @Nullable public CharSequence senderName;
          @Nullable public CharSequence message;
@@ -61,7 +61,7 @@ index 8057782..7bfe1b7 100644
      }
  
      private FlyoutMessage mFlyoutMessage;
-@@ -1109,6 +1111,9 @@ public class Bubble implements BubbleViewProvider {
+@@ -1113,6 +1115,9 @@ public class Bubble implements BubbleViewProvider {
      }
  
      FlyoutMessage getFlyoutMessage() {
@@ -71,10 +71,10 @@ index 8057782..7bfe1b7 100644
          return mFlyoutMessage;
      }
  
-diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleFlyoutView.java b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleFlyoutView.java
-index 92007a4..68e68b5 100644
---- a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleFlyoutView.java
-+++ b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleFlyoutView.java
+diff --git a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleFlyoutView.java b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleFlyoutView.java
+index 92007a4df..68e68b519 100644
+--- a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleFlyoutView.java
++++ b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleFlyoutView.java
 @@ -276,6 +276,11 @@ public class BubbleFlyoutView extends FrameLayout {
      }
  
@@ -87,11 +87,11 @@ index 92007a4..68e68b5 100644
          final Drawable senderAvatar = flyoutMessage.senderAvatar;
          if (senderAvatar != null && flyoutMessage.isGroupChat) {
              mSenderAvatar.setVisibility(VISIBLE);
-diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleOverflowContainerView.java b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleOverflowContainerView.java
-index 318aaf6..6b46c0b 100644
---- a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleOverflowContainerView.java
-+++ b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleOverflowContainerView.java
-@@ -348,12 +348,8 @@ class BubbleOverflowAdapter extends RecyclerView.Adapter<BubbleOverflowAdapter.V
+diff --git a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleOverflowContainerView.java b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleOverflowContainerView.java
+index 75a165e54..213c5def5 100644
+--- a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleOverflowContainerView.java
++++ b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleOverflowContainerView.java
+@@ -344,12 +344,8 @@ class BubbleOverflowAdapter extends RecyclerView.Adapter<BubbleOverflowAdapter.V
              mPromoteBubbleFromOverflow.accept(b);
          });
  
@@ -106,7 +106,7 @@ index 318aaf6..6b46c0b 100644
  
          vh.overflowItem.setAccessibilityDelegate(
                  new View.AccessibilityDelegate() {
-@@ -371,6 +367,15 @@ class BubbleOverflowAdapter extends RecyclerView.Adapter<BubbleOverflowAdapter.V
+@@ -367,6 +363,15 @@ class BubbleOverflowAdapter extends RecyclerView.Adapter<BubbleOverflowAdapter.V
                      }
                  });
  
@@ -122,11 +122,11 @@ index 318aaf6..6b46c0b 100644
          CharSequence label = b.getShortcutInfo() != null
                  ? b.getShortcutInfo().getLabel()
                  : b.getAppName();
-diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java
+diff --git a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java
 new file mode 100644
-index 0000000..4cd777c
+index 000000000..4cd777cb6
 --- /dev/null
-+++ b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java
++++ b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java
 @@ -0,0 +1,94 @@
 +/*
 + * Copyright (C) 2026 The ObliviOS Project
@@ -222,11 +222,11 @@ index 0000000..4cd777c
 +        sListening = true;
 +    }
 +}
-diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleStackView.java b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleStackView.java
-index 73ad19f..3c04643 100644
---- a/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleStackView.java
-+++ b/libs/WindowManager/Shell/src/com/android/wm/shell/bubbles/BubbleStackView.java
-@@ -3875,8 +3875,10 @@ public class BubbleStackView extends FrameLayout
+diff --git a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleStackView.java b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleStackView.java
+index b4e5d8241..06c29fed9 100644
+--- a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleStackView.java
++++ b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleStackView.java
+@@ -3886,8 +3886,10 @@ public class BubbleStackView extends FrameLayout
                  BitmapInfo info = bubble.getRawAppBadge();
                  mManageSettingsIcon.setImageDrawable(
                          info == null ? null : info.newIcon(getContext()));
@@ -240,10 +240,10 @@ index 73ad19f..3c04643 100644
              } else {
                  // Not a chat bubble, so don't show conversation / notification settings
 diff --git a/packages/SystemUI/src/com/android/systemui/media/controls/ui/controller/MediaControlPanel.java b/packages/SystemUI/src/com/android/systemui/media/controls/ui/controller/MediaControlPanel.java
-index d7f38bb..c0da63a 100644
+index 6297bf790..4f8ece078 100644
 --- a/packages/SystemUI/src/com/android/systemui/media/controls/ui/controller/MediaControlPanel.java
 +++ b/packages/SystemUI/src/com/android/systemui/media/controls/ui/controller/MediaControlPanel.java
-@@ -106,6 +106,7 @@ import com.android.systemui.media.dialog.MediaOutputDialogManager;
+@@ -107,6 +107,7 @@ import com.android.systemui.media.dialog.MediaOutputDialogManager;
  import com.android.systemui.monet.ColorScheme;
  import com.android.systemui.plugins.ActivityStarter;
  import com.android.systemui.plugins.FalsingManager;
@@ -251,7 +251,7 @@ index d7f38bb..c0da63a 100644
  import com.android.systemui.res.R;
  import com.android.systemui.scene.shared.flag.SceneContainerFlag;
  import com.android.systemui.shade.ShadeDisplayAware;
-@@ -501,6 +502,9 @@ public class MediaControlPanel {
+@@ -505,6 +506,9 @@ public class MediaControlPanel {
          }
          mKey = key;
          mMediaData = data;
@@ -262,7 +262,7 @@ index d7f38bb..c0da63a 100644
          mPackageName = data.getPackageName();
          mUid = data.getAppUid();
 diff --git a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogDelegate.kt b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogDelegate.kt
-index e95aa8a..8d6f234 100644
+index e95aa8a07..8d6f234b5 100644
 --- a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogDelegate.kt
 +++ b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogDelegate.kt
 @@ -30,6 +30,7 @@ import android.widget.ImageView
@@ -284,7 +284,7 @@ index e95aa8a..8d6f234 100644
              setTag(element)
              if (!element.phoneCall) {
 diff --git a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogDelegateV2.kt b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogDelegateV2.kt
-index 03bc959..6600126 100644
+index 03bc9594a..66001269c 100644
 --- a/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogDelegateV2.kt
 +++ b/packages/SystemUI/src/com/android/systemui/privacy/PrivacyDialogDelegateV2.kt
 @@ -46,6 +46,7 @@ import androidx.core.view.accessibility.AccessibilityViewCommand
@@ -306,7 +306,7 @@ index 03bc959..6600126 100644
  
          if (element.isPhoneCall) {
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
-index 579dc91..cd8c500 100644
+index 579dc91b7..cd8c500f8 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/PrivateSpaceA11y.java
 @@ -57,8 +57,9 @@ public final class PrivateSpaceA11y {

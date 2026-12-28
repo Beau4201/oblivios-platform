@@ -24,12 +24,12 @@ Same pattern: the three paths that carry a settings change to an app are observe
  .../SettingsNotificationFilter.java           | 46 ++++++++++++++
  .../providers/settings/SettingsHardening.java | 27 ++++++++
  .../providers/settings/SettingsProvider.java  | 61 ++++++++++++++++---
- .../server/content/ContentService.java        |  8 ++-
- 5 files changed, 144 insertions(+), 10 deletions(-)
+ .../content/ContentObserverCollector.java     | 10 ++-
+ 5 files changed, 144 insertions(+), 12 deletions(-)
  create mode 100644 core/java/com/android/internal/compartments/SettingsNotificationFilter.java
 
 diff --git a/apex/jobscheduler/service/java/com/android/server/job/controllers/ContentObserverController.java b/apex/jobscheduler/service/java/com/android/server/job/controllers/ContentObserverController.java
-index 122fe69..d9718ef 100644
+index 122fe695c..d9718ef23 100644
 --- a/apex/jobscheduler/service/java/com/android/server/job/controllers/ContentObserverController.java
 +++ b/apex/jobscheduler/service/java/com/android/server/job/controllers/ContentObserverController.java
 @@ -33,6 +33,7 @@ import android.util.SparseArray;
@@ -64,7 +64,7 @@ index 122fe69..d9718ef 100644
                      }
 diff --git a/core/java/com/android/internal/compartments/SettingsNotificationFilter.java b/core/java/com/android/internal/compartments/SettingsNotificationFilter.java
 new file mode 100644
-index 0000000..202a8ee
+index 000000000..202a8ee6e
 --- /dev/null
 +++ b/core/java/com/android/internal/compartments/SettingsNotificationFilter.java
 @@ -0,0 +1,46 @@
@@ -115,7 +115,7 @@ index 0000000..202a8ee
 +    }
 +}
 diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
-index 55a7441..6e985a9 100644
+index 55a7441c7..6e985a914 100644
 --- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
 +++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsHardening.java
 @@ -1,5 +1,6 @@
@@ -161,10 +161,10 @@ index 55a7441..6e985a9 100644
      static boolean isOwnEntryKey(String name) {
          return name != null && OWN_ENTRY_KEYS.contains(name);
 diff --git a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-index 60ca5ce..480cfb1 100644
+index 0ba3da73d..0a519dc90 100644
 --- a/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
 +++ b/packages/SettingsProvider/src/com/android/providers/settings/SettingsProvider.java
-@@ -129,12 +129,14 @@ import android.util.proto.ProtoOutputStream;
+@@ -130,12 +130,14 @@ import android.util.proto.ProtoOutputStream;
  import com.android.internal.accessibility.util.AccessibilityUtils;
  import com.android.internal.annotations.GuardedBy;
  import com.android.internal.annotations.VisibleForTesting;
@@ -179,7 +179,7 @@ index 60ca5ce..480cfb1 100644
  
  import com.google.android.collect.Sets;
  
-@@ -451,6 +453,7 @@ public class SettingsProvider extends ContentProvider {
+@@ -457,6 +459,7 @@ public class SettingsProvider extends ContentProvider {
              handler = new Handler(mHandlerThread.getLooper());
              mSettingsRegistry = new SettingsRegistry(mHandlerThread.getLooper());
          }
@@ -187,7 +187,7 @@ index 60ca5ce..480cfb1 100644
          SettingsState.cacheSystemPackageNamesAndSystemSignature(getContext());
          synchronized (mLock) {
              mSettingsRegistry.migrateAllLegacySettingsIfNeededLocked();
-@@ -2581,17 +2584,48 @@ public class SettingsProvider extends ContentProvider {
+@@ -2618,17 +2621,48 @@ public class SettingsProvider extends ContentProvider {
          if (UserHandle.getAppId(Binder.getCallingUid()) < Process.FIRST_APPLICATION_UID) {
              return false;
          }
@@ -243,7 +243,7 @@ index 60ca5ce..480cfb1 100644
      }
  
      private String getFreeholdGlobalValue(String key) {
-@@ -3083,8 +3117,16 @@ public class SettingsProvider extends ContentProvider {
+@@ -3118,8 +3152,16 @@ public class SettingsProvider extends ContentProvider {
          String value = getEffectiveValue(setting, redactedSettingsMap);
          result.putString(Settings.NameValueTable.VALUE, value);
  
@@ -261,7 +261,7 @@ index 60ca5ce..480cfb1 100644
                  // Individual generation tracking for predefined settings even if they are unset
                  mSettingsRegistry.mGenerationRegistry.addGenerationData(result,
                          SettingsState.makeKey(type, userId, deviceId), name);
-@@ -4641,7 +4683,8 @@ public class SettingsProvider extends ContentProvider {
+@@ -4711,7 +4753,8 @@ public class SettingsProvider extends ContentProvider {
                          final int userId = msg.arg1;
                          Uri uri = (Uri) msg.obj;
                          try {
@@ -271,32 +271,34 @@ index 60ca5ce..480cfb1 100644
                          } catch (SecurityException e) {
                              Slog.w(LOG_TAG, "Failed to notify for " + userId + ": " + uri, e);
                          }
-diff --git a/services/core/java/com/android/server/content/ContentService.java b/services/core/java/com/android/server/content/ContentService.java
-index 616e8ab..a2bfa05 100644
---- a/services/core/java/com/android/server/content/ContentService.java
-+++ b/services/core/java/com/android/server/content/ContentService.java
-@@ -80,6 +80,7 @@ import android.util.SparseIntArray;
+diff --git a/services/core/java/com/android/server/content/ContentObserverCollector.java b/services/core/java/com/android/server/content/ContentObserverCollector.java
+index a32e7f0ef..808592930 100644
+--- a/services/core/java/com/android/server/content/ContentObserverCollector.java
++++ b/services/core/java/com/android/server/content/ContentObserverCollector.java
+@@ -30,6 +30,7 @@ import android.util.ArrayMap;
  
  import com.android.internal.annotations.GuardedBy;
  import com.android.internal.annotations.VisibleForTesting;
 +import com.android.internal.compartments.SettingsNotificationFilter;
  import com.android.internal.os.BackgroundThread;
- import com.android.internal.os.BinderDeathDispatcher;
- import com.android.internal.util.ArrayUtils;
-@@ -587,7 +588,12 @@ public final class ContentService extends IContentService.Stub {
-         public void dispatch() {
-             for (int i = 0; i < collected.size(); i++) {
-                 final Key key = collected.keyAt(i);
--                final List<Uri> value = collected.valueAt(i);
-+                // ObliviOS (ADR-173): a change of a setting an app cannot read is not told to it.
-+                final List<Uri> value = new ArrayList<>(collected.valueAt(i));
-+                value.removeIf(uri -> SettingsNotificationFilter.withholds(key.uid, uri));
-+                if (value.isEmpty()) {
-+                    continue;
-+                }
+ import com.android.server.LocalServices;
+ import com.android.server.flags.Flags;
+@@ -171,9 +172,12 @@ public class ContentObserverCollector {
+     public void dispatch() {
+         for (int i = 0; i < mCollected.size(); i++) {
+             final Key key = mCollected.keyAt(i);
+-            final List<Uri> value = mCollected.valueAt(i);
+-
+-
++            // ObliviOS (ADR-173): a change of a setting an app cannot read is not told to it.
++            final List<Uri> value = new ArrayList<>(mCollected.valueAt(i));
++            value.removeIf(uri -> SettingsNotificationFilter.withholds(key.mUid, uri));
++            if (value.isEmpty()) {
++                continue;
++            }
  
-                 boolean hasSettingsUri = false;
-                 for (Uri uri : value) {
+             // Immediately dispatch notifications to foreground apps that
+             // are important to the user and to all system apps if there's at least one changed
 -- 
 2.47.3
 

@@ -16,11 +16,11 @@ Subject: [PATCH] sepolicy: add tripwire_service type, exit_app find rule and
  create mode 100644 private/tripwire_service.te
 
 diff --git a/build/soong/service_fuzzer_bindings.go b/build/soong/service_fuzzer_bindings.go
-index aad98f6..b61ce30 100644
+index 9d40359..f5e0a74 100644
 --- a/build/soong/service_fuzzer_bindings.go
 +++ b/build/soong/service_fuzzer_bindings.go
-@@ -299,6 +299,7 @@ var (
- 		"d2d_connectivity":                                                     EXCEPTION_NO_FUZZER,
+@@ -308,6 +308,7 @@ var (
+ 		"data_leak_prevention":                                                 EXCEPTION_NO_FUZZER,
  		"dataloader_manager":                                                   EXCEPTION_NO_FUZZER,
  		"datamap":                                                             EXCEPTION_NO_FUZZER,
 +		"tripwire":                                                            EXCEPTION_NO_FUZZER,
@@ -28,11 +28,11 @@ index aad98f6..b61ce30 100644
  		"device_config":                                                        EXCEPTION_NO_FUZZER,
  		"device_config_updatable":                                              EXCEPTION_NO_FUZZER,
 diff --git a/private/service.te b/private/service.te
-index 6c3001c..8b7bb57 100644
+index 248de85..5f3d7a9 100644
 --- a/private/service.te
 +++ b/private/service.te
-@@ -27,6 +27,7 @@ type mediacodeclist_generator_service,  service_manager_type;
- type mediatuner_service,             app_api_service, service_manager_type;
+@@ -33,6 +33,7 @@ type mediatuner_service,             app_api_service, service_manager_type;
+ type memory_budget_service,          app_api_service, ephemeral_app_api_service, system_server_service, service_manager_type;
  type mmd_service,                    service_manager_type;
  type oblivios_app_profiles_service,  system_server_service, service_manager_type;
 +type tripwire_service,               system_server_service, service_manager_type;
@@ -40,10 +40,10 @@ index 6c3001c..8b7bb57 100644
  type content_safety_service,         app_api_service, system_server_service, service_manager_type, isolated_compute_allowed_service;
  type pcc_sandbox_native_service,     app_api_service, system_server_service, service_manager_type;
 diff --git a/private/service_contexts b/private/service_contexts
-index 34d3e3a..1e72b37 100644
+index 89a0431..e0bcebe 100644
 --- a/private/service_contexts
 +++ b/private/service_contexts
-@@ -414,6 +414,7 @@ nfc                                       u:object_r:nfc_service:s0
+@@ -426,6 +426,7 @@ nfc                                       u:object_r:nfc_service:s0
  notification                              u:object_r:notification_service:s0
  npu                                       u:object_r:npu_service:s0
  oblivios_app_profiles                     u:object_r:oblivios_app_profiles_service:s0
@@ -52,10 +52,10 @@ index 34d3e3a..1e72b37 100644
  ondevicepersonalization_system_service    u:object_r:ondevicepersonalization_system_service:s0
  on_device_intelligence                    u:object_r:on_device_intelligence_service:s0
 diff --git a/private/shell.te b/private/shell.te
-index 7aead48..ba01870 100644
+index 2ee2a8f..5828e7b 100644
 --- a/private/shell.te
 +++ b/private/shell.te
-@@ -386,6 +386,7 @@ allow shell {
+@@ -397,6 +397,7 @@ allow shell {
    # ObliviOS (ADR-371): shell is an app domain, kept out by app_profiles_service.te.
    -oblivios_app_profiles_service
    -datamap_service
@@ -64,10 +64,10 @@ index 7aead48..ba01870 100644
    -gatekeeper_service
    -hal_frp_service
 diff --git a/private/system_app.te b/private/system_app.te
-index 397ac43..c955c6f 100644
+index 4a19463..e88a57a 100644
 --- a/private/system_app.te
 +++ b/private/system_app.te
-@@ -111,6 +111,7 @@ allow system_app {
+@@ -115,6 +115,7 @@ allow system_app {
    service_manager_type
    -apex_service
    -datamap_service

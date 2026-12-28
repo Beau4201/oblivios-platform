@@ -1,0 +1,28 @@
+From 1db3e1869b4a48dea0742822cf2772ead33aa9b1 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 28 Dec 2026 16:00:41 +0100
+Subject: [PATCH] oblivios: switch off Universal Clipboard
+
+It reads and sets the clipboard through the internal interface, past the
+gates of Private Space and Tripwire (ADR-550).
+---
+ .../universal_clipboard_flag_values.textproto                 | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/aconfig/cp4a/android.companion/universal_clipboard_flag_values.textproto b/aconfig/cp4a/android.companion/universal_clipboard_flag_values.textproto
+index 535ae5eb..80e92ab7 100644
+--- a/aconfig/cp4a/android.companion/universal_clipboard_flag_values.textproto
++++ b/aconfig/cp4a/android.companion/universal_clipboard_flag_values.textproto
+@@ -1,6 +1,8 @@
++# ObliviOS (ADR-550): off. It reads and sets the clipboard past the gates of Private Space and
++# Tripwire.
+ flag_value {
+   package: "android.companion"
+   name: "universal_clipboard"
+-  state: ENABLED
++  state: DISABLED
+   permission: READ_ONLY
+ }
+-- 
+2.47.3
+

@@ -11,10 +11,10 @@ An unset cross_profile_clipboard_access follows FOLLOW_DEFAULT for every user, s
  3 files changed, 38 insertions(+), 7 deletions(-)
 
 diff --git a/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java b/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java
-index 5e70abf..9d9bb02 100644
+index 8318573f5..b31a8e93e 100644
 --- a/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java
 +++ b/core/java/android/ext/settings/CrossProfileClipboardAccessSettings.java
-@@ -12,10 +12,12 @@ public class CrossProfileClipboardAccessSettings {
+@@ -13,10 +13,12 @@ public class CrossProfileClipboardAccessSettings {
      public static final int ALLOW_EXPORT_DEFAULTS_ONLY = 2;
      public static final int BLOCK = 3;
  
@@ -31,10 +31,10 @@ index 5e70abf..9d9bb02 100644
              FOLLOW_DEFAULT, ALLOW_IMPORT_DEFAULTS_ONLY, ALLOW_EXPORT_DEFAULTS_ONLY, BLOCK
      );
 diff --git a/core/java/android/ext/settings/ExtSettings.java b/core/java/android/ext/settings/ExtSettings.java
-index ca6e1fe..a4e7ae9 100644
+index 9b9fea48f..57fe54929 100644
 --- a/core/java/android/ext/settings/ExtSettings.java
 +++ b/core/java/android/ext/settings/ExtSettings.java
-@@ -168,7 +168,8 @@ public class ExtSettings {
+@@ -155,7 +155,8 @@ public class ExtSettings {
          return ctx -> ctx.getString(res);
      }
  
@@ -45,7 +45,7 @@ index ca6e1fe..a4e7ae9 100644
          if (um == null) {
              Log.w("ExtSettings", "UserManager unavailable; defaulting delayed-locking disallow "
 diff --git a/core/java/android/ext/settings/IntSetting.java b/core/java/android/ext/settings/IntSetting.java
-index bffc35a..a448276 100644
+index aaf9661f1..58717f780 100644
 --- a/core/java/android/ext/settings/IntSetting.java
 +++ b/core/java/android/ext/settings/IntSetting.java
 @@ -10,6 +10,8 @@ import android.annotation.Nullable;
@@ -56,8 +56,8 @@ index bffc35a..a448276 100644
 +import java.util.function.ToIntBiFunction;
  import java.util.function.ToIntFunction;
  
- /** @hide */
-@@ -19,10 +21,29 @@ public class IntSetting extends Setting<IntSetting> {
+ @SystemApi
+@@ -18,10 +20,29 @@ public class IntSetting extends Setting<IntSetting> {
      private volatile ToIntFunction<Context> defaultValueSupplier;
  
      @Nullable private final int[] validValues;
@@ -87,7 +87,7 @@ index bffc35a..a448276 100644
      }
  
      public IntSetting(@NonNull Scope scope, @NonNull String key, int defaultValue) {
-@@ -68,7 +89,7 @@ public class IntSetting extends Setting<IntSetting> {
+@@ -67,7 +88,7 @@ public class IntSetting extends Setting<IntSetting> {
          String valueStr = getRaw(ctx, userId);
  
          if (valueStr == null) {
@@ -96,7 +96,7 @@ index bffc35a..a448276 100644
          }
  
          int value;
-@@ -76,11 +97,11 @@ public class IntSetting extends Setting<IntSetting> {
+@@ -75,11 +96,11 @@ public class IntSetting extends Setting<IntSetting> {
              value = Integer.parseInt(valueStr);
          } catch (NumberFormatException e) {
              e.printStackTrace();
@@ -110,7 +110,7 @@ index bffc35a..a448276 100644
          }
  
          return value;
-@@ -100,6 +121,13 @@ public class IntSetting extends Setting<IntSetting> {
+@@ -99,6 +120,13 @@ public class IntSetting extends Setting<IntSetting> {
          defaultValue = val;
      }
  

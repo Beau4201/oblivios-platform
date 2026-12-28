@@ -47,7 +47,7 @@ empty shows only on a running system.
 
 diff --git a/services/core/java/com/android/server/am/SystemLogs.java b/services/core/java/com/android/server/am/SystemLogs.java
 new file mode 100644
-index 0000000..a1d140a
+index 000000000..a1d140a8a
 --- /dev/null
 +++ b/services/core/java/com/android/server/am/SystemLogs.java
 @@ -0,0 +1,73 @@
@@ -125,10 +125,10 @@ index 0000000..a1d140a
 +    }
 +}
 diff --git a/services/core/java/com/android/server/am/UserController.java b/services/core/java/com/android/server/am/UserController.java
-index 08b3ba3..3febfd8 100644
+index 607d4b47e..5f97b26f5 100644
 --- a/services/core/java/com/android/server/am/UserController.java
 +++ b/services/core/java/com/android/server/am/UserController.java
-@@ -1829,6 +1829,11 @@ class UserController implements Handler.Callback {
+@@ -1840,6 +1840,11 @@ class UserController implements Handler.Callback {
              mInjector.taskSupervisorRemoveUser(userId);
              t.traceEnd();
  
@@ -140,7 +140,7 @@ index 08b3ba3..3febfd8 100644
              // Remove the user if it is ephemeral.
              if (userInfo.isEphemeral() && !userInfo.preCreated) {
                  mInjector.getUserManager().removeUserEvenWhenDisallowed(userId);
-@@ -5398,6 +5403,10 @@ class UserController implements Handler.Callback {
+@@ -5462,6 +5467,10 @@ class UserController implements Handler.Callback {
              mService.mAtmInternal.removeUser(userId);
          }
  
@@ -148,12 +148,12 @@ index 08b3ba3..3febfd8 100644
 +            SystemLogs.forget(viewerUserId);
 +        }
 +
-         protected boolean taskSupervisorSwitchUser(@UserIdInt int userId, UserState uss) {
-             return mService.mAtmInternal.switchUser(userId, uss);
+         protected void taskSupervisorResumeFocusedStackTopActivity() {
+             mService.mAtmInternal.resumeTopActivities(false /* scheduleIdle */);
          }
 diff --git a/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java b/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java
 new file mode 100644
-index 0000000..be45681
+index 000000000..be456818a
 --- /dev/null
 +++ b/services/tests/servicestests/src/com/android/server/am/SystemLogsTest.java
 @@ -0,0 +1,51 @@
@@ -209,10 +209,10 @@ index 0000000..be45681
 +    }
 +}
 diff --git a/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java b/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
-index 5be9dd2..544d0ec 100644
+index ec7c29ca1..7787a25c9 100644
 --- a/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/am/UserControllerTest.java
-@@ -2308,6 +2308,33 @@ public class UserControllerTest {
+@@ -2401,6 +2401,33 @@ public class UserControllerTest {
                  /* keyEvictedCallback */ null, /* expectLocking= */ false);
      }
  
@@ -246,7 +246,7 @@ index 5be9dd2..544d0ec 100644
      /** Delayed-locking users (as opposed to devices) have no limits on how many can be unlocked. */
      @Test
      public void testStopPrivateProfileWithDelayedLocking_imperviousToNumberOfRunningUsers()
-@@ -3421,6 +3448,9 @@ public class UserControllerTest {
+@@ -3555,6 +3582,9 @@ public class UserControllerTest {
          public final List<Intent> mSentIntents = new ArrayList<>();
          public final List<String> mFilteredActions = new ArrayList<>();
  

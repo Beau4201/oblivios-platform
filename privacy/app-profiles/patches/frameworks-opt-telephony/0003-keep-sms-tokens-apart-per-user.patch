@@ -35,7 +35,7 @@ Tests: AppSmsManagerWalk, kept in the patch package.
  1 file changed, 39 insertions(+), 37 deletions(-)
 
 diff --git a/src/java/com/android/internal/telephony/AppSmsManager.java b/src/java/com/android/internal/telephony/AppSmsManager.java
-index c777582..2dcc961 100644
+index 318bd99..95ebe1d 100644
 --- a/src/java/com/android/internal/telephony/AppSmsManager.java
 +++ b/src/java/com/android/internal/telephony/AppSmsManager.java
 @@ -31,7 +31,6 @@ import android.telephony.SmsManager;
@@ -76,7 +76,7 @@ index c777582..2dcc961 100644
          mContext = context;
      }
  
-@@ -92,11 +93,7 @@ public class AppSmsManager {
+@@ -93,11 +94,7 @@ public class AppSmsManager {
          // Generate a nonce to store the request under.
          String token = generateNonce();
          synchronized (mLock) {
@@ -89,8 +89,8 @@ index c777582..2dcc961 100644
              AppRequestInfo info = new AppRequestInfo(callingPkg, intent, token);
              addRequestLocked(info);
          }
-@@ -131,11 +128,7 @@ public class AppSmsManager {
-         String token = PackageBasedTokenUtil.generateToken(mContext, callingPackageName);
+@@ -133,11 +130,7 @@ public class AppSmsManager {
+                 Binder.getCallingUserHandle());
          if (token != null) {
              synchronized (mLock) {
 -                // Only allow one request in flight from a package.
@@ -102,7 +102,7 @@ index c777582..2dcc961 100644
                  AppRequestInfo info = new AppRequestInfo(
                          callingPackageName, intent, token, prefixes, subId, true);
                  addRequestLocked(info);
-@@ -168,12 +161,6 @@ public class AppSmsManager {
+@@ -172,12 +165,6 @@ public class AppSmsManager {
                  return false;
              }
  
@@ -115,7 +115,7 @@ index c777582..2dcc961 100644
              try {
                  Intent fillIn = new Intent()
                          .putExtras(intent.getExtras())
-@@ -194,6 +181,15 @@ public class AppSmsManager {
+@@ -204,6 +191,15 @@ public class AppSmsManager {
          }
      }
  
@@ -131,7 +131,7 @@ index c777582..2dcc961 100644
      /** ObliviOS (ADR-547): whether {@code user} is an app slot whose SMS switch is off. */
      private boolean isSmsOffSlot(@Nullable UserHandle user) {
          if (user == null) {
-@@ -209,10 +205,9 @@ public class AppSmsManager {
+@@ -219,10 +215,9 @@ public class AppSmsManager {
      private void removeExpiredTokenLocked() {
          final long currentTimeMillis = System.currentTimeMillis();
  
@@ -144,7 +144,7 @@ index c777582..2dcc961 100644
              if (request.packageBasedToken
                      && (currentTimeMillis - TIMEOUT_MILLIS > request.timestamp)) {
                  // Send the provided intent with SMS retriever status
-@@ -225,8 +220,6 @@ public class AppSmsManager {
+@@ -235,8 +230,6 @@ public class AppSmsManager {
                  } catch (PendingIntent.CanceledException e) {
                      // do nothing
                  }
@@ -153,7 +153,7 @@ index c777582..2dcc961 100644
                  iterator.remove();
              }
          }
-@@ -250,12 +243,16 @@ public class AppSmsManager {
+@@ -260,12 +253,16 @@ public class AppSmsManager {
  
      private AppRequestInfo findAppRequestInfoSmsIntentLocked(String fullMessage) {
          // Look for any tokens in the full message.
@@ -174,7 +174,7 @@ index c777582..2dcc961 100644
      }
  
      private String generateNonce() {
-@@ -264,8 +261,7 @@ public class AppSmsManager {
+@@ -274,8 +271,7 @@ public class AppSmsManager {
          return Base64.encodeToString(bytes, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
      }
  
@@ -184,7 +184,7 @@ index c777582..2dcc961 100644
          if (TextUtils.isEmpty(request.prefixes)) {
              return true;
          }
-@@ -280,16 +276,18 @@ public class AppSmsManager {
+@@ -290,16 +286,18 @@ public class AppSmsManager {
      }
  
      private void removeRequestLocked(AppRequestInfo info) {
@@ -207,7 +207,7 @@ index c777582..2dcc961 100644
          public final String packageName;
          public final PendingIntent pendingIntent;
          public final String token;
-@@ -313,6 +311,10 @@ public class AppSmsManager {
+@@ -323,6 +321,10 @@ public class AppSmsManager {
              this.subId = subId;
              this.packageBasedToken = packageBasedToken;
          }

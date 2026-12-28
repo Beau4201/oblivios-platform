@@ -35,26 +35,27 @@ and not run.
  2 files changed, 13 insertions(+), 1 deletion(-)
 
 diff --git a/src/com/android/settings/applications/intentpicker/AppLaunchApiScreen.kt b/src/com/android/settings/applications/intentpicker/AppLaunchApiScreen.kt
-index f236449..0c187d1 100644
+index 9a8411d..95aa485 100644
 --- a/src/com/android/settings/applications/intentpicker/AppLaunchApiScreen.kt
 +++ b/src/com/android/settings/applications/intentpicker/AppLaunchApiScreen.kt
-@@ -19,11 +19,13 @@ package com.android.settings.applications.intentpicker
- import android.content.pm.ApplicationInfo
+@@ -21,12 +21,14 @@ import android.content.pm.ApplicationInfo
  import android.content.pm.PackageManager
+ import android.content.pm.verify.domain.DomainVerificationManager
  import android.os.UserHandle
 +import android.os.UserManager
+ import android.util.Log
  import com.android.settings.R
  import com.android.settings.applications.AppInfoBase.ARG_PACKAGE_NAME
  import com.android.settings.applications.InstalledPackageName
  import com.android.settings.flags.Flags
  import com.android.settingslib.applications.AppUtils
 +import com.android.settingslib.applications.HiddenUsers
+ import com.android.settingslib.metadata.IntroducedVersion.API_CINNAMON_BUN
  import com.android.settingslib.metadata.ProvidePreferenceScreen
- import com.android.settingslib.metadata.UI_ONLY_PREFERENCE
- import com.android.settingslib.metadata.preferencesapi.PreferencesApiScreen
-@@ -63,6 +65,11 @@ class AppLaunchApiScreen :
+ import com.android.settingslib.metadata.SensitivityLevel
+@@ -67,6 +69,11 @@ class AppLaunchApiScreen :
  
-         preconditions(R.string.app_launch_settings_screen_preconditions) {
+         precondition(R.string.app_launch_settings_screen_preconditions) {
              val packageName = parameters.getRequired(ARG_PACKAGE_NAME)
 +            val userManager = context.getSystemService(UserManager::class.java)!!
 +            if (HiddenUsers(context.packageManager, userManager).hidesApp(packageName)) {
@@ -65,7 +66,7 @@ index f236449..0c187d1 100644
                  context.packageManager.getPackageInfo(
                      packageName,
 diff --git a/src/com/android/settings/spa/app/appinfo/PackageInfoPresenter.kt b/src/com/android/settings/spa/app/appinfo/PackageInfoPresenter.kt
-index 0304b9f..e82bea4 100644
+index 459d3fd..b698a6d 100644
 --- a/src/com/android/settings/spa/app/appinfo/PackageInfoPresenter.kt
 +++ b/src/com/android/settings/spa/app/appinfo/PackageInfoPresenter.kt
 @@ -31,10 +31,12 @@ import com.android.settings.Utils
@@ -81,7 +82,7 @@ index 0304b9f..e82bea4 100644
  import com.android.settingslib.spaprivileged.framework.compose.DisposableBroadcastReceiverAsUser
  import com.android.settingslib.spaprivileged.model.app.IPackageManagers
  import com.android.settingslib.spaprivileged.model.app.PackageManagers
-@@ -224,5 +226,8 @@ class PackageInfoPresenter(
+@@ -228,5 +230,8 @@ class PackageInfoPresenter(
                      PackageManager.GET_PERMISSIONS.toLong() or
                      if (isArchivingEnabled()) PackageManager.MATCH_ARCHIVED_PACKAGES else 0,
              userId = userId,

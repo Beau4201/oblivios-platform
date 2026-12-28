@@ -10,10 +10,10 @@ Subject: [PATCH 2/3] oblivios: default immediate session end on lock for
  2 files changed, 62 insertions(+), 4 deletions(-)
 
 diff --git a/core/java/android/ext/settings/BoolSetting.java b/core/java/android/ext/settings/BoolSetting.java
-index fc6f808..2a60b99 100644
+index 7b59d0fdf..a1ef8b6e8 100644
 --- a/core/java/android/ext/settings/BoolSetting.java
 +++ b/core/java/android/ext/settings/BoolSetting.java
-@@ -9,6 +9,8 @@ import android.annotation.NonNull;
+@@ -9,21 +9,44 @@ import android.annotation.NonNull;
  import android.annotation.SystemApi;
  import android.content.Context;
  
@@ -21,8 +21,7 @@ index fc6f808..2a60b99 100644
 +import java.util.function.BiPredicate;
  import java.util.function.Function;
  
- /** @hide */
-@@ -16,15 +18,36 @@ import java.util.function.Function;
+ @SystemApi
  public class BoolSetting extends Setting<BoolSetting> {
      private boolean defaultValue;
      private volatile Function<Context, Boolean> defaultValueSupplier;
@@ -59,7 +58,7 @@ index fc6f808..2a60b99 100644
      }
  
      public final boolean get(@NonNull Context ctx) {
-@@ -36,7 +59,7 @@ public class BoolSetting extends Setting<BoolSetting> {
+@@ -35,7 +58,7 @@ public class BoolSetting extends Setting<BoolSetting> {
          String valueStr = getRaw(ctx, userId);
  
          if (valueStr == null) {
@@ -68,7 +67,7 @@ index fc6f808..2a60b99 100644
          }
  
          if (valueStr.equals("true")) {
-@@ -58,13 +81,20 @@ public class BoolSetting extends Setting<BoolSetting> {
+@@ -57,13 +80,20 @@ public class BoolSetting extends Setting<BoolSetting> {
              e.printStackTrace();
          }
  
@@ -91,10 +90,10 @@ index fc6f808..2a60b99 100644
          Function<Context, Boolean> supplier = defaultValueSupplier;
          if (supplier != null) {
 diff --git a/core/java/android/ext/settings/ExtSettings.java b/core/java/android/ext/settings/ExtSettings.java
-index aed9344..ca6e1fe 100644
+index 9eee71c88..9b9fea48f 100644
 --- a/core/java/android/ext/settings/ExtSettings.java
 +++ b/core/java/android/ext/settings/ExtSettings.java
-@@ -4,7 +4,10 @@ import android.annotation.BoolRes;
+@@ -5,7 +5,10 @@ import android.annotation.Hide;
  import android.annotation.IntegerRes;
  import android.annotation.StringRes;
  import android.content.Context;
@@ -105,7 +104,7 @@ index aed9344..ca6e1fe 100644
  
  import com.android.internal.R;
  
-@@ -139,8 +142,13 @@ public class ExtSettings {
+@@ -126,8 +129,13 @@ public class ExtSettings {
      public static final BoolSetting SHOW_SYSTEM_PROCESS_CRASH_NOTIFICATIONS = new BoolSetting(
              Setting.Scope.GLOBAL, Settings.Global.SHOW_SYSTEM_PROCESS_CRASH_NOTIFICATIONS, false);
  
@@ -121,7 +120,7 @@ index aed9344..ca6e1fe 100644
  
      public static final BoolSetting ALLOW_CLIPBOARD_READ_BY_DEFAULT = new BoolSetting(
              Setting.Scope.GLOBAL, Settings.Global.ALLOW_CLIPBOARD_READ_BY_DEFAULT,
-@@ -159,4 +167,24 @@ public class ExtSettings {
+@@ -146,4 +154,24 @@ public class ExtSettings {
      public static Function<Context, String> defaultString(@StringRes int res) {
          return ctx -> ctx.getString(res);
      }

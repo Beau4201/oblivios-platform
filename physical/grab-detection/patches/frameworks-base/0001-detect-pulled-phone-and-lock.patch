@@ -30,10 +30,10 @@ Squash of former patches:
  create mode 100644 services/core/java/com/android/server/grab/GrabDetector.java
 
 diff --git a/core/java/android/ext/settings/ExtSettings.java b/core/java/android/ext/settings/ExtSettings.java
-index b0eb63aa..f53ff8e0 100644
+index e4339c711..8b19c5e7b 100644
 --- a/core/java/android/ext/settings/ExtSettings.java
 +++ b/core/java/android/ext/settings/ExtSettings.java
-@@ -35,6 +35,35 @@ public class ExtSettings {
+@@ -36,6 +36,35 @@ public class ExtSettings {
              // default value: 18 hours
              (int) TimeUnit.HOURS.toMillis(18));
  
@@ -70,10 +70,10 @@ index b0eb63aa..f53ff8e0 100644
              Setting.Scope.PER_USER, Settings.Secure.SCREENSHOT_TIMESTAMP_EXIF, false);
  
 diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
-index 99595a9d..385eb08d 100644
+index 2d9213500..13378f303 100644
 --- a/core/java/android/provider/Settings.java
 +++ b/core/java/android/provider/Settings.java
-@@ -14457,6 +14457,57 @@ public final class Settings {
+@@ -14449,6 +14449,57 @@ public final class Settings {
          @Protected(readWrite = KnownSystemPackage.SETTINGS)
          public static final String AUTO_REBOOT_TIMEOUT = "settings_reboot_after_timeout";
  
@@ -128,14 +128,14 @@ index 99595a9d..385eb08d 100644
 +         */
 +        public static final String GRAB_DETECTION_TRIGGERED = "grab_detection_triggered";
 +
-         /** @hide */
+         @Hide
          @Protected(restrictReads = false, readWrite = KnownSystemPackage.SETTINGS)
          public static final String GNSS_SUPL = "force_disable_supl"; // historical name
 diff --git a/packages/SystemUI/res-keyguard/values/strings.xml b/packages/SystemUI/res-keyguard/values/strings.xml
-index 9efbb587..4c0adc67 100644
+index 6a553cae3..1001efd4b 100644
 --- a/packages/SystemUI/res-keyguard/values/strings.xml
 +++ b/packages/SystemUI/res-keyguard/values/strings.xml
-@@ -200,6 +200,9 @@
+@@ -204,6 +204,9 @@
  
      <!-- Message shown for pin/pattern/password when we are on bouncer after user triggered lockdown.  [CHAR LIMIT=70] -->
      <string name="kg_prompt_after_user_lockdown_pin">PIN is required after lockdown</string>
@@ -146,7 +146,7 @@ index 9efbb587..4c0adc67 100644
      <!-- Message shown for pin/pattern/password when we are on bouncer after user triggered lockdown.  [CHAR LIMIT=70] -->
      <string name="kg_prompt_after_user_lockdown_password">Password is required after lockdown</string>
 diff --git a/packages/SystemUI/src/com/android/systemui/bouncer/domain/interactor/BouncerMessageInteractor.kt b/packages/SystemUI/src/com/android/systemui/bouncer/domain/interactor/BouncerMessageInteractor.kt
-index 125f0563..877015c3 100644
+index 6209b6df8..2d0e14696 100644
 --- a/packages/SystemUI/src/com/android/systemui/bouncer/domain/interactor/BouncerMessageInteractor.kt
 +++ b/packages/SystemUI/src/com/android/systemui/bouncer/domain/interactor/BouncerMessageInteractor.kt
 @@ -20,6 +20,7 @@ import android.content.res.Resources
@@ -183,7 +183,7 @@ index 125f0563..877015c3 100644
      private val kumCallback =
          object : KeyguardUpdateMonitorCallback() {
              override fun onBiometricAuthFailed(biometricSourceType: BiometricSourceType?) {
-@@ -323,6 +329,9 @@ constructor(
+@@ -320,6 +326,9 @@ constructor(
                              isFingerprintAuthCurrentlyAllowedOnBouncer,
                          )
                          .toMessage()
@@ -194,10 +194,10 @@ index 125f0563..877015c3 100644
                      BouncerMessageStrings.authRequiredAfterUserLockdown(
                              currentSecurityMode.toAuthModel()
 diff --git a/packages/SystemUI/src/com/android/systemui/bouncer/shared/model/BouncerMessageStrings.kt b/packages/SystemUI/src/com/android/systemui/bouncer/shared/model/BouncerMessageStrings.kt
-index 9fbf081e..daf23be8 100644
+index 0abe278c5..f838c3a58 100644
 --- a/packages/SystemUI/src/com/android/systemui/bouncer/shared/model/BouncerMessageStrings.kt
 +++ b/packages/SystemUI/src/com/android/systemui/bouncer/shared/model/BouncerMessageStrings.kt
-@@ -248,6 +248,15 @@ object BouncerMessageStrings {
+@@ -241,6 +241,15 @@ object BouncerMessageStrings {
          }
      }
  
@@ -214,7 +214,7 @@ index 9fbf081e..daf23be8 100644
          securityMode: AuthenticationMethodModel
      ): BouncerMessagePair {
 diff --git a/packages/SystemUI/tests/utils/src/com/android/systemui/bouncer/domain/interactor/BouncerMessageInteractorKosmos.kt b/packages/SystemUI/tests/utils/src/com/android/systemui/bouncer/domain/interactor/BouncerMessageInteractorKosmos.kt
-index 6429aac7..ba7fa810 100644
+index 6429aac75..ba7fa8107 100644
 --- a/packages/SystemUI/tests/utils/src/com/android/systemui/bouncer/domain/interactor/BouncerMessageInteractorKosmos.kt
 +++ b/packages/SystemUI/tests/utils/src/com/android/systemui/bouncer/domain/interactor/BouncerMessageInteractorKosmos.kt
 @@ -31,6 +31,7 @@ import com.android.systemui.kosmos.backgroundScope
@@ -235,7 +235,7 @@ index 6429aac7..ba7fa810 100644
  val Kosmos.countDownTimerUtil by Fixture { mock<CountDownTimerUtil>() }
 diff --git a/services/core/java/com/android/server/grab/GrabDetectionService.java b/services/core/java/com/android/server/grab/GrabDetectionService.java
 new file mode 100644
-index 00000000..ff9da147
+index 000000000..ff9da1476
 --- /dev/null
 +++ b/services/core/java/com/android/server/grab/GrabDetectionService.java
 @@ -0,0 +1,363 @@
@@ -604,7 +604,7 @@ index 00000000..ff9da147
 +}
 diff --git a/services/core/java/com/android/server/grab/GrabDetector.java b/services/core/java/com/android/server/grab/GrabDetector.java
 new file mode 100644
-index 00000000..8bbb236d
+index 000000000..8bbb236da
 --- /dev/null
 +++ b/services/core/java/com/android/server/grab/GrabDetector.java
 @@ -0,0 +1,195 @@
@@ -804,10 +804,10 @@ index 00000000..8bbb236d
 +    }
 +}
 diff --git a/services/core/java/com/android/server/policy/keyguard/KeyguardServiceDelegate.java b/services/core/java/com/android/server/policy/keyguard/KeyguardServiceDelegate.java
-index 81c072be..e139d30a 100644
+index 74698ccd5..9a43c648d 100644
 --- a/services/core/java/com/android/server/policy/keyguard/KeyguardServiceDelegate.java
 +++ b/services/core/java/com/android/server/policy/keyguard/KeyguardServiceDelegate.java
-@@ -46,6 +46,7 @@ import com.android.internal.policy.IKeyguardStateCallback;
+@@ -47,6 +47,7 @@ import com.android.internal.policy.IKeyguardStateCallback;
  import com.android.internal.policy.KeyguardState;
  import com.android.internal.widget.LockPatternUtils;
  import com.android.server.LocalServices;
@@ -815,7 +815,7 @@ index 81c072be..e139d30a 100644
  import com.android.server.wm.EventLogTags;
  
  import java.io.PrintWriter;
-@@ -226,6 +227,12 @@ public class KeyguardServiceDelegate {
+@@ -237,6 +238,12 @@ public class KeyguardServiceDelegate {
  
          AutoReboot.onKeyguardShowingStateChanged(mContext, showing, userId);
  
@@ -829,18 +829,18 @@ index 81c072be..e139d30a 100644
          try {
              UsbPortSecurityHooks.onKeyguardShowingStateChanged(mContext, showing, userId);
 diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
-index 59fe56bc..c03e3d80 100644
+index 6d630f481..6c39ac452 100644
 --- a/services/java/com/android/server/SystemServer.java
 +++ b/services/java/com/android/server/SystemServer.java
-@@ -185,6 +185,7 @@ import com.android.server.emergency.EmergencyAffordanceService;
+@@ -186,6 +186,7 @@ import com.android.server.emergency.EmergencyAffordanceService;
  import com.android.server.files.FileService;
- import com.android.server.flags.FeatureFlagsService;
+ import com.android.server.gesture.GestureIntentService;
  import com.android.server.gpu.GpuService;
 +import com.android.server.grab.GrabDetectionService;
  import com.android.server.grammaticalinflection.GrammaticalInflectionService;
  import com.android.server.graphics.fonts.FontManagerService;
  import com.android.server.hdmi.HdmiControlService;
-@@ -2628,6 +2629,9 @@ public final class SystemServer implements Dumpable {
+@@ -2668,6 +2669,9 @@ public final class SystemServer implements Dumpable {
                  mSystemServiceManager.startService(GestureLauncherService.class);
                  t.traceEnd();
              }
@@ -850,3 +850,6 @@ index 59fe56bc..c03e3d80 100644
              t.traceBegin("StartSensorNotification");
              mSystemServiceManager.startService(SensorNotificationService.class);
              t.traceEnd();
+-- 
+2.47.3
+

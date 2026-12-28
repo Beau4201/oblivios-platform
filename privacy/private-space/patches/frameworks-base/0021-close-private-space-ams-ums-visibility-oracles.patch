@@ -11,10 +11,10 @@ Subject: [PATCH 21/22] close remaining private space visibility oracles in AMS
  3 files changed, 33 insertions(+), 3 deletions(-)
 
 diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
-index a514276..0645fe9 100644
+index e18e44dd2..6afbb9cfe 100644
 --- a/services/core/java/com/android/server/am/ActivityManagerService.java
 +++ b/services/core/java/com/android/server/am/ActivityManagerService.java
-@@ -17488,12 +17488,22 @@ public class ActivityManagerService extends IActivityManager.Stub
+@@ -18237,12 +18237,22 @@ public class ActivityManagerService extends IActivityManager.Stub
  
      @Override
      public boolean isUserRunning(int userId, int flags) {
@@ -40,10 +40,10 @@ index a514276..0645fe9 100644
              Slog.w(TAG, msg);
              throw new SecurityException(msg);
 diff --git a/services/core/java/com/android/server/pm/UserManagerInternal.java b/services/core/java/com/android/server/pm/UserManagerInternal.java
-index 4bf3e16..f5647a1 100644
+index ac9b77e69..ef6b9dae4 100644
 --- a/services/core/java/com/android/server/pm/UserManagerInternal.java
 +++ b/services/core/java/com/android/server/pm/UserManagerInternal.java
-@@ -694,6 +694,12 @@ public abstract class UserManagerInternal {
+@@ -785,6 +785,12 @@ public abstract class UserManagerInternal {
       */
      public abstract void setDeviceOwnerUserId(@CanBeNULL @UserIdInt int userId);
  
@@ -57,10 +57,10 @@ index 4bf3e16..f5647a1 100644
       * Checks whether to show a notification for sounds (e.g., alarms, timers, etc.) from background
       * users.
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index ab8aa66..c7b5ec4 100644
+index f0fe763ca..cd7bb8196 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -2575,6 +2575,7 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2868,6 +2868,7 @@ public class UserManagerService extends IUserManager.Stub {
       */
      private void ensureCanModifyQuietMode(String callingPackage, int callingUid,
              @UserIdInt int targetUserId, boolean startIntent, boolean dontAskCredential) {
@@ -68,7 +68,7 @@ index ab8aa66..c7b5ec4 100644
          verifyCallingPackage(callingPackage, callingUid);
  
          if (hasManageUsersPermission()) {
-@@ -2588,7 +2589,10 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2881,7 +2882,10 @@ public class UserManagerService extends IUserManager.Stub {
              throw new SecurityException("MANAGE_USERS permission is required to disable quiet "
                      + "mode without credentials.");
          }
@@ -80,8 +80,8 @@ index ab8aa66..c7b5ec4 100644
              throw new SecurityException("MANAGE_USERS permission is required to modify quiet mode "
                      + "for a different profile group.");
          }
-@@ -9716,6 +9720,16 @@ public class UserManagerService extends IUserManager.Stub {
-             }
+@@ -10169,6 +10173,16 @@ public class UserManagerService extends IUserManager.Stub {
+             return targetUserId;
          }
  
 +        @Override
@@ -96,6 +96,7 @@ index ab8aa66..c7b5ec4 100644
 +
      } // class LocalService
  
-     /**
+     // =========================================================================
 -- 
 2.47.3
+

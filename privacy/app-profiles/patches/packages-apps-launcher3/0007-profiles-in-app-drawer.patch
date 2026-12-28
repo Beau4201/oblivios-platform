@@ -14,18 +14,18 @@ Same pattern: none; the recents and taskbar badge read the same AppProfiles.prof
  1 file changed, 4 insertions(+), 1 deletion(-)
 
 diff --git a/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java b/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java
-index b800413..f658a1b 100644
+index a974385..b37d628 100644
 --- a/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java
 +++ b/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java
-@@ -80,6 +80,7 @@ import com.android.launcher3.allapps.BaseAllAppsAdapter.AdapterItem;
- import com.android.launcher3.allapps.search.AllAppsSearchUiDelegate;
+@@ -79,6 +79,7 @@ import com.android.launcher3.allapps.search.AllAppsSearchUiDelegate;
+ import com.android.launcher3.allapps.search.FloatingSearchInputView;
  import com.android.launcher3.allapps.search.SearchAdapterProvider;
  import com.android.launcher3.allapps.search.SearchSessionManager;
 +import com.android.launcher3.appprofiles.AppProfiles;
- import com.android.launcher3.config.FeatureFlags;
  import com.android.launcher3.keyboard.FocusedItemDecorator;
  import com.android.launcher3.keyboard.ViewGroupFocusHelper;
-@@ -131,8 +132,10 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
+ import com.android.launcher3.model.StringCache;
+@@ -130,8 +131,10 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
  
      protected final T mActivityContext;
      protected final List<AdapterHolder> mAH;

@@ -13,37 +13,45 @@ PRODUCT_PACKAGES would collide on /product/media/bootanimation.zip.
 Drop the upstream package from the product list and from the generic
 filesystem module list.
 ---
- target/product/base_product.mk    | 4 +++-
+ target/product/base_product.mk    | 5 ++++-
  target/product/generic/Android.bp | 1 -
- 2 files changed, 3 insertions(+), 2 deletions(-)
+ 2 files changed, 4 insertions(+), 2 deletions(-)
 
 diff --git a/target/product/base_product.mk b/target/product/base_product.mk
+index 33ecb30..5b12c59 100644
 --- a/target/product/base_product.mk
 +++ b/target/product/base_product.mk
-@@ -15,8 +15,10 @@
+@@ -15,6 +15,10 @@
  #
  
  # Base modules and settings for the product partition.
 +# ObliviOS: bootanimation_zip (upstream GrapheneOS logo animation) is not shipped. ObliviOS
 +# installs its own trimmed Ink Press boot and shutdown archives under /product/media/ via
 +# vendor/oblivios/bootanimation (ADR-450).
++
+ #
+ # When adding a module to this block, you must also add it to the deps of the
+ # `product_image_defaults` module in target/product/generic/Android.bp.
+@@ -22,7 +26,6 @@
+ #
+ # LINT.IfChange
  PRODUCT_PACKAGES += \
 -    bootanimation_zip \
      build_flag_product \
      fs_config_dirs_product \
      fs_config_files_product \
 diff --git a/target/product/generic/Android.bp b/target/product/generic/Android.bp
-index 413a9e6..8a4ba42 100644
+index 3b5af8d..52b3a8e 100644
 --- a/target/product/generic/Android.bp
 +++ b/target/product/generic/Android.bp
-@@ -433,7 +433,6 @@ android_filesystem_defaults {
+@@ -432,7 +432,6 @@ android_filesystem_defaults {
          ///////////////////////////////////////////
- 
-         // Base modules and settings for the product partition.
+         // base_product
+         ///////////////////////////////////////////
 -        "bootanimation_zip",
          "build_flag_product",
          "fs_config_dirs_product",
          "fs_config_files_product",
 -- 
-2.56.0
+2.47.3
 

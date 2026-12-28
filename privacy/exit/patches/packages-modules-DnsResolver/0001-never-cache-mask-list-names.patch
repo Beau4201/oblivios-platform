@@ -28,10 +28,10 @@ empty, so the cache stays as it is.
  create mode 100644 ExitMaskList.h
 
 diff --git a/Android.bp b/Android.bp
-index 6ad4fa4..0a40e58 100644
+index 81be9b4..3c1c993 100644
 --- a/Android.bp
 +++ b/Android.bp
-@@ -286,6 +286,7 @@ cc_library {
+@@ -314,6 +314,7 @@ cc_library {
          "DnsTlsSessionCache.cpp",
          "DnsTlsSocket.cpp",
          "Experiments.cpp",
@@ -288,18 +288,18 @@ index 0000000..3f68719
 +
 +}  // namespace android::net
 diff --git a/res_cache.cpp b/res_cache.cpp
-index 85a01eb..55c7cde 100644
+index 0d3c402..bcad926 100644
 --- a/res_cache.cpp
 +++ b/res_cache.cpp
-@@ -60,6 +60,7 @@
+@@ -61,6 +61,7 @@
  #include <server_configurable_flags/get_flags.h>
  
  #include "DnsStats.h"
 +#include "ExitMaskList.h"
  #include "Experiments.h"
+ #include "PrivateDnsCommon.h"
  #include "res_comp.h"
- #include "res_debug.h"
-@@ -1238,6 +1239,28 @@ static void _cache_remove_expired(Cache* cache) {
+@@ -1247,6 +1248,28 @@ static void _cache_remove_expired(Cache* cache) {
  // Get a NetConfig associated with a network, or nullptr if not found.
  static NetConfig* find_netconfig_locked(unsigned netid) REQUIRES(cache_mutex);
  
@@ -325,10 +325,10 @@ index 85a01eb..55c7cde 100644
 +
 +}  // namespace
 +
- ResolvCacheStatus resolv_cache_lookup(unsigned netid, span<const uint8_t> query,
+ ResolvCacheStatus resolv_cache_lookup(unsigned netid, unsigned configId, span<const uint8_t> query,
                                        span<uint8_t> answer, int* answerlen, uint32_t flags) {
      // Skip cache lookup, return RESOLV_CACHE_NOTFOUND directly so that it is
-@@ -1249,6 +1272,8 @@ ResolvCacheStatus resolv_cache_lookup(unsigned netid, span<const uint8_t> query,
+@@ -1258,6 +1281,8 @@ ResolvCacheStatus resolv_cache_lookup(unsigned netid, unsigned configId, span<co
      if (flags & (ANDROID_RESOLV_NO_CACHE_LOOKUP | ANDROID_RESOLV_NO_CACHE_STORE)) {
          return flags & ANDROID_RESOLV_NO_CACHE_STORE ? RESOLV_CACHE_SKIP : RESOLV_CACHE_NOTFOUND;
      }
@@ -337,7 +337,7 @@ index 85a01eb..55c7cde 100644
      Entry key;
      Entry** lookup;
      Entry* e;
-@@ -1351,6 +1376,9 @@ int resolv_cache_add(unsigned netid, span<const uint8_t> query, span<const uint8
+@@ -1362,6 +1387,9 @@ int resolv_cache_add(unsigned netid, unsigned configId, span<const uint8_t> quer
          return -EINVAL;
      }
  
@@ -346,7 +346,7 @@ index 85a01eb..55c7cde 100644
 +
      std::lock_guard guard(cache_mutex);
  
-     cache = find_named_cache_locked(netid);
+     cache = find_named_cache_locked(netid, configId);
 -- 
-2.56.0
+2.47.3
 

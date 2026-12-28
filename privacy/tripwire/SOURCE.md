@@ -710,3 +710,10 @@ reaches the service, the providers or the clipboard code. Open after the reading
 `TW3-REV-35` to `-41`, none with a fix. Limits of `-30`: a delete of a folder that holds the photo deletes it, and after a
 rename or move of that folder the photo is listed and the switch does not remove it (`TW3-REV-37`); before MediaProvider has answered once, the storage provider knows no path and the photo answers by
 its id. Limit of `-31`: two threads may finish out of order, until the next ask.
+
+## People provider off (ADR-550, `REB-20`)
+
+`build-release/0001`, written on `2026121600`: `android.provider.enable_people_contract` is `DISABLED` under `cp4a`.
+Upstream's maintenance job of `ContactsProvider` reads the real numbers and addresses and asks every people directory
+app with `READ_CONTACTS` about them, a served app included. The manifest keeps the provider and the job service behind
+this flag. `git am` applies it; not built, and the manifest of a build without them was not read.

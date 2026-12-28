@@ -13,17 +13,17 @@ Same pattern: the other array method of the policy mock is stubbed.
  1 file changed, 1 insertion(+)
 
 diff --git a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java
-index 1826409..4681bb5 100644
+index 0de3e72bf..79a86998e 100644
 --- a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java
-@@ -156,6 +156,7 @@ public class AccessibilityWindowManagerTest {
+@@ -166,6 +166,7 @@ public class AccessibilityWindowManagerTest {
          MockitoAnnotations.initMocks(this);
          // ObliviOS (ADR-462): no Private Space on this device
          when(mMockA11ySecurityPolicy.getPrivateSpaceUserIds(anyInt())).thenReturn(new int[0]);
 +        when(mMockA11ySecurityPolicy.getBlockedPrivateSpaceUserIdsLocked()).thenReturn(new int[0]);
          when(mMockA11yUserManager.getCurrentUserIdLocked()).thenReturn(USER_SYSTEM_ID);
-         when(mMockA11ySecurityPolicy.resolveCallingUserIdEnforcingPermissionsLocked(
-                 USER_PROFILE)).thenReturn(USER_PROFILE_PARENT);
+         when(mMockA11yUserManager.getUserAssignedToDisplayLocked(anyInt()))
+                 .thenReturn(USER_SYSTEM_ID);
 -- 
 2.47.3
 

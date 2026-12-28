@@ -5,71 +5,100 @@ Subject: [PATCH] tripwire: answer a clipboard probe as the decoy read does
  (TW2-REV-12)
 
 ---
- .../server/clipboard/ClipboardService.java    | 38 +++++++++----------
- 1 file changed, 19 insertions(+), 19 deletions(-)
+ .../server/clipboard/ClipboardService.java    | 56 +++++++++----------
+ 1 file changed, 28 insertions(+), 28 deletions(-)
 
 diff --git a/services/core/java/com/android/server/clipboard/ClipboardService.java b/services/core/java/com/android/server/clipboard/ClipboardService.java
-index 2fa97ed..d8a70a9 100644
+index 879881382..a795d7841 100644
 --- a/services/core/java/com/android/server/clipboard/ClipboardService.java
 +++ b/services/core/java/com/android/server/clipboard/ClipboardService.java
-@@ -751,7 +751,7 @@ public class ClipboardService extends SystemService {
-                         isDefaultIme);
-                 notifyTextClassifierLocked(clipboard, pkg, intendingUid);
+@@ -561,12 +561,12 @@ public class ClipboardService extends SystemService {
+     }
+ 
+     /**
+-     * To handle the difference between userId and intendingUserId, uid and intendingUid.
++     * To handle the difference between userId and intendingUserId, uid and callingUid.
+      *
+      * userId means that comes from the calling side and should be validated by
+      * ActivityManagerInternal.handleIncomingUser.
+      * After validation of ActivityManagerInternal.handleIncomingUser, the userId is called
+-     * 'intendingUserId' and the uid is called 'intendingUid'.
++     * 'intendingUserId' and the uid is called 'callingUid'.
+      */
+     private class ClipboardImpl extends IClipboard.Stub {
+ 
+@@ -868,7 +868,7 @@ public class ClipboardService extends SystemService {
+                         clipAccessSourceFlags);
+                 notifyTextClassifierLocked(clipboard, callingPackage, callingUid);
                  if (clipboard.primaryClip != null) {
--                    noteTripwireClipboard(intendingUid, pkg, false);
-+                    noteTripwireClipboard(intendingUid, pkg);
+-                    noteTripwireClipboard(callingUid, callingPackage, false);
++                    noteTripwireClipboard(callingUid, callingPackage);
                      scheduleWriteClipDataStatsLocked(clipboard.primaryClip,
-                             clipboard.primaryClipUid, intendingUid, wasAccessShown,
-                             isUserInitiated);
-@@ -782,12 +782,11 @@ public class ClipboardService extends SystemService {
+                             clipboard.primaryClipUid, callingUid, wasAccessShown, isUserInitiated);
+                     scheduleAutoClear(intendingUserId, callingUid, intendingDeviceId,
+@@ -910,12 +910,11 @@ public class ClipboardService extends SystemService {
                      false /* shouldNoteOp */,
                      isDefaultIme);
              if (!accessAllowed) {
 -                // ObliviOS (ADR-449, TW-01): record background/unfocused metadata probes; foreground
 -                // TextView paste-toolbar checks pass clipboardAccessAllowed and stay uncounted here.
 -                if (intendingDeviceId != DEVICE_ID_INVALID) {
--                    noteTripwireClipboard(intendingUid, callingPackage, true);
+-                    noteTripwireClipboard(callingUid, callingPackage, true);
 -                }
 -                return null;
 +                // ObliviOS (ADR-449, ADR-471): the probe is counted and a served app gets the
 +                // description of the clip that getPrimaryClip gives it. A focused field passes above.
 +                final ClipData tripwireDecoy = intendingDeviceId != DEVICE_ID_INVALID
-+                        ? tripwireDeniedRead(intendingUid, callingPackage) : null;
++                        ? tripwireDeniedRead(callingUid, callingPackage) : null;
 +                return tripwireDecoy == null ? null : tripwireDecoy.getDescription();
              }
              if (isDeviceLocked(intendingUserId, deviceId)) {
                  return null;
-@@ -815,11 +814,9 @@ public class ClipboardService extends SystemService {
+@@ -961,11 +960,9 @@ public class ClipboardService extends SystemService {
                      intendingDeviceId,
                      false);
              if (!accessAllowed) {
 -                // ObliviOS (ADR-449, TW-01): record background/unfocused presence probes.
 -                if (intendingDeviceId != DEVICE_ID_INVALID) {
--                    noteTripwireClipboard(intendingUid, callingPackage, true);
+-                    noteTripwireClipboard(callingUid, callingPackage, true);
 -                }
 -                return false;
 +                // ObliviOS (ADR-449, ADR-471): the probe is counted; true when a decoy is served.
 +                return intendingDeviceId != DEVICE_ID_INVALID
-+                        && tripwireDeniedRead(intendingUid, callingPackage) != null;
++                        && tripwireDeniedRead(callingUid, callingPackage) != null;
              }
              if (isDeviceLocked(intendingUserId, deviceId)) {
                  return false;
-@@ -900,8 +897,12 @@ public class ClipboardService extends SystemService {
-                             intendingUserId,
-                             intendingDeviceId,
-                             false /* shouldNoteOp */,
--                            isDefaultIme)
+@@ -1057,15 +1054,19 @@ public class ClipboardService extends SystemService {
+             final int intendingDeviceId = getIntendingDeviceId(deviceId, callingUid);
+             final boolean isDefaultIme = isDefaultIme(intendingUserId, callingPackage);
+             if (!clipboardAccessAllowed(
+-                    AppOpsManager.OP_READ_CLIPBOARD,
+-                    callingPackage,
+-                    attributionTag,
+-                    callingUid,
+-                    intendingUserId,
+-                    intendingDeviceId,
+-                    false /* shouldNoteOp */,
+-                    isDefaultIme)
 -                    || isDeviceLocked(intendingUserId, deviceId)) {
++                            AppOpsManager.OP_READ_CLIPBOARD,
++                            callingPackage,
++                            attributionTag,
++                            callingUid,
++                            intendingUserId,
++                            intendingDeviceId,
++                            false /* shouldNoteOp */,
 +                            isDefaultIme)) {
 +                // ObliviOS (ADR-471): as hasPrimaryClip.
 +                return intendingDeviceId != DEVICE_ID_INVALID
-+                        && tripwireDeniedRead(intendingUid, callingPackage) != null;
++                        && tripwireDeniedRead(callingUid, callingPackage) != null;
 +            }
 +            if (isDeviceLocked(intendingUserId, deviceId)) {
                  return false;
              }
              final boolean readAllowedForPackage = mAccess.clipboardReadAllowedForPackage(
-@@ -1976,17 +1977,16 @@ public class ClipboardService extends SystemService {
+@@ -2292,17 +2293,16 @@ public class ClipboardService extends SystemService {
          return text == null ? null : ClipData.newPlainText(null, text);
      }
  

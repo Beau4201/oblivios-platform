@@ -45,10 +45,10 @@ also when the keyboard changes its touch flag meanwhile.
  7 files changed, 262 insertions(+), 13 deletions(-)
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
-index caf431f..ad99269 100644
+index c5e605239..56a70e6aa 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilitySecurityPolicy.java
-@@ -586,7 +586,11 @@ public class AccessibilitySecurityPolicy {
+@@ -608,7 +608,11 @@ public class AccessibilitySecurityPolicy {
       */
      boolean isPrivateSpaceWindowBlockedLocked(int windowId) {
          final int owner = mAccessibilityWindowManager.getPrivateSpaceOwnerOfWindowLocked(windowId);
@@ -61,7 +61,7 @@ index caf431f..ad99269 100644
      }
  
      /** ObliviOS (PS-16): the event comes from a blocked Private Space, by its window or by its sender. */
-@@ -595,7 +599,9 @@ public class AccessibilitySecurityPolicy {
+@@ -617,7 +621,9 @@ public class AccessibilitySecurityPolicy {
          // the system forwards is still the space's. The sender's own user is asked only for an
          // app: the system sends as user 0 for events it makes itself, and NotificationAttentionHelper
          // keeps the notifications of a space out of this path (see 0011).
@@ -73,10 +73,10 @@ index caf431f..ad99269 100644
          }
          return Binder.getCallingUid() != Process.SYSTEM_UID
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
-index e5f0d4b..31b84b8 100644
+index 88e2ac647..fa5f8a0e8 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityWindowManager.java
-@@ -140,6 +140,10 @@ public class AccessibilityWindowManager {
+@@ -157,6 +157,10 @@ public class AccessibilityWindowManager {
       */
      private final SparseArray<IBinder> mWindowIdMap = new SparseArray<>();
  
@@ -87,7 +87,7 @@ index e5f0d4b..31b84b8 100644
      /**
       * ObliviOS (PS-16): window id to the user that owns the window, for windows of a Private Space
       * only. The connection of a window is stored under the parent user, so the owner is kept here.
-@@ -980,6 +984,11 @@ public class AccessibilityWindowManager {
+@@ -1099,6 +1103,11 @@ public class AccessibilityWindowManager {
                          && mWindowManagerInternal.isWindowOfUsers(window.token, blocked)) {
                      continue;
                  }
@@ -99,7 +99,7 @@ index e5f0d4b..31b84b8 100644
                  kept.add(window);
              }
              return kept;
-@@ -1370,6 +1379,8 @@ public class AccessibilityWindowManager {
+@@ -1567,6 +1576,8 @@ public class AccessibilityWindowManager {
          final int displayId = mWindowManagerInternal.getDisplayIdForWindow(token);
          // ObliviOS (PS-16): the user the window manager shows the window for, read outside mLock
          final int wmOwnerUserId = mWindowManagerInternal.getWindowOwnerUserId(token);
@@ -108,7 +108,7 @@ index e5f0d4b..31b84b8 100644
          // ObliviOS (ADR-462): the space the window manager's own test (shown for, owning app, task,
          // Exit app) makes this window a window of, read outside mLock like wmOwnerUserId
          final int wmSpaceUserId = getPrivateSpaceUserOfWindowToken(token);
-@@ -1387,6 +1398,9 @@ public class AccessibilityWindowManager {
+@@ -1583,6 +1594,9 @@ public class AccessibilityWindowManager {
                      Binder.getCallingPid());
  
              windowId = sNextWindowId++;
@@ -118,7 +118,7 @@ index e5f0d4b..31b84b8 100644
              // ObliviOS (PS-16): the owner is the user the window manager shows the window for, or the
              // caller's own user, never the resolved parent; a window is a space's if either is
              final int ownerUserId = wmSpaceUserId != UserHandle.USER_NULL ? wmSpaceUserId
-@@ -1586,6 +1600,31 @@ public class AccessibilityWindowManager {
+@@ -1786,6 +1800,31 @@ public class AccessibilityWindowManager {
                  UserHandle.USER_NULL);
      }
  
@@ -150,19 +150,19 @@ index e5f0d4b..31b84b8 100644
      /**
       * ObliviOS (ADR-462, PS-REV-62): remembers that {@code overlay} was attached to {@code windowId}.
       * The service connection keeps the overlay in its own list and releases it when it goes.
-@@ -1642,6 +1681,7 @@ public class AccessibilityWindowManager {
+@@ -1844,6 +1883,7 @@ public class AccessibilityWindowManager {
      private void onAccessibilityInteractionConnectionRemovedLocked(
-             int windowId, @Nullable IBinder binder) {
+             @UserIdInt int userId, int windowId, @Nullable IBinder binder) {
          mPrivateSpaceWindowOwners.delete(windowId);
 +        mKeyboardWindowUids.delete(windowId);
          // ObliviOS (ADR-462, PS-REV-62): the connection of the service still releases its overlays
          mWindowOverlays.delete(windowId);
          // Active window will not update, if windows callback is unregistered.
 diff --git a/services/core/java/com/android/server/wm/DisplayContent.java b/services/core/java/com/android/server/wm/DisplayContent.java
-index c55085d..2ae608c 100644
+index 3971bc4fd..d8f980455 100644
 --- a/services/core/java/com/android/server/wm/DisplayContent.java
 +++ b/services/core/java/com/android/server/wm/DisplayContent.java
-@@ -4924,6 +4924,9 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+@@ -5147,6 +5147,9 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
       * target was set.
       */
      boolean refreshImeSecureFlag(Transaction t) {
@@ -173,10 +173,10 @@ index c55085d..2ae608c 100644
          return mImeContainer.setCanScreenshot(t, canScreenshot);
      }
 diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-index 18489c6..d9668b8 100644
+index 874815ed5..957bb0edc 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
-@@ -1196,6 +1196,19 @@ public abstract class WindowManagerInternal {
+@@ -1246,6 +1246,19 @@ public abstract class WindowManagerInternal {
      public void setPrivateSpaceVisibilityChangedCallback(@Nullable Runnable callback) {
      }
  
@@ -197,10 +197,10 @@ index 18489c6..d9668b8 100644
       * ObliviOS (ADR-462): lock-free snapshot of whether any Private Space (or secure
       * SpaceActivity) window is currently visible, updated synchronously with window visibility.
 diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
-index 90477e1..d468f42 100644
+index c1acea960..0f7e787ad 100644
 --- a/services/core/java/com/android/server/wm/WindowManagerService.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerService.java
-@@ -703,6 +703,10 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -714,6 +714,10 @@ public class WindowManagerService extends IWindowManager.Stub
      /** ObliviOS (PS-25): fail-closed until AccessibilityManagerService reports toggle state. */
      private boolean mPrivateSpaceAccessibilityClosed = true;
      private volatile Runnable mPrivateSpaceVisibilityChangedCallback;
@@ -211,7 +211,7 @@ index 90477e1..d468f42 100644
  
      /**
       * In some cases (e.g. when {@link R.bool.config_reverseDefaultRotation} has value
-@@ -2320,9 +2324,7 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -2379,9 +2383,7 @@ public class WindowManagerService extends IWindowManager.Stub
                  || baseType == TYPE_ACCESSIBILITY_OVERLAY) {
              return false;
          }
@@ -222,7 +222,7 @@ index 90477e1..d468f42 100644
              return true;
          }
          final Task task = win.getTask();
-@@ -2754,7 +2756,10 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -2830,7 +2832,10 @@ public class WindowManagerService extends IWindowManager.Stub
                      win.mActivityRecord.checkKeyguardFlagsChanged();
                  }
  
@@ -234,7 +234,7 @@ index 90477e1..d468f42 100644
                      updateNonSystemOverlayWindowsVisibilityIfNeeded(
                              win, win.mWinAnimator.getShown());
                  }
-@@ -9598,10 +9603,29 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -9932,10 +9937,29 @@ public class WindowManagerService extends IWindowManager.Stub
                  }
                  displayContent.forAllWindows(w -> {
                      final SurfaceControl surface = w.getSurfaceControl();
@@ -265,7 +265,7 @@ index 90477e1..d468f42 100644
              }
              return copies.toArray(new SurfaceControl[0]);
          }
-@@ -9652,8 +9676,6 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -9986,8 +10010,6 @@ public class WindowManagerService extends IWindowManager.Stub
  
          // A window belongs to a user by whom it is shown, by its app and by its task:
          // a starting window or a dialog of the system inside a space task counts too.
@@ -274,7 +274,7 @@ index 90477e1..d468f42 100644
          private boolean isWindowOfUsers(WindowState w, int[] userIds) {
              final Task task = w.getTask();
              if (ArrayUtils.contains(userIds, w.mShowUserId)
-@@ -9661,10 +9683,28 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -9995,10 +10017,28 @@ public class WindowManagerService extends IWindowManager.Stub
                      || (task != null && ArrayUtils.contains(userIds, task.mUserId))) {
                  return true;
              }
@@ -307,7 +307,7 @@ index 90477e1..d468f42 100644
          }
  
          @Override
-@@ -9888,7 +9928,86 @@ public class WindowManagerService extends IWindowManager.Stub
+@@ -10227,7 +10267,86 @@ public class WindowManagerService extends IWindowManager.Stub
          return mHasHdrSupport && hasWideColorGamutSupport();
      }
  
@@ -395,10 +395,10 @@ index 90477e1..d468f42 100644
          // third-party accessibility overlays are hidden synchronously while Private Space is shown.
          final boolean wasPrivateSpaceVisible = !mVisiblePrivateSpaceWindows.isEmpty();
 diff --git a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java
-index 4681bb5..6b56e01 100644
+index 79a86998e..bb71ebb87 100644
 --- a/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java
 +++ b/services/tests/servicestests/src/com/android/server/accessibility/AccessibilityWindowManagerTest.java
-@@ -1281,6 +1281,27 @@ public class AccessibilityWindowManagerTest {
+@@ -1442,6 +1442,27 @@ public class AccessibilityWindowManagerTest {
          return windowsForAccessibilityCallbacksCaptor.getValue();
      }
  
@@ -427,10 +427,10 @@ index 4681bb5..6b56e01 100644
              int userId) throws RemoteException {
          final IWindow mockWindowToken = Mockito.mock(IWindow.class);
 diff --git a/services/tests/wmtests/src/com/android/server/wm/DisplayContentTests.java b/services/tests/wmtests/src/com/android/server/wm/DisplayContentTests.java
-index cc46297..99f96e4 100644
+index 72baa188f..f37f0e553 100644
 --- a/services/tests/wmtests/src/com/android/server/wm/DisplayContentTests.java
 +++ b/services/tests/wmtests/src/com/android/server/wm/DisplayContentTests.java
-@@ -455,6 +455,53 @@ public class DisplayContentTests extends WindowTestsBase {
+@@ -462,6 +462,53 @@ public class DisplayContentTests extends WindowTestsBase {
                  eq(false) /* visible */, any());
      }
  
@@ -482,8 +482,8 @@ index cc46297..99f96e4 100644
 +    }
 +
      @Test
-     public void testUpdateImeParent_skipForOrganizedImeContainer() {
-         final ImeContainer imeContainer = mDisplayContent.getImeContainer();
+     @UseTestDisplay(addWindows = W_INPUT_METHOD)
+     @RequiresFlagsEnabled(android.view.inputmethod.Flags.FLAG_REPORT_ANIMATING_INSETS_TYPES)
 -- 
 2.47.3
 

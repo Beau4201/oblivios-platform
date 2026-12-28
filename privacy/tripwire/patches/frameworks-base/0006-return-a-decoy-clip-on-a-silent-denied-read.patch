@@ -18,39 +18,39 @@ real clip, and a copy is never altered. The hit is counted once per read.
  create mode 100644 services/core/java/com/android/server/tripwire/ClipDecoyPlaces.java
 
 diff --git a/services/core/java/com/android/server/clipboard/ClipboardService.java b/services/core/java/com/android/server/clipboard/ClipboardService.java
-index fb3116b..2fa97ed 100644
+index 8ec5c569d..879881382 100644
 --- a/services/core/java/com/android/server/clipboard/ClipboardService.java
 +++ b/services/core/java/com/android/server/clipboard/ClipboardService.java
-@@ -705,10 +705,9 @@ public class ClipboardService extends SystemService {
+@@ -803,10 +803,9 @@ public class ClipboardService extends SystemService {
                      isDefaultIme);
              if (!accessAllowed) {
                  // ObliviOS (ADR-449, TW-01): mAppOps.checkPackage already verified pkg ownership.
 -                if (intendingDeviceId != DEVICE_ID_INVALID) {
--                    noteTripwireClipboard(intendingUid, pkg, true);
+-                    noteTripwireClipboard(callingUid, callingPackage, true);
 -                }
 -                return null;
 +                // ObliviOS (ADR-471): an app that is served the decoy gets a place name instead of nothing.
 +                return intendingDeviceId != DEVICE_ID_INVALID
-+                        ? tripwireDeniedRead(intendingUid, pkg) : null;
++                        ? tripwireDeniedRead(callingUid, callingPackage) : null;
              }
              if (isDeviceLocked(intendingUserId, deviceId)) {
                  return null;
-@@ -721,12 +720,12 @@ public class ClipboardService extends SystemService {
+@@ -819,12 +818,12 @@ public class ClipboardService extends SystemService {
                          mAccess.getPayloadReadAccessLocked(readPolicy.readAllowed,
-                                 intendingUid, intendingUserId, intendingDeviceId);
+                                 callingUid, intendingUserId, intendingDeviceId);
                  if (readAccess == ClipboardAccess.PayloadReadAccess.DENIED) {
--                    noteTripwireClipboard(intendingUid, pkg, true);
-+                    final ClipData tripwireDecoy = tripwireDeniedRead(intendingUid, pkg);
+-                    noteTripwireClipboard(callingUid, callingPackage, true);
++                    final ClipData tripwireDecoy = tripwireDeniedRead(callingUid, callingPackage);
                      if (readPolicy.showAccessDeniedNotification) {
-                         showAccessDeniedNotificationLocked(pkg, intendingUid, intendingUserId,
+                         showAccessDeniedNotificationLocked(callingPackage, callingUid, intendingUserId,
                                  intendingDeviceId, deviceId);
                      }
 -                    return null;
 +                    return tripwireDecoy;
                  }
  
-                 try {
-@@ -1955,6 +1954,28 @@ public class ClipboardService extends SystemService {
+                 Clipboard clipboard = getClipboardLocked(intendingUserId, intendingDeviceId);
+@@ -2271,6 +2270,28 @@ public class ClipboardService extends SystemService {
          return uid;
      }
  
@@ -81,7 +81,7 @@ index fb3116b..2fa97ed 100644
          if (UserHandle.getAppId(uid) >= Process.FIRST_APPLICATION_UID) {
 diff --git a/services/core/java/com/android/server/tripwire/ClipDecoy.java b/services/core/java/com/android/server/tripwire/ClipDecoy.java
 new file mode 100644
-index 0000000..6743dd1
+index 000000000..6743dd16b
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/ClipDecoy.java
 @@ -0,0 +1,33 @@
@@ -120,7 +120,7 @@ index 0000000..6743dd1
 +}
 diff --git a/services/core/java/com/android/server/tripwire/ClipDecoyPlaces.java b/services/core/java/com/android/server/tripwire/ClipDecoyPlaces.java
 new file mode 100644
-index 0000000..742102b
+index 000000000..742102b1f
 --- /dev/null
 +++ b/services/core/java/com/android/server/tripwire/ClipDecoyPlaces.java
 @@ -0,0 +1,362 @@
@@ -487,7 +487,7 @@ index 0000000..742102b
 +    }
 +}
 diff --git a/services/core/java/com/android/server/tripwire/TripwireInternal.java b/services/core/java/com/android/server/tripwire/TripwireInternal.java
-index 4ccba87..e4a7896 100644
+index 4ccba87c8..e4a789656 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireInternal.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireInternal.java
 @@ -36,4 +36,11 @@ public interface TripwireInternal {
@@ -503,7 +503,7 @@ index 4ccba87..e4a7896 100644
 +    @Nullable String decoyClipText(int uid);
  }
 diff --git a/services/core/java/com/android/server/tripwire/TripwireService.java b/services/core/java/com/android/server/tripwire/TripwireService.java
-index a9899e5..818f9d0 100644
+index 9ac8cfd54..5339f5dba 100644
 --- a/services/core/java/com/android/server/tripwire/TripwireService.java
 +++ b/services/core/java/com/android/server/tripwire/TripwireService.java
 @@ -20,6 +20,7 @@ import android.os.Environment;

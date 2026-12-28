@@ -11,21 +11,21 @@ Subject: [PATCH 22/22] close a11y screenshot action and queued gesture
  3 files changed, 54 insertions(+), 4 deletions(-)
 
 diff --git a/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java b/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
-index d67c10b..4b8ef4b 100644
+index dbbb76138..069e9d9fb 100644
 --- a/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
 +++ b/services/accessibility/java/com/android/server/accessibility/AccessibilityInputFilter.java
-@@ -829,7 +829,8 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
+@@ -932,7 +932,8 @@ public class AccessibilityInputFilter extends InputFilter implements EventStream
+             }
  
-         if ((mEnabledFeatures & FLAG_FEATURE_INJECT_MOTION_EVENTS) != 0) {
              MotionEventInjector injector =
--                    new MotionEventInjector(mContext.getMainLooper(), mAms.getTraceManager());
-+                    new MotionEventInjector(mContext.getMainLooper(), mAms.getTraceManager(),
+-                    new MotionEventInjector(looper, mAms.getTraceManager());
++                    new MotionEventInjector(looper, mAms.getTraceManager(),
 +                            mAms::isClosedPrivateSpaceVisible);
              addFirstEventHandler(displayId, injector);
              mMotionEventInjectors.put(displayId, injector);
          }
 diff --git a/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java b/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java
-index 9881925..e60d2b2 100644
+index e1f90b208..707fc9b9a 100644
 --- a/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java
 +++ b/services/accessibility/java/com/android/server/accessibility/MotionEventInjector.java
 @@ -40,6 +40,7 @@ import com.android.internal.os.SomeArgs;
@@ -76,7 +76,7 @@ index 9881925..e60d2b2 100644
      }
  
      /**
-@@ -179,6 +196,13 @@ public class MotionEventInjector extends BaseEventStreamTransformation implement
+@@ -177,6 +194,13 @@ public class MotionEventInjector extends BaseEventStreamTransformation implement
              return false;
          }
          MotionEvent motionEvent = (MotionEvent) message.obj;
@@ -90,7 +90,7 @@ index 9881925..e60d2b2 100644
          int policyFlags = WindowManagerPolicyConstants.FLAG_PASS_TO_USER
                  | WindowManagerPolicyConstants.FLAG_INJECTED_FROM_ACCESSIBILITY;
          boolean fromAccessibilityTool = message.arg2 == 1;
-@@ -211,6 +235,11 @@ public class MotionEventInjector extends BaseEventStreamTransformation implement
+@@ -209,6 +233,11 @@ public class MotionEventInjector extends BaseEventStreamTransformation implement
              notifyService(serviceInterface, sequence, false);
              return;
          }
@@ -102,7 +102,7 @@ index 9881925..e60d2b2 100644
  
          boolean continuingGesture = newGestureTriesToContinueOldOne(gestureSteps);
  
-@@ -366,6 +395,24 @@ public class MotionEventInjector extends BaseEventStreamTransformation implement
+@@ -364,6 +393,24 @@ public class MotionEventInjector extends BaseEventStreamTransformation implement
          mStrokeIdToPointerId.clear();
      }
  
@@ -128,7 +128,7 @@ index 9881925..e60d2b2 100644
          try {
              service.onPerformGestureResult(sequence, success);
 diff --git a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
-index f142e3f..ac6f872 100644
+index f142e3f47..ac6f87251 100644
 --- a/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
 +++ b/services/accessibility/java/com/android/server/accessibility/PrivateSpaceA11yGate.java
 @@ -38,14 +38,15 @@ final class PrivateSpaceA11yGate {
@@ -160,3 +160,4 @@ index f142e3f..ac6f872 100644
                  return false;
 -- 
 2.47.3
+

@@ -11,7 +11,7 @@ Subject: [PATCH] oblivios: ask the import side for a cross-user drag
 
 diff --git a/services/core/java/com/android/server/wm/CrossUserDragGate.java b/services/core/java/com/android/server/wm/CrossUserDragGate.java
 new file mode 100644
-index 0000000..c6a0252
+index 000000000..c6a02522e
 --- /dev/null
 +++ b/services/core/java/com/android/server/wm/CrossUserDragGate.java
 @@ -0,0 +1,20 @@
@@ -36,24 +36,24 @@ index 0000000..c6a0252
 +    }
 +}
 diff --git a/services/core/java/com/android/server/wm/DragState.java b/services/core/java/com/android/server/wm/DragState.java
-index 140c349..a4329b8 100644
+index cac300ce0..2d6d7a419 100644
 --- a/services/core/java/com/android/server/wm/DragState.java
 +++ b/services/core/java/com/android/server/wm/DragState.java
-@@ -110,6 +110,7 @@ class DragState {
-     int mUid;
-     int mSourceUserId;
+@@ -118,6 +118,7 @@ class DragState {
      boolean mCrossProfileCopyAllowed;
+     int mInputSource;
+     int mMetaState;
 +    private final android.util.SparseBooleanArray mImportAllowed = new android.util.SparseBooleanArray();
      ClipData mData;
      ClipDescription mDataDescription;
      boolean mDragResult;
-@@ -638,8 +639,20 @@ class DragState {
+@@ -685,8 +686,20 @@ class DragState {
          }
  
          return interceptsGlobalDrag
 -                || mCrossProfileCopyAllowed
--                || mSourceUserId == UserHandle.getUserId(targetWin.getOwningUid());
-+                || CrossUserDragGate.allows(mSourceUserId, UserHandle.getUserId(targetWin.getOwningUid()),
+-                || mSourceUserId == UserHandle.getUserId(targetWindow.getOwningUid());
++                || CrossUserDragGate.allows(mSourceUserId, UserHandle.getUserId(targetWindow.getOwningUid()),
 +                        mCrossProfileCopyAllowed, this::isImportAllowed);
 +    }
 +
@@ -69,7 +69,7 @@ index 140c349..a4329b8 100644
 +        return allowed;
      }
  
-     private boolean targetWindowSupportsGlobalDrag(WindowState targetWin) {
+     boolean isWindowNotified(DragWindow dragWindow) {
 -- 
 2.47.3
 

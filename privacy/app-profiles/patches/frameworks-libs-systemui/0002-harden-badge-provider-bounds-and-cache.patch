@@ -10,18 +10,18 @@ Subject: [PATCH] app-profiles: guard profileBadge bounds and cache badge
  2 files changed, 49 insertions(+), 19 deletions(-)
 
 diff --git a/iconloaderlib/src/com/android/launcher3/BadgeProvider.kt b/iconloaderlib/src/com/android/launcher3/BadgeProvider.kt
-index ed20e87..9738f13 100644
+index c81d378..735cfe9 100644
 --- a/iconloaderlib/src/com/android/launcher3/BadgeProvider.kt
 +++ b/iconloaderlib/src/com/android/launcher3/BadgeProvider.kt
-@@ -18,6 +18,7 @@ package com.android.launcher3
- 
+@@ -19,6 +19,7 @@ package com.android.launcher3
+ import android.app.admin.DevicePolicyManager
  import android.content.Context
  import android.graphics.Color
 +import android.graphics.drawable.ColorDrawable
  import android.graphics.drawable.Drawable
- import androidx.annotation.ColorRes
- import androidx.annotation.DrawableRes
-@@ -39,26 +40,28 @@ interface BadgeProvider {
+ import android.graphics.drawable.InsetDrawable
+ import android.os.Build
+@@ -47,26 +48,28 @@ interface BadgeProvider {
      /**
       * oblivios: the badge of an App Profiles profile. [profileBadge] is [BitmapInfo.profileBadgeOf] of the glyph and
       * the colour the owner chose; the lists are in `app_profile_badges.xml`. A themed icon keeps the themed colours,
@@ -68,8 +68,8 @@ index ed20e87..9738f13 100644
          }
      }
  
-@@ -129,3 +132,30 @@ interface BadgeProvider {
-         INSTANT("instant", R.drawable.ic_instant_app_badge, R.color.badge_tint_instant),
+@@ -159,3 +162,30 @@ interface BadgeProvider {
+         }
      }
  }
 +
@@ -114,3 +114,4 @@ index e99220d..855eaf5 100644
              return getBadgeType()?.let {
 -- 
 2.47.3
+

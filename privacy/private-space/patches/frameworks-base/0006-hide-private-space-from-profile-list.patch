@@ -11,7 +11,7 @@ Subject: [PATCH] hide private space from profile list
 
 diff --git a/services/core/java/com/android/server/pm/HiddenProfileGate.java b/services/core/java/com/android/server/pm/HiddenProfileGate.java
 new file mode 100644
-index 0000000..0ff7e3c
+index 000000000..0ff7e3cd7
 --- /dev/null
 +++ b/services/core/java/com/android/server/pm/HiddenProfileGate.java
 @@ -0,0 +1,145 @@
@@ -161,10 +161,10 @@ index 0000000..0ff7e3c
 +    }
 +}
 diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
-index 80a7e0c..ee01dc9 100644
+index 68c0496e2..fdff43117 100644
 --- a/services/core/java/com/android/server/pm/UserManagerService.java
 +++ b/services/core/java/com/android/server/pm/UserManagerService.java
-@@ -89,6 +89,7 @@ import android.app.StatsManager;
+@@ -87,6 +87,7 @@ import android.app.StatsManager;
  import android.app.admin.DevicePolicyEventLogger;
  import android.app.admin.DevicePolicyManager;
  import android.app.admin.DevicePolicyManagerInternal;
@@ -172,7 +172,7 @@ index 80a7e0c..ee01dc9 100644
  import android.content.BroadcastReceiver;
  import android.content.ComponentName;
  import android.content.Context;
-@@ -126,6 +127,7 @@ import android.os.IProgressListener;
+@@ -125,6 +126,7 @@ import android.os.IProgressListener;
  import android.os.IUserManager;
  import android.os.IUserRestrictionsListener;
  import android.os.Message;
@@ -180,16 +180,16 @@ index 80a7e0c..ee01dc9 100644
  import android.os.ParcelFileDescriptor;
  import android.os.Parcelable;
  import android.os.PersistableBundle;
-@@ -764,7 +766,7 @@ public class UserManagerService extends IUserManager.Stub {
-         }
-         int privateProfileUserId = getPrivateProfileUserId(getMainUserIdUnchecked());
-         if (privateProfileUserId != UserHandle.USER_NULL) {
--            if (isQuietModeEnabled(privateProfileUserId)) {
-+            if (isQuietModeEnabledUnchecked(privateProfileUserId)) {
-                 Slogf.d(LOG_TAG, "Not scheduling auto-lock alarm for %d, "
-                         + "quiet mode already enabled", privateProfileUserId);
-                 return;
-@@ -1975,6 +1977,9 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -838,7 +840,7 @@ public class UserManagerService extends IUserManager.Stub {
+         } else {
+             int privateProfileUserId = getPrivateProfileUserIdLegacy();
+             if (privateProfileUserId != UserHandle.USER_NULL) {
+-                if (isQuietModeEnabled(privateProfileUserId)) {
++                if (isQuietModeEnabledUnchecked(privateProfileUserId)) {
+                     Slogf.d(LOG_TAG, "Not scheduling auto-lock alarm for %d, "
+                             + "quiet mode already enabled", privateProfileUserId);
+                     return;
+@@ -2277,6 +2279,9 @@ public class UserManagerService extends IUserManager.Stub {
  
      @Override
      public List<UserInfo> getProfiles(@UserIdInt int userId, boolean enabledOnly) {
@@ -199,7 +199,7 @@ index 80a7e0c..ee01dc9 100644
          boolean returnFullInfo;
          if (userId != UserHandle.getCallingUserId()) {
              checkQueryOrCreateUsersPermission("getting profiles related to user " + userId);
-@@ -1984,9 +1989,13 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2286,9 +2291,13 @@ public class UserManagerService extends IUserManager.Stub {
          }
          final long ident = Binder.clearCallingIdentity();
          try {
@@ -214,7 +214,7 @@ index 80a7e0c..ee01dc9 100644
          } finally {
              Binder.restoreCallingIdentity(ident);
          }
-@@ -1994,7 +2003,13 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2296,7 +2305,13 @@ public class UserManagerService extends IUserManager.Stub {
  
      @Override
      public int[] getProfileIds(@UserIdInt int userId, boolean enabledOnly) {
@@ -229,7 +229,7 @@ index 80a7e0c..ee01dc9 100644
      }
  
      /**
-@@ -2109,6 +2124,69 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2411,6 +2426,69 @@ public class UserManagerService extends IUserManager.Stub {
                  == UserProperties.PROFILE_API_VISIBILITY_HIDDEN;
      }
  
@@ -299,7 +299,7 @@ index 80a7e0c..ee01dc9 100644
      @Override
      public int getCredentialOwnerProfile(@UserIdInt int userId) {
          checkManageUsersPermission("get the credential owner");
-@@ -2538,6 +2616,14 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -2841,6 +2919,14 @@ public class UserManagerService extends IUserManager.Stub {
  
      @Override
      public boolean isQuietModeEnabled(@UserIdInt int userId) {
@@ -314,7 +314,7 @@ index 80a7e0c..ee01dc9 100644
          synchronized (mPackagesLock) {
              UserInfo info;
              synchronized (mUsersLock) {
-@@ -3317,8 +3403,11 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -3642,8 +3728,11 @@ public class UserManagerService extends IUserManager.Stub {
       */
      private void checkManageOrInteractPermissionIfCallerInOtherProfileGroup(@UserIdInt int userId,
              String name) {
@@ -327,7 +327,7 @@ index 80a7e0c..ee01dc9 100644
              return;
          }
          if (hasManageUsersPermission()) {
-@@ -3345,8 +3434,11 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -3670,8 +3759,11 @@ public class UserManagerService extends IUserManager.Stub {
       */
      private void checkQueryOrInteractPermissionIfCallerInOtherProfileGroup(
              @UserIdInt int userId, String name) {
@@ -340,7 +340,7 @@ index 80a7e0c..ee01dc9 100644
              return;
          }
          if (hasQueryUsersPermission()) {
-@@ -3374,8 +3466,11 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -3699,8 +3791,11 @@ public class UserManagerService extends IUserManager.Stub {
       */
      private void checkQueryOrCreateUsersPermissionIfCallerInOtherProfileGroup(
              @UserIdInt int userId, String name) {
@@ -353,7 +353,7 @@ index 80a7e0c..ee01dc9 100644
              return;
          }
          checkQueryOrCreateUsersPermission(name);
-@@ -8075,6 +8170,10 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8434,6 +8529,10 @@ public class UserManagerService extends IUserManager.Stub {
  
      @Override
      public int getUserSerialNumber(@UserIdInt int userId) {
@@ -364,7 +364,7 @@ index 80a7e0c..ee01dc9 100644
          synchronized (mUsersLock) {
              final UserInfo userInfo = getUserInfoLU(userId);
              return userInfo != null ? userInfo.serialNumber : -1;
-@@ -8099,6 +8198,13 @@ public class UserManagerService extends IUserManager.Stub {
+@@ -8458,6 +8557,13 @@ public class UserManagerService extends IUserManager.Stub {
  
      @Override
      public int getUserHandle(int userSerialNumber) {

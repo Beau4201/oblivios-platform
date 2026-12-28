@@ -26,18 +26,18 @@ outside quickstep.
 Same pattern: SystemUI withholds its own views through PrivateSpaceA11y.
 ---
  .../taskbar/KeyboardQuickSwitchTaskView.java  | 21 +++++
- .../launcher3/taskbar/TaskbarView.java        | 13 ++-
+ .../launcher3/taskbar/TaskbarView.java        | 14 +++-
  .../launcher3/uioverrides/SystemApiWrapper.kt | 81 +++++++++++++++++++
- .../com/android/quickstep/views/TaskView.kt   | 46 +++++++----
+ .../com/android/quickstep/views/TaskView.kt   | 40 ++++++---
  src/com/android/launcher3/BubbleTextView.java | 34 ++++++++
  .../allapps/PrivateProfileManager.java        | 11 ++-
  .../android/launcher3/apppairs/AppPairIcon.kt | 12 ++-
  .../PrivateSpaceInstallAppButtonInfo.java     |  6 ++
  .../android/launcher3/util/ApiWrapper.java    | 16 ++++
- 9 files changed, 221 insertions(+), 19 deletions(-)
+ 9 files changed, 219 insertions(+), 16 deletions(-)
 
 diff --git a/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchTaskView.java b/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchTaskView.java
-index 74cf5a6..6223ef1 100644
+index a770f35..cf19f64 100644
 --- a/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchTaskView.java
 +++ b/quickstep/src/com/android/launcher3/taskbar/KeyboardQuickSwitchTaskView.java
 @@ -25,6 +25,7 @@ import android.graphics.Bitmap;
@@ -53,10 +53,10 @@ index 74cf5a6..6223ef1 100644
  import com.android.launcher3.DeviceProfile;
  import com.android.launcher3.R;
 +import com.android.launcher3.util.ApiWrapper;
- import com.android.launcher3.util.Preconditions;
  import com.android.launcher3.views.ActivityContext;
  import com.android.quickstep.util.BorderAnimator;
-@@ -49,6 +51,8 @@ import com.android.wm.shell.shared.split.SplitBounds;
+ import com.android.systemui.shared.recents.model.Task;
+@@ -46,6 +48,8 @@ import com.android.wm.shell.shared.split.SplitBounds;
  
  import kotlin.Unit;
  
@@ -65,7 +65,7 @@ index 74cf5a6..6223ef1 100644
  import java.util.function.Consumer;
  
  /**
-@@ -204,6 +208,23 @@ public class KeyboardQuickSwitchTaskView extends ConstraintLayout {
+@@ -190,6 +194,23 @@ public class KeyboardQuickSwitchTaskView extends ConstraintLayout {
              @Nullable Task task2,
              @Nullable ThumbnailUpdateFunction thumbnailUpdateFunction,
              @Nullable IconUpdateFunction iconUpdateFunction) {
@@ -90,31 +90,32 @@ index 74cf5a6..6223ef1 100644
          applyThumbnail(mThumbnailView2, task2, thumbnailUpdateFunction);
  
 diff --git a/quickstep/src/com/android/launcher3/taskbar/TaskbarView.java b/quickstep/src/com/android/launcher3/taskbar/TaskbarView.java
-index 7862a16..20803ad 100644
+index 85960f3..af6d0a1 100644
 --- a/quickstep/src/com/android/launcher3/taskbar/TaskbarView.java
 +++ b/quickstep/src/com/android/launcher3/taskbar/TaskbarView.java
-@@ -41,6 +41,7 @@ import android.graphics.Rect;
- import android.graphics.drawable.Drawable;
+@@ -48,6 +48,7 @@ import android.graphics.drawable.Drawable;
+ import android.os.Trace;
  import android.util.ArraySet;
  import android.util.AttributeSet;
 +import android.os.UserHandle;
+ import android.util.Size;
  import android.view.DisplayCutout;
  import android.view.InputDevice;
- import android.view.MotionEvent;
-@@ -86,6 +87,7 @@ import com.android.launcher3.taskbar.customization.containers.TaskbarPinnedAppIc
- import com.android.launcher3.taskbar.customization.viewfactory.TaskbarPinnedAppsIconsViewFactory;
+@@ -99,6 +100,7 @@ import com.android.launcher3.taskbar.customization.viewfactory.TaskbarPinnedApps
  import com.android.launcher3.taskbar.handoff.HandoffSuggestion;
+ import com.android.launcher3.taskbar.remoteapps.TaskbarRemoteAppsButtonContainer;
  import com.android.launcher3.touch.CustomTouchDelegate;
 +import com.android.launcher3.util.ApiWrapper;
  import com.android.launcher3.util.LauncherBindableItemsContainer.ItemOperator;
  import com.android.launcher3.util.Themes;
  import com.android.launcher3.views.ActivityContext;
-@@ -1368,8 +1370,15 @@ public class TaskbarView extends FrameLayout implements FolderIcon.FolderIconPar
-                 .map(bi -> bi.newIcon(mActivityContext, creationFlags, iconShape))
-                 .orElse(null);
- 
+@@ -1656,8 +1658,16 @@ public class TaskbarView extends FrameLayout implements FolderIcon.FolderIconPar
+         if (taskIcon instanceof FastBitmapDrawable fbd) {
+             fbd.setHoverScaleEnabledForDisplay(false);
+         }
 -        btv.applyIconAndLabel(taskIcon, task.title, task.titleDescription);
 -        btv.setTag(singleTask);
++
 +        // ObliviOS (ADR-462): a recent app of a closed Private Space in the taskbar.
 +        ApiWrapper.INSTANCE.get(mActivityContext).withholdForProfiles(
 +                btv, Collections.singletonList(UserHandle.of(task.key.userId)), otherProfile -> {
@@ -128,15 +129,16 @@ index 7862a16..20803ad 100644
      }
  
 diff --git a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
-index 2b7da93..aaae50c 100644
+index 2988d3f..f766e3e 100644
 --- a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
 +++ b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
-@@ -30,10 +30,13 @@ import android.graphics.Bitmap
+@@ -31,11 +31,14 @@ import android.graphics.Bitmap
  import android.graphics.Rect
  import android.os.Bundle
  import android.os.IBinder
 +import android.os.Process
  import android.os.UserHandle
+ import android.provider.DocumentsContract
  import android.view.DragAndDropPermissions
  import android.view.DragEvent
  import android.view.SurfaceControlViewHost
@@ -145,7 +147,7 @@ index 2b7da93..aaae50c 100644
  import android.widget.Toast
  import android.window.RemoteTransition
  import android.window.ScreenCapture.ScreenCaptureParams
-@@ -50,6 +53,10 @@ import com.android.launcher3.util.ApiWrapper
+@@ -52,6 +55,10 @@ import com.android.launcher3.util.ApiWrapper
  import com.android.launcher3.util.Executors
  import com.android.launcher3.util.StartActivityParams
  import com.android.quickstep.util.FadeOutRemoteTransition
@@ -156,7 +158,7 @@ index 2b7da93..aaae50c 100644
  import java.util.function.Supplier
  import javax.inject.Inject
  
-@@ -58,6 +65,80 @@ import javax.inject.Inject
+@@ -60,6 +67,80 @@ import javax.inject.Inject
  open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Context?) :
      ApiWrapper(context) {
  
@@ -238,7 +240,7 @@ index 2b7da93..aaae50c 100644
  
      override fun getActivityOverrides(): Map<String, LauncherActivityInfo> =
 diff --git a/quickstep/src/com/android/quickstep/views/TaskView.kt b/quickstep/src/com/android/quickstep/views/TaskView.kt
-index f530ac8..e9f00b4 100644
+index 7c50f4f..7ac240a 100644
 --- a/quickstep/src/com/android/quickstep/views/TaskView.kt
 +++ b/quickstep/src/com/android/quickstep/views/TaskView.kt
 @@ -30,6 +30,7 @@ import android.graphics.PointF
@@ -249,22 +251,26 @@ index f530ac8..e9f00b4 100644
  import android.util.AttributeSet
  import android.util.FloatProperty
  import android.util.Log
-@@ -62,6 +63,7 @@ import com.android.launcher3.logging.StatsLogManager.LauncherEvent
- import com.android.launcher3.model.data.TaskViewItemInfo
+@@ -63,6 +64,7 @@ import com.android.launcher3.model.data.TaskViewItemInfo
  import com.android.launcher3.testing.TestLogging
  import com.android.launcher3.testing.shared.TestProtocol
+ import com.android.launcher3.touch.TransformingTouchDelegate
 +import com.android.launcher3.util.ApiWrapper
  import com.android.launcher3.util.Executors
  import com.android.launcher3.util.KFloatProperty
  import com.android.launcher3.util.MultiPropertyDelegate
-@@ -1082,24 +1084,40 @@ constructor(
-             this.orientedState = orientedState // Needed for dependencies
+@@ -1090,19 +1092,35 @@ constructor(
+             this.orientedState = orientedState
              this.taskOverlayFactory = taskOverlayFactory
  
 -            traceSection("TaskView.onBind.bindViewModel") {
 -                Log.d(TAG, "onBind $context ${orientedState.containerInterface}")
--                viewModel.bind(type, *taskIds)
--            }
+-                viewModel.onBind(type, *taskIds)
+-                if (enableImprovedRecentsLifecycle()) {
+-                    coroutineJobs +=
+-                        coroutineScope.launch(mainDispatcher) {
+-                            viewModel.state.collectLatest(::updateTaskViewState)
+-                        }
 +            // ObliviOS (ADR-462): the card of a closed Private Space, with its title and its
 +            // thumbnail, is no node and no event for a service.
 +            ApiWrapper.INSTANCE.get(context).withholdForProfiles(
@@ -278,45 +284,33 @@ index f530ac8..e9f00b4 100644
 +                        if (type != TaskViewType.DESKTOP) it.iconView.setText(null)
 +                        it.snapshotView.contentDescription = null
 +                    }
-+                }
+                 }
+-            }
  
--            taskContainers.forEach { container ->
--                container.bind()
--                container.taskContentView.apply {
--                    cornerRadius = thumbnailFullscreenParams.currentCornerRadius
--                    taskCornerRadius = thumbnailFullscreenParams.taskCornerRadius
--                    doOnSizeChange { width, height ->
--                        updateThumbnailValidity(container)
--                        val thumbnailPosition = updateThumbnailMatrix(container, width, height)
--                        container.refreshOverlay(thumbnailPosition)
+-            taskContainers.forEach { bindTaskContainer(it) }
+-            pagedOrientationHandler = orientedState.orientationHandler
 +                traceSection("TaskView.onBind.bindViewModel") {
 +                    Log.d(TAG, "onBind $context ${orientedState.containerInterface}")
-+                    viewModel.bind(type, *taskIds)
++                    viewModel.onBind(type, *taskIds)
++                    if (enableImprovedRecentsLifecycle()) {
++                        coroutineJobs +=
++                            coroutineScope.launch(mainDispatcher) {
++                                viewModel.state.collectLatest(::updateTaskViewState)
++                            }
++                    }
 +                }
 +
-+                taskContainers.forEach { container ->
-+                    container.bind()
-+                    container.taskContentView.apply {
-+                        cornerRadius = thumbnailFullscreenParams.currentCornerRadius
-+                        taskCornerRadius = thumbnailFullscreenParams.taskCornerRadius
-+                        doOnSizeChange { width, height ->
-+                            updateThumbnailValidity(container)
-+                            val thumbnailPosition = updateThumbnailMatrix(container, width, height)
-+                            container.refreshOverlay(thumbnailPosition)
-+                        }
-                     }
-                 }
-+                setOrientationState(orientedState)
-             }
--            setOrientationState(orientedState)
++                taskContainers.forEach { bindTaskContainer(it) }
++                pagedOrientationHandler = orientedState.orientationHandler
++            }
          }
  
-     private fun applyThumbnailSplashAlpha() {
+     protected fun bindTaskContainer(container: TaskContainer) {
 diff --git a/src/com/android/launcher3/BubbleTextView.java b/src/com/android/launcher3/BubbleTextView.java
-index 6855f49..afafad8 100644
+index 315600b..69b9194 100644
 --- a/src/com/android/launcher3/BubbleTextView.java
 +++ b/src/com/android/launcher3/BubbleTextView.java
-@@ -55,6 +55,7 @@ import android.graphics.RectF;
+@@ -56,6 +56,7 @@ import android.graphics.RectF;
  import android.graphics.drawable.ColorDrawable;
  import android.graphics.drawable.Drawable;
  import android.icu.text.MessageFormat;
@@ -324,7 +318,7 @@ index 6855f49..afafad8 100644
  import android.text.Spannable;
  import android.text.SpannableString;
  import android.text.StaticLayout;
-@@ -100,6 +101,7 @@ import com.android.launcher3.icons.cache.CacheLookupFlag;
+@@ -101,6 +102,7 @@ import com.android.launcher3.icons.cache.CacheLookupFlag;
  import com.android.launcher3.model.data.AppInfo;
  import com.android.launcher3.model.data.ItemInfo;
  import com.android.launcher3.model.data.ItemInfoWithIcon;
@@ -332,33 +326,33 @@ index 6855f49..afafad8 100644
  import com.android.launcher3.model.data.WorkspaceItemInfo;
  import com.android.launcher3.popup.IconViewController;
  import com.android.launcher3.popup.Poppable;
-@@ -110,6 +112,7 @@ import com.android.launcher3.search.StringMatcherUtility;
- import com.android.launcher3.touch.CustomActionsListener;
+@@ -108,6 +110,7 @@ import com.android.launcher3.popup.PoppableType;
+ import com.android.launcher3.search.StringMatcherUtility;
  import com.android.launcher3.touch.CustomEventsTouchHandler;
  import com.android.launcher3.touch.CustomTouchDelegate;
 +import com.android.launcher3.util.ApiWrapper;
  import com.android.launcher3.util.CancellableTask;
  import com.android.launcher3.util.IntArray;
  import com.android.launcher3.util.MultiPropertyFactory;
-@@ -122,6 +125,7 @@ import com.android.launcher3.views.FloatingIconViewCompanion;
- import com.android.launcher3.views.OptionsPopupView;
+@@ -119,6 +122,7 @@ import com.android.launcher3.views.ActivityContext;
+ import com.android.launcher3.views.FloatingIconViewCompanion;
  
  import java.text.NumberFormat;
 +import java.util.Collections;
  import java.util.HashMap;
  import java.util.Locale;
  
-@@ -455,6 +459,9 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
-         mLineIndicatorWidth = 0;
+@@ -452,6 +456,9 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
  
          setTag(null);
+         setIcon(null);
 +        // ObliviOS (ADR-462): the label goes before the view is readable again.
 +        ApiWrapper.INSTANCE.get(getContext()).withholdForProfiles(
 +                this, Collections.emptyList(), otherProfile -> clearLabel());
          if (mIconLoadRequest != null) {
              mIconLoadRequest.cancel();
              mIconLoadRequest = null;
-@@ -591,6 +598,33 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
+@@ -589,6 +596,33 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
      @VisibleForTesting
      @UiThread
      public void applyIconAndLabel(ItemInfoWithIcon info) {
@@ -393,7 +387,7 @@ index 6855f49..afafad8 100644
          boolean isOldIconAutomated = oldIcon != null
                  && oldIcon.getDelegate() instanceof AutomatedIconDelegate;
 diff --git a/src/com/android/launcher3/allapps/PrivateProfileManager.java b/src/com/android/launcher3/allapps/PrivateProfileManager.java
-index b7f6c58..3debd9d 100644
+index 20f28b4..f6b5dce 100644
 --- a/src/com/android/launcher3/allapps/PrivateProfileManager.java
 +++ b/src/com/android/launcher3/allapps/PrivateProfileManager.java
 @@ -83,6 +83,7 @@ import com.android.launcher3.views.ActivityContext;
@@ -412,10 +406,10 @@ index b7f6c58..3debd9d 100644
  
          BaseAllAppsAdapter.AdapterItem item = new BaseAllAppsAdapter.AdapterItem(VIEW_TYPE_ICON);
          item.itemInfo = itemInfo;
-@@ -387,7 +389,14 @@ public class PrivateProfileManager extends UserProfileManager {
-     public void bindPrivateSpaceHeaderViewElements(RelativeLayout parent) {
-         mPSHeader = parent;
-         Log.d(TAG, "bindPrivateSpaceHeaderViewElements: " + "Binding private space.");
+@@ -406,7 +408,14 @@ public class PrivateProfileManager extends UserProfileManager {
+                     .hasModelFlag(FLAG_PRIVATE_PROFILE_QUIET_MODE_ENABLED);
+             setCurrentState(isEnabled ? STATE_ENABLED : STATE_DISABLED);
+         }
 -        updateView();
 +        // ObliviOS (ADR-462): the header names the Private Space and its lock state, so it is no
 +        // node and no event for a service while the space is closed to the services.
@@ -429,10 +423,10 @@ index b7f6c58..3debd9d 100644
              mUiExecutor.execute(mOnPSHeaderAdded);
              mOnPSHeaderAdded = null;
 diff --git a/src/com/android/launcher3/apppairs/AppPairIcon.kt b/src/com/android/launcher3/apppairs/AppPairIcon.kt
-index 0292897..ee7fde5 100644
+index 61482e4..3c91d25 100644
 --- a/src/com/android/launcher3/apppairs/AppPairIcon.kt
 +++ b/src/com/android/launcher3/apppairs/AppPairIcon.kt
-@@ -43,6 +43,7 @@ import com.android.launcher3.touch.CustomActionsListener
+@@ -41,6 +41,7 @@ import com.android.launcher3.popup.PoppableType
  import com.android.launcher3.touch.CustomEventsTouchHandler
  import com.android.launcher3.touch.CustomTouchDelegate
  import com.android.launcher3.touch.WorkspaceItemCustomActionsListener
@@ -440,7 +434,7 @@ index 0292897..ee7fde5 100644
  import com.android.launcher3.util.MultiPropertyFactory
  import com.android.launcher3.util.MultiTranslateDelegate
  import com.android.launcher3.views.ActivityContext
-@@ -108,8 +109,15 @@ class AppPairIcon :
+@@ -109,8 +110,15 @@ class AppPairIcon :
       * change, to reflect app name changes or user language changes.
       */
      fun updateTitleAndA11yTitle() {
@@ -483,10 +477,10 @@ index 1e7281d..bcfddb1 100644
          itemType = LauncherSettings.Favorites.ITEM_TYPE_PRIVATE_SPACE_INSTALL_APP_BUTTON;
      }
 diff --git a/src/com/android/launcher3/util/ApiWrapper.java b/src/com/android/launcher3/util/ApiWrapper.java
-index b80fe12..f64f889 100644
+index d50fe9e..277e209 100644
 --- a/src/com/android/launcher3/util/ApiWrapper.java
 +++ b/src/com/android/launcher3/util/ApiWrapper.java
-@@ -33,6 +33,7 @@ import android.os.UserHandle;
+@@ -34,6 +34,7 @@ import android.os.UserHandle;
  import android.view.DragAndDropPermissions;
  import android.view.DragEvent;
  import android.view.SurfaceControlViewHost;
@@ -521,7 +515,7 @@ index b80fe12..f64f889 100644
 +        bindContent.accept(false);
 +    }
 +
-     private static Intent createMarketIntent(String packageName) {
+     private Intent createMarketIntent(String packageName) {
          return new Intent(Intent.ACTION_VIEW)
                  .setData(new Uri.Builder()
 -- 

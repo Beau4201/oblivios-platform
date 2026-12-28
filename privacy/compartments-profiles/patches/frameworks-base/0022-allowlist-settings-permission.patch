@@ -17,28 +17,28 @@ that applies.
  2 files changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/data/etc/com.android.settings.xml b/data/etc/com.android.settings.xml
-index 2456d02ac8eb..c5517d403de4 100644
+index 71a7093a8..83ab16696 100644
 --- a/data/etc/com.android.settings.xml
 +++ b/data/etc/com.android.settings.xml
-@@ -72,5 +72,6 @@
-         <permission name="android.permission.SET_BIOMETRIC_DIALOG_ADVANCED" />
-         <permission name="android.permission.MANAGE_SAFETY_CENTER" />
-         <permission name="android.permission.CONTROL_SIM_AUTO_PIN_MANAGEMENT"/>
+@@ -75,5 +75,6 @@
+         <permission name="android.permission.MODIFY_AUDIO_ROUTING"/>
+         <permission name="android.permission.PERSONAL_CONTEXT_WRITE_SETTINGS"/>
+         <permission name="android.permission.GET_REGISTERED_APP_STORE_INFO"/>
 +        <permission name="org.oblivios.permission.READ_COMPARTMENT_PROFILE"/>
      </privapp-permissions>
  </permissions>
 diff --git a/data/etc/privapp-permissions-platform.xml b/data/etc/privapp-permissions-platform.xml
-index 635e86a71120..593c84d2dc00 100644
+index 81b78bccc..7874411d6 100644
 --- a/data/etc/privapp-permissions-platform.xml
 +++ b/data/etc/privapp-permissions-platform.xml
-@@ -777,7 +777,6 @@ applications that come with the platform
-         <permission name="android.permission.SEND_SAFETY_CENTER_UPDATE" />
-         <permission name="android.permission.READ_SYSTEM_GRAMMATICAL_GENDER"/>
-         <permission name="android.permission.CONTROL_SIM_AUTO_PIN_MANAGEMENT"/>
+@@ -798,7 +798,6 @@ applications that come with the platform
+         <permission name="android.permission.MODIFY_AUDIO_ROUTING"/>
+         <permission name="android.permission.PERSONAL_CONTEXT_WRITE_SETTINGS"/>
+         <permission name="android.permission.GET_REGISTERED_APP_STORE_INFO"/>
 -        <permission name="org.oblivios.permission.READ_COMPARTMENT_PROFILE"/>
      </privapp-permissions>
  
      <privapp-permissions package="com.android.bips">
 -- 
-2.39.5
+2.47.3
 

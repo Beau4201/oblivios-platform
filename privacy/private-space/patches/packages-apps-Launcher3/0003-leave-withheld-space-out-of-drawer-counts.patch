@@ -15,10 +15,10 @@ Same pattern: the search result count holds no space apps while the space is wit
  3 files changed, 42 insertions(+), 2 deletions(-)
 
 diff --git a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
-index aaae50c..0e64a97 100644
+index f766e3e..74be6a2 100644
 --- a/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
 +++ b/quickstep/src/com/android/launcher3/uioverrides/SystemApiWrapper.kt
-@@ -91,6 +91,12 @@ open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Con
+@@ -93,6 +93,12 @@ open class SystemApiWrapper @Inject constructor(@ApplicationContext context: Con
          applyWithheld(view)
      }
  
@@ -32,7 +32,7 @@ index aaae50c..0e64a97 100644
          synchronized(profileViews) {
              if (users.isEmpty()) profileViews.remove(view) else profileViews[view] = users
 diff --git a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
-index a1c8ae7..2ec723c 100644
+index 92afe90..cf0a8c0 100644
 --- a/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
 +++ b/src/com/android/launcher3/allapps/AllAppsGridAdapter.java
 @@ -16,6 +16,7 @@
@@ -43,7 +43,7 @@ index a1c8ae7..2ec723c 100644
  import android.view.LayoutInflater;
  import android.view.View;
  import android.view.ViewGroup;
-@@ -29,6 +30,8 @@ import androidx.recyclerview.widget.RecyclerView;
+@@ -30,6 +31,8 @@ import androidx.recyclerview.widget.RecyclerView;
  import androidx.recyclerview.widget.RecyclerView.Adapter;
  
  import com.android.launcher3.allapps.search.SearchAdapterProvider;
@@ -52,7 +52,7 @@ index a1c8ae7..2ec723c 100644
  import com.android.launcher3.util.ScrollableLayoutManager;
  import com.android.launcher3.views.ActivityContext;
  
-@@ -108,7 +111,7 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+@@ -134,7 +137,7 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
              // adapter views
              final AccessibilityRecordCompat record = AccessibilityEventCompat
                      .asRecord(event);
@@ -61,7 +61,7 @@ index a1c8ae7..2ec723c 100644
              record.setFromIndex(Math.max(0,
                      record.getFromIndex() - getRowsNotForAccessibility(record.getFromIndex())));
              record.setToIndex(Math.max(0,
-@@ -118,8 +121,31 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
+@@ -144,8 +147,31 @@ public class AllAppsGridAdapter extends BaseAllAppsAdapter {
          @Override
          public int getRowCountForAccessibility(RecyclerView.Recycler recycler,
                  RecyclerView.State state) {
@@ -95,7 +95,7 @@ index a1c8ae7..2ec723c 100644
  
          @Override
 diff --git a/src/com/android/launcher3/util/ApiWrapper.java b/src/com/android/launcher3/util/ApiWrapper.java
-index f64f889..a0d6cae 100644
+index 277e209..052bd6a 100644
 --- a/src/com/android/launcher3/util/ApiWrapper.java
 +++ b/src/com/android/launcher3/util/ApiWrapper.java
 @@ -124,6 +124,14 @@ public class ApiWrapper {
@@ -110,7 +110,7 @@ index f64f889..a0d6cae 100644
 +        return false;
 +    }
 +
-     private static Intent createMarketIntent(String packageName) {
+     private Intent createMarketIntent(String packageName) {
          return new Intent(Intent.ACTION_VIEW)
                  .setData(new Uri.Builder()
 -- 

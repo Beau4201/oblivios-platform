@@ -32,7 +32,7 @@ the row stays even. Stock icon-only rendering is unchanged.
  5 files changed, 88 insertions(+), 8 deletions(-)
 
 diff --git a/packages/SettingsLib/SegmentedButtonPreference/src/com/android/settingslib/widget/SegmentedButtonPreference.kt b/packages/SettingsLib/SegmentedButtonPreference/src/com/android/settingslib/widget/SegmentedButtonPreference.kt
-index 1e07138..dae2e81 100644
+index 9e1843eb7..49997d15d 100644
 --- a/packages/SettingsLib/SegmentedButtonPreference/src/com/android/settingslib/widget/SegmentedButtonPreference.kt
 +++ b/packages/SettingsLib/SegmentedButtonPreference/src/com/android/settingslib/widget/SegmentedButtonPreference.kt
 @@ -19,8 +19,10 @@ package com.android.settingslib.widget
@@ -136,7 +136,7 @@ index 1e07138..dae2e81 100644
 +    }
  }
 diff --git a/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/DeviceSettingContract.kt b/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/DeviceSettingContract.kt
-index 65adec4..066ee8a 100644
+index 65adec4a7..8840e0047 100644
 --- a/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/DeviceSettingContract.kt
 +++ b/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/DeviceSettingContract.kt
 @@ -19,4 +19,11 @@ package com.android.settingslib.bluetooth.devicesettings
@@ -152,11 +152,11 @@ index 65adec4..066ee8a 100644
 +    const val TOGGLE_LABEL_IN_BUTTON = "TOGGLE_LABEL_IN_BUTTON"
  }
 diff --git a/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/data/repository/DeviceSettingRepository.kt b/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/data/repository/DeviceSettingRepository.kt
-index 7e535eb..2df5a21 100644
+index ce2cdbb0a..2ae6e223d 100644
 --- a/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/data/repository/DeviceSettingRepository.kt
 +++ b/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/data/repository/DeviceSettingRepository.kt
-@@ -253,7 +253,11 @@ class DeviceSettingRepositoryImpl(
-     }
+@@ -272,7 +272,11 @@ class DeviceSettingRepositoryImpl(
+         }
  
      private fun ToggleInfo.toModel(): ToggleModel =
 -        ToggleModel(label, DeviceSettingIcon.BitmapIcon(icon))
@@ -166,10 +166,10 @@ index 7e535eb..2df5a21 100644
 +            extras?.getBoolean(DeviceSettingContract.TOGGLE_LABEL_IN_BUTTON, false) ?: false,
 +        )
  
-     private fun com.android.settingslib.bluetooth.devicesettings.DeviceSettingIcon.toModel(): DeviceSettingIcon? {
-         val bitmapIcon = customizedIcon
+     private fun com.android.settingslib.bluetooth.devicesettings.DeviceSettingIcon.toModel():
+         DeviceSettingIcon? {
 diff --git a/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/shared/model/DeviceSettingModel.kt b/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/shared/model/DeviceSettingModel.kt
-index 93159f4..a5691c0 100644
+index c657c7bb9..57fde8969 100644
 --- a/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/shared/model/DeviceSettingModel.kt
 +++ b/packages/SettingsLib/src/com/android/settingslib/bluetooth/devicesettings/shared/model/DeviceSettingModel.kt
 @@ -86,7 +86,13 @@ sealed interface DeviceSettingModel {
@@ -188,7 +188,7 @@ index 93159f4..a5691c0 100644
  /** Models a button in [DeviceSettingModel.BannerPreference]. */
  data class ButtonModel(val label: String, val action: DeviceSettingActionModel?)
 diff --git a/packages/SettingsLib/tests/robotests/src/com/android/settingslib/bluetooth/devicesettings/data/repository/DeviceSettingRepositoryTest.kt b/packages/SettingsLib/tests/robotests/src/com/android/settingslib/bluetooth/devicesettings/data/repository/DeviceSettingRepositoryTest.kt
-index febe344..e6062d8 100644
+index 23c8cb330..cdb9a6975 100644
 --- a/packages/SettingsLib/tests/robotests/src/com/android/settingslib/bluetooth/devicesettings/data/repository/DeviceSettingRepositoryTest.kt
 +++ b/packages/SettingsLib/tests/robotests/src/com/android/settingslib/bluetooth/devicesettings/data/repository/DeviceSettingRepositoryTest.kt
 @@ -22,6 +22,7 @@ import android.content.Context
@@ -221,7 +221,7 @@ index febe344..e6062d8 100644
      }
  
      private fun assertConfig(
-@@ -633,6 +642,14 @@ class DeviceSettingRepositoryTest {
+@@ -667,6 +676,14 @@ class DeviceSettingRepositoryTest {
                              ToggleInfo.Builder()
                                  .setLabel("label1")
                                  .setIcon(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888))
@@ -237,5 +237,5 @@ index febe344..e6062d8 100644
                          )
                          .addToggleInfo(
 -- 
-2.56.0
+2.47.3
 

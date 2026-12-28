@@ -10,17 +10,17 @@ listed, and names this file as the place for the exception.
  1 file changed, 1 insertion(+)
 
 diff --git a/build/soong/service_fuzzer_bindings.go b/build/soong/service_fuzzer_bindings.go
-index dd83ae0..cff8582 100644
+index efbe8bc..cf91885 100644
 --- a/build/soong/service_fuzzer_bindings.go
 +++ b/build/soong/service_fuzzer_bindings.go
-@@ -296,6 +296,7 @@ var (
- 		"crossprofileapps":                                                     EXCEPTION_NO_FUZZER,
+@@ -305,6 +305,7 @@ var (
  		"d2d_connectivity":                                                     EXCEPTION_NO_FUZZER,
+ 		"data_leak_prevention":                                                 EXCEPTION_NO_FUZZER,
  		"dataloader_manager":                                                   EXCEPTION_NO_FUZZER,
 +		"datamap":                                                             EXCEPTION_NO_FUZZER,
  		"dbinfo":                                                               EXCEPTION_NO_FUZZER,
  		"device_config":                                                        EXCEPTION_NO_FUZZER,
  		"device_config_updatable":                                              EXCEPTION_NO_FUZZER,
 -- 
-2.56.0
+2.47.3
 

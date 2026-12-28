@@ -15,10 +15,10 @@ before the provider clears the calling identity.
  create mode 100644 src/com/android/providers/calendar/TripwireCalendar.java
 
 diff --git a/Android.bp b/Android.bp
-index 26493e0..2d5ed0b 100644
+index 90f2f0c..48503af 100644
 --- a/Android.bp
 +++ b/Android.bp
-@@ -26,6 +26,8 @@ android_app {
+@@ -27,6 +27,8 @@ android_app {
          "guava",
          "android-common",
          "calendar-common",
@@ -28,7 +28,7 @@ index 26493e0..2d5ed0b 100644
      srcs: [
          "src/**/*.java",
 diff --git a/src/com/android/providers/calendar/CalendarProvider2.java b/src/com/android/providers/calendar/CalendarProvider2.java
-index 36c7b1f..7428cc6 100644
+index 3e5c788..3380963 100644
 --- a/src/com/android/providers/calendar/CalendarProvider2.java
 +++ b/src/com/android/providers/calendar/CalendarProvider2.java
 @@ -17,6 +17,7 @@
@@ -70,7 +70,7 @@ index 36c7b1f..7428cc6 100644
          } finally {
              restoreCallingIdentityInternal(identity);
              mStats.finishOperation(callingUid);
-@@ -2292,6 +2302,10 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+@@ -2305,6 +2315,10 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
  
      @Override
      public int bulkInsert(Uri uri, ContentValues[] values) {
@@ -81,7 +81,7 @@ index 36c7b1f..7428cc6 100644
          final int callingUid = Binder.getCallingUid();
          mCallingUid.set(callingUid);
  
-@@ -2306,6 +2320,11 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+@@ -2319,6 +2333,11 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
      @Override
      public ContentProviderResult[] applyBatch(ArrayList<ContentProviderOperation> operations)
              throws OperationApplicationException {
@@ -93,7 +93,7 @@ index 36c7b1f..7428cc6 100644
          final int callingUid = Binder.getCallingUid();
          mCallingUid.set(callingUid);
  
-@@ -2319,6 +2338,9 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+@@ -2332,6 +2351,9 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
  
      @Override
      public Uri insert(Uri uri, ContentValues values) {
@@ -103,7 +103,7 @@ index 36c7b1f..7428cc6 100644
          if (!applyingBatch()) {
              mCallingUid.set(Binder.getCallingUid());
          }
-@@ -2328,6 +2350,9 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+@@ -2341,6 +2363,9 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
  
      @Override
      public int update(Uri uri, ContentValues values, String selection, String[] selectionArgs) {
@@ -113,7 +113,7 @@ index 36c7b1f..7428cc6 100644
          if (uri.equals(CalendarAlarmManager.SCHEDULE_ALARM_REMOVE_URI)) {
              if (mPostInitializeWorkRunning) {
                  mPendingScheduledAlarmsRemoval = true;
-@@ -2343,6 +2368,9 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+@@ -2356,6 +2381,9 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
  
      @Override
      public int delete(Uri uri, String selection, String[] selectionArgs) {
@@ -123,8 +123,8 @@ index 36c7b1f..7428cc6 100644
          if (!applyingBatch()) {
              mCallingUid.set(Binder.getCallingUid());
          }
-@@ -4918,7 +4946,8 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
-     private static final int ENTERPRISE_INSTANCES_SEARCH_BY_DAY = 40;
+@@ -4933,7 +4961,8 @@ public class CalendarProvider2 extends SQLiteContentProvider implements OnAccoun
+     private static final int ROOT_ID = 42;
  
      private static final UriMatcher sUriMatcher = new UriMatcher(UriMatcher.NO_MATCH);
 -    private static final HashMap<String, String> sInstancesProjectionMap;

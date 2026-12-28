@@ -10,26 +10,18 @@ database is reset, so two such apps could tell they share a device. The
 lockdown is now on for every caller; the value is a hash of the uuid and
 the uid, different per app.
 ---
- src/com/android/providers/media/MediaProvider.java | 8 +++++---
- 1 file changed, 5 insertions(+), 3 deletions(-)
+ src/com/android/providers/media/MediaProvider.java | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index f259f9c..24f5db4 100644
+index f5e07ed..6f60ad8 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -147,7 +147,6 @@ import static com.android.providers.media.PickerUriResolver.PICKER_TRANSCODED_SE
- import static com.android.providers.media.PickerUriResolver.getMediaUri;
- import static com.android.providers.media.flags.Flags.enableSpecialFormatColumn;
- import static com.android.providers.media.flags.Flags.indexMediaLatitudeLongitude;
--import static com.android.providers.media.flags.Flags.versionLockdown;
- import static com.android.providers.media.localsearch.MediaProcessingStatus.FILE_ID_COLUMN;
- import static com.android.providers.media.localsearch.MediaProcessingStatus.MEDIA_PROCESSING_STATUS_TABLE;
- import static com.android.providers.media.localsearch.ProcessingUtils.isDefaultSearchMediaServiceSupported;
-@@ -8283,8 +8282,11 @@ public class MediaProvider extends ContentProvider {
+@@ -8638,8 +8638,11 @@ public class MediaProvider extends ContentProvider {
  
      @VisibleForTesting
      boolean shouldLockdownMediaStoreVersion() {
--        return versionLockdown() && CompatChanges.isChangeEnabled(
+-        return CompatChanges.isChangeEnabled(
 -                LOCKDOWN_MEDIASTORE_VERSION, mCallingIdentity.get().uid);
 +        // ObliviOS: always on. Upstream applies the lockdown only to apps that target API 36 or
 +        // higher, so an app that targets an older API read the raw version and the random uuid of
@@ -40,5 +32,5 @@ index f259f9c..24f5db4 100644
  
      @NotNull
 -- 
-2.56.0
+2.47.3
 

@@ -9,49 +9,87 @@ without any permission. Two different app ids of one user now pass only
 if either side holds USE_LOOPBACK_INTERFACE. The global setting
 oblivios_loopback_open = 1 switches the check off at boot.
 ---
- bpf/progs/netd.c                               | 18 ++++++++++++++----
- service/src/com/android/server/BpfNetMaps.java | 17 ++++++++++++++++-
- 2 files changed, 30 insertions(+), 5 deletions(-)
+ bpf/progs/netd.c                              | 24 +++++++++++++++++
+ .../src/android/net/BpfNetMapsConstants.java  |  2 ++
+ .../src/com/android/server/BpfNetMaps.java    | 26 +++++++++++++++++++
+ .../connectivity/PermissionMonitor.java       | 23 +++++-----------
+ 4 files changed, 58 insertions(+), 17 deletions(-)
 
 diff --git a/bpf/progs/netd.c b/bpf/progs/netd.c
-index de72e54..03125ea 100644
+index ff2696e..9863be6 100644
 --- a/bpf/progs/netd.c
 +++ b/bpf/progs/netd.c
-@@ -502,15 +502,25 @@ function bool uids_have_loopback_permissions(const uint32_t sender_uid,
-     // TODO: be more specific about which system uids we should exempt
-     if (is_system_uid(sender_uid) || is_system_uid(receiver_uid)) return true;
+@@ -154,6 +154,10 @@ DEFINE_BPF_MAP_NO_NETD_API(loopback_access_cache_map, LRU_HASH, LoopbackAccessEv
+ // cross-profile interactions.
+ DEFINE_BPF_MAP_RO_NETD(loopback_permission_enabled_map, ARRAY, uint32_t, bool, 1)
  
--    bool same_profile =
--        sender_uid / AID_USER_OFFSET == receiver_uid / AID_USER_OFFSET;
--    if (same_profile) return true;
--
-     uint32_t sender_perms = get_chunk_permissions(sender_uid);
-     uint32_t receiver_perms = get_chunk_permissions(receiver_uid);
-     if (can_force_loopback(sender_perms)
-         || can_force_loopback(receiver_perms)) return true;
++// ObliviOS: true when the refusal of loopback traffic between two apps of one user is switched
++// off (global setting oblivios_loopback_open, written at boot). Zero keeps the refusal on.
++DEFINE_BPF_MAP_RO_NETD(oblivios_loopback_open_map, ARRAY, uint32_t, bool, 1)
++
+ // A ring buffer on which TCP connection timings metrics events are pushed.
+ DEFINE_BPF_RINGBUF_EXT(tcp_metrics_ringbuf, TcpConnectEvent, 8 * 1024, AID_ROOT, AID_SYSTEM, 0060,
+                        "net_shared", DEFAULT_BPF_PIN_SUBDIR, 26Q2, MAXAPI);
+@@ -606,6 +610,12 @@ function bool is_loopback_permission_enabled() {
+     return enabled && *enabled;
+ }
  
-+    bool same_profile =
-+        sender_uid / AID_USER_OFFSET == receiver_uid / AID_USER_OFFSET;
-+    if (same_profile) {
-+        // ObliviOS: two different apps of one user may not talk over the loopback interface
-+        // (127.0.0.0/8 and ::1). It is a channel by which two apps link themselves to one
-+        // device without any permission; the upstream check only covers traffic between
-+        // profiles. Either side holding
-+        // USE_LOOPBACK_INTERFACE lets the pair through, which is how a user admits a local
-+        // server app (a proxy, a sync tool). Two uids of one user that are not two apps never
-+        // reach this branch (system uids returned above, equal uids are not judged).
-+        return (sender_perms & PERMISSION_BIT_USE_LOOPBACK_INTERFACE) != 0
-+            || (receiver_perms & PERMISSION_BIT_USE_LOOPBACK_INTERFACE) != 0;
++function bool oblivios_loopback_open() {
++    const uint32_t zero = 0;
++    bool *open = bpf_oblivios_loopback_open_map_lookup_elem(&zero);
++    return open && *open;
++}
++
+ function bool can_force_loopback(const uint32_t permissions, bool is_cross_profile) {
+     if (is_cross_profile) {
+         return (permissions & PERMISSION_BIT_FORCE_USE_LOOPBACK_INTERFACE) &&
+@@ -643,6 +653,20 @@ function bool uids_have_loopback_permissions(const uint32_t sender_uid,
+         return true;
+     }
+ 
++    // ObliviOS: two different apps of one user may not talk over the loopback interface
++    // (127.0.0.0/8 and ::1). It is a channel by which two apps link themselves to one device
++    // without any permission; Android's own checks cover it only from 27Q2 on. Either side
++    // holding USE_LOOPBACK_INTERFACE lets the pair through, which is how a user admits a local
++    // server app (a proxy, a sync tool). This only refuses: a pair that passes is still judged
++    // below. The caller never asks about equal uids. The global setting oblivios_loopback_open
++    // switches this refusal off, not Android's checks.
++    if (!is_cross_profile
++            && !is_system_uid(sender_uid) && !is_system_uid(receiver_uid)
++            && !((sender_perms | receiver_perms) & PERMISSION_BIT_USE_LOOPBACK_INTERFACE)
++            && !oblivios_loopback_open()) {
++        return false;
 +    }
 +
-     // TODO: check loopback interface permissions for both sender and receiver
-     bool same_app_id =
-         sender_uid % AID_USER_OFFSET == receiver_uid % AID_USER_OFFSET;
+     // Permission checks for USE_LOOPBACK_INTERFACE are enabled in 27Q2.
+     if (is_loopback_permission_enabled()) {
+         if (!has_loopback_permission(sender_uid, sender_perms) ||
+diff --git a/framework/src/android/net/BpfNetMapsConstants.java b/framework/src/android/net/BpfNetMapsConstants.java
+index 458c8de..e31f3dd 100644
+--- a/framework/src/android/net/BpfNetMapsConstants.java
++++ b/framework/src/android/net/BpfNetMapsConstants.java
+@@ -72,6 +72,8 @@ public class BpfNetMapsConstants {
+             "/sys/fs/bpf/netd_shared/map_netd_loopback_access_metrics_enabled_map";
+     public static final String LOOPBACK_PERMISSION_ENABLED_MAP_PATH =
+             "/sys/fs/bpf/netd_shared/map_netd_loopback_permission_enabled_map";
++    public static final String OBLIVIOS_LOOPBACK_OPEN_MAP_PATH =
++            "/sys/fs/bpf/netd_shared/map_netd_oblivios_loopback_open_map";
+     public static final String TCP_METRICS_RINGBUF_PATH =
+             "/sys/fs/bpf/netd_shared/map_netd_tcp_metrics_ringbuf";
+ 
 diff --git a/service/src/com/android/server/BpfNetMaps.java b/service/src/com/android/server/BpfNetMaps.java
-index 426a356..2ac530e 100644
+index 1e328e4..fc530d4 100644
 --- a/service/src/com/android/server/BpfNetMaps.java
 +++ b/service/src/com/android/server/BpfNetMaps.java
-@@ -109,6 +109,7 @@ import android.os.Process;
+@@ -33,6 +33,7 @@ import static android.net.BpfNetMapsConstants.LOCAL_NET_CACHE_GENERATION_ID_MAP_
+ import static android.net.BpfNetMapsConstants.LOCAL_NET_UID_HOST_ALLOWLIST_MAP_PATH;
+ import static android.net.BpfNetMapsConstants.LOCKDOWN_VPN_MATCH;
+ import static android.net.BpfNetMapsConstants.LOOPBACK_PERMISSION_ENABLED_MAP_PATH;
++import static android.net.BpfNetMapsConstants.OBLIVIOS_LOOPBACK_OPEN_MAP_PATH;
+ import static android.net.BpfNetMapsConstants.LOCKDOWN_VPN_REGULAR_APP_MATCH;
+ import static android.net.BpfNetMapsConstants.UID_OWNER_MAP_PATH;
+ import static android.net.BpfNetMapsConstants.UID_PERMISSION_CHUNK_MAP_PATH;
+@@ -109,6 +110,7 @@ import android.os.Process;
  import android.os.RemoteException;
  import android.os.ServiceSpecificException;
  import android.os.UserHandle;
@@ -59,14 +97,37 @@ index 426a356..2ac530e 100644
  import android.system.ErrnoException;
  import android.system.Os;
  import android.util.ArrayMap;
-@@ -815,6 +816,20 @@ public class BpfNetMaps {
+@@ -222,6 +224,7 @@ public class BpfNetMaps {
+     );
+     private final InterfaceTracker mInterfaceTracker;
+     private static boolean sLoopbackPermissionEnabled = false;
++    private static boolean sObliviosLoopbackOpen = false;
+     private static boolean sL4sSupported = false;
+ 
+     @GuardedBy("sLocalNetAccessLock")
+@@ -592,6 +595,14 @@ public class BpfNetMaps {
+             throw new IllegalStateException("Cannot clear uid permission chunk map", e);
+         }
+ 
++        // ObliviOS: netd.c reads whether loopback between apps of one user is switched open.
++        try {
++            new BpfBoolean(OBLIVIOS_LOOPBACK_OPEN_MAP_PATH, true).set(sObliviosLoopbackOpen);
++        } catch (ErrnoException e) {
++            // The map then stays zero: the refusal stays on.
++            Log.e(TAG, "Cannot write the ObliviOS loopback switch", e);
++        }
++
+         if (SdkLevel.isAtLeastC()) {
+             if (sLoopbackPermissionEnabledBpfBoolean == null) {
+                 sLoopbackPermissionEnabledBpfBoolean =
+@@ -606,6 +617,20 @@ public class BpfNetMaps {
          }
      }
  
 +    /**
-+     * ObliviOS: the loopback check now judges two apps of one user. The global setting
-+     * oblivios_loopback_open = 1 switches the check off for the whole device (read once, at
-+     * boot). Unset or unreadable means the check stays on.
++     * ObliviOS: netd.c refuses loopback traffic between two apps of one user. The global setting
++     * oblivios_loopback_open = 1 switches that refusal off for the whole device (read once, at
++     * boot), not Android's own loopback checks. Unset or unreadable means the refusal stays on.
 +     */
 +    private static boolean isLoopbackOpenSetting(final Context context) {
 +        try {
@@ -80,15 +141,48 @@ index 426a356..2ac530e 100644
      /**
       * Initializes the class if it is not already initialized. This method will open maps but not
       * cause any other effects. This method may be called multiple times on any thread.
-@@ -824,7 +839,7 @@ public class BpfNetMaps {
+@@ -614,6 +639,7 @@ public class BpfNetMaps {
+             final Dependencies deps) {
          if (sInitialized) return;
-         sPermissionMapUidMigrationEnabled = deps.isPermissionMapUidMigrationEnabled();
-         sLoopbackAccessMetricsEnabled = deps.isLoopbackAccessMetricsEnabled();
--        sLoopbackChecksEnabled = deps.isLoopbackChecksEnabled();
-+        sLoopbackChecksEnabled = deps.isLoopbackChecksEnabled() && !isLoopbackOpenSetting(context);
-         sBetaMetricsEnabled = deps.isBetaMetricsEnabled();
+         sLoopbackPermissionEnabled = deps.isLoopbackPermissionEnabled();
++        sObliviosLoopbackOpen = isLoopbackOpenSetting(context);
          if (SdkLevel.isAtLeastT()) {
              sL4sSupported = deps.isL4sProgramLoaded();
+             initBpfMaps(deps);
+diff --git a/service/src/com/android/server/connectivity/PermissionMonitor.java b/service/src/com/android/server/connectivity/PermissionMonitor.java
+index ca3930a..1013d91 100755
+--- a/service/src/com/android/server/connectivity/PermissionMonitor.java
++++ b/service/src/com/android/server/connectivity/PermissionMonitor.java
+@@ -234,23 +234,12 @@ public class PermissionMonitor {
+             chunkPermissions |= PERMISSION_BIT_INTERACT_ACROSS_USERS_OR_PROFILES;
+         }
+ 
+-        if (mBpfNetMaps.isLoopbackPermissionEnabled()) {
+-            boolean hasUseLoopbackPermission = false;
+-            // The USE_LOOPBACK_INTERFACE permission is target SDK gated with a compat change.
+-            // If the compat change is disabled, send the loopback permission bit if the app
+-            // has the INTERNET permission so it retains loopback access.
+-            // If the compat change is enabled, only send the loopback permission bit to ebpf if
+-            // the app has been granted the USE_LOOPBACK_INTERFACE permission.
+-            if (mDeps.isChangeEnabled(ENFORCE_LOOPBACK_RESTRICTIONS, uid)) {
+-                hasUseLoopbackPermission = (permissionBits
+-                        & PERMISSION_BPF_MAP_BIT_USE_LOOPBACK_INTERFACE) != 0;
+-            } else {
+-                hasUseLoopbackPermission = (permissionBits & PERMISSION_BPF_MAP_BIT_INTERNET) != 0;
+-            }
+-
+-            if (hasUseLoopbackPermission) {
+-                chunkPermissions |= PERMISSION_BIT_USE_LOOPBACK_INTERFACE;
+-            }
++        // ObliviOS (ADR-208): netd.c refuses loopback between two apps of one user unless one of
++        // them holds this permission, also while Android's own checks are off. With them on,
++        // upstream gives the bit for INTERNET alone below the compat change; here it follows the
++        // permission only.
++        if ((permissionBits & PERMISSION_BPF_MAP_BIT_USE_LOOPBACK_INTERFACE) != 0) {
++            chunkPermissions |= PERMISSION_BIT_USE_LOOPBACK_INTERFACE;
+         }
+ 
+         return chunkPermissions;
 -- 
-2.56.0
+2.47.3
 

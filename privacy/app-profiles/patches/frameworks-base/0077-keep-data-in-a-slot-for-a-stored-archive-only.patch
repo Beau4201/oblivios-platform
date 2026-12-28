@@ -24,14 +24,14 @@ volume or a library, and pass no archive flag.
 Failures: an uninstall that is refused after the change takes nothing.
 Test: flagsOfAnArchiveKeepNothingInASlotWithoutOne in package-manager/test.
 ---
- .../com/android/server/pm/DeletePackageHelper.java | 24 ++++++++++++++--------
+ .../server/pm/DeletePackageHelper.java        | 24 ++++++++++++-------
  1 file changed, 15 insertions(+), 9 deletions(-)
 
 diff --git a/services/core/java/com/android/server/pm/DeletePackageHelper.java b/services/core/java/com/android/server/pm/DeletePackageHelper.java
-index 8d2d02e..d6591e6 100644
+index 738550948..9513fa08c 100644
 --- a/services/core/java/com/android/server/pm/DeletePackageHelper.java
 +++ b/services/core/java/com/android/server/pm/DeletePackageHelper.java
-@@ -127,10 +127,6 @@ final class DeletePackageHelper {
+@@ -124,10 +124,6 @@ final class DeletePackageHelper {
  
          final int removeUser = (deleteFlags & PackageManager.DELETE_ALL_USERS) != 0
                  ? USER_ALL : userId;
@@ -42,10 +42,10 @@ index 8d2d02e..d6591e6 100644
  
          final PackageSetting uninstalledPs;
          final PackageSetting disabledSystemPs;
-@@ -152,6 +148,10 @@ final class DeletePackageHelper {
-                 Slog.w(TAG, "Not removing non-existent package " + packageName);
-                 return PackageManager.DELETE_FAILED_INTERNAL_ERROR;
-             }
+@@ -158,6 +154,10 @@ final class DeletePackageHelper {
+                     computer.checkUidPermission(
+                             Manifest.permission.INSTALL_PACKAGES_AS_REGISTERED_APP_STORE,
+                             uninstalledUid) == PackageManager.PERMISSION_GRANTED;
 +            // ObliviOS (ADR-534): an app slot keeps no data of an app that leaves it.
 +            if (removeUser != USER_ALL && keepsNoData(uninstalledPs, userId, deleteFlags)) {
 +                deleteFlags &= ~(DELETE_KEEP_DATA | PackageManager.DELETE_ARCHIVE);
@@ -53,7 +53,7 @@ index 8d2d02e..d6591e6 100644
  
              if (versionCode != PackageManager.VERSION_CODE_HIGHEST
                      && uninstalledPs.getVersionCode() != versionCode) {
-@@ -1009,11 +1009,16 @@ final class DeletePackageHelper {
+@@ -1058,11 +1058,16 @@ final class DeletePackageHelper {
      /**
       * ObliviOS (ADR-534): whether the data goes although the caller asks to keep it. An app slot
       * keeps no data of an app that leaves it: the next App Profile of the app would start with what
@@ -74,7 +74,7 @@ index 8d2d02e..d6591e6 100644
              return false;
          }
          final UserInfo user = mUserManagerInternal.getUserInfo(userId);
-@@ -1032,7 +1037,8 @@ final class DeletePackageHelper {
+@@ -1081,7 +1086,8 @@ final class DeletePackageHelper {
          }
          for (int user : users) {
              final PackageUserState state = ps.readUserState(user);

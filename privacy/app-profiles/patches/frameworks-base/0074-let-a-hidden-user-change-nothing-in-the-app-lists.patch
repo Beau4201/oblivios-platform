@@ -53,7 +53,7 @@ hold an app, against the same phone without the hidden users.
  create mode 100644 packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
 
 diff --git a/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/model/app/AppListRepository.kt b/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/model/app/AppListRepository.kt
-index 9ccc90c..de0d052 100644
+index f7d6e5f25..b2014dd5d 100644
 --- a/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/model/app/AppListRepository.kt
 +++ b/packages/SettingsLib/SpaPrivileged/src/com/android/settingslib/spaprivileged/model/app/AppListRepository.kt
 @@ -28,6 +28,7 @@ import android.os.UserHandle
@@ -64,7 +64,7 @@ index 9ccc90c..de0d052 100644
  import com.android.settingslib.spaprivileged.framework.common.userManager
  import java.util.concurrent.ConcurrentHashMap
  import kotlinx.coroutines.Deferred
-@@ -120,10 +121,13 @@ internal class AppListRepositoryImplHelper(private val context: Context) {
+@@ -125,10 +126,13 @@ internal class AppListRepositoryImplHelper(private val context: Context) {
              packageManager.getInstalledApplicationsAsUser(regularFlags, userId)
          } else {
              coroutineScope {
@@ -79,7 +79,7 @@ index 9ccc90c..de0d052 100644
                          .map {
                              async {
                                  packageManager
-@@ -143,7 +147,8 @@ internal class AppListRepositoryImplHelper(private val context: Context) {
+@@ -148,7 +152,8 @@ internal class AppListRepositoryImplHelper(private val context: Context) {
                  // 'not installed for this user' in the owner. This will prevent duplicates of work
                  // only apps showing up in the personal profile.
                  allInstalledApplications.filter {
@@ -90,18 +90,19 @@ index 9ccc90c..de0d052 100644
              }
          }
 diff --git a/packages/SettingsLib/src/com/android/settingslib/applications/ApplicationsState.java b/packages/SettingsLib/src/com/android/settingslib/applications/ApplicationsState.java
-index df4f33d..e140e8c 100644
+index f000716d4..d9c277850 100644
 --- a/packages/SettingsLib/src/com/android/settingslib/applications/ApplicationsState.java
 +++ b/packages/SettingsLib/src/com/android/settingslib/applications/ApplicationsState.java
-@@ -298,17 +298,27 @@ public class ApplicationsState {
+@@ -300,6 +300,8 @@ public class ApplicationsState {
  
          final List<ApplicationInfo> prevApplications = mApplications;
          mApplications = new ArrayList<>();
 +        // ObliviOS (ADR-534): a hidden user adds no app here and takes none away from the owner.
 +        final HiddenUsers hiddenUsers = new HiddenUsers(mPm, mUm);
-         for (UserInfo user : mUm.getProfiles(UserHandle.myUserId())) {
-             try {
-                 // If this user is new, it needs a map created.
+         int myUserId = UserHandle.myUserId();
+         List<UserInfo> users = mUm.getProfiles(myUserId);
+ 
+@@ -325,11 +327,19 @@ public class ApplicationsState {
                  if (mEntriesMap.indexOfKey(user.id) < 0) {
                      mEntriesMap.put(user.id, new HashMap<>());
                  }
@@ -122,7 +123,7 @@ index df4f33d..e140e8c 100644
              } catch (Exception e) {
                  Log.e(TAG, "Error during doResumeIfNeededLocked", e);
              }
-@@ -645,6 +655,10 @@ public class ApplicationsState {
+@@ -666,6 +676,10 @@ public class ApplicationsState {
                  if (info == null) {
                      return;
                  }
@@ -135,7 +136,7 @@ index df4f33d..e140e8c 100644
                              != PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER) {
 diff --git a/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
 new file mode 100644
-index 0000000..ba3f4c0
+index 000000000..ba3f4c0a9
 --- /dev/null
 +++ b/packages/SettingsLib/src/com/android/settingslib/applications/HiddenUsers.java
 @@ -0,0 +1,74 @@

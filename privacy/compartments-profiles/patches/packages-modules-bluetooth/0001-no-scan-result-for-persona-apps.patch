@@ -7,8 +7,8 @@ The scan controller skips the results, batches and found/lost reports of a scann
 ---
  .../bluetooth/le_scan/PersonaFile.java        | 115 ++++++++++++++++++
  .../bluetooth/le_scan/PersonaReader.java      |  87 +++++++++++++
- .../bluetooth/le_scan/ScanController.java     |  17 ++-
- 3 files changed, 217 insertions(+), 2 deletions(-)
+ .../bluetooth/le_scan/ScanController.kt       |  20 ++-
+ 3 files changed, 219 insertions(+), 3 deletions(-)
  create mode 100644 android/app/src/com/android/bluetooth/le_scan/PersonaFile.java
  create mode 100644 android/app/src/com/android/bluetooth/le_scan/PersonaReader.java
 
@@ -226,62 +226,72 @@ index 0000000..27341ea
 +        }
 +    }
 +}
-diff --git a/android/app/src/com/android/bluetooth/le_scan/ScanController.java b/android/app/src/com/android/bluetooth/le_scan/ScanController.java
-index 36d0275..24d3483 100644
---- a/android/app/src/com/android/bluetooth/le_scan/ScanController.java
-+++ b/android/app/src/com/android/bluetooth/le_scan/ScanController.java
-@@ -109,6 +109,13 @@ public class ScanController {
-     private final Object mTestModeLock = new Object();
+diff --git a/android/app/src/com/android/bluetooth/le_scan/ScanController.kt b/android/app/src/com/android/bluetooth/le_scan/ScanController.kt
+index 6d69cd5..112fa3e 100644
+--- a/android/app/src/com/android/bluetooth/le_scan/ScanController.kt
++++ b/android/app/src/com/android/bluetooth/le_scan/ScanController.kt
+@@ -108,6 +108,14 @@ constructor(
+     private val deferredScanResults = mutableMapOf<String, RawScanResult>()
+     private val scanResultDispatcher = ScanResultDispatcher(adapterService)
  
-     private final AdapterService mAdapterService;
++    /**
++     * ObliviOS (ADR-208): which apps have a persona; no scan result of the real place is delivered to
++     * them.
++     */
++    private val persona = PersonaReader()
 +
-+    /** ObliviOS (ADR-208): which apps have a persona; no scan result of the real place is delivered to them. */
-+    private final PersonaReader mPersona = new PersonaReader();
++    private fun hasPersona(app: ScannerApp) = persona.placeOf(app.uid) != 0
 +
-+    private boolean hasPersona(ScannerApp app) {
-+        return mPersona.placeOf(app.getUid()) != 0;
-+    }
-     private final AppOpsManager mAppOps;
-     private final CompanionDeviceManager mCompanionManager;
-     private final ScanBinder mBinder;
-@@ -368,6 +375,9 @@ public class ScanController {
-                 Log.v(TAG, "App not found for " + client + "; Skip");
-                 continue;
-             }
-+            if (hasPersona(app)) {
-+                continue;
+     private val testModeLock = Any()
+ 
+     private val appOps = adapterService.getSystemService(AppOpsManager::class.java)
+@@ -372,6 +380,9 @@ constructor(
+         var hasPendingIntentClients = false
+         // Immediately dispatch scan results for callback scan
+         for (client in scanManager.regularScanQueue) {
++            if (hasPersona(client.app)) {
++                continue
 +            }
- 
-             final ScanSettings settings = client.getSettings();
-             final byte[] scanRecordData;
-@@ -644,7 +654,7 @@ public class ScanController {
-             if (client.getHasDisavowedLocation()) {
-                 permittedResults.removeIf(mLocationDenylistPredicate);
+             if (Flags.scanPiOptimizationEnabled() && client.isPendingIntentScan) {
+                 hasPendingIntentClients = true
+                 continue
+@@ -461,7 +472,7 @@ constructor(
+             val isNewDiscovery = scanResultDispatcher.isNewDiscovery(rawResult)
+             scanResultDispatcher.recordRawScanResult(rawResult)
+             for (client in scanManager.regularScanQueue) {
+-                if (!client.isPendingIntentScan) {
++                if (!client.isPendingIntentScan || hasPersona(client.app)) {
+                     continue
+                 }
+                 if (validator.checkNotAllMatches(client.settings.callbackType, client)) {
+@@ -676,7 +687,7 @@ constructor(
+                     ScanResultValidator.isLocationDenyListed(adapterService, it)
+                 }
              }
 -            if (permittedResults.isEmpty()) {
 +            if (permittedResults.isEmpty() || hasPersona(app)) {
-                 return;
+                 return
              }
  
-@@ -693,7 +703,7 @@ public class ScanController {
+@@ -723,7 +734,7 @@ constructor(
      }
  
-     private void sendBatchScanResults(ScannerApp app, ScanClient client, List<ScanResult> results) {
+     private fun sendBatchScanResults(client: ScanClient, results: List<ScanResult>) {
 -        if (results.isEmpty()) {
-+        if (results.isEmpty() || hasPersona(app)) {
-             return;
++        if (results.isEmpty() || hasPersona(client.app)) {
+             return
          }
          try {
-@@ -741,6 +751,9 @@ public class ScanController {
-             Log.e(TAG, "onTrackAdvFoundLost(): App not found for scannerId=" + scannerId);
-             return;
+@@ -781,6 +792,9 @@ constructor(
+             Log.e(TAG, "onTrackAdvFoundLost(): App not found for $scannerId")
+             return
          }
 +        if (hasPersona(app)) {
-+            return;
++            return
 +        }
  
-         var device = mAdapterService.getRemoteDevice(address, trackingInfo.getAddressType());
-         int advertiserState = trackingInfo.getAdvState();
+         val device = adapterService.getRemoteDevice(address, trackingInfo.addressType)
+         val advertiserState = trackingInfo.advState
 -- 
-2.56.0
+2.47.3
 
