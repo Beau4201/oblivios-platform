@@ -1460,6 +1460,14 @@ A dismiss action or dismiss callback that waited for the unlock, such as a tappe
 told of success after a duress or decoy PIN. During an authorized switch the action is cancelled and the callback hears
 that the dismissal was cancelled, on the way to the decoy and back (`REB-40`). Two SystemUI tests, not run.
 
+## Second review of the upstream move, 2026-12-28 (`frameworks-base/0118` to `0132`)
+
+One patch per finding of the Gemini review, `REB-41` to `REB-54` and `REB-56`, in this order: `0118` `REB-41`, `0119`
+`REB-44`, `0120` `REB-42`, `0121` `REB-49`, `0122` `REB-50`, `0123` `REB-47`, `0124` `REB-48`, `0125` `REB-43`, `0126`
+`REB-45`, `0127` `REB-46`, `0128` `REB-51`, `0129` `REB-52`, `0130` `REB-53`, `0131` `REB-54`, `0132` `REB-56`. What each
+changes is in its commit message. All apply with `git am` on `2026121600`. Compiled against the classes of the last
+build, which is the old base: no new error but one that the old jar causes. No test was compiled or run.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why

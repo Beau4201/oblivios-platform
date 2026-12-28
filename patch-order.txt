@@ -16,7 +16,7 @@ privacy/private-space/patches/build-release/0001-switch-off-universal-clipboard.
 privacy/tripwire/patches/build-release/0002-switch-off-the-list-of-deleted-files.patch
 # tree device/generic/goldfish 692bbdadf73710f1d0822040b36afe89ae28580d
 branding/boot/patches/device-generic-goldfish/0001-install-boot-animation-in-emulator.patch
-# tree frameworks/base 1474c9c5e60a46a5a62b95811c46eb6667577f43
+# tree frameworks/base 5b0cdab852f10a67b2596616a9f52569f7b0c770
 credential/duress-unlock-dummy/patches/frameworks-base/0001-hardware-dummy-cost-credential-check.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0001-decoy-user-type-and-routing.patch
 airpods/patches/frameworks-base/0001-multi-toggle-labels-inside-buttons.patch
@@ -535,6 +535,22 @@ credential/duress-unlock-decoy/patches/frameworks-base/0114-never-carry-a-home-p
 credential/duress-unlock-decoy/patches/frameworks-base/0115-keep-the-owner-unreported-after-a-lock.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0116-run-no-waiting-action-on-a-duress-unlock.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0117-reset-the-state-without-a-waiting-action.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0118-report-no-owner-while-a-switch-is-in-flight.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0119-release-the-held-exit-for-its-own-user-only.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0120-record-the-grant-the-switch-takes-first.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0121-end-the-refusal-of-waiting-work-at-the-open.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0122-hold-back-lock-screen-animation-and-actions.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0123-mark-the-second-factor-screen-as-switched.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0124-ignore-a-second-factor-result-that-was-dropped.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0125-lock-again-after-a-picture-only-finger-mode.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0126-void-frame-callbacks-of-an-earlier-stage.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0127-release-the-stage-of-the-named-user-only.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0128-drop-the-switch-marks-when-a-lock-ends-it.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0129-unlock-a-switch-that-was-not-asked-early.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0130-load-the-stage-wallpaper-after-every-lock.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0131-give-the-late-exit-params-without-surfaces.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0132-cancel-the-wait-of-an-earlier-pad-flight.patch
+privacy/tripwire/patches/frameworks-base/0067-leave-out-pictures-until-the-photo-is-known.patch
 # tree frameworks/libs/systemui 4d87dc78c7eef6b2b0cae3dcfbb4a1a0e27421db
 privacy/app-profiles/patches/frameworks-libs-systemui/0001-profile-badge-in-icon-loader.patch
 privacy/app-profiles/patches/frameworks-libs-systemui/0002-harden-badge-provider-bounds-and-cache.patch

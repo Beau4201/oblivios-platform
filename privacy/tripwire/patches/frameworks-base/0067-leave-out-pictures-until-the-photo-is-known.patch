@@ -1,0 +1,170 @@
+From 85b714d99df3a3d3ddfbf7e7b86d0fff18ddfd9f Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Mon, 28 Dec 2026 19:41:39 +0100
+Subject: [PATCH] fix: leave out every picture while it is not known that there
+ is no decoy photo (REB-55)
+
+Without an answer from MediaProvider the file list showed every file, the decoy
+photo among them, and an earlier answer "none" kept counting when a newer
+question failed, so a photo planted since was listed.
+
+While it is not known, no file with a picture name on the built-in storage is
+listed, opened or trashed. It is asked again as before the first answer, and a
+list made meanwhile is told of the answer, also of "none". A known photo stays
+the only file left out when a refresh fails. USB storage is unchanged.
+
+Consumers: isTripwireDecoy (shouldHideDocument, shouldHideInEveryListing,
+isTrashSupported); toldOfDecoy at the four listings; decoy() keeps its caller
+and askOnForDecoy.
+Same pattern: none, one method reads the answer.
+Doors: child, search, subtree and trash listings, manage mode, open and
+thumbnail through buildFile, the trash flag.
+States: no answer yet, null or exception, "none" then a failed refresh, a known
+photo then a failed refresh.
+Kept: no new field.
+Failures: a failed question now leaves pictures out instead of showing them.
+Limit: a photo renamed to a name that is no picture name is listed while there is
+no answer.
+No test: the provider tests have no stand-in for MediaProvider. The paths they
+expect to stay visible have no picture name.
+---
+ .../ExternalStorageProvider.java              | 48 +++++++++++++------
+ 1 file changed, 33 insertions(+), 15 deletions(-)
+
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index 867e8fad6..5f70f73de 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -485,9 +485,18 @@ public class ExternalStorageProvider extends FileSystemProvider {
+     // Whether the background asks until the first answer.
+     private final AtomicBoolean mDecoyAskedOn = new AtomicBoolean();
+ 
++    /**
++     * Whether it is not known that there is no photo to leave out: no answer yet, or the last one said "none" and a
++     * newer question failed, so that one may have been planted since (REB-55).
++     */
++    private boolean isDecoyUnknown() {
++        final long askedAt = mDecoyPathAskedAt;
++        return askedAt == 0 || (mDecoy == null && mDecoyAskFailedAt > askedAt);
++    }
++
+     /** Asks in the background after this time, and again after twice that, until there is an answer or no more hope of one. */
+     private void askOnForDecoy(long wait) {
+-        if (mDecoyPathAskedAt != 0 || wait > DECOY_LAST_WAIT_MS) {
++        if (!isDecoyUnknown() || wait > DECOY_LAST_WAIT_MS) {
+             // Without an answer the next list starts again.
+             mDecoyAskedOn.set(false);
+             return;
+@@ -499,13 +508,13 @@ public class ExternalStorageProvider extends FileSystemProvider {
+     }
+ 
+     /**
+-     * A list that was made without an answer on the photo can hold it. Such a list is told of the first answer, and an
++     * A list that was made without an answer on the photo lacks every picture. Such a list is told of the answer, and an
+      * app that shows it then asks for a new one: of itself it hears of its own folder only, and a search of nothing.
+      */
+     private Cursor toldOfDecoy(boolean unanswered, Cursor list) {
+-        if (unanswered && mDecoyAskFailedAt != 0) {
++        if ((unanswered || isDecoyUnknown()) && mDecoyAskFailedAt != 0) {
+             list.setNotificationUri(getContext().getContentResolver(), BASE_URI);
+-            if (mDecoy != null) {
++            if (!isDecoyUnknown()) {
+                 // The answer came while the list was made.
+                 tellLists();
+             }
+@@ -523,18 +532,18 @@ public class ExternalStorageProvider extends FileSystemProvider {
+     @Override
+     protected Cursor queryChildDocuments(String documentId, String[] projection, String sortOrder,
+             boolean includeHidden) throws FileNotFoundException {
+-        final boolean unanswered = mDecoyPathAskedAt == 0;
++        final boolean unanswered = isDecoyUnknown();
+         return toldOfDecoy(unanswered,
+                 super.queryChildDocuments(documentId, projection, sortOrder, includeHidden));
+     }
+ 
+     private Decoy decoy() {
+         final long now = SystemClock.elapsedRealtime();
+-        final boolean answered = mDecoyPathAskedAt != 0;
+-        final boolean stale = !answered || now - mDecoyPathAskedAt > DECOY_PATH_TTL_MS;
+-        // Before the first answer nothing is known to leave out, so the question is asked again sooner.
++        final boolean unknown = isDecoyUnknown();
++        final boolean stale = unknown || now - mDecoyPathAskedAt > DECOY_PATH_TTL_MS;
++        // While nothing is known to leave out, every picture is left out, so the question is asked again sooner.
+         final boolean failedJustNow = mDecoyAskFailedAt != 0
+-                && now - mDecoyAskFailedAt <= (answered ? DECOY_PATH_TTL_MS : DECOY_FIRST_ANSWER_WAIT_MS);
++                && now - mDecoyAskFailedAt <= (unknown ? DECOY_FIRST_ANSWER_WAIT_MS : DECOY_PATH_TTL_MS);
+         if (stale && !failedJustNow) {
+             try {
+                 final Bundle answer = getContext().getContentResolver()
+@@ -555,7 +564,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+                             mDecoyPathAskedAt = now;
+                         }
+                     }
+-                    if (!answered && mDecoyAskFailedAt != 0 && told != null) {
++                    if (unknown && mDecoyAskFailedAt != 0) {
+                         tellLists();
+                     }
+                 } else {
+@@ -566,7 +575,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+                 mDecoyAskFailedAt = SystemClock.elapsedRealtime();
+                 Log.w(TAG, "no answer on the decoy path", e);
+             }
+-            if (mDecoyPathAskedAt == 0 && mDecoyAskedOn.compareAndSet(false, true)) {
++            if (isDecoyUnknown() && mDecoyAskedOn.compareAndSet(false, true)) {
+                 // After the time in which a failed question is not asked again.
+                 askOnForDecoy(2 * DECOY_FIRST_ANSWER_WAIT_MS);
+             }
+@@ -574,13 +583,22 @@ public class ExternalStorageProvider extends FileSystemProvider {
+         return mDecoy;
+     }
+ 
++    private static boolean isPictureName(String documentId) {
++        // Invisible code points name the same file on the casefolded file system.
++        final String name = normalizeAndFilterDefaultIgnorableCodepoints(documentId);
++        final String type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(
++                name.substring(name.lastIndexOf('.') + 1).toLowerCase(java.util.Locale.ROOT));
++        return type != null && type.startsWith("image/");
++    }
++
+     private boolean isTripwireDecoy(String rootId, String documentId) {
+         if (!ROOT_ID_PRIMARY_EMULATED.equalsIgnoreCase(rootId)) {
+             return false;
+         }
+         final Decoy decoy = decoy();
+         if (decoy == null) {
+-            return false;
++            // ObliviOS (ADR-472): while it is not known that there is no photo, every picture may be it.
++            return isDecoyUnknown() && isPictureName(documentId);
+         }
+         // Resolved under the volume, as buildFile does: getPathFromDocId resolves against "/", where a first segment
+         // as "sdcard" is a link to another place.
+@@ -1100,7 +1118,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+         }
+ 
+         File trashDir = new File(rootInfo.visiblePath, DIRECTORY_TRASH_STORAGE);
+-        final boolean unanswered = mDecoyPathAskedAt == 0;
++        final boolean unanswered = isDecoyUnknown();
+         return toldOfDecoy(unanswered,
+                 queryTrashDocuments(trashDir, rootInfo.volumeName, projection));
+     }
+@@ -1194,7 +1212,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+                 : root.path;
+         }
+ 
+-        final boolean unanswered = mDecoyPathAskedAt == 0;
++        final boolean unanswered = isDecoyUnknown();
+         return toldOfDecoy(unanswered,
+                 querySearchDocuments(parent, projection, Collections.emptySet(), queryArgs));
+     }
+@@ -1208,7 +1226,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+             throws FileNotFoundException {
+         final File parent = getFileForDocId(parentDocumentId);
+         // ObliviOS (ADR-472): a search of one folder is told of the answer on the decoy photo too.
+-        final boolean unanswered = mDecoyPathAskedAt == 0;
++        final boolean unanswered = isDecoyUnknown();
+         return toldOfDecoy(unanswered,
+                 querySearchDocuments(parent, projection, Collections.emptySet(), queryArgs));
+     }
+-- 
+2.47.3
+

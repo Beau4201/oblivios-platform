@@ -730,3 +730,11 @@ refuses, and nothing is recorded. `git am` applies it; not built and not run.
 `frameworks-base/0066`, written on `2026121600`: the new upstream `querySearchDocuments` by document id goes through
 `toldOfDecoy` like the other three lists. No test reaches `toldOfDecoy`; not built, not run. Open: the asynchronous lists
 behind `espAsyncLoadingSequence` (off) would have their loading URI replaced by it.
+
+## No picture while the decoy photo is unknown (`REB-55`)
+
+`frameworks-base/0067`, written on `2026121600`: without an answer of `MediaProvider`, and after an answer "none" that a
+newer failed question made old, no file with a picture name on the built-in storage is listed, opened or trashed. The
+list is told when the answer comes. It replaces the limit of `TW3-REV-57`, where every file was listed. Limit: a photo
+renamed to a name that is no picture name is listed while there is no answer. Compiled against the old base, where a
+planted error is found; no test reaches it; not built, not run.
