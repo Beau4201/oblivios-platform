@@ -45,7 +45,7 @@ for f in "$APP"/{PermissionControllerApplication,PrivateSpacePages,permission/se
     "$APP"/safetycenter/service/SafetyCenterSearchIndexablesProvider.kt "$APP"/safetylabel/SafetyLabelChangedBroadcastReceiver.kt \
     "$APP"/permission/{utils/KotlinUtils,model/livedatatypes/LightPackageInfo,service/ExemptRestrictedPermission}.kt \
     "$APP"/permission/data/{AttributionLabel,v34/SafetyLabelInfo}LiveData.kt "$APP"/hibernation/v31/HibernationController.kt \
-    "$APP"/{ecm/EnhancedConfirmationDialogActivity,pm/data/repository/v31/PackageRepository,privacysources/WorkPolicyInfo}.kt; do
+    "$APP"/user/data/repository/v31/UserRepository.kt "$APP"/{ecm/EnhancedConfirmationDialogActivity,pm/data/repository/v31/PackageRepository,privacysources/WorkPolicyInfo}.kt; do
     [ -e "$f" ] || continue
     case $f in *.java) java+=("$f") ;; *) kotlin+=("$f") ;; esac
 done
@@ -77,7 +77,7 @@ else
         sensitivityOfAUserThatGoesIsThatOfAMissingApp groupOfAUserThatGoesIsNoSpecialOne \
         storageOfAUserThatGoesIsNotGranted hibernatedAppsOfTheOtherUsersStayWhenOneGoes \
         useOfTheOtherUsersStaysWhenOneGoes aUserThatGoesIsAskedInVain aUserThatGoesGetsNothing \
-        marksOfTheOwnerStayWhenAUserGoes & pids+=($!)
+        aUserThatWasSeenAndGoesGetsNothing aUserThatIsGoneIsNotShown marksOfTheOwnerStayWhenAUserGoes & pids+=($!)
 fi
 code=0
 for i in "${!parts[@]}"; do

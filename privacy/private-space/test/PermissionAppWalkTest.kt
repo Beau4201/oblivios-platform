@@ -454,8 +454,9 @@ class PermissionAppWalkTest {
             call("markAsNotified", listOf(String::class.java, UserHandle::class.java, Boolean::class.java), app, user, dismissed)
 
         private fun marked(app: String, user: UserHandle, dismissed: Boolean): Boolean {
-            if (user !in Phone.users) return false
             mark(app, user, dismissed)
+            // PS-REV-160: a notice can be dismissed after its user was removed.
+            if (user !in Phone.users) return false
             marks["$app ${user.identifier}"] = dismissed
             return true
         }
@@ -480,7 +481,7 @@ class PermissionAppWalkTest {
                 Notice.NOTICE -> marked("app.of.u0", OWNER, false)
                 Notice.DISMISS -> marked("app.of.u0", OWNER, true)
                 Notice.NOTICE_WORK -> marked("app.of.u12", WORK, true)
-                Notice.NOTICE_SPACE -> if (!marked("app.of.u11", SPACE, false)) return false
+                Notice.NOTICE_SPACE -> marked("app.of.u11", SPACE, false)
                 Notice.FORGET -> {
                     call("forgetAboutPackage", listOf(String::class.java, UserHandle::class.java), "app.of.u0", OWNER)
                     marks.remove("app.of.u0 0")
@@ -525,7 +526,7 @@ class PermissionAppWalkTest {
             }
             val stored = stored()
             when {
-                stored.keys.any { it.endsWith(" 11") } && SPACE !in Phone.users && op != Notice.DIE_IN_A_WRITE ->
+                stored.keys.any { it.startsWith("app.of.u11 ") } && SPACE !in Phone.users && op != Notice.DIE_IN_A_WRITE ->
                     wrong = "the file keeps an app of a removed space"
                 stored.filterKeys { !it.endsWith(" 11") || SPACE in Phone.users } != marks.toMap() -> wrong = "a mark of the owner is lost"
                 ShadowLog.getLogs().any { it.msg.orEmpty().contains("app.of.u11") } -> wrong = "the log names an app of the space"
@@ -801,7 +802,35 @@ class PermissionAppWalkTest {
 
     /** Nothing is written, started or kept for a user that is gone. */
     @Test
-    fun aUserThatGoesGetsNothing() {
+    fun aUserThatGoesGetsNothing() = goneUserGetsNothing()
+
+    /** PS-REV-159: the same when the app made a context of the user while it was there, as it does for each profile. */
+    @Test
+    fun aUserThatWasSeenAndGoesGetsNothing() {
+        listOf(SPACE, WORK).forEach { Utils.getUserContext(app, it) }
+        goneUserGetsNothing(forget = false)
+        // Locked is not gone.
+        Phone.users = listOf(OWNER, SPACE, WORK, SLOT)
+        Phone.locked = true
+        assertEquals(SPACE.identifier, Utils.getUserContextOrNull(app, SPACE)?.userId)
+    }
+
+    /** PS-REV-161: the pages and the location notice ask whether a user is to be seen. */
+    @Test
+    fun aUserThatIsGoneIsNotShown() {
+        val users = app.getSystemService(android.os.UserManager::class.java)!!
+        fun shown(user: UserHandle) = runCatching {
+            Utils.shouldShowInSettings(user, users) to runBlocking {
+                com.android.permissioncontroller.user.data.repository.v31.UserRepositoryImpl(app).shouldShowInQuietMode(user.identifier)
+            }
+        }.getOrElse { it.toString() }
+        assertEquals(true to false, shown(SPACE))
+        Phone.users = listOf(OWNER, WORK, SLOT)
+        assertEquals(false to false, shown(SPACE))
+        assertEquals(true to true, shown(WORK))
+    }
+
+    private fun goneUserGetsNothing(forget: Boolean = true) {
         val packages = NoPackages()
         Phone.packages = packages
         val hibernated = mutableListOf<Int>()
@@ -815,7 +844,7 @@ class PermissionAppWalkTest {
             UsageStatsManager(it, Proxy.newProxyInstance(javaClass.classLoader, arrayOf(IUsageStatsManager::class.java)) { _, _, _ -> null } as IUsageStatsManager)
         })
         Phone.users = listOf(OWNER, WORK, SLOT)
-        noContextOfSpace()
+        if (forget) noContextOfSpace() else Phone.contextsOfSpace = 0
         val wrong = mutableListOf<String>()
         fun way(name: String, expected: Any?, ask: () -> Any?) {
             val got = runCatching(ask).getOrElse { (it as? InvocationTargetException)?.targetException ?: it }

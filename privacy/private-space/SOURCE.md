@@ -1039,12 +1039,13 @@ No run reaches: a real restart of the system server, a real removal of a user wh
 build server. On `lynx` (`adb shell aflags list`, 2026-12-27) `fix_dialog_anim_collapse_flicker`, `grouped_privacy_chip` and
 `expand_collapse_privacy_dialog` are enabled.
 
-### A user that is removed while its data are made (`frameworks-base/0136`, `packages-modules-permission/0015` to `0019`)
+### A user that is removed while its data are made (`frameworks-base/0136`, `packages-modules-permission/0015` to `0022`)
 
 Written on 2026-12-28 on `frameworks/base` `8518b07cf1c8` and `packages/modules/Permission` `62c0d92dea11`. Not landed, not
 built into an image. A reading on 2026-12-28 found no defect in `0136` and `0015`, and that four more loaders of the permission
 app still end it for a removed user (`PS-REV-157`); `0016` repairs those, and `0017` to `0019` every other call that makes the
-context of a user (`PS-REV-158`; owner, 2026-12-28: patch them too).
+context of a user (`PS-REV-158`; owner, 2026-12-28: patch them too). A reader of `0016` to `0019` found two defects on the same day,
+and the author one more; `0020` to `0022` repair them and nobody else has read these.
 
 | Patch | Finding | Change |
 | --- | --- | --- |
@@ -1054,13 +1055,18 @@ context of a user (`PS-REV-158`; owner, 2026-12-28: patch them too).
 | `packages-modules-permission/0017-answer-for-a-removed-user` | `PS-REV-158` | `Utils.getUserContext` gives a context for a user that is gone too, through which the system finds no apps; `getUserContextOrNull` gives null, for what writes, starts or lists. All makers go through the two, and the catches of `0015` and `0016` became that null. The log lines that such a user reaches name nothing |
 | `packages-modules-permission/0018-log-no-app-of-a-removed-user` | `PS-REV-158` | `disableApp` asks for the user before it logs the app |
 | `packages-modules-permission/0019-answer-in-the-role-library` | `PS-REV-158` | `UserUtils.getUserContext` of `role-controller`, which the pages of the default apps use, gives the same context for a user that is gone |
+| `packages-modules-permission/0020-no-context-of-a-user-seen-before` | `PS-REV-159` | `getUserContextOrNull` asks for the serial number of the user first, so the context that was made while the user was there is not given out after its removal |
+| `packages-modules-permission/0021-store-no-notice-of-a-removed-user` | `PS-REV-160` | The writer of the file of the location notices leaves out an entry whose user has no serial number |
+| `packages-modules-permission/0022-show-no-removed-user` | `PS-REV-161` | `Utils.shouldShowInSettings` and `UserRepository.shouldShowInQuietMode` answer no for a user that is gone, for which `getUserProperties` throws |
 
 The context for a user that is gone is that of the package `android`, which `ContextImpl.createPackageContextAsUser` makes without a
 lookup. Its files are those of the own user, so no file goes through it: `BackupHelper` keeps the throw, inside the `try` of each
 caller, and so does `LegacyRoleFallbackEnabledUtils`, which runs only without `system_server_role_controller_enabled`, a flag that
 every release configuration of the tree has on. `LightInstallSourceInfoLiveData` and `SafetyLabelChangesJobService` keep the catch of `0013`. The services of the module in
-the system server run as `android`, so their `createContextAsUser` never throws. A context that was made before the user went is
-cached and works on, as in stock code. `SmartAsyncMediatorLiveData` runs `loadDataAndPostValue` in its
+the system server run as `android`, so their `createContextAsUser` never throws. A locked space
+keeps its serial number for the app, which holds `MANAGE_USERS`, and a user counts as there until its removal ends. Open: a user that
+goes between the check and the call that follows; the hibernation job then counts its apps in one notice, and the location check can
+log its number when the notice is refused. `SmartAsyncMediatorLiveData` runs `loadDataAndPostValue` in its
 coroutine and takes the early return; the other consumers are in the patch messages.
 
 - `git apply --cached` on those two heads: all apply in order.
@@ -1075,6 +1081,9 @@ coroutine and takes the early return; the other consumers are in the patch messa
   undo one choice each, in one copy, are each named by the failing tests. Read and not run: the two preferences of the
   safety center, `WorkPolicyInfo` and `EnhancedConfirmationDialogActivity`. The test makes up the packages and the services of the
   phone; that the real ones answer a user that is gone in the same way was read in their source.
+- `0020` to `0022`: 34 of 34 tests pass, with `aUserThatWasSeenAndGoesGetsNothing` and `aUserThatIsGoneIsNotShown` new;
+  `noMarkOfTheOwnerIsLost` now also dismisses a notice of a removed user. Each patch has a test that fails without it
+  (`proofs.tsv`), and the whole app compiles as above.
 - `0136` changes the text of an exception and no run reaches it. `typecheck-duress-frameworks.sh` ends `typecheck: OK`,
   and with `TC_PROBE_ALL=1` it ends `typecheck: FAILED`.
 

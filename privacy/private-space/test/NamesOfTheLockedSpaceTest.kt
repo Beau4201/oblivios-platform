@@ -133,7 +133,7 @@ class Users(context: Context, private val own: UserHandle) :
 
     override fun getSerialNumberForUser(user: UserHandle): Long {
         Phone.whenWritten()
-        return user.identifier.toLong()
+        return if (user in Phone.users) user.identifier.toLong() else -1
     }
 
     override fun getUserProperties(user: UserHandle): UserProperties {

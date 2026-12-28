@@ -1,0 +1,54 @@
+From 70d9e91994bdca26d040411844d28d675e8fab32 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 28 Dec 2026 04:12:26 +0100
+Subject: [PATCH 21/22] fix: store no notice of an app whose user is removed
+ (PS-REV-160)
+
+A notice or a card about the location can be dismissed after its user was
+removed. The mark was then written to the file of the notices, with the name of
+the app and -1 for the user, until the next load took it out. The writer now
+leaves out each entry whose user has no serial number.
+
+Consumers: persistAlreadyNotifiedPackagesLocked is called by the load, by
+markAsNotified, by resetAlreadyNotifiedPackagesWithoutPermissionLocked and by
+forgetAboutPackage; each writes a list that it does not use afterwards, or that
+it only compares with apps of users that are there.
+Same pattern: none, it is the only file of the class.
+Doors: NotificationDeleteHandler, WarningCardDismissalHandler and the notice
+itself reach the file through markAsNotified alone.
+Kept: the marks of the other users and of a locked one, whose number the app is
+given; a line of a removed user from before goes at the next write.
+States: user removed before the dismissal, or between the load and the write;
+locked; own user.
+Failures: none new, the file is replaced as a whole.
+Tests: noMarkOfTheOwnerIsLost of PermissionAppWalkTest, which now also dismisses
+a notice of a removed user, kept in the patch package.
+---
+ .../permission/service/LocationAccessCheck.java          | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
+index b40b3d0..b9ad8dd 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
++++ b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
+@@ -343,10 +343,15 @@ public class LocationAccessCheck {
+             int numPkgs = packages.size();
+             for (int i = 0; i < numPkgs; i++) {
+                 UserPackage userPkg = packages.valueAt(i);
++                long serial = mUserManager.getSerialNumberForUser(userPkg.user);
++                if (serial == -1) {
++                    // ObliviOS (ADR-542): a notice can be dismissed after its user was removed. No
++                    // name of its apps is stored again.
++                    continue;
++                }
+                 writer.append(userPkg.pkg);
+                 writer.append(' ');
+-                writer.append(
+-                        Long.valueOf(mUserManager.getSerialNumberForUser(userPkg.user)).toString());
++                writer.append(Long.toString(serial));
+                 writer.append(' ');
+                 writer.append(Boolean.toString(userPkg.dismissedInSafetyCenter));
+                 writer.newLine();
+-- 
+2.47.3
+

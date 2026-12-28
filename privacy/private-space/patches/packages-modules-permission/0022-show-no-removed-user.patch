@@ -1,0 +1,71 @@
+From 31142fdae74d954ce38f72665783c86e00081de7 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 28 Dec 2026 04:15:25 +0100
+Subject: [PATCH 22/22] fix: show no user that is removed instead of ending the
+ process (PS-REV-161)
+
+The user service throws for the properties of a user that is gone. The lists of
+the permission groups and of their apps, the page of the default apps and the
+usage pages ask for them for each user and caught nothing, so a user that was
+removed meanwhile ended the process. Both places now answer that it is not shown.
+
+Consumers: shouldShowInSettings is asked by PermGroupsPackagesUiInfoLiveData,
+PermissionAppsFragment, DefaultAppListViewModel, LocationAccessCheck and
+shownUsers of UnusedPackagesLiveData, which each leave the user out on false; the
+catch of the last one is no longer reached. shouldShowInQuietMode is asked by
+filterUsersToShowInQuietMode and GetPermissionGroupUsageUseCase.
+Same pattern: no other getUserProperties in the app or its role library.
+Doors: isQuietModeEnabled answers no for a user that is gone and never throws, so
+the usage pages can still list it once, with the answers for a missing app.
+Kept: nothing.
+States: user removed; locked, which has its properties; own user.
+Failures: the new catches answer not shown.
+Tests: aUserThatIsGoneIsNotShown of PermissionAppWalkTest, kept in the patch
+package.
+---
+ .../permissioncontroller/permission/utils/Utils.java     | 8 +++++++-
+ .../user/data/repository/v31/UserRepository.kt           | 9 +++++++--
+ 2 files changed, 14 insertions(+), 3 deletions(-)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/utils/Utils.java b/PermissionController/src/com/android/permissioncontroller/permission/utils/Utils.java
+index 4d4ae41..fc3acb5 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/utils/Utils.java
++++ b/PermissionController/src/com/android/permissioncontroller/permission/utils/Utils.java
+@@ -1782,7 +1782,13 @@ public final class Utils {
+     @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.VANILLA_ICE_CREAM)
+     private static boolean shouldShowInSettingsInternal(
+             UserHandle userHandle, UserManager userManager) {
+-        var userProperties = userManager.getUserProperties(userHandle);
++        UserProperties userProperties;
++        try {
++            userProperties = userManager.getUserProperties(userHandle);
++        } catch (IllegalArgumentException e) {
++            // ObliviOS (ADR-542): the user is removed.
++            return false;
++        }
+         return !userManager.isQuietModeEnabled(userHandle)
+                 || userProperties.getShowInQuietMode() != UserProperties.SHOW_IN_QUIET_MODE_HIDDEN;
+     }
+diff --git a/PermissionController/src/com/android/permissioncontroller/user/data/repository/v31/UserRepository.kt b/PermissionController/src/com/android/permissioncontroller/user/data/repository/v31/UserRepository.kt
+index e08549c..6edf685 100644
+--- a/PermissionController/src/com/android/permissioncontroller/user/data/repository/v31/UserRepository.kt
++++ b/PermissionController/src/com/android/permissioncontroller/user/data/repository/v31/UserRepository.kt
+@@ -71,8 +71,13 @@ class UserRepositoryImpl(
+     @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+     override suspend fun shouldShowInQuietMode(userId: Int): Boolean =
+         withContext(dispatcher) {
+-            val quiteMode = userManager.getUserProperties(UserHandle.of(userId)).showInQuietMode
+-            quiteMode != UserProperties.SHOW_IN_QUIET_MODE_HIDDEN
++            try {
++                val quiteMode = userManager.getUserProperties(UserHandle.of(userId)).showInQuietMode
++                quiteMode != UserProperties.SHOW_IN_QUIET_MODE_HIDDEN
++            } catch (e: IllegalArgumentException) {
++                // ObliviOS (ADR-542): the user is removed.
++                false
++            }
+         }
+ 
+     override suspend fun isQuietModeEnabled(userId: Int): Boolean =
+-- 
+2.47.3
+
