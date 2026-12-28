@@ -19,8 +19,16 @@ import android.test.mock.MockPackageManager
 import androidx.arch.core.internal.SafeIterableMap
 import androidx.lifecycle.MediatorLiveData
 import com.android.permissioncontroller.ecm.EnhancedConfirmationDialogActivity
+import com.android.permissioncontroller.permission.data.LightPackageInfoLiveData
+import com.android.permissioncontroller.permission.data.PermGroupLiveData
+import com.android.permissioncontroller.permission.data.PermStateLiveData
 import com.android.permissioncontroller.permission.data.SinglePermGroupPackagesUiInfoLiveData
 import com.android.permissioncontroller.permission.data.SmartUpdateMediatorLiveData
+import com.android.permissioncontroller.permission.data.UserSensitivityLiveData
+import com.android.permissioncontroller.permission.data.get
+import com.android.permissioncontroller.permission.utils.ContextCompat
+import com.android.permissioncontroller.permission.utils.Utils
+import kotlinx.coroutines.Job
 import com.android.permissioncontroller.permission.model.livedatatypes.AppPermGroupUiInfo
 import com.android.permissioncontroller.permission.model.livedatatypes.LightAppPermGroup
 import com.android.permissioncontroller.permission.model.livedatatypes.LightPackageInfo
@@ -527,6 +535,40 @@ class PermissionAppWalkTest {
         // The source of the install of each of the two apps and the label of each are read in a context of the space.
         assertTrue("the job made only $made contexts of the space", made >= 2)
         assertEquals("the lines that name an app or a user", listOf<String>(), named.toList())
+    }
+
+    // PS-REV-156: the user of a listed app is removed before the data of that app are made. They end as for an app that
+    // is gone, and nothing throws: on a phone a throw here ends the process.
+    private fun noContextOfSpace() {
+        (Utils::class.java.getDeclaredField("sUserContexts").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear()
+        Phone.contextsOfSpace = 0
+    }
+
+    private fun <T> hold(data: MediatorLiveData<T>) {
+        MediatorLiveData::class.java.getDeclaredField("mSources").apply { isAccessible = true }.set(data, SafeIterableMap<Any, Any>())
+        data.value = null
+    }
+
+    @Test
+    fun permissionStateOfAUserThatGoesIsThatOfAMissingApp() {
+        noContextOfSpace()
+        val state = PermStateLiveData["app.gone", Manifest.permission_group.LOCATION, SPACE]
+        hold(LightPackageInfoLiveData["app.gone", SPACE, ContextCompat.DEVICE_ID_DEFAULT])
+        hold(PermGroupLiveData[Manifest.permission_group.LOCATION])
+        runBlocking { state.loadDataAndPostValue(Job()) }
+        idle()
+        assertTrue("no answer", state.isInitialized)
+        assertEquals(null, state.value)
+    }
+
+    @Test
+    fun sensitivityOfAUserThatGoesIsThatOfAMissingApp() {
+        noContextOfSpace()
+        val all = UserSensitivityLiveData[SPACE]
+        runBlocking { all.loadDataAndPostValue(Job()) }
+        idle()
+        assertTrue("no answer", all.isInitialized)
+        assertEquals(null, all.value)
     }
 
     @Test

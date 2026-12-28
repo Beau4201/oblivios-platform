@@ -33,7 +33,7 @@ java=("$T/../../../test-support/StateWalk.java") kotlin=()
 for f in "$APP"/{PermissionControllerApplication,PrivateSpacePages,permission/service/LocationAccessCheck}.java \
     "$APP"/permission/ui/GrantPermissionsActivity.java "$APP"/permission/utils/v34/SafetyLabelUtils.kt \
     "$APP"/permission/data/{Unused,AutoRevoked,Hibernated}PackagesLiveData.kt \
-    "$APP"/permission/data/{LightPackageInfo,v34/LightInstallSourceInfo}LiveData.kt \
+    "$APP"/permission/data/{LightPackageInfo,v34/LightInstallSourceInfo,PermState,UserSensitivity}LiveData.kt \
     "$APP"/permission/ui/model/{UnusedApps,ManageStandardPermissions,ManageCustomPermissions,GrantPermissions,v34/AppDataSharingUpdates}ViewModel.kt \
     "$APP"/permission/service/{PermissionControllerServiceModel,DeviceStateAppFunctionService,v34/SafetyLabelChangesJobService}.kt \
     "$APP"/{DumpableLog,hibernation/HibernationPolicy}.kt; do
@@ -64,7 +64,8 @@ else
     run names NamesOfTheLockedSpaceTest & pids=($!)
     run pages aLockAnswersNoRequest & pids+=($!)
     run others dialogOfARequestStaysAndThatOfAPageCloses noMarkOfTheOwnerIsLost jobNamesNoAppThatGoesWhileItRuns \
-        jobNamesNoUserThatGoesWhileItRuns & pids+=($!)
+        jobNamesNoUserThatGoesWhileItRuns permissionStateOfAUserThatGoesIsThatOfAMissingApp \
+        sensitivityOfAUserThatGoesIsThatOfAMissingApp & pids+=($!)
 fi
 code=0
 for i in "${!parts[@]}"; do
