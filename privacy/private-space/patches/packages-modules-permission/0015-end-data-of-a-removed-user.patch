@@ -1,0 +1,134 @@
+From d605898c4b65b80113668f407c9c00a9a382f162 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 28 Dec 2026 02:08:10 +0100
+Subject: [PATCH] fix: end the data of a removed user as those of a missing app
+ (PS-REV-156)
+
+The permission state and sensitivity live data made the context of the user
+when they were made. For a user removed since its apps were listed that
+threw in the constructor and the process ended. The context is now made when
+the data are loaded, and a user that is gone gives null, as a missing app.
+
+Consumers: loadDataAndPostValue of PermStateLiveData: its readers
+LightAppPermGroupLiveData, AppPermGroupUiInfoLiveData,
+AutoRevokedPackagesLiveData and HibernationSettingStateLiveData take a null
+state. The sensitivity map is nullable: updateUserSensitiveForUid takes null,
+and updateUserSensitiveForUser, which throws on null, is called for the own
+user only (PermissionControllerServiceImpl). context is private.
+Same pattern: the call of getPermissionFlags is unchanged. The other makers of
+a user context in the app keep upstream behaviour: they can end the process,
+and the message names no user since the ContextImpl change of this finding.
+LightPackageInfoLiveData, which both read, catches it already.
+Doors: onPermissionChange asks for an update, which takes the same answer;
+onActive and onInactive register the listener by uid and use no context.
+States: user removed before the data are made; context cached already; own
+user.
+Kept: context is lazy, one per live data; a failed making is not cached and is
+tried again at the next load. getAllUids, packageLiveDatas and
+userPackageInfosLiveData only moved.
+Failures: both catches answer as for a missing app, with null, and drop the
+instance from the repository.
+Tests: permissionStateOfAUserThatGoesIsThatOfAMissingApp and
+sensitivityOfAUserThatGoesIsThatOfAMissingApp of PermissionAppWalkTest, kept
+in the patch package.
+---
+ .../permission/data/PermStateLiveData.kt      | 15 ++++++++---
+ .../data/UserSensitivityLiveData.kt           | 25 +++++++++++++------
+ 2 files changed, 29 insertions(+), 11 deletions(-)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/PermStateLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/PermStateLiveData.kt
+index 8f656da..921cfa2 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/data/PermStateLiveData.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/data/PermStateLiveData.kt
+@@ -49,12 +49,14 @@ private constructor(
+     SmartAsyncMediatorLiveData<Map<String, PermState>>(),
+     PermissionListenerMultiplexer.PermissionChangeCallback {
+ 
+-    private val context =
++    // ObliviOS (ADR-542): made when the data are loaded, not with them: the user can be removed since its app was listed.
++    private val context by lazy {
+         Utils.getUserContext(app, user).let {
+             if (deviceId == ContextCompat.DEVICE_ID_DEFAULT) {
+                 it
+             } else ContextCompat.createDeviceContext(it, deviceId)
+         }
++    }
+     private val packageInfoLiveData = LightPackageInfoLiveData[packageName, user, deviceId]
+     private val groupLiveData = PermGroupLiveData[permGroupName]
+ 
+@@ -81,7 +83,14 @@ private constructor(
+ 
+         val packageInfo = packageInfoLiveData.value
+         val permissionGroup = groupLiveData.value
+-        if (packageInfo == null || permissionGroup == null) {
++        // ObliviOS (ADR-542): a user that is gone has no context. That ends as a missing app does, and no crash names it.
++        val packageManager =
++            try {
++                context.packageManager
++            } catch (e: IllegalStateException) {
++                null
++            }
++        if (packageInfo == null || permissionGroup == null || packageManager == null) {
+             invalidateSingle(KotlinUtils.Quadruple(packageName, permGroupName, user, deviceId))
+             postValue(null)
+             return
+@@ -91,7 +100,7 @@ private constructor(
+             permissionGroup.permissionInfos[permissionName]?.let { permInfo ->
+                 val packageFlags = packageInfo.requestedPermissionsFlags[index]
+                 val permFlags =
+-                    context.packageManager.getPermissionFlags(permInfo.name, packageName, user)
++                    packageManager.getPermissionFlags(permInfo.name, packageName, user)
+                 val granted =
+                     packageFlags and PackageInfo.REQUESTED_PERMISSION_GRANTED != 0 &&
+                         permFlags and PackageManager.FLAG_PERMISSION_REVOKED_COMPAT == 0
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/UserSensitivityLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/UserSensitivityLiveData.kt
+index 858d0d7..d355f0f 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/data/UserSensitivityLiveData.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/data/UserSensitivityLiveData.kt
+@@ -47,18 +47,19 @@ private constructor(
+     private val user: UserHandle,
+ ) : SmartAsyncMediatorLiveData<Map<Int, UidSensitivityState>?>() {
+ 
+-    private val context: Context
+-    private val packageLiveDatas = mutableMapOf<String, LightPackageInfoLiveData>()
+-    private val userPackageInfosLiveData = UserPackageInfosLiveData[user]
+-    private val getAllUids = uid == INVALID_UID
+-
+-    init {
++    // ObliviOS (ADR-542): made when the data are loaded, not with them: the user can be removed since its apps were listed.
++    private val context: Context by lazy {
+         try {
+-            context = Utils.getUserContext(app, user)
++            Utils.getUserContext(app, user)
+         } catch (cannotHappen: PackageManager.NameNotFoundException) {
+             throw IllegalStateException(cannotHappen)
+         }
++    }
++    private val packageLiveDatas = mutableMapOf<String, LightPackageInfoLiveData>()
++    private val userPackageInfosLiveData = UserPackageInfosLiveData[user]
++    private val getAllUids = uid == INVALID_UID
+ 
++    init {
+         if (getAllUids) {
+             addSource(userPackageInfosLiveData) { update() }
+             addSource(LauncherPackagesLiveData) { update() }
+@@ -68,7 +69,15 @@ private constructor(
+     }
+ 
+     override suspend fun loadDataAndPostValue(job: Job) {
+-        val pm = context.packageManager
++        // ObliviOS (ADR-542): a user that is gone has no context. That ends as missing apps do, and no crash names it.
++        val pm =
++            try {
++                context.packageManager
++            } catch (e: IllegalStateException) {
++                invalidateSingle(uid to user)
++                postValue(null)
++                return
++            }
+         if (!getAllUids) {
+             val uidHasPackages = getAndObservePackageLiveDatas()
+ 
+-- 
+2.47.3
+

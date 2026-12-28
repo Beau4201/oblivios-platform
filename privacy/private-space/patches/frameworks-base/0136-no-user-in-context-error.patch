@@ -1,0 +1,45 @@
+From 86a5471e70c09181dc16b8feef5d3902b8e9089c Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 28 Dec 2026 02:08:10 +0100
+Subject: [PATCH] fix: name no user when a context cannot be made (PS-REV-156)
+
+createContextAsUser throws when the user is gone, and the message held the
+user number. A process that does not expect it ends, and the crash keeps that
+number, also that of a removed Private Space.
+
+Consumers: the text of the exception of createContextAsUser: no code reads it;
+a search of frameworks/base, the permission app and CTS for its words found
+ContextImpl and one comment in ToastUI of SystemUI.
+Same pattern: the other exceptions of ContextImpl that fail to make a context,
+of createApplicationContext and createPackageContextAsUser, name the package
+and no user.
+Doors: getApplicationContext, openOrCreateDatabase, isUiContext,
+isConfigurationContext, createContextForSdkInSandbox, createPackageContext,
+createContextForSplit, createConfigurationContext, createDisplayContext,
+createWindowContext, createTokenContext, createContext,
+createDeviceProtectedStorageContext, createCredentialProtectedStorageContext
+and getWindowContextToken put no user number in a message.
+Tests: none for the text; type-checked against the build jars.
+---
+ core/java/android/app/ContextImpl.java | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/core/java/android/app/ContextImpl.java b/core/java/android/app/ContextImpl.java
+index 5ba344d..64bf96d 100644
+--- a/core/java/android/app/ContextImpl.java
++++ b/core/java/android/app/ContextImpl.java
+@@ -3174,8 +3174,9 @@ class ContextImpl extends Context {
+         try {
+             return createPackageContextAsUser(getPackageName(), flags, user);
+         } catch (NameNotFoundException e) {
+-            throw new IllegalStateException("Own package not found for user "
+-                    + user.getIdentifier() + ": package=" + getPackageName());
++            // ObliviOS (ADR-542): no user number; a crash of any app would keep that of a removed Private Space.
++            throw new IllegalStateException("Own package not found for that user: package="
++                    + getPackageName());
+         }
+     }
+ 
+-- 
+2.47.3
+

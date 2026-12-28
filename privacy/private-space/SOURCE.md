@@ -1039,6 +1039,25 @@ No run reaches: a real restart of the system server, a real removal of a user wh
 build server. On `lynx` (`adb shell aflags list`, 2026-12-27) `fix_dialog_anim_collapse_flicker`, `grouped_privacy_chip` and
 `expand_collapse_privacy_dialog` are enabled.
 
+### A user that is removed while its data are made (`frameworks-base/0136`, `packages-modules-permission/0015`)
+
+Written on 2026-12-28 on `frameworks/base` `8518b07cf1c8` and `packages/modules/Permission` `62c0d92dea11`. Not landed, not
+built into an image, and no reader has read these patches.
+
+| Patch | Finding | Change |
+| --- | --- | --- |
+| `frameworks-base/0136-no-user-in-context-error` | `PS-REV-156` | The exception of `createContextAsUser` for a user that is gone names no user number |
+| `packages-modules-permission/0015-end-data-of-a-removed-user` | `PS-REV-156` | `PermStateLiveData` and `UserSensitivityLiveData` make the context of the user when they load, and give null for a user that is gone |
+
+The other makers of a user context in the permission app keep upstream behaviour: for a user that is gone they can end the
+process, and the message no longer names the user.
+
+- `git apply --cached --check` on those two heads: both apply.
+- `run-names-of-the-locked-space-test.sh`: all pass, with `permissionStateOfAUserThatGoesIsThatOfAMissingApp` and
+  `sensitivityOfAUserThatGoesIsThatOfAMissingApp` new; `fails-before.py`: both fail without `0015` (`proofs.tsv`).
+- `0136` changes the text of an exception and no run reaches it. `typecheck-duress-frameworks.sh` ends `typecheck: OK`,
+  and with `TC_PROBE_ALL=1` it ends `typecheck: FAILED`.
+
 ### Landing on the emulator tree (2026-12-27, owner)
 
 Landed with `git am`, everything of the package that the tree did not hold:
