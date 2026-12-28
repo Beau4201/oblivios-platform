@@ -1,0 +1,18 @@
+# entry, decision, text the body must hold (or -), why. Read by wms_doors.py for UserController.
+# The marks and grants of an authorized switch (REB-44, REB-78, REB-80).
+authorizeDecoySwitchKeyguardSkip	gate	mDecoySwitchInFlightSinceMillis = mSwitchAuthorizedAtMillis;\n            mDecoySwitchInFlightUserId.set(targetUserId);	the time of a mint is written before its user
+authorizeRealUserSwitchKeyguardSkip	gate	mDecoySwitchInFlightSinceMillis = mSwitchAuthorizedAtMillis;\n            mDecoySwitchInFlightUserId.set(UserHandle.USER_SYSTEM);	as above
+onDecoySwitchApplied	gate	mDecoySwitchInFlightUserId.compareAndSet(userId	ends only the switch to that user
+onDecoySwitchAborted	gate	mDecoySwitchAbortedAtMillis = mInjector.elapsedRealtime();\n        onDecoySwitchApplied(userId);	the abort is marked before the switch is cleared
+getDecoySwitchInFlightUserId	gate	compareAndSet(user, UserHandle.USER_NULL)	an expiry ends only the mark it read
+consumeGrantLocked	gate	mSwitchAuthorizedUserId == UserHandle.USER_NULL	no grant without a mint for that user
+consumeDecoySwitchAuthorization,consumeDecoySwitchAuthorizationForBouncerSkip,consumeDecoySwitchAuthorizationForActiveDismiss	gate	consumeGrantLocked(userId	one grant of one mint, once
+failAuthorizedSwitchClosed	gate	mSwitchAuthorizedUserId != targetUserId	only the authorized switch locks closed
+consumeDecoyHomeDeferral	gate	mDecoyHomeDeferralUserId != userId	once, for that user
+isDecoyTypeUser	gate	USER_TYPE_FULL_OBLIVIOS_DECOY	the one test for a decoy
+isDecoySwitchInFlight,isDecoySwitchJustAborted,isDecoySwitchSettling,isDuressFastEnabled	nodata	-	a state for system_server
+recordSwitchInitiatedLocked,noteForegroundSwitchInitiatedForTests,switchToUserSilently	nodata	-	counts switches, so that a later one voids the grants
+isEarlyPackageKillEnabledForUserSwitch,stopUserOnSwitchIfEnforced,stopSingleUserLU,finishUserStopped,finishUserUnlockedCompleted,sendDeferredBootCompleted,continueStartUserInternal,handleMessage	nodata	-	the run state of users
+# AP-REV-41: a slot must not start without its restrictions.
+startUserInternal	gate	mayStartSlot	asks the profile service before a slot starts
+broadcastUserEvent	gate	getHiddenProfileReceiverFilter	a hidden profile is told to nobody that may not know it

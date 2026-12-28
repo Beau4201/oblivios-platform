@@ -6,7 +6,9 @@ that the source shows, or by a line in wms-doors.tsv: name, decision, the text t
 Decisions: gate (the body leaves out or refuses what a caller may not see), nodata (nothing of a user is given out or
 changed), caller (system_server only, the caller applies the gate), open (a known gap, with its finding).
 
-    wms_doors.py <frameworks/base>
+    wms_doors.py <frameworks/base> [<source file in it> <table beside this script>]
+
+The second form holds another class against its own table; "\n" in a needle is a line break, so that an order can be held.
 """
 import os
 import re
@@ -83,13 +85,14 @@ def self_test():
         "gate gone: open: isHidden("]
 
 
-def main(tree):
+def main(tree, source=SOURCE, table="wms-doors.tsv"):
     here = os.path.dirname(os.path.abspath(__file__))
-    with open(os.path.join(here, "wms-doors.tsv"), encoding="utf-8") as f:
+    with open(os.path.join(here, table), encoding="utf-8") as f:
         rows = [l.rstrip("\n").split("\t") for l in f if l.strip() and l[0] != "#"]
     decisions = {name: row[1:] for row in rows for name in row[0].split(",")}
     self_test()
-    with open(os.path.join(tree, SOURCE), encoding="utf-8") as f:
+    decisions = {n: [c[0], c[1].replace("\\n", "\n"), c[2]] if len(c) == 3 else c for n, c in decisions.items()}
+    with open(os.path.join(tree, source), encoding="utf-8") as f:
         found, problems = check(f.read(), decisions)
     if "--show" in sys.argv:  # the lines that decide an undecided entry
         key = re.compile(r"Calling|allingUid|[uU]serId|UserHandle|OfUsers|Snapshot|[cC]apture|ownerUid|Title|Binder\.|"
@@ -105,4 +108,4 @@ def main(tree):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1]))
+    sys.exit(main(*[a for a in sys.argv[1:] if a != "--show"]))
