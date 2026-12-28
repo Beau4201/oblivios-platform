@@ -37,7 +37,14 @@ for f in "$APP"/{PermissionControllerApplication,PrivateSpacePages,permission/se
     "$APP"/permission/data/{LightAppPermGroup,AppPermGroupUiInfo,UsageStats}LiveData.kt \
     "$APP"/permission/ui/model/{UnusedApps,ManageStandardPermissions,ManageCustomPermissions,GrantPermissions,v34/AppDataSharingUpdates}ViewModel.kt \
     "$APP"/permission/service/{PermissionControllerServiceModel,DeviceStateAppFunctionService,v34/SafetyLabelChangesJobService}.kt \
-    "$APP"/{DumpableLog,hibernation/HibernationPolicy}.kt; do
+    "$APP"/{DumpableLog,hibernation/HibernationPolicy}.kt \
+    "$APP"/permission/utils/{Utils,v31/AdminRestrictedPermissionsUtils}.java "$APP"/role/utils/UserUtils.java \
+    "$APP"/permission/{service/PermissionControllerServiceImpl,ui/AutoGrantPermissionsNotifier}.java \
+    "$APP"/safetycenter/ui/StaticSafetyEntryPreference.java "$APP"/safetycenter/ui/SafetySubpageEntryPreference.kt \
+    "$APP"/safetycenter/service/SafetyCenterSearchIndexablesProvider.kt "$APP"/safetylabel/SafetyLabelChangedBroadcastReceiver.kt \
+    "$APP"/permission/{utils/KotlinUtils,model/livedatatypes/LightPackageInfo,service/ExemptRestrictedPermission}.kt \
+    "$APP"/permission/data/{AttributionLabel,v34/SafetyLabelInfo}LiveData.kt "$APP"/hibernation/v31/HibernationController.kt \
+    "$APP"/{ecm/EnhancedConfirmationDialogActivity,pm/data/repository/v31/PackageRepository,privacysources/WorkPolicyInfo}.kt; do
     [ -e "$f" ] || continue
     case $f in *.java) java+=("$f") ;; *) kotlin+=("$f") ;; esac
 done
@@ -68,7 +75,8 @@ else
         jobNamesNoUserThatGoesWhileItRuns permissionStateOfAUserThatGoesIsThatOfAMissingApp \
         sensitivityOfAUserThatGoesIsThatOfAMissingApp groupOfAUserThatGoesIsNoSpecialOne \
         storageOfAUserThatGoesIsNotGranted hibernatedAppsOfTheOtherUsersStayWhenOneGoes \
-        useOfTheOtherUsersStaysWhenOneGoes & pids+=($!)
+        useOfTheOtherUsersStaysWhenOneGoes aUserThatGoesIsAskedInVain aUserThatGoesGetsNothing \
+        marksOfTheOwnerStayWhenAUserGoes & pids+=($!)
 fi
 code=0
 for i in "${!parts[@]}"; do

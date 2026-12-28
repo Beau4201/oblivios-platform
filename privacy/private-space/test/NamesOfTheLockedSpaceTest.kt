@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.content.pm.UserProperties
+import android.content.res.Resources
 import android.os.Bundle
 import android.os.IUserManager
 import android.os.Looper
@@ -91,8 +92,11 @@ object Phone {
     var contextsOfSpace = Int.MAX_VALUE
     /** The services that a test makes up, by name, for the context that asks. */
     var services = mapOf<String, (Context) -> Any>()
+    /** What the app started as another user. */
+    val started = mutableListOf<String>()
 
     fun reset() {
+        started.clear()
         services = mapOf()
         contextsOfSpace = Int.MAX_VALUE
         locked = false
@@ -115,7 +119,11 @@ class Users(context: Context, private val own: UserHandle) :
     override fun getUserProfiles() = Phone.users
     override fun getEnabledProfiles() = Phone.users
     override fun isManagedProfile(userId: Int) = userId == WORK.identifier
-    override fun isPrivateProfile() = own == SPACE
+    // As the real ones, a user that is gone is of no kind and has no label.
+    override fun isPrivateProfile() = own == SPACE && own in Phone.users
+    override fun isCloneProfile() = false
+    override fun isAppSlotProfile() = own == SLOT && own in Phone.users
+    override fun getProfileLabel() = if (own in Phone.users) "a profile" else throw Resources.NotFoundException("String resource ID #0x0")
     override fun isQuietModeEnabled(user: UserHandle) = Phone.locked && user != OWNER
     override fun getProfileParent(user: UserHandle): UserHandle? = if (user == OWNER) null else OWNER
     override fun getUserForSerialNumber(serial: Long): UserHandle? {
@@ -148,7 +156,18 @@ class PhoneContext(base: Context, private val app: () -> Context, private val us
         check(user != SPACE || Phone.contextsOfSpace-- > 0) { "Own package not found for user ${user.identifier}" }
         return PhoneContext(baseContext, app, user)
     }
-    override fun createPackageContextAsUser(name: String, flags: Int, user: UserHandle) = createContextAsUser(user, flags)
+    override fun createPackageContextAsUser(name: String, flags: Int, user: UserHandle): Context {
+        // As ContextImpl: the resources of "android" are loaded in each app, so no package of the user is asked for.
+        if (name == "android") return PhoneContext(baseContext, app, user)
+        return try {
+            createContextAsUser(user, flags)
+        } catch (e: IllegalStateException) {
+            throw PackageManager.NameNotFoundException("Application package $name not found")
+        }
+    }
+    override fun startActivityAsUser(intent: Intent, user: UserHandle) {
+        Phone.started += "${intent.action} as user ${user.identifier}"
+    }
     override fun getSystemService(name: String): Any? =
         if (name == Context.USER_SERVICE) users else Phone.services[name]?.invoke(this) ?: super.getSystemService(name)
 }

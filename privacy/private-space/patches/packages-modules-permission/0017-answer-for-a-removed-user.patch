@@ -1,0 +1,776 @@
+From 4e355969a7a88d06f1507acc45641793d428ad23 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Mon, 28 Dec 2026 03:38:40 +0100
+Subject: [PATCH] fix: answer for a removed user as for a missing app
+ (PS-REV-158)
+
+A user can be removed at any moment, also between the listing of its apps
+and the call that asks for one. createContextAsUser then throws, and more
+than forty calls in the permission app let that end the process. getUserContext
+now gives a context for such a user too: that of "android", which ContextImpl
+makes without asking for a package of the user. The system answers through it
+as for a user without apps. getUserContextOrNull is for a caller that writes or
+starts something, or that leaves the user out of a list.
+
+The makers that did not go through getUserContext now do, and the catches of
+PS-REV-156 and -157 became a null. The lines of the log that such a user now
+reaches name no app and no user; those of SafetyLabelChangedBroadcastReceiver
+are off, they named each app that is installed.
+
+Consumers: getUserContext of Utils: the loaders of the enabled and selected
+services, ServiceLiveData, BroadcastReceiverLiveData, LightPackageInfo,
+PackageRepository, KotlinUtils, UserSensitiveFlagsUtils, AppPermissionGroup,
+EnhancedConfirmationStatsLogUtils and PermissionHistoryPreference ask a
+package manager or a service and take null, nothing or NameNotFoundException.
+getUserContext and isPrivateProfile of UserUtils: PackageUtils and the role
+behaviours, which read packages, and getPrivateProfile. getSystemServiceSafe
+with a user: LocationAccessCheck, which cancels a notice or reads the location
+manager. isPhotoPickerPromptEnabledForUser, navigateToAppInfo, disableApp,
+getProfileLabel (the default apps page, an empty label), toPackageInfo and
+setupPreferenceKey (no key): the pages. AutoGrantPermissionsNotifier and
+mayAdminGrantPermission: onSetRuntimePermissionGrantStateByDeviceAdmin and
+getAutoGrantNotifier, which end before for an app that is not found.
+loadDataAndPostValue of AttributionLabelLiveData, onReceive of
+ExemptRestrictedPermission, setClearRestrictionAllowed,
+createSafetySourceDataForWorkPolicy, sendUserDataToSafetyCenter,
+isFullFilesAccessGranted and onGetRuntimePermissionsBackup keep their callers
+and answers.
+Same pattern: BackupHelper still throws, inside the try of each caller, because
+it writes files. LightInstallSourceInfoLiveData and SafetyLabelChangesJobService
+have the catch of PS-REV-153. AppPermissions and the pages for cars catch
+NameNotFoundException of an explicit package context. The services of the module
+in the system server make the context of "android" and never throw. checkNotNull
+of onReceive in LocationAccessCheck is about the data of an intent.
+Doors: getProfileParentOrSelf, getWorkProfile and getWorkProfileOrSelf of
+UserUtils and the other helpers of Utils and KotlinUtils make no context
+themselves; getApplicationInfo of LightPackageInfo takes the new answer;
+onActive, onInactive, onPackageUpdate and onPermissionChange make none.
+Kept: no field that outlives the process. The context of a user that is gone is
+not cached. context of PermStateLiveData is no field any more. The marks in the
+file of LocationAccessCheck of a user that is gone leave it at the next load,
+and the marks of the other users stay.
+States: user removed and its context never made; made before, as it was; own
+user; user alive without the app.
+Failures: a context that cannot be made is null or that of "android", never a
+throw; nothing is written, started or cached; a label that is not found is "".
+Its files would be those of the own user, so no file goes through it.
+Tests: aUserThatGoesIsAskedInVain (36 ways, each against a missing app of a user
+that is there), aUserThatGoesGetsNothing and marksOfTheOwnerStayWhenAUserGoes of
+PermissionAppWalkTest, kept in the patch package. Read only: the two preferences
+of the safety center, WorkPolicyInfo and EnhancedConfirmationDialogActivity.
+---
+ .../ecm/EnhancedConfirmationDialogActivity.kt |  2 +-
+ .../hibernation/v31/HibernationController.kt  |  4 +-
+ .../data/AppPermGroupUiInfoLiveData.kt        |  7 +--
+ .../data/AttributionLabelLiveData.kt          |  3 +-
+ .../data/HibernatedPackagesLiveData.kt        |  8 +--
+ .../data/LightAppPermGroupLiveData.kt         |  7 +--
+ .../permission/data/PermStateLiveData.kt      | 23 ++++----
+ .../permission/data/UsageStatsLiveData.kt     |  7 +--
+ .../data/UserSensitivityLiveData.kt           | 26 +++------
+ .../data/v34/SafetyLabelInfoLiveData.kt       |  6 ++-
+ .../model/livedatatypes/LightPackageInfo.kt   |  3 +-
+ .../service/ExemptRestrictedPermission.kt     |  3 +-
+ .../service/LocationAccessCheck.java          | 10 ++--
+ .../PermissionControllerServiceImpl.java      |  4 +-
+ .../ui/AutoGrantPermissionsNotifier.java      |  2 +-
+ .../ui/model/UnusedAppsViewModel.kt           |  5 +-
+ .../permission/utils/KotlinUtils.kt           | 11 ++--
+ .../permission/utils/Utils.java               | 54 +++++++++++++------
+ .../v31/AdminRestrictedPermissionsUtils.java  |  3 +-
+ .../data/repository/v31/PackageRepository.kt  |  6 ++-
+ .../privacysources/WorkPolicyInfo.kt          |  5 +-
+ .../role/utils/UserUtils.java                 |  6 ++-
+ .../SafetyCenterSearchIndexablesProvider.kt   |  4 +-
+ .../ui/SafetySubpageEntryPreference.kt        |  4 +-
+ .../ui/StaticSafetyEntryPreference.java       |  9 +++-
+ .../SafetyLabelChangedBroadcastReceiver.kt    |  8 +--
+ 26 files changed, 122 insertions(+), 108 deletions(-)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/ecm/EnhancedConfirmationDialogActivity.kt b/PermissionController/src/com/android/permissioncontroller/ecm/EnhancedConfirmationDialogActivity.kt
+index 145dc55..916903d 100644
+--- a/PermissionController/src/com/android/permissioncontroller/ecm/EnhancedConfirmationDialogActivity.kt
++++ b/PermissionController/src/com/android/permissioncontroller/ecm/EnhancedConfirmationDialogActivity.kt
+@@ -121,7 +121,7 @@ class EnhancedConfirmationDialogActivity : FragmentActivity(), ExpressiveDesignE
+ 
+     @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+     private fun setClearRestrictionAllowed(packageName: String, user: UserHandle): Boolean {
+-        val userContext = createContextAsUser(user, 0)
++        val userContext = Utils.getUserContext(this, user)
+         val ecm = Utils.getSystemServiceSafe(userContext, EnhancedConfirmationManager::class.java)
+         try {
+             val wasClearRestrictionAllowed = ecm.isClearRestrictionAllowed(packageName)
+diff --git a/PermissionController/src/com/android/permissioncontroller/hibernation/v31/HibernationController.kt b/PermissionController/src/com/android/permissioncontroller/hibernation/v31/HibernationController.kt
+index 702ad46..9c45eda 100644
+--- a/PermissionController/src/com/android/permissioncontroller/hibernation/v31/HibernationController.kt
++++ b/PermissionController/src/com/android/permissioncontroller/hibernation/v31/HibernationController.kt
+@@ -27,6 +27,7 @@ import androidx.annotation.RequiresApi
+ import com.android.permissioncontroller.DumpableLog
+ import com.android.permissioncontroller.permission.data.HibernatedPackagesLiveData
+ import com.android.permissioncontroller.permission.model.livedatatypes.LightPackageInfo
++import com.android.permissioncontroller.permission.utils.Utils
+ 
+ /** Hibernation controller that handles modifying hibernation state. */
+ @RequiresApi(Build.VERSION_CODES.S)
+@@ -52,7 +53,8 @@ class HibernationController(
+     ): Set<Pair<String, UserHandle>> {
+         val hibernatedApps = mutableSetOf<Pair<String, UserHandle>>()
+         for ((user, userApps) in apps) {
+-            val userContext = context.createContextAsUser(user, 0 /* flags */)
++            // ObliviOS (ADR-542): the apps of a user that is gone are not counted as hibernated.
++            val userContext = Utils.getUserContextOrNull(context, user) ?: continue
+             val hibernationManager =
+                 userContext.getSystemService(APP_HIBERNATION_SERVICE) as AppHibernationManager
+             for (pkg in userApps) {
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt
+index 66c3dcc..c89a662 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/data/AppPermGroupUiInfoLiveData.kt
+@@ -395,11 +395,8 @@ private constructor(
+             } else {
+                 // ObliviOS (ADR-542): a user that is gone has no context, and grants nothing.
+                 val userContext =
+-                    try {
+-                        Utils.getUserContext(app, UserHandle.getUserHandleForUid(pkg.uid))
+-                    } catch (e: IllegalStateException) {
+-                        return false
+-                    }
++                    Utils.getUserContextOrNull(app, UserHandle.getUserHandleForUid(pkg.uid))
++                        ?: return false
+                 val appOpsManager = userContext.getSystemService(AppOpsManager::class.java)!!
+                 FullStoragePermissionAppsLiveData.getFullStorageStateForPackage(appOpsManager, pkg)
+                     ?: return false
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/AttributionLabelLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/AttributionLabelLiveData.kt
+index ee71a0e..b4748bd 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/data/AttributionLabelLiveData.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/data/AttributionLabelLiveData.kt
+@@ -66,7 +66,8 @@ private constructor(
+             try {
+                 app.createPackageContextAsUser(packageName, 0, user)
+             } catch (e: NameNotFoundException) {
+-                Log.e(LOG_TAG, "Cannot find $packageName for $user")
++                // ObliviOS (ADR-542): it can be an app of a Private Space that has just gone.
++                Log.e(LOG_TAG, "Package not found")
+ 
+                 postValue(null)
+                 return
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt
+index 02b9f3e..a514af1 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/data/HibernatedPackagesLiveData.kt
+@@ -22,7 +22,7 @@ import android.os.UserHandle
+ import android.util.Log
+ import com.android.permissioncontroller.DumpableLog
+ import com.android.permissioncontroller.PermissionControllerApplication
+-import com.android.permissioncontroller.permission.utils.Utils.getUserContext
++import com.android.permissioncontroller.permission.utils.Utils.getUserContextOrNull
+ import kotlinx.coroutines.Job
+ 
+ /** Tracks which packages have been hibernated. */
+@@ -45,11 +45,7 @@ object HibernatedPackagesLiveData : SmartAsyncMediatorLiveData<Set<Pair<String,
+         for ((user, pkgs) in allPackages) {
+             // ObliviOS (ADR-542): a user that is gone has no context. The apps of the other users stay in the set.
+             val userContext =
+-                try {
+-                    getUserContext(PermissionControllerApplication.get(), user)
+-                } catch (e: IllegalStateException) {
+-                    continue
+-                }
++                getUserContextOrNull(PermissionControllerApplication.get(), user) ?: continue
+             val hibernationManager =
+                 userContext.getSystemService(APP_HIBERNATION_SERVICE) as AppHibernationManager
+             for (pkg in pkgs) {
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/LightAppPermGroupLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/LightAppPermGroupLiveData.kt
+index bd3a6b4..bc541b1 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/data/LightAppPermGroupLiveData.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/data/LightAppPermGroupLiveData.kt
+@@ -239,12 +239,7 @@ private constructor(
+             user: UserHandle,
+         ): Boolean? {
+             // ObliviOS (ADR-542): a user that is gone has no context, and no special package.
+-            val userContext =
+-                try {
+-                    Utils.getUserContext(app, user)
+-                } catch (e: IllegalStateException) {
+-                    return null
+-                }
++            val userContext = Utils.getUserContextOrNull(app, user) ?: return null
+             return if (
+                 LocationUtils.isLocationGroupAndProvider(userContext, permGroupName, packageName)
+             ) {
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/PermStateLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/PermStateLiveData.kt
+index 921cfa2..d71c41e 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/data/PermStateLiveData.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/data/PermStateLiveData.kt
+@@ -50,13 +50,13 @@ private constructor(
+     PermissionListenerMultiplexer.PermissionChangeCallback {
+ 
+     // ObliviOS (ADR-542): made when the data are loaded, not with them: the user can be removed since its app was listed.
+-    private val context by lazy {
+-        Utils.getUserContext(app, user).let {
+-            if (deviceId == ContextCompat.DEVICE_ID_DEFAULT) {
+-                it
+-            } else ContextCompat.createDeviceContext(it, deviceId)
+-        }
+-    }
++    private val context
++        get() =
++            Utils.getUserContextOrNull(app, user)?.let {
++                if (deviceId == ContextCompat.DEVICE_ID_DEFAULT) {
++                    it
++                } else ContextCompat.createDeviceContext(it, deviceId)
++            }
+     private val packageInfoLiveData = LightPackageInfoLiveData[packageName, user, deviceId]
+     private val groupLiveData = PermGroupLiveData[permGroupName]
+ 
+@@ -83,13 +83,8 @@ private constructor(
+ 
+         val packageInfo = packageInfoLiveData.value
+         val permissionGroup = groupLiveData.value
+-        // ObliviOS (ADR-542): a user that is gone has no context. That ends as a missing app does, and no crash names it.
+-        val packageManager =
+-            try {
+-                context.packageManager
+-            } catch (e: IllegalStateException) {
+-                null
+-            }
++        // ObliviOS (ADR-542): a user that is gone has no context. That ends as a missing app does.
++        val packageManager = context?.packageManager
+         if (packageInfo == null || permissionGroup == null || packageManager == null) {
+             invalidateSingle(KotlinUtils.Quadruple(packageName, permGroupName, user, deviceId))
+             postValue(null)
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt
+index baea2ab..908b29d 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/data/UsageStatsLiveData.kt
+@@ -58,12 +58,7 @@ private constructor(
+                 continue
+             }
+             // ObliviOS (ADR-542): a user that is gone has no context. The other users stay in the map.
+-            val userContext =
+-                try {
+-                    Utils.getUserContext(app, user)
+-                } catch (e: IllegalStateException) {
+-                    continue
+-                }
++            val userContext = Utils.getUserContextOrNull(app, user) ?: continue
+             val statsManager = userContext.getSystemService(UsageStatsManager::class.java)!!
+             statsManager.queryUsageStats(interval, now - searchTimeMs, now)?.let { stats ->
+                 userMap[user] = stats
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/UserSensitivityLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/UserSensitivityLiveData.kt
+index d355f0f..7d93f67 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/data/UserSensitivityLiveData.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/data/UserSensitivityLiveData.kt
+@@ -17,7 +17,6 @@
+ package com.android.permissioncontroller.permission.data
+ 
+ import android.app.Application
+-import android.content.Context
+ import android.content.pm.ApplicationInfo
+ import android.content.pm.PackageManager
+ import android.os.Process
+@@ -47,14 +46,6 @@ private constructor(
+     private val user: UserHandle,
+ ) : SmartAsyncMediatorLiveData<Map<Int, UidSensitivityState>?>() {
+ 
+-    // ObliviOS (ADR-542): made when the data are loaded, not with them: the user can be removed since its apps were listed.
+-    private val context: Context by lazy {
+-        try {
+-            Utils.getUserContext(app, user)
+-        } catch (cannotHappen: PackageManager.NameNotFoundException) {
+-            throw IllegalStateException(cannotHappen)
+-        }
+-    }
+     private val packageLiveDatas = mutableMapOf<String, LightPackageInfoLiveData>()
+     private val userPackageInfosLiveData = UserPackageInfosLiveData[user]
+     private val getAllUids = uid == INVALID_UID
+@@ -69,15 +60,14 @@ private constructor(
+     }
+ 
+     override suspend fun loadDataAndPostValue(job: Job) {
+-        // ObliviOS (ADR-542): a user that is gone has no context. That ends as missing apps do, and no crash names it.
+-        val pm =
+-            try {
+-                context.packageManager
+-            } catch (e: IllegalStateException) {
+-                invalidateSingle(uid to user)
+-                postValue(null)
+-                return
+-            }
++        // ObliviOS (ADR-542): the user can be removed since its apps were listed. That ends as missing apps do.
++        val context = Utils.getUserContextOrNull(app, user)
++        if (context == null) {
++            invalidateSingle(uid to user)
++            postValue(null)
++            return
++        }
++        val pm = context.packageManager
+         if (!getAllUids) {
+             val uidHasPackages = getAndObservePackageLiveDatas()
+ 
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/data/v34/SafetyLabelInfoLiveData.kt b/PermissionController/src/com/android/permissioncontroller/permission/data/v34/SafetyLabelInfoLiveData.kt
+index f427f8e..000835a 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/data/v34/SafetyLabelInfoLiveData.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/data/v34/SafetyLabelInfoLiveData.kt
+@@ -29,6 +29,7 @@ import com.android.permissioncontroller.permission.data.PackageBroadcastReceiver
+ import com.android.permissioncontroller.permission.data.SmartAsyncMediatorLiveData
+ import com.android.permissioncontroller.permission.data.get
+ import com.android.permissioncontroller.permission.model.livedatatypes.v34.SafetyLabelInfo
++import com.android.permissioncontroller.permission.utils.Utils
+ import com.android.permissioncontroller.permission.utils.v34.SafetyLabelUtils
+ import kotlinx.coroutines.Job
+ 
+@@ -94,7 +95,7 @@ private constructor(
+             if (user == Process.myUserHandle()) {
+                 app
+             } else {
+-                app.createContextAsUser(user, /* flags= */ 0)
++                Utils.getUserContext(app, user)
+             }
+ 
+         // Asl in Apk (V+) is not supported by permissions
+@@ -112,7 +113,8 @@ private constructor(
+                     SafetyLabelInfo.UNAVAILABLE
+                 }
+             } catch (e: PackageManager.NameNotFoundException) {
+-                Log.w(LOG_TAG, "SafetyLabel for $packageName not found")
++                // ObliviOS (ADR-542): it can be an app of a Private Space that has just gone.
++                Log.w(LOG_TAG, "SafetyLabel not found")
+                 invalidateSingle(packageName to user)
+                 SafetyLabelInfo.UNAVAILABLE
+             }
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/model/livedatatypes/LightPackageInfo.kt b/PermissionController/src/com/android/permissioncontroller/permission/model/livedatatypes/LightPackageInfo.kt
+index 1ab21ea..43726ae 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/model/livedatatypes/LightPackageInfo.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/model/livedatatypes/LightPackageInfo.kt
+@@ -132,7 +132,8 @@ data class LightPackageInfo(
+                 PackageManager.GET_PERMISSIONS,
+             )
+         } catch (e: PackageManager.NameNotFoundException) {
+-            Log.e(LOG_TAG, "Failed to get real package info for $packageName, $uid", e)
++            // ObliviOS (ADR-542): it can be an app of a Private Space that has just gone.
++            Log.e(LOG_TAG, "Failed to get real package info")
+         }
+         return null
+     }
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/ExemptRestrictedPermission.kt b/PermissionController/src/com/android/permissioncontroller/permission/service/ExemptRestrictedPermission.kt
+index dd43af4..37af1d3 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/service/ExemptRestrictedPermission.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/service/ExemptRestrictedPermission.kt
+@@ -6,6 +6,7 @@ import android.content.Intent
+ import android.content.pm.PackageManager
+ import android.os.Process
+ import android.os.UserHandle
++import com.android.permissioncontroller.permission.utils.Utils
+ 
+ /**
+  * For manually exempting a restricted permission. STOPSHIP This functionality should not be in the
+@@ -17,7 +18,7 @@ class ExemptRestrictedPermission : BroadcastReceiver() {
+         val permission = intent.getStringExtra("permission") ?: return
+         val userId = intent.getIntExtra("user", Process.myUserHandle().identifier)
+ 
+-        val userContext = context.createContextAsUser(UserHandle.of(userId), 0)
++        val userContext = Utils.getUserContext(context, UserHandle.of(userId))
+ 
+         // Use upgrade flag. If the permission needs to be manually exempted then it probably
+         // should have been done on upgrade.
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
+index c12765c..b40b3d0 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
++++ b/PermissionController/src/com/android/permissioncontroller/permission/service/LocationAccessCheck.java
+@@ -980,7 +980,7 @@ public class LocationAccessCheck {
+             }
+         }
+         if (userContext == null && user != null) {
+-            userContext = mContext.createContextAsUser(user, 0);
++            userContext = Utils.getUserContext(mContext, user);
+         }
+         if (userContext != null) {
+             getSystemServiceSafe(userContext, SafetyCenterManager.class).setSafetySourceData(
+@@ -1398,11 +1398,9 @@ public class LocationAccessCheck {
+          */
+         UserPackage(@NonNull Context context, @NonNull String pkg, @NonNull UserHandle user,
+                 boolean dismissedInSafetyCenter) {
+-            try {
+-                mContext = context.createPackageContextAsUser(context.getPackageName(), 0, user);
+-            } catch (PackageManager.NameNotFoundException e) {
+-                throw new IllegalStateException(e);
+-            }
++            // ObliviOS (ADR-542): the user can be gone since the file was written. A throw here took the
++            // marks of the other users away.
++            mContext = Utils.getUserContext(context, user);
+ 
+             this.pkg = pkg;
+             this.user = user;
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceImpl.java b/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceImpl.java
+index 45d46bf..9c3dfdf 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceImpl.java
++++ b/PermissionController/src/com/android/permissioncontroller/permission/service/PermissionControllerServiceImpl.java
+@@ -382,9 +382,9 @@ public final class PermissionControllerServiceImpl extends PermissionControllerL
+ 
+     private void onGetRuntimePermissionsBackup(@NonNull UserHandle user,
+             @NonNull OutputStream backup) {
+-        BackupHelper backupHelper = new BackupHelper(this, user);
+-
+         try {
++            // ObliviOS (ADR-542): throws for a user that is gone; its files must not be those of another user.
++            BackupHelper backupHelper = new BackupHelper(this, user);
+             XmlSerializer serializer = newSerializer();
+             serializer.setOutput(backup, UTF_8.name());
+ 
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/AutoGrantPermissionsNotifier.java b/PermissionController/src/com/android/permissioncontroller/permission/ui/AutoGrantPermissionsNotifier.java
+index f753a88..2a8c373 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/AutoGrantPermissionsNotifier.java
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/AutoGrantPermissionsNotifier.java
+@@ -103,7 +103,7 @@ public class AutoGrantPermissionsNotifier {
+         mPackageInfo = packageInfo;
+         mNotificationManager = getSystemServiceSafe(context, NotificationManager.class);
+         UserHandle callingUser = getUserHandleForUid(mPackageInfo.applicationInfo.uid);
+-        mContext = context.createContextAsUser(callingUser, 0);
++        mContext = Utils.getUserContext(context, callingUser);
+     }
+ 
+     /**
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/UnusedAppsViewModel.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/UnusedAppsViewModel.kt
+index 54e8852..eb6031b 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/model/UnusedAppsViewModel.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/model/UnusedAppsViewModel.kt
+@@ -202,7 +202,8 @@ class UnusedAppsViewModel(private val app: Application, private val sessionId: L
+     }
+ 
+     fun navigateToAppInfo(packageName: String, user: UserHandle, sessionId: Long) {
+-        val userContext = Utils.getUserContext(app, user)
++        // ObliviOS (ADR-542): nothing is opened or written for a user that is gone.
++        val userContext = Utils.getUserContextOrNull(app, user) ?: return
+         val packageUri = Uri.parse("package:$packageName")
+         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri)
+         intent.putExtra(Intent.ACTION_AUTO_REVOKE_PERMISSIONS, sessionId)
+@@ -222,7 +223,7 @@ class UnusedAppsViewModel(private val app: Application, private val sessionId: L
+     fun disableApp(packageName: String, user: UserHandle) {
+         Log.i(LOG_TAG, "sessionId: $sessionId, Disabling $packageName, $user")
+         logAppInteraction(packageName, user, AUTO_REVOKED_APP_INTERACTION__ACTION__REMOVE)
+-        val userContext = Utils.getUserContext(app, user)
++        val userContext = Utils.getUserContextOrNull(app, user) ?: return
+         userContext.packageManager.setApplicationEnabledSetting(
+             packageName,
+             PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER,
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt b/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
+index 8439705..e285b20 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/utils/KotlinUtils.kt
+@@ -236,8 +236,7 @@ object KotlinUtils {
+             return false
+         }
+         val userManager =
+-            PermissionControllerApplication.get()
+-                .createContextAsUser(user, 0)
++            Utils.getUserContext(PermissionControllerApplication.get(), user)
+                 .getSystemService(UserManager::class.java)!!
+         return !userManager.isAppSlotProfile
+     }
+@@ -648,8 +647,10 @@ object KotlinUtils {
+         // A clone profile doesn't have a MediaProvider. If the app's user is a clone profile, open
+         // the photo picker in the parent profile
+         val appUser = UserHandle.getUserHandleForUid(uid)
+-        val userManager =
+-            activity.createContextAsUser(appUser, 0).getSystemService(UserManager::class.java)!!
++        // ObliviOS (ADR-542): no picker opens for a user that is gone.
++        val userContext =
++            Utils.getUserContextOrNull(PermissionControllerApplication.get(), appUser) ?: return false
++        val userManager = userContext.getSystemService(UserManager::class.java)!!
+         // ObliviOS (ADR-442, AP-09): keep Photo Picker on the slot's own user so User-0 photos are
+         // never exposed to an APP_SLOT profile; only stock clone profiles redirect to parent.
+         val user =
+@@ -665,7 +666,7 @@ object KotlinUtils {
+         // ObliviOS (AP-REV-04): an App Profile slot installs no MediaProvider module (it shares user 0's), so no
+         // picker activity resolves there and the start would throw ActivityNotFoundException.
+         if (userManager.isAppSlotProfile &&
+-            activity.createContextAsUser(appUser, 0).packageManager.resolveActivity(pickerIntent, 0) == null
++            userContext.packageManager.resolveActivity(pickerIntent, 0) == null
+         ) {
+             Log.w(LOG_TAG, "No photo picker in the App Profile user of uid $uid")
+             return false
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/utils/Utils.java b/PermissionController/src/com/android/permissioncontroller/permission/utils/Utils.java
+index 0d3101a..6b6982d 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/utils/Utils.java
++++ b/PermissionController/src/com/android/permissioncontroller/permission/utils/Utils.java
+@@ -419,17 +419,42 @@ public final class Utils {
+      * @param context The context of the currently running application
+      * @param user The desired user for the context
+      *
+-     * @return The generated or cached Context for the requested user
++     * <p>ObliviOS (ADR-542): the user can be removed at any moment, also since its apps were listed. It
++     * then has a context too, for which the system finds no apps, as for an app that is gone. Its files
++     * are those of the current user: read and write no file through a context of another user.
+      *
+-     * @throws RuntimeException If the app has no package name attached, which should never happen
++     * @return The generated or cached Context for the requested user
+      */
+     public static @NonNull Context getUserContext(Context context, UserHandle user) {
++        Context userContext = getUserContextOrNull(context, user);
++        if (userContext != null) {
++            return userContext;
++        }
++        try {
++            // "android" is loaded in each app: no package of the user is asked for. Not cached.
++            return context.getApplicationContext().createPackageContextAsUser("android", 0, user);
++        } catch (NameNotFoundException neverHappens) {
++            throw new IllegalStateException();
++        }
++    }
++
++    /**
++     * As {@link #getUserContext}, for a caller that writes or starts something, or leaves the user out.
++     *
++     * @return The context, or {@code null} when it was not made before and the user is removed
++     */
++    public static @Nullable Context getUserContextOrNull(Context context, UserHandle user) {
+         synchronized (sLock) {
+-            if (!sUserContexts.containsKey(user)) {
+-                sUserContexts.put(user, context.getApplicationContext()
+-                        .createContextAsUser(user, 0));
++            Context userContext = sUserContexts.get(user);
++            if (userContext == null) {
++                try {
++                    userContext = context.getApplicationContext().createContextAsUser(user, 0);
++                } catch (IllegalStateException e) {
++                    return null;
++                }
++                sUserContexts.put(user, userContext);
+             }
+-            return Preconditions.checkNotNull(sUserContexts.get(user));
++            return userContext;
+         }
+     }
+ 
+@@ -446,13 +471,7 @@ public final class Utils {
+      */
+     public static @NonNull <M> M getSystemServiceSafe(@NonNull Context context, Class<M> clazz,
+             @NonNull UserHandle user) {
+-        try {
+-            return Preconditions.checkNotNull(context.createPackageContextAsUser(
+-                    context.getPackageName(), 0, user).getSystemService(clazz),
+-                    "Could not resolve " + clazz.getSimpleName());
+-        } catch (PackageManager.NameNotFoundException neverHappens) {
+-            throw new IllegalStateException();
+-        }
++        return getSystemServiceSafe(getUserContext(context, user), clazz);
+     }
+ 
+     /**
+@@ -1699,9 +1718,14 @@ public final class Utils {
+     @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+     @NonNull
+     public static String getProfileLabel(@NonNull UserHandle profile, @NonNull Context context) {
+-        Context profileContext = context.createContextAsUser(profile, 0);
++        Context profileContext = getUserContext(context, profile);
+         UserManager profileUserManager = profileContext.getSystemService(UserManager.class);
+-        return profileUserManager.getProfileLabel();
++        try {
++            return profileUserManager.getProfileLabel();
++        } catch (Resources.NotFoundException e) {
++            // ObliviOS (ADR-542): a profile that is gone has no label.
++            return "";
++        }
+     }
+ 
+     /**
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/utils/v31/AdminRestrictedPermissionsUtils.java b/PermissionController/src/com/android/permissioncontroller/permission/utils/v31/AdminRestrictedPermissionsUtils.java
+index a3b8857..be33523 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/utils/v31/AdminRestrictedPermissionsUtils.java
++++ b/PermissionController/src/com/android/permissioncontroller/permission/utils/v31/AdminRestrictedPermissionsUtils.java
+@@ -26,6 +26,7 @@ import android.util.ArraySet;
+ 
+ import com.android.modules.utils.build.SdkLevel;
+ import com.android.permissioncontroller.permission.utils.PermissionMapping;
++import com.android.permissioncontroller.permission.utils.Utils;
+ 
+ /**
+  * A class for dealing with permissions that the admin may not grant in certain configurations.
+@@ -69,7 +70,7 @@ public final class AdminRestrictedPermissionsUtils {
+         if (!SdkLevel.isAtLeastS()) {
+             return true;
+         }
+-        Context userContext = context.createContextAsUser(UserHandle.of(userId), /* flags= */0);
++        Context userContext = Utils.getUserContext(context, UserHandle.of(userId));
+         DevicePolicyManager dpm = userContext.getSystemService(DevicePolicyManager.class);
+         UserManager um = userContext.getSystemService(UserManager.class);
+         if (um.isManagedProfile(userId) && Manifest.permission.READ_SMS.equals(permission)) {
+diff --git a/PermissionController/src/com/android/permissioncontroller/pm/data/repository/v31/PackageRepository.kt b/PermissionController/src/com/android/permissioncontroller/pm/data/repository/v31/PackageRepository.kt
+index 6242952..c0495a7 100644
+--- a/PermissionController/src/com/android/permissioncontroller/pm/data/repository/v31/PackageRepository.kt
++++ b/PermissionController/src/com/android/permissioncontroller/pm/data/repository/v31/PackageRepository.kt
+@@ -140,7 +140,8 @@ class PackageRepositoryImpl(
+                         .getPackageInfo(packageName, flags)
+                 PackageInfoModel(packageInfo)
+             } catch (e: PackageManager.NameNotFoundException) {
+-                Log.w(LOG_TAG, "package $packageName not found for user ${user.identifier}")
++                // ObliviOS (ADR-542): it can be an app of a Private Space that has just gone.
++                Log.w(LOG_TAG, "package not found")
+                 null
+             }
+         }
+@@ -193,7 +194,8 @@ class PackageRepositoryImpl(
+                     PackageAttributionModel(packageName)
+                 }
+             } catch (e: PackageManager.NameNotFoundException) {
+-                Log.w(LOG_TAG, "package $packageName not found for user ${user.identifier}")
++                // ObliviOS (ADR-542): it can be an app of a Private Space that has just gone.
++                Log.w(LOG_TAG, "package not found")
+                 null
+             }
+         }
+diff --git a/PermissionController/src/com/android/permissioncontroller/privacysources/WorkPolicyInfo.kt b/PermissionController/src/com/android/permissioncontroller/privacysources/WorkPolicyInfo.kt
+index f80d338..9fdae1b 100644
+--- a/PermissionController/src/com/android/permissioncontroller/privacysources/WorkPolicyInfo.kt
++++ b/PermissionController/src/com/android/permissioncontroller/privacysources/WorkPolicyInfo.kt
+@@ -96,9 +96,8 @@ class WorkPolicyInfo(private val workPolicyUtils: WorkPolicyUtils) : PrivacySour
+                 }
+                 profileOwnerIntent != null -> {
+                     val managedProfileContext =
+-                        context.createPackageContextAsUser(
+-                            context.packageName,
+-                            0,
++                        Utils.getUserContext(
++                            context,
+                             UserHandle.of(workPolicyUtils.managedProfileUserId),
+                         )
+                     PendingIntent.getActivity(
+diff --git a/PermissionController/src/com/android/permissioncontroller/role/utils/UserUtils.java b/PermissionController/src/com/android/permissioncontroller/role/utils/UserUtils.java
+index 10e8dd0..5093090 100644
+--- a/PermissionController/src/com/android/permissioncontroller/role/utils/UserUtils.java
++++ b/PermissionController/src/com/android/permissioncontroller/role/utils/UserUtils.java
+@@ -25,6 +25,7 @@ import androidx.annotation.NonNull;
+ import androidx.annotation.Nullable;
+ 
+ import com.android.modules.utils.build.SdkLevel;
++import com.android.permissioncontroller.permission.utils.Utils;
+ 
+ import java.util.List;
+ import java.util.Objects;
+@@ -142,7 +143,7 @@ public class UserUtils {
+         if (!SdkLevel.isAtLeastV()) {
+             return false;
+         }
+-        Context userContext = context.createContextAsUser(userHandle, /* flags= */ 0);
++        Context userContext = getUserContext(context, userHandle);
+         return userContext.getSystemService(UserManager.class).isPrivateProfile();
+     }
+ 
+@@ -159,7 +160,8 @@ public class UserUtils {
+         if (Process.myUserHandle().equals(user)) {
+             return context;
+         } else {
+-            return context.createContextAsUser(user, 0);
++            // ObliviOS (ADR-542): this one takes a user that is gone.
++            return Utils.getUserContext(context, user);
+         }
+     }
+ }
+diff --git a/PermissionController/src/com/android/permissioncontroller/safetycenter/service/SafetyCenterSearchIndexablesProvider.kt b/PermissionController/src/com/android/permissioncontroller/safetycenter/service/SafetyCenterSearchIndexablesProvider.kt
+index ec26786..92e0319 100644
+--- a/PermissionController/src/com/android/permissioncontroller/safetycenter/service/SafetyCenterSearchIndexablesProvider.kt
++++ b/PermissionController/src/com/android/permissioncontroller/safetycenter/service/SafetyCenterSearchIndexablesProvider.kt
+@@ -49,6 +49,7 @@ import com.android.modules.utils.build.SdkLevel
+ import com.android.permissioncontroller.R
+ import com.android.permissioncontroller.flags.Flags
+ import com.android.permissioncontroller.permission.service.BaseSearchIndexablesProvider
++import com.android.permissioncontroller.permission.utils.Utils
+ import com.android.permissioncontroller.safetycenter.SafetyCenterConstants.PERSONAL_PROFILE_SUFFIX
+ import com.android.permissioncontroller.safetycenter.SafetyCenterConstants.PRIVATE_PROFILE_SUFFIX
+ import com.android.permissioncontroller.safetycenter.SafetyCenterConstants.WORK_PROFILE_SUFFIX
+@@ -324,7 +325,8 @@ class SafetyCenterSearchIndexablesProvider : BaseSearchIndexablesProvider() {
+         context: Context,
+         keysToRemove: MutableSet<String>,
+     ) {
+-        val userContext = context.createContextAsUser(UserHandle.of(entryId.userId), /* flags= */ 0)
++        // ObliviOS (ADR-542): the entry of a user that is gone keeps no key in the search.
++        val userContext = Utils.getUserContextOrNull(context, UserHandle.of(entryId.userId)) ?: return
+         val userUserManager = userContext.getSystemService(UserManager::class.java) ?: return
+         if (userUserManager.isManagedProfile) {
+             keysToRemove.remove(entryId.safetySourceId.addSuffix(ProfileType.MANAGED))
+diff --git a/PermissionController/src/com/android/permissioncontroller/safetycenter/ui/SafetySubpageEntryPreference.kt b/PermissionController/src/com/android/permissioncontroller/safetycenter/ui/SafetySubpageEntryPreference.kt
+index 551f676..75ffde0 100644
+--- a/PermissionController/src/com/android/permissioncontroller/safetycenter/ui/SafetySubpageEntryPreference.kt
++++ b/PermissionController/src/com/android/permissioncontroller/safetycenter/ui/SafetySubpageEntryPreference.kt
+@@ -31,6 +31,7 @@ import androidx.preference.Preference
+ import androidx.preference.PreferenceViewHolder
+ import com.android.modules.utils.build.SdkLevel
+ import com.android.permissioncontroller.R
++import com.android.permissioncontroller.permission.utils.Utils
+ import com.android.permissioncontroller.safetycenter.SafetyCenterConstants.PERSONAL_PROFILE_SUFFIX
+ import com.android.permissioncontroller.safetycenter.SafetyCenterConstants.PRIVATE_PROFILE_SUFFIX
+ import com.android.permissioncontroller.safetycenter.SafetyCenterConstants.WORK_PROFILE_SUFFIX
+@@ -96,7 +97,8 @@ class SafetySubpageEntryPreference(
+ 
+     private fun setupPreferenceKey() {
+         val entryId: SafetyCenterEntryId = SafetyCenterIds.entryIdFromString(entry.id)
+-        val userContext = context.createContextAsUser(UserHandle.of(entryId.userId), /* flags= */ 0)
++        // ObliviOS (ADR-542): the entry of a user that is gone does not take the key of another one.
++        val userContext = Utils.getUserContextOrNull(context, UserHandle.of(entryId.userId)) ?: return
+         val userUserManager = userContext.getSystemService(UserManager::class.java) ?: return
+         if (userUserManager.isManagedProfile) {
+             setKey("${entryId.safetySourceId}_$WORK_PROFILE_SUFFIX")
+diff --git a/PermissionController/src/com/android/permissioncontroller/safetycenter/ui/StaticSafetyEntryPreference.java b/PermissionController/src/com/android/permissioncontroller/safetycenter/ui/StaticSafetyEntryPreference.java
+index 0da8286..b08a812 100644
+--- a/PermissionController/src/com/android/permissioncontroller/safetycenter/ui/StaticSafetyEntryPreference.java
++++ b/PermissionController/src/com/android/permissioncontroller/safetycenter/ui/StaticSafetyEntryPreference.java
+@@ -34,6 +34,7 @@ import androidx.annotation.RequiresApi;
+ import androidx.preference.Preference;
+ 
+ import com.android.modules.utils.build.SdkLevel;
++import com.android.permissioncontroller.permission.utils.Utils;
+ import com.android.permissioncontroller.safetycenter.ui.model.SafetyCenterViewModel;
+ import com.android.safetycenter.internaldata.SafetyCenterEntryId;
+ 
+@@ -84,8 +85,12 @@ public class StaticSafetyEntryPreference extends Preference implements Comparabl
+     }
+ 
+     private void setupPreferenceKey(SafetyCenterEntryId entryId) {
+-        Context userContext = getContext()
+-                .createContextAsUser(UserHandle.of(entryId.getUserId()), /* flags= */ 0);
++        Context userContext =
++                Utils.getUserContextOrNull(getContext(), UserHandle.of(entryId.getUserId()));
++        if (userContext == null) {
++            // ObliviOS (ADR-542): the entry of a user that is gone does not take the key of another one.
++            return;
++        }
+         UserManager userUserManager = userContext.getSystemService(UserManager.class);
+         if (userUserManager.isManagedProfile()) {
+             setKey(String.format("%s_%s", entryId.getSafetySourceId(), WORK_PROFILE_SUFFIX));
+diff --git a/PermissionController/src/com/android/permissioncontroller/safetylabel/SafetyLabelChangedBroadcastReceiver.kt b/PermissionController/src/com/android/permissioncontroller/safetylabel/SafetyLabelChangedBroadcastReceiver.kt
+index 3b68850..a738fd2 100644
+--- a/PermissionController/src/com/android/permissioncontroller/safetylabel/SafetyLabelChangedBroadcastReceiver.kt
++++ b/PermissionController/src/com/android/permissioncontroller/safetylabel/SafetyLabelChangedBroadcastReceiver.kt
+@@ -141,7 +141,7 @@ class SafetyLabelChangedBroadcastReceiver : BroadcastReceiver() {
+             if (user == Process.myUserHandle()) {
+                 context
+             } else {
+-                context.createContextAsUser(user, 0)
++                Utils.getUserContext(context, user)
+             }
+ 
+         // Asl in Apk (V+) is not supported by permissions
+@@ -154,7 +154,8 @@ class SafetyLabelChangedBroadcastReceiver : BroadcastReceiver() {
+                 @Suppress("MissingPermission")
+                 userContext.packageManager.getAppMetadata(packageName)
+             } catch (e: PackageManager.NameNotFoundException) {
+-                Log.w(TAG, "Package $packageName not found while retrieving app metadata")
++                // ObliviOS (ADR-542): it can be an app of a Private Space that has just gone.
++                Log.w(TAG, "Package not found while retrieving app metadata")
+                 return
+             }
+ 
+@@ -195,7 +196,8 @@ class SafetyLabelChangedBroadcastReceiver : BroadcastReceiver() {
+         private val TAG = SafetyLabelChangedBroadcastReceiver::class.simpleName
+         private const val ACTION_PACKAGE_ADDED_PERMISSIONCONTROLLER_FORWARDED =
+             "com.android.permissioncontroller.action.PACKAGE_ADDED_PERMISSIONCONTROLLER_FORWARDED"
+-        private const val DEBUG = true
++        // ObliviOS (ADR-542): off, its lines name each app that is installed, also one of a Private Space.
++        private const val DEBUG = false
+         private val LOCATION_PERMISSIONS =
+             PermissionMapping.getPlatformPermissionNamesOfGroup(Manifest.permission_group.LOCATION)
+ 
+-- 
+2.47.3
+

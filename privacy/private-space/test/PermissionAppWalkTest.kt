@@ -15,6 +15,7 @@ import android.content.pm.InstallSourceInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import android.os.Bundle
 import android.os.PersistableBundle
 import android.os.UserHandle
@@ -22,9 +23,38 @@ import android.test.mock.MockPackageManager
 import androidx.arch.core.internal.SafeIterableMap
 import androidx.lifecycle.MediatorLiveData
 import com.android.permissioncontroller.ecm.EnhancedConfirmationDialogActivity
+import com.android.permissioncontroller.ecm.EnhancedConfirmationStatsLogUtils
+import com.android.permissioncontroller.hibernation.v31.HibernationController
 import com.android.permissioncontroller.permission.data.AllPackageInfosLiveData
 import com.android.permissioncontroller.permission.data.AppPermGroupUiInfoLiveData
+import com.android.permissioncontroller.permission.data.BroadcastReceiverLiveData
+import com.android.permissioncontroller.permission.data.DisabledPrintServicesLiveData
+import com.android.permissioncontroller.permission.data.EnabledAccessibilityServicesLiveData
+import com.android.permissioncontroller.permission.data.EnabledDeviceAdminsLiveData
+import com.android.permissioncontroller.permission.data.EnabledDreamServicesLiveData
+import com.android.permissioncontroller.permission.data.EnabledInputMethodsLiveData
+import com.android.permissioncontroller.permission.data.EnabledNotificationListenersLiveData
 import com.android.permissioncontroller.permission.data.HibernatedPackagesLiveData
+import com.android.permissioncontroller.permission.data.SelectedAutofillServiceLiveData
+import com.android.permissioncontroller.permission.data.SelectedVoiceInteractionServiceLiveData
+import com.android.permissioncontroller.permission.data.SelectedWallpaperServiceLiveData
+import com.android.permissioncontroller.permission.data.ServiceLiveData
+import com.android.permissioncontroller.permission.data.v34.LightInstallSourceInfoLiveData
+import com.android.permissioncontroller.permission.data.v34.SafetyLabelInfoLiveData
+import com.android.permissioncontroller.permission.model.AppPermissionGroup
+import com.android.permissioncontroller.permission.model.livedatatypes.v34.LightInstallSourceInfo
+import com.android.permissioncontroller.permission.model.livedatatypes.v34.SafetyLabelInfo
+import com.android.permissioncontroller.permission.service.ExemptRestrictedPermission
+import com.android.permissioncontroller.permission.service.PermissionControllerServiceImpl
+import com.android.permissioncontroller.permission.ui.AutoGrantPermissionsNotifier
+import com.android.permissioncontroller.permission.ui.model.UnusedAppsViewModel
+import com.android.permissioncontroller.permission.utils.KotlinUtils
+import com.android.permissioncontroller.permission.utils.v31.AdminRestrictedPermissionsUtils
+import com.android.permissioncontroller.pm.data.repository.v31.PackageRepositoryImpl
+import com.android.permissioncontroller.role.utils.UserUtils
+import com.android.permissioncontroller.safetycenter.service.SafetyCenterSearchIndexablesProvider
+import com.android.permissioncontroller.safetylabel.SafetyLabelChangedBroadcastReceiver
+import com.android.safetycenter.internaldata.SafetyCenterEntryId
 import com.android.permissioncontroller.permission.data.LightAppPermGroupLiveData
 import com.android.permissioncontroller.permission.data.LightPackageInfoLiveData
 import com.android.permissioncontroller.permission.data.PermGroupLiveData
@@ -118,6 +148,33 @@ class Packages : MockPackageManager() {
             putPersistableBundle("safety_labels", labels)
         }
     }
+}
+
+/** The packages as the system answers for them when the app is gone, and also when the user is. */
+class NoPackages : MockPackageManager() {
+    val disabled = mutableListOf<String>()
+
+    private fun none(name: String): Nothing = throw PackageManager.NameNotFoundException(name)
+
+    override fun addOnPermissionsChangeListener(listener: OnPermissionsChangedListener) {}
+    override fun removeOnPermissionsChangeListener(listener: OnPermissionsChangedListener) {}
+    override fun getPackageInfo(name: String, flags: Int) = none(name)
+    override fun getPackageInfo(name: String, flags: PackageInfoFlags) = none(name)
+    override fun getApplicationInfo(name: String, flags: Int) = none(name)
+    override fun getPackageUid(name: String, flags: Int) = none(name)
+    override fun getInstallSourceInfo(name: String) = none(name)
+    // The app goes between this question and that for its data.
+    override fun getAppMetadataSource(name: String) = PackageManager.APP_METADATA_SOURCE_UNKNOWN
+    override fun getAppMetadata(name: String) = none(name)
+    override fun getInstalledPackages(flags: Int) = listOf<PackageInfo>()
+    override fun getPackagesHoldingPermissions(names: Array<String>, flags: Int) = listOf<PackageInfo>()
+    override fun queryIntentServices(intent: Intent, flags: Int) = listOf<ResolveInfo>()
+    override fun queryBroadcastReceivers(intent: Intent, flags: Int) = listOf<ResolveInfo>()
+    override fun resolveActivity(intent: Intent, flags: Int): ResolveInfo? = null
+    override fun checkPermission(permission: String, name: String) = PackageManager.PERMISSION_DENIED
+    override fun addWhitelistedRestrictedPermission(name: String, permission: String, flags: Int) = false
+    override fun hasSystemFeature(name: String) = false
+    override fun setApplicationEnabledSetting(name: String, state: Int, flags: Int) { disabled += name }
 }
 
 /**
@@ -635,6 +692,172 @@ class PermissionAppWalkTest {
         runBlocking { use.loadDataAndPostValue(Job()) }
         idle()
         assertEquals(setOf(OWNER, SLOT), use.value?.keys)
+    }
+
+    // PS-REV-158: each other way of the app to a context of a user.
+    private fun <T> loaded(data: SmartUpdateMediatorLiveData<T>, load: suspend (Job) -> Unit): T? {
+        runBlocking { load(Job()) }
+        idle()
+        // The load that the making of the data started can hold the answer: it posts it from its own thread.
+        val end = System.nanoTime() + 5_000_000_000
+        while (!data.isInitialized && System.nanoTime() < end) {
+            Thread.sleep(5)
+            idle()
+        }
+        assertTrue("no answer", data.isInitialized)
+        return data.value
+    }
+
+    /** What the app gets for the app "app.gone" of the user, by the way that it asks. A failure is an answer too. */
+    private fun answersFor(user: UserHandle): Map<String, String> {
+        val asked = LightPackageInfo(PackageInfo().apply {
+            packageName = "app.gone"
+            requestedPermissions = arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+            requestedPermissionsFlags = intArrayOf(0)
+            applicationInfo = ApplicationInfo().also {
+                it.uid = user.getUid(10100)
+                it.targetSdkVersion = 37
+            }
+        })
+        val packages = PackageRepositoryImpl(app)
+        val lists = listOf(
+            EnabledAccessibilityServicesLiveData[user], EnabledDeviceAdminsLiveData[user], EnabledDreamServicesLiveData[user],
+            EnabledInputMethodsLiveData[user], EnabledNotificationListenersLiveData[user], DisabledPrintServicesLiveData[user],
+            SelectedAutofillServiceLiveData[user], SelectedVoiceInteractionServiceLiveData[user], SelectedWallpaperServiceLiveData[user],
+        )
+        val ways = lists.associate { data -> data.javaClass.simpleName to { loaded(data, data::loadDataAndPostValue) } } + mapOf<String, () -> Any?>(
+            "services" to { ServiceLiveData[Triple("an.action", "a.permission", user)].let { loaded(it, it::loadDataAndPostValue) } },
+            "receivers" to { BroadcastReceiverLiveData[Triple("an.action", "a.permission", user)].let { loaded(it, it::loadDataAndPostValue) } },
+            "safety label" to {
+                val source = LightInstallSourceInfoLiveData["app.gone" to user]
+                hold(source)
+                source.value = LightInstallSourceInfo(PackageInstaller.PACKAGE_SOURCE_STORE, "store")
+                SmartUpdateMediatorLiveData::class.java.getDeclaredField("isStale").apply { isAccessible = true }.set(source, false)
+                SafetyLabelInfoLiveData["app.gone" to user].let { loaded(it, it::loadDataAndPostValue) } == SafetyLabelInfo.UNAVAILABLE
+            },
+            "label of an update" to {
+                SafetyLabelChangedBroadcastReceiver::class.java
+                    .getDeclaredMethod("writeSafetyLabel", Context::class.java, LightPackageInfo::class.java, UserHandle::class.java)
+                    .apply { isAccessible = true }.invoke(SafetyLabelChangedBroadcastReceiver(), app, asked, user)
+            },
+            "uid" to { packages.getPackageUid("app.gone", user) },
+            "label" to { packages.getPackageLabel("app.gone", user) },
+            "icon" to { packages.getBadgedPackageIcon("app.gone", user) },
+            "package" to { runBlocking { packages.getPackageInfo("app.gone", user, 0) } },
+            "attribution" to { runBlocking { packages.getPackageAttributionInfo("app.gone", user) } },
+            "settings app" to { packages.getSettingsPackageName(user) },
+            "holders" to { packages.getPackagesHoldingPermissions(listOf("a.permission"), user) },
+            "application" to { asked.getApplicationInfo(app) },
+            "full package" to { asked.toPackageInfo(app) },
+            "group" to { AppPermissionGroup.create(app, "app.gone", Manifest.permission_group.LOCATION, user, false) },
+            "storage" to { Utils.shouldShowStorage(asked) },
+            "badged icon" to { KotlinUtils.getBadgedPackageIcon(app, "app.gone", user) },
+            "full label" to { KotlinUtils.getPackageLabel(app, "app.gone", user) },
+            "uid of the app" to { KotlinUtils.getPackageUid(app, "app.gone", user) },
+            "skip the kill" to { KotlinUtils.shouldSkipKillOnPermDeny(app, Manifest.permission.POST_NOTIFICATIONS, "app.gone", user) },
+            "picker for the user" to { KotlinUtils.isPhotoPickerPromptEnabledForUser(user) },
+            "restricted" to { EnhancedConfirmationStatsLogUtils.isPackageEcmRestricted(app, "app.gone", user.getUid(10100)) },
+            "admin" to { AdminRestrictedPermissionsUtils.mayAdminGrantPermission(app, "a.permission", user.identifier) },
+            "exempt" to {
+                ExemptRestrictedPermission().onReceive(app, Intent().putExtra("package", "app.gone").putExtra("permission", "a.permission")
+                    .putExtra("user", user.identifier))
+            },
+            "context for a role" to { UserUtils.getUserContext(app, user).packageManager.queryIntentServices(Intent("an.action"), 0) },
+            "service" to { Utils.getSystemServiceSafe(app, android.app.NotificationManager::class.java, user).javaClass.simpleName },
+            "notice of the admin" to {
+                AutoGrantPermissionsNotifier(app, PackageInfo().apply { applicationInfo = ApplicationInfo().also { it.uid = user.getUid(10100) } })
+                    .javaClass.simpleName
+            },
+            "backup" to {
+                val service = PermissionControllerServiceImpl()
+                ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java).apply { isAccessible = true }.invoke(service, app)
+                service.javaClass.getDeclaredMethod("onGetRuntimePermissionsBackup", UserHandle::class.java, java.io.OutputStream::class.java)
+                    .apply { isAccessible = true }.invoke(service, user, java.io.ByteArrayOutputStream())
+            },
+        )
+        return ways.mapValues { (_, ask) ->
+            runCatching { ask().toString() }.getOrElse { "ends the process: ${(it as? InvocationTargetException)?.targetException ?: it}" }
+        }
+    }
+
+    /** A user that is gone gives in each way what an app that is gone gives, and no line of the log names the app or the user. */
+    @Test
+    fun aUserThatGoesIsAskedInVain() {
+        Phone.packages = NoPackages()
+        val missingApp = answersFor(WORK)
+        assertEquals("the ways that fail for an app that is gone", listOf<String>(), missingApp.filterValues { it.startsWith("ends") }.map { "$it" })
+        Phone.users = listOf(OWNER, WORK, SLOT)
+        noContextOfSpace()
+        ShadowLog.clear()
+        val goneUser = answersFor(SPACE)
+        assertEquals(missingApp.map { "$it" }.joinToString("\n"), goneUser.map { "$it" }.joinToString("\n"))
+        val named = ShadowLog.getLogs().map { "${it.tag}: ${it.msg} ${it.throwable ?: ""}" }.filter { it.contains("app.gone") || Regex("\\b11\\b|\\b1110100\\b").containsMatchIn(it) }
+        assertEquals("the lines that name the app or the user", listOf<String>(), named)
+    }
+
+    /** Nothing is written, started or kept for a user that is gone. */
+    @Test
+    fun aUserThatGoesGetsNothing() {
+        val packages = NoPackages()
+        Phone.packages = packages
+        val hibernated = mutableListOf<Int>()
+        Phone.services = mapOf(Context.APP_HIBERNATION_SERVICE to { context ->
+            object : AppHibernationManager(context) {
+                override fun isHibernatingForUser(name: String) = false
+                override fun setHibernatingForUser(name: String, to: Boolean) { hibernated += context.userId }
+                override fun isHibernatingGlobally(name: String) = true
+            }
+        }, Context.USAGE_STATS_SERVICE to {
+            UsageStatsManager(it, Proxy.newProxyInstance(javaClass.classLoader, arrayOf(IUsageStatsManager::class.java)) { _, _, _ -> null } as IUsageStatsManager)
+        })
+        Phone.users = listOf(OWNER, WORK, SLOT)
+        noContextOfSpace()
+        val wrong = mutableListOf<String>()
+        fun way(name: String, expected: Any?, ask: () -> Any?) {
+            val got = runCatching(ask).getOrElse { (it as? InvocationTargetException)?.targetException ?: it }
+            if (got != expected) wrong += "$name: $got"
+        }
+        way("hibernate", setOf("app.of.u0" to OWNER, "app.of.u12" to WORK)) {
+            HibernationController(app, 0, true).hibernateApps(listOf(OWNER, SPACE, WORK).associateWith { listOf(packageOf(it)) })
+        }
+        way("hibernated", listOf(0, 12)) { hibernated }
+        val page = UnusedAppsViewModel(app, 1)
+        way("open the app info", Unit) { page.navigateToAppInfo("app.of.u11", SPACE, 1) }
+        way("disable", Unit) { page.disableApp("app.of.u11", SPACE) }
+        val activity = Robolectric.buildActivity(APage::class.java).get()
+        way("photo picker", false) {
+            KotlinUtils.openPhotoPickerForApp(activity, SPACE.getUid(10100), listOf(Manifest.permission.READ_MEDIA_IMAGES), 1)
+        }
+        way("label of the profile", "") { Utils.getProfileLabel(SPACE, app) }
+        way("key in the search", setOf("source_personal", "source_private")) {
+            val keys = mutableSetOf("source_personal", "source_private")
+            val entry = SafetyCenterEntryId.newBuilder().setSafetySourceId("source").setUserId(SPACE.identifier).build()
+            SafetyCenterSearchIndexablesProvider::class.java
+                .getDeclaredMethod("keepEntryFromRemoval", SafetyCenterEntryId::class.java, Context::class.java, Set::class.java)
+                .apply { isAccessible = true }.invoke(SafetyCenterSearchIndexablesProvider(), entry, app, keys)
+            keys
+        }
+        way("started", null) { shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity ?: shadowOf(activity).nextStartedActivity }
+        way("started as the user", listOf<String>()) { Phone.started }
+        way("disabled", listOf<String>()) { packages.disabled }
+        way("log", listOf<String>()) { ShadowLog.getLogs().map { it.msg }.filter { "app.of.u11" in it } }
+        assertEquals("", wrong.joinToString("\n"))
+    }
+
+    /** The user of one notice goes while the file is read: the other marks of the owner stay. */
+    @Test
+    fun marksOfTheOwnerStayWhenAUserGoes() {
+        app.deleteFile(notices)
+        val check = LocationAccessCheck(app, null)
+        fun mark(name: String, user: UserHandle) = LocationAccessCheck::class.java
+            .getDeclaredMethod("markAsNotified", String::class.java, UserHandle::class.java, Boolean::class.java)
+            .apply { isAccessible = true }.invoke(check, name, user, true)
+        mark("app.of.u0", OWNER)
+        mark("app.of.u11", SPACE)
+        noContextOfSpace()
+        mark("app.of.u12", WORK)
+        val kept = app.openFileInput(notices).bufferedReader().use { it.readLines() }.map { it.substringBefore(' ') }
+        assertEquals(listOf("app.of.u0", "app.of.u12"), kept.filter { it != "app.of.u11" }.sorted())
     }
 
     @Test
