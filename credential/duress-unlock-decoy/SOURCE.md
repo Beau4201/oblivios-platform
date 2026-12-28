@@ -1473,7 +1473,8 @@ build, which is the old base: no new error but one that the old jar causes. No t
 Repairs of the second Gemini review of the repairs above (20 findings) and of a reading of those repairs (5). One patch
 per group: `0133` `REB-43`, `0134` `REB-48`, `0135` `REB-43`/`51` (SIM lock), `0136` `REB-44`, `0137` `REB-46`, `0138`
 `REB-42`/`49`, `0139` `REB-49`/`50`/`52`, `0140` and `0141` `REB-41`, `0142` `REB-54`, `0143` `REB-53`, `0144` a test
-that passed on the old code, `0145` the findings of the reading. `REB-55` is `0068` of `privacy/tripwire`.
+that passed on the old code, `0145` the findings of the reading, `0146` what was found missing before the next review
+(a release that names no user, a setting that a test left set). `REB-55` is `0068` of `privacy/tripwire`.
 
 All apply with `git am` on `2026121600`. No test was compiled or run. Open:
 
