@@ -51,6 +51,7 @@ java com.android.systemui.scene.domain SceneFrameworkTableLog 'public @interface
 java android.util Log 'public final class Log { public static int d(String t, String m) { return 0; }
     public static int i(String t, String m) { return 0; } public static int w(String t, String m) { return 0; }
     public static int w(String t, String m, Throwable e) { return 0; } }'
+java android.os Build 'public final class Build { public static final boolean IS_DEBUGGABLE = false; }'
 java android.os SystemClock 'public final class SystemClock {
     public static java.util.function.LongSupplier sNow; public static long uptimeMillis() { return sNow.getAsLong(); }
     /** One further at each question, so that a check never begins in the millisecond of an older switch. */

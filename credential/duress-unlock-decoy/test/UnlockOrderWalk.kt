@@ -319,6 +319,11 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
 
     override fun consumeDecoySwitchAuthorizationForActiveDismiss(userId: Int) = false
 
+    // It clears a lockdown of the user, so not once a lock has taken back what the credential opened (REB-152).
+    override fun userPresent(userId: Int) {
+        if (userId !in opened) wrong = "a user is reported present after the lock that ended its switch"
+    }
+
     private val isSecure
         get() = method.value.isSecure && enabled.value
 

@@ -1660,6 +1660,36 @@ Open:
   the finger of a switch in between; the picture of that wake then stays. An unlock that takes effect after the lock of
   that mode and before SystemUI knows the mode stays, as upstream.
 
+### Repairs of the delta review, 2026-12-29 (`frameworks-base/0206` to `0210`)
+
+Gemini read the repairs above. What it found, and `REB-153`, found while its findings were read again:
+
+| Patch | Finding | Change |
+| --- | --- | --- |
+| `frameworks-base/0206` | `REB-150` | A second factor PIN or wipe credential that could not be compared with the decoy's is refused |
+| `frameworks-base/0207` | `REB-151` | The decoy set-up takes a call that never reached Gatekeeper for no answer, not for "differs" |
+| `frameworks-base/0208` | `REB-152` | A check whose switch a lock has ended prepares no user and publishes no unlock |
+| `frameworks-base/0209`, `0210` | `REB-153` | A check of a credential writes no line in SystemUI and in the classes around it either; a line that only a decoy or an authorized switch causes is written on a debuggable build only (ADR-561, ADR-304 P6) |
+| `packages-services-mms/0004` | `REB-155` | The message upgrade is not asked for an MMS of a decoy |
+| `packages-modules-appsearch/0003` | `REB-156` | The index job of a user that is gone is not written to the job store |
+
+Checks on the host `[measured 2026-12-29]`; not landed, not built, nothing run on a device or an emulator:
+
+- `test/run-equal-pins.sh <frameworks/base>` runs the two questions that keep the PINs apart against every answer of the
+  hardware: four cases failed before, none after.
+- `test/run-unlock-order.sh` asks now who is reported present: `REB-152` in about 1 of 100 orders before, none in 320,000 after.
+- `test/credential_log_lines.py <frameworks/base>` lists each log line of the check and of the decoy classes that breaks its rule:
+  27 before, none after. It names the lines that may stay, with the reason.
+- `test/run-decoy-services.sh mms|appsearch <repository>` runs `sendMessage` and `isPersistable` for each kind of user.
+- `typecheck-duress-frameworks.sh` with `TC_SYSTEMUI_CORE=1`: `typecheck: OK`. `Mms`, `AppSearch` and the unit tests are not compiled.
+
+Open:
+
+- `SyntheticPasswordManager` has 17 lines, of upstream, for broken secure hardware or a damaged file. They are written once for each
+  user that is checked, so twice where a duress check runs.
+- Without Weaver an error that Gatekeeper answers itself has the code of a wrong PIN, so it still counts as "differs".
+- A lock that arrives within the `userPresent` calls of a check is not covered by `0208`.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
