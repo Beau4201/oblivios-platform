@@ -1,7 +1,9 @@
 #!/bin/bash
-# Three tests on the real classes that decide an authorized switch: what its exit answers in SystemUI
-# (ExitAnswers.java), the names of its hold and its look (HoldNames.java), then random orders of switches,
-# locks and reports (SwitchOrderWalk.java). The Android classes around them are stubs, written below.
+# Five tests on the real classes that decide an authorized switch: what its exit answers in SystemUI
+# (ExitAnswers.java), the names of its hold and its look (HoldNames.java), the order in which receivers are
+# told of a lock (TellOrder.java), late reports of a SystemUI that has died (DeadReports.java), then random
+# orders of switches, locks and reports (SwitchOrderWalk.java). The Android classes around them are stubs,
+# written below.
 # Usage: run.sh <frameworks/base with the patches> [<number of walks>]
 #        TESTS="ExitAnswers" run.sh <frameworks/base>    only the named tests
 set -euo pipefail
@@ -57,9 +59,10 @@ javac --release 17 -Xlint:all -Werror -d "$OUT" "${STUBS[@]}" \
     "$FB/core/java/android/app/AuthorizedSwitch.java" \
     "$FB/services/core/java/com/android/server/am/AuthorizedSwitchInFlight.java" \
     "$FB/services/core/java/com/android/server/policy/keyguard/KeyguardReportOrder.java" \
+    "$FB/services/core/java/com/android/server/policy/keyguard/OrderedCalls.java" \
     "$UI/keyguard/AuthorizedSwitchExit.java" \
     "$T/../../../test-support/StateWalk.java" \
-    "$T/ExitAnswers.java" "$T/HoldNames.java" "$T/SwitchOrderWalk.java"
-for test in ${TESTS:-ExitAnswers HoldNames SwitchOrderWalk}; do
+    "$T/ExitAnswers.java" "$T/HoldNames.java" "$T/TellOrder.java" "$T/DeadReports.java" "$T/SwitchOrderWalk.java"
+for test in ${TESTS:-ExitAnswers HoldNames TellOrder DeadReports SwitchOrderWalk}; do
     java -ea -cp "$OUT" "org.oblivios.test.$test" "${@:2}"
 done

@@ -39,6 +39,9 @@ public final class ExitAnswers {
         if (only == null || only.equals("REB-91")) {
             endOfAnExit();
         }
+        if (only == null || only.equals("REB-106")) {
+            unlockAfterALock();
+        }
         System.out.println("ExitAnswers: " + sChecks + " checks, " + sFailures + " problems");
         System.exit(sFailures == 0 && sChecks > 0 ? 0 : 1);
     }
@@ -83,6 +86,39 @@ public final class ExitAnswers {
         check(redeemForSwitch(grants), "a switch does not get its grant");
         check(redeem(context, grants), "a check whose grant the switch took has no answer");
         check(AuthorizedSwitchExit.credentialOpenedAnotherUser(OWNER), "the owner counts as present");
+    }
+
+    /** An unlock is applied later than its check: with a duress credential it opens nobody after a lock. */
+    private static void unlockAfterALock() throws Exception {
+        final Context context = new Context(new Users());
+        final Grants grants = new Grants();
+        newCheck();
+        check(redeem(context, grants), "an ordinary check has no answer");
+        AuthorizedSwitchExit.endForLock();
+        check(!cutOff(), "an ordinary credential is cut off");
+
+        newCheck();
+        grants.minted = true;
+        check(redeem(context, grants), "a duress credential has no answer");
+        check(!cutOff(), "a duress credential is cut off while its exit runs");
+        AuthorizedSwitchExit.opened(DECOY);
+        check(!cutOff(), "a duress credential is cut off once its user is there");
+        AuthorizedSwitchExit.endForLock();
+        check(cutOff(), "a duress credential opens its lock screen's user after a lock");
+        newCheck();
+        check(!cutOff(), "the next credential is cut off");
+
+        // The switch came first and took the grant.
+        grants.minted = true;
+        check(redeemForSwitch(grants), "a switch does not get its grant");
+        check(redeem(context, grants), "a check whose grant the switch took has no answer");
+        AuthorizedSwitchExit.endForLock();
+        check(cutOff(), "a duress credential whose switch came first opens after a lock");
+        newCheck();
+    }
+
+    private static boolean cutOff() throws Exception {
+        return (boolean) method("isCredentialCutOff").invoke(null);
     }
 
     /** The mode of the wake lives as long as its exit: each end of one is told, once. */

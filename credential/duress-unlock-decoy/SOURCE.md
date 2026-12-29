@@ -1507,8 +1507,10 @@ Tests on the host, `test/run.sh <frameworks/base> [<walks>|REB-nn]` (`TESTS="Exi
   `AuthorizedSwitchInFlight`; `UserController`, the delegate, the window manager and SystemUI around them are a model.
 - `HoldNames`: an older switch does not end the hold or the look of a newer one.
 - `ExitAnswers`: what an exit and one credential check answer, in fixed orders.
+- `TellOrder`: four threads on the real `OrderedCalls`: no call is lost, overtaken or made beside another (`0173`).
+- `DeadReports`: reports of a SystemUI that has died, in fixed orders on the real `KeyguardReportOrder` (`0176`, `0177`).
 
-`[measured 2026-12-29]` `SwitchOrderWalk` ran 40,000,000 orders of 30 events without a problem. Of 13 changes that break the
+`[measured 2026-12-29]` `SwitchOrderWalk` ran 40,000,000 orders of 30 events without a problem on `0171`. Of 13 changes that break the
 two classes on purpose it finds 12; the other, `connected()` without a new number, changes nothing, because the number is
 taken when SystemUI disconnects. Not built, not run on a device or an emulator; the unit tests of SystemUI and `services` that these patches change are not compiled before the sync. The type check against the classes of the
 old base, with the changed interfaces generated, ends `FAILED` with 6 errors that the round adds: names that the old classes
@@ -1528,6 +1530,33 @@ Open:
 - `REB-91`: the mode of an ordinary finger that is set between the look and the write of the drop is lost.
 - `REB-93`: a lock or a new check during the late switch (fast switch off) leaves the device locked.
 - `REB-94`: no test reaches the scrim; the upstream tests of it are marked broken.
+
+## The reading of that order, 2026-12-29 (`frameworks-base/0172` to `0183`)
+
+Repairs of the reading of `0147` to `0171` by Gemini, in the design of ADR-555: `0172` `REB-109`, `0173` and `0174` `REB-107`
+(`0174` holds the class that `0173` uses, so only the two together compile), `0175` `REB-108`, `0176` `REB-111`, `0177`
+`REB-112`, `0178` `REB-110`, `0179` `REB-105`, `0180` `REB-106`, `0181` `REB-115`, `0182` and `0183` `REB-114`. In order,
+`0147` to `0183` and `0069` of `privacy/tripwire` give the tree of the source branch.
+
+- What Auto-Reboot, the USB ports and grab detection are told is queued under the lock that decides and told in that order.
+- Whether a report ends the wait of a given-up switch is asked when the report counts, not when the receivers hear of it.
+- An unlock is asked again where it takes effect: a duress credential whose exit a lock has ended opens nobody.
+- A lock request is answered by the lock itself, also on a device that is locked already.
+
+`[measured 2026-12-29]` `SwitchOrderWalk`, now with late notices and reports of a dead SystemUI, ran 40,000,000 orders of 30
+events without a problem; the code before fails it for `REB-107`, `REB-108` and `REB-109`. All 18 changes that break these classes on
+purpose are found. The type check on the classes of the old base has 4 errors more than on `0171`, names that only the new
+base has. Not built, not run; the unit tests of SystemUI and `services` are not compiled.
+
+Open:
+
+- The order of the lock and the unlock collector in SystemUI (`REB-105`, `REB-106`) is read in source; no test has it.
+- `REB-105`: a lock whose collection is cut off by a change of the authentication method leaves its request without an
+  answer, and the device counts as locked until the next lock.
+- `REB-112`: the report on restricted input has no number, so a late one of a dead SystemUI counts until the next.
+- `REB-113`: the mode of a wake whose unlock is not collected stays until the next going to sleep.
+- `REB-116`: the old lock screen (scene container off, which no build runs) numbers its reports too early, and an own unlock
+  after a given-up switch waits for itself there. Repair it before a build turns the scene container off.
 
 ## Verification trail
 

@@ -5,6 +5,7 @@ import android.app.AuthorizedSwitch;
 
 import com.android.server.am.AuthorizedSwitchInFlight;
 import com.android.server.policy.keyguard.KeyguardReportOrder;
+import com.android.server.policy.keyguard.OrderedCalls;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -31,7 +32,7 @@ public final class SwitchOrderWalk {
         SWITCH_TO_DECOY, SWITCH_TO_OWNER, UI_LEAVES_EARLY, UI_SELECTS, START, PREPARE, FOREGROUND,
         GIVE_UP_LAST, GIVE_UP_FIRST, GIVE_UP_WITH_REPORT, TIME_RUNS_OUT, LOCK_TIMEOUT, SEND_LOCK, UI_LOCKS, UI_FALLS_ASLEEP,
         OWN_CREDENTIAL, FIRST_SOURCE, SECOND_SOURCE, SECOND_SOURCE_LOOKS, RECHECK, UI_DIES, UI_CONNECTS, WINDOWS,
-        HOLD_RUNS_OUT, OTHER_USER_ARRIVES
+        HOLD_RUNS_OUT, OTHER_USER_ARRIVES, LATE_REPORT, TELL
     }
 
     private record Report(boolean showing, int userId, int lock) {}
@@ -80,8 +81,15 @@ public final class SwitchOrderWalk {
         private final Deque<Integer> requests = new ArrayDeque<>();
         private final Deque<Report> first = new ArrayDeque<>();
         private final Deque<Report> second = new ArrayDeque<>();
+        // What a SystemUI that has died had sent: nothing orders it against the reports of the next one.
+        private final Deque<Report> late = new ArrayDeque<>();
         private Report lastFirst;
         private Report lastSecond;
+
+        // What the receivers (auto reboot, the USB ports, grab detection) are still to be told, after the decision.
+        private final OrderedCalls tells = new OrderedCalls();
+        private int untold;
+        private boolean toldShowing = true;
 
         // What is true: the last request that a lock was asked with, and per user the request after which it was opened.
         private int sent;
@@ -128,16 +136,22 @@ public final class SwitchOrderWalk {
             }
         }
 
-        /** The keyguard counts as gone. */
-        private void left() {
-            if (inFlight.left() && inFlight.awaited(false) == null) {
-                release();
-            }
+        /** The keyguard counts as gone or as showing; the receivers hear of it later. */
+        private void counted(boolean showing) {
+            final boolean exitWaited = !showing && inFlight.left();
+            untold++;
+            tells.add(() -> {
+                untold--;
+                toldShowing = showing;
+                if (exitWaited && inFlight.awaited(false) == null) {
+                    release();
+                }
+            });
         }
 
         private void recheck() {
             if (order.recheck()) {
-                left();
+                counted(false);
             }
         }
 
@@ -178,8 +192,8 @@ public final class SwitchOrderWalk {
             if (r != null) {
                 final boolean counts = order.report(r.showing, r.userId, r.lock);
                 order.reportInputRestricted(r.showing);
-                if (counts && !r.showing) {
-                    left();
+                if (counts) {
+                    counted(r.showing);
                 }
             }
             return r != null;
@@ -212,6 +226,7 @@ public final class SwitchOrderWalk {
                 return;
             }
             requests.add(order.lockRequested(true));
+            counted(true);
             sent++;
             needed = sent;
             lockPosted = false;
@@ -234,7 +249,11 @@ public final class SwitchOrderWalk {
         private boolean giveUp(Switch s, Runnable lock) {
             final Switch last = last();
             final boolean lastLives = !last.over;
+            final int before = locksAskedFor;
             inFlight.giveUp(s.made.id(), lock);
+            if (s != last && locksAskedFor != before) {
+                wrong = "giving up an older switch locks";
+            }
             if (s == last) {
                 s.over = true;
             } else if (lastLives && !last.made.equals(inFlight.get())) {
@@ -291,7 +310,7 @@ public final class SwitchOrderWalk {
                     starting = USER_NULL;
                     reportFirst();
                     inFlight.applied(foreground);
-                    if (held != null && heldFor.userId() == foreground && inFlight.awaited(false) == null) {
+                    if (inFlight.awaited(false) == null) {
                         release();
                     }
                     if (last.made.userId() == foreground) {
@@ -373,6 +392,11 @@ public final class SwitchOrderWalk {
                     lastSecond = state();
                     second.add(lastSecond);
                     return true;
+                case LATE_REPORT:
+                    return deliver(late);
+                case TELL:
+                    tells.run();
+                    return true;
                 case RECHECK:
                     recheck();
                     return true;
@@ -380,7 +404,11 @@ public final class SwitchOrderWalk {
                     if (!connected) {
                         return false;
                     }
-                    // Its last calls can still be on their way: they stay in the queues.
+                    // Its last calls can still be on their way.
+                    late.addAll(first);
+                    late.addAll(second);
+                    first.clear();
+                    second.clear();
                     requests.clear();
                     connected = left = unlocked = false;
                     locksOfUi++;
@@ -475,9 +503,13 @@ public final class SwitchOrderWalk {
             if (order.isShowing() && !order.isInputRestricted()) {
                 return "input is free while the keyguard shows";
             }
+            // The end of SystemUI is told to nobody: the first report of the next process about the current user is.
+            if (connected && first.isEmpty() && untold == 0 && selected == current && order.isShowing() && !toldShowing) {
+                return "the receivers take a locked device for an open one";
+            }
             final Switch last = last();
             final boolean quiet = connected && first.isEmpty() && second.isEmpty() && requests.isEmpty() && !lockPosted
-                    && starting == USER_NULL && (last == null || last.over);
+                    && untold == 0 && starting == USER_NULL && (last == null || last.over);
             if (quiet && state().equals(lastSecond) && order.isShowing() && left && unlocked && selected == foreground
                     && openedAfter.getOrDefault(foreground, -1) >= needed) {
                 return "an open user keeps counting as locked";
