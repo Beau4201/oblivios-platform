@@ -52,14 +52,16 @@ java android.util Log 'public final class Log { public static int d(String t, St
     public static int i(String t, String m) { return 0; } public static int w(String t, String m) { return 0; }
     public static int w(String t, String m, Throwable e) { return 0; } }'
 java android.os SystemClock 'public final class SystemClock {
-    public static java.util.function.LongSupplier sNow; public static long uptimeMillis() { return sNow.getAsLong(); } }'
+    public static java.util.function.LongSupplier sNow; public static long uptimeMillis() { return sNow.getAsLong(); }
+    /** One further at each question, so that a check never begins in the millisecond of an older switch. */
+    public static long sElapsed; public static long elapsedRealtime() { return ++sElapsed; } }'
 java android.os UserHandle 'public final class UserHandle { public static final int USER_NULL = -10000, USER_SYSTEM = 0; }'
 java android.os UserManager 'public interface UserManager { String USER_TYPE_FULL_OBLIVIOS_DECOY = "decoy";
     java.util.List<android.content.pm.UserInfo> getUsers(); }'
 java android.content.pm UserInfo 'public final class UserInfo { public final int id; public final String userType;
     public UserInfo(int id, String userType) { this.id = id; this.userType = userType; } }'
 java android.content Context 'public interface Context { <T> T getSystemService(Class<T> c); }'
-java android.security Flags 'public final class Flags { public static boolean secureLockDevice() { return false; } }'
+java android.security Flags 'public final class Flags { public static boolean secureLockDevice() { return true; } }'
 java android.hardware.biometrics BiometricSourceType 'public enum BiometricSourceType { FINGERPRINT, FACE, IRIS }'
 java com.android.systemui Flags 'public final class Flags {
     public static boolean strongAuthRequiredAfterSignOutMessageFix() { return false; }
@@ -75,7 +77,11 @@ java com.android.internal.widget LockPatternUtils 'public abstract class LockPat
         PRIMARY_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE = 1024,
         STRONG_BIOMETRIC_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE = 2048,
         SOME_AUTH_REQUIRED_AFTER_WATCH_DISCONNECTED = 4096; }
-    public abstract boolean consumeDecoySwitchAuthorizationForBouncerSkip(int userId);
+    public static final int SWITCH_NOT_AUTHORIZED = 0, SWITCH_GRANTED = 1, SWITCH_REFUSED = 2;
+    public abstract int consumeDecoySwitchAuthorizationForBouncerSkip(int userId, long checkStartedAtMillis);
+    /** The question as it was before REB-127, so that the code of then can be run as well. */
+    public boolean consumeDecoySwitchAuthorizationForBouncerSkip(int userId) {
+        return consumeDecoySwitchAuthorizationForBouncerSkip(userId, 0) == SWITCH_GRANTED; }
     public abstract boolean consumeDecoySwitchAuthorizationForActiveDismiss(int userId);
     public int getStrongAuthForUser(int userId) { return 0; }
     public void userPresent(int userId) {} }'
@@ -98,7 +104,7 @@ fun Flow<Boolean>.logDiffsForTable(tableLogBuffer: TableLogBuffer, columnName: S
 kt $S.flags Flags 'interface SystemPropertiesHelper { fun get(name: String): String }'
 kt $S.shared.settings.data.repository Settings 'interface SecureSettingsRepository'
 kt $S.securelockdevice.domain.interactor Secure "$F
-interface SecureLockDeviceInteractor { val isSecureLockDeviceEnabled: Flow<Boolean>
+interface SecureLockDeviceInteractor { val isSecureLockDeviceEnabled: StateFlow<Boolean>
     val isFullyUnlockedAndReadyToDismiss: Flow<Boolean> }"
 kt $S.authentication.domain.interactor Authentication "$F
 import $S.authentication.shared.model.*

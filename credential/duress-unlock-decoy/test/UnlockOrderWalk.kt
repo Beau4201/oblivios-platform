@@ -38,6 +38,7 @@ import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.domain.interactor.SceneBackInteractor
 import com.android.systemui.scene.domain.interactor.SceneKey
 import com.android.systemui.scene.domain.interactor.Scenes
+import com.android.systemui.securelockdevice.domain.interactor.SecureLockDeviceInteractor
 import com.android.systemui.shared.settings.data.repository.SecureSettingsRepository
 import com.android.systemui.statusbar.phone.BiometricUnlockController
 import com.android.systemui.user.data.repository.UserSwitcherRepository
@@ -68,10 +69,10 @@ import kotlinx.coroutines.withContext
  * X_CROSSES inside a task, at the next call that it makes to the world.
  */
 enum class UnlockOp {
-    MAIN, BACKGROUND, OWN_CREDENTIAL, SWITCH_CREDENTIAL, REDEEM, PUBLISH, OWN_FINGER, SWITCH_FINGER, SWITCH_FINGER_WAKES,
-    SWITCH_STARTS, USER_CHANGES, SWITCH_COMPLETES, ORDINARY_SWITCH, SERVER_LOCKS, SYSTEM_UI_LOCKS, SLEEPS, WAKES,
+    MAIN, BACKGROUND, BACKGROUND_LAST, OWN_CREDENTIAL, SWITCH_CREDENTIAL, REDEEM, PUBLISH, OWN_FINGER, SWITCH_FINGER, SWITCH_FINGER_WAKES,
+    SWITCH_STARTS, USER_CHANGES, SWITCH_COMPLETES, SWITCH_GIVEN_UP, QUESTION_FAILS, ORDINARY_SWITCH, SERVER_LOCKS, SYSTEM_UI_LOCKS, SLEEPS, WAKES,
     LOCKDOWN, SIM_LOCKED, TRUSTED, UNTRUSTED, NO_METHOD, NO_LOCK_SCREEN, SECURE_METHOD, KEYGUARD_DISABLED, KEYGUARD_ENABLED,
-    ENTERS, LEAVES, TIME, SETTLE,
+    SECURE_LOCK_DEVICE, ENTERS, LEAVES, TIME, SETTLE,
     SERVER_LOCKS_CROSSES, REDEEM_CROSSES, SWITCH_CREDENTIAL_CROSSES, OWN_CREDENTIAL_CROSSES,
 }
 
@@ -118,6 +119,8 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
     private val flags = MutableStateFlow(AuthenticationFlags(0, 0))
     private val wakefulness = MutableStateFlow(WakefulnessModel(false))
     private val entered = MutableStateFlow(false)
+    /** Secure lock device mode: only two factors in a row open the device, which nobody gives here (REB-113). */
+    private val secureLock = MutableStateFlow(false)
     private val no = MutableStateFlow(false)
     private val yes = MutableStateFlow(true)
 
@@ -127,6 +130,9 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
     private var switchStarted = false
     private var switchTook = false
     private var grantFor = NOBODY
+    private var mintedAt = -1L
+    /** The next question about a grant gets no answer from the server. */
+    private var questionFails = false
     private var match: Match? = null
     private val results = ArrayDeque<UserAuthResult>()
     private val listeners = CopyOnWriteArrayList<(UserAuthResult) -> Unit>()
@@ -203,7 +209,12 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
                 override val authenticationFlags = flags
                 override val isNonStrongBiometricExplicitlyDisallowed = no
             },
-            { throw AssertionError("secure lock device") },
+            {
+                object : SecureLockDeviceInteractor {
+                    override val isSecureLockDeviceEnabled = secureLock
+                    override val isFullyUnlockedAndReadyToDismiss = emptyFlow<Boolean>()
+                }
+            },
             object : SystemPropertiesHelper {
                 override fun get(name: String) = ""
             },
@@ -255,7 +266,10 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
                 object : LegacySceneInteractor {
                     override fun resolveSceneFamilyOrNull(s: SceneKey) = MutableStateFlow(Scenes.Gone)
 
-                    override fun changeScene(toScene: SceneKey, loggingReason: String) = leaves()
+                    // The scene has changed only after its transition.
+                    override fun changeScene(toScene: SceneKey, loggingReason: String) {
+                        main.queue.add(Runnable { leaves() })
+                    }
                 }
             },
             { object : SceneBackInteractor { override fun addLockscreenToBackStack(reason: String) {} } },
@@ -288,13 +302,20 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
         while (main.next()) {}
     }
 
-    override fun consumeDecoySwitchAuthorizationForBouncerSkip(userId: Int): Boolean =
-        (grantFor == userId).also {
-            if (it) {
-                grantFor = NOBODY
-                exitTo = userId
-            }
+    // UserController.consumeDecoySwitchAuthorizationForBouncerSkip
+    override fun consumeDecoySwitchAuthorizationForBouncerSkip(userId: Int, checkStartedAtMillis: Long): Int {
+        if (questionFails) {
+            questionFails = false
+            cutOff()
+            return SWITCH_REFUSED
         }
+        if (grantFor == userId) {
+            grantFor = NOBODY
+            exitTo = userId
+            return SWITCH_GRANTED
+        }
+        return if (mintedAt >= checkStartedAtMillis) SWITCH_REFUSED else SWITCH_NOT_AUTHORIZED
+    }
 
     override fun consumeDecoySwitchAuthorizationForActiveDismiss(userId: Int) = false
 
@@ -345,6 +366,7 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
     private fun mint() {
         switchTo = if (selected == OWNER) DECOY else OWNER
         grantFor = switchTo
+        mintedAt = SystemClock.elapsedRealtime()
         opened.add(switchTo)
     }
 
@@ -353,6 +375,8 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
             return false
         }
         if (wakes != wakefulness.value.asleep) return false
+        // As in type: a lock from before this finger takes back only what the exit before it has opened.
+        exitTo = NOBODY
         mint()
         waitForUnlock(switchTo)
         return true
@@ -360,6 +384,7 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
 
     /** A lock that is under way may still come first. */
     private fun waitForUnlock(userId: Int) {
+        if (secureLock.value) return
         if (!isInside && main.queue.isEmpty() && background.queue.isEmpty() && crossing.isEmpty()) waitsFor = userId
     }
 
@@ -401,6 +426,14 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
         when (op) {
             UnlockOp.MAIN -> !main.isCurrent && main.next()
             UnlockOp.BACKGROUND -> background.next()
+            // The background is a pool of threads: a later question can be answered first (REB-129).
+            UnlockOp.BACKGROUND_LAST ->
+                (background.queue.size > 1).also {
+                    if (it) {
+                        background.queue.push(background.queue.removeLast())
+                        background.next()
+                    }
+                }
             UnlockOp.OWN_CREDENTIAL -> type(isSwitch = false)
             UnlockOp.SWITCH_CREDENTIAL -> type(isSwitch = true)
             UnlockOp.REDEEM ->
@@ -417,6 +450,8 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
                     false
                 } else {
                     opened.add(selected)
+                    // It opens the user for itself: a lock takes back only what the switch has opened.
+                    if (exitTo == selected) exitTo = NOBODY
                     // Upstream: a mode that is still there from a finger before is not told a second time.
                     if (biometrics.unlockState.value.source == null) waitForUnlock(selected)
                     onMain {
@@ -472,6 +507,19 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
                     true
                 }
             }
+            // UserController.lockForAuthorizedSwitch: the grant goes, then the device locks (REB-127).
+            UnlockOp.SWITCH_GIVEN_UP -> {
+                if (switchTo == NOBODY || switchStarted || switchTo !in opened) {
+                    false
+                } else {
+                    grantFor = NOBODY
+                    opened.remove(switchTo)
+                    switchTo = NOBODY
+                    serverLocks()
+                    true
+                }
+            }
+            UnlockOp.QUESTION_FAILS -> !questionFails.also { questionFails = true }
             UnlockOp.ORDINARY_SWITCH -> {
                 if (switchTo != NOBODY || match != null || results.isNotEmpty()) {
                     false
@@ -541,7 +589,21 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
                     waitsForKeyguard = 0
                     enabled.value = true
                 }
-            UnlockOp.ENTERS -> (isOpen && !entered.value).also { if (it) entered.value = true }
+            // SecureLockDeviceService locks first and tells SystemUI of the mode after it. Limit: the mode begins only
+            // while nothing is under way, since that lock is no part of this event. An unlock that crosses the start
+            // of the mode is therefore not judged here.
+            UnlockOp.SECURE_LOCK_DEVICE ->
+                (secureLock.value || !isOpen && main.queue.isEmpty()).also {
+                    if (it) {
+                        cutOff()
+                        secureLock.value = !secureLock.value
+                    }
+                }
+            // A change of the scene as well: it reaches the state over tasks of the main thread.
+            UnlockOp.ENTERS ->
+                (isOpen && !entered.value).also {
+                    if (it) main.queue.add(Runnable { if (isOpen) entered.value = true })
+                }
             UnlockOp.LEAVES -> (!isOpen && entered.value).also { if (it) onMain { leaves() } }
             UnlockOp.TIME -> {
                 cutOff()
@@ -591,6 +653,9 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
         if (biometrics.unlockState.value.isPictureOnly && !AuthorizedSwitchExit.isActive()) {
             return "the picture of a finger outlives its exit"
         }
+        if (biometrics.unlockState.value.isPictureOnly && !isOpen) {
+            return "the picture of a finger stays on a device that stays locked"
+        }
         if (isOpen) {
             cutOff()
         } else {
@@ -618,12 +683,24 @@ fun main(args: Array<String>) {
         listOf(
             UnlockOp.OWN_CREDENTIAL, UnlockOp.SWITCH_CREDENTIAL, UnlockOp.REDEEM, UnlockOp.PUBLISH, UnlockOp.SWITCH_FINGER,
             UnlockOp.SWITCH_STARTS, UnlockOp.USER_CHANGES, UnlockOp.SERVER_LOCKS, UnlockOp.SERVER_LOCKS,
+            UnlockOp.SWITCH_GIVEN_UP, UnlockOp.QUESTION_FAILS,
         )
+    // Requests of the server that a device which stays open has to answer, and that overtake each other (REB-129).
+    val requests =
+        listOf(UnlockOp.TRUSTED, UnlockOp.ENTERS, UnlockOp.ENTERS) +
+            List(3) { UnlockOp.SERVER_LOCKS } + List(3) { UnlockOp.BACKGROUND_LAST } +
+            List(2) { UnlockOp.BACKGROUND } + List(6) { UnlockOp.MAIN }
+    // The finger of a switch from a dark display, whose unlock nobody takes or takes too late (REB-113).
+    val wakes =
+        listOf(
+            UnlockOp.SLEEPS, UnlockOp.SWITCH_FINGER_WAKES, UnlockOp.SWITCH_STARTS, UnlockOp.USER_CHANGES,
+            UnlockOp.SWITCH_COMPLETES, UnlockOp.SECURE_LOCK_DEVICE, UnlockOp.TIME, UnlockOp.TIME, UnlockOp.SERVER_LOCKS,
+        ) + List(6) { UnlockOp.MAIN }
     // Dispatchers.Main.immediate, and the setting that turns its immediate runs off.
     val problems =
         listOf(true, false).sumOf { immediate ->
-            listOf(UnlockOp.entries, crossing).sumOf {
-                StateWalk.run({ Unlocks(immediate) }, it + tasks, walks, 30, mapOf())
+            listOf(UnlockOp.entries + tasks, crossing + tasks, requests, wakes).sumOf {
+                StateWalk.run({ Unlocks(immediate) }, it, walks, 30, mapOf())
             }
         }
     exitProcess(if (problems == 0) 0 else 1)

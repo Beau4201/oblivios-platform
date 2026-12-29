@@ -67,6 +67,9 @@ private class Screen : StateWalk.World<VisibilityOp> {
     private var toldAod = false
     private var wrong: String? = null
 
+    /** Whether an exit was under way when the start that runs now began (REB-130). */
+    private var startsDuringExit = false
+
     init {
         AuthorizedSwitchExit.from = -1
         AuthorizedSwitchExit.to = -1
@@ -109,7 +112,10 @@ private class Screen : StateWalk.World<VisibilityOp> {
                     call()
                     if (++t.finished > 1) wrong = "a transition is finished twice"
                 }
+            val outer = startsDuringExit
+            startsDuringExit = manager.isKeyguardGoingAway
             val exit = manager.onKeyguardGoingAwayRemoteAnimationStart(params)
+            startsDuringExit = outer
             if (exit === params && t.empty) {
                 wrong = "the caller gets an exit without apps to finish"
             }
@@ -168,7 +174,13 @@ private class Screen : StateWalk.World<VisibilityOp> {
                 object : DeviceEntryInteractor {
                     override val isDeviceEntered = entered
 
-                    override fun attemptDeviceEntry(loggingReason: String) = call()
+                    override fun attemptDeviceEntry(loggingReason: String) {
+                        // The same call for a user change names another reason.
+                        if (startsDuringExit && loggingReason == "onKeyguardGoingAwayRemoteAnimationStart") {
+                            wrong = "an exit that ends during its start asks for an entry"
+                        }
+                        call()
+                    }
                 }
             },
             trustManager = TrustManager { call() },

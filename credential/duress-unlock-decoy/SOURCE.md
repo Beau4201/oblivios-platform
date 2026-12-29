@@ -1551,7 +1551,7 @@ base has. Not built, not run; the unit tests of SystemUI and `services` are not 
 Open:
 
 - `REB-112`: the report on restricted input has no number, so a late one of a dead SystemUI counts until the next.
-- `REB-113`: the mode of a wake whose unlock is not collected stays until the next going to sleep.
+- `REB-113`, a mode of a wake that stays when its unlock is not collected, is repaired in `0205`.
 - `REB-116`: the old lock screen (scene container off, which no build runs) numbers its reports too early, and an own unlock
   after a given-up switch waits for itself there. Repair it before a build turns the scene container off.
 
@@ -1600,11 +1600,7 @@ Not found, so held by reading only:
 
 Open:
 
-- `REB-127` to `REB-130`, found by the reading of `0172` to `0193` on 2026-12-29 (`oblivios-foundation`,
-  `docs/reviews/2026-12-28-upstream-move-review.md`). `REB-127` blocks: a duress PIN opens the owner when its switch is given up
-  before SystemUI asks for the grant. The tests do not show the four: no grant is burned in `UnlockOrderWalk` and no two lock
-  requests were seen to overtake each other, `KeyguardDelegateWalk` leaves out what is told after a death of SystemUI, and
-  `LockscreenVisibilityWalk` ends the animation before it looks at the flag.
+- `REB-127` to `REB-130`, found by the reading of `0172` to `0193` on 2026-12-29, are repaired in `0199` to `0203` (next section).
 - `REB-118`: an end that comes between the last look of the start and the first frame still finishes an exit that is then
   animated, as upstream.
 - `REB-126`: a lock request that trust stops has no answer when the user enters again before the wait for the lock screen
@@ -1613,6 +1609,56 @@ Open:
 - `REB-121`: a lock of SystemUI itself has no number, so one that is lost in the same way is not made up, as upstream.
 - As upstream, a finger or credential of the selected user that crosses a lock can open that user after it. After a SIM lock
   the mode of such a finger is still there, and opens the user when the SIM card is unlocked.
+
+## Repairs of the readings on `2026121600`, 2026-12-29 (`frameworks-base/0194` to `0205`, ADR-558)
+
+The findings of two readings by Gemini (`oblivios-foundation`, `docs/reviews/2026-12-28-upstream-move-review.md`): that of `0172` to
+`0193` and that of the whole moved patch layer. Written on `2026121600`, not landed, not built.
+
+| Patch | Finding | Change |
+| --- | --- | --- |
+| `frameworks-base/0194` | `REB-131` | A failed write of the dummy credential is caught, so `services` compiles and the boot goes on |
+| `frameworks-base/0195` | `REB-143` | The dump and the pull of the frame statistics leave out a decoy app |
+| `frameworks-base/0196` | `REB-140` | A pending event file of usage stats with the new name of upstream is dated by its wall time |
+| `frameworks-base/0197` | `REB-133` | A check of a credential writes no line to the log, so the number of lines does not tell of a decoy |
+| `frameworks-base/0198`, `0202` | `REB-132` | A return with the primary credential ends the software lockout of the second factor PIN; `0202` is its comment |
+| `frameworks-base/0199` | `REB-128` | Auto-Reboot, the USB ports and grab detection are told that a dead SystemUI counts as locked |
+| `frameworks-base/0200` | `REB-130` | An exit that ends while it starts leaves no mark of a keyguard that is going away |
+| `frameworks-base/0201` | `REB-129` | An older lock request does not end the wait of a newer one |
+| `frameworks-base/0203` | `REB-127` | The question about a switch has three answers; "refused" and an error open nobody |
+| `frameworks-base/0204`, `packages-apps-settings/0078` | `REB-149` | The second factor PIN and the decoy PIN cannot be set to the same PIN, on either screen |
+| `frameworks-base/0205` | `REB-113` | A switch that cannot open the device, in secure lock device mode or too late, draws no wake |
+| `packages-services-mms/0003` | `REB-145` | An MMS of a decoy is not stored in the outbox of the owner |
+| `packages-modules-appsearch/0002` | `REB-147` | The index job of a decoy is not written to the job store |
+
+`0203` compares times: SystemUI sends when its check of the credential began, and a switch that was authorized since then without a
+grant that can be used is refused. A later check has a later time, so an ordinary PIN after a duress PIN that failed is not refused.
+
+`0204` changes `LockSettingsService` and `ILockSettings` (`isBiometricSecondFactorPin`, which asks for the primary credential).
+While the hardware refuses to check the decoy's credential after wrong guesses, the new PIN counts as equal.
+
+Checks on the host `[measured 2026-12-29]`; nothing was run on a device or an emulator:
+
+- `test/run-unlock-order.sh` found `REB-127` and `REB-129` in the code before, and none after. For `REB-113` it knows secure lock
+  device mode now, and 640,000 orders of the final code show no problem. `test/run-keyguard-delegate.sh` found `REB-128`, `test/run-lockscreen-visibility.sh` `REB-130`; none after in 100,000
+  and 200,000 orders. The runs that fail without each repair are in `docs/quality/proofs.tsv` of the foundation repository.
+- `typecheck-duress-frameworks.sh` with `TC_SYSTEMUI_CORE=1`: `typecheck: OK`, and `FAILED` with a planted error. Its classes are
+  those of the last build, on the old base, so lines that name something new of `2026121600` are not checked. The tests, Settings, `Mms`
+  and `AppSearch` are not compiled.
+
+Open:
+
+- A decoy PIN that is changed inside the decoy, or by the shell command `set-pin`, is not compared with the second factor PIN: a
+  refusal there would tell whoever holds the phone the owner's PIN. A pair that was set before `0204` stays. On the second factor
+  screen such a PIN opens the owner.
+- The refusal of `0204` tells who knows the primary credential of the owner that a PIN is in use (accepted by the owner, 2026-12-29).
+- A wipe PIN can equal the second factor PIN, as upstream has it; such a PIN does not wipe there.
+- `dumpsys lock_settings` names the users of the rate limiter.
+- Two of the three guards of `0205` are only read: the start of secure lock device mode that ends an exit, and the picture of a
+  request that comes too late. The walk begins that mode only while nothing is under way, so an error planted in either is
+  not found. Not covered by `0205`: the mode ends and starts again before the main thread of SystemUI has seen the end, with
+  the finger of a switch in between; the picture of that wake then stays. An unlock that takes effect after the lock of
+  that mode and before SystemUI knows the mode stays, as upstream.
 
 ## Verification trail
 

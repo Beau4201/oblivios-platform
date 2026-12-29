@@ -104,8 +104,7 @@ public final class KeyguardDelegateWalk {
 
         // What the receivers have been told last: the window policy, auto reboot, grab detection, the USB ports.
         private final boolean[] told = {true, true, true, true};
-        /** Upstream: that SystemUI dies is told to nobody, until the next report or lock. */
-        private boolean diedUntold;
+        private int tells;
         private boolean owedToNextUi;
         private int lastNumber;
         private int needed;
@@ -173,7 +172,7 @@ public final class KeyguardDelegateWalk {
             }
             call();
             told[receiver] = showing;
-            diedUntold = false;
+            tells++;
             call();
         }
 
@@ -479,10 +478,14 @@ public final class KeyguardDelegateWalk {
                     reports.clear();
                     requests.clear();
                     ui = null;
-                    diedUntold = true;
                     unlocked = false;
                     locksOfUi++;
+                    final boolean wasLocked = delegate.isShowing() && handler.isEmpty() && crossing.isEmpty();
+                    tells = 0;
                     as(true, () -> connection.onServiceDisconnected(null));
+                    if (wasLocked && tells > 0) {
+                        wrong = "a death of SystemUI starts the time of Auto-Reboot again";
+                    }
                     needed = lastNumber + 1;
                     return true;
                 case UI_CONNECTS:
@@ -553,8 +556,8 @@ public final class KeyguardDelegateWalk {
                 return "input is free while the keyguard shows";
             }
             final boolean quiet = ui != null && reports.isEmpty() && handler.isEmpty() && requests.isEmpty();
-            // A lock is told as soon as it goes out, before SystemUI has reported it.
-            if (quiet || (showing && !diedUntold && handler.isEmpty())) {
+            // A lock is told as soon as it goes out, before SystemUI has reported it, and so is its death (REB-128).
+            if (quiet || (showing && handler.isEmpty())) {
                 for (boolean t : told) {
                     if (t != showing) {
                         return showing ? "a receiver takes a locked device for an open one"
