@@ -1,0 +1,63 @@
+From 552d521d7d99e36886a4a2819619a15f16a1a100 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Tue, 29 Dec 2026 13:44:37 +0100
+Subject: [PATCH] fix: ask the Contact Scopes of the profile that registered
+ (REB-146, ADR-371)
+
+A change of the contacts was announced by the Contact Scopes of the parent's copy of the app. An app slot with
+Contact Scopes of its own heard nothing, or kept hearing after they were turned off. The callback holds the
+user that registered it.
+
+Consumers: registerChangeCallback is called by getScopedDatabase; notifyChangeCallbacks by the observer of the
+contacts.
+Same pattern: getCallerGosPackageState asks for the calling user already.
+Kept: the user, in the callback of the process, removed when the process dies.
+Failures: a user that is removed has no state, so nothing is announced.
+States: slot on and parent off, slot off and parent on, slot removed.
+Tests: none; no build of the provider holds this tree yet.
+---
+ .../providers/contacts/ScopedContactsProvider.java     | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/src/com/android/providers/contacts/ScopedContactsProvider.java b/src/com/android/providers/contacts/ScopedContactsProvider.java
+index 6e229b1..b9ea16e 100644
+--- a/src/com/android/providers/contacts/ScopedContactsProvider.java
++++ b/src/com/android/providers/contacts/ScopedContactsProvider.java
+@@ -71,11 +71,14 @@ public class ScopedContactsProvider extends RedirectedContentProvider {
+     private final class ChangeCallback implements IBinder.DeathRecipient {
+         final int mPid;
+         final String mPackageName;
++        // ObliviOS (ADR-371): an app slot has Contact Scopes of its own, apart from the parent's.
++        final UserHandle mUser;
+         final IRemoteCallback mCallback;
+ 
+-        ChangeCallback(int pid, String packageName, IRemoteCallback callback) {
++        ChangeCallback(int pid, String packageName, UserHandle user, IRemoteCallback callback) {
+             mPid = pid;
+             mPackageName = packageName;
++            mUser = user;
+             mCallback = callback;
+         }
+ 
+@@ -138,7 +141,8 @@ public class ScopedContactsProvider extends RedirectedContentProvider {
+                 registered.mCallback.asBinder().unlinkToDeath(registered, 0);
+                 mChangeCallbacks.remove(pid);
+             }
+-            final var changeCallback = new ChangeCallback(pid, packageName, callback);
++            final var changeCallback = new ChangeCallback(pid, packageName,
++                    Binder.getCallingUserHandle(), callback);
+             try {
+                 callback.asBinder().linkToDeath(changeCallback, 0);
+             } catch (RemoteException e) {
+@@ -159,7 +163,7 @@ public class ScopedContactsProvider extends RedirectedContentProvider {
+         }
+         for (ChangeCallback callback : callbacks) {
+             // Contact Scopes might have been disabled since the callback was registered
+-            if (!GosPackageState.get(callback.mPackageName, requireContext().getUser())
++            if (!GosPackageState.get(callback.mPackageName, callback.mUser)
+                     .hasFlag(GosPackageStateFlag.CONTACT_SCOPES_ENABLED)) {
+                 continue;
+             }
+-- 
+2.47.3
+
