@@ -1,0 +1,29 @@
+# entry, decision, text the body must hold (or -), why. Read by wms_doors.py for AbstractAccessibilityServiceConnection,
+# with the pattern mClient\b|getClientSafely\(\) so that each call to the service is an entry too.
+# What a service reads.
+getWindows	gate	windowList = getWindowsByDisplayLocked(	the list is made by the entry below
+getWindowsByDisplayLocked	gate	if (mSecurityPolicy.isPrivateSpaceWindowBlockedLocked(window.getId())) {	a window of a closed space is left out
+getWindow	gate	&& !mSecurityPolicy.isPrivateSpaceWindowBlockedLocked(windowId)	a window of a closed space is null, as an unknown one is
+findAccessibilityNodeInfosByViewId,findAccessibilityNodeInfosByText,findAccessibilityNodeInfoByAccessibilityId,findFocus,focusSearch,performAccessibilityAction	gate	canGetAccessibilityNodeInfoLocked(	AccessibilitySecurityPolicy refuses a window of a closed space there
+takeScreenshot	gate	if (isClosedSpaceOpen()) { ++ copyWindowSurfacesOfUsers(displayId, blockedUsers)	no picture while a closed space is unlocked, and its windows are left out of any other
+takeScreenshotOfWindow	gate	if (isClosedSpaceOpen()) { ++ mSecurityPolicy.isPrivateSpaceWindowBlockedLocked(resolvedWindowId)	as above; its window is an invalid one
+isClosedSpaceOpen	gate	getBlockedPrivateSpaceUserIdsLocked()	the test itself
+# What a service puts on the screen or into a window.
+performGlobalAction	gate	PrivateSpaceA11yGate.closesGlobalAction( ++ && isClosedSpaceOpen()	no key into a closed space, no picture of it
+attachAccessibilityOverlayToDisplay	gate	if (mSystemSupport.isClosedPrivateSpaceVisible()) {	no overlay over a closed space
+attachAccessibilityOverlayToWindow	gate	mSecurityPolicy.isPrivateSpaceWindowBlockedLocked(resolvedWindowId) ++ if (sc != null && sc.isValid()) {	no overlay on a window of a closed space; a refused surface does not keep the holder (REB-139)
+dispatchGesture,sendGesture	nodata	-	empty here; AccessibilityServiceConnection overrides dispatchGesture with the gate of the space
+# What the system server tells a service: the gate is where the news is made.
+notifyAccessibilityEventInternal	caller	-	AccessibilitySecurityPolicy.canDispatchAccessibilityEventLocked drops the events of a closed space
+onKeyEvent	caller	-	AccessibilityManagerService.notifyKeyEvent hands the key back while a closed space is visible
+startInputInternal,bindInputInternal,unbindInputInternal,setImeSessionEnabledInternal	caller	-	InputMethodManagerService.attachNewAccessibilityLocked gives no editor of a closed space (imms-doors.tsv)
+notifyGestureInternal	caller	-	PrivateSpaceMotionGate sends a gesture over a closed space past the explorer that makes this
+notifyMagnificationChangedInternal,notifySoftKeyboardShowModeChangedInternal,notifyAccessibilityButtonClickedInternal,notifyAccessibilityButtonAvailabilityChangedInternal,notifySystemActionsChangedInternal,notifyClearAccessibilityCacheInternal	nodata	-	a state of the display or of the service, no window and no user
+getClientSafely,resetLocked	nodata	-	the connection itself
+# A state of the service, the display or the device.
+getServiceInfo,getInstalledAndEnabledServices,setInstalledAndEnabledServices,setAttributionTag,getOverlayWindowToken,reportServiceReady,reportUiDrawn,setCacheEnabled,setFocusAppearance,logTrace,setOnKeyEventResult,connectUsbBrailleDisplay,isFingerprintGestureDetectionAvailable,setSoftKeyboardCallbackEnabled,setMagnificationCallbackEnabled,getSystemActions,setAnimationScale	nodata	-	the service's own state or a setting of the device
+getWindowIdForLeashToken	nodata	-	a number for a token that the caller holds; the number opens nothing of a closed space
+getMagnificationConfig,getMagnificationScale,getMagnificationRegion,getCurrentMagnificationRegion,getMagnificationCenterX,getMagnificationCenterY,resetMagnification,resetCurrentMagnification,setMagnificationConfig	nodata	-	how the display is magnified, for whatever is on it
+setGestureDetectionPassthroughRegion,setTouchExplorationPassthroughRegion,setServiceDetectsGesturesEnabled,requestTouchExploration,requestDragging,requestDelegating,onDoubleTap,onDoubleTapAndHold	caller	-	orders to the touch explorer, which PrivateSpaceMotionGate leaves out over a closed space
+dump	nodata	-	behind DumpUtils.checkDumpPermission; the service, no window
+noteTripwireAccessibilityScreenRead	nodata	-	tells Tripwire that a service read the screen

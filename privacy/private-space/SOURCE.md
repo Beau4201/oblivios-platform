@@ -1185,3 +1185,36 @@ access of the current user out of `ContextualModeManagerService` too. The flag i
 `build-release/0001`, written on `2026121600`: `android.companion.universal_clipboard` is `DISABLED` under `cp4a`.
 Upstream's service reads and sets the clipboard through `ClipboardManagerInternal`, past the clipboard gates. With the
 flag off `TaskContinuityManagerService` registers no listener and enables no controller. `git am` applies it; not built.
+
+## Repairs of the reading on `2026121600` (2026-12-29, ADR-558)
+
+Gemini read the moved patch layer; the findings are in the foundation repository
+(`docs/reviews/2026-12-28-upstream-move-review.md`). Written on `2026121600`, not landed, not built.
+
+| Patch | Finding | Change |
+| --- | --- | --- |
+| `frameworks-base/0137` | `REB-142` | `MediaSessionService` compiles again, and a listener for the media key session gets its first call |
+| `frameworks-base/0138` | `REB-141` | The start of input that upstream posts is dropped when the session, the client, the connection or the editor has changed, so a keyboard gets no editor of a closed space |
+| `frameworks-base/0139` | `REB-134` | A failed install for all users is not written to the security log while a space exists, as a failed uninstall |
+| `frameworks-base/0140` | `REB-139` | The holder of an accessibility overlay is released also for a surface that is absent or released |
+| `frameworks-base/0141` | `REB-135` | The whole view of an open bubble of a closed space and its menu are withheld from the services of user 0 |
+| `frameworks-base/0142` | `REB-136` | Such a bubble is not counted in the label of the stack, not chained in the order of the open row and not listed in the overflow while a service runs |
+| `packages-modules-DnsResolver/0004` | `REB-137` | An answer that the cache refuses ends the request that later lookups wait for |
+| `packages-apps-Launcher3/0015` | `REB-144` | The new containers of the taskbar withhold an app of a closed space, as `TaskbarView` does |
+
+Checks:
+
+- `typecheck-duress-frameworks.sh` on the six `frameworks-base` patches and those of `duress-unlock-decoy`, Shell library
+  included: `typecheck: OK`, and `typecheck: FAILED` with an error planted in `BubbleStackView` `[measured 2026-12-29]`. The classes
+  are those of the last build, on the old base, so lines that name something new of `2026121600` are not checked.
+  `DnsResolver`, `Launcher3` and every test are not compiled. `ResolvCacheTest.PendingRequest_AnswerRefused` has not run.
+- `test/run-doors.sh <frameworks/base>` holds each entry of five classes against a decision: `WindowManagerService`,
+  `UserController`, `PackageMetrics` (each writer of a log or an atom), `AbstractAccessibilityServiceConnection` (each call to the
+  service) and `InputMethodManagerService` (each method that gives an editor away). No problem with the patches; without them it
+  names `REB-134`, `REB-139` and `REB-141` `[measured 2026-12-29]`. A list holds that the text of a gate is there, not what it does.
+
+Open:
+
+- `0142` leaves a gap where a withheld icon lies in the open row. The overflow icon itself would tell that there is a row if
+  `enable_optional_bubble_overflow` is ever turned on.
+- `REB-148`: the launcher names and counts the bubbles of the bubble bar without a gate. A phone does not show that bar.

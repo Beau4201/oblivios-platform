@@ -1,0 +1,321 @@
+From 80eb2c9504394abb4b2dbfc8067a3d696c3464c5 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Tue, 29 Dec 2026 13:48:29 +0100
+Subject: [PATCH] fix: count and order no withheld bubble for services
+ (REB-136, ADR-462)
+
+The label of the closed stack counted the bubbles of a closed Private Space, the stack had no node at all when
+such a bubble lay on top, the order of the open row pointed at a withheld icon, and the overflow counted
+its rows. The first bubble that is not withheld stands for the stack now, only such bubbles are counted and
+chained, and the overflow leaves a withheld row out while a service runs, as the quick switcher does (ADR-504).
+
+Consumers: updateContentDescription and updateBubblesAccessibilityStates are called by
+BubbleController.updateBubbleViews and by onSpaceSwitchChanged; BubbleIconAccessibilityDelegate takes no
+previous icon; loadOverflowBubbles is called by updateOverflow and onSpaceSwitchChanged; applyUpdate passes over
+a removed bubble that was not listed; observe and listen run once for each view and once for the process.
+Same pattern: the launcher names and counts the bubbles of the bubble bar (BubbleView, BubbleBarView) with no
+gate; a phone does not show that bar (enable_bubble_bar_on_phones is off): REB-148, open.
+Doors: getBubbleCount stays as it is for layout; the pictures on the screen do not change in the stack.
+Kept: sObservers, weak, gone with the view; the overflow list is loaded again at each change of the switch.
+Failures: a user that cannot be asked about is withheld.
+States: no service, service started and stopped while the overflow is open, switch on and off, all bubbles
+withheld, none withheld, the withheld one first, between and last.
+Open: the gap that a withheld icon leaves in the open row; the overflow icon itself if
+enable_optional_bubble_overflow is ever turned on.
+Tests: none; no build of the shell holds this tree yet.
+---
+ .../bubbles/BubbleOverflowContainerView.java  | 33 +++++++++++--
+ .../shell/bubbles/BubblePrivateSpaceA11y.java | 45 ++++++++++++++++++
+ .../wm/shell/bubbles/BubbleStackView.java     | 47 +++++++++++++++----
+ 3 files changed, 112 insertions(+), 13 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleOverflowContainerView.java b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleOverflowContainerView.java
+index 213c5def5..cba46fe53 100644
+--- a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleOverflowContainerView.java
++++ b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleOverflowContainerView.java
+@@ -54,7 +54,8 @@ import java.util.function.Consumer;
+ /**
+  * Container view for showing aged out bubbles.
+  */
+-public class BubbleOverflowContainerView extends LinearLayout {
++public class BubbleOverflowContainerView extends LinearLayout
++        implements BubblePrivateSpaceA11y.SwitchListener {
+     private static final String TAG = TAG_WITH_CLASS_NAME ? "BubbleOverflowActivity" : TAG_BUBBLES;
+ 
+     private LinearLayout mEmptyState;
+@@ -133,6 +134,7 @@ public class BubbleOverflowContainerView extends LinearLayout {
+             BubblePositioner positioner) {
+         mExpandedViewManager = expandedViewManager;
+         mPositioner = positioner;
++        BubblePrivateSpaceA11y.observe(this);
+     }
+ 
+     public void show() {
+@@ -186,15 +188,32 @@ public class BubbleOverflowContainerView extends LinearLayout {
+                 mPositioner);
+         mRecyclerView.setAdapter(mAdapter);
+ 
+-        mOverflowBubbles.clear();
+-        mOverflowBubbles.addAll(mExpandedViewManager.getOverflowBubbles());
+-        mAdapter.notifyDataSetChanged();
++        loadOverflowBubbles();
+ 
+         mExpandedViewManager.setOverflowListener(mDataListener);
+         updateEmptyStateVisibility();
+         updateTheme();
+     }
+ 
++    private void loadOverflowBubbles() {
++        mOverflowBubbles.clear();
++        for (Bubble bubble : mExpandedViewManager.getOverflowBubbles()) {
++            // ObliviOS (ADR-504): the count and the places of the list tell of a withheld row.
++            if (!BubblePrivateSpaceA11y.isUnlisted(mContext, bubble)) {
++                mOverflowBubbles.add(bubble);
++            }
++        }
++        mAdapter.notifyDataSetChanged();
++    }
++
++    @Override
++    public void onSpaceSwitchChanged() {
++        if (mAdapter != null) {
++            loadOverflowBubbles();
++            updateEmptyStateVisibility();
++        }
++    }
++
+     void updateEmptyStateVisibility() {
+         boolean showEmptyState = mOverflowBubbles.isEmpty()
+                 && !Flags.enableOptionalBubbleOverflow();
+@@ -263,6 +282,9 @@ public class BubbleOverflowContainerView extends LinearLayout {
+             for (Bubble toRemove : toRemoveList) {
+                 BubbleLog.d("BubbleOverflowContainerView.applyUpdate() -- removing=%s", toRemove);
+                 final int indexToRemove = mOverflowBubbles.indexOf(toRemove);
++                if (indexToRemove < 0) {
++                    continue; // ObliviOS (ADR-504): it was not listed.
++                }
+                 mOverflowBubbles.remove(toRemove);
+                 mAdapter.notifyItemRemoved(indexToRemove);
+             }
+@@ -270,6 +292,9 @@ public class BubbleOverflowContainerView extends LinearLayout {
+             final List<Bubble> toAddList = update.addedOverflowBubbles;
+             for (Bubble toAdd : toAddList) {
+                 BubbleLog.d("BubbleOverflowContainerView.applyUpdate() -- adding=%s", toAdd);
++                if (BubblePrivateSpaceA11y.isUnlisted(mContext, toAdd)) {
++                    continue; // ObliviOS (ADR-504): as in loadOverflowBubbles.
++                }
+                 final int indexToAdd = mOverflowBubbles.indexOf(toAdd);
+                 if (indexToAdd > 0) {
+                     mOverflowBubbles.remove(toAdd);
+diff --git a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java
+index fedd63feb..4ea4c74dd 100644
+--- a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java
++++ b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java
+@@ -16,6 +16,7 @@
+ 
+ package com.android.wm.shell.bubbles;
+ 
++import android.content.Context;
+ import android.os.Process;
+ import android.os.UserHandle;
+ import android.view.View;
+@@ -24,7 +25,9 @@ import android.view.accessibility.AccessibilityManager;
+ import androidx.annotation.Nullable;
+ 
+ import java.util.ArrayList;
++import java.util.Collections;
+ import java.util.Map;
++import java.util.Set;
+ import java.util.WeakHashMap;
+ 
+ /**
+@@ -34,6 +37,8 @@ import java.util.WeakHashMap;
+  */
+ public final class BubblePrivateSpaceA11y {
+     private static final Map<View, UserHandle> sViews = new WeakHashMap<>();
++    // guarded by sViews
++    private static final Set<View> sObservers = Collections.newSetFromMap(new WeakHashMap<>());
+     private static boolean sListening;
+ 
+     private BubblePrivateSpaceA11y() {
+@@ -65,6 +70,44 @@ public final class BubblePrivateSpaceA11y {
+         view.setWithheldFromAccessibility(withheld);
+     }
+ 
++    /** A view that counts or lists bubbles, which must not tell of a withheld one. */
++    interface SwitchListener {
++        /** Runs on the thread of the view after {@link #isWithheld} gives other answers. */
++        void onSpaceSwitchChanged();
++    }
++
++    /** Tells {@code view} of each change, for as long as it exists. */
++    static <T extends View & SwitchListener> void observe(T view) {
++        synchronized (sViews) {
++            sObservers.add(view);
++        }
++        listen(view.getContext().getSystemService(AccessibilityManager.class));
++    }
++
++    /** Whether {@code bubble} is of a space that is closed to the services of the main user. */
++    static boolean isWithheld(Context context, Bubble bubble) {
++        return isWithheld(context.getSystemService(AccessibilityManager.class), bubble.getUser());
++    }
++
++    /**
++     * Whether a list leaves {@code bubble} out: a withheld row still counts and takes a place, so
++     * while a service runs it is not there (ADR-504).
++     */
++    static boolean isUnlisted(Context context, Bubble bubble) {
++        return context.getSystemService(AccessibilityManager.class).isEnabled()
++                && isWithheld(context, bubble);
++    }
++
++    private static void tellObservers() {
++        final ArrayList<View> observers;
++        synchronized (sViews) {
++            observers = new ArrayList<>(sObservers);
++        }
++        for (View view : observers) {
++            view.post(((SwitchListener) view)::onSpaceSwitchChanged);
++        }
++    }
++
+     private static boolean isWithheld(AccessibilityManager manager, @Nullable UserHandle user) {
+         return user != null && !user.equals(Process.myUserHandle())
+                 && manager.isProfileWithheldFromAccessibility(user.getIdentifier());
+@@ -88,7 +131,9 @@ public final class BubblePrivateSpaceA11y {
+                     view.setWithheldFromAccessibility(isWithheld(changed, user));
+                 });
+             }
++            tellObservers();
+         });
++        manager.addAccessibilityStateChangeListener(enabled -> tellObservers());
+         sListening = true;
+     }
+ }
+diff --git a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleStackView.java b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleStackView.java
+index 17135afec..0043854f3 100644
+--- a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleStackView.java
++++ b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleStackView.java
+@@ -127,7 +127,7 @@ import java.util.stream.Collectors;
+  */
+ public class BubbleStackView extends FrameLayout
+         implements ViewTreeObserver.OnComputeInternalInsetsListener,
+-        BubbleExpandedViewTransitionAnimator {
++        BubbleExpandedViewTransitionAnimator, BubblePrivateSpaceA11y.SwitchListener {
+     private static final String TAG = TAG_WITH_CLASS_NAME ? "BubbleStackView" : TAG_BUBBLES;
+ 
+     /** How far the flyout needs to be dragged before it's dismissed regardless of velocity. */
+@@ -1079,6 +1079,7 @@ public class BubbleStackView extends FrameLayout
+         mSysuiProxyProvider = sysuiProxyProvider;
+         mSessionTracker = sessionTracker;
+         mBubbleLogger = bubbleLogger;
++        BubblePrivateSpaceA11y.observe(this);
+ 
+         Resources res = getResources();
+         mBubbleSize = res.getDimensionPixelSize(R.dimen.bubble_size);
+@@ -2230,6 +2231,22 @@ public class BubbleStackView extends FrameLayout
+         }
+     }
+ 
++    /**
++     * ObliviOS (ADR-462): the bubbles that the services of the main user may know of. The first of
++     * them stands for the closed stack, and only they are counted.
++     */
++    private List<Bubble> getBubblesForAccessibility() {
++        return mBubbleData.getBubbles().stream()
++                .filter(bubble -> !BubblePrivateSpaceA11y.isWithheld(mContext, bubble))
++                .collect(Collectors.toList());
++    }
++
++    @Override
++    public void onSpaceSwitchChanged() {
++        updateContentDescription();
++        updateBubblesAccessibilityStates();
++    }
++
+     /**
+      * Update content description for a11y TalkBack.
+      */
+@@ -2237,6 +2254,7 @@ public class BubbleStackView extends FrameLayout
+         if (mBubbleData.getBubbles().isEmpty()) {
+             return;
+         }
++        final List<Bubble> known = getBubblesForAccessibility();
+ 
+         for (int i = 0; i < mBubbleData.getBubbles().size(); i++) {
+             final Bubble bubble = mBubbleData.getBubbles().get(i);
+@@ -2248,7 +2266,7 @@ public class BubbleStackView extends FrameLayout
+             }
+             if (bubble.getIconView() != null) {
+                 String contentDescription;
+-                if (mIsExpanded || i > 0) {
++                if (mIsExpanded || known.indexOf(bubble) != 0) {
+                     if (bubble.isChat()) {
+                         contentDescription = getResources().getString(
+                                 R.string.bubble_content_description_single, titleStr, appName);
+@@ -2256,7 +2274,8 @@ public class BubbleStackView extends FrameLayout
+                         contentDescription = appName;
+                     }
+                 } else {
+-                    final int moreCount = getBubbleCount();
++                    final int moreCount = getBubbleCount()
++                            - (mBubbleData.getBubbles().size() - known.size());
+                     contentDescription = getResources().getString(
+                             R.string.bubble_content_description_stack,
+                             titleStr, appName, moreCount);
+@@ -2270,9 +2289,12 @@ public class BubbleStackView extends FrameLayout
+      * Update bubbles' icon views accessibility states.
+      */
+     public void updateBubblesAccessibilityStates() {
++        final List<Bubble> known = getBubblesForAccessibility();
+         for (int i = 0; i < mBubbleData.getBubbles().size(); i++) {
+-            Bubble prevBubble = i > 0 ? mBubbleData.getBubbles().get(i - 1) : null;
+             Bubble bubble = mBubbleData.getBubbles().get(i);
++            // ObliviOS (ADR-462): the order, too, passes over a withheld bubble.
++            final int knownIndex = known.indexOf(bubble);
++            Bubble prevBubble = knownIndex > 0 ? known.get(knownIndex - 1) : null;
+ 
+             View bubbleIconView = bubble.getIconView();
+             if (bubbleIconView == null) {
+@@ -2286,7 +2308,7 @@ public class BubbleStackView extends FrameLayout
+                 bubbleIconView.setAccessibilityDelegate(
+                         new BubbleIconAccessibilityDelegate(true /* allowDismiss */, prevIcon));
+             } else {
+-                if (i == 0) {
++                if (knownIndex == 0) {
+                     // when stack is collapsed, only the first bubble is important for accessibility
+                     bubbleIconView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+                     bubbleIconView.setAccessibilityDelegate(new BubbleStackAccessibilityDelegate());
+@@ -2303,10 +2325,9 @@ public class BubbleStackView extends FrameLayout
+                     mBubbleOverflow != null ? mBubbleOverflow.getIconView() : null;
+             if (mShowingOverflow && bubbleOverflowIconView != null
+                     && !mBubbleData.getBubbles().isEmpty()) {
+-                Bubble lastBubble =
+-                        mBubbleData.getBubbles().get(mBubbleData.getBubbles().size() - 1);
+-                View lastBubbleIconView = lastBubble.getIconView();
+-                if (lastBubbleIconView != null) {
++                View lastBubbleIconView =
++                        known.isEmpty() ? null : known.get(known.size() - 1).getIconView();
++                if (lastBubbleIconView != null || known.isEmpty()) {
+                     bubbleOverflowIconView.setAccessibilityDelegate(
+                             new BubbleIconAccessibilityDelegate(false /* allowDismiss */,
+                                     lastBubbleIconView));
+@@ -4487,6 +4508,14 @@ public class BubbleStackView extends FrameLayout
+                 @NonNull AccessibilityNodeInfo info) {
+             super.onInitializeAccessibilityNodeInfo(host, info);
+             setupLocalMenu(info);
++            // ObliviOS (ADR-462): the place of the stack, so that the bubble behind a withheld one
++            // does not tell of it by a small shift.
++            final View top = mBubbleContainer.getChildAt(0);
++            if (top != null && top != host) {
++                final Rect bounds = new Rect();
++                top.getBoundsOnScreen(bounds);
++                info.setBoundsInScreen(bounds);
++            }
+         }
+ 
+         @Override
+-- 
+2.47.3
+

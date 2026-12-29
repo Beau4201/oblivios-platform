@@ -1,0 +1,39 @@
+# entry, decision, text the body must hold (or -), why. Read by wms_doors.py for InputMethodManagerService, with the pattern
+# \.startInput\(|bindInput\(|createImeSession\(|equestClientSession|setEnabledSession|tartStylusHandwriting\(
+# so that each method that gives an editor to a keyboard or an accessibility service is an entry too.
+# The editor of a closed space and who gets it.
+startInputUncheckedLocked	gate	computePrivateSpaceImeIdLocked(cs, selectedImeId, ++ endKeyboardStandInLocked(userId);	the keyboard for this client, asked after every other choice
+attachNewInputLocked	gate	if (userData.mEnabledSession != session ++ userData.mCurInputConnection != inputConnection	a delayed start is dropped when another editor has the input (REB-141)
+attachNewAccessibilityLocked	gate	&& isClientOfClosedPrivateSpaceLocked(userData.mCurClient)) {	no editor of a closed space for an accessibility service
+requestClientSessionForAccessibilityLocked	gate	&& !isClientOfClosedPrivateSpaceLocked(cs)	no session for a client of a closed space
+local.onSessionForAccessibilityCreated	gate	&& isClientOfClosedPrivateSpaceLocked(userData.mCurClient)) {	a session that was asked for another client is closed
+startStylusHandwriting	gate	computePrivateSpaceImeIdLocked(cs, curImeId, userId)	a stylus writes only into the keyboard that this client may have
+startConnectionlessStylusHandwriting,acceptStylusHandwritingDelegation	gate	startStylusHandwriting(	through the entry above
+acceptStylusHandwritingDelegationAsync	gate	acceptStylusHandwritingDelegation(	through the entry above
+computePrivateSpaceImeIdLocked	gate	PrivateSpaceKeyboardGate.allowed(selectedImeId, candidates	the choice itself
+isClientOfClosedPrivateSpaceLocked	gate	isClosedPrivateSpaceLocked(cs.mEditorUserId)	the app's user or the user of its field
+isClosedPrivateSpaceLocked	gate	return true;\n        }\n        return !allowed;	not known yet counts as closed
+startInputOrWindowGainedFocusWithResult	gate	cs.mEditorUserId = userId;	the user of the field is kept before anything can be refused
+startInputOrWindowGainedFocus	gate	requestClientSessionForAccessibilityLocked(cs);	the sessions come from the entries above
+onImeConnected	gate	requestClientSessionForAccessibilityLocked(userData.mCurClient);	as above
+requestClientSessionLocked	caller	-	a session of the bound keyboard, which startInputUncheckedLocked chose for this client
+setEnabledSessionLocked,setEnabledSessionForAccessibilityLocked,setEnabledSessionForAccessibilityInternalLocked	caller	-	turns on what the entries above attach
+unbindCurrentClientLocked,onClientRemovedInternalLocked,local.unbindAccessibilityFromCurrentClient	nodata	-	takes a client away
+local.getComputerControlInputConnectionData	caller	-	the editor on the display of a computer control session, for that session in system_server
+local.onCreateInlineSuggestionsRequest	caller	-	autofill asks the bound keyboard for the look of its row; no text of an editor
+# The keyboard that stands in, and the owner's choice.
+endKeyboardStandInLocked	gate	.getSelectedInputMethod()	gives back the choice of the settings
+resetDefaultImeLocked	gate	mKeyboardReplacedForPrivateSpace.get(userId)	reads the owner's choice, not the stand-in
+setInputMethodLocked	gate	mKeyboardReplacedForPrivateSpace.delete(userId)	a new choice ends the stand-in
+setSelectedInputMethodAndSubtypeLocked	gate	if (!standIn) {	a stand-in is not written to the settings
+restartPrivateSpaceInputLocked	gate	unbindCurrentClientLocked(	the switch was changed: the client starts again
+refreshPrivateSpaceAllowMainA11y	gate	mPrivateSpaceAllowMainA11y.remove(userId);	no state is kept for a user that is gone
+systemRunning	gate	PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY	hears the changes of the switch
+# No editor in it.
+handleMessage	caller	-	the handwriting session was allowed by startStylusHandwriting; the other messages carry no editor
+addClient,prepareStylusHandwritingDelegation,reportPerceptible,registerImeSwitcherMenu,showInputMethodPickerFromClient,removeImeSurfaceFromWindow,hideSoftInputFromServerForTest,isImeTraceEnabled,startImeTrace,stopImeTrace,getImeTrackerService	nodata	-	the caller's own client or the state of the keyboard window
+addVirtualStylusIdForTestSession,setStylusWindowIdleTimeoutForTest,setAllowedImesByPolicyForTest,setPreventImeStartupBypassedAppsForTest,enableInputMethodForTesting,disableInputMethodForTesting,setInputMethodForTesting,resetInputMethodsForTesting	nodata	-	for tests, behind TEST_INPUT_METHOD
+showInputMethodPickerFromSystem,toggleInputMethodPickerFromSystem,hideInputMethodPickerFromSystem,onImeSwitchButtonClickFromSystem	nodata	-	SystemUI, behind INTERACT_ACROSS_USERS_FULL
+dump,onShellCommand	nodata	-	behind the dump permission, or root and the shell only
+local.setInteractive,local.hideInputMethod,local.removeImeSurface,local.updateImeWindowStatus,local.maybeFinishStylusHandwriting,local.onImeParentChanged,local.onImeInputTargetVisibilityChanged,local.reportImeControl,local.setHasVisibleImeLayeringOverlay,local.transferTouchFocusToImeWindow	caller	-	the keyboard window, for system_server
+local.getInputMethodListAsUser,local.getEnabledInputMethodListAsUser,local.getEnabledInputMethodSubtypeListAsUser,local.registerInputMethodListListener,local.setInputMethodEnabled,local.switchToInputMethod,local.onSwitchKeyboardLayoutShortcut,local.setVirtualDeviceInputMethodForAllUsers	caller	-	which keyboards a user has, for system_server

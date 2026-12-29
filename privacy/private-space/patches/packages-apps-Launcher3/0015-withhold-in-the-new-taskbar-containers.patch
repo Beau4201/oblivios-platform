@@ -1,0 +1,101 @@
+From 5d3ef633acc27264e46df0a0c2fe4d2f23426a24 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Tue, 29 Dec 2026 13:45:14 +0100
+Subject: [PATCH] fix: withhold a space's app in the new taskbar containers
+ (REB-144, ADR-462)
+
+Upstream builds the recent apps of the taskbar in TaskbarRecentsAppsIconContainer
+(enable_taskbar_icon_container), which does not pass the code of TaskbarView that withholds an app of a
+closed Private Space. Its title and running state were a node for the services of user 0. Both classes bind
+a desktop task without a profile now, so that a view that is used again is given back to the services.
+
+Consumers: applySingleTaskToBubbleTextView and applyDesktopTaskToBubbleTextView are called by updateItem,
+onTaskUpdated and onDesktopTaskUpdated in the container, and by TaskbarView and TaskbarViewController.
+Same pattern: AppPairIcon withholds a split pair itself; BubbleTextView does for the pinned apps.
+Doors: updateDescriptionWithRunningState sets the description of a view that is still withheld; a view in the
+cache has no parent and is bound again before it is shown.
+Failures: a profile that is not known counts as closed.
+States: space open and closed, the switch changed while the icon is shown, a view that goes from one profile
+to another or to a desktop task.
+Tests: none; no build of the launcher holds this tree yet.
+---
+ .../launcher3/taskbar/TaskbarView.java        |  9 ++++++--
+ .../TaskbarRecentsAppsIconContainer.kt        | 21 +++++++++++++++----
+ 2 files changed, 24 insertions(+), 6 deletions(-)
+
+diff --git a/quickstep/src/com/android/launcher3/taskbar/TaskbarView.java b/quickstep/src/com/android/launcher3/taskbar/TaskbarView.java
+index af6d0a1..3ef4253 100644
+--- a/quickstep/src/com/android/launcher3/taskbar/TaskbarView.java
++++ b/quickstep/src/com/android/launcher3/taskbar/TaskbarView.java
+@@ -1688,8 +1688,13 @@ public class TaskbarView extends FrameLayout implements FolderIcon.FolderIconPar
+         if (taskIcon instanceof FastBitmapDrawable fbd) {
+             fbd.setHoverScaleEnabledForDisplay(false);
+         }
+-        btv.applyIconAndLabel(taskIcon, label, label);
+-        btv.setTag(desktopTask);
++        // ObliviOS (ADR-462): the label names no app, so a view that showed one of a closed Private
++        // Space before is given back to the services.
++        ApiWrapper.INSTANCE.get(mActivityContext).withholdForProfiles(
++                btv, Collections.emptyList(), otherProfile -> {
++                    btv.applyIconAndLabel(taskIcon, label, label);
++                    btv.setTag(desktopTask);
++                });
+         traceEnd(TRACE_TAG_APP);
+     }
+ 
+diff --git a/quickstep/src/com/android/launcher3/taskbar/customization/containers/TaskbarRecentsAppsIconContainer.kt b/quickstep/src/com/android/launcher3/taskbar/customization/containers/TaskbarRecentsAppsIconContainer.kt
+index c06ff20..fc65926 100644
+--- a/quickstep/src/com/android/launcher3/taskbar/customization/containers/TaskbarRecentsAppsIconContainer.kt
++++ b/quickstep/src/com/android/launcher3/taskbar/customization/containers/TaskbarRecentsAppsIconContainer.kt
+@@ -19,6 +19,7 @@ package com.android.launcher3.taskbar.customization.containers
+ import android.annotation.SuppressLint
+ import android.content.Context
+ import android.graphics.Insets
++import android.os.UserHandle
+ import android.util.Size
+ import android.view.Gravity.CENTER_VERTICAL
+ import android.view.InputDevice
+@@ -65,6 +66,7 @@ import com.android.launcher3.taskbar.customization.util.TaskbarIconContainerUtil
+ import com.android.launcher3.taskbar.customization.util.TaskbarViewUtil
+ import com.android.launcher3.taskbar.customization.viewfactory.TaskbarRecentsAppsIconsViewFactory
+ import com.android.launcher3.touch.CustomTouchDelegate
++import com.android.launcher3.util.ApiWrapper
+ import com.android.launcher3.util.MultiTranslateDelegate
+ import com.android.launcher3.views.ActivityContext
+ import com.android.quickstep.util.DesktopTask
+@@ -286,8 +288,15 @@ class TaskbarRecentsAppsIconContainer(context: Context) :
+             if (taskIcon is FastBitmapDrawable) {
+                 taskIcon.hoverScaleEnabledForDisplay = false
+             }
+-            btv.applyIconAndLabel(taskIcon, task.title, task.titleDescription)
+-            btv.tag = groupTask
++            // ObliviOS (ADR-462): a recent app of a closed Private Space in the taskbar.
++            ApiWrapper.INSTANCE[activityContext].withholdForProfiles(
++                btv,
++                listOf(UserHandle.of(task.key.userId)),
++            ) { otherProfile ->
++                if (otherProfile) btv.clearLabel()
++                btv.applyIconAndLabel(taskIcon, task.title, task.titleDescription)
++                btv.tag = groupTask
++            }
+         }
+     }
+ 
+@@ -344,8 +353,12 @@ class TaskbarRecentsAppsIconContainer(context: Context) :
+             if (taskIcon is FastBitmapDrawable) {
+                 taskIcon.hoverScaleEnabledForDisplay = false
+             }
+-            btv.applyIconAndLabel(taskIcon, label, label)
+-            btv.tag = desktopTask
++            // ObliviOS (ADR-462): the label names no app, so a view that showed one of a closed
++            // Private Space before is given back to the services.
++            ApiWrapper.INSTANCE[activityContext].withholdForProfiles(btv, emptyList()) {
++                btv.applyIconAndLabel(taskIcon, label, label)
++                btv.tag = desktopTask
++            }
+         }
+     }
+ 
+-- 
+2.47.3
+

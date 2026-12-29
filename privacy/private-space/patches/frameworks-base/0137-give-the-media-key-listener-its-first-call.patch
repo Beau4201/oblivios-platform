@@ -1,0 +1,51 @@
+From c8cefbe67b41685c77662ba45d112429a157901a Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Tue, 29 Dec 2026 13:42:10 +0100
+Subject: [PATCH] fix: give the media key listener its first call again
+ (REB-142, ADR-462)
+
+Upstream calls a listener when it is added (push_media_key_event_session_from_service_on_add). Our push takes
+the record of the listener, so the call did not compile, and with the answer noted beforehand it would have
+been held back as already told. The push notes the answer now; without the flag it is noted at the adding.
+
+Consumers: addOnMediaKeyEventSessionChangedListenerLocked is called by
+addOnMediaKeyEventSessionChangedListener; MediaSessionManager waits for this first call.
+Same pattern: the other callers of pushAddressedPlayerChangedLocked pass the record.
+Doors: the push is the only call to these listeners; it asks getButtonAnswerLocked, which leaves out the
+session of a hidden profile.
+Kept: told, in the record, removed with the listener.
+Failures: a dead listener is removed as before.
+Tests: none; no build of services holds this tree yet.
+---
+ .../com/android/server/media/MediaSessionService.java     | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/services/core/java/com/android/server/media/MediaSessionService.java b/services/core/java/com/android/server/media/MediaSessionService.java
+index ee8707276..99ef178ae 100644
+--- a/services/core/java/com/android/server/media/MediaSessionService.java
++++ b/services/core/java/com/android/server/media/MediaSessionService.java
+@@ -1469,9 +1469,6 @@ public class MediaSessionService extends SystemService implements Monitor {
+             OnMediaKeyEventSessionChangedListenerRecord cr =
+                     new OnMediaKeyEventSessionChangedListenerRecord(listener, uid,
+                             mayKnowHiddenProfiles);
+-            if (!mayKnowHiddenProfiles) {
+-                cr.told = getButtonAnswerLocked(uid, false);
+-            }
+             mOnMediaKeyEventSessionChangedListeners.put(cbBinder, cr);
+             try {
+                 cbBinder.linkToDeath(cr, 0);
+@@ -1480,7 +1477,10 @@ public class MediaSessionService extends SystemService implements Monitor {
+                 mOnMediaKeyEventSessionChangedListeners.remove(cbBinder);
+             }
+             if (Flags.pushMediaKeyEventSessionFromServiceOnAdd()) {
+-                pushAddressedPlayerChangedLocked(listener);
++                // Also notes what the listener is told (ADR-462).
++                pushAddressedPlayerChangedLocked(cr);
++            } else if (!mayKnowHiddenProfiles) {
++                cr.told = getButtonAnswerLocked(uid, false);
+             }
+         }
+ 
+-- 
+2.47.3
+

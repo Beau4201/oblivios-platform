@@ -1,0 +1,77 @@
+From d204168ecb24bbc350230cc7c6446dd83733c371 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Tue, 29 Dec 2026 13:42:11 +0100
+Subject: [PATCH] fix: log no failed install for all users beside a space
+ (REB-134, ADR-481)
+
+A failed install for all users could name a package of a Private Space in the security log. A failed uninstall
+was already held back when a space exists; mayFailInPrivateSpace is that test, and both ask it.
+
+Consumers: mayFailInPrivateSpace is called by reportInstallationFailureToSecurityLog, from onInstallFailed,
+and by reportUninstallationFailureToSecurityLog, from onUninstallFailed.
+Same pattern: isPrivateProfileUser alone stays where the user is known.
+Emitters: reportInstallationToSecurityLog reads the new users, which a success has; onUninstallSucceeded
+gates reportUninstallationToSecurityLog.
+Failures: users that are not known count as a space.
+States: one user, all users with and without a space, an installer in the space.
+Tests: none; no build of services holds this tree yet.
+---
+ .../com/android/server/pm/PackageMetrics.java | 27 +++++++++++--------
+ 1 file changed, 16 insertions(+), 11 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/PackageMetrics.java b/services/core/java/com/android/server/pm/PackageMetrics.java
+index 9162a355f..8dbf51b02 100644
+--- a/services/core/java/com/android/server/pm/PackageMetrics.java
++++ b/services/core/java/com/android/server/pm/PackageMetrics.java
+@@ -391,6 +391,18 @@ public final class PackageMetrics {
+         return info != null && info.isPrivateProfile();
+     }
+ 
++    /**
++     * ObliviOS (ADR-481): whether a failed install or uninstall for {@code userId} can be about a
++     * package of a Private Space. One for all users says nothing about where the package is, so any
++     * space counts; users that are not known count too.
++     */
++    private static boolean mayFailInPrivateSpace(@Nullable UserManagerInternal umi, int userId) {
++        return umi == null || isPrivateProfileUser(umi, userId)
++                || (userId == UserHandle.USER_ALL
++                        && umi.getUsers(/* excludeDying= */ false).stream()
++                                .anyMatch(UserInfo::isPrivateProfile));
++    }
++
+     /** ObliviOS (ADR-462): removes Private Space user ids from a statsd user array. */
+     @Nullable
+     private static int[] withoutPrivateProfileUsers(@Nullable UserManagerInternal umi,
+@@ -679,15 +691,8 @@ public final class PackageMetrics {
+         if (!SecurityLog.isLoggingEnabled()) {
+             return;
+         }
+-        // ObliviOS (ADR-481): a failure names no package of a Private Space either; an uninstall for
+-        // all users says nothing about where the package is, so any space closes it
+-        final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
+-        if (umi == null || isPrivateProfileUser(umi, userId)) {
+-            return;
+-        }
+-        if (userId == UserHandle.USER_ALL
+-                && umi.getUsers(/* excludeDying= */ false).stream()
+-                        .anyMatch(UserInfo::isPrivateProfile)) {
++        // ObliviOS (ADR-481): a failure names no package of a Private Space either
++        if (mayFailInPrivateSpace(LocalServices.getService(UserManagerInternal.class), userId)) {
+             return;
+         }
+         if (packageName != null) {
+@@ -718,9 +723,9 @@ public final class PackageMetrics {
+         if (!SecurityLog.isLoggingEnabled()) {
+             return;
+         }
+-        // ObliviOS (ADR-481): the gate of reportInstallationToSecurityLog holds for a failure too
++        // ObliviOS (ADR-481): as for a failed uninstall, and nothing that an app of a space installs
+         final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
+-        if (umi == null || isPrivateProfileUser(umi, userId)
++        if (mayFailInPrivateSpace(umi, userId)
+                 || isPrivateProfileUser(umi,
+                         UserHandle.getUserId(mInstallRequest.getInstallerPackageUid()))) {
+             return;
+-- 
+2.47.3
+

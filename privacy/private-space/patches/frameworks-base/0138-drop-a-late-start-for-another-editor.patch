@@ -1,0 +1,50 @@
+From f6f9f8b3c22665981c4346be78b3e42d07f49316 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Tue, 29 Dec 2026 13:42:10 +0100
+Subject: [PATCH] fix: drop a delayed start of input for another editor
+ (REB-141, ADR-497)
+
+With delay_start_input_when_window_with_unfocused_editor_launches the start of input is posted, and the
+posted code read the editor and the connection of that later moment. The keyboard of the earlier client
+could get the editor of a closed Private Space, which only system keyboards may serve. The start is dropped
+when the session, the client, the connection or the editor has changed.
+
+Consumers: attachNewInputLocked is called for a client that has a session and by onSessionCreated; both
+start the input of the newer editor themselves.
+Same pattern: the direct start in the else branch runs under the same lock as the attach; the posted show
+and hide carry no editor.
+States: the same client with a newer editor, another client with and without a session, a client that is
+unbound, a keyboard that is disconnected: each drops the older start.
+Failures: a dropped start leaves the input of the newer editor.
+Tests: none; no build of services holds this tree yet.
+---
+ .../server/inputmethod/InputMethodManagerService.java | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+index b8b310e18..b5547b9a1 100644
+--- a/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
++++ b/services/core/java/com/android/server/inputmethod/InputMethodManagerService.java
+@@ -1994,8 +1994,19 @@ public final class InputMethodManagerService implements IInputMethodManagerImpl.
+         setEnabledSessionLocked(session, userData);
+         if (Flags.delayStartInputWhenWindowWithUnfocusedEditorLaunches()
+                 && (userData.mCurEditorInfo == null || userData.mCurEditorInfo.inputType == 0)) {
++            final var inputConnection = userData.mCurInputConnection;
++            final var editorInfo = userData.mCurEditorInfo;
+             mHandler.post(() -> {
+                 synchronized (ImfLock.class) {
++                    // ObliviOS (ADR-497): by now another editor can have the input, also one of a
++                    // closed Private Space, which this keyboard may not serve (PS-REV-80). That
++                    // editor starts its own input, so this start is dropped.
++                    if (userData.mEnabledSession != session
++                            || userData.mCurClient != session.mClient
++                            || userData.mCurInputConnection != inputConnection
++                            || userData.mCurEditorInfo != editorInfo) {
++                        return;
++                    }
+                     session.mIme.startInput(startInputToken, userData.mCurInputConnection,
+                             userData.mCurEditorInfo, restarting, navButtonFlags,
+                             userData.mCurImeBackCallbackReceiver);
+-- 
+2.47.3
+

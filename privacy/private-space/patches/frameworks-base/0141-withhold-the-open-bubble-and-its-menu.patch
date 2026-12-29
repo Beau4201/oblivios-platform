@@ -1,0 +1,162 @@
+From 283bd8a846074d0916c9394a145b44c11c573bc8 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Tue, 29 Dec 2026 13:46:54 +0100
+Subject: [PATCH] fix: withhold the open bubble and its menu of a closed space
+ (REB-135, ADR-462)
+
+An open bubble of a Private Space told the name of its app to the services of user 0 through the manage button
+and the title of the pane, and the menu told whether it is a chat. The whole expanded view and the whole menu
+are withheld now, also those of the bubble bar, where the menu lies below the expanded view.
+
+Consumers: BubbleExpandedView.update and BubbleBarExpandedView.update are called by Bubble.setViewInfo only,
+on the main thread of the shell; showManageMenu binds the menu before it is shown; bindManageMenu holds the
+rows as upstream sets them. updateBubbleTexts is the rest of update.
+Same pattern: the icon, the flyout and the rows of the overflow are withheld by BubblePrivateSpaceA11y already.
+Doors: the window of the app in the bubble is closed by the window test of the accessibility service.
+Kept: the view and its user in BubblePrivateSpaceA11y, weak, replaced at the next bind.
+Failures: a user that cannot be asked about is withheld.
+States: open while the switch is off, turned on and off again while open, menu open, overflow, no chat.
+Tests: none; no build of the shell holds this tree yet.
+---
+ .../wm/shell/bubbles/BubbleExpandedView.java  | 12 ++++---
+ .../shell/bubbles/BubblePrivateSpaceA11y.java |  4 +--
+ .../wm/shell/bubbles/BubbleStackView.java     | 36 ++++++++++---------
+ .../bubbles/bar/BubbleBarExpandedView.java    |  9 ++++-
+ 4 files changed, 37 insertions(+), 24 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleExpandedView.java b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleExpandedView.java
+index 29cb42ab9..0d6e46a5c 100644
+--- a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleExpandedView.java
++++ b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleExpandedView.java
+@@ -815,8 +815,13 @@ public class BubbleExpandedView extends LinearLayout {
+                 bubble.getKey(), isNew, isUpdate);
+         if (isNew || isUpdate) {
+             mBubble = bubble;
+-            mManageButton.setContentDescription(getResources().getString(
+-                    R.string.bubbles_settings_button_description, bubble.getAppName()));
++            // ObliviOS (ADR-462): the button and the title of the pane name the bubble's app.
++            BubblePrivateSpaceA11y.bind(this, bubble.getUser(), () -> {
++                mManageButton.setContentDescription(getResources().getString(
++                        R.string.bubbles_settings_button_description, bubble.getAppName()));
++                setAccessibilityPaneTitle(mContext.getString(
++                        R.string.bubble_accessibility_pane_title, bubble.getAppName()));
++            });
+             mManageButton.setAccessibilityDelegate(
+                     new AccessibilityDelegate() {
+                         @Override
+@@ -829,9 +834,6 @@ public class BubbleExpandedView extends LinearLayout {
+                             mStackView.setupLocalMenu(info);
+                         }
+                     });
+-            setAccessibilityPaneTitle(mContext.getString(
+-                    R.string.bubble_accessibility_pane_title,
+-                    mBubble.getAppName()));
+             if (isNew) {
+                 mPendingIntent = mBubble.getPendingIntent();
+                 if ((mPendingIntent != null || mBubble.hasMetadataShortcutId())
+diff --git a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java
+index 4cd777cb6..fedd63feb 100644
+--- a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java
++++ b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubblePrivateSpaceA11y.java
+@@ -32,7 +32,7 @@ import java.util.WeakHashMap;
+  * accessibility service does not see that they show a Private Space. A view with content of a space
+  * that is closed to the services of the main user is withheld from accessibility.
+  */
+-final class BubblePrivateSpaceA11y {
++public final class BubblePrivateSpaceA11y {
+     private static final Map<View, UserHandle> sViews = new WeakHashMap<>();
+     private static boolean sListening;
+ 
+@@ -44,7 +44,7 @@ final class BubblePrivateSpaceA11y {
+      * withheld before it while the space is closed, and released only after it otherwise. Called on
+      * the thread of the view.
+      */
+-    static void bind(View view, @Nullable UserHandle user, Runnable content) {
++    public static void bind(View view, @Nullable UserHandle user, Runnable content) {
+         final AccessibilityManager manager =
+                 view.getContext().getSystemService(AccessibilityManager.class);
+         listen(manager);
+diff --git a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleStackView.java b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleStackView.java
+index 06c29fed9..17135afec 100644
+--- a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleStackView.java
++++ b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/BubbleStackView.java
+@@ -3880,22 +3880,9 @@ public class BubbleStackView extends FrameLayout
+         // name and icon.
+         if (show) {
+             final Bubble bubble = mBubbleData.getBubbleInStackWithKey(mExpandedBubble.getKey());
+-            if (bubble != null && bubble.isChat()) {
+-                // Setup options for chat bubbles
+-                mManageDontBubbleView.setVisibility(VISIBLE);
+-                BitmapInfo info = bubble.getRawAppBadge();
+-                mManageSettingsIcon.setImageDrawable(
+-                        info == null ? null : info.newIcon(getContext()));
+-                // ObliviOS (ADR-462): the menu row names the app of the bubble.
+-                BubblePrivateSpaceA11y.bind(mManageSettingsView, bubble.getUser(),
+-                        () -> mManageSettingsText.setText(getResources().getString(
+-                                R.string.bubbles_app_settings, bubble.getAppName())));
+-                mManageSettingsView.setVisibility(VISIBLE);
+-            } else {
+-                // Not a chat bubble, so don't show conversation / notification settings
+-                mManageDontBubbleView.setVisibility(GONE);
+-                mManageSettingsView.setVisibility(GONE);
+-            }
++            // ObliviOS (ADR-462): the rows name the app of the bubble and tell whether it is a chat.
++            BubblePrivateSpaceA11y.bind(mManageMenu, bubble == null ? null : bubble.getUser(),
++                    () -> bindManageMenu(bubble));
+         }
+ 
+         if (expandedView.getTaskView() != null) {
+@@ -3962,6 +3949,23 @@ public class BubbleStackView extends FrameLayout
+         }
+     }
+ 
++    private void bindManageMenu(@Nullable Bubble bubble) {
++        if (bubble != null && bubble.isChat()) {
++            // Setup options for chat bubbles
++            mManageDontBubbleView.setVisibility(VISIBLE);
++            BitmapInfo info = bubble.getRawAppBadge();
++            mManageSettingsIcon.setImageDrawable(
++                    info == null ? null : info.newIcon(getContext()));
++            mManageSettingsText.setText(getResources().getString(
++                    R.string.bubbles_app_settings, bubble.getAppName()));
++            mManageSettingsView.setVisibility(VISIBLE);
++        } else {
++            // Not a chat bubble, so don't show conversation / notification settings
++            mManageDontBubbleView.setVisibility(GONE);
++            mManageSettingsView.setVisibility(GONE);
++        }
++    }
++
+     /**
+      * Checks whether manage menu don't bubble conversation action is available and visible
+      * Used for testing
+diff --git a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/bar/BubbleBarExpandedView.java b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/bar/BubbleBarExpandedView.java
+index 1f5241cd8..b60f8e8bc 100644
+--- a/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/bar/BubbleBarExpandedView.java
++++ b/libs/WindowManager/Shell/bubbles/src/com/android/wm/shell/bubbles/bar/BubbleBarExpandedView.java
+@@ -52,6 +52,7 @@ import com.android.wm.shell.bubbles.Bubble;
+ import com.android.wm.shell.bubbles.BubbleExpandedViewManager;
+ import com.android.wm.shell.bubbles.BubbleOverflowContainerView;
+ import com.android.wm.shell.bubbles.BubblePositioner;
++import com.android.wm.shell.bubbles.BubblePrivateSpaceA11y;
+ import com.android.wm.shell.bubbles.BubbleTaskView;
+ import com.android.wm.shell.bubbles.BubbleTaskViewListener;
+ import com.android.wm.shell.bubbles.Bubbles;
+@@ -644,7 +645,13 @@ public class BubbleBarExpandedView extends FrameLayout implements BubbleTaskView
+     public void update(Bubble bubble) {
+         mBubble = bubble;
+         mBubbleTaskViewListener.setBubble(bubble);
+-        mMenuViewController.updateMenu(bubble);
++        // ObliviOS (ADR-462): the menu, the handle and the title name the bubble's app.
++        BubblePrivateSpaceA11y.bind(this, bubble == null ? null : bubble.getUser(),
++                this::updateBubbleTexts);
++    }
++
++    private void updateBubbleTexts() {
++        mMenuViewController.updateMenu(mBubble);
+         if (mBubble != null) {
+             getHandleView().setContentDescription(mBubble.getAppName());
+         }
+-- 
+2.47.3
+

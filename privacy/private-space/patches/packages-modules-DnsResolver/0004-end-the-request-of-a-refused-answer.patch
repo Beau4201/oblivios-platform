@@ -1,0 +1,101 @@
+From 154356a8055de6cc0842163bbcaa27c738a70553 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Tue, 29 Dec 2026 13:57:52 +0100
+Subject: [PATCH] fix: end the pending request of an answer that the cache
+ refuses (REB-137, ADR-372)
+
+A lookup that finds nothing leaves a request that later lookups of the same name wait for. An add that refused
+the answer returned before it ended that request, so each later lookup waited 20 seconds. The refusal is now
+decided under the lock and wakes them.
+
+Consumers: resolv_cache_add is called at three places of res_send.cpp, which ignore what it returns; a network
+without a cache now answers -ENONET also for a refused answer. resolv_cache_lookup skips the cache for a masked name and for
+the network of the exit, so those left no request, except when the mask list or the network changed in between.
+Same pattern: every other return of resolv_cache_add after the key is made ends the request, or has no cache;
+_resolv_cache_query_failed ends it for a query that failed.
+Doors: resolv_cache_add is the only place that refuses an answer.
+Kept: nothing new.
+Failures: a request that is not there is no error.
+States: a fake answer, a masked name, the network of the exit, a network that has gone.
+Tests: ResolvCacheTest.PendingRequest_AnswerRefused; it needs a device or the emulator and has not run.
+---
+ res_cache.cpp                    |  9 +++++++--
+ tests/resolv_cache_unit_test.cpp | 31 +++++++++++++++++++++++++++++++
+ 2 files changed, 38 insertions(+), 2 deletions(-)
+
+diff --git a/res_cache.cpp b/res_cache.cpp
+index eb5a5b6..ba1aa3e 100644
+--- a/res_cache.cpp
++++ b/res_cache.cpp
+@@ -1497,7 +1497,7 @@ int resolv_cache_add(unsigned netid, unsigned configId, span<const uint8_t> quer
+     }
+ 
+     // Refused for the names of the exit service and for any fake-range answer (audit C4).
+-    if (exitMaskList().masksQuery(query) || isExitFakeAnswer(answer)) return -EPERM;
++    bool refused = exitMaskList().masksQuery(query) || isExitFakeAnswer(answer);
+ 
+     std::lock_guard guard(cache_mutex);
+ 
+@@ -1505,11 +1505,16 @@ int resolv_cache_add(unsigned netid, unsigned configId, span<const uint8_t> quer
+     if (netconfig == nullptr) {
+         return -ENONET;
+     }
+-    if (isExitTorNetLocked(netconfig)) return -EPERM;
++    refused = refused || isExitTorNetLocked(netconfig);
+     cache = find_named_cache_locked(netid, configId);
+     if (cache == nullptr) {
+         return -ENONET;
+     }
++    if (refused) {
++        // The lookup before this left a request that others wait for: the query is over (REB-137).
++        cache_notify_waiting_tid_locked(cache, key);
++        return -EPERM;
++    }
+ 
+     lookup = _cache_lookup_p(cache, key);
+     e = *lookup;
+diff --git a/tests/resolv_cache_unit_test.cpp b/tests/resolv_cache_unit_test.cpp
+index 918bf34..afccd6a 100644
+--- a/tests/resolv_cache_unit_test.cpp
++++ b/tests/resolv_cache_unit_test.cpp
+@@ -648,6 +648,37 @@ TEST_F(ResolvCacheTest, PendingRequest_QueryFailed) {
+     }
+ }
+ 
++// ObliviOS (REB-137): an answer that the cache refuses ends the request that others wait for.
++TEST_F(ResolvCacheTest, PendingRequest_AnswerRefused) {
++    EXPECT_EQ(0, cacheCreate(TEST_NETID));
++    EXPECT_EQ(0, cacheSetConfigIdsForNet(TEST_NETID, {CONFIG_ID_1}));
++    const SetupParams setup = {
++            .servers = {"127.0.0.1"}, .domains = {"domain1.com"}, .params = kParams};
++    EXPECT_EQ(0, cacheSetupResolver(TEST_NETID, setup));
++
++    // 198.18.0.0/15 holds the fake addresses of the exit.
++    CacheEntry ce = makeCacheEntry(QUERY, "answer.refused", ns_c_in, ns_t_a, "198.18.0.1");
++    std::atomic_bool done(false);
++
++    EXPECT_TRUE(cacheLookup(RESOLV_CACHE_NOTFOUND, TEST_NETID, CONFIG_ID_1, ce));
++
++    std::thread waiter([&]() {
++        EXPECT_TRUE(cacheLookup(RESOLV_CACHE_NOTFOUND, TEST_NETID, CONFIG_ID_1, ce));
++
++        // Ensure this thread gets stuck in the lookup before the answer comes.
++        EXPECT_TRUE(done);
++    });
++    std::this_thread::sleep_for(100ms);
++
++    done = true;
++    EXPECT_EQ(-EPERM, cacheAdd(TEST_NETID, CONFIG_ID_1, ce));
++    waiter.join();
++
++    // The waiter was woken, and did not wait until its time was over.
++    expectCacheStats("an answer that is refused", TEST_NETID,
++                     {.setup = setup, .stats = {}, .pendingReqTimeoutCount = 0});
++}
++
+ TEST_F(ResolvCacheTest, PendingRequest_CacheDestroyed) {
+     EXPECT_EQ(0, cacheCreate(TEST_NETID));
+     EXPECT_EQ(0, cacheSetConfigIdsForNet(TEST_NETID, {CONFIG_ID_1}));
+-- 
+2.47.3
+

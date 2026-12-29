@@ -1,0 +1,14 @@
+# entry, decision, text the body must hold (or -), why. Read by wms_doors.py for PackageMetrics, with the pattern
+# FrameworkStatsLog\.write\(|SecurityLog\.writeEvent\(|isPrivateProfileUser\( so that each writer of a log or an atom, and
+# each method that asks for a space, is an entry.
+isPrivateProfileUser	nodata	-	the test for a space itself
+mayFailInPrivateSpace	gate	umi == null || isPrivateProfileUser(umi, userId) ++ umi.getUsers(/* excludeDying= */ false).stream()	a failure for all users counts as one of a space when there is a space (REB-134)
+withoutPrivateProfileUsers	gate	if (!isPrivateProfileUser(umi, u)) {	leaves the spaces out of a list of users
+reportInstallationStats	gate	withoutPrivateProfileUsers(userManagerInternal, rawNewUsers) ++ isPrivateProfileUser(userManagerInternal, mInstallRequest.getUserId())	no atom for an install in a space
+onUninstallSucceeded	gate	if (isPrivateProfileUser(userManagerInternal, userId)) { ++ withoutPrivateProfileUsers(userManagerInternal, info.mRemovedUsers)	no atom and no log for a removal in a space; it holds the gate of reportUninstallationToSecurityLog
+onVerificationFailed	gate	isPrivateProfileUser(userManagerInternal,	no atom for a refused install in a space
+reportInstallationToSecurityLog	gate	isPrivateProfileUser(userManagerInternal, userId)	no name of a package of a space
+reportUninstallationToSecurityLog	caller	-	called by onUninstallSucceeded only, after its gate
+reportUninstallationFailureToSecurityLog,reportInstallationFailureToSecurityLog	gate	mayFailInPrivateSpace(	no name of a package that may be of a space
+reportComponentStateChanged	gate	if (isPrivateProfileUser(userManagerInternal, userId)) {	no atom for a component of a space; the private overload that writes is called after this gate only
+logInvalidationMetrics	nodata	-	counts per kind of cache, no package and no user
