@@ -1575,8 +1575,10 @@ events, in which another thread crosses it at each call that it makes. The tests
 - `test/run.sh`: `SwitchOrderWalk` now runs the exit that `ActivityTaskManagerService` holds as its own code, where it had a
   model of it. It found `REB-125`, a lock screen that is hidden before the exit that is held for it starts.
 
-The second and the third need the Kotlin compiler of an AOSP tree. The window manager, the system server and the bouncer around the classes are
-models. `0187` leaves two callers out of its message: `onKeyguardGoingAwayRemoteAnimationCancelled` and
+The second and the third need the Kotlin compiler of an AOSP tree. The third also reads files that the patches do not touch: while
+that tree is of an older base, `SOURCES` names a `frameworks/base` of `2026121600`, such as the `src` of a review packet. Two
+million orders of the third took 19 minutes beside other runs. The window manager, the system server and the bouncer around the
+classes are models. No type check ran on `0184` to `0193`. `0187` leaves two callers out of its message: `onKeyguardGoingAwayRemoteAnimationCancelled` and
 `setUsingGoingAwayRemoteAnimation` call `endKeyguardGoingAwayAnimation` too; both were read and keep their behaviour.
 
 Measured on the host, 30 events in each order; nothing was built or run on a device:
