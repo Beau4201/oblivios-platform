@@ -1600,6 +1600,11 @@ Not found, so held by reading only:
 
 Open:
 
+- `REB-127` to `REB-130`, found by the reading of `0172` to `0193` on 2026-12-29 (`oblivios-foundation`,
+  `docs/reviews/2026-12-28-upstream-move-review.md`). `REB-127` blocks: a duress PIN opens the owner when its switch is given up
+  before SystemUI asks for the grant. The tests do not show the four: no grant is burned in `UnlockOrderWalk` and no two lock
+  requests were seen to overtake each other, `KeyguardDelegateWalk` leaves out what is told after a death of SystemUI, and
+  `LockscreenVisibilityWalk` ends the animation before it looks at the flag.
 - `REB-118`: an end that comes between the last look of the start and the first frame still finishes an exit that is then
   animated, as upstream.
 - `REB-126`: a lock request that trust stops has no answer when the user enters again before the wait for the lock screen
