@@ -1550,13 +1550,62 @@ base has. Not built, not run; the unit tests of SystemUI and `services` are not 
 
 Open:
 
-- The order of the lock and the unlock collector in SystemUI (`REB-105`, `REB-106`) is read in source; no test has it.
-- `REB-105`: a lock whose collection is cut off by a change of the authentication method leaves its request without an
-  answer, and the device counts as locked until the next lock.
 - `REB-112`: the report on restricted input has no number, so a late one of a dead SystemUI counts until the next.
 - `REB-113`: the mode of a wake whose unlock is not collected stays until the next going to sleep.
 - `REB-116`: the old lock screen (scene container off, which no build runs) numbers its reports too early, and an own unlock
   after a given-up switch waits for itself there. Repair it before a build turns the scene container off.
+
+## The three classes around that order, 2026-12-29 (`frameworks-base/0184` to `0193`)
+
+The classes that carry the order had only been read. Each has a test now that runs the real class in random orders of
+events, in which another thread crosses it at each call that it makes. The tests found nine defects: `0184` `REB-120`,
+`0185` `REB-118`, `0186` `REB-117`, `0187` `REB-119`, `0188` `REB-121`, `0189` and `0191` `REB-122`, `0190` `REB-123`, `0192`
+`REB-124`, `0193` `REB-125`. In order, `0147` to `0193` and `0069` of `privacy/tripwire` give the tree of the source branch.
+
+- `test/run-keyguard-delegate.sh <frameworks/base> [<walks>]`: `KeyguardServiceDelegate` with the real `KeyguardReportOrder`,
+  `OrderedCalls` and `AuthorizedSwitchInFlight`. No defect.
+- `test/run-lockscreen-visibility.sh`: `WindowManagerLockscreenVisibilityManager`. It found `REB-117` to `REB-120`: an exit that
+  nobody finished, or finished twice, or that was animated after its end. `REB-120` was in the repair `0182`.
+- `test/run-unlock-order.sh`: `DeviceUnlockedInteractor`, `AuthorizedSwitchExit` and the lock requests of
+  `DeviceEntryInteractor` on the real coroutines. It found `REB-121`, a lock that is lost when the keyguard is disabled or the
+  authentication method changes in the same moment, `REB-122`, a switch whose unlock is applied after a lock (`0189` knew only
+  the last of two such unlocks, `0191` knows both), `REB-123`, a request that nobody answers because trust stopped it while
+  another lock ran, and `REB-124`, a request that waits for a lock screen that its own decision did not show. `REB-123` and
+  `REB-124` were in the repairs of `REB-105` and `REB-115`.
+- `test/run.sh`: `SwitchOrderWalk` now runs the exit that `ActivityTaskManagerService` holds as its own code, where it had a
+  model of it. It found `REB-125`, a lock screen that is hidden before the exit that is held for it starts.
+
+The second and the third need the Kotlin compiler of an AOSP tree. The window manager, the system server and the bouncer around the classes are
+models. `0187` leaves two callers out of its message: `onKeyguardGoingAwayRemoteAnimationCancelled` and
+`setUsingGoingAwayRemoteAnimation` call `endKeyguardGoingAwayAnimation` too; both were read and keep their behaviour.
+
+Measured on the host, 30 events in each order; nothing was built or run on a device:
+
+| Test | Orders | Problems | Planted errors found |
+| --- | --- | --- | --- |
+| `KeyguardDelegateWalk` | 20,000,000 | 0 | 17 of 18, one of them by `DeadReports` |
+| `LockscreenVisibilityWalk` | 5,000,000 | 0 | 11 of 13 |
+| `UnlockOrderWalk` | 2,000,000 | 2 orders, both `REB-126` | 23 of 29, two of them by `ExitAnswers` |
+| `SwitchOrderWalk` | 3,000,000 | 0 | 11 of 11 in the held exit |
+
+Not found, so held by reading only:
+
+- Delegate: a "showing" report of another user counts. It fails closed.
+- Visibility: a lock screen that shows again leaves the exit, and a cancel ends nothing. Each covers for the other.
+- Unlock: the time limit of an unlock request, a request that outlives its exit, a mode that is set after the end of its exit, a
+  lock that answers a request from after its status, an open device that answers before its lock screen, and a locked device that
+  answers before its lock (`REB-105`).
+
+Open:
+
+- `REB-118`: an end that comes between the last look of the start and the first frame still finishes an exit that is then
+  animated, as upstream.
+- `REB-126`: a lock request that trust stops has no answer when the user enters again before the wait for the lock screen
+  begins. The open device then counts as locked until the next lock. `UnlockOrderWalk` still shows it, once in some 1,000,000
+  orders.
+- `REB-121`: a lock of SystemUI itself has no number, so one that is lost in the same way is not made up, as upstream.
+- As upstream, a finger or credential of the selected user that crosses a lock can open that user after it. After a SIM lock
+  the mode of such a finger is still there, and opens the user when the SIM card is unlocked.
 
 ## Verification trail
 
