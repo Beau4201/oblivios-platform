@@ -1,0 +1,179 @@
+package org.oblivios.test;
+
+import android.content.Context;
+import android.content.pm.UserInfo;
+import android.os.UserManager;
+
+import com.android.internal.widget.LockPatternUtils;
+import com.android.systemui.keyguard.AuthorizedSwitchExit;
+
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.util.List;
+
+/**
+ * What the real AuthorizedSwitchExit of SystemUI answers to a credential check and to a switch, with the user
+ * list and the grants of a stub. Reflection for the calls whose signature the fixes changed, so that the test
+ * runs on both; tools/review/fails-before.py shows that it fails without each fix.
+ *
+ * <p>The tracker of SystemUI has taken in the incoming user before it calls anybody (UserTrackerImpl,
+ * REB-88): that the tracker names the user who is left is held by UserTrackerImplTest, not here.
+ */
+public final class ExitAnswers {
+    private static final int OWNER = 0;
+    private static final int DECOY = 10;
+
+    private static int sChecks;
+    private static int sFailures;
+    private static int sCheck;
+
+    /** With the id of a finding as argument only its checks run, for the proof of that finding. */
+    public static void main(String[] args) throws Exception {
+        final String only = args.length > 0 && args[0].startsWith("REB-") ? args[0] : null;
+        if (only == null || only.equals("REB-88")) {
+            exitOfASwitch();
+        }
+        if (only == null || only.equals("REB-89")) {
+            answersOfACheck();
+        }
+        if (only == null || only.equals("REB-91")) {
+            endOfAnExit();
+        }
+        System.out.println("ExitAnswers: " + sChecks + " checks, " + sFailures + " problems");
+        System.exit(sFailures == 0 && sChecks > 0 ? 0 : 1);
+    }
+
+    private static void exitOfASwitch() throws Exception {
+        final Grants grants = new Grants();
+        newCheck();
+        grants.minted = true;
+        check(redeemForSwitch(grants), "a switch does not get its grant");
+        check(AuthorizedSwitchExit.isSameExit(OWNER, DECOY), "an exit of a switch does not begin from the user who is left");
+    }
+
+    private static void answersOfACheck() throws Exception {
+        final Users users = new Users();
+        final Context context = new Context(users);
+        final Grants grants = new Grants();
+
+        // The reply has no answer, then the early report of the same check comes.
+        newCheck();
+        grants.minted = true;
+        users.failures = 1;
+        check(!redeem(context, grants), "a check with an unreadable user list has an answer");
+        check(!redeem(context, grants), "a late early report unlocks a check that was reported as failed");
+        check(!AuthorizedSwitchExit.isActive(), "a check without an answer begins an exit");
+
+        // The same report during the next check, which has not matched.
+        final int earlier = sCheck;
+        users.failures = 0;
+        newCheck();
+        final int current = sCheck;
+        sCheck = earlier;
+        check(!redeem(context, grants), "an early report of the check before answers in a newer one");
+        sCheck = current;
+        check(redeem(context, grants), "the next check has no answer");
+        check(AuthorizedSwitchExit.getTargetUserId() == DECOY, "a duress credential begins no exit");
+        check(redeem(context, grants), "the reply has another answer than the early report");
+        check(AuthorizedSwitchExit.getTargetUserId() == DECOY, "the reply ends the exit");
+
+        // A switch that takes the grant between the two calls of one check, and before the first.
+        newCheck();
+        grants.minted = true;
+        check(redeemForSwitch(grants), "a switch does not get its grant");
+        check(redeem(context, grants), "a check whose grant the switch took has no answer");
+        check(AuthorizedSwitchExit.credentialOpenedAnotherUser(OWNER), "the owner counts as present");
+    }
+
+    /** The mode of the wake lives as long as its exit: each end of one is told, once. */
+    private static void endOfAnExit() throws Exception {
+        AuthorizedSwitchExit.end();
+        final int[] ended = {0};
+        final Class<?> listener = AuthorizedSwitchExit.UnlockListener.class;
+        method("setUnlockListener").invoke(null, Proxy.newProxyInstance(listener.getClassLoader(),
+                new Class<?>[] {listener}, (proxy, m, args) -> {
+                    ended[0] += m.getName().equals("onExitEnded") ? 1 : 0;
+                    return m.getReturnType() == boolean.class ? true : null;
+                }));
+        AuthorizedSwitchExit.end();
+        check(ended[0] == 0, "an end without an exit is told");
+        AuthorizedSwitchExit.begin(OWNER, DECOY);
+        AuthorizedSwitchExit.endIfOpened();
+        check(ended[0] == 0, "an exit that goes on is told as ended");
+        AuthorizedSwitchExit.opened(DECOY);
+        AuthorizedSwitchExit.endIfOpened();
+        check(ended[0] == 1, "the end of an exit whose user has left is not told once");
+        AuthorizedSwitchExit.begin(OWNER, DECOY);
+        AuthorizedSwitchExit.begin(DECOY, OWNER);
+        check(ended[0] == 2, "an exit that another one replaces is not told once");
+        newCheck();
+        check(ended[0] == 3, "an exit that a new check ends is not told once");
+        AuthorizedSwitchExit.begin(OWNER, DECOY);
+        AuthorizedSwitchExit.endForLock();
+        check(ended[0] == 4, "an exit that a lock ends is not told once");
+        AuthorizedSwitchExit.setUnlockListener(null);
+    }
+
+    private static final class Users extends UserManager {
+        int failures;
+
+        @Override
+        public List<UserInfo> getUsers() {
+            if (failures > 0) {
+                failures--;
+                throw new IllegalStateException("user list not readable");
+            }
+            return List.of(new UserInfo(OWNER, ""), new UserInfo(DECOY, USER_TYPE_FULL_OBLIVIOS_DECOY));
+        }
+    }
+
+    private static final class Grants extends LockPatternUtils {
+        boolean minted;
+
+        @Override
+        public boolean consumeDecoySwitchAuthorizationForBouncerSkip(int userId) {
+            final boolean taken = minted && userId == DECOY;
+            minted &= !taken;
+            return taken;
+        }
+    }
+
+    private static void newCheck() throws Exception {
+        final Object number = method("newCredentialCheck").invoke(null);
+        sCheck = number != null ? (int) number : 0;
+    }
+
+    private static boolean redeem(Context context, LockPatternUtils grants) throws Exception {
+        final Method m = method("redeem");
+        return (boolean) (m.getParameterCount() == 4
+                ? m.invoke(null, context, grants, OWNER, sCheck)
+                : m.invoke(null, context, grants, OWNER));
+    }
+
+    /** The callback of a switch from the owner to the decoy, after the tracker has changed the user. */
+    private static boolean redeemForSwitch(LockPatternUtils grants) throws Exception {
+        final Method m = method("redeemForSwitch");
+        if (m.getParameterCount() == 3) {
+            return (boolean) m.invoke(null, grants, DECOY /* the selected user by now */, DECOY);
+        }
+        method("leaving").invoke(null, OWNER);
+        return (boolean) m.invoke(null, grants, DECOY);
+    }
+
+    private static Method method(String name) {
+        for (Method m : AuthorizedSwitchExit.class.getMethods()) {
+            if (m.getName().equals(name)) {
+                return m;
+            }
+        }
+        throw new AssertionError("AuthorizedSwitchExit has no " + name);
+    }
+
+    private static void check(boolean holds, String problem) {
+        sChecks++;
+        if (!holds) {
+            sFailures++;
+            System.out.println("PROBLEM: " + problem);
+        }
+    }
+}

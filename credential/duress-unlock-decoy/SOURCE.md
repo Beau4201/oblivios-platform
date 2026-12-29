@@ -1478,10 +1478,56 @@ that passed on the old code, `0145` the findings of the reading, `0146` what was
 
 All apply with `git am` on `2026121600`. No test was compiled or run. Open:
 
-- `0141` closes the window after an aborted switch by time (1000 ms), not by an answer of SystemUI.
 - A switch request that arrives while the SIM is locked stays active until the next lock (nothing unlocks).
 - The type check runs against the classes of the old base and ends `FAILED` there also without these patches. Its new
   errors name types and a signature that the old jar does not hold; files with such errors are barely checked.
+
+## One order for a switch and a lock, 2026-12-28 (`frameworks-base/0147` to `0171`, ADR-555)
+
+Repairs of the third Gemini review (`REB-82` to `REB-100`) and of four defects found while they were written (`REB-101`
+to `REB-104`). Every lock request and every authorized switch has a number. SystemUI sends the number of the last lock that
+it knows with its report that the keyguard is gone; `KeyguardReportOrder` counts the report only when no later lock was
+asked for and no switch is under way, and `AuthorizedSwitchInFlight` keeps the switch as one value. The waiting time of
+`0141` (1000 ms) is gone. A switch that does not arrive within 5 s ends as a failed one and locks (ADR-300).
+
+`0147` and `0148` the numbers, `0149` `REB-82`, `0150` `REB-83`, `0151` `REB-84`, `0152` `REB-86`, `0153` `REB-85`,
+`0154` `REB-87`, `0155` `REB-88`, `0156` `REB-89`, `0157` `REB-90`, `0158` `REB-91`, `0159` `REB-92`, `0160` `REB-93`,
+`0161` `REB-94`, `0162` `REB-96`, `0163` `REB-99`, `0164` `REB-102` and `REB-100`, `0165` comments and what earlier
+messages left out, `0166` to `0168` `REB-101`, `0169` a comment, `0170` `REB-103`, `0171` `REB-104`. `REB-97` and
+`REB-98` are `0069` of `privacy/tripwire`. `REB-95` is no defect. In order, `0147` to `0171` and that `0069` give the tree of the source
+branch. The code comments and the messages name ADR-551, the move that this work belongs to.
+
+An exit of the lock screen that waits for a switch waits, once that switch is given up, until SystemUI has carried out the
+lock, however long that takes. The first unlock after a failed switch therefore shows its windows when the lock screen has
+gone, not during the animation `[verified-in-source]` (`WindowManagerLockscreenVisibilityInteractor`).
+
+Tests on the host, `test/run.sh <frameworks/base> [<walks>|REB-nn]` (`TESTS="ExitAnswers"` runs one of them):
+
+- `SwitchOrderWalk`: random orders of locks, switches, reports, time-outs and crashes on the real `KeyguardReportOrder` and
+  `AuthorizedSwitchInFlight`; `UserController`, the delegate, the window manager and SystemUI around them are a model.
+- `HoldNames`: an older switch does not end the hold or the look of a newer one.
+- `ExitAnswers`: what an exit and one credential check answer, in fixed orders.
+
+`[measured 2026-12-29]` `SwitchOrderWalk` ran 40,000,000 orders of 30 events without a problem. Of 13 changes that break the
+two classes on purpose it finds 12; the other, `connected()` without a new number, changes nothing, because the number is
+taken when SystemUI disconnects. Not built, not run on a device or an emulator; the unit tests of SystemUI and `services` that these patches change are not compiled before the sync. The type check against the classes of the
+old base, with the changed interfaces generated, ends `FAILED` with 6 errors that the round adds: names that the old classes
+do not hold (`revealShown`, `onKeyguardServiceRestored`, and `deviceUnlockedInteractor` in two test fixtures). None is in
+`services`.
+
+Open:
+
+- A lock that SystemUI starts itself has no number, so an older report can count until its own report arrives.
+- A lock request that SystemUI never answers leaves the keyguard counting as showing, and an exit that waits for it asks for
+  one more lock each time it has waited 2 s.
+- A finger can wait 5 s for a cold decoy, as long as a switch may take: such a switch ends on the lock screen of the decoy.
+- A switch to the user who is in front already never arrives and locks after 5 s.
+- `REB-88`: SystemUI that starts in the middle of a switch does not know who is left; that exit keeps nothing.
+- `REB-89`: a user list that cannot be read at the early report fails the whole check. An early report that is published
+  only after a next check has begun is possible for microseconds.
+- `REB-91`: the mode of an ordinary finger that is set between the look and the write of the drop is lost.
+- `REB-93`: a lock or a new check during the late switch (fast switch off) leaves the device locked.
+- `REB-94`: no test reaches the scrim; the upstream tests of it are marked broken.
 
 ## Verification trail
 

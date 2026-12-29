@@ -11,7 +11,7 @@ local.computeWindowsForAccessibility,local.setWindowsForAccessibilityCallback,lo
 local.captureDisplay,local.createMirrorForDisplayContent	caller	-	pictures for system_server; the caller decides whose windows it may take
 local.requestAssistScreenshot,local.takeAssistScreenshot,local.takeContextualSearchScreenshot,local.showImeScreenshot	open	-	not read whether these pictures leave out an open space, its drawing by SystemUI included
 # Our hooks in the class.
-moveUserToForeground	gate	ami.onDecoySwitchApplied(newUserId)	ends only the switch to this user (REB-44)
+onUserChangeApplied	gate	mAmInternal.onDecoySwitchApplied(newUserId)	ends only the switch to this user (REB-44)
 deferDecoyHomeStart,startDeferredDecoyHome,hasDeferredDecoyHome,isDecoyHomeDeferred	nodata	-	the deferred home start of the user that was switched to
 isSpaceWindow	gate	isPrivateProfileUser(task.mUserId)	a space's window by show user, owner uid and task
 isPrivateSpaceProtectedWindow	gate	isSpaceWindow(win)	which windows of a space hide overlays
