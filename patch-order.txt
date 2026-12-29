@@ -16,7 +16,7 @@ privacy/private-space/patches/build-release/0001-switch-off-universal-clipboard.
 privacy/tripwire/patches/build-release/0002-switch-off-the-list-of-deleted-files.patch
 # tree device/generic/goldfish 692bbdadf73710f1d0822040b36afe89ae28580d
 branding/boot/patches/device-generic-goldfish/0001-install-boot-animation-in-emulator.patch
-# tree frameworks/base 5b0cdab852f10a67b2596616a9f52569f7b0c770
+# tree frameworks/base 78193bbeb8b5be56517af917cf1044418ab3193e
 credential/duress-unlock-dummy/patches/frameworks-base/0001-hardware-dummy-cost-credential-check.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0001-decoy-user-type-and-routing.patch
 airpods/patches/frameworks-base/0001-multi-toggle-labels-inside-buttons.patch
@@ -551,6 +551,87 @@ credential/duress-unlock-decoy/patches/frameworks-base/0130-load-the-stage-wallp
 credential/duress-unlock-decoy/patches/frameworks-base/0131-give-the-late-exit-params-without-surfaces.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0132-cancel-the-wait-of-an-earlier-pad-flight.patch
 privacy/tripwire/patches/frameworks-base/0067-leave-out-pictures-until-the-photo-is-known.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0133-keep-the-java-calls-compiling.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0134-ignore-a-dropped-finger-match.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0135-treat-a-sim-lock-as-a-lock.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0136-end-only-the-applied-switch.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0137-release-for-the-right-hold-only.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0138-keep-the-exit-pair-in-one-state.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0139-gate-the-outgoing-users-leftovers.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0140-count-no-user-unlocked-mid-switch.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0141-hold-a-lock-against-late-reports.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0142-finish-a-transition-only-once.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0143-load-the-wallpaper-after-the-stage.patch
+privacy/tripwire/patches/frameworks-base/0068-close-the-gate-while-unknown.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0144-give-the-exit-test-something-to-strip.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0145-close-the-keyguard-on-late-paths.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0146-drop-a-release-without-a-user.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0147-number-the-locks-and-the-switches.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0148-number-a-new-systemui-apart-from-a-lock.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0149-count-a-hide-after-the-last-lock-only.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0150-count-a-hide-once-the-switch-has-arrived.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0151-lock-when-a-switch-does-not-arrive.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0152-keep-the-switch-in-flight-as-one-value.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0153-give-up-only-the-named-switch.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0154-name-a-hold-and-a-look-by-the-switch.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0155-take-the-outgoing-user-from-the-tracker.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0156-give-one-check-one-answer.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0157-ask-the-method-before-a-finger-wakes.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0158-take-a-wake-mode-back-at-the-exit-end.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0159-forget-a-transition-finished-at-its-start.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0160-open-the-exit-after-its-late-dismissal.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0161-fade-the-scrim-over-a-waiting-action.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0162-build-the-stage-outside-the-class-lock.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0163-reset-the-exit-after-each-test.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0164-unlock-for-a-pin-with-a-dropped-match.patch
+privacy/tripwire/patches/frameworks-base/0069-order-the-answers-by-question.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0165-name-the-decision-at-five-hooks.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0166-ask-which-switch-an-exit-awaits.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0167-hold-an-exit-after-a-switch-is-given-up.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0168-keep-an-exit-waiting-for-its-lock.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0169-name-the-decision-at-a-held-exit.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0170-count-no-report-of-a-systemui-that-is-gone.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0171-answer-whether-the-second-factor-unlocks.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0172-lock-no-newer-session-for-an-older-switch.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0173-tell-of-a-lock-after-the-report-it-ends.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0174-add-the-queue-of-what-receivers-are-told.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0175-release-no-exit-for-a-report-before-the-give-up.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0176-keep-no-report-that-can-never-count.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0177-lock-nobody-for-a-systemui-that-has-died.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0178-run-a-held-exit-when-a-newer-switch-arrives.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0179-answer-a-lock-only-once-it-is-carried-out.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0180-open-nobody-with-an-unlock-from-before-a-lock.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0181-answer-a-lock-without-a-lock-screen.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0182-finish-an-exit-once-when-its-end-is-first.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0183-give-the-finished-transition-its-transaction.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0184-let-one-owner-finish-each-exit.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0185-animate-no-exit-that-ended-at-its-start.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0186-finish-an-exit-after-a-user-change.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0187-end-an-exit-that-starts-during-an-end.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0188-carry-out-a-lock-that-its-collector-lost.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0189-open-nobody-for-a-switch-that-a-lock-ended.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0190-answer-a-lock-that-trust-has-stopped.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0191-know-every-unlock-of-a-switch.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0192-answer-a-lock-with-what-it-was-decided-with.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0193-start-a-held-exit-before-the-hide.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0194-catch-a-failed-write-of-the-dummy.patch
+privacy/private-space/patches/frameworks-base/0137-give-the-media-key-listener-its-first-call.patch
+privacy/private-space/patches/frameworks-base/0138-drop-a-late-start-for-another-editor.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0195-no-decoy-in-the-frame-stats-dump.patch
+privacy/private-space/patches/frameworks-base/0139-log-no-failed-install-beside-a-space.patch
+privacy/private-space/patches/frameworks-base/0140-release-the-overlay-holder.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0196-read-the-boot-of-a-pending-event-file.patch
+privacy/private-space/patches/frameworks-base/0141-withhold-the-open-bubble-and-its-menu.patch
+privacy/private-space/patches/frameworks-base/0142-count-no-withheld-bubble.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0197-log-no-line-for-a-credential-check.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0198-end-the-second-factor-lockout-on-return.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0199-a-dead-systemui-counts-as-locked.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0200-end-an-exit-that-ends-while-it-starts.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0201-older-lock-request-ends-no-newer-wait.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0202-say-what-a-return-ends.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0203-keep-the-owner-locked-after-a-refusal.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0204-refuse-equal-second-factor-and-decoy-pins.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0205-draw-no-wake-when-nothing-opens.patch
 # tree frameworks/libs/systemui 4d87dc78c7eef6b2b0cae3dcfbb4a1a0e27421db
 privacy/app-profiles/patches/frameworks-libs-systemui/0001-profile-badge-in-icon-loader.patch
 privacy/app-profiles/patches/frameworks-libs-systemui/0002-harden-badge-provider-bounds-and-cache.patch
@@ -582,7 +663,7 @@ privacy/app-profiles/patches/frameworks-opt-telephony/0005-drop-requests-nobody-
 credential/duress-unlock-decoy/patches/packages-apps-deskclock/0001-let-system-write-clock-alarms.patch
 credential/duress-unlock-decoy/patches/packages-apps-deskclock/0002-clock-provider-stays-unexported.patch
 credential/duress-unlock-decoy/patches/packages-apps-deskclock/0003-export-clock-provider-behind-permission.patch
-# tree packages/apps/Launcher3 e2cf97a30165c3da12ffa6588483dc2d276cb821
+# tree packages/apps/Launcher3 ec01a769c085079d56f9a77ac4253237df93b135
 launcher/app-drawer/patches/packages-apps-launcher3/0001-theme-icons-and-group-by-category.patch
 launcher/app-drawer/patches/packages-apps-launcher3/0002-category-groups-view.patch
 launcher/app-drawer/patches/packages-apps-launcher3/0003-load-drawer-apps-with-theme-icon.patch
@@ -610,9 +691,10 @@ privacy/private-space/patches/packages-apps-Launcher3/0012-withhold-a-space-that
 privacy/private-space/patches/packages-apps-Launcher3/0013-withhold-divider-and-bottom-view.patch
 privacy/private-space/patches/packages-apps-Launcher3/0014-count-extra-rows-up-to-the-item.patch
 privacy/app-profiles/patches/packages-apps-launcher3/0007-profiles-in-app-drawer.patch
+privacy/private-space/patches/packages-apps-Launcher3/0015-withhold-in-the-new-taskbar-containers.patch
 # tree packages/apps/Multiuser 0db62ef45afa141919aed33cab9a0a5cb5949e7f
 credential/duress-unlock-decoy/patches/packages-apps-multiuser/0001-hide-real-user-from-multiuser-widget.patch
-# tree packages/apps/Settings 77694a3e36ea4300b03d63cf304c6f2e8af80caa
+# tree packages/apps/Settings 64b7c16cd89ad0c3437ffb78772a3f72e624cadd
 credential/duress-unlock-decoy/patches/packages-apps-settings/0001-hide-real-user-in-settings.patch
 airpods/patches/packages-apps-settings/0001-multi-toggle-labels-opt-in.patch
 credential/duress-unlock-decoy/patches/packages-apps-settings/0002-duress-setup-flow-and-screens.patch
@@ -760,6 +842,7 @@ credential/duress-unlock-decoy/patches/packages-apps-settings/0076-draw-no-conte
 privacy/app-profiles/patches/packages-apps-settings/0042-add-page-that-opens-settings-for-slot.patch
 privacy/app-profiles/patches/packages-apps-settings/0043-let-owner-turn-sms-on-for-a-profile.patch
 credential/duress-unlock-decoy/patches/packages-apps-settings/0077-take-a-country-with-content-for-decoy.patch
+credential/duress-unlock-decoy/patches/packages-apps-settings/0078-refuse-equal-second-factor-and-decoy-pins.patch
 # tree packages/apps/Updater 709c0e44fe99d282f18b7faf8a6a6cc0dc9add05
 release/ota-server-url/patches/packages-apps-updater/0001-point-updater-at-private-ota-server.patch
 # tree packages/inputmethods/LatinIME ae176704678dc51f2f7bb7f0f87d22d32c405e78
@@ -768,9 +851,10 @@ keyboard/restyle/patches/packages-inputmethods-latinime/0002-landscape-cutout-an
 keyboard/autofill-chips/patches/packages-inputmethods-latinime/0001-inline-autofill-chips-in-strip.patch
 keyboard/autofill-chips/patches/packages-inputmethods-latinime/0002-offer-chips-when-field-empty.patch
 keyboard/autofill-chips/patches/packages-inputmethods-latinime/0003-chips-take-strip-from-contact-notice.patch
-# tree packages/modules/AppSearch 0cd609b8f158bfb62956accec3ec03d8cc8597d3
+# tree packages/modules/AppSearch da71f8946c23709c5cc2bdbb1d341d43c13bda6b
 credential/duress-unlock-decoy/patches/packages-modules-appsearch/0001-indexer-jobs-not-persisted.patch
-# tree packages/modules/Bluetooth d9d4335ab112d565fa236c03657f6e0788d52efa
+credential/duress-unlock-decoy/patches/packages-modules-appsearch/0002-persist-no-index-job-of-a-decoy.patch
+# tree packages/modules/Bluetooth f1d8d6ee7f7117d162f99c93b508cb07ec669555
 airpods/patches/packages-modules-bluetooth/0001-scope-device-id-to-registered-peers.patch
 airpods/patches/packages-modules-bluetooth/0002-set-airpods-metadata-api.patch
 airpods/patches/packages-modules-bluetooth/0003-set-airpods-audio-route-api.patch
@@ -807,6 +891,7 @@ privacy/compartments-profiles/patches/packages-modules-bluetooth/0010-no-sync-tr
 privacy/compartments-profiles/patches/packages-modules-bluetooth/0011-trusted-chain-only.patch
 privacy/compartments-profiles/patches/packages-modules-bluetooth/0012-check-scan-permission-before-persona.patch
 privacy/compartments-profiles/patches/packages-modules-bluetooth/0013-correct-persona-format-comment.patch
+airpods/patches/packages-modules-bluetooth/0021-keep-the-ear-hold-of-a-failed-selection.patch
 # tree packages/modules/Connectivity ffec3c7ca969a2b6f8be4dc11bfb37e861370547
 privacy/linkability/patches/packages-modules-connectivity/0001-refuse-loopback-between-apps-of-one-user.patch
 privacy/exit/patches/packages-modules-connectivity/0001-allow-oem-network-preference-on-phones.patch
@@ -819,7 +904,7 @@ privacy/compartments-profiles/patches/packages-modules-connectivity/0005-sync-pe
 privacy/compartments-profiles/patches/packages-modules-connectivity/0006-include-sdk-sandbox-uids.patch
 privacy/linkability/patches/packages-modules-connectivity/0003-read-loopback-switch-by-new-name.patch
 privacy/compartments-profiles/patches/packages-modules-connectivity/0007-correct-persona-format-comment.patch
-# tree packages/modules/DnsResolver fd756e1f66a7438ef1b29ee0a90daf6404c23bc3
+# tree packages/modules/DnsResolver 6e0bdbfca6596602039193772af8229689b33b3a
 privacy/exit/patches/packages-modules-DnsResolver/0001-never-cache-mask-list-names.patch
 privacy/exit/patches/packages-modules-DnsResolver/0002-read-32-bit-company-ids-and-large-list.patch
 privacy/exit/patches/packages-modules-DnsResolver/0003-audit-fixes.patch
@@ -829,6 +914,7 @@ privacy/private-space/patches/packages-modules-DnsResolver/0003-name-the-decisio
 privacy/exit/patches/packages-modules-DnsResolver/0004-read-mask-list-at-installed-path.patch
 privacy/exit/patches/packages-modules-DnsResolver/0005-mask-odd-labels.patch
 privacy/exit/patches/packages-modules-DnsResolver/0006-mask-dotted-labels.patch
+privacy/private-space/patches/packages-modules-DnsResolver/0004-end-the-request-of-a-refused-answer.patch
 # tree packages/modules/Permission 80d50ea39120d857019db6c159bb7ceb82aff9f3
 privacy/app-profiles/patches/packages-modules-permission/0001-permission-controller-clone-checks.patch
 privacy/app-profiles/patches/packages-modules-permission/0002-keep-photo-picker-on-slot-user.patch
@@ -901,7 +987,7 @@ privacy/tripwire/patches/packages-providers-calendarprovider/0013-let-a-past-ala
 privacy/tripwire/patches/packages-providers-calendarprovider/0014-keep-the-alarms-by-the-time-since-the-start.patch
 privacy/tripwire/patches/packages-providers-calendarprovider/0015-keep-no-more-alarms-than-the-phone.patch
 privacy/tripwire/patches/packages-providers-calendarprovider/0016-run-every-check-that-fell-due-in-a-sleep.patch
-# tree packages/providers/ContactsProvider ca3bb2f4b7e70f152e843cc448792a7a18f670dc
+# tree packages/providers/ContactsProvider 4935ca1ff5f5b7da0756e4b0902c0f8be6708a32
 privacy/app-profiles/patches/packages-providers-contactsprovider/0001-enforce-contact-scopes-block-slot-writes.patch
 privacy/tripwire/patches/packages-providers-contactsprovider/0001-request-tripwire-permissions.patch
 privacy/tripwire/patches/packages-providers-contactsprovider/0002-serve-the-people-decoy.patch
@@ -925,6 +1011,7 @@ privacy/tripwire/patches/packages-providers-contactsprovider/0019-write-the-deco
 privacy/tripwire/patches/packages-providers-contactsprovider/0020-start-no-sync-for-a-group-of-the-decoy.patch
 privacy/tripwire/patches/packages-providers-contactsprovider/0021-ask-the-country-of-the-phone-for-the-profile.patch
 privacy/app-profiles/patches/packages-providers-contactsprovider/0002-answer-contacts-query-of-a-slot.patch
+privacy/app-profiles/patches/packages-providers-contactsprovider/0003-ask-the-scopes-of-the-profile.patch
 # tree packages/providers/MediaProvider d295140851878ca287dd332ffc4da56d221a5f2a
 privacy/linkability/patches/packages-providers-mediaprovider/0001-hashed-media-store-version.patch
 privacy/app-profiles/patches/packages-providers-mediaprovider/0001-recognize-media-bind-mount.patch
@@ -1007,9 +1094,10 @@ privacy/tripwire/patches/packages-providers-telephonyprovider/0006-tell-the-syst
 privacy/tripwire/patches/packages-providers-telephonyprovider/0007-put-the-door-before-the-messages.patch
 privacy/tripwire/patches/packages-providers-telephonyprovider/0008-serve-the-app-for-messages-without-read-sms.patch
 privacy/tripwire/patches/packages-providers-telephonyprovider/0009-leave-what-waits-for-the-owner-alone.patch
-# tree packages/services/Mms 8f9e86a04eaefc8c480b9301c2691a637a9eb2fa
+# tree packages/services/Mms ba48888ed202de51984c3cafe97c4b47159941c3
 credential/duress-unlock-decoy/patches/packages-services-mms/0001-keep-decoy-out-of-owner-mms.patch
 credential/duress-unlock-decoy/patches/packages-services-mms/0002-mms-download-tells-no-owner-app.patch
+credential/duress-unlock-decoy/patches/packages-services-mms/0003-keep-decoy-mms-out-of-owner-outbox.patch
 # tree packages/services/Telecomm 220ffe8bb31ae68a8739c503e0225c5f1a0aba10
 credential/duress-unlock-decoy/patches/packages-services-telecomm/0001-registrar-skips-identical-rewrite.patch
 credential/duress-unlock-decoy/patches/packages-services-telecomm/0002-decoy-calls-stay-in-own-log.patch
