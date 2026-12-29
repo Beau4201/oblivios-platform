@@ -52,6 +52,57 @@ stub com.android.systemui.scene.shared.flag SceneContainerFlag 'public final cla
 stub com.android.systemui.statusbar.phone BiometricUnlockController 'public final class BiometricUnlockController {
     public static final int MODE_NONE = 0; }'
 
+# The exit that the window manager holds, cut out of ActivityTaskManagerService: what comes after the hold is a stub.
+WM=$FB/services/core/java/com/android/server/wm/ActivityTaskManagerService.java
+mkdir -p "$OUT/stub/com/android/server/wm"
+{
+    echo 'package com.android.server.wm;
+import android.app.AuthorizedSwitch;
+import android.os.SystemClock;
+public abstract class HeldExit {
+    @interface GuardedBy { String value(); }
+    @interface VisibleForTesting {}
+    public interface Am {
+        AuthorizedSwitch getAuthorizedSwitchToAwait(boolean covered);
+        AuthorizedSwitch getAuthorizedSwitchInFlight();
+        void onDecoySwitchApplied(int userId);
+        void giveUpAuthorizedSwitch(int id); }
+    static final class Clock {
+        Runnable next;
+        void removeCallbacks(Runnable r) { next = null; }
+        void postDelayed(Runnable r, long ms) { next = r; } }
+    static final class Aod { boolean isAodShowing(int display) { return false; } }
+    static final class Slog { static void i(String tag, String message) {} }
+    private static final String TAG = "walk";
+    private static final int DEFAULT_DISPLAY = 0;
+    private final Object mGlobalLock = new Object();
+    private final Clock mH = new Clock();
+    private final Aod mKeyguardController = new Aod();
+    private final Am mAmInternal;
+    private boolean mKeyguardShown = true;
+    protected HeldExit(Am am) { mAmInternal = am; }
+    /** The windows behind the lock screen show: it goes away, or it is hidden. */
+    protected abstract void uncovered(boolean hidden);
+    public boolean isInFront() { return mKeyguardShown; }
+    public boolean holds() { return mKeyguardGoingAwayHeld || mLockScreenHideHeld; }
+    public void arrives(int userId) { releaseHeldKeyguardExit(userId); }
+    public void shows(boolean showing) { synchronized (mGlobalLock) { setLockScreenShownLocked(showing, false); } }
+    public boolean runsOut() {
+        final Runnable r = mH.next;
+        mH.next = null;
+        if (r != null) r.run();
+        return r != null; }'
+    sed -n '/^    void setLockScreenShownLocked(/,/^        if (mKeyguardShown != keyguardShowing) {/p' "$WM" | head -n -1
+    echo '        final boolean hidden = mKeyguardShown && !keyguardShowing;
+        mKeyguardShown = keyguardShowing;
+        if (hidden) uncovered(true); }'
+    sed -n '/^    private boolean mKeyguardGoingAwayHeld;/,/^    public void keyguardGoingAway(int flags)/p' "$WM" | head -n -2
+    echo '    public void keyguardGoingAway(int flags) { synchronized (mGlobalLock) {'
+    sed -n '/^                final boolean stageCovers =/,/^                boolean isPowerModePreApplied/p' "$WM" | head -n -1
+    echo '        uncovered(false); } } }'
+} > "$OUT/stub/com/android/server/wm/HeldExit.java"
+stub android.os Build 'public final class Build { public static final boolean IS_DEBUGGABLE = false; }'
+
 mapfile -t STUBS < <(find "$OUT/stub" -name '*.java')
 javac --release 17 -Xlint:all -Werror -d "$OUT" "${STUBS[@]}" \
     "$FB/services/core/java/com/android/server/DecoyLookGate.java" \

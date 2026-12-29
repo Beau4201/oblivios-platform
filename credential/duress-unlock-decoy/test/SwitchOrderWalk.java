@@ -6,6 +6,7 @@ import android.app.AuthorizedSwitch;
 import com.android.server.am.AuthorizedSwitchInFlight;
 import com.android.server.policy.keyguard.KeyguardReportOrder;
 import com.android.server.policy.keyguard.OrderedCalls;
+import com.android.server.wm.HeldExit;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -32,8 +33,11 @@ public final class SwitchOrderWalk {
         SWITCH_TO_DECOY, SWITCH_TO_OWNER, UI_LEAVES_EARLY, UI_SELECTS, START, PREPARE, FOREGROUND,
         GIVE_UP_LAST, GIVE_UP_FIRST, GIVE_UP_WITH_REPORT, TIME_RUNS_OUT, LOCK_TIMEOUT, SEND_LOCK, UI_LOCKS, UI_FALLS_ASLEEP,
         OWN_CREDENTIAL, FIRST_SOURCE, SECOND_SOURCE, SECOND_SOURCE_LOOKS, RECHECK, UI_DIES, UI_CONNECTS, WINDOWS,
-        HOLD_RUNS_OUT, OTHER_USER_ARRIVES, LATE_REPORT, TELL
+        HOLD_RUNS_OUT, OTHER_USER_ARRIVES, LATE_REPORT, TELL, SETTLE
     }
+
+    private static final List<Op> UNDER_WAY = List.of(Op.SEND_LOCK, Op.UI_LOCKS, Op.FIRST_SOURCE, Op.SECOND_SOURCE_LOOKS,
+            Op.SECOND_SOURCE, Op.WINDOWS, Op.TELL, Op.START, Op.PREPARE, Op.UI_SELECTS, Op.FOREGROUND);
 
     private record Report(boolean showing, int userId, int lock) {}
 
@@ -41,7 +45,7 @@ public final class SwitchOrderWalk {
      * What SystemUI tells the window manager, in its order: the lock screen is in front or gone, after that lock.
      * {@code opener} is the user whose own credential opened it, or USER_NULL when it left for a switch.
      */
-    private record Front(boolean showing, int lock, int opener) {}
+    private record Front(boolean showing, boolean goesAway, int lock, int opener) {}
 
     private static final class Switch {
         final AuthorizedSwitch made;
@@ -106,11 +110,43 @@ public final class SwitchOrderWalk {
         private boolean openBeforeChange;
         private String wrong;
 
-        // The window manager, as ActivityTaskManagerService: whether the lock screen is in front, and an exit that waits.
+        // The window manager: the exit that ActivityTaskManagerService holds is its own code, cut out by run.sh.
         private final Deque<Front> fronts = new ArrayDeque<>();
-        private boolean inFront = true;
-        private Front held;
-        private AuthorizedSwitch heldFor;
+        private Front exiting;
+        private final HeldExit windows = new HeldExit(new HeldExit.Am() {
+            @Override
+            public AuthorizedSwitch getAuthorizedSwitchToAwait(boolean covered) {
+                return inFlight.awaited(covered);
+            }
+
+            @Override
+            public AuthorizedSwitch getAuthorizedSwitchInFlight() {
+                return inFlight.get();
+            }
+
+            @Override
+            public void onDecoySwitchApplied(int userId) {
+                inFlight.applied(userId);
+            }
+
+            @Override
+            public void giveUpAuthorizedSwitch(int id) {
+                if (last().made.id() == id) {
+                    last().over = true;
+                }
+                inFlight.giveUp(id, Phone.this::lockForSwitch);
+            }
+        }) {
+            @Override
+            protected void uncovered(boolean hidden) {
+                if (hidden && !wentAway) {
+                    wrong = "the lock screen is hidden without its going-away";
+                }
+                wentAway = !hidden;
+                exit(exiting);
+            }
+        };
+        private boolean wentAway;
         // The request that the lock of a given-up switch takes: an exit from before it shows the wrong user (REB-101).
         private int gaveUpAt = -1;
 
@@ -125,14 +161,9 @@ public final class SwitchOrderWalk {
                     && openedAfter.getOrDefault(foreground, -1) < gaveUpAt) {
                 wrong = "the windows of a user show after the lock of a switch that was given up";
             }
-            inFront = false;
-        }
-
-        private void release() {
-            final Front front = held;
-            held = null;
-            if (front != null) {
-                exit(front);
+            final AuthorizedSwitch running = inFlight.get();
+            if (running != null && running.userId() != foreground && front.opener != foreground) {
+                wrong = "the windows of a user show whom a switch is leaving";
             }
         }
 
@@ -143,8 +174,8 @@ public final class SwitchOrderWalk {
             tells.add(() -> {
                 untold--;
                 toldShowing = showing;
-                if (exitWaited && inFlight.awaited(false) == null) {
-                    release();
+                if (exitWaited) {
+                    windows.releaseKeyguardExitHeldForLock();
                 }
             });
         }
@@ -176,7 +207,11 @@ public final class SwitchOrderWalk {
 
         /** SystemUI has left the lock screen, or shows it. */
         private void uiMoved() {
-            fronts.add(new Front(!left, answered, left && credentialAfter >= 0 ? selected : USER_NULL));
+            final int opener = left && credentialAfter >= 0 ? selected : USER_NULL;
+            if (left) {
+                fronts.add(new Front(false, true, answered, opener));
+            }
+            fronts.add(new Front(!left, false, answered, opener));
             reportFirst();
         }
 
@@ -309,10 +344,7 @@ public final class SwitchOrderWalk {
                     select(current);
                     starting = USER_NULL;
                     reportFirst();
-                    inFlight.applied(foreground);
-                    if (inFlight.awaited(false) == null) {
-                        release();
-                    }
+                    windows.arrives(foreground);
                     if (last.made.userId() == foreground) {
                         last.arrived |= !last.over;
                         last.over = true;
@@ -414,7 +446,7 @@ public final class SwitchOrderWalk {
                     locksOfUi++;
                     order.disconnected();
                     lastFirst = lastSecond = null;
-                    fronts.add(new Front(true, answered, USER_NULL));
+                    fronts.add(new Front(true, false, answered, USER_NULL));
                     return true;
                 case UI_CONNECTS:
                     if (connected) {
@@ -432,7 +464,7 @@ public final class SwitchOrderWalk {
                 case OTHER_USER_ARRIVES: {
                     // The window manager tells of every user that comes to the front, not only of an authorized one.
                     final AuthorizedSwitch before = inFlight.get();
-                    inFlight.applied(OTHER);
+                    windows.arrives(OTHER);
                     if (before != null && !before.equals(inFlight.get())) {
                         wrong = "the arrival of another user ends the switch";
                     }
@@ -443,35 +475,37 @@ public final class SwitchOrderWalk {
                     if (front == null) {
                         return false;
                     }
-                    if (front.showing) {
-                        held = null;
-                        inFront = true;
-                    } else if (inFront) {
-                        final AuthorizedSwitch awaited = inFlight.awaited(false);
-                        if (awaited == null) {
-                            exit(front);
-                        } else {
-                            heldFor = held == null ? awaited : heldFor;
-                            held = front;
-                        }
+                    // SystemUI starts the going-away once, and hides the lock screen in a call of its own after it.
+                    if (!front.showing) {
+                        exiting = front;
+                    }
+                    if (front.goesAway && windows.isInFront()) {
+                        windows.keyguardGoingAway(0);
+                    } else if (!front.goesAway) {
+                        windows.shows(front.showing);
                     }
                     return true;
                 }
-                case HOLD_RUNS_OUT: {
-                    if (held == null) {
+                case HOLD_RUNS_OUT:
+                    if (!windows.runsOut()) {
                         return false;
                     }
-                    final AuthorizedSwitch newer = inFlight.get();
-                    if (newer != null && newer.id() != heldFor.id()) {
-                        heldFor = newer;
-                        return true;
+                    if (!windows.holds() && !last.over) {
+                        wrong = "a switch goes on although its exit was dropped";
                     }
-                    held = null;
-                    if (last.made.equals(heldFor)) {
-                        last.over = true;
-                    }
-                    inFlight.giveUp(heldFor.id(), this::lockForSwitch);
+                    // The going-away was dropped, and the hide of that exit can still come, before the lock.
+                    wentAway |= !windows.holds();
                     return true;
+                case SETTLE: {
+                    // Everything that is under way is carried out; no new event.
+                    boolean moved = false;
+                    for (boolean again = true; again && wrong == null; moved |= again) {
+                        again = false;
+                        for (Op next : UNDER_WAY) {
+                            again |= (next != Op.TELL || untold > 0) && step(next);
+                        }
+                    }
+                    return moved;
                 }
                 default:
                     throw new AssertionError(op);
@@ -514,10 +548,10 @@ public final class SwitchOrderWalk {
                     && openedAfter.getOrDefault(foreground, -1) >= needed) {
                 return "an open user keeps counting as locked";
             }
-            if (quiet && fronts.isEmpty() && held == null && left && unlocked && inFront) {
+            if (quiet && fronts.isEmpty() && !windows.holds() && left && unlocked && windows.isInFront()) {
                 return "the lock screen stays in front although SystemUI has left it";
             }
-            if (quiet && held != null && !order.isShowing()) {
+            if (quiet && windows.holds() && !order.isShowing()) {
                 return "an exit waits for a lock that is carried out";
             }
             return null;
