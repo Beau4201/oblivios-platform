@@ -1,0 +1,667 @@
+From 92d6461eca0522d22b0dadb94aa088ec66c51ef0 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Tue, 29 Dec 2026 17:24:48 +0100
+Subject: [PATCH] fix: give each selection of an active device its own mark
+ (REB-157, ADR-372)
+
+setActiveDevice runs on Binder threads, so two selections can cross each other and a report of the ears. They
+shared one mark per address. A selection that failed took away the mark of another one, one that crossed another
+ended a choice that was made later, and a choice that an in-ear report had ended came back. Each selection has an
+object of its own now. It knows on which profile it was the last to be done and whether the pods were put in or
+went since it began, and it changes the choices only at its end, by that.
+
+Consumers: the caller of setActiveDevice of this class is AdapterService.setActiveDevice, for setActiveDevice and
+removeActiveDevice of AdapterServiceBinder; the answer and the order of the profile calls are as before. The
+methods of that name of A2dpService (removeActiveDevice, setSilenceMode, connectionStateChanged) and
+HeadsetService (connect, startVoiceRecognition, dialOutgoingCall, setSilenceMode,
+startVoiceRecognitionByHeadset, onConnectionStateChangedFromStateMachine) are their own and are called from
+here, by setA2dpActiveDevice, setHfpActiveDevice, setHearingAidActiveDevice and setLeAudioActiveDevice too.
+isAirPodsManuallySelected is read by AdapterService.setAirPodsAudioRoute, which refuses a route-away as before.
+markConnectReleased is called by routeAirPodsBackOnHandler, forget by forgetAirPodsRoute and the disconnects of
+A2DP and HFP, clear by resetState: each ends a selection that runs.
+Same pattern: startManualSelect, confirmManualSelect, dropManualOverride and clearManualOverrideExcept of
+AirPodsRouteTracker are replaced by one call at the start and one at the end.
+Doors: setActiveDevice alone makes a choice; onBluetoothStateChange, profileConnectionStateChanged and
+profileActiveDeviceChanged end one through forget and clear.
+Kept: mSelecting holds a selection from its first to its last line, also when a profile call throws; in memory
+only, under the lock of the tracker.
+Failures: nothing activated changes no choice.
+States: the same device twice, two devices, a device and no device, an in-ear report, a disconnect or a first
+connection of the second profile meanwhile. A device whose connection the class has not handled when the
+selection ends is still no choice (AIR-AUD-23).
+Tests: DeviceManagerWalk of the package with selections that cross; AirPodsRouteTrackerTest follows the calls and
+has new cases, run on the host with JUnit, not in the module.
+---
+ .../btservice/ActiveDeviceManager.java        | 148 +++++++++++-------
+ .../btservice/AirPodsRouteTracker.java        | 125 +++++++++++----
+ .../btservice/AirPodsRouteTrackerTest.java    | 100 +++++++++---
+ 3 files changed, 262 insertions(+), 111 deletions(-)
+
+diff --git a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
+index 6bbc353..3f3d3ea 100644
+--- a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
++++ b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
+@@ -212,6 +212,56 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+      *     {@link BluetoothAdapter#ACTIVE_DEVICE_ALL}
+      */
+     public boolean setActiveDevice(BluetoothDevice device, int profiles) {
++        // ObliviOS (ADR-372): a selection ends an earlier one and an ear-gate hold only when it has
++        // activated something, so that is asked at its end (REB-138, REB-157).
++        final AirPodsRouteTracker.Selection selection = startAirPodsSelection(device);
++        try {
++            return setActiveDevice(device, profiles, selection);
++        } finally {
++            finishAirPodsSelection(device, selection);
++        }
++    }
++
++    private AirPodsRouteTracker.Selection startAirPodsSelection(BluetoothDevice device) {
++        final var selection =
++                new AirPodsRouteTracker.Selection(device == null ? null : device.getAddress());
++        if (device != null) {
++            synchronized (mLock) {
++                cancelAirPodsConnectGateTimeoutLocked(device.getAddress());
++            }
++        }
++        mAirPodsRoute.startManualSelect(selection);
++        return selection;
++    }
++
++    private void finishAirPodsSelection(
++            BluetoothDevice device, AirPodsRouteTracker.Selection selection) {
++        if (device == null) {
++            mAirPodsRoute.finishManualSelect(selection, /* tracked= */ false);
++            return;
++        }
++        final String address = device.getAddress();
++        // A route-away that comes between the look and the unwatch would lose its watch.
++        synchronized (mAirPodsRouteChangeLock) {
++            final boolean routeCleared;
++            synchronized (mLock) {
++                mAirPodsRoute.finishManualSelect(
++                        selection,
++                        mA2dpConnectedDevices.contains(device)
++                                || mHfpConnectedDevices.contains(device));
++                if (mAirPodsRoute.isHeldAtConnect(address)) {
++                    scheduleAirPodsConnectGateTimeoutLocked(device);
++                }
++                routeCleared = !mAirPodsRoute.isHeldOrAway(address);
++            }
++            if (routeCleared) {
++                mAdapterService.unwatchAirPodsRoute(address);
++            }
++        }
++    }
++
++    private boolean setActiveDevice(
++            BluetoothDevice device, int profiles, AirPodsRouteTracker.Selection selection) {
+         mEventLogger.logi(
+                 TAG,
+                 ("[API call] setActiveDevice: " + device + ", profiles=")
+@@ -260,23 +310,10 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+                                 || leAudio.get().getConnectionPolicy(device)
+                                         == CONNECTION_POLICY_ALLOWED);
+         final var hearingAid = mAdapterService.getProfileManager().getHearingAid();
+-        // ObliviOS (ADR-372): a selection ends an earlier one and an ear-gate hold only when it has
+-        // activated something (REB-138, REB-159).
+-        boolean otherActivated = false;
+-        boolean newOverride = false;
+         synchronized (mLock) {
+             if (Flags.admSuspendFallbackDuringChange()) {
+                 mPendingActiveDevice = device;
+             }
+-            if (device != null) {
+-                String address = device.getAddress();
+-                cancelAirPodsConnectGateTimeoutLocked(address);
+-                // Only A2DP and headset disconnects forget an address again.
+-                if (mA2dpConnectedDevices.contains(device)
+-                        || mHfpConnectedDevices.contains(device)) {
+-                    newOverride = mAirPodsRoute.startManualSelect(address);
+-                }
+-            }
+         }
+ 
+         if (leAudioSupported) {
+@@ -296,7 +333,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+                         setA2dpActiveDevice(null, /* stopAudio= */ false);
+                         setHearingAidActiveDevice(null, /* stopAudio= */ false);
+                         setHfpActiveDevice(null);
+-                        otherActivated |= setLeAudioActiveDevice(device, /* stopAudio= */ false);
++                        if (setLeAudioActiveDevice(device, /* stopAudio= */ false)) {
++                            mAirPodsRoute.selectedOther(selection);
++                        }
+                     } else {
+                         /* We want to deactivate other profiles, to avoid potential races in
+                          * the controller. However, HFP cannot be cleared here yet, because
+@@ -313,7 +352,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+                                         || hearingAid.get().getActiveDevices().get(1) != null)) {
+                             hearingAid.get().removeActiveDevice(false);
+                         }
+-                        otherActivated |= leAudio.get().setActiveDevice(device);
++                        if (leAudio.get().setActiveDevice(device)) {
++                            mAirPodsRoute.selectedOther(selection);
++                        }
+                     }
+                 }
+             } else {
+@@ -330,25 +371,30 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+                 } else {
+                     if (Flags.admUseSetActiveDeviceHelpers()) {
+                         setA2dpActiveDevice(null, /* stopAudio= */ false);
+-                        otherActivated |= setLeAudioActiveDevice(device, /* stopAudio= */ false);
++                        if (setLeAudioActiveDevice(device, /* stopAudio= */ false)) {
++                            mAirPodsRoute.selectedOther(selection);
++                        }
+                     } else {
+                         if (a2dp.isPresent() && a2dp.get().getActiveDevice() != null) {
+                             // TODO:  b/312396770
+                             a2dp.get().removeActiveDevice(false);
+                         }
+-                        otherActivated |= leAudio.get().setActiveDevice(device);
++                        if (leAudio.get().setActiveDevice(device)) {
++                            mAirPodsRoute.selectedOther(selection);
++                        }
+                     }
+                 }
+             }
+         }
+ 
+         // Order matters, some devices do not accept A2DP connection before HFP connection
+-        boolean activated = false;
+         if (setHeadset && hfpSupported) {
+             Log.i(TAG, "setActiveDevice: Setting active Headset " + device);
+             if (Flags.admUseSetActiveDeviceHelpers()) {
+                 synchronized (mAirPodsRouteChangeLock) {
+-                    activated |= setHfpActiveDevice(device);
++                    if (setHfpActiveDevice(device)) {
++                        mAirPodsRoute.selectedHfp(selection);
++                    }
+                 }
+                 if (device != null) {
+                     setLeAudioActiveDevice(null, /* stopAudio= */ false);
+@@ -356,7 +402,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+                 }
+             } else {
+                 synchronized (mAirPodsRouteChangeLock) {
+-                    activated |= headset.get().setActiveDevice(device);
++                    if (headset.get().setActiveDevice(device)) {
++                        mAirPodsRoute.selectedHfp(selection);
++                    }
+                 }
+             }
+         }
+@@ -365,10 +413,10 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+             Log.i(TAG, "setActiveDevice: Setting active A2dp device " + device);
+             if (device == null) {
+                 synchronized (mAirPodsRouteChangeLock) {
+-                    if (Flags.admUseSetActiveDeviceHelpers()) {
+-                        setA2dpActiveDevice(null, /* stopAudio= */ false);
+-                    } else {
+-                        a2dp.get().removeActiveDevice(false);
++                    if (Flags.admUseSetActiveDeviceHelpers()
++                            ? setA2dpActiveDevice(null, /* stopAudio= */ false)
++                            : a2dp.get().removeActiveDevice(false)) {
++                        mAirPodsRoute.selectedA2dp(selection);
+                     }
+                 }
+             } else {
+@@ -380,7 +428,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+                     setLeAudioActiveDevice(null, /* stopAudio= */ false);
+                     setHearingAidActiveDevice(null, /* stopAudio= */ false);
+                     synchronized (mAirPodsRouteChangeLock) {
+-                        activated |= setA2dpActiveDevice(device, /* stopAudio= */ false);
++                        if (setA2dpActiveDevice(device, /* stopAudio= */ false)) {
++                            mAirPodsRoute.selectedA2dp(selection);
++                        }
+                     }
+                 } else {
+                     if (leAudio.isPresent()) {
+@@ -391,32 +441,10 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+                         }
+                     }
+                     synchronized (mAirPodsRouteChangeLock) {
+-                        activated |= a2dp.get().setActiveDevice(device);
+-                    }
+-                }
+-            }
+-        }
+-        if (device != null) {
+-            final String address = device.getAddress();
+-            // A route-away that comes between the look and the unwatch would lose its watch.
+-            synchronized (mAirPodsRouteChangeLock) {
+-                final boolean routeCleared;
+-                synchronized (mLock) {
+-                    if (activated) {
+-                        mAirPodsRoute.clearManualOverrideExcept(address);
+-                        mAirPodsRoute.confirmManualSelect(address);
+-                    } else {
+-                        if (newOverride) {
+-                            mAirPodsRoute.dropManualOverride(address);
+-                        }
+-                        if (mAirPodsRoute.isHeldAtConnect(address)) {
+-                            scheduleAirPodsConnectGateTimeoutLocked(device);
++                        if (a2dp.get().setActiveDevice(device)) {
++                            mAirPodsRoute.selectedA2dp(selection);
+                         }
+                     }
+-                    routeCleared = !mAirPodsRoute.isHeldOrAway(address);
+-                }
+-                if (routeCleared) {
+-                    mAdapterService.unwatchAirPodsRoute(address);
+                 }
+             }
+         }
+@@ -426,8 +454,11 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+                     || hearingAid.get().getConnectionPolicy(device) == CONNECTION_POLICY_ALLOWED) {
+                 Log.i(TAG, "setActiveDevice: Setting active Hearing Aid " + device);
+                 if (Flags.admUseSetActiveDeviceHelpers()) {
+-                    otherActivated |= setHearingAidActiveDevice(device, /* stopAudio= */ false);
++                    final boolean done = setHearingAidActiveDevice(device, /* stopAudio= */ false);
+                     if (device != null) {
++                        if (done) {
++                            mAirPodsRoute.selectedOther(selection);
++                        }
+                         setLeAudioActiveDevice(null, /* stopAudio= */ false);
+                         setA2dpActiveDevice(null, /* stopAudio= */ false);
+                         setHfpActiveDevice(null);
+@@ -435,15 +466,12 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+                 } else {
+                     if (device == null) {
+                         hearingAid.get().removeActiveDevice(false);
+-                    } else {
+-                        otherActivated |= hearingAid.get().setActiveDevice(device);
++                    } else if (hearingAid.get().setActiveDevice(device)) {
++                        mAirPodsRoute.selectedOther(selection);
+                     }
+                 }
+             }
+         }
+-        if (device == null || otherActivated) {
+-            mAirPodsRoute.clearManualOverrideExcept(device == null ? null : device.getAddress());
+-        }
+ 
+         return true;
+     }
+@@ -1956,7 +1984,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+     private boolean maybeGateAirPodsConnectLocked(
+             BluetoothDevice device, boolean a2dp, boolean airPodsCandidate) {
+         final String address = device.getAddress();
+-        if (mAirPodsRoute.isManualOverride(address)) {
++        if (mAirPodsRoute.isSelectedOrSelecting(address)) {
+             return false;
+         }
+         if (mAirPodsRoute.isHeldOrAway(address)) {
+@@ -2102,7 +2130,8 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+         final boolean removeHfp;
+         synchronized (mLock) {
+             // Manual Output Switcher selection overrides auto-route-away until inEar >= 1 or disconnect.
+-            if (mAirPodsRoute.isManualOverride(address)) {
++            // One that runs has begun its profile calls or waits for this change to end.
++            if (mAirPodsRoute.isSelectedOrSelecting(address)) {
+                 return false;
+             }
+             cancelAirPodsConnectGateTimeoutLocked(address);
+@@ -2122,7 +2151,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+         boolean removedA2dp = removeA2dp && a2dpOk;
+         boolean removedHfp = removeHfp && hfpOk;
+         synchronized (mLock) {
+-            if (mAirPodsRoute.isManualOverride(address)) {
++            if (mAirPodsRoute.isSelectedOrSelecting(address)) {
+                 return false;
+             }
+             if (removedA2dp || removedHfp) {
+@@ -2224,8 +2253,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+         return mAirPodsRoute.isGated(device.getAddress());
+     }
+ 
++    /** Whether a selection of the owner, done or running, refuses a route-away. */
+     boolean isAirPodsManuallySelected(String address) {
+-        return mAirPodsRoute.isManualOverride(address);
++        return mAirPodsRoute.isSelectedOrSelecting(address);
+     }
+ 
+     boolean isAirPodsDucked(String address) {
+diff --git a/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java b/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java
+index 7452227..40e49d0 100644
+--- a/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java
++++ b/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java
+@@ -64,6 +64,28 @@ final class AirPodsRouteTracker {
+     @GuardedBy("mLock")
+     private final Set<String> mManualOverride = new HashSet<>();
+ 
++    /**
++     * One call of setActiveDevice, for a device or for none, and where it is the last one to have
++     * done what it was asked. Two can run at once (REB-157). The fields are guarded by the tracker.
++     */
++    static final class Selection {
++        private final String mAddress;
++        private boolean mA2dp;
++        private boolean mHfp;
++        private boolean mOther;
++
++        /** The pods were put in, or the device went, since it began. */
++        private boolean mEnded;
++
++        Selection(String address) {
++            mAddress = address;
++        }
++    }
++
++    /** Selections that are running, also one that makes no override any more: it still activates. */
++    @GuardedBy("mLock")
++    private final Set<Selection> mSelecting = new HashSet<>();
++
+     /**
+      * Records and returns what must be removed now: exactly the profiles on which this address is
+      * the active device. A profile removed by an earlier call stays in the record.
+@@ -138,56 +160,77 @@ final class AirPodsRouteTracker {
+             mHeldAtConnect.remove(address);
+             mAwayIntent.remove(address);
+             mManualOverride.remove(address);
++            endSelectingLocked(address);
+             mConnectReleased.add(address);
+         }
+     }
+ 
+     /**
+-     * The user selects {@code address} via Output Switcher / setActiveDevice. From here on the
+-     * selection goes before an ear-gate hold; the record of that hold stays until {@link
+-     * #confirmManualSelect}, as an activation that fails ends nothing (REB-138).
+-     *
+-     * @return whether the address was not selected already; then {@link #dropManualOverride} takes
+-     *     it back when nothing was activated
++     * The user selects a device via Output Switcher / setActiveDevice. While it runs it goes before
++     * an ear-gate hold; what it ends is ended in {@link #finishManualSelect}.
+      */
+-    boolean startManualSelect(String address) {
++    void startManualSelect(Selection selection) {
+         synchronized (mLock) {
+-            return mManualOverride.add(address);
++            mSelecting.add(selection);
+         }
+     }
+ 
+-    /**
+-     * The selected device plays: drops any ear-gate hold and overrides auto-route-away until inEar
+-     * >= 1, disconnect, unbond, or another device selection. One of those can have come since the
+-     * selection began, and has ended it then.
+-     */
+-    void confirmManualSelect(String address) {
++    /** A2DP does now what {@code selection} asks, and no longer what another one asked. */
++    void selectedA2dp(Selection selection) {
+         synchronized (mLock) {
+-            if (!mManualOverride.contains(address)) {
+-                return;
+-            }
+-            mRemoved.remove(address);
+-            mHeldAtConnect.remove(address);
+-            mAwayIntent.remove(address);
+-            mConnectReleased.add(address);
++            mSelecting.forEach(s -> s.mA2dp = s.mOther = false);
++            selection.mA2dp = true;
+         }
+     }
+ 
+-    /** A selection that activated no classic profile overrides nothing. */
+-    void dropManualOverride(String address) {
++    /** The same for HFP. */
++    void selectedHfp(Selection selection) {
+         synchronized (mLock) {
+-            mManualOverride.remove(address);
++            mSelecting.forEach(s -> s.mHfp = s.mOther = false);
++            selection.mHfp = true;
+         }
+     }
+ 
+-    /** Clears manual override on every address other than {@code keepAddress} (or all if null). */
+-    void clearManualOverrideExcept(String keepAddress) {
++    /** The same for LE Audio or a hearing aid, which takes the place of both classic profiles. */
++    void selectedOther(Selection selection) {
+         synchronized (mLock) {
+-            if (keepAddress == null) {
+-                mManualOverride.clear();
+-            } else {
+-                mManualOverride.removeIf(addr -> !addr.equals(keepAddress));
++            mSelecting.forEach(s -> s.mA2dp = s.mHfp = s.mOther = false);
++            selection.mOther = true;
++        }
++    }
++
++    /**
++     * The selection has made its calls. One that did nothing, or whose place another one has taken,
++     * changes nothing. Else it ends the selection of every other device. A device that plays on a
++     * classic profile then drops its ear-gate hold and overrides auto-route-away until inEar >= 1,
++     * disconnect, unbond, or another device selection. One of the first three can have come since
++     * the selection began: it overrides nothing then, but what an inEar could not give back plays
++     * now.
++     *
++     * @param tracked whether a disconnect will forget the address again: only of A2DP and headset
++     */
++    void finishManualSelect(Selection selection, boolean tracked) {
++        synchronized (mLock) {
++            mSelecting.remove(selection);
++            final String address = selection.mAddress;
++            final boolean classic = selection.mA2dp || selection.mHfp;
++            if (classic || selection.mOther) {
++                mManualOverride.removeIf(a -> !a.equals(address));
+             }
++            if (address == null || !classic || !tracked) {
++                return;
++            }
++            if (selection.mEnded) {
++                if (mConnectReleased.contains(address)) {
++                    mRemoved.remove(address);
++                }
++                return;
++            }
++            mManualOverride.add(address);
++            mRemoved.remove(address);
++            mHeldAtConnect.remove(address);
++            mAwayIntent.remove(address);
++            mConnectReleased.add(address);
+         }
+     }
+ 
+@@ -209,7 +252,15 @@ final class AirPodsRouteTracker {
+     /** Whether {@code address} may not become active by itself now. */
+     boolean isGated(String address) {
+         synchronized (mLock) {
+-            return !mManualOverride.contains(address) && isHeldOrAway(address);
++            return !isSelectedOrSelecting(address) && isHeldOrAway(address);
++        }
++    }
++
++    /** Whether {@code address} is selected or being selected, so that no route-away may begin. */
++    boolean isSelectedOrSelecting(String address) {
++        synchronized (mLock) {
++            return mManualOverride.contains(address)
++                    || mSelecting.stream().anyMatch(s -> address.equals(s.mAddress));
+         }
+     }
+ 
+@@ -293,6 +344,7 @@ final class AirPodsRouteTracker {
+             mAwayIntent.remove(address);
+             mConnectReleased.remove(address);
+             mManualOverride.remove(address);
++            endSelectingLocked(address);
+         }
+     }
+ 
+@@ -303,6 +355,17 @@ final class AirPodsRouteTracker {
+             mAwayIntent.clear();
+             mConnectReleased.clear();
+             mManualOverride.clear();
++            mSelecting.forEach(s -> s.mEnded = true);
++        }
++    }
++
++    /** A selection of {@code address} that runs makes no override any more. */
++    @GuardedBy("mLock")
++    private void endSelectingLocked(String address) {
++        for (Selection s : mSelecting) {
++            if (address.equals(s.mAddress)) {
++                s.mEnded = true;
++            }
+         }
+     }
+ 
+diff --git a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
+index f8dfd95..dd89864 100644
+--- a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
++++ b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
+@@ -194,17 +194,30 @@ public class AirPodsRouteTrackerTest {
+         assertChange(mTracker.back(A, true, true), true, false);
+     }
+ 
++    private AirPodsRouteTracker.Selection start(String address) {
++        final var selection = new AirPodsRouteTracker.Selection(address);
++        mTracker.startManualSelect(selection);
++        return selection;
++    }
++
++    private void select(String address) {
++        final var selection = start(address);
++        mTracker.selectedA2dp(selection);
++        mTracker.finishManualSelect(selection, /* tracked= */ true);
++    }
++
+     @Test
+     public void manualSelect_clearsHoldAndBlocksAwayUntilReleasedOrOtherSelected() {
+         mTracker.holdConnectA2dp(A);
+         mTracker.holdConnectHfp(A);
+         mTracker.confirmAway(A);
+ 
+-        assertThat(mTracker.startManualSelect(A)).isTrue();
+-        assertThat(mTracker.isManualOverride(A)).isTrue();
++        final var selection = start(A);
++        assertThat(mTracker.isSelectedOrSelecting(A)).isTrue();
++        assertThat(mTracker.isManualOverride(A)).isFalse();
+         assertThat(mTracker.isGated(A)).isFalse();
+-        assertThat(mTracker.isHeldOrAway(A)).isTrue();
+-        mTracker.confirmManualSelect(A);
++        mTracker.selectedHfp(selection);
++        mTracker.finishManualSelect(selection, /* tracked= */ true);
+         assertThat(mTracker.isManualOverride(A)).isTrue();
+         assertThat(mTracker.isConnectReleased(A)).isTrue();
+         assertThat(mTracker.isHeldOrAway(A)).isFalse();
+@@ -212,13 +225,15 @@ public class AirPodsRouteTrackerTest {
+ 
+         // Putting a pod in ear (markConnectReleased) clears manual override so a later removal works.
+         mTracker.markConnectReleased(A);
+-        assertThat(mTracker.isManualOverride(A)).isFalse();
++        assertThat(mTracker.isSelectedOrSelecting(A)).isFalse();
+ 
+-        // Selecting another device also clears manual override on A.
+-        mTracker.startManualSelect(A);
+-        mTracker.confirmManualSelect(A);
++        // Selecting another device, or none, also clears manual override on A.
++        select(A);
+         assertThat(mTracker.isManualOverride(A)).isTrue();
+-        mTracker.clearManualOverrideExcept(B);
++        select(B);
++        assertThat(mTracker.isManualOverride(A)).isFalse();
++        select(A);
++        select(null);
+         assertThat(mTracker.isManualOverride(A)).isFalse();
+     }
+ 
+@@ -227,41 +242,84 @@ public class AirPodsRouteTrackerTest {
+         mTracker.away(A, true, true);
+         mTracker.confirmAway(A);
+ 
+-        assertThat(mTracker.startManualSelect(A)).isTrue();
+-        mTracker.dropManualOverride(A);
++        mTracker.finishManualSelect(start(A), /* tracked= */ true);
+ 
+         assertThat(mTracker.isGated(A)).isTrue();
+-        assertThat(mTracker.isManualOverride(A)).isFalse();
++        assertThat(mTracker.isSelectedOrSelecting(A)).isFalse();
+         assertThat(mTracker.isConnectReleased(A)).isFalse();
+         assertChange(mTracker.planBack(A, true, true), true, true);
+     }
+ 
++    @Test
++    public void manualSelect_ofAnotherDeviceThatActivatesNothingKeepsTheOverride() {
++        select(A);
++
++        mTracker.finishManualSelect(start(B), /* tracked= */ false);
++
++        assertThat(mTracker.isManualOverride(A)).isTrue();
++    }
++
++    @Test
++    public void manualSelect_ofAnLeDeviceOrHearingAidEndsTheOverrideAndLeavesNoRecord() {
++        select(A);
++
++        final var selection = start(B);
++        mTracker.selectedOther(selection);
++        mTracker.finishManualSelect(selection, /* tracked= */ false);
++
++        assertThat(mTracker.isManualOverride(A)).isFalse();
++        assertThat(mTracker.isSelectedOrSelecting(B)).isFalse();
++        assertThat(mTracker.isConnectReleased(B)).isFalse();
++    }
++
+     @Test
+     public void manualSelect_thatAnInEarEndsMeanwhileIsNoOverride() {
+         mTracker.away(A, true, false);
+-        mTracker.startManualSelect(A);
++        final var selection = start(A);
+         mTracker.markConnectReleased(A);
++        mTracker.selectedA2dp(selection);
+ 
+-        mTracker.confirmManualSelect(A);
++        mTracker.finishManualSelect(selection, /* tracked= */ true);
+ 
+         assertThat(mTracker.isManualOverride(A)).isFalse();
+-        assertChange(mTracker.planBack(A, true, true), true, false);
++        // What the inEar could not give back plays now.
++        assertThat(mTracker.isHeldOrAway(A)).isFalse();
+     }
+ 
+     @Test
+-    public void manualSelect_ofADeviceThatIsNotTrackedLeavesNoRecord() {
+-        // An LE Audio device or a hearing aid: no disconnect forgets its address again.
+-        mTracker.confirmManualSelect(B);
++    public void manualSelect_thatFailsLeavesAnotherOneOfTheSameDevice() {
++        final var first = start(A);
++        final var second = start(A);
++        mTracker.selectedA2dp(second);
++        mTracker.finishManualSelect(first, /* tracked= */ true);
++        assertThat(mTracker.isSelectedOrSelecting(A)).isTrue();
++        mTracker.finishManualSelect(second, /* tracked= */ true);
++        assertThat(mTracker.isManualOverride(A)).isTrue();
++    }
+ 
+-        assertThat(mTracker.isManualOverride(B)).isFalse();
+-        assertThat(mTracker.isConnectReleased(B)).isFalse();
++    @Test
++    public void manualSelect_thatAnotherOneOvertakesChangesNothing() {
++        final var first = start(A);
++        mTracker.selectedHfp(first);
++        mTracker.selectedA2dp(first);
++        final var second = start(B);
++        mTracker.selectedHfp(second);
++        mTracker.selectedA2dp(second);
++        mTracker.finishManualSelect(second, /* tracked= */ true);
++
++        mTracker.finishManualSelect(first, /* tracked= */ true);
++
++        assertThat(mTracker.isManualOverride(A)).isFalse();
++        assertThat(mTracker.isManualOverride(B)).isTrue();
+     }
+ 
+     @Test
+     public void forget_clearsAllConnectGateAndOverrideFlags() {
+         mTracker.holdConnectA2dp(A);
+-        mTracker.startManualSelect(A);
++        final var selection = start(A);
++        mTracker.selectedA2dp(selection);
+         mTracker.forget(A);
++        mTracker.finishManualSelect(selection, /* tracked= */ true);
+         assertThat(mTracker.isHeldAtConnect(A)).isFalse();
+         assertThat(mTracker.isHeldOrAway(A)).isFalse();
+         assertThat(mTracker.isConnectReleased(A)).isFalse();
+-- 
+2.47.3
+

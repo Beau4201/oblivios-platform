@@ -1,0 +1,168 @@
+From b9cf22202feb8ea34ebd293b5613eb23d8e66573 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Tue, 29 Dec 2026 17:25:15 +0100
+Subject: [PATCH] fix: keep the ear gate closed while a selection of the
+ AirPods can still fail (REB-158, ADR-372)
+
+While a selection ran the gate counted as open. A profile that connected, or the switch of the second profile,
+then started on pods that are out of the ears, and stayed when the selection failed. A running selection opens
+nothing any more. When it is done, the profile that the gate held meanwhile follows it on the handler.
+
+Consumers: isGated is read by isAirPodsGated (AdapterService, for getFallbackDevice of A2dpService and
+getFallbackCandidates of HeadsetService), the timers of handleA2dpConnected and handleHfpConnected, handleA2dpActiveDeviceChanged and
+handleHfpActiveDeviceChanged; maybeGateAirPodsConnectLocked asks for a finished choice.
+routeAirPodsAwayOnHandler still refuses while a selection runs, and records what it has removed when one began
+meanwhile: that one waits for the same lock and drops the record when it is done.
+Same pattern: every reader of the gate is listed above; no other class reads the tracker.
+Doors: profileConnectionStateChanged, profileActiveDeviceChanged, setActiveDevice; onBluetoothStateChange resets.
+Kept: no field. Those of the commit before (mSelecting; mAddress, mA2dp, mHfp, mOther and mEnded of a selection)
+live for one call and are guarded by the lock of the tracker; its forget comes from handleA2dpDisconnected,
+handleHfpDisconnected and forgetAirPodsRoute. The new message to the handler looks at the gate again before it does anything.
+Failures: a selection that fails leaves the hold and starts its time limit again; before start there is
+no handler and nothing follows.
+States: held at connect, away, released, chosen; for the music, the calls or both.
+Tests: DeviceManagerWalk of the package on the real classes; AirPodsRouteTrackerTest on the host with JUnit.
+---
+ .../btservice/ActiveDeviceManager.java        | 40 +++++++++++++++++--
+ .../btservice/AirPodsRouteTracker.java        | 14 ++++---
+ .../btservice/AirPodsRouteTrackerTest.java    |  3 +-
+ 3 files changed, 47 insertions(+), 10 deletions(-)
+
+diff --git a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
+index 3f3d3ea..d402ea4 100644
+--- a/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
++++ b/android/app/src/com/android/bluetooth/btservice/ActiveDeviceManager.java
+@@ -244,7 +244,9 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+         // A route-away that comes between the look and the unwatch would lose its watch.
+         synchronized (mAirPodsRouteChangeLock) {
+             final boolean routeCleared;
++            final boolean follow;
+             synchronized (mLock) {
++                final boolean gated = mAirPodsRoute.isGated(address);
+                 mAirPodsRoute.finishManualSelect(
+                         selection,
+                         mA2dpConnectedDevices.contains(device)
+@@ -252,11 +254,42 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+                 if (mAirPodsRoute.isHeldAtConnect(address)) {
+                     scheduleAirPodsConnectGateTimeoutLocked(device);
+                 }
++                follow = gated && !mAirPodsRoute.isGated(address);
+                 routeCleared = !mAirPodsRoute.isHeldOrAway(address);
+             }
+             if (routeCleared) {
+                 mAdapterService.unwatchAirPodsRoute(address);
+             }
++            if (follow && mHandler != null) {
++                mHandler.post(() -> followAirPodsSelection(device));
++            }
++        }
++    }
++
++    /**
++     * The ear gate held the other classic profile while the selection ran, as it could still fail:
++     * its connect, or the switch that follows a device that becomes active. That is done now.
++     */
++    private void followAirPodsSelection(BluetoothDevice device) {
++        synchronized (mLock) {
++            if (mAirPodsRoute.isGated(device.getAddress())) {
++                return;
++            }
++            final boolean a2dpActive = Objects.equals(mA2dpActiveDevice, device);
++            final boolean hfpActive = Objects.equals(mHfpActiveDevice, device);
++            if (a2dpActive
++                    && !hfpActive
++                    && mHfpConnectedDevices.contains(device)
++                    && mAdapterService.getProfileConnectionPolicy(device, BluetoothProfile.HEADSET)
++                            == CONNECTION_POLICY_ALLOWED) {
++                setHfpActiveDevice(device);
++            } else if (hfpActive
++                    && !a2dpActive
++                    && mA2dpConnectedDevices.contains(device)
++                    && mAdapterService.getProfileConnectionPolicy(device, BluetoothProfile.A2DP)
++                            == CONNECTION_POLICY_ALLOWED) {
++                setA2dpActiveDevice(device, /* stopAudio= */ true);
++            }
+         }
+     }
+ 
+@@ -1984,7 +2017,7 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+     private boolean maybeGateAirPodsConnectLocked(
+             BluetoothDevice device, boolean a2dp, boolean airPodsCandidate) {
+         final String address = device.getAddress();
+-        if (mAirPodsRoute.isSelectedOrSelecting(address)) {
++        if (mAirPodsRoute.isManualOverride(address)) {
+             return false;
+         }
+         if (mAirPodsRoute.isHeldOrAway(address)) {
+@@ -2151,9 +2184,8 @@ public class ActiveDeviceManager implements AdapterService.BluetoothStateCallbac
+         boolean removedA2dp = removeA2dp && a2dpOk;
+         boolean removedHfp = removeHfp && hfpOk;
+         synchronized (mLock) {
+-            if (mAirPodsRoute.isSelectedOrSelecting(address)) {
+-                return false;
+-            }
++            // Recorded also when a selection has begun meanwhile, which can fail. One that succeeds
++            // is confirmed after this change, under the same lock, and drops the record.
+             if (removedA2dp || removedHfp) {
+                 boolean recordA2dp = removedA2dp && mA2dpConnectedDevices.contains(device);
+                 boolean recordHfp = removedHfp && mHfpConnectedDevices.contains(device);
+diff --git a/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java b/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java
+index 40e49d0..eb76099 100644
+--- a/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java
++++ b/android/app/src/com/android/bluetooth/btservice/AirPodsRouteTracker.java
+@@ -166,8 +166,9 @@ final class AirPodsRouteTracker {
+     }
+ 
+     /**
+-     * The user selects a device via Output Switcher / setActiveDevice. While it runs it goes before
+-     * an ear-gate hold; what it ends is ended in {@link #finishManualSelect}.
++     * The user selects a device via Output Switcher / setActiveDevice. It overrides nothing before
++     * {@link #finishManualSelect}: until then the ear gate holds what connects, and the selection
++     * only keeps a route-away from coming between its profile calls.
+      */
+     void startManualSelect(Selection selection) {
+         synchronized (mLock) {
+@@ -240,7 +241,7 @@ final class AirPodsRouteTracker {
+         }
+     }
+ 
+-    /** Whether there is a record of a hold, also while a selection goes before it. */
++    /** Whether there is a record of a hold. */
+     boolean isHeldOrAway(String address) {
+         synchronized (mLock) {
+             return mRemoved.containsKey(address)
+@@ -249,10 +250,13 @@ final class AirPodsRouteTracker {
+         }
+     }
+ 
+-    /** Whether {@code address} may not become active by itself now. */
++    /**
++     * Whether {@code address} may not become active by itself now. A selection that is running does
++     * not count: it can still fail (REB-158).
++     */
+     boolean isGated(String address) {
+         synchronized (mLock) {
+-            return !isSelectedOrSelecting(address) && isHeldOrAway(address);
++            return !mManualOverride.contains(address) && isHeldOrAway(address);
+         }
+     }
+ 
+diff --git a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
+index dd89864..e58c123 100644
+--- a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
++++ b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
+@@ -213,9 +213,10 @@ public class AirPodsRouteTrackerTest {
+         mTracker.confirmAway(A);
+ 
+         final var selection = start(A);
++        // It can still fail: only a route-away waits for it.
+         assertThat(mTracker.isSelectedOrSelecting(A)).isTrue();
+         assertThat(mTracker.isManualOverride(A)).isFalse();
+-        assertThat(mTracker.isGated(A)).isFalse();
++        assertThat(mTracker.isGated(A)).isTrue();
+         mTracker.selectedHfp(selection);
+         mTracker.finishManualSelect(selection, /* tracked= */ true);
+         assertThat(mTracker.isManualOverride(A)).isTrue();
+-- 
+2.47.3
+

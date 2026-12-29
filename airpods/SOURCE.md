@@ -160,6 +160,7 @@ of "patch 00NN" use the landed numbers, mapped here:
 | `packages/modules/Bluetooth` | `0018` the A2DP and hands-free fallbacks leave gated pods out before they choose (`AIR-REV-01`, `AIR-REV-02`, `AIR-REV-05`) | `2664ae9af9`, landed 2026-12-24 |
 | `packages/modules/Bluetooth` | `0019` and `0020` the classic calls of a manual selection and an ear-gate route change do not interleave, and a selection that activated nothing is no override (`AIR-REV-03`, `AIR-REV-04`). Not covered: an LE audio selection that meets a route-back | `01f2d9b7d2`, `418ad220e7`, landed 2026-12-24 |
 | `packages/modules/Bluetooth` | `0021` a selection that activates nothing keeps the ear hold, the away record and the death watch (`REB-138`), see below | written 2026-12-29 on `2026121600`, not landed |
+| `packages/modules/Bluetooth` | `0022` a hearing aid or LE Audio device that refuses does not end the choice of the pods (`REB-159`); `0023` each selection has a mark of its own (`REB-157`); `0024` the gate stays closed while a selection can still fail (`REB-158`); `0025` tests, see below | written 2026-12-29 on `2026121600`, not landed |
 | `vendor/adevtool` | `0001` | `0001`, `0002` |
 | `frameworks/base` | `0001` | `0001` to `0003` |
 | `frameworks/base` | `0003` a recycled segmented-button row gets its own button styling back (`AIR-AUD-26`), authored on `frameworks/base` `b1aa45c41e52` | `3f2bbb0fdb`, landed 2026-12-24 |
@@ -293,10 +294,33 @@ its two profiles was activated. Before it, these went before the activation and 
 `test/run-device-manager.sh <packages/modules/Bluetooth> [<walks>]` runs the real `ActiveDeviceManager` and
 `AirPodsRouteTracker` in random orders of connects, selections that work or fail, ear reports, disconnects and the death of
 the app; `SOURCES` names a checkout for the files that the first argument does not hold. The services around them are stubs.
-`[measured 2026-12-29]` four promises broken on `0020`, none in 400,000 orders on `0021`. Of ten errors that were planted it
-finds eight. It does not find a selection that is confirmed without a look at the override (`confirmManualSelect`) and a
-gate that ignores the choice (`isGated`); only the unit tests in `AirPodsRouteTrackerTest` cover these, and they have not run.
-Not built, not run on a device. Open: an LE Audio device or a hearing aid still ends the older choice before its activation.
+`[measured 2026-12-29]` four promises broken on `0020`, none in 400,000 orders on `0021`. Not
+built, not run on a device. What it left open is repaired in `0022` to `0024`.
+
+### What exported patches `0022` to `0025` do (`REB-157` to `REB-159`, 2026-12-29)
+
+- `0022`: the choice of the pods ends when the other device was activated, not before. An LE Audio device or a hearing aid that
+  refuses changes nothing.
+- `0023`: two selections can run at once on Binder threads, beside a report of the ears. Each has a `Selection` of its own in
+  `AirPodsRouteTracker`: it knows on which profile it was the last to be done, and whether the pods were put in or went since it
+  began. It changes the choices at its end only, by that.
+- `0024`: a running selection opens no gate, since it can still fail. The profile that the gate held meanwhile follows on the
+  handler when it is done.
+- `0025`: three more cases of `AirPodsRouteTrackerTest`.
+
+`[measured 2026-12-29]` on the host: `test/run-device-manager.sh` knows selections that cross and a hearing aid that refuses. It finds the
+three in the code before and nothing in 4,000,000 orders of the code after (both forms of `adm_use_set_active_device_helpers`). The 29
+tests of `AirPodsRouteTrackerTest` pass with JUnit, outside the module. Of 21 errors that were planted, these two find 18, one of
+them only in 1,000,000 orders. Not found, so held by reading only, all in `ActiveDeviceManager`: a profile that connects after a
+finished choice, the look at the gate of the second profile that follows a selection, and the record of a route-away that a selection crossed. Not built, not run on a device.
+
+Open:
+
+- The success and refusal of LE Audio is read only; the walk has no such device.
+- With `adm_use_set_active_device_helpers` on, a hearing aid that refuses still stops the pods, as upstream; their choice stays.
+- A selection of pods whose connection the class has not handled when it ends is no choice (`AIR-AUD-23`).
+- `AdapterService.setAirPodsAudioRoute` can install its watch just after a selection has ended the route. The death of the app then
+  ends the choice of the owner. Older than these patches.
 
 ### What patches 0009 and 0010 do (ADR-127)
 

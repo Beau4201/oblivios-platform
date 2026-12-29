@@ -27,7 +27,7 @@ import java.util.Objects;
 /**
  * Any order of connections, reports of the ears, selections, failures and deaths of the AirPods app on the real
  * ActiveDeviceManager, with the real route tracker, death watch and audio route of AdapterService (REB-138). One pair of
- * AirPods and one speaker, both classic; no LE Audio device or hearing aid.
+ * AirPods and one speaker, both classic, and a hearing aid that refuses every selection; no LE Audio device.
  *
  * What is worn and what was chosen is kept here. Reports of the app and time come on the handler, after what waits there.
  * A selection comes on a Binder thread, and an event of the kind X_CROSSES is done inside the next call that it makes,
@@ -37,12 +37,17 @@ import java.util.Objects;
 public final class DeviceManagerWalk {
     private static final BluetoothDevice PODS = new BluetoothDevice("AA:BB:CC:DD:EE:01");
     private static final BluetoothDevice SPEAKER = new BluetoothDevice("AA:BB:CC:DD:EE:02");
+    /** Never connected, so it refuses each selection. */
+    private static final BluetoothDevice HEARING_AID = new BluetoothDevice("AA:BB:CC:DD:EE:03");
 
     enum Op {
         A2DP_CONNECTS, HFP_CONNECTS, A2DP_GOES, HFP_GOES, SPEAKER_CONNECTS, SPEAKER_GOES,
         OUT_OF_EARS, IN_EAR, APP_DIES, APP_STARTS, SELECT_PODS, SELECT_PODS_FOR_MUSIC, SELECT_SPEAKER, SELECT_NONE,
-        PODS_REFUSE, PODS_REFUSE_A2DP, SPEAKER_REFUSES, HANDLER, TIME, SETTLE,
-        HANDLER_CROSSES, IN_EAR_CROSSES, OUT_OF_EARS_CROSSES
+        SELECT_HEARING_AID, PODS_REFUSE, PODS_REFUSE_A2DP, SPEAKER_REFUSES, HANDLER, TIME, SETTLE,
+        HANDLER_CROSSES, IN_EAR_CROSSES, OUT_OF_EARS_CROSSES, A2DP_CONNECTS_CROSSES, HFP_CONNECTS_CROSSES,
+        PODS_REFUSE_CROSSES, SELECT_PODS_CROSSES, SELECT_SPEAKER_CROSSES, SELECT_NONE_CROSSES,
+        /** What crosses next comes one call later. */
+        LATER_CROSSES
     }
 
     /** Comes right after an event of a connection, and notes here that the class has handled it. */
@@ -60,6 +65,8 @@ public final class DeviceManagerWalk {
         BluetoothDevice active;
         /** Whether the sound was taken from the AirPods here and has to come back. */
         boolean owed;
+        /** The last selection that was done here. */
+        int by;
 
         Profile(int id) {
             this.id = id;
@@ -81,8 +88,10 @@ public final class DeviceManagerWalk {
         private boolean podsRefuse;
         private boolean podsRefuseA2dp;
         private boolean speakerRefuses;
-        private boolean selecting;
-        private boolean activated;
+        /** The number of the selection that is running, or 0, and how many there have been. */
+        private int selection;
+        private BluetoothDevice selected;
+        private int selections;
 
         // What is true.
         /** The app has said that they are out of the ears, and nothing has ended that since. */
@@ -93,11 +102,8 @@ public final class DeviceManagerWalk {
         private boolean free;
         /** They refused when the app let them go: they stay held until it says so again (ADR-372). */
         private boolean stuck;
-        /** How often the app or a disconnection has ended a choice, now and when the selection was recorded. */
+        /** How often the app or a disconnection has ended a choice. */
         private int ends;
-        private int endsBefore;
-        /** Whether the class knew a connection when the selection was recorded: without one it is no choice (AIR-AUD-23). */
-        private boolean counts;
         private String wrong;
 
         Phone() {
@@ -111,6 +117,7 @@ public final class DeviceManagerWalk {
             manager = new ActiveDeviceManager(adapter, storage);
             adapter.mActiveDeviceManager = manager;
             manager.start();
+            android.util.Log.sBetween = this::call;
             handler = Handler.sLast;
             lock = field("mLock");
             routeLock = field("mAirPodsRouteChangeLock");
@@ -139,8 +146,9 @@ public final class DeviceManagerWalk {
             final boolean done = d == null || d.equals(p.active) || (p.connected.contains(d)
                     && !(d == PODS ? podsRefuse || (isA2dp && podsRefuseA2dp) : speakerRefuses));
             if (done) {
-                if (d != null && !Looper.sOnHandler && selecting) {
-                    activated = true;
+                // One that stops the others for a device that then refuses is not done.
+                if (!Looper.sOnHandler && selection != 0 && Objects.equals(d, selected)) {
+                    p.by = selection;
                 }
                 if (!Objects.equals(p.active, d)) {
                     p.active = d;
@@ -165,10 +173,7 @@ public final class DeviceManagerWalk {
 
         @Override
         public int policy(BluetoothDevice d) {
-            // Asked before the class records the selection.
             call();
-            endsBefore = ends;
-            counts = a2dp.handled.contains(PODS) || hfp.handled.contains(PODS);
             return BluetoothProfile.CONNECTION_POLICY_ALLOWED;
         }
 
@@ -180,13 +185,24 @@ public final class DeviceManagerWalk {
         /** The selection calls out: here the handler can cross it. */
         @Override
         public void call() {
-            if (Looper.sOnHandler || !selecting || Thread.holdsLock(lock) || crossing.isEmpty()) {
+            if (Looper.sOnHandler || selection == 0 || Thread.holdsLock(lock) || crossing.isEmpty()) {
                 return;
             }
             if (crossing.peek() != Op.HANDLER && Thread.holdsLock(routeLock)) {
                 return;
             }
-            step(crossing.remove());
+            // A refusal that begins or ends comes together with what follows it.
+            Op op;
+            do {
+                op = crossing.remove();
+                if (op == Op.LATER_CROSSES) {
+                    return;
+                }
+                // A first connection during a selection: see "Left out" above.
+                if ((op != Op.A2DP_CONNECTS && op != Op.HFP_CONNECTS) || known()) {
+                    step(op);
+                }
+            } while (op == Op.PODS_REFUSE && !crossing.isEmpty());
         }
 
         // ---- the events
@@ -277,33 +293,43 @@ public final class DeviceManagerWalk {
                     && field("mClassicDeviceToBeActivated") == null && field("mClassicDeviceNotToBeActivated") == null;
             select(PODS, BluetoothAdapter.ACTIVE_DEVICE_AUDIO);
             drain();
-            if (calls && activated && chosen && !podsRefuse && hfp.active == null) {
+            if (calls && a2dp.by == selections && chosen && !podsRefuse && hfp.active == null) {
                 wrong = "the calls do not follow a choice for the music";
             }
             return true;
         }
 
+        private boolean known() {
+            return a2dp.handled.contains(PODS) || hfp.handled.contains(PODS);
+        }
+
+        /** Two selections can cross. One counts when it was the last on the music or on the calls. */
         private boolean select(BluetoothDevice d, int profiles) {
-            endsBefore = ends;
-            selecting = true;
-            activated = false;
+            final int outer = selection;
+            final int endsBefore = ends;
+            final BluetoothDevice selectedOuter = selected;
+            final int own = selection = ++selections;
+            selected = d;
             manager.setActiveDevice(d, profiles);
-            selecting = false;
-            crossing.clear();
-            if (d == null) {
-                chosen = false;
-            } else if (activated) {
-                chosen = d == PODS && counts && endsBefore == ends;
+            selection = outer;
+            selected = selectedOuter;
+            if (a2dp.by == own || hfp.by == own) {
+                // Without a connection that the class knows it is no choice (AIR-AUD-23). One that crossed this one can
+                // have chosen them already.
+                chosen = d == PODS && (chosen || (known() && endsBefore == ends));
                 if (d == PODS) {
                     out = stuck = a2dp.owed = hfp.owed = false;
                     free |= chosen;
                 }
             }
+            if (outer == 0) {
+                crossing.clear();
+            }
             return true;
         }
 
         private boolean cross(Op op) {
-            return crossing.size() < 3 && crossing.add(op);
+            return crossing.size() < 8 && crossing.add(op);
         }
 
         @Override
@@ -383,6 +409,8 @@ public final class DeviceManagerWalk {
                     return select(SPEAKER, BluetoothAdapter.ACTIVE_DEVICE_ALL);
                 case SELECT_NONE:
                     return select(null, BluetoothAdapter.ACTIVE_DEVICE_ALL);
+                case SELECT_HEARING_AID:
+                    return select(HEARING_AID, BluetoothAdapter.ACTIVE_DEVICE_ALL);
                 case PODS_REFUSE:
                     podsRefuse = !podsRefuse;
                     return true;
@@ -429,6 +457,20 @@ public final class DeviceManagerWalk {
                     return cross(Op.IN_EAR);
                 case OUT_OF_EARS_CROSSES:
                     return cross(Op.OUT_OF_EARS);
+                case A2DP_CONNECTS_CROSSES:
+                    return cross(Op.A2DP_CONNECTS);
+                case HFP_CONNECTS_CROSSES:
+                    return cross(Op.HFP_CONNECTS);
+                case PODS_REFUSE_CROSSES:
+                    return cross(Op.PODS_REFUSE);
+                case SELECT_PODS_CROSSES:
+                    return cross(Op.SELECT_PODS);
+                case SELECT_SPEAKER_CROSSES:
+                    return cross(Op.SELECT_SPEAKER);
+                case SELECT_NONE_CROSSES:
+                    return cross(Op.SELECT_NONE);
+                case LATER_CROSSES:
+                    return cross(op);
                 default:
                     throw new AssertionError(op);
             }

@@ -75,7 +75,9 @@ stub android.os Handler 'import java.util.*; public final class Handler {
     public void removeCallbacksAndMessages(Object token) { delayed.removeIf(d -> d.token == token); } }'
 stub android.util ArraySet 'public final class ArraySet<T> extends java.util.LinkedHashSet<T> {}'
 stub android.util Log 'public final class Log { public static int v(String t, String m) { return 0; }
-    public static int d(String t, String m) { return 0; } public static int i(String t, String m) { return 0; }
+    /** The lines stand between the calls of a selection: here another thread can come in between. */
+    public static Runnable sBetween = () -> {};
+    public static int d(String t, String m) { return 0; } public static int i(String t, String m) { sBetween.run(); return 0; }
     public static int w(String t, String m) { return 0; } public static int e(String t, String m) { return 0; } }'
 P=com.android.bluetooth
 stub $P BluetoothEventLogger 'public final class BluetoothEventLogger { public BluetoothEventLogger(int n, String t) {}
@@ -117,12 +119,12 @@ stub $P.hfp HeadsetService "public final class HeadsetService { private static f
     public android.bluetooth.BluetoothSinkAudioPolicy getHfpCallAudioPolicy($D d) { return null; }
     public boolean isInbandRingingEnabled() { return true; }
     public boolean handleAudioDeviceAdded($D d) { return false; } public void handleAudioDeviceRemoved($D d) {} }"
-# Not on this phone; the walk has classic devices only.
-stub $P.hearingaid HearingAidService "public final class HearingAidService { public long getHiSyncId($D d) { return 0; }
+# The one hearing aid is allowed and refuses; LE Audio is not on this phone.
+stub $P.hearingaid HearingAidService "public final class HearingAidService { public long getHiSyncId($D d) { return 7; }
     public java.util.List<$D> getConnectedPeerDevices(long id) { return null; } public java.util.List<$D> getActiveDevices() { return null; }
-    public int getConnectionPolicy($D d) { return 0; } public boolean setActiveDevice($D d) { return false; }
-    public boolean setConnectionPolicy($D d, int p) { return true; }
-    public boolean removeActiveDevice(boolean s) { return false; } public $D getActiveDevice() { return null; }
+    public int getConnectionPolicy($D d) { return d.getAddress().endsWith(\"03\") ? 100 : 0; }
+    public boolean setActiveDevice($D d) { return false; } public boolean setConnectionPolicy($D d, int p) { return true; }
+    public boolean removeActiveDevice(boolean s) { return true; } public $D getActiveDevice() { return null; }
     public boolean handleAudioDeviceAdded() { return false; } public boolean handleAudioDeviceRemoved() { return false; } }"
 stub $P.le_audio LeAudioService "public final class LeAudioService { public java.util.List<$D> getActiveDevices() { return null; }
     public void deviceConnected($D d) {} public void deviceDisconnected($D d, boolean f) {} public int getConnectionPolicy($D d) { return 0; }
@@ -148,7 +150,8 @@ public final class AdapterService {
         public Optional<$P.a2dp.A2dpService> getA2dp() { return Optional.of(new $P.a2dp.A2dpService()); }
         public Optional<$P.hfp.HeadsetService> getHeadset() { return Optional.of(new $P.hfp.HeadsetService()); }
         public Optional<$P.le_audio.LeAudioService> getLeAudio() { return Optional.empty(); }
-        public Optional<$P.hearingaid.HearingAidService> getHearingAid() { return Optional.empty(); } }
+        public Optional<$P.hearingaid.HearingAidService> getHearingAid() {
+            return Optional.of(new $P.hearingaid.HearingAidService()); } }
     private static final String TAG = \"\"; private static final int BOND_BONDED = 12;
     private final Identity mAirPodsIdentity = new Identity();
     private final AirPodsDeathWatch<IBinder> mAirPodsDeathWatch;

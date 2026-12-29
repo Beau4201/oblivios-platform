@@ -1,0 +1,65 @@
+From cb42836b3162e9c3a664ebad2855a0c19e318dde Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Tue, 29 Dec 2026 17:34:33 +0100
+Subject: [PATCH] test: hold what ends a selection of the AirPods (REB-157)
+
+Three errors planted in AirPodsRouteTracker were found by no test: a hearing aid
+that takes the place of a selection, a device that no disconnect forgets, and the
+hold of a connection that began after the one that was selected had gone.
+
+Consumers: none, tests only.
+Same pattern: the other eleven guards of the tracker have a case already.
+Tests: AirPodsRouteTrackerTest on the host with JUnit: 29 pass, and each of 14
+planted errors fails one.
+---
+ .../btservice/AirPodsRouteTrackerTest.java    | 34 +++++++++++++++++++
+ 1 file changed, 34 insertions(+)
+
+diff --git a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
+index e58c123..3d0e3df 100644
+--- a/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
++++ b/android/app/tests/unit/src/com/android/bluetooth/btservice/AirPodsRouteTrackerTest.java
+@@ -314,6 +314,40 @@ public class AirPodsRouteTrackerTest {
+         assertThat(mTracker.isManualOverride(B)).isTrue();
+     }
+ 
++    @Test
++    public void manualSelect_thatAnLeDeviceOrHearingAidOvertakesIsNoOverride() {
++        final var first = start(A);
++        mTracker.selectedA2dp(first);
++        mTracker.selectedHfp(first);
++        mTracker.selectedOther(start(B));
++
++        mTracker.finishManualSelect(first, /* tracked= */ true);
++
++        assertThat(mTracker.isManualOverride(A)).isFalse();
++    }
++
++    @Test
++    public void manualSelect_ofADeviceThatNoDisconnectForgetsIsNoOverride() {
++        final var selection = start(A);
++        mTracker.selectedA2dp(selection);
++
++        mTracker.finishManualSelect(selection, /* tracked= */ false);
++
++        assertThat(mTracker.isManualOverride(A)).isFalse();
++    }
++
++    @Test
++    public void manualSelect_thatADisconnectEndsKeepsTheHoldOfTheNextConnection() {
++        final var selection = start(A);
++        mTracker.selectedA2dp(selection);
++        mTracker.forget(A);
++        mTracker.holdConnectA2dp(A);
++
++        mTracker.finishManualSelect(selection, /* tracked= */ true);
++
++        assertChange(mTracker.planBack(A, true, true), true, false);
++    }
++
+     @Test
+     public void forget_clearsAllConnectGateAndOverrideFlags() {
+         mTracker.holdConnectA2dp(A);
+-- 
+2.47.3
+
