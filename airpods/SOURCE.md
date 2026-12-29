@@ -159,6 +159,7 @@ of "patch 00NN" use the landed numbers, mapped here:
 | `packages/modules/Bluetooth` | `0017` an alias that draws nothing is refused (`AIR-AUD-21`) | `60869f0b4c`, landed 2026-12-24 |
 | `packages/modules/Bluetooth` | `0018` the A2DP and hands-free fallbacks leave gated pods out before they choose (`AIR-REV-01`, `AIR-REV-02`, `AIR-REV-05`) | `2664ae9af9`, landed 2026-12-24 |
 | `packages/modules/Bluetooth` | `0019` and `0020` the classic calls of a manual selection and an ear-gate route change do not interleave, and a selection that activated nothing is no override (`AIR-REV-03`, `AIR-REV-04`). Not covered: an LE audio selection that meets a route-back | `01f2d9b7d2`, `418ad220e7`, landed 2026-12-24 |
+| `packages/modules/Bluetooth` | `0021` a selection that activates nothing keeps the ear hold, the away record and the death watch (`REB-138`), see below | written 2026-12-29 on `2026121600`, not landed |
 | `vendor/adevtool` | `0001` | `0001`, `0002` |
 | `frameworks/base` | `0001` | `0001` to `0003` |
 | `frameworks/base` | `0003` a recycled segmented-button row gets its own button styling back (`AIR-AUD-26`), authored on `frameworks/base` `b1aa45c41e52` | `3f2bbb0fdb`, landed 2026-12-24 |
@@ -283,6 +284,19 @@ Authored on top of patch `0006` in the same disposable worktree seeded from `pac
 - Holds incoming A2DP/HFP auto-connects in `ActiveDeviceManager` (`AirPodsRouteTracker.holdConnectA2dp`/`holdConnectHfp`) with a 4000 ms fallback timeout (`AIRPODS_CONNECT_GATE_TIMEOUT_MS`) that releases the hold via `routeAirPodsBack` if `AirPodsApp` fails to respond. Suppresses cross-profile auto-activation while held or routed away.
 - Records explicit manual selection in `ActiveDeviceManager.setActiveDevice(device, profiles)` (`AirPodsRouteTracker.onManualSelect`), cancelling any connect-gate hold and overriding auto-route-away (`routeAirPodsAway` returns `false`) until `AirPodsApp` reports `inEar >= 1` (`routeAirPodsBack`), another device is selected, or all classic audio profiles disconnect.
 - Verification (host-only): 58 JUnit tests pass (`AirPodsIdentityTrackerTest`, `AirPodsRouteTrackerTest`, `AirPodsDuckTrackerTest`, `AirPodsDeathWatchTest`), `javac` type-check against `BluetoothLib` intermediates passes and its planted-error control fails as expected.
+
+### What exported patch `0021` does (`REB-138`, 2026-12-29)
+
+A selection opens the gate for its own calls only, and ends the hold, the away record and the death watch when one of
+its two profiles was activated. Before it, these went before the activation and only the override came back on a failure.
+
+`test/run-device-manager.sh <packages/modules/Bluetooth> [<walks>]` runs the real `ActiveDeviceManager` and
+`AirPodsRouteTracker` in random orders of connects, selections that work or fail, ear reports, disconnects and the death of
+the app; `SOURCES` names a checkout for the files that the first argument does not hold. The services around them are stubs.
+`[measured 2026-12-29]` four promises broken on `0020`, none in 400,000 orders on `0021`. Of ten errors that were planted it
+finds eight. It does not find a selection that is confirmed without a look at the override (`confirmManualSelect`) and a
+gate that ignores the choice (`isGated`); only the unit tests in `AirPodsRouteTrackerTest` cover these, and they have not run.
+Not built, not run on a device. Open: an LE Audio device or a hearing aid still ends the older choice before its activation.
 
 ### What patches 0009 and 0010 do (ADR-127)
 
