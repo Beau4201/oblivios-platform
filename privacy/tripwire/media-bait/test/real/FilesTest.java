@@ -158,7 +158,59 @@ public class FilesTest {
         return List.of(new Shown(mHost.files.queryChildDocumentsForManage(CAMERA, null, (String) null)),
                 new Shown(mHost.files.queryChildDocuments(CAMERA, null, (String) null)),
                 new Shown(mHost.files.querySearchDocuments("primary", null, search())),
-                new Shown(mHost.files.queryTrashDocuments("primary", null, null, null)));
+                new Shown(mHost.files.querySearchDocuments(CAMERA, null, search(), null)),
+                new Shown(mHost.files.queryTrashDocuments("primary", null, null, null)),
+                new Shown(loaded(loading(FOLDER), FOLDER)),
+                new Shown(loaded(loading(VOLUME_SEARCH), VOLUME_SEARCH)),
+                new Shown(loaded(loading(FOLDER_SEARCH), FOLDER_SEARCH)));
+    }
+
+    /** A list that Files has made on a thread of the provider, and asks for again when it is ready. */
+    private interface Async { Cursor query(RealFiles host, Bundle args) throws Exception; }
+
+    private static final Async FOLDER = (host, args) -> host.files.queryChildDocuments(CAMERA, null, args);
+    private static final Async VOLUME_SEARCH = (host, args) -> host.files.querySearchDocuments("primary", null, args);
+    private static final Async FOLDER_SEARCH = (host, args) -> host.files.querySearchDocuments(CAMERA, null, args, null);
+
+    /** What Files asks the second time, with the number of the list; it is made by now. */
+    private Bundle loading(Async list) throws Exception {
+        org.robolectric.Shadows.shadowOf((android.app.Application) org.robolectric.RuntimeEnvironment.getApplication())
+                .grantPermissions(android.Manifest.permission.MANAGE_DOCUMENTS);
+        Bundle args = search();
+        args.putBoolean("android:query-arg-use-async", true);
+        Bundle again = search();
+        try (Cursor loading = list.query(mHost, args)) {
+            Bundle extras = loading.getExtras();
+            if (!extras.getBoolean(DocumentsContract.EXTRA_LOADING)) throw new AssertionError("not made on a thread of the provider");
+            java.util.concurrent.ThreadPoolExecutor loaders = org.robolectric.util.ReflectionHelpers.getField(mHost.files, "mFetchExecutor");
+            while (loaders.getCompletedTaskCount() < loaders.getTaskCount()) Thread.sleep(1);
+            extras.remove(DocumentsContract.EXTRA_LOADING);
+            again.putAll(extras);
+        }
+        return again;
+    }
+
+    private Cursor loaded(Bundle again, Async list) throws Exception {
+        Cursor made = list.query(mHost, again);
+        if (made.getExtras().getBoolean(DocumentsContract.EXTRA_LOADING)) throw new AssertionError("the list was not kept");
+        return made;
+    }
+
+    /** REB-98: the answer comes after the list was made and before the app has it: nobody listens at that moment. */
+    @Test public void answerBeforeAnAsynchronousListIsTaken() throws Exception {
+        for (Async list : List.of(FOLDER, VOLUME_SEARCH, FOLDER_SEARCH)) {
+            mHost.start();
+            sThrows = true;
+            Bundle again = loading(list);
+            sThrows = false;
+            sAnswer = told(mPhoto);
+            RealFiles.background(2000);
+            try (Shown shown = new Shown(loaded(again, list))) {
+                if (shown.cursor.getCount() != 0) throw new AssertionError("this list was made after the answer");
+                RealFiles.background(1000);
+                if (shown.told == 0) throw new AssertionError("an asynchronous list lacks the pictures and is not told");
+            }
+        }
     }
 
     /** TW3-REV-76: lists that were made before the first answer are told when it comes, without another question to Files. */
@@ -173,7 +225,7 @@ public class FilesTest {
             sAnswer = told(mPhoto);
             for (Shown list : lists) if (list.told != 0) throw new AssertionError("told before the answer");
             RealFiles.background(1000);
-            for (Shown list : lists) if (list.told == 0) throw new AssertionError("list " + lists.indexOf(list) + " keeps the photo, throws " + fails);
+            for (Shown list : lists) if (list.told == 0) throw new AssertionError("list " + lists.indexOf(list) + " lacks the pictures and is not told, throws " + fails);
             lists("own.jpg");
             int before = lists.get(0).told;
             RealFiles.background(200_000);
@@ -214,7 +266,7 @@ public class FilesTest {
     private void answerInTheMiddle(boolean isLong) throws Exception {
         List<File> photos = new ArrayList<>();
         for (int i = 0; i < 20; i++) photos.add(file("DCIM/Camera/f" + i + ".jpg", ("" + i).getBytes()));
-        int kept = 0;
+        int incomplete = 0;
         for (File photo : photos) {
             mHost.start();
             sThrows = true;
@@ -231,19 +283,20 @@ public class FilesTest {
             RealFiles.behind(50);  // on its way to the app, which listens only then
             try (Shown list = new Shown(made)) {
                 if (sAsked != 2) throw new AssertionError("asked " + sAsked + " times, so the answer did not come in the middle");
-                boolean holds = false;
-                while (list.cursor.moveToNext()) {
-                    holds |= photo.getName().equals(list.cursor.getString(list.cursor.getColumnIndexOrThrow("_display_name")));
-                }
+                TreeSet<String> names = new TreeSet<>();
+                while (list.cursor.moveToNext()) names.add(list.cursor.getString(list.cursor.getColumnIndexOrThrow("_display_name")));
+                if (names.contains(photo.getName())) throw new AssertionError("lists the photo");
                 RealFiles.background(1000);
-                if (holds) kept++;
-                if (holds && list.told == 0) throw new AssertionError("keeps the photo");
+                // The two of the set-up and the others of this test.
+                if (names.size() == photos.size() + 1) continue;
+                incomplete++;
+                if (list.told == 0) throw new AssertionError("lacks a picture and is not told");
             }
         }
-        if (kept == 0) throw new AssertionError("no list was made before the answer");
+        if (incomplete == 0) throw new AssertionError("no list was made before the answer");
     }
 
-    /** Without an answer the questions end, and with the answer that there is no photo nothing is refreshed. */
+    /** Without an answer the questions end; the answer that there is no photo brings the own pictures back (REB-55). */
     @Test public void noAnswerEver() throws Exception {
         sThrows = true;
         List<Shown> lists = onTheScreen();
@@ -257,7 +310,8 @@ public class FilesTest {
         sThrows = false;
         sAnswer = new Bundle();
         RealFiles.background(1000);
-        for (Shown list : lists) if (list.told != 0) throw new AssertionError("told of no photo");
+        for (Shown list : lists) if (list.told == 0) throw new AssertionError("list " + lists.indexOf(list) + " lacks the pictures and is not told");
+        lists("own.jpg", "IMG_1.jpg");
     }
 
     /** The first list of a process that gets its answer is not made twice. */
@@ -269,17 +323,20 @@ public class FilesTest {
         }
     }
 
-    @Test public void noAnswerKeepsWhatIsKnown() throws Exception {
+    /** REB-55: another photo may have been planted since the last answer, so every picture stays away until the next one. */
+    @Test public void noAnswerAfterAnAnswerHidesEveryPicture() throws Exception {
+        file("DCIM/Camera/note.txt", "note".getBytes());
         sAnswer = told(mPhoto);
-        lists("own.jpg");
+        lists("own.jpg", "note.txt");
         sThrows = true;
         sAsked = 0;
         later(5000);
-        lists("own.jpg");
-        if (sAsked > 1) throw new AssertionError("asked " + sAsked);
-        later(500);
-        lists("own.jpg");
-        if (sAsked > 1) throw new AssertionError("asked again after " + sAsked);
+        lists("note.txt");
+        if (sAsked != 1) throw new AssertionError("asked " + sAsked);
+        sThrows = false;
+        later(101);
+        lists("own.jpg", "note.txt");
+        if (sAsked != 2) throw new AssertionError("asked again after " + sAsked);
     }
 
     @Test public void noPhotoHidesNothing() throws Exception {
@@ -385,6 +442,35 @@ public class FilesTest {
         System.out.println("PROBE " + asked + " questions at " + doors().size() + " doors");
         if (!wrong.isEmpty()) throw new AssertionError(wrong.size() + " doors tell of the photo: " + wrong);
         if (!own) throw new AssertionError("a file that is there answers as a missing one: this test asks nothing");
+    }
+
+    /** REB-55: the same without an answer, when nobody knows which picture the photo is. */
+    @Test public void pictureAnswersAsAMissingFileWithoutAnAnswer() throws Exception {
+        sThrows = true;
+        List<String> wrong = new ArrayList<>();
+        for (Method door : doors()) {
+            String missing = answer(door, arguments(door, 0, CAMERA + "/IMG_2.jpg")).replace("IMG_2", "IMG_#");
+            String photo = answer(door, arguments(door, 0, PHOTO)).replace("IMG_1", "IMG_#");
+            if (!missing.equals(photo)) wrong.add(door.getName() + ": the photo " + photo + ", a missing file " + missing);
+            if (!mPhoto.exists()) throw new AssertionError(door.getName() + " deletes the photo");
+        }
+        if (!wrong.isEmpty()) throw new AssertionError(wrong.size() + " doors tell of the photo: " + wrong);
+    }
+
+    /** An answer that breaks when it is read is no answer, and is not asked again for every file. */
+    @Test public void brokenAnswerIsNoAnswer() throws Exception {
+        android.os.Parcel content = android.os.Parcel.obtain();
+        content.writeInt(1);
+        content.writeString("path");
+        content.writeInt(999);  // no type of a value
+        android.os.Parcel parcel = android.os.Parcel.obtain();
+        parcel.writeInt(content.dataSize());
+        parcel.writeInt(0x4C444E42);  // the mark of a Bundle
+        parcel.appendFrom(content, 0, content.dataSize());
+        parcel.setDataPosition(0);
+        sAnswer = parcel.readBundle(getClass().getClassLoader());
+        lists();
+        if (sAsked != 1) throw new AssertionError("asked " + sAsked);
     }
 
     /** The volume with the photo is the volume without it, at every door that shows more than one file. */

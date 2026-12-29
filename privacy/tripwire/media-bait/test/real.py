@@ -64,8 +64,9 @@ GROUPS = {
     "walk": (MEDIA_CLASS + "RealProviderWalkTest", ""),
     "storage": ("com.android.externalstorage.FilesTest", ""),
     "storagewalk": ("com.android.externalstorage.FilesWalkTest", ""),
+    "storageanswers": ("com.android.externalstorage.FilesAnswersTest", ""),
 }
-FIXED = ["world", "files", "attack", "walk1", "storage", "storagewalk1", "race:photoRenamed.*", "race:ownFile.*", "race:pageOpened.*",
+FIXED = ["world", "files", "attack", "walk1", "storage", "storagewalk1", "storageanswers", "race:photoRenamed.*", "race:ownFile.*", "race:pageOpened.*",
          "race:switchedOff.*"]
 
 
@@ -103,6 +104,56 @@ STORAGE_PROVIDER = "packages/ExternalStorageProvider/src/com/android/externalsto
 FILE_PROVIDER = "core/java/com/android/internal/content/storage/FileSystemProvider.java"
 
 
+def compile_annotation():
+    """An annotation of the framework in a package that the system modules have too."""
+    javac(WORK / "annotation", [TREE / "frameworks/base/core/java/android/annotation/SuppressLint.java"], [], system=False)
+
+
+def build_storage():
+    """Only what the groups of Files need: a tree whose MediaProvider is of another base than its build output is enough."""
+    for name in ["media", "storage", "tests"]:
+        shutil.rmtree(WORK / name, ignore_errors=True)
+    (WORK / "generated").mkdir(parents=True, exist_ok=True)
+    provider = STORAGE / "core/java/android/provider"
+    newer = [provider / "DocumentsContract.java", provider / "DocumentsProvider.java"]
+    if not all(source.exists() for source in newer):
+        raise SystemExit(f"no DocumentsContract and DocumentsProvider in {provider}")
+    # The flags of both bases, all on: the jars of the build output may lack those of the sources.
+    names = {name for flags in [provider / "flags.aconfig", TREE / "frameworks/base/core/java/android/provider/flags.aconfig"]
+             for name in re.findall(r'^\s*name: "(\w+)"', flags.read_text(encoding="utf-8"), re.M)}
+    lines = "".join(f'  public static final String FLAG_{name.upper()} = "android.provider.{name}";\n  public static boolean '
+                    + re.sub(r"_(\w)", lambda m: m.group(1).upper(), name) + "() { return true; }\n" for name in sorted(names))
+    flags = WORK / "generated/Flags.java"
+    flags.write_text(f"package android.provider;\npublic final class Flags {{\n{lines}}}\n", encoding="utf-8")
+    compile_annotation()
+    compile_storage(WORK / "storage", ["--patch-module", f"java.base={WORK / 'annotation'}", *(HERE / "real/stubs").glob("*.java"), flags, *newer, STORAGE / FILE_PROVIDER,
+                                       STORAGE / STORAGE_PROVIDER])
+    make_sdk([(WORK / "storage", "com/android/internal/content/FileSystemProvider*.class"),
+              (WORK / "storage", "android/provider/*.class")])
+    javac(WORK / "tests", [*(HERE / "real" / f"{name}.java" for name in ["RealFiles", "FilesTest", "FilesWalkTest", "FilesAnswersTest", "HostOs", "Runs"]),
+                           PRIVACY.parent / "test-support/StateWalk.java"],
+          [WORK / "storage", ROBOLECTRIC, STORE, FLAGS, ANDROID], system=False)
+
+
+def make_sdk(patched):
+    """The Android of the host, with the patched base classes of the providers: they are part of the framework."""
+    sdk = WORK / "sdk" / SDK
+    if not sdk.exists() or sdk.stat().st_mtime < ANDROID.stat().st_mtime:
+        sdk.parent.mkdir(exist_ok=True)
+        shutil.copyfile(ANDROID, sdk)
+        # The native SQLite and the letters of a language need the ICU data, which the build adds in a later step.
+        with zipfile.ZipFile(sdk, "a") as jar:
+            jar.write(ICU, f"icu/{ICU.name}")
+    base = [(out, file.relative_to(out).as_posix()) for out, names in patched for file in sorted(out.glob(names))]
+    missing = [names for out, names in patched if not any(out.glob(names))]
+    if missing:
+        raise SystemExit(f"a patched base class is missing: {missing}")
+    with zipfile.ZipFile(sdk) as jar:
+        old = [jar.read(name) if name in jar.NameToInfo else None for _, name in base]
+    if old != [(out / name).read_bytes() for out, name in base]:
+        subprocess.run(["jar", "uf0", str(sdk), *[a for out, name in base for a in ("-C", str(out), name)]], check=True)
+
+
 def build():
     """Everything once: the patched sources, and the tests on top of them."""
     for needed in [ROBOLECTRIC, ANDROID, PROVIDER, STORE, FLAGS, RESOURCES, PROVIDER_FLAGS, CONTENT, *FRAMEWORK, SYSTEM, ICU]:
@@ -111,8 +162,7 @@ def build():
     WORK.mkdir(parents=True, exist_ok=True)
     for name in ["media", "storage", "framework", "people", "tests", "generated", "resources", "annotation"]:
         shutil.rmtree(WORK / name, ignore_errors=True)
-    # An annotation of the framework in a package that the system modules have too.
-    javac(WORK / "annotation", [TREE / "frameworks/base/core/java/android/annotation/SuppressLint.java"], [], system=False)
+    compile_annotation()
     config = WORK / "resources/com/android/tools"
     config.mkdir(parents=True)
     module = MODULE / "MediaProvider/android_common"
@@ -133,23 +183,8 @@ def build():
                                                           *(WORK / "generated").rglob("*.java")]),
         ]:
             done.result()
-    # The base classes of the providers are part of the framework: they go into a copy of it.
-    sdk = WORK / "sdk" / SDK
-    if not sdk.exists() or sdk.stat().st_mtime < ANDROID.stat().st_mtime:
-        sdk.parent.mkdir(exist_ok=True)
-        shutil.copyfile(ANDROID, sdk)
-        # The native SQLite and the letters of a language need the ICU data, which the build adds in a later step.
-        with zipfile.ZipFile(sdk, "a") as jar:
-            jar.write(ICU, f"icu/{ICU.name}")
-    base = [(out, file.relative_to(out).as_posix())
-            for out, names in [(WORK / "storage", "com/android/internal/content/FileSystemProvider*.class"),  # not in the package of its folder
-                               (WORK / "framework", "android/content/ContentProvider*.class")] for file in sorted(out.glob(names))]
-    if not {"FileSystemProvider.class", "ContentProvider.class"} <= {name.rsplit("/", 1)[1] for _, name in base}:
-        raise SystemExit(f"a patched base class is missing: {[name for _, name in base]}")
-    with zipfile.ZipFile(sdk) as jar:
-        old = [jar.read(name) if name in jar.NameToInfo else None for _, name in base]
-    if old != [(out / name).read_bytes() for out, name in base]:
-        subprocess.run(["jar", "uf0", str(sdk), *[a for out, name in base for a in ("-C", str(out), name)]], check=True)
+    make_sdk([(WORK / "storage", "com/android/internal/content/FileSystemProvider*.class"),  # not in the package of its folder
+              (WORK / "framework", "android/content/ContentProvider*.class")])
     upstream = MEDIA / "tests/src/com/android/providers/media"
     upstream = upstream if upstream.is_dir() else TREE / "packages/providers/MediaProvider/tests/src/com/android/providers/media"
     javac(WORK / "tests", [*(HERE / "real").glob("*.java"), PRIVACY.parent / "test-support/StateWalk.java", upstream / "TestConfigStore.java",
@@ -199,7 +234,7 @@ def run(what, before=(), label="", first=False):
 
 def main():
     groups = sys.argv[1:] or FIXED
-    build()
+    build_storage() if all(group.startswith("storage") for group in groups) else build()
     failed = 0
     with ThreadPoolExecutor(JOBS) as pool:
         for what, (lines, passed) in zip(groups, pool.map(run, groups)):

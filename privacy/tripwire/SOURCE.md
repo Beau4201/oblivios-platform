@@ -741,5 +741,10 @@ planted error is found; no test reaches it; not built, not run.
 
 `frameworks-base/0068` (`REB-55`): a picture is judged by the canonical name of the file, so a trailing slash or dot no
 longer passes; a folder is never one; a question that failed since the last answer closes the gate also when a photo
-was known. Limit: an asynchronous child query is not told of a later answer; it leaves the pictures out. Not
-type-checked (`typecheck-duress-frameworks.sh` does not cover this provider); no test; not built, not run.
+was known.
+
+`frameworks-base/0069` (`REB-97`, `REB-98`): the questions to `MediaProvider` are numbered and the last answer is one value,
+so a late failure does not replace a newer answer and time decides nothing. Every list is told of a later answer, also one
+that is loaded asynchronously. On the host (`media-bait/test/real.py`, 2026-12-28): `storage` 19 of 19, `storagewalk1` and
+the new `storageanswers` 1200 walks each without a problem, `mutate.py storage` 17 of 17 killed; on the code before it the
+two findings fail. Whether the asynchronous lists are on on a device is not read. Not built, not run on a device.

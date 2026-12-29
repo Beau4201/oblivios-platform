@@ -62,7 +62,7 @@ public class FilesWalkTest {
         private byte[] mContent;
         /** A path that the photo had. */
         private File mOld;
-        /** What the provider may know: every answer since the last one that it surely has. */
+        /** What the provider may know: every answer since the last one that it surely has, and null for no answer. */
         private final List<Bundle> mTold = new ArrayList<>();
         private String mBroken;
 
@@ -132,14 +132,14 @@ public class FilesWalkTest {
                 case OWN_AT_THE_OLD_PLACE -> Files.write(mOld.toPath(), content());
                 case COPY_AT_THE_OLD_PLACE -> Files.write(mOld.toPath(), mContent);
                 case FOLDER_AT_THE_OLD_PLACE -> Files.createDirectory(mOld.toPath());
-                case SILENT -> { if (sThrows) return false; sThrows = true; }
+                case SILENT -> { if (sThrows) return false; sThrows = true; mTold.add(null); }
                 case ANSWERS -> { if (!sThrows) return false; sThrows = false; }
                 case SOON -> later(101);
                 case LATER -> later(1_001);
                 case LISTED -> mHost.listed("primary:" + FOLDERS[mRandom.nextInt(2)], true);
                 case RESTARTED -> {
                     mHost.start();
-                    // Until the first answer it knows nothing, and lists the photo.
+                    // Until the first answer it knows nothing, and leaves out every picture.
                     if (!sThrows) settle(); else mTold.add(null);
                 }
                 case SWITCHED_OFF -> { Files.delete(mPhoto.toPath()); mPhoto = null; mContent = null; }
@@ -167,9 +167,10 @@ public class FilesWalkTest {
             return null;
         }
 
-        /** The rule of ADR-522 for one answer. */
+        /** The rule of ADR-522 for one answer; null is no answer, and then every picture is left out (REB-55). */
         private boolean isTold(Bundle told, File file) {
-            if (told == null || !told.containsKey("file") || !file.isFile()) return false;
+            if (told == null) return file.isFile();
+            if (!told.containsKey("file") || !file.isFile()) return false;
             try {
                 boolean place = file.getPath().equals(told.getString("path"));
                 boolean sameNumber = number(file) == told.getLong("file");

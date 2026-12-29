@@ -37,6 +37,8 @@ final class RealFiles {
     static Bundle sAnswer;
     static boolean sThrows;
     static int sAsked;
+    /** Answers each question in place of the two above, on the thread that asks. */
+    static volatile java.util.function.Supplier<Bundle> sCall;
 
     @org.robolectric.annotation.Implements(android.os.storage.StorageManager.class)
     public static final class NoVolumes extends org.robolectric.shadows.ShadowStorageManager {
@@ -55,6 +57,8 @@ final class RealFiles {
         @Override public Bundle call(String method, String arg, Bundle extras) {
             if (!"oblivios_tripwire_path".equals(method)) return null;
             sAsked++;
+            java.util.function.Supplier<Bundle> call = sCall;
+            if (call != null) return call.get();
             if (sThrows) throw new IllegalStateException("not up yet");
             return sAnswer;
         }
@@ -71,6 +75,7 @@ final class RealFiles {
         sAnswer = null;
         sThrows = false;
         sAsked = 0;
+        sCall = null;
         HostOs.NUMBERS.clear();
         clear();
         later(60_000);

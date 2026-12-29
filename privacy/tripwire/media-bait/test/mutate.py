@@ -136,23 +136,27 @@ MUTANTS = [
     ("photopicker/data/ExternalDbFacade", "the picker counts the photo as a download", "                TripwireBait.condition());", "                \"1\");", ["attack"]),
 
     ("storage", "a folder is the photo", "if (!OsConstants.S_ISREG(stat.st_mode)) {", "if (false) {", ["storage"]),
-    ("storage", "asked again for each file", "if (stale && !failedJustNow) {", "if (stale) {", ["storage"]),
-    ("storage", "asked again after a second only", "(answered ? DECOY_PATH_TTL_MS : DECOY_FIRST_ANSWER_WAIT_MS)", "DECOY_PATH_TTL_MS", ["storage"]),
+    ("storage", "asked again for each file", "now - known.failedAt() <= DECOY_FIRST_ANSWER_WAIT_MS", "false", ["storage"]),
+    ("storage", "asked again after a second only", "<= DECOY_FIRST_ANSWER_WAIT_MS", "<= DECOY_PATH_TTL_MS", ["storage"]),
+    ("storage", "an older question overrules a newer one", "if (question < before.answered() || question < before.failed()) {", "if (false) {", ["storageanswers"]),
+    ("storage", "no answer leaves the last one standing", "return answered <= failed;", "return answered == 0;", ["storage"]),
     ("storage", "listed", "return !isOnRemovableUsbStorage(documentId)\n                    && isTripwireDecoy", "return isOnRemovableUsbStorage(documentId)\n                    && isTripwireDecoy", ["storage"]),
     ("storage", "the number is enough anywhere", "(atPath && sameNumber) || ((atPath", "sameNumber || ((atPath", ["storage"]),
     ("storage", "first answer: nobody asks on", "askOnForDecoy(2 * DECOY_FIRST_ANSWER_WAIT_MS);", "", ["storage"]),
     ("storage", "first answer: asked on without an end", " || wait > DECOY_LAST_WAIT_MS", "", ["storage"]),
-    ("storage", "first answer: the lists are not told", "if (!answered && mDecoyAskFailedAt != 0 && told != null) {", "if (false) {", ["storage"]),
-    ("storage", "first answer: that there is no photo is told", "mDecoyAskFailedAt != 0 && told != null) {", "mDecoyAskFailedAt != 0) {", ["storage"]),
-    ("storage", "first answer: a list that was being made is not told", "if (mDecoy != null) {\n                // The answer", "if (false) {\n                // The answer", ["storage"]),
+    ("storage", "first answer: the lists are not told", "if (isBack) {", "if (false) {", ["storage"]),
+    ("storage", "first answer: nobody asks on after the first time", "                mDecoyAskedOn = false;\n", "", ["storage"]),
+    ("storage", "first answer: a list that was being made is not told", "if (BASE_URI.equals(list.getNotificationUri()) && !mDecoyWord.isUnknown()) {",
+     "if (false) {", ["storage"]),
+    ("storage", "first answer: a list that began without the pictures counts as complete", "return word.leftOutPictures() ? -1 : word.failed();",
+     "return word.failed();", ["storage"]),
     ("storage", "first answer: told before somebody listens", "                DECOY_LISTENING_AFTER_MS);", "                0);", ["storage"]),
-    ("storage", "first answer: each list is told", "if (unanswered && mDecoyAskFailedAt != 0) {", "if (true) {", ["storage"]),
-    ("storage", "first answer: a folder is not told", "return toldOfDecoy(unanswered,\n                super.queryChildDocuments(documentId, projection, sortOrder, includeHidden));",
-     "return super.queryChildDocuments(documentId, projection, sortOrder, includeHidden);", ["storage"]),
-    ("storage", "first answer: the trash is not told", "return toldOfDecoy(unanswered,\n                queryTrashDocuments(trashDir, rootInfo.volumeName, projection));",
-     "return queryTrashDocuments(trashDir, rootInfo.volumeName, projection);", ["storage"]),
-    ("storage", "first answer: a search is not told", "return toldOfDecoy(unanswered,\n                querySearchDocuments(parent, projection, Collections.emptySet(), queryArgs));",
-     "return querySearchDocuments(parent, projection, Collections.emptySet(), queryArgs);", ["storage"]),
+    ("storage", "first answer: each list is told", "if (mark == mDecoyWord.failed()) {", "if (false) {", ["storage"]),
+    ("storage", "first answer: a folder is not told", "onListMade(mark, list);\n        return list;\n    }\n\n    private DecoyWord",
+     "return list;\n    }\n\n    private DecoyWord", ["storage"]),
+    ("storage", "first answer: the trash is not told", "onListMade(mark, list);\n        return list;\n    }\n\n    @Override",
+     "return list;\n    }\n\n    @Override", ["storage"]),
+    # The searches and the lists of a loader are told by FileSystemProvider, which no mutant reaches: it is in the SDK of the run.
 ]
 
 SOURCES = {
@@ -201,7 +205,7 @@ def main():
     words = sys.argv[1:]
     mutants = [(number, mutant) for number, mutant in enumerate(MUTANTS)
                if not words or any(word in f"{mutant[0]} {mutant[1]}" for word in words)]
-    real.build()
+    real.build_storage() if all(mutant[0] == "storage" for _, mutant in mutants) else real.build()
     # A group that fails without a mutant fails with each of them, and that proves nothing.
     groups = sorted({group.partition(":")[0] for _, mutant in mutants for group in mutant[4]})
     with ThreadPoolExecutor(real.JOBS) as pool:

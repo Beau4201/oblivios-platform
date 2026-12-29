@@ -1,0 +1,392 @@
+From 0d08badcbcaa620c01adf626079867dc5f81de8e Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Mon, 28 Dec 2026 22:56:29 +0100
+Subject: [PATCH 165/168] fix: order the answers on the decoy photo by question
+ and tell every list (REB-97, REB-98, ADR-472)
+
+Two threads may ask MediaProvider at once. The times of an answer and of a failure were compared, so a
+late failure of an older question hid every picture after a newer answer, a failure in the same
+millisecond as an answer showed the photo, and the look at the photo and at its certainty were two reads.
+Questions now have a number, taken before the call, and one value holds what they told.
+
+A list that a loader makes on another thread, and a search, never went through the wrapper that tells a
+list of a later answer. The hooks are now in FileSystemProvider, where every such list is made.
+
+Consumers: isTripwireDecoy is the one reader of decoy(); its callers, shouldHideDocument, the manage
+listing and isTrashSupported, use its answer as before. The hooks do nothing for the other providers
+under FileSystemProvider.
+Same pattern: the child query and the trash make their list in this class and call the hooks themselves.
+Doors: startDirectoryLoader, querySearchDocumentsSync (also under the search loader), the result cache,
+queryChildDocuments and queryTrashDocuments. The empty cursor that says "loading" lists nothing.
+Kept: mDecoyWord, mDecoyQuestions and mDecoyAskedOn, in memory only and written under mDecoyLock: a
+restart starts without an answer, so with every picture left out after the first failure.
+Failures: null, an exception of the call and an answer that breaks when it is read are no answer. The
+last question then counts as failed, every picture is left out, and the background asks on.
+States: an answer to an older question than one that has ended is dropped, also when the newer failed.
+A cancelled search or list is not handed out and not told.
+Tests: FilesAnswersTest (random orders of concurrent questions) and FilesTest on this class, red before.
+---
+ .../content/storage/FileSystemProvider.java   |  19 ++
+ .../ExternalStorageProvider.java              | 216 ++++++++++--------
+ 2 files changed, 141 insertions(+), 94 deletions(-)
+
+diff --git a/core/java/com/android/internal/content/storage/FileSystemProvider.java b/core/java/com/android/internal/content/storage/FileSystemProvider.java
+index dbae72cfe..175c5226f 100644
+--- a/core/java/com/android/internal/content/storage/FileSystemProvider.java
++++ b/core/java/com/android/internal/content/storage/FileSystemProvider.java
+@@ -197,6 +197,7 @@ public abstract class FileSystemProvider extends DocumentsProvider {
+             // We use the cursor instance as the token to ensure strict reference equality.
+             // MessageQueue relies on ==, which would fail with autoboxed integers.
+             mHandler.removeCallbacksAndMessages(cached);
++            onListHandedOut(cached);
+         } else {
+             Log.e(TAG, "Cache miss for async sequence: " + sequence);
+         }
+@@ -696,6 +697,7 @@ public abstract class FileSystemProvider extends DocumentsProvider {
+             int sequence,
+             LoadingCursor loadingCursor,
+             String docId) {
++        final long mark = onListStarted();
+         final DirectoryCursor result = new DirectoryCursor(projection, docId, parent);
+         // Note: Files.newDirectoryStream() blocks on underlying native file system I/O,
+         // which may not respond to thread interruption immediately. Cancellation relies
+@@ -720,6 +722,7 @@ public abstract class FileSystemProvider extends DocumentsProvider {
+             Log.e(TAG, "Failed to load directory", e);
+         }
+ 
++        onListMade(mark, result);
+         addToCacheAndScheduleCleanup(sequence, result);
+         loadingCursor.notifyChanged();
+     }
+@@ -783,6 +786,7 @@ public abstract class FileSystemProvider extends DocumentsProvider {
+     private Cursor querySearchDocumentsSync(
+             File folder, String[] projection, Set<String> exclusion, Bundle queryArgs)
+             throws FileNotFoundException {
++        final long mark = onListStarted();
+         final MatrixCursor result = new MatrixCursor(resolveProjection(projection));
+         int maxResults = DEFAULT_SEARCH_RESULT_LIMIT;
+         if (Flags.useFileSystemProviderSearchLimits()) {
+@@ -829,6 +833,7 @@ public abstract class FileSystemProvider extends DocumentsProvider {
+             extras.putStringArray(ContentResolver.EXTRA_HONORED_ARGS, handledQueryArgs);
+             result.setExtras(extras);
+         }
++        onListMade(mark, result);
+         return result;
+     }
+ 
+@@ -1346,6 +1351,20 @@ public abstract class FileSystemProvider extends DocumentsProvider {
+         return false;
+     }
+ 
++    /**
++     * ObliviOS (ADR-472): a search, or a list on a thread of {@link #mFetchExecutor}, begins on this
++     * thread. {@link #onListMade} gets the answer back.
++     */
++    protected long onListStarted() {
++        return 0;
++    }
++
++    /** ObliviOS (ADR-472): the list is complete, and nobody else has it yet. */
++    protected void onListMade(long mark, @NonNull Cursor list) {}
++
++    /** ObliviOS (ADR-472): a list that was made earlier now goes to the app that asked for it. */
++    protected void onListHandedOut(@NonNull Cursor list) {}
++
+     protected boolean isTrashSupported(@NonNull File document)
+             throws FileNotFoundException {
+         return false;
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index 41491f36e..2cc1350ad 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -88,7 +88,6 @@ import java.util.List;
+ import java.util.Locale;
+ import java.util.Objects;
+ import java.util.UUID;
+-import java.util.concurrent.atomic.AtomicBoolean;
+ import java.util.stream.Collectors;
+ 
+ /**
+@@ -476,32 +475,41 @@ public class ExternalStorageProvider extends FileSystemProvider {
+     // One value, so that a path is never read with the number of another photo.
+     private record Decoy(String path, long number, long size, String sha256) {}
+ 
+-    private volatile Decoy mDecoy;
+-    private volatile long mDecoyPathAskedAt;
+-    // A question that got no answer is not asked again for every file of a listing.
+-    private volatile long mDecoyAskFailedAt;
+-    // Held over the store of an answer only, never over the call into MediaProvider. Two threads may both ask.
+-    private final Object mDecoyStoreLock = new Object();
+-    // Whether the background asks until the first answer.
+-    private final AtomicBoolean mDecoyAskedOn = new AtomicBoolean();
+-
+-    // When the last answer was stored: a question that failed before that is answered by it.
+-    private volatile long mDecoyAnsweredAt;
+-
+     /**
+-     * Whether it is not known which photo to leave out: no answer yet, or a question failed since the last one, so
+-     * that one may have been planted or planted again since (REB-55).
++     * What the questions have told. They are numbered in the order in which they were asked, as two threads may both
++     * ask: {@code answered} is the last one with an answer, {@code failed} the last one without, 0 for none. The times
++     * only say when to ask again.
+      */
+-    private boolean isDecoyUnknown() {
+-        return mDecoyPathAskedAt == 0 || mDecoyAskFailedAt > mDecoyAnsweredAt;
++    private record DecoyWord(Decoy decoy, long answered, long askedAt, long failed, long failedAt) {
++        /** No answer yet, or none to the last question: one may have been planted or planted again since (REB-55). */
++        boolean isUnknown() {
++            return answered <= failed;
++        }
++
++        /** Whether the pictures were left out of what was listed: a list asks first, and nobody lists before that. */
++        boolean leftOutPictures() {
++            return isUnknown() && failed != 0;
++        }
+     }
+ 
++    // One value, so that a photo is never read with the certainty of another answer. Written under the lock below.
++    private volatile DecoyWord mDecoyWord = new DecoyWord(null, 0, 0, 0, 0);
++    // Never held over the call into MediaProvider.
++    private final Object mDecoyLock = new Object();
++    @GuardedBy("mDecoyLock")
++    private long mDecoyQuestions;
++    // Whether the background asks until there is an answer.
++    @GuardedBy("mDecoyLock")
++    private boolean mDecoyAskedOn;
++
+     /** Asks in the background after this time, and again after twice that, until there is an answer or no more hope of one. */
+     private void askOnForDecoy(long wait) {
+-        if (!isDecoyUnknown() || wait > DECOY_LAST_WAIT_MS) {
+-            // Without an answer the next list starts again.
+-            mDecoyAskedOn.set(false);
+-            return;
++        synchronized (mDecoyLock) {
++            if (!mDecoyWord.isUnknown() || wait > DECOY_LAST_WAIT_MS) {
++                // Without an answer the next list starts again.
++                mDecoyAskedOn = false;
++                return;
++            }
+         }
+         BackgroundThread.getHandler().postDelayed(() -> {
+             decoy();
+@@ -510,20 +518,32 @@ public class ExternalStorageProvider extends FileSystemProvider {
+     }
+ 
+     /**
+-     * A list that was made without an answer on the photo lacks every picture. Such a list is told of the answer, and an
+-     * app that shows it then asks for a new one: of itself it hears of its own folder only, and a search of nothing.
+-     * Not an asynchronous child query, which only leaves the pictures out.
++     * ObliviOS (ADR-472): a list that was made without an answer on the photo lacks every picture. Such a list is told
++     * of the answer, and an app that shows it then asks for a new one: of itself it hears of its own folder only, and a
++     * search of nothing.
+      */
+-    private Cursor toldOfDecoy(boolean unanswered, long since, Cursor list) {
+-        // Also a question that failed and was answered while the list was made.
+-        if ((unanswered || isDecoyUnknown() || mDecoyAskFailedAt > since) && mDecoyAskFailedAt != 0) {
+-            list.setNotificationUri(getContext().getContentResolver(), BASE_URI);
+-            if (!isDecoyUnknown()) {
+-                // The answer came while the list was made.
+-                tellLists();
+-            }
++    @Override
++    protected void onListMade(long mark, Cursor list) {
++        if (mark == mDecoyWord.failed()) {
++            return;
++        }
++        list.setNotificationUri(getContext().getContentResolver(), BASE_URI);
++        onListHandedOut(list);
++    }
++
++    /** What {@link #onListMade} compares: the last question without an answer, or -1 when the pictures are left out now. */
++    @Override
++    protected long onListStarted() {
++        final DecoyWord word = mDecoyWord;
++        return word.leftOutPictures() ? -1 : word.failed();
++    }
++
++    /** The answer may have come while the list was made, or before an app that asked for it fetched it. */
++    @Override
++    protected void onListHandedOut(Cursor list) {
++        if (BASE_URI.equals(list.getNotificationUri()) && !mDecoyWord.isUnknown()) {
++            tellLists();
+         }
+-        return list;
+     }
+ 
+     /** Not at once: an app listens to a list after it has it, and what the list is told before that is lost. */
+@@ -536,57 +556,71 @@ public class ExternalStorageProvider extends FileSystemProvider {
+     @Override
+     protected Cursor queryChildDocuments(String documentId, String[] projection, String sortOrder,
+             boolean includeHidden) throws FileNotFoundException {
+-        final boolean unanswered = isDecoyUnknown();
+-        final long since = SystemClock.elapsedRealtime();
+-        return toldOfDecoy(unanswered, since,
+-                super.queryChildDocuments(documentId, projection, sortOrder, includeHidden));
++        final long mark = onListStarted();
++        final Cursor list = super.queryChildDocuments(documentId, projection, sortOrder, includeHidden);
++        onListMade(mark, list);
++        return list;
+     }
+ 
+-    private Decoy decoy() {
++    private DecoyWord decoy() {
+         final long now = SystemClock.elapsedRealtime();
+-        final boolean unknown = isDecoyUnknown();
+-        final boolean stale = unknown || now - mDecoyPathAskedAt > DECOY_PATH_TTL_MS;
+-        // While nothing is known to leave out, every picture is left out, so the question is asked again sooner.
+-        final boolean failedJustNow = mDecoyAskFailedAt != 0
+-                && now - mDecoyAskFailedAt <= (unknown ? DECOY_FIRST_ANSWER_WAIT_MS : DECOY_PATH_TTL_MS);
+-        if (stale && !failedJustNow) {
+-            try {
+-                final Bundle answer = getContext().getContentResolver()
+-                        .call(MediaStore.AUTHORITY, "oblivios_tripwire_path", null, null);
+-                // no answer is no word on the photo: what is known stays. With no photo the answer holds neither a path
+-                // nor a number; a number alone is a photo that was found nowhere.
+-                if (answer != null) {
+-                    final String path = answer.getString("path");
+-                    final long number = answer.getLong("file", -1);
+-                    final Decoy told = path == null && number < 0 ? null
+-                            : new Decoy(path, number, answer.getLong("size", -1), answer.getString("sha256"));
+-                    // An answer to an older question than the stored one is dropped. The time is set after the answer,
+-                    // so that no thread reads an old path as current, and it counts briefly: the photo may be planted,
+-                    // under a new name as well, a moment later.
+-                    synchronized (mDecoyStoreLock) {
+-                        if (now >= mDecoyPathAskedAt) {
+-                            mDecoy = told;
+-                            mDecoyPathAskedAt = now;
+-                            mDecoyAnsweredAt = SystemClock.elapsedRealtime();
+-                        }
+-                    }
+-                    if (unknown && mDecoyAskFailedAt != 0) {
+-                        tellLists();
+-                    }
+-                } else {
+-                    mDecoyAskFailedAt = SystemClock.elapsedRealtime();
+-                }
+-            } catch (RuntimeException e) {
+-                // Stamped after the call: one that took long to fail would otherwise be asked again at once.
+-                mDecoyAskFailedAt = SystemClock.elapsedRealtime();
+-                Log.w(TAG, "no answer on the decoy path", e);
++        final DecoyWord known = mDecoyWord;
++        // While nothing is known to leave out, every picture is left out, so the question is asked again soon.
++        if (known.isUnknown() ? known.failed() != 0 && now - known.failedAt() <= DECOY_FIRST_ANSWER_WAIT_MS
++                : now - known.askedAt() <= DECOY_PATH_TTL_MS) {
++            return known;
++        }
++        final long question;
++        synchronized (mDecoyLock) {
++            question = ++mDecoyQuestions;
++        }
++        boolean isAnswered = false;
++        Decoy told = null;
++        RuntimeException failure = null;
++        try {
++            final Bundle answer = getContext().getContentResolver()
++                    .call(MediaStore.AUTHORITY, "oblivios_tripwire_path", null, null);
++            if (answer != null) {
++                // With no photo the answer holds neither a path nor a number; a number alone is a photo that was found
++                // nowhere.
++                final String path = answer.getString("path");
++                final long number = answer.getLong("file", -1);
++                told = path == null && number < 0 ? null
++                        : new Decoy(path, number, answer.getLong("size", -1), answer.getString("sha256"));
++                isAnswered = true;
+             }
+-            if (isDecoyUnknown() && mDecoyAskedOn.compareAndSet(false, true)) {
+-                // After the time in which a failed question is not asked again.
+-                askOnForDecoy(2 * DECOY_FIRST_ANSWER_WAIT_MS);
++        } catch (RuntimeException e) {
++            failure = e;
++        }
++        final boolean isBack;
++        final boolean askOn;
++        synchronized (mDecoyLock) {
++            final DecoyWord before = mDecoyWord;
++            if (question < before.answered() || question < before.failed()) {
++                // A later question has ended already, and what it told counts (REB-97).
++                return before;
+             }
+-        }
+-        return mDecoy;
++            // An answer counts briefly, from before the question: the photo may be planted, under a new name as well, a
++            // moment later. A failure is stamped after the call: one that took long would otherwise be asked again at once.
++            mDecoyWord = isAnswered
++                    ? new DecoyWord(told, question, now, before.failed(), before.failedAt())
++                    : new DecoyWord(before.decoy(), before.answered(), before.askedAt(), question,
++                            SystemClock.elapsedRealtime());
++            isBack = isAnswered && before.leftOutPictures();
++            askOn = !isAnswered && !mDecoyAskedOn;
++            mDecoyAskedOn |= askOn;
++        }
++        if (failure != null) {
++            Log.w(TAG, "no answer on the decoy path", failure);
++        }
++        if (isBack) {
++            tellLists();
++        }
++        if (askOn) {
++            // After the time in which a failed question is not asked again.
++            askOnForDecoy(2 * DECOY_FIRST_ANSWER_WAIT_MS);
++        }
++        return mDecoyWord;
+     }
+ 
+     private static boolean isPictureName(String documentId) {
+@@ -613,11 +647,12 @@ public class ExternalStorageProvider extends FileSystemProvider {
+         if (!ROOT_ID_PRIMARY_EMULATED.equalsIgnoreCase(rootId)) {
+             return false;
+         }
+-        final Decoy decoy = decoy();
++        final DecoyWord word = decoy();
+         // ObliviOS (ADR-472): while it is not known which photo there is, every picture may be it.
+-        if (isDecoyUnknown() && isPictureFile(documentId)) {
++        if (word.isUnknown() && isPictureFile(documentId)) {
+             return true;
+         }
++        final Decoy decoy = word.decoy();
+         if (decoy == null) {
+             return false;
+         }
+@@ -1139,10 +1174,10 @@ public class ExternalStorageProvider extends FileSystemProvider {
+         }
+ 
+         File trashDir = new File(rootInfo.visiblePath, DIRECTORY_TRASH_STORAGE);
+-        final boolean unanswered = isDecoyUnknown();
+-        final long since = SystemClock.elapsedRealtime();
+-        return toldOfDecoy(unanswered, since,
+-                queryTrashDocuments(trashDir, rootInfo.volumeName, projection));
++        final long mark = onListStarted();
++        final Cursor list = queryTrashDocuments(trashDir, rootInfo.volumeName, projection);
++        onListMade(mark, list);
++        return list;
+     }
+ 
+     @Override
+@@ -1234,10 +1269,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+                 : root.path;
+         }
+ 
+-        final boolean unanswered = isDecoyUnknown();
+-        final long since = SystemClock.elapsedRealtime();
+-        return toldOfDecoy(unanswered, since,
+-                querySearchDocuments(parent, projection, Collections.emptySet(), queryArgs));
++        return querySearchDocuments(parent, projection, Collections.emptySet(), queryArgs);
+     }
+ 
+     @Override
+@@ -1248,11 +1280,7 @@ public class ExternalStorageProvider extends FileSystemProvider {
+             CancellationSignal signal)
+             throws FileNotFoundException {
+         final File parent = getFileForDocId(parentDocumentId);
+-        // ObliviOS (ADR-472): a search of one folder is told of the answer on the decoy photo too.
+-        final boolean unanswered = isDecoyUnknown();
+-        final long since = SystemClock.elapsedRealtime();
+-        return toldOfDecoy(unanswered, since,
+-                querySearchDocuments(parent, projection, Collections.emptySet(), queryArgs));
++        return querySearchDocuments(parent, projection, Collections.emptySet(), queryArgs);
+     }
+ 
+     @Override
+-- 
+2.47.3
+
