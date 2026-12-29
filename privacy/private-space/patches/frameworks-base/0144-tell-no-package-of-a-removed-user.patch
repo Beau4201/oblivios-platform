@@ -1,0 +1,62 @@
+From 2615f4ade158dc13eac0f750456e9b157ee25d1d Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Tue, 29 Dec 2026 17:04:12 +0100
+Subject: [PATCH] fix: tell no package of a Private Space that is already
+ removed (REB-160, ADR-481)
+
+Removing a user posts the deletion of each package that only this user had. The
+user is gone when they run, so isPrivateProfileUser no longer knew the space, and
+the security log and an atom named its packages.
+
+A user that is not known now counts as a Private Space, as it does for a failure
+since REB-154. The late deletions of an ordinary user that was removed are not
+told either.
+
+Consumers: in PackageMetrics onInstallSucceeded and onInstallFailed through the
+session atom, onUninstallSucceeded, onVerificationFailed,
+reportInstallationToSecurityLog, reportComponentStateChanged and
+withoutPrivateProfileUsers; in PackageInstallerSession
+logDataLoaderInstallationSession. Each only leaves out an event. An id below zero
+(all users) still answers false, and an unknown installer is taken for user 0.
+Same pattern: mayFailInPrivateSpace answers this since REB-154. The methods of the
+same name in ManagedServices, WindowManagerService, TripwireService and
+ExtSettings ask about a user that runs.
+Emitters: SecurityLog in reportInstallationToSecurityLog,
+reportUninstallationToSecurityLog, reportInstallationFailureToSecurityLog and
+reportUninstallationFailureToSecurityLog, which onInstallFailed and
+onUninstallFailed post to BackgroundThread; FrameworkStatsLog in the session atom,
+onUninstallSucceeded, onVerificationFailed, reportComponentStateChanged and
+logDataLoaderInstallationSession. All ask one of the two methods.
+Failures: no user manager is handled by each caller as before.
+States: the space runs, is being removed (known, private), is removed (unknown).
+Tests: run-package-failures.sh of the package: 4 failed before, none after.
+---
+ .../core/java/com/android/server/pm/PackageMetrics.java    | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/PackageMetrics.java b/services/core/java/com/android/server/pm/PackageMetrics.java
+index 130ab31e5..612e15615 100644
+--- a/services/core/java/com/android/server/pm/PackageMetrics.java
++++ b/services/core/java/com/android/server/pm/PackageMetrics.java
+@@ -382,13 +382,16 @@ public final class PackageMetrics {
+         return UserHandle.getUid(userId, appId);
+     }
+ 
+-    /** ObliviOS (ADR-481): whether {@code userId} belongs to a Private Space. */
++    /**
++     * ObliviOS (ADR-481): whether {@code userId} belongs to a Private Space, or to nobody any more:
++     * the packages of a removed space are deleted after its user is gone.
++     */
+     static boolean isPrivateProfileUser(@Nullable UserManagerInternal umi, int userId) {
+         if (umi == null || userId < 0) {
+             return false;
+         }
+         final UserInfo info = umi.getUserInfo(userId);
+-        return info != null && info.isPrivateProfile();
++        return info == null || info.isPrivateProfile();
+     }
+ 
+     /**
+-- 
+2.47.3
+

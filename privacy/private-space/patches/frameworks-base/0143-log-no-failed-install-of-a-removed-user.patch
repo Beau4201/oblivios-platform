@@ -1,0 +1,66 @@
+From 3d3e57b3f64a0f8350d4b5143ce3e3027f70abb8 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Tue, 29 Dec 2026 16:52:24 +0100
+Subject: [PATCH] fix: log no failed install of a user that is gone (REB-154,
+ ADR-481)
+
+The security log skips a failed install or uninstall that a Private Space may
+have caused. The question ran on the background thread and took a user that is no
+longer known for an ordinary one, so a failure that was reported while the space
+was being removed reached the log with its package name and user id.
+
+A user id that names nobody now counts as a Private Space, for the user of the
+package and for the user of the installer. A failure for all users still asks
+for the users that exist.
+
+Consumers: mayFailInPrivateSpace is called by
+reportUninstallationFailureToSecurityLog and
+reportInstallationFailureToSecurityLog only, both to return before they write.
+Same pattern: isPrivateProfileUser keeps its other callers, which take a user out
+of a statsd atom. They are not changed by this commit.
+Doors: the two failure events; an install that succeeds is logged elsewhere.
+Failures: no user manager and an unknown user both answer "may be private".
+States: a space that runs, that is being removed and that is gone; an installer
+without a uid counts as user 0, as before.
+Tests: run-package-failures.sh of the package: 3 of 11 cases failed before, none
+after.
+---
+ .../com/android/server/pm/PackageMetrics.java     | 15 ++++++++++-----
+ 1 file changed, 10 insertions(+), 5 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/PackageMetrics.java b/services/core/java/com/android/server/pm/PackageMetrics.java
+index 8dbf51b02..130ab31e5 100644
+--- a/services/core/java/com/android/server/pm/PackageMetrics.java
++++ b/services/core/java/com/android/server/pm/PackageMetrics.java
+@@ -397,10 +397,15 @@ public final class PackageMetrics {
+      * space counts; users that are not known count too.
+      */
+     private static boolean mayFailInPrivateSpace(@Nullable UserManagerInternal umi, int userId) {
+-        return umi == null || isPrivateProfileUser(umi, userId)
+-                || (userId == UserHandle.USER_ALL
+-                        && umi.getUsers(/* excludeDying= */ false).stream()
+-                                .anyMatch(UserInfo::isPrivateProfile));
++        if (umi == null) {
++            return true;
++        }
++        if (userId == UserHandle.USER_ALL) {
++            return umi.getUsers(/* excludeDying= */ false).stream()
++                    .anyMatch(UserInfo::isPrivateProfile);
++        }
++        final UserInfo info = umi.getUserInfo(userId);
++        return info == null || info.isPrivateProfile();
+     }
+ 
+     /** ObliviOS (ADR-462): removes Private Space user ids from a statsd user array. */
+@@ -726,7 +731,7 @@ public final class PackageMetrics {
+         // ObliviOS (ADR-481): as for a failed uninstall, and nothing that an app of a space installs
+         final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
+         if (mayFailInPrivateSpace(umi, userId)
+-                || isPrivateProfileUser(umi,
++                || mayFailInPrivateSpace(umi,
+                         UserHandle.getUserId(mInstallRequest.getInstallerPackageUid()))) {
+             return;
+         }
+-- 
+2.47.3
+
