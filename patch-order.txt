@@ -16,7 +16,7 @@ privacy/private-space/patches/build-release/0001-switch-off-universal-clipboard.
 privacy/tripwire/patches/build-release/0002-switch-off-the-list-of-deleted-files.patch
 # tree device/generic/goldfish 692bbdadf73710f1d0822040b36afe89ae28580d
 branding/boot/patches/device-generic-goldfish/0001-install-boot-animation-in-emulator.patch
-# tree frameworks/base 78193bbeb8b5be56517af917cf1044418ab3193e
+# tree frameworks/base a279c1d04e0a0d8841e0d0ec434981cfca2d1a8b
 credential/duress-unlock-dummy/patches/frameworks-base/0001-hardware-dummy-cost-credential-check.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0001-decoy-user-type-and-routing.patch
 airpods/patches/frameworks-base/0001-multi-toggle-labels-inside-buttons.patch
@@ -632,6 +632,13 @@ credential/duress-unlock-decoy/patches/frameworks-base/0202-say-what-a-return-en
 credential/duress-unlock-decoy/patches/frameworks-base/0203-keep-the-owner-locked-after-a-refusal.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0204-refuse-equal-second-factor-and-decoy-pins.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0205-draw-no-wake-when-nothing-opens.patch
+privacy/private-space/patches/frameworks-base/0143-log-no-failed-install-of-a-removed-user.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0206-refuse-a-pin-that-could-not-be-compared.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0207-take-no-lost-gatekeeper-for-a-difference.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0208-prepare-no-user-after-a-lock.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0209-log-no-line-of-a-decoy.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0210-log-no-failed-reset-of-the-counter.patch
+privacy/private-space/patches/frameworks-base/0144-tell-no-package-of-a-removed-user.patch
 # tree frameworks/libs/systemui 4d87dc78c7eef6b2b0cae3dcfbb4a1a0e27421db
 privacy/app-profiles/patches/frameworks-libs-systemui/0001-profile-badge-in-icon-loader.patch
 privacy/app-profiles/patches/frameworks-libs-systemui/0002-harden-badge-provider-bounds-and-cache.patch
@@ -851,10 +858,11 @@ keyboard/restyle/patches/packages-inputmethods-latinime/0002-landscape-cutout-an
 keyboard/autofill-chips/patches/packages-inputmethods-latinime/0001-inline-autofill-chips-in-strip.patch
 keyboard/autofill-chips/patches/packages-inputmethods-latinime/0002-offer-chips-when-field-empty.patch
 keyboard/autofill-chips/patches/packages-inputmethods-latinime/0003-chips-take-strip-from-contact-notice.patch
-# tree packages/modules/AppSearch da71f8946c23709c5cc2bdbb1d341d43c13bda6b
+# tree packages/modules/AppSearch 1a2c7396f3c44c9dcbb5b68ce54b12b2a536ff25
 credential/duress-unlock-decoy/patches/packages-modules-appsearch/0001-indexer-jobs-not-persisted.patch
 credential/duress-unlock-decoy/patches/packages-modules-appsearch/0002-persist-no-index-job-of-a-decoy.patch
-# tree packages/modules/Bluetooth f1d8d6ee7f7117d162f99c93b508cb07ec669555
+credential/duress-unlock-decoy/patches/packages-modules-appsearch/0003-persist-no-index-job-of-a-removed-user.patch
+# tree packages/modules/Bluetooth 031becec318d33f1e6dd0ea3dfcc3148d9161309
 airpods/patches/packages-modules-bluetooth/0001-scope-device-id-to-registered-peers.patch
 airpods/patches/packages-modules-bluetooth/0002-set-airpods-metadata-api.patch
 airpods/patches/packages-modules-bluetooth/0003-set-airpods-audio-route-api.patch
@@ -892,6 +900,10 @@ privacy/compartments-profiles/patches/packages-modules-bluetooth/0011-trusted-ch
 privacy/compartments-profiles/patches/packages-modules-bluetooth/0012-check-scan-permission-before-persona.patch
 privacy/compartments-profiles/patches/packages-modules-bluetooth/0013-correct-persona-format-comment.patch
 airpods/patches/packages-modules-bluetooth/0021-keep-the-ear-hold-of-a-failed-selection.patch
+airpods/patches/packages-modules-bluetooth/0022-let-a-choice-stand-when-another-refuses.patch
+airpods/patches/packages-modules-bluetooth/0023-give-each-selection-its-own-mark.patch
+airpods/patches/packages-modules-bluetooth/0024-keep-the-gate-closed-during-a-selection.patch
+airpods/patches/packages-modules-bluetooth/0025-test-what-ends-a-selection.patch
 # tree packages/modules/Connectivity ffec3c7ca969a2b6f8be4dc11bfb37e861370547
 privacy/linkability/patches/packages-modules-connectivity/0001-refuse-loopback-between-apps-of-one-user.patch
 privacy/exit/patches/packages-modules-connectivity/0001-allow-oem-network-preference-on-phones.patch
@@ -1094,10 +1106,11 @@ privacy/tripwire/patches/packages-providers-telephonyprovider/0006-tell-the-syst
 privacy/tripwire/patches/packages-providers-telephonyprovider/0007-put-the-door-before-the-messages.patch
 privacy/tripwire/patches/packages-providers-telephonyprovider/0008-serve-the-app-for-messages-without-read-sms.patch
 privacy/tripwire/patches/packages-providers-telephonyprovider/0009-leave-what-waits-for-the-owner-alone.patch
-# tree packages/services/Mms ba48888ed202de51984c3cafe97c4b47159941c3
+# tree packages/services/Mms ba4238123168c8f0794d9ff0b2465b5ed0beebf7
 credential/duress-unlock-decoy/patches/packages-services-mms/0001-keep-decoy-out-of-owner-mms.patch
 credential/duress-unlock-decoy/patches/packages-services-mms/0002-mms-download-tells-no-owner-app.patch
 credential/duress-unlock-decoy/patches/packages-services-mms/0003-keep-decoy-mms-out-of-owner-outbox.patch
+credential/duress-unlock-decoy/patches/packages-services-mms/0004-ask-no-upgrade-for-a-decoy-mms.patch
 # tree packages/services/Telecomm 220ffe8bb31ae68a8739c503e0225c5f1a0aba10
 credential/duress-unlock-decoy/patches/packages-services-telecomm/0001-registrar-skips-identical-rewrite.patch
 credential/duress-unlock-decoy/patches/packages-services-telecomm/0002-decoy-calls-stay-in-own-log.patch
