@@ -34,7 +34,7 @@ UI = "packages/SystemUI/src/com/android/systemui/"
 ENTRY = UI + "deviceentry/domain/interactor/"
 GATE = re.compile(r"\bif \(.*(?:IS_DEBUGGABLE|isDebuggable)")
 # What names a process in a statement without its strings, and the branches that a user build never takes.
-PROCESS = re.compile(r"\b(?:pid|pids|getPid|name|processName|toPid|debugPid|current)\b")
+PROCESS = re.compile(r"\b(?:pid|pids|getPid|name|processName|toPid|debugPid|current|app|proc|uid|r)\b")
 NEVER_ON_USER = re.compile(r"\bif \(.*(?:IS_DEBUGGABLE|DEBUG_(?:FREEZER|COMPACTION|WRITEBACK)\b)")
 
 # The methods whose log lines tell of the switch or of what came with it; None is the whole file.

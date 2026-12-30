@@ -1,0 +1,10 @@
+# entry, decision, text the body must hold (or -), why. Read by wms_doors.py for DeletePackageHelper, with the pattern
+# onUninstallFailed\(|DELETE_KEEP_DATA so that each method that reports a failed removal or decides what data stays is
+# an entry.
+deletePackageX	gate	keepsNoData(uninstalledPs, userId, deleteFlags) ++ uninstalledPs.getVersionCode(), userId, requestFlags) ++ callingUid,\n                    requestFlags)	a slot keeps no data, every report is that of the request, and a split by app slot hands the request on (AP-AUD-61, REB-202)
+deletePackageVersionedInternal	gate	callingUid,\n                                        deleteFlags)	the removals per user that a blocked delete for all users makes report as that delete (REB-202)
+getAppSlotsToClear	gate	keepsNoData(ps, user, deleteFlags)	every app slot whose data would stay gets a removal of its own
+keepsNoData	gate	ps.readUserState(userId).getArchiveState() != null ++ user.isAppSlotProfile()	only an archive that is stored keeps the data, not the flag of the caller (AP-AUD-61)
+deleteInstalledSystemPackage	nodata	-	an app of the system stays in its users with the factory version
+executeDeletePackageLIF	caller	-	its flags come from deletePackageX, which has asked keepsNoData
+markPackageUninstalledForUserLPw	caller	-	the same flags, one user at a time

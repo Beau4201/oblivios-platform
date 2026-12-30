@@ -11,6 +11,7 @@ doors $services/wm/WindowManagerService.java wms-doors.tsv
 doors $services/am/UserController.java uc-doors.tsv
 doors $services/pm/PackageMetrics.java pm-doors.tsv \
     'FrameworkStatsLog\.write\(|SecurityLog\.writeEvent\(|isPrivateProfileUser\('
+doors $services/pm/DeletePackageHelper.java dph-doors.tsv 'onUninstallFailed\(|DELETE_KEEP_DATA'
 doors services/accessibility/java/com/android/server/accessibility/AbstractAccessibilityServiceConnection.java \
     a11y-doors.tsv 'mClient\b|getClientSafely\(\)'
 doors $services/inputmethod/InputMethodManagerService.java imms-doors.tsv \

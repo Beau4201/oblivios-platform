@@ -1219,7 +1219,8 @@ Checks:
 - `test/run-package-failures.sh <frameworks/base>` runs the writers of `PackageMetrics` for each kind of user and installer. Three
   cases failed before `0143`, four before `0144`, none after `[measured 2026-12-29]`; two failed before `0145`, none after, and
   its type check ends `typecheck: OK`, `FAILED` with an error planted in each file `[measured 2026-12-30]`. `test/run-doors.sh`
-  ends with no problem on the tree with `0145`. Its list holds the three entries of `UserController` that `REB-183`,
+  ends with no problem on the tree with `0145`. `dph-doors.tsv` holds the gates of `DeletePackageHelper`; on the
+  code before the repairs of `REB-202` it reports three gates gone `[measured 2026-12-30]`. Its list holds the three entries of `UserController` that `REB-183`,
   `REB-184` and `REB-189` changed; with those and the repairs of the delta review it ends with no problem.
 - `test/run-package-failures.sh` also runs the two splits of `DeletePackageHelper`, cut out of its source; before
   `0146`, `0147` and `0148` it failed, with them `OK` `[measured 2026-12-30]`. `typecheck-duress-frameworks.sh` with
