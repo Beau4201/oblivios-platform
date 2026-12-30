@@ -10,7 +10,9 @@ consumeGrantLocked	gate	mSwitchAuthorizedUserId == UserHandle.USER_NULL	no grant
 consumeDecoySwitchAuthorization,consumeDecoySwitchAuthorizationForBouncerSkip,consumeDecoySwitchAuthorizationForActiveDismiss	gate	consumeGrantLocked(userId	one grant of one mint, once
 failAuthorizedSwitchClosed	gate	mSwitchAuthorizedUserId != targetUserId	only the authorized switch locks closed
 consumeDecoyHomeDeferral	gate	mDecoyHomeDeferralUserId != userId	once, for that user
-isDecoyTypeUser	gate	USER_TYPE_FULL_OBLIVIOS_DECOY	the one test for a decoy
+isDecoyTypeUser	gate	DecoyWorld.holds(info, this::getUserInfo)	the one test for the decoy and a profile of it (ADR-571)
+dropDecoySwitchAuthorizations	gate	dropLockedSwitchLocked();	a lock takes every grant of a mint from before it (REB-183)
+dropLockedSwitchLocked	gate	mSwitchCheckStartedAtMillis <= mDecoyLockedAtMillis	a mint whose check did not begin after the last lock holds no grant (REB-184)
 isDecoySwitchSettling,isDuressFastEnabled	nodata	-	a state for system_server
 recordSwitchInitiatedLocked,noteForegroundSwitchInitiatedForTests,switchToUserSilently	nodata	-	counts switches, so that a later one voids the grants
 isEarlyPackageKillEnabledForUserSwitch,stopUserOnSwitchIfEnforced,stopSingleUserLU,finishUserStopped,finishUserUnlockedCompleted,sendDeferredBootCompleted,continueStartUserInternal,handleMessage	nodata	-	the run state of users

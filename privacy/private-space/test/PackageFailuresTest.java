@@ -11,6 +11,23 @@ public final class PackageFailuresTest {
     private static final int REMOVED = 12;
 
     private static int sFailed;
+    /** A user that is being made or removed: the list of users leaves it out. */
+    private static int sPartial;
+
+    /** A failed install and uninstall as they are reported, and written after the users have become {@code later}. */
+    private static void later(String what, boolean logged, int userId, int installerUid, UserInfo... later) {
+        SecurityLog.sWritten = 0;
+        InstallRequest.sUserId = userId;
+        new PackageMetrics(new InstallRequest(installerUid, null)).onInstallFailed();
+        if (installerUid < 100000) PackageMetrics.onUninstallFailed("app", 1L, userId);
+        users(later);
+        for (Runnable r; (r = BackgroundThread.sPosted.poll()) != null; ) r.run();
+        final int expected = !logged ? 0 : installerUid < 100000 ? 2 : 1;
+        if (SecurityLog.sWritten != expected) {
+            sFailed++;
+            System.out.println("FAIL: " + what + (logged ? " is not logged" : " reaches the security log"));
+        }
+    }
 
     private static void users(UserInfo... users) {
         LocalServices.sUsers = new UserManagerInternal() {
@@ -21,7 +38,12 @@ public final class PackageFailuresTest {
 
             @Override
             public List<UserInfo> getUsers(boolean excludeDying) {
-                return List.of(users);
+                return List.of(users).stream().filter(u -> u.id() != sPartial).toList();
+            }
+
+            @Override
+            public UserInfo[] getUserInfos() {
+                return users;
             }
         };
     }
@@ -93,7 +115,19 @@ public final class PackageFailuresTest {
         installed("an install for all users that reached only a removed one", false, UserHandle.USER_ALL, phone,
                 REMOVED);
         installed("an install without a known installer", true, 0, -1, 0);
+        sPartial = SPACE.id();
+        check("a failure for all users while a space is being made or removed", false, UserHandle.USER_ALL, phone);
+        sPartial = 0;
+        later("a failure for all users beside a space that is gone before it is written", false, UserHandle.USER_ALL,
+                phone, OWNER, SECONDARY);
+        users(OWNER, SECONDARY, SPACE);
+        later("a failure of a space that is gone before it is written", false, SPACE.id(), phone, OWNER, SECONDARY);
+        users(OWNER, SECONDARY, SPACE);
+        later("a failure by an installer of a space that is gone before it is written", false, 0,
+                11 * 100000 + phone, OWNER, SECONDARY);
         users(OWNER, SECONDARY);
+        later("a failure for all users without a space, as it is reported", true, UserHandle.USER_ALL, phone,
+                OWNER, SECONDARY);
         check("a failure for all users without a Private Space", true, UserHandle.USER_ALL, phone);
         LocalServices.sUsers = null;
         check("a failure before the user manager is there", false, 0, phone);

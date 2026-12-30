@@ -1203,11 +1203,15 @@ Gemini read the moved patch layer; the findings are in the foundation repository
 | `packages-apps-Launcher3/0015` | `REB-144` | The new containers of the taskbar withhold an app of a closed space, as `TaskbarView` does |
 | `frameworks-base/0143` | `REB-154` | A failed install or uninstall of a user that is gone is not written to the security log (delta review) |
 | `frameworks-base/0144` | `REB-160` | The deletions that follow the removal of a space name no package in the security log or an atom |
+| `frameworks-base/0145` | `REB-165` | A failed install or uninstall asks about a space when it happens, and counts one that is being made or removed |
 
 Checks:
 
 - `test/run-package-failures.sh <frameworks/base>` runs the writers of `PackageMetrics` for each kind of user and installer. Three
-  cases failed before `0143`, four before `0144`, none after `[measured 2026-12-29]`.
+  cases failed before `0143`, four before `0144`, none after `[measured 2026-12-29]`; two failed before `0145`, none after, and
+  its type check ends `typecheck: OK`, `FAILED` with an error planted in each file `[measured 2026-12-30]`. `test/run-doors.sh`
+  ends with no problem on the tree with `0145`. It had not been run after the repairs of `REB-183`, `REB-184` and `REB-189`,
+  whose three changed entries of `UserController` its list now holds.
 - `typecheck-duress-frameworks.sh` on the six `frameworks-base` patches and those of `duress-unlock-decoy`, Shell library
   included: `typecheck: OK`, and `typecheck: FAILED` with an error planted in `BubbleStackView` `[measured 2026-12-29]`. The classes
   are those of the last build, on the old base, so lines that name something new of `2026121600` are not checked.

@@ -17,7 +17,11 @@ final class UserHandle { static final int USER_ALL = -1; static int getUserId(in
     static int getUid(int user, int app) { return user * 100000 + app; } }
 final class ActivityManager { static int getCurrentUser() { return 0; } }
 interface UserManagerInternal { UserInfo getUserInfo(int id); List<UserInfo> getUsers(boolean excludeDying);
-    default int[] getUserTypesForStatsd(int[] users) { return null; } }
+    UserInfo[] getUserInfos(); default int[] getUserTypesForStatsd(int[] users) { return null; } }
+final class BackgroundThread { static final ArrayDeque<Runnable> sPosted = new ArrayDeque<>(); static BackgroundThread getHandler() {
+    return new BackgroundThread(); } void post(Runnable r) { sPosted.add(r); } }
+record Pkg(String getPackageName, long getLongVersionCode) {}
+record PackageLite(String getPackageName, long getVersionCode) {}
 final class LocalServices { static UserManagerInternal sUsers; static <T> T getService(Class<T> c) { return c.cast(sUsers); } }
 final class SecurityLog { static final int TAG_PACKAGE_UNINSTALL_FAILED = 1, TAG_PACKAGE_INSTALL_FAILED = 2,
         TAG_PACKAGE_UNINSTALLED = 3, TAG_PACKAGE_INSTALLED = 4, TAG_PACKAGE_UPDATED = 5; static int sWritten;
@@ -34,16 +38,19 @@ final class PackageMetricsHelper {
     static PackageDetails getPackageDetailsForUninstallFailed(String p, long v, int u) { return null; }
     static PackageDetails getPackageDetailsForInstallFailed(InstallRequest r, String p, long v, int u) { return null; } }
 record InstallRequest(int getInstallerPackageUid, int[] getNewUsers) { boolean isInstallReplace() { return false; }
+    static int sUserId; int getUserId() { return sUserId; } String getName() { return "app"; }
+    Pkg getPkg() { return null; } Pkg getParsedPackage() { return null; } PackageLite getPackageLite() { return null; }
     PackageSetting getScannedPackageSetting() { return new PackageSetting("app", 1); } }
 final class PackageMetrics {
     private final InstallRequest mInstallRequest;
-    PackageMetrics(InstallRequest r) { mInstallRequest = r; }'
-    awk '/^    (public |private )?(static )?(void|boolean|int|int\[\]) (isPrivateProfileUser|mayFailInPrivateSpace|withoutPrivateProfileUsers|getUid|onUninstallSucceeded|report(Uni|I)nstallation(Failure)?ToSecurityLog)\(/ { on = 1 }
+    PackageMetrics(InstallRequest r) { mInstallRequest = r; }
+    private void reportInstallationStats(boolean success) {}'
+    awk '/^    (public |private )?(static )?(void|boolean|int|int\[\]) (isPrivateProfileUser|mayFailInPrivateSpace|withoutPrivateProfileUsers|getUid|onInstallFailed|onUninstallFailed|onUninstallSucceeded|report(Uni|I)nstallation(Failure)?ToSecurityLog)\(/ { on = 1 }
         on { print } /^    }/ { on = 0 }' "$SRC" |
         sed 's/android\.app\.admin\.flags\.Flags\.packageFailureSecurityLoggingEnabled()/true/'
     echo '}'
 } > "$OUT/PackageMetrics.java"
-[ "$(grep -cE '^    (public |private )?(static )?[a-z\[]+\]? [A-Za-z]+\(' "$OUT/PackageMetrics.java")" -ge 9 ]
+[ "$(grep -cE '^    (public |private )?(static )?[a-z\[]+\]? [A-Za-z]+\(' "$OUT/PackageMetrics.java")" -ge 11 ]
 
 javac --release 17 -nowarn -d "$OUT" "$OUT/PackageMetrics.java" "$T/PackageFailuresTest.java"
 java -ea -cp "$OUT" com.android.server.pm.PackageFailuresTest

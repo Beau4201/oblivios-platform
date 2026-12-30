@@ -1,0 +1,69 @@
+From 25e801160f5b5607451f905f8c7c47160df82f69 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Wed, 30 Dec 2026 17:02:44 +0100
+Subject: [PATCH] fix(private-space): ask about a space when a package failure
+ happens (REB-165)
+
+A failed install or uninstall for all users asked the list of users, which
+leaves out a user that is being made or removed, and asked it only on the
+background thread, when a removed space is gone.
+
+Consumers: onInstallFailed (InstallRequest.setError, both forms) and onUninstallFailed (DeletePackageHelper.deletePackageX) post nothing when a space can be meant; reportInstallationFailureToSecurityLog and reportUninstallationFailureToSecurityLog keep their own gate, and mayFailInPrivateSpace now reads getUserInfos, a local list under mUsersLock, as deletePackageX already reads user ids under mPm.mLock.
+Same pattern: onUninstallSucceeded, reportInstallationToSecurityLog, onVerificationFailed and withoutPrivateProfileUsers ask one id at a time, where a partial user is found and a gone one counts as a space; a success for all users names a package that another user has too.
+States: a space running, quiet, being made, being removed, gone before the thread writes; no space; the owner, a secondary user, a removed user, USER_ALL; the decoy has no private type of its own.
+---
+ .../com/android/server/pm/PackageMetrics.java | 24 ++++++++++++-------
+ 1 file changed, 16 insertions(+), 8 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/PackageMetrics.java b/services/core/java/com/android/server/pm/PackageMetrics.java
+index 612e15615..45c253e22 100644
+--- a/services/core/java/com/android/server/pm/PackageMetrics.java
++++ b/services/core/java/com/android/server/pm/PackageMetrics.java
+@@ -271,11 +271,16 @@ public final class PackageMetrics {
+             final String finalPackageName = packageName;
+             final long finalVersionCode = versionCode;
+             final int finalUserId = mInstallRequest.getUserId();
+-            // Dispatch security log reporting to background thread to avoid blocking caller
+-            // and holding PackageManager locks (e.g. mPm.mLock or mPm.mInstallLock).
+-            BackgroundThread.getHandler().post(() ->
+-                    reportInstallationFailureToSecurityLog(
+-                            finalPackageName, finalVersionCode, finalUserId));
++            // ObliviOS (ADR-481): asked now too, a space can be gone when the thread writes.
++            final UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
++            if (!mayFailInPrivateSpace(umi, finalUserId) && !mayFailInPrivateSpace(umi,
++                    UserHandle.getUserId(mInstallRequest.getInstallerPackageUid()))) {
++                // Dispatch security log reporting to background thread to avoid blocking caller
++                // and holding PackageManager locks (e.g. mPm.mLock or mPm.mInstallLock).
++                BackgroundThread.getHandler().post(() ->
++                        reportInstallationFailureToSecurityLog(
++                                finalPackageName, finalVersionCode, finalUserId));
++            }
+         }
+         reportInstallationStats(false /* success */);
+     }
+@@ -404,8 +409,8 @@ public final class PackageMetrics {
+             return true;
+         }
+         if (userId == UserHandle.USER_ALL) {
+-            return umi.getUsers(/* excludeDying= */ false).stream()
+-                    .anyMatch(UserInfo::isPrivateProfile);
++            // All of them: a space that is being made or removed is not in the list of users.
++            return Arrays.stream(umi.getUserInfos()).anyMatch(UserInfo::isPrivateProfile);
+         }
+         final UserInfo info = umi.getUserInfo(userId);
+         return info == null || info.isPrivateProfile();
+@@ -564,7 +569,10 @@ public final class PackageMetrics {
+      * holding {@code PackageManagerService.mLock}.
+      */
+     public static void onUninstallFailed(String packageName, long versionCode, int userId) {
+-        if (android.app.admin.flags.Flags.packageFailureSecurityLoggingEnabled()) {
++        // ObliviOS (ADR-481): asked now too, a space can be gone when the thread writes.
++        if (android.app.admin.flags.Flags.packageFailureSecurityLoggingEnabled()
++                && !mayFailInPrivateSpace(
++                        LocalServices.getService(UserManagerInternal.class), userId)) {
+             // Dispatch to background thread since uninstallation failure checks are called while
+             // holding PackageManagerService.mLock.
+             BackgroundThread.getHandler().post(() ->
+-- 
+2.47.3
+
