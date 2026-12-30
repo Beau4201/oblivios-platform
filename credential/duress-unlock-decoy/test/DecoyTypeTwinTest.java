@@ -33,6 +33,8 @@ public final class DecoyTypeTwinTest {
         final Users decoy = device(DECOY, 10);
         same("the system knows the decoy", true, decoy.isUserOfType(10, DECOY));
         same("the system shows the decoy itself only", 1, decoy.getUsersForUiDisplay(false).size());
+        same("the system offers no switcher in the decoy", false, decoy.isUserSwitcherEnabled(10));
+        same("the system shows the decoy as the main user", true, decoy.isMainForUiDisplay(10));
         same("the system makes no second decoy", 0, decoy.getRemainingCreatableUserCount(DECOY));
         same("the decoy takes no place of a secondary user", 3, decoy.getRemainingCreatableUserCount(SECONDARY));
         System.out.println("DecoyTypeTwinTest: OK");
@@ -50,6 +52,8 @@ public final class DecoyTypeTwinTest {
         final Users users = device(type, current);
         final List<Object> answers = new ArrayList<>();
         answers.add("users for display " + users.getUsersForUiDisplay(false).size());
+        answers.add("switcher " + users.isUserSwitcherEnabled(10));
+        answers.add("main for display " + users.isMainForUiDisplay(10));
         for (String asked : new String[] {SECONDARY, DECOY}) {
             answers.add("is " + asked + " " + users.isUserOfType(10, asked));
             answers.add("remaining " + users.getRemainingCreatableUserCount(asked));

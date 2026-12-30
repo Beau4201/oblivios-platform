@@ -9,6 +9,11 @@ The check of a credential has its own list (credential_log_lines.py). Read here,
   REB-172                    the title of the stage's window: a neutral one, the same on both sides
   REB-174                    the shell command that names a routing failure: on a debuggable build only
   REB-175                    a log line of a freeze or a thaw of a process: on a debuggable build only
+  REB-178                    the properties that the user dump prints for the decoy: a copy, as a secondary user has one
+  REB-179                    a creation by the shell: refused as it was answered, before the identity is cleared
+  REB-186                    the quiet hide of an overlay that is gone already: no rejection line either
+  REB-187                    log lines of the silent switch itself: on a debuggable build only
+  REB-188                    a freeze that binder work holds up: its log and trace lines on a debuggable build only
 
 A file that the tree does not hold is skipped and named. The types of users are read in every file under the server, so
 a sparse checkout is refused: there this missed three sites (2026-12-30). Extract one with `git archive`.
@@ -131,6 +136,36 @@ def main(root, only=None):
                 if not gated(code, line.start()):
                     tell("REB-175", FREEZER, text, line.start(), "a line of a user build tells of a freeze")
 
+    if file := read(FREEZER):
+        text, code = file
+        for pattern in [r'"Kill app due to repeated', r'"Reschedule freeze ']:
+            if not (lines := list(re.finditer(pattern, text))):
+                sys.exit(f"{FREEZER}: no {pattern}: correct the list")
+            for line in lines:
+                if not gated(code, line.start()):
+                    tell("REB-188", FREEZER, text, line.start(), "a line of a user build tells of a held up freeze")
+
+    name = SERVER + "am/UserController.java"
+    if file := read(name):
+        text, code = file
+        for call in CALL.finditer(code):
+            silent = any(re.search(r"\bswitchToUserSilently\s*\([^;]*$", b) for b in blocks(code, call.start()))
+            # The switch event is the one that switchUser writes for every switch.
+            event = text.startswith("EventLog.", call.start())
+            if silent and not event and not gated(code, call.start()):
+                tell("REB-187", name, text, call.start(),
+                     "a line of a user build: " + text[call.start():].split("\n")[0].strip())
+
+    name = UI + "scene/domain/interactor/SceneInteractorImpl.kt"
+    if file := read(name):
+        text, code = file
+        hide = code.find("fun instantlyHideOverlay(")
+        check = code.find("validateOverlayChange(", hide)
+        if hide < 0 or check < 0:
+            sys.exit(f"{name}: no quiet hide of an overlay: correct the check")
+        if not re.search(r"if \(quiet\b", code[hide:check]):
+            tell("REB-186", name, text, check, "a quiet hide is still rejected with its reason in a log")
+
     for name, rules in TEXTS.items():
         if not (file := read(name)):
             continue
@@ -194,6 +229,19 @@ def main(root, only=None):
         if "Switch" in title[1]:
             tell("REB-172", UI + "keyguard/AuthorizedSwitchStage.java", stage[0], title.start(),
                  f"the window is named {title[1]}")
+
+    name = SERVER + "pm/UserManagerService.java"
+    if file := read(name):
+        text, _ = file
+        shown_as = re.search(r"shownProperties =[^;]*;", text)
+        creation = text.find("UserInfo createUserInternalUncheckedNoTracing(")
+        cleared = text.find("clearCallingIdentity()", creation)
+        if not shown_as or creation < 0 or cleared < 0:
+            sys.exit(f"{name}: no shownProperties or no creation: correct the check")
+        if "getDefaultUserPropertiesReference" in shown_as[0] and "new UserProperties(" not in shown_as[0]:
+            tell("REB-178", name, text, shown_as.start(), "the dump prints the defaults of a type as a user's own")
+        if "canAddMoreUsersOfType" not in text[creation:cleared]:
+            tell("REB-179", name, text, creation, "a creation by the shell is checked without its identity only")
 
     name = LOCK + "LockSettingsShellCommand.java"
     if file := read(name):

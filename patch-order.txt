@@ -16,7 +16,7 @@ privacy/private-space/patches/build-release/0001-switch-off-universal-clipboard.
 privacy/tripwire/patches/build-release/0002-switch-off-the-list-of-deleted-files.patch
 # tree device/generic/goldfish 692bbdadf73710f1d0822040b36afe89ae28580d
 branding/boot/patches/device-generic-goldfish/0001-install-boot-animation-in-emulator.patch
-# tree frameworks/base af7ac10f3f835359e7723a1135dd92f6d3505c08
+# tree frameworks/base 0bfd093627ec39b5278dcb41d911a86334bc7603
 credential/duress-unlock-dummy/patches/frameworks-base/0001-hardware-dummy-cost-credential-check.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0001-decoy-user-type-and-routing.patch
 airpods/patches/frameworks-base/0001-multi-toggle-labels-inside-buttons.patch
@@ -652,6 +652,13 @@ credential/duress-unlock-decoy/patches/frameworks-base/0220-open-nobody-after-a-
 credential/duress-unlock-decoy/patches/frameworks-base/0221-count-a-lock-during-a-check-only.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0222-log-no-freeze-in-a-user-build.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0223-drop-the-grants-at-a-lock.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0224-veil-the-type-for-every-shell-user.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0225-answer-the-switcher-as-with-a-secondary.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0226-dump-the-decoy-properties-as-ordinary.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0227-refuse-the-shell-a-decoy-user.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0228-hide-a-gone-shade-without-a-line.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0229-log-no-silent-switch-in-a-user-build.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0230-log-no-held-up-freeze-in-a-user-build.patch
 # tree frameworks/libs/systemui 4d87dc78c7eef6b2b0cae3dcfbb4a1a0e27421db
 privacy/app-profiles/patches/frameworks-libs-systemui/0001-profile-badge-in-icon-loader.patch
 privacy/app-profiles/patches/frameworks-libs-systemui/0002-harden-badge-provider-bounds-and-cache.patch

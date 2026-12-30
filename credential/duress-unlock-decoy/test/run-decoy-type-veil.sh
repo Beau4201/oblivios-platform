@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs the real UserInfo, and DecoyTypeVeil where the tree has it, on the host (DecoyTypeVeilTest.java). Everything
-# around the two is a stub, written below. Usage: run-decoy-type-veil.sh <frameworks/base with the patches>
+# around the two is a stub, written below. Usage: run-decoy-type-veil.sh <frameworks/base with the patches> [one test]
 set -euo pipefail
 T=$(cd "$(dirname "$0")" && pwd)
 P=$1/core/java/android/content/pm
@@ -22,7 +22,8 @@ stub android/compat/annotation/UnsupportedAppUsage.java 'public @interface Unsup
 stub com/android/internal/annotations/VisibleForTesting.java 'public @interface VisibleForTesting {}'
 stub com/android/internal/R.java 'public final class R { public static final class bool {
     public static final int config_canSwitchToHeadlessSystemUser = 1, config_isMainUserPermanentAdmin = 2,
-            config_supportManagedProfileOnNonMainUser = 3, config_supportProfilesOnNonMainUser = 4; } }'
+            config_supportManagedProfileOnNonMainUser = 3, config_supportProfilesOnNonMainUser = 4,
+            config_showUserSwitcherByDefault = 5; } }'
 stub android/content/res/Resources.java 'public class Resources {
     public static Resources getSystem() { return new Resources(); } public boolean getBoolean(int id) { return false; } }'
 stub android/util/DebugUtils.java 'public class DebugUtils {
@@ -35,7 +36,8 @@ stub android/multiuser/Flags.java 'public final class Flags { public static fina
     public static boolean privateProfilesForAll() { return false; } public static boolean profilesForAll() { return false; }
     public static boolean restrictedProfilesForAdmins() { return false; } }'
 stub android/os/UserHandle.java 'public class UserHandle { public static final int USER_NULL = -10000, USER_SYSTEM = 0;
-    public static UserHandle of(int id) { return new UserHandle(); } }'
+    public static UserHandle of(int id) { return new UserHandle(); }
+    public static int getAppId(int uid) { return uid % 100000; } }'
 stub android/os/Parcelable.java 'public interface Parcelable { int describeContents(); void writeToParcel(Parcel dest, int flags);
     interface Creator<T> { T createFromParcel(Parcel source); T[] newArray(int size); } }'
 stub android/os/Parcel.java 'public class Parcel {
@@ -57,6 +59,9 @@ stub android/os/Parcel.java 'public class Parcel {
             Restricted SupervisingProfile; do
         echo "    public static boolean isUserType$kind(String type) { return false; }"
     done
+    echo '    public static final String DISALLOW_USER_SWITCH = "no_user_switch";'
+    echo '    public static boolean supportsMultipleUsers() { return true; }'
+    echo '    public static boolean isDeviceInDemoMode(Object context) { return false; }'
     echo '    public static void logStaticDeprecation() {} }'
 } > "$OUT/src/android/os/UserManager.java"
 
@@ -78,6 +83,7 @@ method() {
     echo "package org.oblivios.test;
 import android.content.pm.UserInfo;
 import android.os.Binder;
+import android.os.UserHandle;
 import android.os.UserManager;
 $veil
 import java.util.ArrayList;
@@ -113,7 +119,19 @@ final class Users {
     private boolean isUserTypeSupported(UserTypeDetails details) { return true; }
     private static boolean isCreationOverrideEnabled() { return false; }
     private void checkCreateUsersPermission(String why) {}
-    private void checkQueryOrCreateUsersPermission(String why) {}"
+    private void checkQueryOrCreateUsersPermission(String why) {}
+    private void checkManageUsersPermission(String why) {}
+    private boolean isDeviceCurrentlyLocked() { return false; }
+    private boolean hasUserRestriction(String restriction, int userId) { return false; }
+    static final String DISALLOW_USER_SWITCH = UserManager.DISALLOW_USER_SWITCH;
+    final Context mContext = new Context();
+    static final class Context { Object getContentResolver() { return null; } }
+    static final class Resources { boolean getBoolean(int id) { return true; } }
+    private Resources getContextResources() { return new Resources(); }
+    static final class Settings { static final class Global { static final String USER_SWITCHER_ENABLED = \"\";
+        static int getInt(Object resolver, String name, int fallback) { return 1; } } }"
+    method 'boolean isUserSwitcherEnabled\(@UserIdInt int userId'
+    method 'public boolean isMainForUiDisplay\('
     method 'public @NonNull List<UserInfo> getUsersForUiDisplay\('
     method 'public boolean isUserOfType\('
     method 'public int getCurrentAllowedNumberOfUsers\('
@@ -131,7 +149,7 @@ final class Users {
 javac --release 17 -nowarn -d "$OUT/classes" $(find "$OUT/src" -name '*.java') "${sources[@]}" "$T/DecoyTypeVeilTest.java" \
     "$OUT/Users.java" "$T/DecoyTypeTwinTest.java"
 failed=0
-for test in DecoyTypeVeilTest DecoyTypeTwinTest; do
+for test in ${2:-DecoyTypeVeilTest DecoyTypeTwinTest}; do
     java -ea -cp "$OUT/classes" "org.oblivios.test.$test" || failed=1
 done
 exit $failed

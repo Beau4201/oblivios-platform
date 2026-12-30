@@ -19,6 +19,7 @@ public final class DecoyTypeVeilTest {
     public static void main(String[] args) {
         Build.IS_DEBUGGABLE = false;
         check("the shell is told an ordinary secondary user", SECONDARY, answered(DECOY, Process.SHELL_UID));
+        check("the Shell app of another user is told the same", SECONDARY, answered(DECOY, 1_000_000 + Process.SHELL_UID));
         check("the system keeps the real type", DECOY, answered(DECOY, Process.SYSTEM_UID));
         check("a system app keeps the real type", DECOY, answered(DECOY, APP_UID));
         check("another type is not changed", UserManager.USER_TYPE_FULL_GUEST,

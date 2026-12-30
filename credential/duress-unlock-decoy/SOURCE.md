@@ -1754,6 +1754,30 @@ Open:
 - Whether a lock can arrive between a finger mint and the start of its switch on a device: not read.
 - Whether two credential checks can run at once, where the second clears the mark of the first: not read.
 
+## What the shell and the log are told of the decoy, 2026-12-30 (`frameworks-base/0224` to `0230`)
+
+Written on `2026121600`; not landed, not built, not run on a device or an emulator.
+
+| Patch | Finding | Change |
+| --- | --- | --- |
+| `0224` | `REB-180` | The Shell app of every user is answered as the shell is (ADR-568) |
+| `0225` | `REB-181` | The switcher and the main user answer the shell as with a secondary user in front |
+| `0226` | `REB-178` | The user dump prints the decoy's properties as those of an ordinary user |
+| `0227` | `REB-179` | The shell is refused a decoy user before its identity is cleared, with or without a decoy |
+| `0228` | `REB-186` | A shade that is gone already is hidden without a line on a user build |
+| `0229` | `REB-187` | A user build writes no line of the silent switch |
+| `0230` | `REB-188` | A user build writes no line of a held up freeze |
+
+Checks on the host `[measured 2026-12-30]`:
+
+- `test/run-decoy-type-veil.sh <frameworks/base>`: a Shell app of another user and the switcher answers each broke a test
+  without the change (`REB-180`, `REB-181`); both pass with it.
+- `test/switch_traces.py <frameworks/base> <finding>`: `REB-178`, `179` and `186` to `188` each listed their places
+  without the change and none with it. These read the source, not the behaviour.
+- `typecheck-duress-frameworks.sh`: `typecheck: OK`. Unit tests are not compiled.
+
+Open: whether a creation by the shell, the dump and the log lines behave so on a user build is not run on a device.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
