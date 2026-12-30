@@ -1778,6 +1778,34 @@ Checks on the host `[measured 2026-12-30]`:
 
 Open: whether a creation by the shell, the dump and the log lines behave so on a user build is not run on a device.
 
+## A lock around an authorized switch, 2026-12-30 (`frameworks-base/0231` to `0234`)
+
+Written on `2026121600`; not landed, not built, not run on a device or an emulator.
+
+| Patch | Finding | Change |
+| --- | --- | --- |
+| `0231` | `REB-183` | SystemUI reports the time of a lock through a new `ILockSettings` method, `dropDecoySwitchAuthorizations`, guarded as the consume calls are; the server clears a mint record that is not newer than the lock |
+| `0232` | `REB-184` | A mint carries the start of its credential check; a check that began before a lock gets no grant |
+| `0233` | `REB-185` | The end of a check that a lock crossed reports the lock outside the redeem lock |
+| `0234` | `REB-182` | A lock during the calls of a redeem keeps the target from being reported present |
+
+A switch that a lock crosses runs on behind the lock screen. `test/run-switch-grants.sh <frameworks/base> [lock | start]`
+runs the grant methods of `UserController` cut from the source.
+
+Checks on the host `[measured 2026-12-30]`:
+
+- `test/run-switch-grants.sh`: 14 checks failed without `0231` and `0232`; `OK` with them.
+- `test/run-unlock-order.sh`: `REB-182` to `REB-185` each broke a walk without their change; the runs are in
+  `docs/quality/proofs.tsv` of the foundation repository.
+- `test/run-equal-pins.sh`: `OK`.
+
+Open:
+
+- A lock that arrives while the `userPresent` call itself is under way is not held back.
+- A report that fails is not retried: a grant from before the lock stays until its 30 s are over. SystemUI still refuses
+  the unlock of the crossed check.
+- The lock method is a Binder call on the main thread; not measured.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why

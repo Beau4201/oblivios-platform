@@ -85,6 +85,7 @@ java com.android.internal.widget LockPatternUtils 'public abstract class LockPat
         return consumeDecoySwitchAuthorizationForBouncerSkip(userId, 0) == SWITCH_GRANTED; }
     public abstract boolean consumeDecoySwitchAuthorizationForActiveDismiss(int userId);
     public int getStrongAuthForUser(int userId) { return 0; }
+    public void dropDecoySwitchAuthorizations(long lockedAtMillis) {}
     public void userPresent(int userId) {} }'
 java com.android.systemui.statusbar.phone BiometricUnlockController 'public final class BiometricUnlockController {
     public @interface WakeAndUnlockMode {}

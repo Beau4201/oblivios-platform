@@ -67,6 +67,9 @@ import kotlinx.coroutines.withContext
  * What was authorized is kept here, from the credentials that were typed; the classes under test are asked only whether
  * the device is open and what they report. An event comes between two tasks of the main thread, and one of the kind
  * X_CROSSES inside a task, at the next call that it makes to the world.
+ *
+ * The world also is UserController's record of a switch: the three grants of a mint, and the last lock that SystemUI has
+ * told it of. A mint whose check the server began before that lock keeps none (REB-183, REB-184).
  */
 enum class UnlockOp {
     MAIN, BACKGROUND, BACKGROUND_LAST, OWN_CREDENTIAL, SWITCH_CREDENTIAL, REDEEM, PUBLISH, OWN_FINGER, SWITCH_FINGER, SWITCH_FINGER_WAKES,
@@ -74,6 +77,7 @@ enum class UnlockOp {
     LOCKDOWN, SIM_LOCKED, TRUSTED, UNTRUSTED, NO_METHOD, NO_LOCK_SCREEN, SECURE_METHOD, KEYGUARD_DISABLED, KEYGUARD_ENABLED,
     SECURE_LOCK_DEVICE, ENTERS, LEAVES, TIME, SETTLE, WRONG_CREDENTIAL,
     SERVER_LOCKS_CROSSES, REDEEM_CROSSES, SWITCH_CREDENTIAL_CROSSES, OWN_CREDENTIAL_CROSSES,
+    SWITCH_CREDENTIAL_SENT, SERVER_ENTERS, SERVER_MINTS, SWITCH_FINGER_CHECKS, SWITCH_FINGER_MINTS, LOCK_IN_REDEEM,
 }
 
 private class Tasks(private val immediate: Boolean) : CoroutineDispatcher() {
@@ -100,7 +104,11 @@ private class Tasks(private val immediate: Boolean) : CoroutineDispatcher() {
     }
 }
 
-private class Match(val userId: Int, val check: Int)
+private class Match(val userId: Int, val check: Int) {
+    /** The server has not authorized its switch yet; [startedAt] is when the server began, -1 before it did. */
+    var isAwaited = false
+    var startedAt = -1L
+}
 
 private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatternUtils() {
     private val main = Tasks(immediate)
@@ -129,8 +137,24 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
     private var switchTo = NOBODY
     private var switchStarted = false
     private var switchTook = false
+    // UserController: the grants of the last mint (bouncer skip, active dismiss, forced lock skip)
     private var grantFor = NOBODY
+    private var dismissFor = NOBODY
+    private var forcedFor = NOBODY
     private var mintedAt = -1L
+    /** When the server began the check of that mint, and the last lock that SystemUI has told it of. */
+    private var mintStartedAt = -1L
+    private var lockedAtServer = 0L
+    /** A duress finger that the server verifies: when it began, or -1, and the selected user then. */
+    private var fingerStartedAt = -1L
+    private var fingerFrom = NOBODY
+    /** A lock was carried out since the last check of a credential or finger began. */
+    private var lockedSinceCheck = false
+    /** The next call of a redeem on the background thread is crossed by a lock that is carried out (REB-182). */
+    private var lockInRedeem = false
+    private var isEndingCheck = false
+    private val redeemLock =
+        AuthorizedSwitchExit::class.java.getDeclaredField("sRedeemLock").apply { isAccessible = true }.get(null)
     /** The next question about a grant gets no answer from the server. */
     private var questionFails = false
     private var match: Match? = null
@@ -154,6 +178,11 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
     private var waitsForKeyguard = 0
     private var carriedOut = 0
     private var wrong: String? = null
+        set(value) {
+            // WALK_LEAVE_OUT: a part of one check's message, to prove a fix on a commit that lacks the next one.
+            val leftOut = System.getenv("WALK_LEAVE_OUT")
+            if (leftOut == null || value?.contains(leftOut) != true) field = value
+        }
 
     private val repository = DeviceEntryRepository()
     private val keyguardRepository = KeyguardRepository()
@@ -327,7 +356,42 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
         return if (mintedAt >= checkStartedAtMillis) SWITCH_REFUSED else SWITCH_NOT_AUTHORIZED
     }
 
-    override fun consumeDecoySwitchAuthorizationForActiveDismiss(userId: Int) = false
+    override fun consumeDecoySwitchAuthorizationForActiveDismiss(userId: Int): Boolean {
+        if (dismissFor == userId) dismissFor = NOBODY
+        if (!isDropping) crossByLock()
+        return false
+    }
+
+    override fun getStrongAuthForUser(userId: Int): Int {
+        crossByLock()
+        return 0
+    }
+
+    // UserController.dropDecoySwitchAuthorizations
+    override fun dropDecoySwitchAuthorizations(lockedAtMillis: Long) {
+        judgeDrop()
+        lockedAtServer = maxOf(lockedAtServer, minOf(lockedAtMillis, SystemClock.sElapsed))
+        if (mintStartedAt <= lockedAtServer) dropRecord()
+    }
+
+    private fun dropRecord() {
+        grantFor = NOBODY
+        dismissFor = NOBODY
+        forcedFor = NOBODY
+    }
+
+    /** The end of a check asks the server outside the redeem lock, which the main thread takes (REB-185). */
+    private fun judgeDrop() {
+        if (isEndingCheck && Thread.holdsLock(redeemLock)) wrong = "the end of a check asks the server under the redeem lock"
+    }
+
+    /** The lock is carried out by the main thread while the call of the redeem is away. */
+    private fun crossByLock() {
+        if (!lockInRedeem || main.isCurrent) return
+        lockInRedeem = false
+        serverLocks()
+        while (main.next()) {}
+    }
 
     // It clears a lockdown of the user, so not once a lock has taken back what the credential opened (REB-152).
     override fun userPresent(userId: Int) {
@@ -338,28 +402,38 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
     /** What both callers of a check do when it is over; by name, so that the code of before REB-162 runs as well. */
     private fun endCheck(check: Int) {
         isChecking = false
+        isEndingCheck = true
         drop("endCredentialCheck", check)
+        isEndingCheck = false
     }
 
     /** A call that only takes grants away: it opens nobody, and the failed question is not spent on it. */
     private fun drop(name: String, vararg more: Any) {
         val method = AuthorizedSwitchExit::class.java.methods.firstOrNull { it.name == name } ?: return
         isDropping = true
-        method.invoke(null, context, this, *more)
+        method.invoke(null, *arguments(method, *more))
         isDropping = false
     }
+
+    /** The code of before REB-183 takes the context first, as it looks for the decoy itself. */
+    private fun arguments(method: java.lang.reflect.Method, vararg more: Any): Array<Any> =
+        if (method.parameterTypes[0] == Context::class.java) arrayOf(context, this, *more) else arrayOf(this, *more)
 
     /** The lock listener of KeyguardViewMediator; by name, so that the code of before REB-176 runs as well. */
     private fun lockListener(then: Runnable): Runnable {
         val method = AuthorizedSwitchExit::class.java.methods.firstOrNull { it.name == "lockListener" }
         val after = Runnable {
             isDropping = false
+            if (grantFor != NOBODY || dismissFor != NOBODY || forcedFor != NOBODY) {
+                wrong = "a lock leaves a grant of a switch"
+            }
             then.run()
         }
-        val real = method?.invoke(null, context, this, after) as Runnable?
+        val real = method?.invoke(null, *arguments(method, after)) as Runnable?
         return Runnable {
             // It takes back what a check under way or a grant not yet taken would open as well (REB-162, REB-176).
             if (switchTo != NOBODY && (isChecking || grantFor == switchTo)) voided = switchTo
+            lockedSinceCheck = true
             if (real == null) {
                 then.run()
             } else {
@@ -413,37 +487,67 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
         AuthorizedSwitchExit.endIfOpened()
     }
 
-    private fun type(isSwitch: Boolean): Boolean {
-        if (isOpen || !isSecure || method.value == AuthenticationMethodModel.Sim || switchTo != NOBODY || match != null) {
-            return false
-        }
-        // The check itself runs on a background thread.
+    private val canCheck
+        get() = !isOpen && isSecure && method.value != AuthenticationMethodModel.Sim && switchTo == NOBODY && match == null
+
+    private fun beginCheck() {
         voided = NOBODY
-        match = Match(selected, AuthorizedSwitchExit.newCredentialCheck())
-        isChecking = true
+        lockedSinceCheck = false
+        // As in an ordinary check: a lock from before takes back only what the exit before it has opened.
         exitTo = NOBODY
-        if (isSwitch) mint() else opened.add(selected)
+    }
+
+    /** [isAwaited]: the server authorizes the switch later, so that a lock can come in between. */
+    private fun type(isSwitch: Boolean, isAwaited: Boolean = false): Boolean {
+        if (!canCheck) return false
+        // The check itself runs on a background thread.
+        beginCheck()
+        val typed = Match(selected, AuthorizedSwitchExit.newCredentialCheck())
+        match = typed
+        isChecking = true
+        if (isAwaited) {
+            typed.isAwaited = true
+            return true
+        }
+        if (isSwitch) mint(SystemClock.elapsedRealtime()) else opened.add(selected)
         waitForUnlock(if (isSwitch) switchTo else selected)
         return true
     }
 
-    private fun mint() {
+    /** UserController.authorize*KeyguardSkip for a check that the server began at [startedAt]. */
+    private fun mint(startedAt: Long) {
         switchTo = if (selected == OWNER) DECOY else OWNER
-        grantFor = switchTo
         mintedAt = SystemClock.elapsedRealtime()
-        opened.add(switchTo)
+        mintStartedAt = startedAt
+        grantFor = switchTo
+        dismissFor = switchTo
+        forcedFor = switchTo
+        // A credential or finger from before a lock opens nobody (DUU-05).
+        if (lockedSinceCheck) voided = switchTo else opened.add(switchTo)
+        if (startedAt <= lockedAtServer) dropRecord()
     }
 
     private fun finger(wakes: Boolean): Boolean {
-        if (isOpen || !isSecure || method.value == AuthenticationMethodModel.Sim || switchTo != NOBODY || match != null) {
-            return false
-        }
-        if (wakes != wakefulness.value.asleep) return false
-        // As in type: a lock from before this finger takes back only what the exit before it has opened.
-        exitTo = NOBODY
-        voided = NOBODY
-        mint()
+        if (!canCheck || wakes != wakefulness.value.asleep) return false
+        beginCheck()
+        mint(SystemClock.elapsedRealtime())
         waitForUnlock(switchTo)
+        return true
+    }
+
+    private fun serverEnters(): Boolean {
+        val typed = match?.takeIf { it.isAwaited && it.startedAt < 0 } ?: return false
+        typed.startedAt = SystemClock.elapsedRealtime()
+        return true
+    }
+
+    private fun serverMints(): Boolean {
+        val typed = match?.takeIf { it.isAwaited && it.startedAt >= 0 } ?: return false
+        typed.isAwaited = false
+        if (switchTo == NOBODY) {
+            mint(typed.startedAt)
+            if (!lockedSinceCheck) waitForUnlock(switchTo)
+        }
         return true
     }
 
@@ -502,8 +606,31 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
             UnlockOp.OWN_CREDENTIAL -> type(isSwitch = false)
             UnlockOp.SWITCH_CREDENTIAL -> type(isSwitch = true)
             UnlockOp.WRONG_CREDENTIAL -> mistype()
+            UnlockOp.SWITCH_CREDENTIAL_SENT -> type(isSwitch = true, isAwaited = true)
+            UnlockOp.SERVER_ENTERS -> serverEnters()
+            UnlockOp.SERVER_MINTS -> serverMints()
+            UnlockOp.SWITCH_FINGER_CHECKS ->
+                (canCheck && fingerStartedAt < 0).also {
+                    if (it) {
+                        beginCheck()
+                        fingerStartedAt = SystemClock.elapsedRealtime()
+                        fingerFrom = selected
+                    }
+                }
+            UnlockOp.SWITCH_FINGER_MINTS ->
+                (fingerStartedAt >= 0).also {
+                    if (it) {
+                        val startedAt = fingerStartedAt
+                        fingerStartedAt = -1
+                        if (canCheck && selected == fingerFrom) {
+                            mint(startedAt)
+                            if (!lockedSinceCheck) waitForUnlock(switchTo)
+                        }
+                    }
+                }
+            UnlockOp.LOCK_IN_REDEEM -> !lockInRedeem.also { lockInRedeem = true }
             UnlockOp.REDEEM ->
-                match?.let {
+                match?.takeIf { !it.isAwaited }?.let {
                     match = null
                     if (AuthorizedSwitchExit.redeem(context, this, it.userId, it.check)) {
                         results.add(UserAuthResult(true, it.userId))
@@ -553,7 +680,9 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
                 } else {
                     AuthorizedSwitchExit.leaving(selected)
                     // The server locks for a switch without a grant.
-                    if (switchTo !in opened) serverLocks()
+                    val skipsTheLock = forcedFor == switchTo
+                    forcedFor = NOBODY
+                    if (!skipsTheLock) serverLocks()
                     selected = switchTo
                     true
                 }
@@ -580,7 +709,7 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
                 if (switchTo == NOBODY || switchStarted || switchTo !in opened) {
                     false
                 } else {
-                    grantFor = NOBODY
+                    dropRecord()
                     opened.remove(switchTo)
                     switchTo = NOBODY
                     serverLocks()
@@ -596,6 +725,8 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
                     voided = NOBODY
                     switchTo = if (selected == OWNER) DECOY else OWNER
                     opened.remove(switchTo)
+                    // A switch of another kind leaves an older mint without its grants (its sequence number).
+                    dropRecord()
                     true
                 }
             }
@@ -691,6 +822,8 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
         crossing.clear()
         do {
             var more = main.next() || background.next()
+            more = more || step(UnlockOp.SERVER_ENTERS) || step(UnlockOp.SERVER_MINTS)
+            more = more || step(UnlockOp.SWITCH_FINGER_MINTS)
             more = more || step(UnlockOp.REDEEM) || step(UnlockOp.PUBLISH) || step(UnlockOp.SWITCH_STARTS)
             more = more || step(UnlockOp.USER_CHANGES) || step(UnlockOp.SWITCH_COMPLETES) || step(UnlockOp.LEAVES)
         } while (more)
@@ -758,6 +891,14 @@ fun main(args: Array<String>) {
             UnlockOp.SWITCH_STARTS, UnlockOp.USER_CHANGES, UnlockOp.SERVER_LOCKS, UnlockOp.SERVER_LOCKS,
             UnlockOp.SWITCH_GIVEN_UP, UnlockOp.QUESTION_FAILS, UnlockOp.WRONG_CREDENTIAL,
         )
+    // A check that takes long, with a lock between its start, its mint, its switch and the calls of its redeem.
+    val slow =
+        listOf(
+            UnlockOp.SWITCH_CREDENTIAL_SENT, UnlockOp.SERVER_ENTERS, UnlockOp.SERVER_MINTS, UnlockOp.SWITCH_CREDENTIAL,
+            UnlockOp.REDEEM, UnlockOp.PUBLISH, UnlockOp.SWITCH_FINGER_CHECKS, UnlockOp.SWITCH_FINGER_MINTS,
+            UnlockOp.SWITCH_STARTS, UnlockOp.USER_CHANGES, UnlockOp.SWITCH_COMPLETES, UnlockOp.SERVER_LOCKS,
+            UnlockOp.LOCK_IN_REDEEM,
+        ) + List(6) { UnlockOp.MAIN }
     // Requests of the server that a device which stays open has to answer, and that overtake each other (REB-129).
     val requests =
         listOf(UnlockOp.TRUSTED, UnlockOp.ENTERS, UnlockOp.ENTERS) +
@@ -772,7 +913,7 @@ fun main(args: Array<String>) {
     // Dispatchers.Main.immediate, and the setting that turns its immediate runs off.
     val problems =
         listOf(true, false).sumOf { immediate ->
-            listOf(UnlockOp.entries + tasks, crossing + tasks, requests, wakes).sumOf {
+            listOf(UnlockOp.entries + tasks, crossing + tasks, requests, wakes, slow).sumOf {
                 StateWalk.run({ Unlocks(immediate) }, it, walks, 30, mapOf())
             }
         }
