@@ -185,6 +185,17 @@ public class T {
             check("multiple users (Settings), list", code, Arrays.stream(shown).anyMatch(user -> user == 10),
                     Utils.hasMultipleUsers(new Context()));
         }
+        // and from the decoy session, as an ordinary user with the same profiles is told (REB-203)
+        for (int[] shown : new int[][] {{12}, {12, 13}, {12, 14}}) {
+            UserManager.SHOWN.clear();
+            int code = 0;
+            for (int user : shown) {
+                UserManager.SHOWN.add(UserManager.USERS.get(user));
+                code = code * 100 + user;
+            }
+            check("multiple users (Settings, decoy session), list", code,
+                    Arrays.stream(shown).anyMatch(user -> user == 14), Utils.hasMultipleUsers(new Context()));
+        }
         System.out.println(failed == 0 ? "DecoyWorld: OK" : "DecoyWorld: " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }

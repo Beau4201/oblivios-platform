@@ -14,6 +14,7 @@ The check of a credential has its own list (credential_log_lines.py). Read here,
   REB-186                    the quiet hide of an overlay that is gone already: no rejection line either
   REB-187                    log lines of the silent switch itself: on a debuggable build only
   REB-188                    a freeze that binder work holds up: its log and trace lines on a debuggable build only
+  REB-200                    every log and trace line of the freezer that names a process: on a debuggable build only
 
 A file that the tree does not hold is skipped and named. The types of users are read in every file under the server, so
 a sparse checkout is refused: there this missed three sites (2026-12-30). Extract one with `git archive`.
@@ -32,6 +33,9 @@ LOCK = SERVER + "locksettings/"
 UI = "packages/SystemUI/src/com/android/systemui/"
 ENTRY = UI + "deviceentry/domain/interactor/"
 GATE = re.compile(r"\bif \(.*(?:IS_DEBUGGABLE|isDebuggable)")
+# What names a process in a statement without its strings, and the branches that a user build never takes.
+PROCESS = re.compile(r"\b(?:pid|pids|getPid|name|processName|toPid|debugPid|current)\b")
+NEVER_ON_USER = re.compile(r"\bif \(.*(?:IS_DEBUGGABLE|DEBUG_(?:FREEZER|COMPACTION|WRITEBACK)\b)")
 
 # The methods whose log lines tell of the switch or of what came with it; None is the whole file.
 METHODS = {
@@ -145,6 +149,31 @@ def main(root, only=None):
                 if not gated(code, line.start()):
                     tell("REB-188", FREEZER, text, line.start(), "a line of a user build tells of a held up freeze")
 
+    if file := read(FREEZER):
+        text, code = file
+        traces = list(re.finditer(r"\bPerfettoTrace\.instant\s*\(FREEZER_CATEGORY\b", code))
+        if not traces:
+            sys.exit(f"{FREEZER}: no perfetto trace of the freezer: correct the check")
+        for call in traces:
+            if not any(NEVER_ON_USER.search(b) for b in blocks(code, call.start())):
+                tell("REB-200", FREEZER, text, call.start(), "a user build traces a freeze or a thaw with its uid")
+        calls = [*CALL.finditer(code), *re.finditer(r"\bTrace\.instantForTrack\s*\(", code)]
+        for call in calls:
+            end = closed(code, call.start())
+            # The lines of compaction and of the zram writeback tell of no freeze.
+            if re.search(r"compact|pidfd|writeback", text[call.start():end], re.I) or not PROCESS.search(code[call.start():end]):
+                continue
+            if not any(NEVER_ON_USER.search(b) for b in blocks(code, call.start())):
+                tell("REB-200", FREEZER, text, call.start(), "a line of a user build names a process of the freezer")
+
+    name = SERVER + "am/ActivityManagerService.java"
+    if file := read(name):
+        text, code = file
+        if (at := code.find("Flags.traceUpdateAppFreezeStateLsp()")) < 0:
+            sys.exit(f"{name}: no trace of a change of the freezer: correct the check")
+        if not GATE.search(code[code.rfind("\n", 0, at) + 1:at]):
+            tell("REB-200", name, text, at, "a user build traces the freeze of a process")
+
     name = SERVER + "am/UserController.java"
     if file := read(name):
         text, code = file
@@ -240,7 +269,10 @@ def main(root, only=None):
             sys.exit(f"{name}: no shownProperties or no creation: correct the check")
         if "getDefaultUserPropertiesReference" in shown_as[0] and "new UserProperties(" not in shown_as[0]:
             tell("REB-178", name, text, shown_as.start(), "the dump prints the defaults of a type as a user's own")
-        if "canAddMoreUsersOfType" not in text[creation:cleared]:
+        locked = text.find("synchronized (mPackagesLock)", cleared)
+        restored = text.find("Binder.restoreCallingIdentity(ident);", locked)
+        asked = text.find("canAddMoreUsersOfType(userTypeDetails)", locked)
+        if locked < 0 or not locked < restored < asked < text.find("getNextAvailableId()", locked):
             tell("REB-179", name, text, creation, "a creation by the shell is checked without its identity only")
 
     name = LOCK + "LockSettingsShellCommand.java"

@@ -36,7 +36,7 @@ done
     private final Injector mInjector = new Injector();
     private boolean isDuressFastEnabled() { return true; }
     private void expireAuthorizedSwitchLater(int id) {}
-    private void lockForAuthorizedSwitch(int id) { DecoyRouteWalk.world.lock(); }
+    private void lockForAuthorizedSwitch(int id) { DecoyRouteWalk.world.lockForSwitch(); }
 EOF
     grep -E '^    (private|static final)[^(]*\b(mSwitchAuthorized\w*|mLastSwitchMintAtMillis|m\w*Consumed|mAwaitingAuthorizedSwitch|mSwitchInFlight|mSwitchSequenceNumber|mSwitchCheckStartedAtMillis|mDecoyLockedAtMillis|DECOY_SWITCH_AUTHORIZATION_TIMEOUT_MS)\b.*;' "$AM/UserController.java"
     for name in 'private enum DecoySwitchGrant' 'int authorizeDecoySwitchKeyguardSkip\(' \

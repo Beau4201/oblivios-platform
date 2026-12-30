@@ -22,7 +22,11 @@ stub() {
 stub android.annotation Nullable 'public @interface Nullable {}'
 stub android.annotation WorkerThread 'public @interface WorkerThread {}'
 stub android.os SystemClock 'public final class SystemClock {
-    public static long elapsedRealtime() { return 1000L; }
+    public static volatile Runnable onRead;
+    public static long elapsedRealtime() {
+        final Runnable r = onRead;
+        if (r != null) { onRead = null; r.run(); }
+        return 1000L; }
     public static long uptimeMillis() { return 1000L; } }'
 stub android.os UserHandle 'public final class UserHandle {
     public static final int USER_NULL = -10000;

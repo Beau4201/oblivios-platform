@@ -331,6 +331,8 @@ Open:
 - `0027`: of selections that cross, only the one that activated last ends the choice of another device and makes its own.
   `0023` let each selection that still had one classic profile do both. An earlier one that still has a profile only drops the
   hold of its own device, and nothing follows it onto the other profile.
+- `0028` (`REB-204`): a comment only. The comment on the lock of the route changes said it is never held around an LE
+  Audio call; an activation runs under it, a removal does not.
 
 `[measured 2026-12-30]` on the host: `test/run-device-manager.sh` runs three fixed orders, one per case, and 100,000 random
 orders in both forms of `adm_use_set_active_device_helpers`; none breaks a promise, and `tools/review/fails-before.py` shows

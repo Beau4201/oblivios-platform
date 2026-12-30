@@ -1,5 +1,6 @@
 package com.android.server.am;
 
+import java.lang.management.ManagementFactory;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayDeque;
@@ -14,7 +15,8 @@ import org.oblivios.test.StateWalk;
 /**
  * The route of a duress PIN and of the duress finger to the decoy, and of the owner's PIN back, on the real methods of
  * DecoyProfileHelper and ReturnToRealUserHelper, with a lock of the device at each point where one can cross it, and
- * the hint thread running or stalling at each point where it can.
+ * the hint thread running or stalling at each point where it can. A switch that its route made stays unlocked by the
+ * hint (REB-197).
  *
  * <p>Not covered: the time between the touch of the finger and the start of its check, the return that reads the decoy
  * session's credential first, a second check while one is under way, the switch itself and the wait for the decoy's
@@ -51,6 +53,7 @@ public final class DecoyRouteWalk implements StateWalk.World<DecoyRouteWalk.Op> 
     private long lateMint;
     /** The newest check start that the route itself counted as locked: it says nothing of checks after it. */
     private long droppedAt;
+    private final java.util.Set<Long> routedChecks = new java.util.HashSet<>();
     private final ArrayDeque<Runnable> hintThread = new ArrayDeque<>();
     private final java.util.EnumSet<Op> armed = java.util.EnumSet.noneOf(Op.class);
     private final Thread walker = Thread.currentThread();
@@ -127,6 +130,9 @@ public final class DecoyRouteWalk implements StateWalk.World<DecoyRouteWalk.Op> 
                 case RETURN -> call(back, "maybeRouteToRealUser", new LockscreenCredential(), 10, callback) != null;
                 default -> call(route, "routeToDecoy", new LockscreenCredential(), callback, true) != null;
             };
+            if (routed) {
+                routedChecks.add(checkSeq);
+            }
             if ((failedCheck || throwingCheck) && routed) {
                 broken = "a check that failed routes";
             }
@@ -274,6 +280,15 @@ public final class DecoyRouteWalk implements StateWalk.World<DecoyRouteWalk.Op> 
         if (!armed.contains(Op.HINT_SLOW)) {
             runHint();
         }
+        // A thread that stands inside a monitor is waited for, however slow: the route would block on it.
+        while (stalled != null && holdsMonitor(stalled)) {
+            runHint();
+        }
+    }
+
+    private static boolean holdsMonitor(Thread thread) {
+        return ManagementFactory.getThreadMXBean()
+                .getThreadInfo(new long[] {thread.getId()}, true, false)[0].getLockedMonitors().length > 0;
     }
 
     int mint(String method, int user, int target, Object[] args) {
@@ -310,6 +325,14 @@ public final class DecoyRouteWalk implements StateWalk.World<DecoyRouteWalk.Op> 
         } catch (Exception e) {
             throw new AssertionError(e);
         }
+    }
+
+    /** The lock of a switch that is given up. */
+    void lockForSwitch() {
+        if (Thread.currentThread() != walker && routedChecks.contains(running.get()[0])) {
+            broken = "a hint locks the device under a switch that its route made";
+        }
+        lock();
     }
 
     void giveUp(int switchId) {

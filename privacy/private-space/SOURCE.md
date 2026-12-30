@@ -1204,14 +1204,28 @@ Gemini read the moved patch layer; the findings are in the foundation repository
 | `frameworks-base/0143` | `REB-154` | A failed install or uninstall of a user that is gone is not written to the security log (delta review) |
 | `frameworks-base/0144` | `REB-160` | The deletions that follow the removal of a space name no package in the security log or an atom |
 | `frameworks-base/0145` | `REB-165` | A failed install or uninstall asks about a space when it happens, and counts one that is being made or removed |
+| `frameworks-base/0146` | `REB-205` | The two statsd atoms of a failed install name no package where it can be about a space |
+| `frameworks-base/0147` | `REB-202` | A failed uninstall for all users asks about every space, whatever user id its report carries |
+| `frameworks-base/0148` | `REB-202` | The per-user removals that a delete for all users makes (app slots first, or the other users where one blocks it) report as that delete |
+
+What `0147` and `0148` leave as before: an uninstall for one user that names a package of a space only is reported
+under that user, with the name that the caller gave; a space that is gone between the request and a report that waits on
+the main handler is not counted. The `EventLog` and `Slog` lines beside these reports were not read. Beside a space, the
+two removals that the system itself makes for all users (an unused package, a data loader that cannot recover) now
+report no failure.
 
 Checks:
 
 - `test/run-package-failures.sh <frameworks/base>` runs the writers of `PackageMetrics` for each kind of user and installer. Three
   cases failed before `0143`, four before `0144`, none after `[measured 2026-12-29]`; two failed before `0145`, none after, and
   its type check ends `typecheck: OK`, `FAILED` with an error planted in each file `[measured 2026-12-30]`. `test/run-doors.sh`
-  ends with no problem on the tree with `0145`. It had not been run after the repairs of `REB-183`, `REB-184` and `REB-189`,
-  whose three changed entries of `UserController` its list now holds.
+  ends with no problem on the tree with `0145`. Its list holds the three entries of `UserController` that `REB-183`,
+  `REB-184` and `REB-189` changed; with those and the repairs of the delta review it ends with no problem.
+- `test/run-package-failures.sh` also runs the two splits of `DeletePackageHelper`, cut out of its source; before
+  `0146`, `0147` and `0148` it failed, with them `OK` `[measured 2026-12-30]`. `typecheck-duress-frameworks.sh` with
+  `TC_SYSTEMUI_CORE=1` on these and the patches of `duress-unlock-decoy` of the same day: `typecheck: OK`.
+  `SlotKeepsNoDataTest` was not run: it compiles against the build output of the old base, which lacks what the new
+  `DeletePackageHelper` uses.
 - `typecheck-duress-frameworks.sh` on the six `frameworks-base` patches and those of `duress-unlock-decoy`, Shell library
   included: `typecheck: OK`, and `typecheck: FAILED` with an error planted in `BubbleStackView` `[measured 2026-12-29]`. The classes
   are those of the last build, on the old base, so lines that name something new of `2026121600` are not checked.

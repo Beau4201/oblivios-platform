@@ -1,0 +1,62 @@
+From 68095ab863a6924e1a8fa745bebd7127150f8f9f Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Wed, 30 Dec 2026 18:40:21 +0100
+Subject: [PATCH] fix(private-space): name no package in the statistics of a
+ failed install for all users (REB-205)
+
+The two statsd atoms of a failed install asked only whether the id was one of a
+space. An install for all users can be about a package of a space.
+
+Consumers: mayFailInPrivateSpace is now also read by
+PackageInstallerSession.logDataLoaderInstallationSession.
+Same pattern: the verification atom carries no name; the security log already
+asks mayFailInPrivateSpace.
+---
+ .../com/android/server/pm/PackageInstallerSession.java     | 5 ++++-
+ .../core/java/com/android/server/pm/PackageMetrics.java    | 7 +++++--
+ 2 files changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/PackageInstallerSession.java b/services/core/java/com/android/server/pm/PackageInstallerSession.java
+index d9eca0030..2200fb1a6 100644
+--- a/services/core/java/com/android/server/pm/PackageInstallerSession.java
++++ b/services/core/java/com/android/server/pm/PackageInstallerSession.java
+@@ -4583,7 +4583,10 @@ public class PackageInstallerSession extends IPackageInstallerSession.Stub {
+         // anywhere; app stores already have a record of the installation and that's why reporting
+         // it here is fine
+         final String packageName = getPackageName();
+-        final String packageNameToLog = isAdbInstall() ? "" : packageName;
++        // ObliviOS (ADR-481): a failure that can be about a Private Space names nothing (REB-205).
++        final String packageNameToLog = isAdbInstall() || (returnCode != INSTALL_SUCCEEDED
++                && PackageMetrics.mayFailInPrivateSpace(userManagerInternal, userId))
++                ? "" : packageName;
+         final long currentTimestamp = System.currentTimeMillis();
+         final int packageUid;
+         if (returnCode != INSTALL_SUCCEEDED) {
+diff --git a/services/core/java/com/android/server/pm/PackageMetrics.java b/services/core/java/com/android/server/pm/PackageMetrics.java
+index 45c253e22..71410e1e4 100644
+--- a/services/core/java/com/android/server/pm/PackageMetrics.java
++++ b/services/core/java/com/android/server/pm/PackageMetrics.java
+@@ -313,7 +313,10 @@ public final class PackageMetrics {
+         }
+         final String packageName;
+         // only reporting package name for failed non-adb installations
+-        if (success || mInstallRequest.isInstallFromAdb()) {
++        // ObliviOS (ADR-481): and not one that can be about a Private Space, as one for all users
++        // can (REB-205).
++        if (success || mInstallRequest.isInstallFromAdb()
++                || mayFailInPrivateSpace(userManagerInternal, mInstallRequest.getUserId())) {
+             packageName = null;
+         } else {
+             packageName = mInstallRequest.getName();
+@@ -404,7 +407,7 @@ public final class PackageMetrics {
+      * package of a Private Space. One for all users says nothing about where the package is, so any
+      * space counts; users that are not known count too.
+      */
+-    private static boolean mayFailInPrivateSpace(@Nullable UserManagerInternal umi, int userId) {
++    static boolean mayFailInPrivateSpace(@Nullable UserManagerInternal umi, int userId) {
+         if (umi == null) {
+             return true;
+         }
+-- 
+2.47.3
+

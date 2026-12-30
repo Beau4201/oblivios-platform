@@ -1868,7 +1868,8 @@ could read the difference. The decoy now has the profiles of any full user, and 
 - Asked for the decoy type, `isUserOfType` says yes for them, except to the shell. In the decoy session the list of users
   to show holds the decoy first and then its profiles.
 - The Wallet tile and the storage wizards see the decoy session when it lists two users. `Utils.hasMultipleUsers` of
-  Settings counts neither the decoy nor its profiles.
+  Settings counts neither the decoy nor its profiles; in the decoy session it counts them (`packages-apps-settings/0080`,
+  `REB-203`).
 
 Contact Scopes stays on the decoy only: a profile has its own contacts, and the space of a second user shows none either.
 
@@ -1887,6 +1888,32 @@ Open:
 
 - No run shows that a Private Space can be set up, locked and opened in the decoy session, or what Settings shows there.
 - Gates that ask for a Private Space apply to the decoy's as to any other; not run.
+
+## Repairs of the delta review, 2026-12-30 (`frameworks-base/0238` to `0243`, `packages-apps-settings/0080`)
+
+Written on `2026121600`; not landed, not built, not run on a device or an emulator. The repairs were not read by a
+reader.
+
+| Patch | Finding | Change |
+| --- | --- | --- |
+| `0238` | `REB-197` | The early hint is minted only while its route still waits for it, under the monitor of the hint |
+| `0239` | `REB-198` | A redeem that has seen a lock begins no exit |
+| `0240` | `REB-199` | The time of the lock of a locked check is taken before the next check can begin |
+| `0241` | `REB-200` | A user build writes no log or trace line of the freezer that names a process |
+| `0242` | `REB-200` | A user build traces no freeze or unfreeze with its uid |
+| `0243` | `REB-201` | The shell's room for a user is asked, with its own identity, under the lock that makes the user |
+| `packages-apps-settings/0080` | `REB-203` | In the decoy session the profiles of the decoy count as users of that session |
+
+Checks on the host `[measured 2026-12-30]`: `test/run.sh` (`ExitAnswers`, `TellOrder`, `SwitchOrderWalk`),
+`test/run-decoy-route.sh`, `test/run-decoy-type-veil.sh` with `DecoyCreationQuotaTest`, `test/run-decoy-world.sh` and
+`test/switch_traces.py` end with no problem; the proofs that each fails without its repair are in
+`docs/quality/proofs.tsv` of the foundation repository. `typecheck-duress-frameworks.sh` with `TC_SYSTEMUI_CORE=1`:
+`typecheck: OK`, with `TC_PROBE_ALL=1` an error in every changed file.
+
+Left as they are:
+
+- `dumpsys` shell commands of the activity manager still name a frozen process, a failed binder call logs a pid without
+  a name, and the atom of a freeze is that of upstream.
 
 ## Verification trail
 

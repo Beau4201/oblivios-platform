@@ -1,0 +1,110 @@
+From 4be4384f81f3adff6528149b0b6d1025099a7d15 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Wed, 30 Dec 2026 19:11:36 +0100
+Subject: [PATCH] fix(private-space): report a part of a delete for all users
+ as that delete (REB-202)
+
+A delete for all users removes app slots one by one first, and where one user
+blocks it, removes the others one by one. Both took the flag off, so a failure
+there named its package while a Private Space exists.
+
+Consumers: the six-argument deletePackageX keeps its callers and reports its own
+flags: deletePackageVersionedInternal for one user and for a child profile,
+PackageManagerService twice, PackageInstallerSession and the deferred delete.
+getAppSlotsToClear, removeUser and the freeze are unchanged.
+Same pattern: the two splits, both here. The reports of
+deletePackageVersionedInternal pass the flags of the request already.
+Tests: in oblivios-platform, privacy/private-space/test/run-package-failures.sh.
+---
+ .../server/pm/DeletePackageHelper.java        | 26 ++++++++++++++-----
+ 1 file changed, 19 insertions(+), 7 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/DeletePackageHelper.java b/services/core/java/com/android/server/pm/DeletePackageHelper.java
+index f9336ac49..ebf8013af 100644
+--- a/services/core/java/com/android/server/pm/DeletePackageHelper.java
++++ b/services/core/java/com/android/server/pm/DeletePackageHelper.java
+@@ -119,6 +119,16 @@ final class DeletePackageHelper {
+      */
+     public int deletePackageX(String packageName, long versionCode, int userId, int deleteFlags,
+             boolean removedBySystem, int callingUid) {
++        return deletePackageX(packageName, versionCode, userId, deleteFlags, removedBySystem,
++                callingUid, deleteFlags);
++    }
++
++    /**
++     * ObliviOS (ADR-481): {@code requestFlags} are those of the request that this removal is a part
++     * of. A removal of one user that a request for all users makes reports as that request.
++     */
++    private int deletePackageX(String packageName, long versionCode, int userId, int deleteFlags,
++            boolean removedBySystem, int callingUid, int requestFlags) {
+         final PackageRemovedInfo info = new PackageRemovedInfo();
+         final boolean res;
+ 
+@@ -145,7 +155,7 @@ final class DeletePackageHelper {
+             if (uninstalledPs == null) {
+                 Slog.w(TAG, "Not removing non-existent package " + packageName);
+                 // Log failure: package does not exist on the device.
+-                PackageMetrics.onUninstallFailed(packageName, versionCode, userId, deleteFlags);
++                PackageMetrics.onUninstallFailed(packageName, versionCode, userId, requestFlags);
+                 return PackageManager.DELETE_FAILED_INTERNAL_ERROR;
+             }
+             final int userForUid = removeUser == USER_ALL ? UserHandle.USER_SYSTEM : userId;
+@@ -164,7 +174,7 @@ final class DeletePackageHelper {
+                 Slog.w(TAG, "Not removing package " + packageName + " with versionCode "
+                         + uninstalledPs.getVersionCode() + " != " + versionCode);
+                 // Log failure: requested version code does not match the installed version code.
+-                PackageMetrics.onUninstallFailed(packageName, versionCode, userId, deleteFlags);
++                PackageMetrics.onUninstallFailed(packageName, versionCode, userId, requestFlags);
+                 return PackageManager.DELETE_FAILED_INTERNAL_ERROR;
+             }
+ 
+@@ -179,7 +189,7 @@ final class DeletePackageHelper {
+                     // Log failure: non-admin user (or profile) is restricted
+                     // from downgrading system apps.
+                     PackageMetrics.onUninstallFailed(
+-                            packageName, uninstalledPs.getVersionCode(), userId, deleteFlags);
++                            packageName, uninstalledPs.getVersionCode(), userId, requestFlags);
+                     return PackageManager.DELETE_FAILED_USER_RESTRICTED;
+                 }
+             }
+@@ -239,7 +249,7 @@ final class DeletePackageHelper {
+                             // Log failure: package is a shared library that
+                             // is currently used by other installed apps.
+                             PackageMetrics.onUninstallFailed(
+-                                    packageName, uninstalledPs.getVersionCode(), userId, deleteFlags);
++                                    packageName, uninstalledPs.getVersionCode(), userId, requestFlags);
+                             return PackageManager.DELETE_FAILED_USED_SHARED_LIBRARY;
+                         }
+                     }
+@@ -275,7 +285,8 @@ final class DeletePackageHelper {
+         // without its app.
+         for (int appSlot : appSlots) {
+             final int returnCode = deletePackageX(packageName, versionCode, appSlot,
+-                    deleteFlags & ~PackageManager.DELETE_ALL_USERS, removedBySystem, callingUid);
++                    deleteFlags & ~PackageManager.DELETE_ALL_USERS, removedBySystem, callingUid,
++                    requestFlags);
+             if (returnCode != DELETE_SUCCEEDED) {
+                 return returnCode;
+             }
+@@ -334,7 +345,7 @@ final class DeletePackageHelper {
+             PackageMetrics.onUninstallFailed(
+                     packageName,
+                     uninstalledPs != null ? uninstalledPs.getVersionCode() : 0L,
+-                    userId, deleteFlags);
++                    userId, requestFlags);
+         }
+ 
+         // Force a gc to clear up things.
+@@ -1029,7 +1040,8 @@ final class DeletePackageHelper {
+                         for (int userId1 : users) {
+                             if (!ArrayUtils.contains(blockUninstallUserIds, userId1)) {
+                                 returnCode = deletePackageX(internalPackageName, versionCode,
+-                                        userId1, userFlags, false /*removedBySystem*/, callingUid);
++                                        userId1, userFlags, false /*removedBySystem*/, callingUid,
++                                        deleteFlags);
+                                 if (returnCode != DELETE_SUCCEEDED) {
+                                     Slog.w(TAG, "Package delete failed for user " + userId1
+                                             + ", returnCode " + returnCode);
+-- 
+2.47.3
+

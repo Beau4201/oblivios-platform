@@ -1,0 +1,157 @@
+From 2fb06fa3f2d73731f9f2820a309d3ac78043b7e8 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Wed, 30 Dec 2026 18:43:24 +0100
+Subject: [PATCH] fix(private-space): ask about every space for a failed
+ uninstall that is for all users (REB-202)
+
+The gate asked only whether the id of the report was one of a space. A request
+with DELETE_ALL_USERS can be about a package of a space under any user's id.
+Dropping every failure while a space exists was rejected: an administrator of an
+organisation's profile beside it would lose its own events and could infer it.
+
+Consumers: PackageMetrics.onUninstallFailed: the 11 sites of DeletePackageHelper
+(deletePackageX and deletePackageVersionedInternal) pass their deleteFlags;
+search for onUninstallFailed in services/core. reportUninstallationFailureToSecurityLog
+and reportInstallationFailureToSecurityLog keep their question by id, asked again
+on the background thread.
+Same pattern: the statistics of a failed install, REB-205.
+Emitters: of the statsd sites of the self-check, onUninstallSucceeded,
+onVerificationFailed (null name), reportComponentStateChanged, logInvalidationMetrics,
+the boot time atom of PackageManagerService and UserJourneyLogger carry no package
+of a failed request. onInstallSucceed reaches reportInstallationStats with success,
+onInstallFailed without; dispatchSessionFinished calls logDataLoaderInstallationSession
+with the return code. The note also covers 68095ab86.
+---
+ .../server/pm/DeletePackageHelper.java        | 22 +++++++++----------
+ .../com/android/server/pm/PackageMetrics.java | 11 ++++++----
+ 2 files changed, 18 insertions(+), 15 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/DeletePackageHelper.java b/services/core/java/com/android/server/pm/DeletePackageHelper.java
+index 9513fa08c..f9336ac49 100644
+--- a/services/core/java/com/android/server/pm/DeletePackageHelper.java
++++ b/services/core/java/com/android/server/pm/DeletePackageHelper.java
+@@ -145,7 +145,7 @@ final class DeletePackageHelper {
+             if (uninstalledPs == null) {
+                 Slog.w(TAG, "Not removing non-existent package " + packageName);
+                 // Log failure: package does not exist on the device.
+-                PackageMetrics.onUninstallFailed(packageName, versionCode, userId);
++                PackageMetrics.onUninstallFailed(packageName, versionCode, userId, deleteFlags);
+                 return PackageManager.DELETE_FAILED_INTERNAL_ERROR;
+             }
+             final int userForUid = removeUser == USER_ALL ? UserHandle.USER_SYSTEM : userId;
+@@ -164,7 +164,7 @@ final class DeletePackageHelper {
+                 Slog.w(TAG, "Not removing package " + packageName + " with versionCode "
+                         + uninstalledPs.getVersionCode() + " != " + versionCode);
+                 // Log failure: requested version code does not match the installed version code.
+-                PackageMetrics.onUninstallFailed(packageName, versionCode, userId);
++                PackageMetrics.onUninstallFailed(packageName, versionCode, userId, deleteFlags);
+                 return PackageManager.DELETE_FAILED_INTERNAL_ERROR;
+             }
+ 
+@@ -179,7 +179,7 @@ final class DeletePackageHelper {
+                     // Log failure: non-admin user (or profile) is restricted
+                     // from downgrading system apps.
+                     PackageMetrics.onUninstallFailed(
+-                            packageName, uninstalledPs.getVersionCode(), userId);
++                            packageName, uninstalledPs.getVersionCode(), userId, deleteFlags);
+                     return PackageManager.DELETE_FAILED_USER_RESTRICTED;
+                 }
+             }
+@@ -239,7 +239,7 @@ final class DeletePackageHelper {
+                             // Log failure: package is a shared library that
+                             // is currently used by other installed apps.
+                             PackageMetrics.onUninstallFailed(
+-                                    packageName, uninstalledPs.getVersionCode(), userId);
++                                    packageName, uninstalledPs.getVersionCode(), userId, deleteFlags);
+                             return PackageManager.DELETE_FAILED_USED_SHARED_LIBRARY;
+                         }
+                     }
+@@ -334,7 +334,7 @@ final class DeletePackageHelper {
+             PackageMetrics.onUninstallFailed(
+                     packageName,
+                     uninstalledPs != null ? uninstalledPs.getVersionCode() : 0L,
+-                    userId);
++                    userId, deleteFlags);
+         }
+ 
+         // Force a gc to clear up things.
+@@ -806,7 +806,7 @@ final class DeletePackageHelper {
+                     .isBaseOfLockedTask(packageName)) {
+                 // Log failure: package uninstallation is blocked because
+                 // the app is currently pinned/locked.
+-                PackageMetrics.onUninstallFailed(packageName, versionCode, userId);
++                PackageMetrics.onUninstallFailed(packageName, versionCode, userId, deleteFlags);
+                 observer.onPackageDeleted(
+                         packageName, PackageManager.DELETE_FAILED_APP_PINNED, null);
+                 EventLog.writeEvent(0x534e4554, "127605586", -1, "");
+@@ -868,7 +868,7 @@ final class DeletePackageHelper {
+                                                     + ": has active device admin");
+                                     // Log failure: package has active device admin protection.
+                                     PackageMetrics.onUninstallFailed(
+-                                            packageName, versionCode, userId);
++                                            packageName, versionCode, userId, deleteFlags);
+                                     observer.onPackageDeleted(
+                                             packageName,
+                                             PackageManager.DELETE_FAILED_DEVICE_POLICY_MANAGER,
+@@ -889,7 +889,7 @@ final class DeletePackageHelper {
+                                                     + packageName);
+                                     // Log failure: package is data-protected.
+                                     PackageMetrics.onUninstallFailed(
+-                                            packageName, versionCode, userId);
++                                            packageName, versionCode, userId, deleteFlags);
+                                     observer.onPackageDeleted(
+                                             packageName,
+                                             PackageManager.DELETE_FAILED_INTERNAL_ERROR,
+@@ -914,7 +914,7 @@ final class DeletePackageHelper {
+                                                     + callingUid);
+                                     // Log failure: package is a required system package.
+                                     PackageMetrics.onUninstallFailed(
+-                                            packageName, versionCode, userId);
++                                            packageName, versionCode, userId, deleteFlags);
+                                     observer.onPackageDeleted(
+                                             packageName,
+                                             PackageManager.DELETE_FAILED_INTERNAL_ERROR,
+@@ -935,7 +935,7 @@ final class DeletePackageHelper {
+                     () -> {
+                         try {
+                             // Log failure: user is restricted from uninstalling apps.
+-                            PackageMetrics.onUninstallFailed(packageName, versionCode, userId);
++                            PackageMetrics.onUninstallFailed(packageName, versionCode, userId, deleteFlags);
+                             observer.onPackageDeleted(
+                                     packageName,
+                                     PackageManager.DELETE_FAILED_USER_RESTRICTED,
+@@ -951,7 +951,7 @@ final class DeletePackageHelper {
+                     () -> {
+                         try {
+                             // Log failure: uninstall is blocked for user by owner/admin.
+-                            PackageMetrics.onUninstallFailed(packageName, versionCode, userId);
++                            PackageMetrics.onUninstallFailed(packageName, versionCode, userId, deleteFlags);
+                             observer.onPackageDeleted(
+                                     packageName, PackageManager.DELETE_FAILED_OWNER_BLOCKED, null);
+                         } catch (RemoteException re) {
+diff --git a/services/core/java/com/android/server/pm/PackageMetrics.java b/services/core/java/com/android/server/pm/PackageMetrics.java
+index 71410e1e4..0eb77c12d 100644
+--- a/services/core/java/com/android/server/pm/PackageMetrics.java
++++ b/services/core/java/com/android/server/pm/PackageMetrics.java
+@@ -571,11 +571,14 @@ public final class PackageMetrics {
+      * blocking caller threads and avoid executing write operations and IPC calls while
+      * holding {@code PackageManagerService.mLock}.
+      */
+-    public static void onUninstallFailed(String packageName, long versionCode, int userId) {
+-        // ObliviOS (ADR-481): asked now too, a space can be gone when the thread writes.
++    public static void onUninstallFailed(String packageName, long versionCode, int userId,
++            int deleteFlags) {
++        // ObliviOS (ADR-481): asked now too, a space can be gone when the thread writes. A request
++        // for all users can be about a package of a space, whatever id it carries (REB-202).
+         if (android.app.admin.flags.Flags.packageFailureSecurityLoggingEnabled()
+-                && !mayFailInPrivateSpace(
+-                        LocalServices.getService(UserManagerInternal.class), userId)) {
++                && !mayFailInPrivateSpace(LocalServices.getService(UserManagerInternal.class),
++                        (deleteFlags & PackageManager.DELETE_ALL_USERS) != 0
++                                ? UserHandle.USER_ALL : userId)) {
+             // Dispatch to background thread since uninstallation failure checks are called while
+             // holding PackageManagerService.mLock.
+             BackgroundThread.getHandler().post(() ->
+-- 
+2.47.3
+

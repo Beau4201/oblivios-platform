@@ -19,7 +19,13 @@ public final class PackageFailuresTest {
         SecurityLog.sWritten = 0;
         InstallRequest.sUserId = userId;
         new PackageMetrics(new InstallRequest(installerUid, null)).onInstallFailed();
-        if (installerUid < 100000) PackageMetrics.onUninstallFailed("app", 1L, userId);
+        if (installerUid < 100000) {
+            try {
+                uninstallFailed(userId, 0);
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        }
         users(later);
         for (Runnable r; (r = BackgroundThread.sPosted.poll()) != null; ) r.run();
         final int expected = !logged ? 0 : installerUid < 100000 ? 2 : 1;
@@ -92,6 +98,61 @@ public final class PackageFailuresTest {
         }
     }
 
+    /** As DeletePackageHelper reports it; with the flags where the source takes them. */
+    private static void uninstallFailed(int userId, int deleteFlags) throws Exception {
+        for (var method : PackageMetrics.class.getDeclaredMethods()) {
+            if (method.getName().equals("onUninstallFailed")) {
+                method.setAccessible(true);
+                method.invoke(null, java.util.Arrays.copyOf(new Object[] {"app", 1L, userId, deleteFlags},
+                        method.getParameterCount()));
+            }
+        }
+    }
+
+    private static void deleted(String what, boolean logged, int userId, int deleteFlags) throws Exception {
+        SecurityLog.sWritten = 0;
+        uninstallFailed(userId, deleteFlags);
+        for (Runnable r; (r = BackgroundThread.sPosted.poll()) != null; ) r.run();
+        if (SecurityLog.sWritten != (logged ? 1 : 0)) {
+            sFailed++;
+            System.out.println("FAIL: " + what + (logged ? " is not logged" : " reaches the security log"));
+        }
+    }
+
+    /** A removal of one user that the uninstall for all users makes (DeletePackageHelper), where it fails. */
+    private static void part(String what, Runnable removal) {
+        SecurityLog.sWritten = 0;
+        removal.run();
+        for (Runnable r; (r = BackgroundThread.sPosted.poll()) != null; ) r.run();
+        if (SecurityLog.sWritten != 0) {
+            sFailed++;
+            System.out.println("FAIL: " + what + " reaches the security log");
+        }
+    }
+
+    /** The two statsd atoms of an install that failed for {@code userId}: whether they name the package. */
+    private static void stats(String what, boolean named, int userId) throws Exception {
+        final var stats = PackageMetrics.class.getDeclaredMethod("reportInstallationStats", boolean.class);
+        final var session = new PackageInstallerSession();
+        final var loader = PackageInstallerSession.class.getDeclaredMethod("logDataLoaderInstallationSession",
+                int.class);
+        stats.setAccessible(true);
+        loader.setAccessible(true);
+        InstallRequest.sUserId = userId;
+        session.userId = userId;
+        session.mInstallerUid = 10001;
+        FrameworkStatsLog.sNames.clear();
+        stats.invoke(new PackageMetrics(new InstallRequest(10001, null)), false);
+        loader.invoke(session, -1);
+        final var expected = java.util.Arrays.asList(named ? "app" : null, named ? "app" : null);
+        if (FrameworkStatsLog.sNames.size() != 2
+                || FrameworkStatsLog.sNames.stream().anyMatch(n -> named ? n == null : n != null && !n.isEmpty())) {
+            sFailed++;
+            System.out.println("FAIL: " + what + (named ? " is not named " : " is named ") + FrameworkStatsLog.sNames
+                    + " for " + expected);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         final int phone = 10001;
         users(OWNER, SECONDARY, SPACE);
@@ -129,6 +190,21 @@ public final class PackageFailuresTest {
         later("a failure for all users without a space, as it is reported", true, UserHandle.USER_ALL, phone,
                 OWNER, SECONDARY);
         check("a failure for all users without a Private Space", true, UserHandle.USER_ALL, phone);
+        deleted("a delete for all users that fails with the owner's id, without a space", true, 0,
+                PackageManager.DELETE_ALL_USERS);
+        stats("a failed install for all users without a space", true, UserHandle.USER_ALL);
+        users(OWNER, SECONDARY, SPACE);
+        deleted("a delete for all users that fails with the owner's id beside a space", false, 0,
+                PackageManager.DELETE_ALL_USERS);
+        deleted("a delete for all users that fails with another user's id beside a space", false, 10,
+                PackageManager.DELETE_ALL_USERS);
+        deleted("a delete for the owner alone beside a space", true, 0, 0);
+        part("the removal from a slot that is a part of a delete for all users beside a space",
+                () -> new DeletePackageHelper().slots(new int[] {10}, PackageManager.DELETE_ALL_USERS));
+        part("the removal of one user where another blocks a delete for all users beside a space",
+                () -> new DeletePackageHelper().blocked(new int[] {0, 10}, new int[] {10}, PackageManager.DELETE_ALL_USERS));
+        stats("a failed install for the owner beside a space", true, 0);
+        stats("a failed install for all users beside a space", false, UserHandle.USER_ALL);
         LocalServices.sUsers = null;
         check("a failure before the user manager is there", false, 0, phone);
         System.out.println(sFailed == 0 ? "OK" : sFailed + " failed");

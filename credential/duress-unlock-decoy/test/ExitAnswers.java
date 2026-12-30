@@ -45,6 +45,12 @@ public final class ExitAnswers {
         if (only == null || only.equals("REB-190") || only.equals("REB-191")) {
             reportDuringTheNextCheck();
         }
+        if (only == null || only.equals("REB-198")) {
+            lockBeforeTheExit();
+        }
+        if (only == null || only.equals("REB-199")) {
+            timeOfALock();
+        }
         System.out.println("ExitAnswers: " + sChecks + " checks, " + sFailures + " problems");
         System.exit(sFailures == 0 && sChecks > 0 ? 0 : 1);
     }
@@ -163,6 +169,50 @@ public final class ExitAnswers {
         check(!cutOff(), "a credential is cut off without a decoy");
     }
 
+    /** REB-198: a redeem that has seen a lock begins no exit, not even for a moment. */
+    private static void lockBeforeTheExit() throws Exception {
+        final Context context = new Context(new Users());
+        final Grants grants = new Grants();
+        final int[] stamp = {0};
+        newCheck();
+        grants.minted = true;
+        grants.duringStrongAuth = () -> {
+            AuthorizedSwitchExit.endForLock();
+            stamp[0] = AuthorizedSwitchExit.waitingStamp();
+        };
+        check(!redeem(context, grants), "a credential whose check was locked unlocks");
+        check(AuthorizedSwitchExit.waitingStamp() == stamp[0], "a redeem that saw a lock begins an exit");
+    }
+
+    /** REB-199: the lock that ends a locked check is dated before the next check can begin. */
+    private static void timeOfALock() throws Exception {
+        final LockPatternUtils grants = new Grants();
+        newCheck();
+        final int locked = sCheck;
+        AuthorizedSwitchExit.endForLock();
+        final boolean[] nextBegan = {false};
+        final Thread next = new Thread(() -> {
+            try {
+                newCheck();
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        });
+        android.os.SystemClock.onRead = () -> {
+            next.start();
+            try {
+                next.join(500);
+            } catch (InterruptedException e) {
+                throw new AssertionError(e);
+            }
+            nextBegan[0] = !next.isAlive();
+        };
+        AuthorizedSwitchExit.endCredentialCheck(grants, locked);
+        next.join();
+        check(android.os.SystemClock.onRead == null, "a locked check ends without telling the time");
+        check(!nextBegan[0], "the time of a lock is read after the next check can begin");
+    }
+
     private static boolean cutOff() throws Exception {
         return (boolean) method("isCredentialCutOff").invoke(null);
     }
@@ -216,6 +266,13 @@ public final class ExitAnswers {
     private static final class Grants extends LockPatternUtils {
         boolean minted;
         boolean refuses;
+        Runnable duringStrongAuth = () -> {};
+
+        @Override
+        public int getStrongAuthForUser(int userId) {
+            duringStrongAuth.run();
+            return 0;
+        }
 
         @Override
         public int consumeDecoySwitchAuthorizationForBouncerSkip(int userId, long checkStartedAtMillis) {

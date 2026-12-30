@@ -29,14 +29,22 @@ stub android/content/res/Resources.java 'public class Resources {
     public static Resources getSystem() { return new Resources(); } public boolean getBoolean(int id) { return ON.contains(id); } }'
 stub android/util/DebugUtils.java 'public class DebugUtils {
     public static String flagsToString(Class<?> c, String prefix, int flags) { return Integer.toHexString(flags); } }'
-stub android/os/Binder.java 'public class Binder { public static int uid; public static int getCallingUid() { return uid; } }'
+stub android/os/Binder.java 'public class Binder { public static int uid;
+    public static java.util.concurrent.CountDownLatch cleared = new java.util.concurrent.CountDownLatch(0);
+    private static final ThreadLocal<Boolean> SYSTEM = ThreadLocal.withInitial(() -> false);
+    public static int getCallingUid() { return SYSTEM.get() ? 1000 : uid; }
+    public static long clearCallingIdentity() { final long was = SYSTEM.get() ? 1 : 0; SYSTEM.set(true);
+        cleared.countDown(); try { cleared.await(2, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) {}
+        return was; }
+    public static void restoreCallingIdentity(long token) { SYSTEM.set(token == 1); } }'
 stub android/os/Process.java 'public class Process { public static final int SYSTEM_UID = 1000, SHELL_UID = 2000; }'
 stub android/os/Build.java 'public class Build { public static boolean IS_DEBUGGABLE; }'
 stub android/os/Flags.java 'public final class Flags { public static final String FLAG_ALLOW_PRIVATE_PROFILE = ""; }'
 stub android/multiuser/Flags.java 'public final class Flags { public static final String FLAG_SUPPORT_COMMUNAL_PROFILE = "";
     public static boolean forAll;
     public static boolean privateProfilesForAll() { return forAll; } public static boolean profilesForAll() { return forAll; }
-    public static boolean restrictedProfilesForAdmins() { return false; } }'
+    public static boolean restrictedProfilesForAdmins() { return false; }
+    public static boolean disablePrecreatedUsers() { return true; } }'
 stub android/os/UserHandle.java 'public class UserHandle { public static final int USER_NULL = -10000, USER_SYSTEM = 0;
     public static UserHandle of(int id) { return new UserHandle(); }
     public static int getAppId(int uid) { return uid % 100000; } }'
@@ -66,6 +74,11 @@ stub android/os/Parcel.java 'public class Parcel {
     echo '    public static final String DISALLOW_USER_SWITCH = "no_user_switch";'
     echo '    public static boolean supportsMultipleUsers() { return true; }'
     echo '    public static boolean isDeviceInDemoMode(Object context) { return false; }'
+    echo '    public static final int MAX_USER_NAME_LENGTH = 100, USER_OPERATION_ERROR_UNKNOWN = 1,'
+    echo '            USER_OPERATION_ERROR_MAX_USERS = 6, USER_OPERATION_ERROR_LOW_STORAGE = 5,'
+    echo '            USER_OPERATION_ERROR_DISABLED_USER = 9, USER_OPERATION_ERROR_FEATURE_UNSUPPORTED = 10;'
+    echo '    public static final class CheckedUserOperationException extends Exception {'
+    echo '        public final int code; public CheckedUserOperationException(int code) { this.code = code; } }'
     echo '    public static void logStaticDeprecation() {} }'
 } > "$OUT/src/android/os/UserManager.java"
 
@@ -82,23 +95,35 @@ fi
 
 # The methods of UserManagerService that answer how many users of a type there are, and which, cut out of the source.
 S=$1/services/core/java/com/android/server/pm/UserManagerService.java
-# method <the start of its declaration, a regular expression>: up to the brace that closes it
+# method <the start of its declaration, a regular expression> [last line]: up to the brace that closes it, or up
+# to the first line that holds [last line]
 method() {
-    awk -v start="^    $1" '$0 ~ start { on = 1; found = 1 } on { print } on && /^    }/ { exit }
-            END { exit !found }' "$S" || { echo "no method: $1" >&2; exit 1; }
+    START="^    $1" END_AT="${2:-^    \}}" awk '$0 ~ ENVIRON["START"] { on = 1; found = 1 } on { print }
+            on && $0 ~ ENVIRON["END_AT"] { done = 1; exit } END { exit !(found && done) }' "$S" \
+        || { echo "no method: $1" >&2; exit 1; }
 }
 {
     echo "package org.oblivios.test;
 import android.content.pm.UserInfo;
+import android.multiuser.Flags;
 import android.os.Binder;
+import android.os.Process;
 import android.os.UserHandle;
 import android.os.UserManager;
 $veil
 import java.util.ArrayList;
 import java.util.List;
 @interface UserIdInt {}
+@interface UserInfoFlag {}
+@interface CanBeNULL {}
 @interface NonNull {}
+@interface Nullable {}
+final class TimingsTraceAndSlog {}
+final class DeviceStorageMonitorInternal { boolean isMemoryLow() { return false; } }
+final class LocalServices { static DeviceStorageMonitorInternal getService(Class<?> c) { return new DeviceStorageMonitorInternal(); } }
 final class UserTypeDetails {
+    int getDefaultUserInfoFlags() { return UserInfo.FLAG_FULL; }
+    boolean isProfile() { return false; } boolean isProfileParentRequired() { return false; }
     final String name; final int max; final boolean counted;
     UserTypeDetails(String name, int max, boolean counted) { this.name = name; this.max = max; this.counted = counted; }
     String getName() { return name; } int getMaxAllowed() { return max; } boolean isSystem() { return false; }
@@ -158,13 +183,40 @@ final class Users {
     method 'private boolean isUserTypeSubjectToSwitchableUserMaximum\(UserTypeDetails'
     method 'private boolean isUserTypeSubjectToSwitchableUserMaximum\(UserInfo'
     method 'private int getSwitchableUsersForQuotaCountLU\('
+    # The creation up to the number of the new user; the user is added here, as the rest of the method does.
+    echo '    final Object mPackagesLock = new Object(); boolean mForceEphemeralUsers;
+    static final int USER_OPERATION_ERROR_UNKNOWN = UserManager.USER_OPERATION_ERROR_UNKNOWN;
+    static String truncateString(String s, int max) { return s; }
+    static boolean checkUserTypeConsistency(int flags) { return true; }
+    boolean isUserTypeEnabled(UserTypeDetails d) { return true; }
+    boolean doSystemFeaturesSupportUserType(String type) { return true; }
+    boolean isUserTypeEligibleForPreCreation(UserTypeDetails d) { return false; }
+    UserInfo convertPreCreatedUserIfPossible(String type, int flags, String name, Object token) { return null; }
+    UserData getUserDataLU(int id) { return null; }
+    int getMainUserIdUnchecked() { return UserHandle.USER_NULL; }
+    boolean canAddMoreProfilesToUser(UserTypeDetails d, int parent) { return true; }
+    boolean canHaveRestrictedProfileNoChecks(int parent) { return true; }
+    int next = 20;
+    int getNextAvailableId() { return next++; }
+    static void throwCheckedUserOperationException(String message, int code)
+            throws UserManager.CheckedUserOperationException { throw new UserManager.CheckedUserOperationException(code); }
+    void create(String type) throws UserManager.CheckedUserOperationException {
+        createUserInternalUncheckedNoTracing("u", type, 0, UserHandle.USER_NULL, false, null, null, null, null); }'
+    method 'private @NonNull UserInfo createUserInternalUncheckedNoTracing\(' 'userId = getNextAvailableId\(\);'
+    echo '                add(userId, userType);
+                return null;
+            }
+        } finally {
+            Binder.restoreCallingIdentity(ident);
+        }
+    }'
     echo '}'
 } | sed 's/UserManager\.getMaxSwitchableUsers()/maxSwitchable/' > "$OUT/Users.java"
 
 javac --release 17 -nowarn -d "$OUT/classes" $(find "$OUT/src" -name '*.java') "${sources[@]}" "$T/DecoyTypeVeilTest.java" \
-    "$OUT/Users.java" "$T/DecoyTypeTwinTest.java"
+    "$OUT/Users.java" "$T/DecoyTypeTwinTest.java" "$T/DecoyCreationQuotaTest.java"
 failed=0
-for test in ${2:-DecoyTypeVeilTest DecoyTypeTwinTest}; do
+for test in ${2:-DecoyTypeVeilTest DecoyTypeTwinTest DecoyCreationQuotaTest}; do
     java -ea -cp "$OUT/classes" "org.oblivios.test.$test" || failed=1
 done
 exit $failed
