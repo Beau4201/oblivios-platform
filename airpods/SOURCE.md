@@ -477,3 +477,10 @@ ADR-107/ADR-108/ADR-109 in `docs/governance/decision-log.md` in `sovereignos-doc
 ## Regenerated without Guardian (2026-11-16, ADR-240)
 
 `vendor-adevtool/0001` was regenerated when Guardian left the product: the block that shipped Guardian and every mention of it left `device-common.mk`, so the context of the patch changed. The change is textual. The `index` lines of the changed hunks were removed, because the blob hashes of the new chain exist only after it is landed. The twelve `vendor-adevtool` patches that touch that file apply in landed order with `git am` on an offline skeleton of the file, and the final file equals the old final file minus the Guardian block (checked 2026-11-16). The hashes and landing commits recorded above describe the earlier landing. Not done: landing on a build-server tree, which needs the new blob hashes and the pin update of `adevtool-version-check.mk`.
+
+## `0029`: no device is selected under the locks of call control (REB-212)
+
+A request of a headset (accept, call a number or an address) selects its device after the locks of `TbsGeneric` are
+left, because `ActiveDeviceManager` calls back into call control under its own locks. Test:
+`test/CallControlLockTest.java` (its runner is not in this repository yet: the test ran from a scratch copy, 6 problems
+before, 0 in 40 checks after). `TbsGattTest` is changed and not run. Not compiled with the module, not run on a device.
