@@ -1242,3 +1242,13 @@ Open:
   `enable_optional_bubble_overflow` is ever turned on.
 - `REB-148`: the launcher names and counts the bubbles of the bubble bar without a gate. A phone does not show that bar.
 - `0144` also leaves out the late deletions of an ordinary user that was removed: nothing tells the two apart by then.
+
+## `0149` to `0156`: statistics and logs that name a Private Space
+
+Statistics, failure events and `uiderrors.txt` lines for all users are left out while a Private Space is or was there
+since the start (owner, 2026-12-30). REB-206, REB-207, REB-195, REB-213 to REB-217. `0149` keeps that answer from the
+registration of a space. `test/PackageFailuresTest.java` and `test/run-package-failures.sh` in this repository are the
+versions from before `0149`; the changed ones and `statistics_doors.py` are not in it yet.
+
+Open: the statsd atoms by uid (REB-220), the native key events of keystore. Type check: no new error. Not read by a
+second reader, not run on a device.

@@ -1,0 +1,49 @@
+From 9821c15269c5cca679b12f3b18823ae72b456448 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Wed, 30 Dec 2026 21:45:32 +0100
+Subject: [PATCH] fix: write no hibernation of a Private Space to statsd
+ (REB-215)
+
+Consumers: statsd only.
+Same pattern: the pushed and the pulled atom of the service.
+---
+ .../server/apphibernation/AppHibernationService.java     | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/apphibernation/AppHibernationService.java b/services/core/java/com/android/server/apphibernation/AppHibernationService.java
+index fb6895b8f..79b4f7223 100644
+--- a/services/core/java/com/android/server/apphibernation/AppHibernationService.java
++++ b/services/core/java/com/android/server/apphibernation/AppHibernationService.java
+@@ -77,6 +77,7 @@ import com.android.internal.util.FrameworkStatsLog;
+ import com.android.internal.util.IndentingPrintWriter;
+ import com.android.server.LocalServices;
+ import com.android.server.SystemService;
++import com.android.server.pm.PackageMetrics;
+ 
+ import java.io.File;
+ import java.io.FileDescriptor;
+@@ -322,6 +323,10 @@ public final class AppHibernationService extends SystemService {
+             final UserLevelState stateSnapshot = new UserLevelState(pkgState);
+             final int userIdSnapshot = realUserId;
+             mBackgroundExecutor.execute(() -> {
++                // ObliviOS (ADR-481): the atom names a package and its user.
++                if (PackageMetrics.mayTellOfPrivateSpace(userIdSnapshot)) {
++                    return;
++                }
+                 FrameworkStatsLog.write(
+                         FrameworkStatsLog.USER_LEVEL_HIBERNATION_STATE_CHANGED,
+                         stateSnapshot.packageName,
+@@ -1099,7 +1104,9 @@ public final class AppHibernationService extends SystemService {
+                     final int numUsers = userInfos.size();
+                     for (int i = 0; i < numUsers; ++i) {
+                         final int userId = userInfos.get(i).id;
+-                        if (mUserManager.isUserUnlockingOrUnlocked(userId)) {
++                        // ObliviOS (ADR-481): no row for a Private Space.
++                        if (mUserManager.isUserUnlockingOrUnlocked(userId)
++                                && !PackageMetrics.mayTellOfPrivateSpace(userId)) {
+                             data.add(
+                                     FrameworkStatsLog.buildStatsEvent(
+                                             atomTag,
+-- 
+2.47.3
+

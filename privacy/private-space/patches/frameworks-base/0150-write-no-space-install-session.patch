@@ -1,0 +1,57 @@
+From 8032a662ad5e4a5ba5c3c0141cab5f5b859d9f81 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Wed, 30 Dec 2026 21:45:06 +0100
+Subject: [PATCH] fix: write no install session of a Private Space to statsd
+ (REB-207)
+
+Consumers: PackageInstallerSession reports through reportStats at five places; nothing reads the atom back.
+Same pattern: the other writers of the package manager follow in their own commits.
+Doors: user, installer uid, app uid and package name of the atom.
+---
+ .../java/com/android/server/pm/PackageMetrics.java  | 13 +++++++++++++
+ .../java/com/android/server/pm/SessionMetrics.java  |  5 +++++
+ 2 files changed, 18 insertions(+)
+
+diff --git a/services/core/java/com/android/server/pm/PackageMetrics.java b/services/core/java/com/android/server/pm/PackageMetrics.java
+index 046321bce..c67b0afc4 100644
+--- a/services/core/java/com/android/server/pm/PackageMetrics.java
++++ b/services/core/java/com/android/server/pm/PackageMetrics.java
+@@ -419,6 +419,19 @@ public final class PackageMetrics {
+         return info == null || info.isPrivateProfile();
+     }
+ 
++    /**
++     * ObliviOS (ADR-481): whether a statistic or a security event about {@code userId} may tell of
++     * a Private Space. One that names no user asks with {@link UserHandle#USER_ALL}.
++     */
++    public static boolean mayTellOfPrivateSpace(int userId) {
++        return mayFailInPrivateSpace(LocalServices.getService(UserManagerInternal.class), userId);
++    }
++
++    /** ObliviOS (ADR-481): the same for the user of {@code uid}. */
++    public static boolean mayTellOfPrivateSpaceUid(int uid) {
++        return mayTellOfPrivateSpace(UserHandle.getUserId(uid));
++    }
++
+     /** ObliviOS (ADR-462): removes Private Space user ids from a statsd user array. */
+     @Nullable
+     private static int[] withoutPrivateProfileUsers(@Nullable UserManagerInternal umi,
+diff --git a/services/core/java/com/android/server/pm/SessionMetrics.java b/services/core/java/com/android/server/pm/SessionMetrics.java
+index cc04fae1f..a28902e71 100644
+--- a/services/core/java/com/android/server/pm/SessionMetrics.java
++++ b/services/core/java/com/android/server/pm/SessionMetrics.java
+@@ -347,6 +347,11 @@ final class SessionMetrics {
+     }
+ 
+     private void reportStats() {
++        // ObliviOS (ADR-481): the atom names the user, the installer and the app (REB-207).
++        if (PackageMetrics.mayTellOfPrivateSpace(mUserId)
++                || PackageMetrics.mayTellOfPrivateSpaceUid(mInstallerUid)) {
++            return;
++        }
+         final long sessionIdleDurationMillis = mCommittedMillis - mCreatedMillis;
+         final long sessionCommitDurationMillis = mFinishedMillis - mCommittedMillis;
+         final long nativeLibExtractionDurationMillis =
+-- 
+2.47.3
+

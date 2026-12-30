@@ -1,0 +1,30 @@
+From 41e158db07c550bb146c60598e861da846589226 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Wed, 30 Dec 2026 21:45:23 +0100
+Subject: [PATCH] fix: write no process start of a Private Space to the
+ security log (REB-195)
+
+Consumers: the security log of a device owner.
+Same pattern: the key events of keystore are native and stay open.
+---
+ .../java/com/android/server/pm/ProcessLoggingHandler.java     | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/services/core/java/com/android/server/pm/ProcessLoggingHandler.java b/services/core/java/com/android/server/pm/ProcessLoggingHandler.java
+index 0cf18338d..f9897f1ae 100644
+--- a/services/core/java/com/android/server/pm/ProcessLoggingHandler.java
++++ b/services/core/java/com/android/server/pm/ProcessLoggingHandler.java
+@@ -176,6 +176,10 @@ public final class ProcessLoggingHandler extends Handler {
+         long startTimestamp = bundle.getLong("startTimestamp");
+         String processName = bundle.getString("processName");
+         int uid = bundle.getInt("uid");
++        // ObliviOS (ADR-481): the event names an app and its uid (REB-195).
++        if (PackageMetrics.mayTellOfPrivateSpaceUid(uid)) {
++            return;
++        }
+         String seinfo = bundle.getString("seinfo");
+         int pid = bundle.getInt("pid");
+         SecurityLog.writeEvent(SecurityLog.TAG_APP_PROCESS_START, processName,
+-- 
+2.47.3
+

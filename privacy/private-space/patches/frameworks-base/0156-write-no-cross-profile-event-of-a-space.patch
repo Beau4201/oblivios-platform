@@ -1,0 +1,79 @@
+From b35e4806bb1430ed765de43537c66dc59bb38eb3 Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Wed, 30 Dec 2026 21:45:32 +0100
+Subject: [PATCH] fix: write no cross-profile event of a Private Space
+ (REB-217)
+
+Consumers: statsd only; the calls themselves are unchanged.
+Same pattern: all four events of the class.
+---
+ .../pm/CrossProfileAppsServiceImpl.java       | 32 +++++++++++++------
+ 1 file changed, 22 insertions(+), 10 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java b/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java
+index 9d7a1907c..45fa918e5 100644
+--- a/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java
++++ b/services/core/java/com/android/server/pm/CrossProfileAppsServiceImpl.java
+@@ -98,10 +98,13 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
+ 
+         verifyCallingPackage(callingPackage);
+ 
+-        DevicePolicyEventLogger
+-                .createEvent(DevicePolicyEnums.CROSS_PROFILE_APPS_GET_TARGET_USER_PROFILES)
+-                .setStrings(new String[] {callingPackage})
+-                .write();
++        // ObliviOS (ADR-481): the event names an app that a Private Space may hold.
++        if (!PackageMetrics.mayTellOfPrivateSpace(mInjector.getCallingUserId())) {
++            DevicePolicyEventLogger
++                    .createEvent(DevicePolicyEnums.CROSS_PROFILE_APPS_GET_TARGET_USER_PROFILES)
++                    .setStrings(new String[] {callingPackage})
++                    .write();
++        }
+ 
+         return getTargetUserProfilesUnchecked(
+                 callingPackage, mInjector.getCallingUserId());
+@@ -122,10 +125,14 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
+ 
+         verifyCallingPackage(callingPackage);
+ 
+-        DevicePolicyEventLogger
+-                .createEvent(DevicePolicyEnums.CROSS_PROFILE_APPS_START_ACTIVITY_AS_USER)
+-                .setStrings(new String[] {callingPackage})
+-                .write();
++        // ObliviOS (ADR-481): not for an app of a Private Space, nor for a way into one.
++        if (!PackageMetrics.mayTellOfPrivateSpace(mInjector.getCallingUserId())
++                && !PackageMetrics.mayTellOfPrivateSpace(userId)) {
++            DevicePolicyEventLogger
++                    .createEvent(DevicePolicyEnums.CROSS_PROFILE_APPS_START_ACTIVITY_AS_USER)
++                    .setStrings(new String[] {callingPackage})
++                    .write();
++        }
+ 
+         final int callerUserId = mInjector.getCallingUserId();
+         final int callingUid = mInjector.getCallingUid();
+@@ -248,7 +255,11 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
+                         /* startFlags= */ 0,
+                         options,
+                         userId);
+-        logStartActivityByIntent(callingPackage);
++        // ObliviOS (ADR-481): as in startActivityAsUser.
++        if (!PackageMetrics.mayTellOfPrivateSpace(callerUserId)
++                && !PackageMetrics.mayTellOfPrivateSpace(userId)) {
++            logStartActivityByIntent(callingPackage);
++        }
+     }
+ 
+     private void logStartActivityByIntent(String packageName) {
+@@ -549,7 +560,8 @@ public class CrossProfileAppsServiceImpl extends ICrossProfileApps.Stub {
+ 
+     private void maybeLogSetInteractAcrossProfilesAppOp(
+             String packageName, @Mode int newMode, boolean logMetrics) {
+-        if (!logMetrics) {
++        // ObliviOS (ADR-481): the event names a package, not whose it is.
++        if (!logMetrics || PackageMetrics.mayTellOfPrivateSpace(UserHandle.USER_ALL)) {
+             return;
+         }
+         DevicePolicyEventLogger
+-- 
+2.47.3
+

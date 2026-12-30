@@ -1,0 +1,40 @@
+From a3ca99043fb9afc4d3b3b9f552a993e5fec1798d Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Wed, 30 Dec 2026 21:45:23 +0100
+Subject: [PATCH] fix: keep Private Space packages out of the settings problem
+ file (REB-214)
+
+Consumers: dumpsys package prints the file; the log line and the event stay and are cleared with the space.
+Same pattern: no other file of the package manager takes free text.
+Doors: DeletePackageHelper, AppDataHelper, UserDataPreparer, StorageEventHelper.
+---
+ .../com/android/server/pm/PackageManagerServiceUtils.java   | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/services/core/java/com/android/server/pm/PackageManagerServiceUtils.java b/services/core/java/com/android/server/pm/PackageManagerServiceUtils.java
+index 4248eb83d..833e5cb9a 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerServiceUtils.java
++++ b/services/core/java/com/android/server/pm/PackageManagerServiceUtils.java
+@@ -74,6 +74,7 @@ import android.os.FileUtils;
+ import android.os.Process;
+ import android.os.SELinux;
+ import android.os.SystemProperties;
++import android.os.UserHandle;
+ import android.os.incremental.IncrementalManager;
+ import android.os.incremental.IncrementalStorage;
+ import android.os.incremental.V4Signature;
+@@ -263,6 +264,11 @@ public class PackageManagerServiceUtils {
+     public static void logCriticalInfo(int priority, String msg) {
+         Slog.println(priority, TAG, msg);
+         EventLogTags.writePmCriticalInfo(msg);
++        // ObliviOS (ADR-481): the file outlives a lock, a removal and a restart, and the message
++        // can name a package of a Private Space. The log lines above are cleared (ADR-542).
++        if (PackageMetrics.mayTellOfPrivateSpace(UserHandle.USER_ALL)) {
++            return;
++        }
+         try {
+             File fname = getSettingsProblemFile();
+             FileOutputStream out = new FileOutputStream(fname, true);
+-- 
+2.47.3
+

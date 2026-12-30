@@ -1,0 +1,228 @@
+From b71a18ca86ed1ae9201ad960df40b82f43ddfc2e Mon Sep 17 00:00:00 2001
+From: rebase <rebase@invalid>
+Date: Wed, 30 Dec 2026 21:45:17 +0100
+Subject: [PATCH] fix: gate package statistics that name a Private Space app
+ (REB-213)
+
+Consumers: statsd and the security log; the strict mode call of SaferIntentUtils stays.
+Same pattern: statistics-doors.tsv lists every writer of pm/ with its decision.
+Doors: component state, app store, unsafe intent, one-time permission, app lock, external storage, dexopt, move, apps filter, caller of an uninstall.
+---
+ .../server/pm/AppLockPackageHelper.java       |  8 ++++++-
+ .../com/android/server/pm/AppsFilterImpl.java |  7 +++++-
+ .../android/server/pm/BroadcastHelper.java    |  4 +++-
+ .../com/android/server/pm/DexOptHelper.java   |  5 +++-
+ .../android/server/pm/MovePackageHelper.java  |  4 ++++
+ .../com/android/server/pm/PackageMetrics.java | 11 +++++++--
+ .../pm/RegisteredAppStoreController.java      |  4 ++++
+ .../android/server/pm/SaferIntentUtils.java   | 23 +++++++++++--------
+ .../OneTimePermissionUserManager.java         |  5 ++++
+ 9 files changed, 55 insertions(+), 16 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/AppLockPackageHelper.java b/services/core/java/com/android/server/pm/AppLockPackageHelper.java
+index 2c4575bcb..04dc607c1 100644
+--- a/services/core/java/com/android/server/pm/AppLockPackageHelper.java
++++ b/services/core/java/com/android/server/pm/AppLockPackageHelper.java
+@@ -618,6 +618,10 @@ public final class AppLockPackageHelper {
+     @VisibleForTesting
+     static class AppLockFrameworkStatsLogger {
+         void logEnabledStateChanged(int packageUid, boolean enabled, int changeReason) {
++            // ObliviOS (ADR-481): the atom names the uid of a locked app.
++            if (PackageMetrics.mayTellOfPrivateSpaceUid(packageUid)) {
++                return;
++            }
+             FrameworkStatsLog.write(FrameworkStatsLog.APP_LOCK_ENABLED_STATE_CHANGED,
+                     packageUid, enabled, changeReason);
+         }
+@@ -681,7 +685,9 @@ public final class AppLockPackageHelper {
+         for (int i = 0; i < userIds.length; i++) {
+             final int userId = userIds[i];
+             // Skip if user is not App Lock supported to optimize daily telemetry logging.
+-            if (!appLockInternal.isAppLockSupportedForUser(userId)) {
++            // ObliviOS (ADR-481): and a Private Space, whose id the atom names.
++            if (!appLockInternal.isAppLockSupportedForUser(userId)
++                    || PackageMetrics.mayTellOfPrivateSpace(userId)) {
+                 continue;
+             }
+             final List<String> packages = getAppLockEnabledPackages(snapshot, userId);
+diff --git a/services/core/java/com/android/server/pm/AppsFilterImpl.java b/services/core/java/com/android/server/pm/AppsFilterImpl.java
+index c5abbb864..165a7c4db 100644
+--- a/services/core/java/com/android/server/pm/AppsFilterImpl.java
++++ b/services/core/java/com/android/server/pm/AppsFilterImpl.java
+@@ -1356,13 +1356,18 @@ public final class AppsFilterImpl extends AppsFilterLocked implements Watchable,
+     }
+ 
+     private void logCacheRebuilt(int eventId, long latency, int userCount, int packageCount) {
++        // ObliviOS (ADR-481): the number of users counts a Private Space.
++        if (PackageMetrics.mayTellOfPrivateSpace(UserHandle.USER_ALL)) {
++            return;
++        }
+         FrameworkStatsLog.write(PACKAGE_MANAGER_APPS_FILTER_CACHE_BUILD_REPORTED,
+                 eventId, latency, userCount, packageCount, mShouldFilterCache.size());
+     }
+ 
+     private void logCacheUpdated(int eventId, long latency, int userCount, int packageCount,
+             int appId) {
+-        if (!mCacheReady) {
++        // ObliviOS (ADR-481): as above, and the app id is of an app that a Private Space may hold.
++        if (!mCacheReady || PackageMetrics.mayTellOfPrivateSpace(UserHandle.USER_ALL)) {
+             return;
+         }
+         FrameworkStatsLog.write(PACKAGE_MANAGER_APPS_FILTER_CACHE_UPDATE_REPORTED,
+diff --git a/services/core/java/com/android/server/pm/BroadcastHelper.java b/services/core/java/com/android/server/pm/BroadcastHelper.java
+index cb065cdfd..b75226515 100644
+--- a/services/core/java/com/android/server/pm/BroadcastHelper.java
++++ b/services/core/java/com/android/server/pm/BroadcastHelper.java
+@@ -741,7 +741,9 @@ public final class BroadcastHelper {
+                             PackageManagerServiceUtils.getPackageExternalStorageType(volume,
+                                     /* isExternalStorage */ true);
+                     // If the package was installed externally, log it.
+-                    if (packageExternalStorageType != StorageEnums.UNKNOWN) {
++                    // ObliviOS (ADR-481): by its package name alone, so not beside a Private Space.
++                    if (packageExternalStorageType != StorageEnums.UNKNOWN
++                            && !PackageMetrics.mayTellOfPrivateSpace(UserHandle.USER_ALL)) {
+                         FrameworkStatsLog.write(
+                                 FrameworkStatsLog.APP_INSTALL_ON_EXTERNAL_STORAGE_REPORTED,
+                                 packageExternalStorageType, packageName);
+diff --git a/services/core/java/com/android/server/pm/DexOptHelper.java b/services/core/java/com/android/server/pm/DexOptHelper.java
+index fa362dacd..2fa642aa4 100644
+--- a/services/core/java/com/android/server/pm/DexOptHelper.java
++++ b/services/core/java/com/android/server/pm/DexOptHelper.java
+@@ -44,6 +44,7 @@ import android.os.ServiceManager;
+ import android.os.SystemClock;
+ import android.os.SystemProperties;
+ import android.os.Trace;
++import android.os.UserHandle;
+ import android.text.TextUtils;
+ import android.util.ArraySet;
+ import android.util.Log;
+@@ -237,7 +238,9 @@ public final class DexOptHelper {
+         public void onDexoptDone(@NonNull DexoptResult result) {
+             if (result.getReason().equals(ReasonMapping.REASON_INACTIVE)) {
+                 for (DexoptResult.PackageDexoptResult pkgRes : result.getPackageDexoptResults()) {
+-                    if (pkgRes.getStatus() == DexoptResult.DEXOPT_PERFORMED) {
++                    // ObliviOS (ADR-481): the atom names a package, not whose it is.
++                    if (pkgRes.getStatus() == DexoptResult.DEXOPT_PERFORMED
++                            && !PackageMetrics.mayTellOfPrivateSpace(UserHandle.USER_ALL)) {
+                         long pkgSizeBytes = 0;
+                         long pkgSizeBeforeBytes = 0;
+                         for (DexoptResult.DexContainerFileDexoptResult dexRes :
+diff --git a/services/core/java/com/android/server/pm/MovePackageHelper.java b/services/core/java/com/android/server/pm/MovePackageHelper.java
+index f86a44f2e..ef4a92197 100644
+--- a/services/core/java/com/android/server/pm/MovePackageHelper.java
++++ b/services/core/java/com/android/server/pm/MovePackageHelper.java
+@@ -329,6 +329,10 @@ public final class MovePackageHelper {
+      * @param packageName The package that was moved.
+      */
+     private void logAppMovedStorage(String packageName, boolean isPreviousLocationExternal) {
++        // ObliviOS (ADR-481): the atom names a package, not whose it is.
++        if (PackageMetrics.mayTellOfPrivateSpace(UserHandle.USER_ALL)) {
++            return;
++        }
+         final Computer snapshot = mPm.snapshotComputer();
+         final AndroidPackage pkg = snapshot.getPackage(packageName);
+         if (pkg == null) {
+diff --git a/services/core/java/com/android/server/pm/PackageMetrics.java b/services/core/java/com/android/server/pm/PackageMetrics.java
+index c67b0afc4..9e0c63391 100644
+--- a/services/core/java/com/android/server/pm/PackageMetrics.java
++++ b/services/core/java/com/android/server/pm/PackageMetrics.java
+@@ -553,8 +553,10 @@ public final class PackageMetrics {
+             // UserManagerService is not available. Skip metrics reporting.
+             return;
+         }
+-        // ObliviOS (ADR-462): suppress Private Space package uninstallation statsd atoms.
+-        if (isPrivateProfileUser(userManagerInternal, userId)) {
++        // ObliviOS (ADR-462): suppress Private Space package uninstallation statsd atoms, also of
++        // an uninstall that an app of a space asked for.
++        if (isPrivateProfileUser(userManagerInternal, userId)
++                || mayTellOfPrivateSpaceUid(callingUid)) {
+             return;
+         }
+         final int[] removedUsers =
+@@ -843,6 +845,11 @@ public final class PackageMetrics {
+         final int metricsSize = componentStateMetricsList.size();
+         for (int i = 0; i < metricsSize; i++) {
+             final ComponentStateMetrics componentStateMetrics = componentStateMetricsList.get(i);
++            // ObliviOS (ADR-481): the atom names both uids.
++            if (mayTellOfPrivateSpaceUid(componentStateMetrics.mUid)
++                    || mayTellOfPrivateSpaceUid(componentStateMetrics.mCallingUid)) {
++                continue;
++            }
+             reportComponentStateChanged(componentStateMetrics.mUid,
+                     componentStateMetrics.mComponentOldState,
+                     componentStateMetrics.mComponentNewState,
+diff --git a/services/core/java/com/android/server/pm/RegisteredAppStoreController.java b/services/core/java/com/android/server/pm/RegisteredAppStoreController.java
+index e73e4da02..1527870ca 100644
+--- a/services/core/java/com/android/server/pm/RegisteredAppStoreController.java
++++ b/services/core/java/com/android/server/pm/RegisteredAppStoreController.java
+@@ -180,6 +180,10 @@ public class RegisteredAppStoreController {
+             int userId,
+             boolean isGain,
+             @TransitionReason int reason) {
++        // ObliviOS (ADR-481): the atom names the uid of an app store.
++        if (PackageMetrics.mayTellOfPrivateSpace(userId)) {
++            return;
++        }
+         final int uid = snapshot.getPackageUid(packageName, 0, userId);
+         final boolean isGainedStatus = isGain;
+         final boolean hasInstallOp = hasRequestInstallPackagesOp(snapshot, packageName, userId);
+diff --git a/services/core/java/com/android/server/pm/SaferIntentUtils.java b/services/core/java/com/android/server/pm/SaferIntentUtils.java
+index b1872fa83..3cde24fe7 100644
+--- a/services/core/java/com/android/server/pm/SaferIntentUtils.java
++++ b/services/core/java/com/android/server/pm/SaferIntentUtils.java
+@@ -134,16 +134,19 @@ public class SaferIntentUtils {
+                 : intent.getCategories().toArray(String[]::new);
+         String component = intent.getComponent() == null ? null
+                 : intent.getComponent().flattenToString();
+-        FrameworkStatsLog.write(FrameworkStatsLog.UNSAFE_INTENT_EVENT_REPORTED,
+-                event,
+-                callingUid,
+-                component,
+-                intent.getPackage(),
+-                intent.getAction(),
+-                categories,
+-                resolvedType,
+-                intent.getScheme(),
+-                blocked);
++        // ObliviOS (ADR-481): the atom names a package and not the user it was looked for in.
++        if (!PackageMetrics.mayTellOfPrivateSpace(UserHandle.USER_ALL)) {
++            FrameworkStatsLog.write(FrameworkStatsLog.UNSAFE_INTENT_EVENT_REPORTED,
++                    event,
++                    callingUid,
++                    component,
++                    intent.getPackage(),
++                    intent.getAction(),
++                    categories,
++                    resolvedType,
++                    intent.getScheme(),
++                    blocked);
++        }
+         LocalServices.getService(ActivityManagerInternal.class)
+                 .triggerUnsafeIntentStrictMode(callingPid, event, intent);
+     }
+diff --git a/services/core/java/com/android/server/pm/permission/OneTimePermissionUserManager.java b/services/core/java/com/android/server/pm/permission/OneTimePermissionUserManager.java
+index d726ed8a4..dbb4f5793 100644
+--- a/services/core/java/com/android/server/pm/permission/OneTimePermissionUserManager.java
++++ b/services/core/java/com/android/server/pm/permission/OneTimePermissionUserManager.java
+@@ -50,6 +50,7 @@ import com.android.internal.util.FrameworkStatsLog;
+ import com.android.server.LocalServices;
+ import com.android.server.PermissionThread;
+ import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
++import com.android.server.pm.PackageMetrics;
+ 
+ import java.util.ArrayList;
+ import java.util.List;
+@@ -175,6 +176,10 @@ public class OneTimePermissionUserManager {
+      * @param listener listener for which the one time session is finished/expired.
+      */
+     private void logOneTimeSessionEvent(@NonNull PackageInactivityListener listener) {
++        // ObliviOS (ADR-481): the atom names the uid of an app and its permissions.
++        if (PackageMetrics.mayTellOfPrivateSpaceUid(listener.mUid)) {
++            return;
++        }
+         long durationMillis = SystemClock.elapsedRealtime() - listener.mSessionStartMillis;
+         FrameworkStatsLog.write(FrameworkStatsLog.PERMISSION_ONE_TIME_SESSION_EVENT_REPORTED,
+                 listener.mUid, listener.mPermissions.toArray(new String[0]), durationMillis);
+-- 
+2.47.3
+
