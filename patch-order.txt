@@ -16,7 +16,7 @@ privacy/private-space/patches/build-release/0001-switch-off-universal-clipboard.
 privacy/tripwire/patches/build-release/0002-switch-off-the-list-of-deleted-files.patch
 # tree device/generic/goldfish 692bbdadf73710f1d0822040b36afe89ae28580d
 branding/boot/patches/device-generic-goldfish/0001-install-boot-animation-in-emulator.patch
-# tree frameworks/base 0bfd093627ec39b5278dcb41d911a86334bc7603
+# tree frameworks/base 991d2ee8f2ec6168d984fa1c5b07e2a9c91c84d1
 credential/duress-unlock-dummy/patches/frameworks-base/0001-hardware-dummy-cost-credential-check.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0001-decoy-user-type-and-routing.patch
 airpods/patches/frameworks-base/0001-multi-toggle-labels-inside-buttons.patch
@@ -659,6 +659,10 @@ credential/duress-unlock-decoy/patches/frameworks-base/0227-refuse-the-shell-a-d
 credential/duress-unlock-decoy/patches/frameworks-base/0228-hide-a-gone-shade-without-a-line.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0229-log-no-silent-switch-in-a-user-build.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0230-log-no-held-up-freeze-in-a-user-build.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0231-take-every-grant-at-a-lock.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0232-authorize-no-switch-across-a-lock.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0233-tell-a-lock-outside-the-redeem-lock.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0234-report-nobody-present-after-a-lock.patch
 # tree frameworks/libs/systemui 4d87dc78c7eef6b2b0cae3dcfbb4a1a0e27421db
 privacy/app-profiles/patches/frameworks-libs-systemui/0001-profile-badge-in-icon-loader.patch
 privacy/app-profiles/patches/frameworks-libs-systemui/0002-harden-badge-provider-bounds-and-cache.patch
