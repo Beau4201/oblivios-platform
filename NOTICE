@@ -19,7 +19,7 @@ UPSTREAM PROJECTS MODIFIED BY THE PATCHES
 
 Licences were read from the upstream sources at the revisions pinned in
 oblivios-manifest (manifest/upstream-2026121600.xml, tag 2026121600, the baseline
-the patches apply to), for every file that a patch modifies (666 files in 34
+the patches apply to), for every file that a patch modifies (667 files in 34
 projects). The licence files at the root of each project and the top of each
 modified file were read on 2026-12-29; the answers are in oblivios-docs,
 sbom/evidence/upstream-licences.json. "Header" means the licence header at the top
@@ -32,7 +32,7 @@ of the modified upstream files.
 | build/make                       | Apache-2.0               | no licence file in the project root; header on 2 of 3 modified files |
 | build/release                    | Not established          | no licence file in the project root; header on 0 of 2 modified files |
 | device/generic/goldfish          | Apache-2.0               | no licence file in the project root; header on 2 of 2 modified files |
-| frameworks/base                  | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 309 of 334 modified files |
+| frameworks/base                  | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 310 of 335 modified files |
 | frameworks/libs/systemui         | Apache-2.0               | no licence file in the project root; header on 2 of 2 modified files |
 | frameworks/native                | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 3 of 3 modified files |
 | frameworks/opt/telephony         | Apache-2.0               | no licence file in the project root; header on 5 of 5 modified files |
