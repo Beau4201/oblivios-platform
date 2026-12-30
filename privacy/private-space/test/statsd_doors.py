@@ -17,7 +17,7 @@ OPEN = {
     "no data goes out": (
         "systemRunning statsCompanionReady bootCompleted informAnomalyAlarmFired informPollAlarmFired "
         "informAlarmForSubscriberTriggeringFired informDeviceShutdown Terminate sayHiToStatsCompanion "
-        "allPullersFromBootRegistered updateProperties informOnePackageRemoved"
+        "allPullersFromBootRegistered updateProperties informOnePackageRemoved setLoggingControlEnabled"
     ),
     "needs a configuration or a subscription, and none can be added": (
         "getData getDataFd getDataChecked querySql setDataFetchOperation removeDataFetchOperation "

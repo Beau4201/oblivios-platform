@@ -978,6 +978,8 @@ privacy/private-space/patches/packages-modules-permission/0019-answer-in-the-rol
 privacy/private-space/patches/packages-modules-permission/0020-no-context-of-a-user-seen-before.patch
 privacy/private-space/patches/packages-modules-permission/0021-store-no-notice-of-a-removed-user.patch
 privacy/private-space/patches/packages-modules-permission/0022-show-no-removed-user.patch
+# tree packages/modules/StatsD cc8f0acbbb31c339fed2b8b169f0fb064598698b
+privacy/private-space/patches/packages-modules-StatsD/0001-hand-out-no-statsd-data-on-user-builds.patch
 # tree packages/modules/Uwb 058c60075cbd73a5cce8fcb1abf546fa84db399f
 privacy/compartments-profiles/patches/packages-modules-uwb/0001-refuse-uwb-ranging-for-persona.patch
 privacy/compartments-profiles/patches/packages-modules-uwb/0002-walk-attribution-chain.patch

@@ -1262,9 +1262,10 @@ uid, and a uid holds the user number. Where `ro.build.type` is not `eng` or `use
 reports and metadata instead of loading them. So there is no `cmd stats`, no statsd part of a bug report, no statsd data
 source in perfetto, and the CTS tests that read atoms fail. `lynx` is built `userdebug`: statsd is open there.
 
-Written on `dfbb692f4c2a` (tag 2026110200). **The base of the move (`f0f5008cd9d9`, tag 2026121600) is not read**, so
-there is no tree line in `patch-order.txt` and `rebase-branches.sh` stops on this project until there is. The project has
-no ObliviOS branch yet: it lands with `git am`.
+On `f0f5008cd9d9` (tag 2026121600); written on `dfbb692f4c2a` (tag 2026110200) and merged three-way onto the new base
+without a conflict, tree `cc8f0acbbb31` after `git am` (`patch-order.txt`). Upstream opened the subscriptions to the
+system uid there, which the gate of `addSubscription` covers; its new suspend callback counts wake-ups and no uid. The
+build server has no ObliviOS branch of the project: `rebase-branches.sh` makes it from the recorded tree.
 
 - `test/statsd_doors.py <packages/modules/StatsD>` holds each method of `StatsService` against a decision: 9 problems
   before the patch, none after `[measured 2026-12-30]`. It holds that a gate is there, not what it does.
