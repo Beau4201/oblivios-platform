@@ -47,6 +47,7 @@ of the modified upstream files.
 | packages/modules/Connectivity    | Apache-2.0               | no licence file in the project root; header on 5 of 5 modified files |
 | packages/modules/DnsResolver     | Apache-2.0               | NOTICE in the project root; header on 3 of 6 modified files |
 | packages/modules/Permission      | Apache-2.0               | no licence file in the project root; header on 46 of 46 modified files |
+| packages/modules/StatsD          | Apache-2.0               | header on 3 of 3 modified files; added 2026-12-30, read at tag 2026110200 and not counted above |
 | packages/modules/Uwb             | Apache-2.0               | NOTICE in the project root; header on 1 of 1 modified files |
 | packages/modules/Wifi            | Apache-2.0               | no licence file in the project root; header on 6 of 6 modified files |
 | packages/providers/CalendarProvider | Apache-2.0               | no licence file in the project root; header on 4 of 4 modified files |

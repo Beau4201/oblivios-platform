@@ -1127,6 +1127,7 @@ git -C packages/modules/DnsResolver am <path>/privacy/private-space/patches/pack
 git -C art am <path>/privacy/private-space/patches/art/00*.patch
 git -C packages/modules/Permission am <path>/privacy/private-space/patches/packages-modules-permission/00*.patch
 git -C system/logging am <path>/privacy/private-space/patches/system-logging/00*.patch
+git -C packages/modules/StatsD am <path>/privacy/private-space/patches/packages-modules-StatsD/00*.patch
 ```
 
 ## Verification
@@ -1250,5 +1251,25 @@ since the start (owner, 2026-12-30). REB-206, REB-207, REB-195, REB-213 to REB-2
 registration of a space. Tests: `test/run-package-failures.sh` and `test/run-doors.sh`, whose list
 `test/statistics-doors.tsv` holds the decision for every writer of `pm/` and `apphibernation/`.
 
-Open: the statsd atoms by uid (REB-220), the native key events of keystore. Type check: no new error. Not read by a
-second reader, not run on a device.
+Open: the native key events of keystore. Type check: no new error. Not read by a second reader, not run on a device.
+
+## No statsd data on a `user` build (ADR-573, REB-220)
+
+`packages-modules-StatsD/0001`, a project that no patch of the layer changed before. A pulled or pushed atom holds a
+uid, and a uid holds the user number. Where `ro.build.type` is not `eng` or `userdebug` (or cannot be read),
+`StatsService` refuses the shell commands before the dispatch, adding a configuration and adding a subscription, answers
+`dump` and `getMetadata` with nothing, keeps no list of packages, and at start deletes the stored configurations,
+reports and metadata instead of loading them. So there is no `cmd stats`, no statsd part of a bug report, no statsd data
+source in perfetto, and the CTS tests that read atoms fail. `lynx` is built `userdebug`: statsd is open there.
+
+Written on `dfbb692f4c2a` (tag 2026110200). **The base of the move (`f0f5008cd9d9`, tag 2026121600) is not read**, so
+there is no tree line in `patch-order.txt` and `rebase-branches.sh` stops on this project until there is. The project has
+no ObliviOS branch yet: it lands with `git am`.
+
+- `test/statsd_doors.py <packages/modules/StatsD>` holds each method of `StatsService` against a decision: 9 problems
+  before the patch, none after `[measured 2026-12-30]`. It holds that a gate is there, not what it does.
+- Two cases in `statsd/tests/StatsService_test.cpp`. Nothing was compiled or run: no `protoc` on the workstation.
+
+Read at the first image, on `stallion`: `cmd stats print-uid-map` says `statsd is off on this build`, `dumpsys stats
+--metadata` gives nothing, a perfetto trace with the statsd source ends, `pidof statsd` stays the same, Settings >
+Battery and Safety Center work.
