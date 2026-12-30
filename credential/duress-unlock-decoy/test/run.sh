@@ -43,7 +43,12 @@ stub com.android.internal.widget LockPatternUtils 'public class LockPatternUtils
     public static final class StrongAuthTracker {
         public static final int PRIMARY_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE = 1;
         public static final int STRONG_BIOMETRIC_AUTH_REQUIRED_FOR_SECURE_LOCK_DEVICE = 2; }
-    public boolean consumeDecoySwitchAuthorizationForBouncerSkip(int userId) { return false; }
+    public static final int SWITCH_GRANTED = 0;
+    public static final int SWITCH_NOT_AUTHORIZED = 1;
+    public static final int SWITCH_REFUSED = 2;
+    public int consumeDecoySwitchAuthorizationForBouncerSkip(int userId, long checkStartedAtMillis) {
+        return SWITCH_NOT_AUTHORIZED; }
+    public void dropDecoySwitchAuthorizations(long lockedAtMillis) {}
     public boolean consumeDecoySwitchAuthorizationForActiveDismiss(int userId) { return false; }
     public int getStrongAuthForUser(int userId) { return 0; }
     public void userPresent(int userId) {} }'

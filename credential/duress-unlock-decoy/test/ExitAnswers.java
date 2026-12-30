@@ -167,10 +167,10 @@ public final class ExitAnswers {
         boolean minted;
 
         @Override
-        public boolean consumeDecoySwitchAuthorizationForBouncerSkip(int userId) {
+        public int consumeDecoySwitchAuthorizationForBouncerSkip(int userId, long checkStartedAtMillis) {
             final boolean taken = minted && userId == DECOY;
             minted &= !taken;
-            return taken;
+            return taken ? SWITCH_GRANTED : SWITCH_NOT_AUTHORIZED;
         }
     }
 
