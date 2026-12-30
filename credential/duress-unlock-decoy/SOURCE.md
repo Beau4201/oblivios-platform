@@ -1789,7 +1789,9 @@ Written on `2026121600`; not landed, not built, not run on a device or an emulat
 | `0234` | `REB-182` | A lock during the calls of a redeem keeps the target from being reported present |
 
 A switch that a lock crosses runs on behind the lock screen. `test/run-switch-grants.sh <frameworks/base> [lock | start]`
-runs the grant methods of `UserController` cut from the source.
+runs the grant methods of `UserController` cut from the source. `test/run-decoy-route.sh <frameworks/base>` walks the route
+of `DecoyProfileHelper` itself with those locks and a late hint thread; it fails without `0232` and holds `REB-196` as open:
+a hint that runs after its route gave up still authorizes a switch.
 
 Checks on the host `[measured 2026-12-30]`:
 
