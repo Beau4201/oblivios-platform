@@ -1750,7 +1750,6 @@ Open:
 - `adb` on a user build sees that the processes of the owner are frozen: `shell` reads the cgroup of each process
   (`REB-177`). No code of the framework decides that.
 - The atom that a freeze sends to statsd, and a trace that runs before the switch.
-- Each lock makes up to five Binder calls on the main thread; not measured.
 - Whether a lock can arrive between a finger mint and the start of its switch on a device: not read.
 - Whether two credential checks can run at once, where the second clears the mark of the first: not read.
 
@@ -1798,9 +1797,15 @@ Checks on the host `[measured 2026-12-30]`:
 - `test/run-unlock-order.sh`: `REB-182` to `REB-185` each broke a walk without their change; the runs are in
   `docs/quality/proofs.tsv` of the foundation repository.
 - `test/run-equal-pins.sh`: `OK`.
+- `typecheck-duress-frameworks.sh` with `TC_SYSTEMUI_CORE=1`: `typecheck: OK`; with `TC_PROBE_ALL=1` it fails. Unit tests,
+  `UserControllerTest` and `SysuiTestCase` among them, are not compiled.
 
 Open:
 
+- The walk still leaves a user open after a switch that was given up, also without these patches (`REB-190`, `REB-191`).
+- No run on a device shows that an ordinary duress unlock and return carry out no lock that would drop their own grants.
+- A switch whose user cannot start after a lock cleared its mint is not given up at once: the device is locked already,
+  and the switch ends at its time limit.
 - A lock that arrives while the `userPresent` call itself is under way is not held back.
 - A report that fails is not retried: a grant from before the lock stays until its 30 s are over. SystemUI still refuses
   the unlock of the crossed check.
