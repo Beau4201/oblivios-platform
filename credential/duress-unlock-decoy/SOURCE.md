@@ -1690,6 +1690,43 @@ Open:
 - Without Weaver an error that Gatekeeper answers itself has the code of a wrong PIN, so it still counts as "differs".
 - A lock that arrives within the `userPresent` calls of a check is not covered by `0208`.
 
+## What a user build writes and names of a switch, 2026-12-30 (`frameworks-base/0211` to `0219`, ADR-568)
+
+Written on `2026121600`; not landed, not built, not run on a device or an emulator. All nine change only what a user build
+writes or shows; the system keeps the real type of the decoy for every rule.
+
+| Patch | Finding | Change |
+| --- | --- | --- |
+| `0211` | `REB-168` | `dumpsys user` and `cmd user list -v` show the decoy as a secondary user |
+| `0212` | `REB-169` | The shell, the stored Perfetto list, the atoms and two log lines are told no type of the decoy |
+| `0213` | `REB-163` | SystemUI writes no line about a step of any unlock |
+| `0214` | `REB-170` | The log buffer of SystemUI names no source of an unlock |
+| `0215` | `REB-164` | No line for a silent switch that has to wait |
+| `0216` | `REB-173` | No line for a process of the owner that could not be frozen or thawed |
+| `0217` | `REB-174` | `check-credential-routing-status` is no command |
+| `0218` | `REB-171` | The threads of a switch allow blocking calls and have plain names |
+| `0219` | `REB-172` | The window of the stage has the name of its type |
+
+Checks on the host `[measured 2026-12-30]`:
+
+- `test/run-decoy-type-veil.sh <frameworks/base>` compiles the real `UserInfo` and `DecoyTypeVeil` and cuts the counting
+  methods out of `UserManagerService`; a device with the decoy and one with a secondary user answer the shell alike.
+- `test/switch_traces.py <frameworks/base>` reads the source for the other findings: no run reaches them without a tree.
+  `0 tell of a switch or of the decoy`.
+- `typecheck-duress-frameworks.sh` against the series before `0211` (tree `a279c1d04e0a`): `typecheck: OK`, and it fails
+  with a planted error. The jars are of the old base, so 411 errors are shared by both runs. Unit tests are not compiled.
+
+Open:
+
+- No log of an ordinary and of a duress unlock on a user build has been compared; the lists of both tests were picked by
+  reading. Lines of a fingerprint success and the reasons of a lock are those of every unlock and stay.
+- The decoy has no `no_sms` and no `no_outgoing_calls` restriction where an added secondary user has them.
+- The window of the stage exists only at an authorized switch: a reader who knows the source can still tell.
+- What AppOps, the usage statistics and the battery history hold that differs for the decoy type was not read.
+- `set-decoy-profile` and `clear-decoy-profile` answer on a user build.
+- When `user.list` cannot be written, the file of before stays.
+- `REB-175`: the owner's processes are frozen in one go, and each writes an `am_freeze` event.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
