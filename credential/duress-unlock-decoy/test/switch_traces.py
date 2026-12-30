@@ -8,6 +8,7 @@ The check of a credential has its own list (credential_log_lines.py). Read here,
   REB-171                    threads of the decoy code: a neutral name, and no warning for a blocking call
   REB-172                    the title of the stage's window: a neutral one, the same on both sides
   REB-174                    the shell command that names a routing failure: on a debuggable build only
+  REB-175                    a log line of a freeze or a thaw of a process: on a debuggable build only
 
 A file that the tree does not hold is skipped and named. The types of users are read in every file under the server, so
 a sparse checkout is refused: there this missed three sites (2026-12-30). Extract one with `git archive`.
@@ -35,6 +36,10 @@ METHODS = {
 }
 # Lines of files that also work without a decoy, by a part of their text.
 NAMED = {SERVER + "am/UserController.java": "Silent switch to User"}
+# The quiescer freezes all processes of the owner at once, so each line of a freeze or a thaw tells (REB-175).
+FREEZER = SERVER + "am/CachedAppOptimizer.java"
+FREEZES = [r"EventLogTags\.AM_FREEZE\b", r"EventLogTags\.AM_UNFREEZE\b", r'"freezing "', r'"sync unfroze "',
+           r'"quick sync unfreeze "']
 # file -> (what may not stand there, why)
 TEXTS = {
     ENTRY + "DeviceEntryInteractor.kt": [
@@ -116,6 +121,15 @@ def main(root, only=None):
         for call in CALL.finditer(code):
             if part in text[call.start():closed(code, call.start())] and not gated(code, call.start()):
                 tell("REB-164", name, text, call.start(), f"a line of a user build: ... {part} ...")
+
+    if file := read(FREEZER):
+        text, code = file
+        for pattern in FREEZES:
+            if not (lines := list(re.finditer(pattern, text))):
+                sys.exit(f"{FREEZER}: no {pattern}: correct the list")
+            for line in lines:
+                if not gated(code, line.start()):
+                    tell("REB-175", FREEZER, text, line.start(), "a line of a user build tells of a freeze")
 
     for name, rules in TEXTS.items():
         if not (file := read(name)):

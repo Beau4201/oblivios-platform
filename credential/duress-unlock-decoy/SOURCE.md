@@ -1688,7 +1688,7 @@ Open:
 - `SyntheticPasswordManager` has 17 lines, of upstream, for broken secure hardware or a damaged file. They are written once for each
   user that is checked, so twice where a duress check runs.
 - Without Weaver an error that Gatekeeper answers itself has the code of a wrong PIN, so it still counts as "differs".
-- A lock that arrives within the `userPresent` calls of a check is not covered by `0208`.
+- A lock that arrives within the `userPresent` calls of a check is not covered by `0208` (`0220`, below).
 
 ## What a user build writes and names of a switch, 2026-12-30 (`frameworks-base/0211` to `0219`, ADR-568)
 
@@ -1725,7 +1725,34 @@ Open:
 - What AppOps, the usage statistics and the battery history hold that differs for the decoy type was not read.
 - `set-decoy-profile` and `clear-decoy-profile` answer on a user build.
 - When `user.list` cannot be written, the file of before stays.
-- `REB-175`: the owner's processes are frozen in one go, and each writes an `am_freeze` event.
+- `REB-175`: the owner's processes are frozen in one go, and each writes an `am_freeze` event (`0222`, below).
+
+## A lock during a check or before a switch, and the freeze lines, 2026-12-30 (`frameworks-base/0220` to `0223`)
+
+Written on `2026121600`; not landed, not built, not run on a device or an emulator.
+
+| Patch | Finding | Change |
+| --- | --- | --- |
+| `0220`, `0221` | `REB-162` | A credential check during which a lock is carried out opens nobody |
+| `0222` | `REB-175` | A user build writes no line of a freeze or a thaw of any process (ADR-568) |
+| `0223` | `REB-176` | The lock listener takes the grants of a switch on its own thread, before it posts the lock |
+
+Checks on the host `[measured 2026-12-30]`:
+
+- `test/run-unlock-order.sh <frameworks/base>`: a lock during a check (`REB-162`) and between a grant and its switch
+  (`REB-176`) each broke a walk without the change; 8 times 20,000 walks with 0 problems with it.
+- `test/switch_traces.py <frameworks/base> REB-175`: 5 lines before, 0 after.
+- `typecheck-duress-frameworks.sh` with `TC_SYSTEMUI_CORE=1`: `typecheck: OK`; with `TC_PROBE_ALL=1` it fails. Unit tests are
+  not compiled.
+
+Open:
+
+- `adb` on a user build sees that the processes of the owner are frozen: `shell` reads the cgroup of each process
+  (`REB-177`). No code of the framework decides that.
+- The atom that a freeze sends to statsd, and a trace that runs before the switch.
+- Each lock makes up to five Binder calls on the main thread; not measured.
+- Whether a lock can arrive between a finger mint and the start of its switch on a device: not read.
+- Whether two credential checks can run at once, where the second clears the mark of the first: not read.
 
 ## Verification trail
 

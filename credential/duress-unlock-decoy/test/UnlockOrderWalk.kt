@@ -72,7 +72,7 @@ enum class UnlockOp {
     MAIN, BACKGROUND, BACKGROUND_LAST, OWN_CREDENTIAL, SWITCH_CREDENTIAL, REDEEM, PUBLISH, OWN_FINGER, SWITCH_FINGER, SWITCH_FINGER_WAKES,
     SWITCH_STARTS, USER_CHANGES, SWITCH_COMPLETES, SWITCH_GIVEN_UP, QUESTION_FAILS, ORDINARY_SWITCH, SERVER_LOCKS, SYSTEM_UI_LOCKS, SLEEPS, WAKES,
     LOCKDOWN, SIM_LOCKED, TRUSTED, UNTRUSTED, NO_METHOD, NO_LOCK_SCREEN, SECURE_METHOD, KEYGUARD_DISABLED, KEYGUARD_ENABLED,
-    SECURE_LOCK_DEVICE, ENTERS, LEAVES, TIME, SETTLE,
+    SECURE_LOCK_DEVICE, ENTERS, LEAVES, TIME, SETTLE, WRONG_CREDENTIAL,
     SERVER_LOCKS_CROSSES, REDEEM_CROSSES, SWITCH_CREDENTIAL_CROSSES, OWN_CREDENTIAL_CROSSES,
 }
 
@@ -134,6 +134,11 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
     /** The next question about a grant gets no answer from the server. */
     private var questionFails = false
     private var match: Match? = null
+    /** A credential check is under way: from its start until its report is redeemed. */
+    private var isChecking = false
+    /** The user whom a credential or finger would open, when a lock came before it was taken (REB-162, REB-176). */
+    private var voided = NOBODY
+    private var isDropping = false
     private val results = ArrayDeque<UserAuthResult>()
     private val listeners = CopyOnWriteArrayList<(UserAuthResult) -> Unit>()
 
@@ -281,17 +286,18 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
         AuthorizedSwitchExit.setUnlockListener(null)
         AuthorizedSwitchExit.setLockListener(null)
         AuthorizedSwitchExit.setListener(null)
-        AuthorizedSwitchExit.newCredentialCheck()
+        endCheck(AuthorizedSwitchExit.newCredentialCheck())
         AuthorizedSwitchExit.leaving(NOBODY)
-        AuthorizedSwitchExit.setLockListener {
-            carriedOut = number
-            // A lock takes back what a credential or finger has opened for another user.
-            opened.remove(exitTo)
-            exitTo = NOBODY
-            call()
-            // The device is locked after this, so a request that has just crossed is carried out too.
-            carriedOut = number
-        }
+        AuthorizedSwitchExit.setLockListener(
+            lockListener {
+                carriedOut = number
+                // A lock takes back what a credential or finger has opened for another user.
+                opened.remove(exitTo)
+                exitTo = NOBODY
+                call()
+                // The device is locked after this, so a request that has just crossed is carried out too.
+                carriedOut = number
+            })
         SystemClock.sNow = java.util.function.LongSupplier {
             call()
             now
@@ -304,6 +310,10 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
 
     // UserController.consumeDecoySwitchAuthorizationForBouncerSkip
     override fun consumeDecoySwitchAuthorizationForBouncerSkip(userId: Int, checkStartedAtMillis: Long): Int {
+        if (isDropping) {
+            if (grantFor == userId) grantFor = NOBODY
+            return SWITCH_NOT_AUTHORIZED
+        }
         if (questionFails) {
             questionFails = false
             cutOff()
@@ -322,6 +332,53 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
     // It clears a lockdown of the user, so not once a lock has taken back what the credential opened (REB-152).
     override fun userPresent(userId: Int) {
         if (userId !in opened) wrong = "a user is reported present after the lock that ended its switch"
+        if (userId == voided) wrong = "a user is reported present after a lock during the check of the credential"
+    }
+
+    /** What both callers of a check do when it is over; by name, so that the code of before REB-162 runs as well. */
+    private fun endCheck(check: Int) {
+        isChecking = false
+        drop("endCredentialCheck", check)
+    }
+
+    /** A call that only takes grants away: it opens nobody, and the failed question is not spent on it. */
+    private fun drop(name: String, vararg more: Any) {
+        val method = AuthorizedSwitchExit::class.java.methods.firstOrNull { it.name == name } ?: return
+        isDropping = true
+        method.invoke(null, context, this, *more)
+        isDropping = false
+    }
+
+    /** The lock listener of KeyguardViewMediator; by name, so that the code of before REB-176 runs as well. */
+    private fun lockListener(then: Runnable): Runnable {
+        val method = AuthorizedSwitchExit::class.java.methods.firstOrNull { it.name == "lockListener" }
+        val after = Runnable {
+            isDropping = false
+            then.run()
+        }
+        val real = method?.invoke(null, context, this, after) as Runnable?
+        return Runnable {
+            // It takes back what a check under way or a grant not yet taken would open as well (REB-162, REB-176).
+            if (switchTo != NOBODY && (isChecking || grantFor == switchTo)) voided = switchTo
+            if (real == null) {
+                then.run()
+            } else {
+                isDropping = true
+                real.run()
+            }
+        }
+    }
+
+    /** A wrong credential: a check that is redeemed by nobody, after which a finger still counts. */
+    private fun mistype(): Boolean {
+        if (isOpen || !isSecure || method.value == AuthenticationMethodModel.Sim || switchTo != NOBODY || match != null) {
+            return false
+        }
+        voided = NOBODY
+        exitTo = NOBODY
+        isChecking = true
+        endCheck(AuthorizedSwitchExit.newCredentialCheck())
+        return true
     }
 
     private val isSecure
@@ -361,7 +418,9 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
             return false
         }
         // The check itself runs on a background thread.
+        voided = NOBODY
         match = Match(selected, AuthorizedSwitchExit.newCredentialCheck())
+        isChecking = true
         exitTo = NOBODY
         if (isSwitch) mint() else opened.add(selected)
         waitForUnlock(if (isSwitch) switchTo else selected)
@@ -382,6 +441,7 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
         if (wakes != wakefulness.value.asleep) return false
         // As in type: a lock from before this finger takes back only what the exit before it has opened.
         exitTo = NOBODY
+        voided = NOBODY
         mint()
         waitForUnlock(switchTo)
         return true
@@ -441,12 +501,14 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
                 }
             UnlockOp.OWN_CREDENTIAL -> type(isSwitch = false)
             UnlockOp.SWITCH_CREDENTIAL -> type(isSwitch = true)
+            UnlockOp.WRONG_CREDENTIAL -> mistype()
             UnlockOp.REDEEM ->
                 match?.let {
                     match = null
                     if (AuthorizedSwitchExit.redeem(context, this, it.userId, it.check)) {
                         results.add(UserAuthResult(true, it.userId))
                     }
+                    endCheck(it.check)
                     true
                 } ?: false
             UnlockOp.PUBLISH -> results.poll()?.let { r -> onMain { listeners.forEach { it(r) } } } ?: false
@@ -455,6 +517,7 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
                     false
                 } else {
                     opened.add(selected)
+                    voided = NOBODY
                     // It opens the user for itself: a lock takes back only what the switch has opened.
                     if (exitTo == selected) exitTo = NOBODY
                     // Upstream: a mode that is still there from a finger before is not told a second time.
@@ -530,6 +593,7 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
                     false
                 } else {
                     cutOff()
+                    voided = NOBODY
                     switchTo = if (selected == OWNER) DECOY else OWNER
                     opened.remove(switchTo)
                     true
@@ -641,6 +705,10 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
         if (waitsForKeyguard > carriedOut && report.lockRequest >= waitsForKeyguard) {
             return "a lock is answered that waits until the keyguard is enabled"
         }
+        // The exit is what a switch unlocks by. The state of the device would blame it for an own finger as well.
+        if (voided != NOBODY && AuthorizedSwitchExit.getTargetUserId() == voided) {
+            return "a switch begins its exit after a lock that came before its grant was taken"
+        }
         if (main.queue.isNotEmpty() || background.queue.isNotEmpty() || match != null || results.isNotEmpty()) return null
         // During an authorized switch the device is open while the user who is left is still selected.
         if (isOpen && !isFree && selected !in opened && switchTo !in opened) {
@@ -688,7 +756,7 @@ fun main(args: Array<String>) {
         listOf(
             UnlockOp.OWN_CREDENTIAL, UnlockOp.SWITCH_CREDENTIAL, UnlockOp.REDEEM, UnlockOp.PUBLISH, UnlockOp.SWITCH_FINGER,
             UnlockOp.SWITCH_STARTS, UnlockOp.USER_CHANGES, UnlockOp.SERVER_LOCKS, UnlockOp.SERVER_LOCKS,
-            UnlockOp.SWITCH_GIVEN_UP, UnlockOp.QUESTION_FAILS,
+            UnlockOp.SWITCH_GIVEN_UP, UnlockOp.QUESTION_FAILS, UnlockOp.WRONG_CREDENTIAL,
         )
     // Requests of the server that a device which stays open has to answer, and that overtake each other (REB-129).
     val requests =
