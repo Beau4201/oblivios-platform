@@ -25,7 +25,8 @@ stub com/android/internal/R.java 'public final class R { public static final cla
             config_supportManagedProfileOnNonMainUser = 3, config_supportProfilesOnNonMainUser = 4,
             config_showUserSwitcherByDefault = 5; } }'
 stub android/content/res/Resources.java 'public class Resources {
-    public static Resources getSystem() { return new Resources(); } public boolean getBoolean(int id) { return false; } }'
+    public static final java.util.Set<Integer> ON = new java.util.HashSet<>();
+    public static Resources getSystem() { return new Resources(); } public boolean getBoolean(int id) { return ON.contains(id); } }'
 stub android/util/DebugUtils.java 'public class DebugUtils {
     public static String flagsToString(Class<?> c, String prefix, int flags) { return Integer.toHexString(flags); } }'
 stub android/os/Binder.java 'public class Binder { public static int uid; public static int getCallingUid() { return uid; } }'
@@ -33,7 +34,8 @@ stub android/os/Process.java 'public class Process { public static final int SYS
 stub android/os/Build.java 'public class Build { public static boolean IS_DEBUGGABLE; }'
 stub android/os/Flags.java 'public final class Flags { public static final String FLAG_ALLOW_PRIVATE_PROFILE = ""; }'
 stub android/multiuser/Flags.java 'public final class Flags { public static final String FLAG_SUPPORT_COMMUNAL_PROFILE = "";
-    public static boolean privateProfilesForAll() { return false; } public static boolean profilesForAll() { return false; }
+    public static boolean forAll;
+    public static boolean privateProfilesForAll() { return forAll; } public static boolean profilesForAll() { return forAll; }
     public static boolean restrictedProfilesForAdmins() { return false; } }'
 stub android/os/UserHandle.java 'public class UserHandle { public static final int USER_NULL = -10000, USER_SYSTEM = 0;
     public static UserHandle of(int id) { return new UserHandle(); }
@@ -52,13 +54,15 @@ stub android/os/Parcel.java 'public class Parcel {
     echo 'package android.os; public class UserManager {'
     n=0
     for type in USER_TYPE_FULL_DEMO USER_TYPE_FULL_GUEST USER_TYPE_FULL_RESTRICTED USER_TYPE_FULL_SECONDARY \
-            USER_TYPE_FULL_OBLIVIOS_DECOY USER_TYPE_PROFILE_MANAGED USER_TYPE_SYSTEM_HEADLESS USER_TYPE_FULL_SYSTEM; do
+            USER_TYPE_FULL_OBLIVIOS_DECOY USER_TYPE_PROFILE_MANAGED USER_TYPE_PROFILE_PRIVATE USER_TYPE_PROFILE_CLONE \
+            USER_TYPE_SYSTEM_HEADLESS USER_TYPE_FULL_SYSTEM; do
         echo "    public static final String $type = \"$type\";"
     done
-    for kind in AppSlotProfile CloneProfile CommunalProfile DedicatedTask Demo Guest ManagedProfile PrivateProfile \
+    for kind in AppSlotProfile CloneProfile CommunalProfile DedicatedTask Demo Guest PrivateProfile \
             Restricted SupervisingProfile; do
         echo "    public static boolean isUserType$kind(String type) { return false; }"
     done
+    echo '    public static boolean isUserTypeManagedProfile(String type) { return USER_TYPE_PROFILE_MANAGED.equals(type); }'
     echo '    public static final String DISALLOW_USER_SWITCH = "no_user_switch";'
     echo '    public static boolean supportsMultipleUsers() { return true; }'
     echo '    public static boolean isDeviceInDemoMode(Object context) { return false; }'
@@ -70,6 +74,10 @@ veil=
 if [ -f "$P/DecoyTypeVeil.java" ]; then
     sources+=("$P/DecoyTypeVeil.java")
     veil='import android.content.pm.DecoyTypeVeil;'
+fi
+if [ -f "$P/DecoyWorld.java" ]; then
+    sources+=("$P/DecoyWorld.java")
+    veil+=$'\nimport android.content.pm.DecoyWorld;'
 fi
 
 # The methods of UserManagerService that answer how many users of a type there are, and which, cut out of the source.
@@ -111,6 +119,13 @@ final class Users {
     static final class Rows extends ArrayList<UserData> { UserData valueAt(int i) { return get(i); } }
     static final class Removing { boolean get(int id) { return false; } }
     void add(int id, String type) { mUsers.add(new UserData(new UserInfo(id, \"\", null, UserInfo.FLAG_FULL, type))); }
+    UserInfo info(int id) { return getUserInfoLU(id); }
+    void addProfile(int id, String type, int parent) {
+        final UserInfo profile = new UserInfo(id, null, null, UserInfo.FLAG_PROFILE, type);
+        profile.profileGroupId = parent;
+        info(parent).profileGroupId = parent;
+        mUsers.add(new UserData(profile));
+    }
     private UserInfo getUserInfoLU(int id) { for (UserData d : mUsers) if (d.info.id == id) return d.info; return null; }
     private String getUserTypeNoChecks(int id) { return getUserInfoLU(id).userType; }
     private UserTypeDetails getUserTypeDetails(UserInfo info) { return mUserTypes.get(info.userType); }

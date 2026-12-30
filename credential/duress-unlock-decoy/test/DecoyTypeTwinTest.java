@@ -1,10 +1,14 @@
 package org.oblivios.test;
 
 import android.content.pm.UserInfo;
+import android.content.res.Resources;
+import android.multiuser.Flags;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Process;
 import android.os.UserManager;
+
+import com.android.internal.R;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -37,7 +41,47 @@ public final class DecoyTypeTwinTest {
         same("the system shows the decoy as the main user", true, decoy.isMainForUiDisplay(10));
         same("the system makes no second decoy", 0, decoy.getRemainingCreatableUserCount(DECOY));
         same("the decoy takes no place of a secondary user", 3, decoy.getRemainingCreatableUserCount(SECONDARY));
+        profiles();
         System.out.println("DecoyTypeTwinTest: OK");
+    }
+
+    /** ADR-571: the decoy may have the profiles that a secondary user may have, and a profile of it is its own. */
+    private static void profiles() {
+        // the values of the build: a profile of another user than the first one is allowed
+        Resources.ON.add(R.bool.config_isMainUserPermanentAdmin);
+        Resources.ON.add(R.bool.config_supportProfilesOnNonMainUser);
+        Flags.forAll = true;
+        for (String type : new String[] {UserManager.USER_TYPE_PROFILE_PRIVATE, UserManager.USER_TYPE_PROFILE_CLONE,
+                UserManager.USER_TYPE_PROFILE_MANAGED}) {
+            same("may have a " + type, device(SECONDARY, 10).info(10).canHaveProfile(type),
+                    device(DECOY, 10).info(10).canHaveProfile(type));
+        }
+        same("may have a private space at all", true,
+                device(DECOY, 10).info(10).canHaveProfile(UserManager.USER_TYPE_PROFILE_PRIVATE));
+
+        Binder.uid = Process.SHELL_UID;
+        same("the answers to the shell about the space", spaceAnswers(SECONDARY), spaceAnswers(DECOY));
+
+        Binder.uid = Process.SYSTEM_UID;
+        same("the system knows the space of the decoy", true, withSpace(DECOY).isUserOfType(11, DECOY));
+        same("the space of another user is no decoy", false, withSpace(SECONDARY).isUserOfType(11, DECOY));
+        same("the system shows the decoy with its space", "[10, 11]", ids(withSpace(DECOY)));
+    }
+
+    private static Users withSpace(String type) {
+        final Users users = device(type, 10);
+        users.addProfile(11, UserManager.USER_TYPE_PROFILE_PRIVATE, 10);
+        return users;
+    }
+
+    private static String ids(Users users) {
+        return users.getUsersForUiDisplay(false).stream().map(user -> user.id).toList().toString();
+    }
+
+    private static List<Object> spaceAnswers(String type) {
+        final Users users = withSpace(type);
+        return List.of(ids(users), users.isUserOfType(11, DECOY), users.isUserOfType(11, SECONDARY),
+                users.isUserOfType(11, UserManager.USER_TYPE_PROFILE_PRIVATE));
     }
 
     private static Users device(String type, int current) {

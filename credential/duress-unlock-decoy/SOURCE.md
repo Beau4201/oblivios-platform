@@ -1840,6 +1840,44 @@ Open:
 - A second check ends the exit of the first: OK pressed twice on a duress PIN leaves the device locked (`REB-193`). Whether
   the pad takes a second press there is not read.
 
+## The decoy's profiles, 2026-12-30 (`frameworks-base/0236` and four other projects, ADR-571)
+
+Written on `2026121600`; not landed, not built, not run on a device or an emulator.
+
+Patches: `frameworks-base/0236`, `frameworks-opt-telephony/0003`, `packages-services-mms/0005`,
+`packages-services-telephony/0005`, `packages-apps-settings/0079`.
+
+`REB-189`: the decoy was refused every profile but an app slot, while another user may have a Private Space, and the shell
+could read the difference. The decoy now has the profiles of any full user, and its profiles are read as the decoy
+(`DecoyWorld.holds`, the two `DecoyUsers` copies, the USSD hook):
+
+- No record is kept of them: battery history, switch events in usage statistics, app start records, time of login.
+- They reach nothing of the owner: a message store of their own, the stored message methods refused, no SMS or MMS of the
+  owner, no USSD request.
+- Tripwire treats their apps as those of the decoy.
+- Asked for the decoy type, `isUserOfType` says yes for them, except to the shell. In the decoy session the list of users
+  to show holds the decoy first and then its profiles.
+- The Wallet tile and the storage wizards see the decoy session when it lists two users. `Utils.hasMultipleUsers` of
+  Settings counts neither the decoy nor its profiles.
+
+Contact Scopes stays on the decoy only: a profile has its own contacts, and the space of a second user shows none either.
+
+The message of `0236` says that the stored message methods of `MmsServiceBroker` give a profile of the decoy a store of its
+own. They refuse it, as they refuse the decoy.
+
+Checks on the host `[measured 2026-12-30]`:
+
+- `test/run-decoy-world.sh` (new) and `test/run-decoy-type-veil.sh`: pass; both fail without the code.
+- `typecheck-duress-frameworks.sh` with `TC_CONTEXT=core/java/android/content/pm/DecoyTypeVeil.java`: `typecheck: OK`;
+  with `TC_PROBE_ALL=1` an error in every changed file.
+- `javac` on the changed files of the four other projects against the classes of the last build: no new error, and a
+  planted one is found in each.
+
+Open:
+
+- No run shows that a Private Space can be set up, locked and opened in the decoy session, or what Settings shows there.
+- Gates that ask for a Private Space apply to the decoy's as to any other; not run.
+
 ## Verification trail
 
 - ADR-042 (design approval, 2026-08-21) — architecture rationale (why
