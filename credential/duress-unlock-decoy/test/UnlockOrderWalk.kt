@@ -78,6 +78,7 @@ enum class UnlockOp {
     SECURE_LOCK_DEVICE, ENTERS, LEAVES, TIME, SETTLE, WRONG_CREDENTIAL,
     SERVER_LOCKS_CROSSES, REDEEM_CROSSES, SWITCH_CREDENTIAL_CROSSES, OWN_CREDENTIAL_CROSSES,
     SWITCH_CREDENTIAL_SENT, SERVER_ENTERS, SERVER_MINTS, SWITCH_FINGER_CHECKS, SWITCH_FINGER_MINTS, LOCK_IN_REDEEM,
+    PRESSED_AGAIN,
 }
 
 private class Tasks(private val immediate: Boolean) : CoroutineDispatcher() {
@@ -455,6 +456,19 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
         return true
     }
 
+    /**
+     * OK pressed again before the report of a duress credential has reached the main thread: a check that
+     * matches nothing while the switch is under way (REB-190). It ends the exit, so no unlock is waited for.
+     */
+    private fun pressAgain(): Boolean {
+        if (results.isEmpty() || match != null || isOpen || switchTo == NOBODY || switchStarted) return false
+        cutOff()
+        exitTo = NOBODY
+        isChecking = true
+        endCheck(AuthorizedSwitchExit.newCredentialCheck())
+        return true
+    }
+
     private val isSecure
         get() = method.value.isSecure && enabled.value
 
@@ -606,6 +620,7 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
             UnlockOp.OWN_CREDENTIAL -> type(isSwitch = false)
             UnlockOp.SWITCH_CREDENTIAL -> type(isSwitch = true)
             UnlockOp.WRONG_CREDENTIAL -> mistype()
+            UnlockOp.PRESSED_AGAIN -> pressAgain()
             UnlockOp.SWITCH_CREDENTIAL_SENT -> type(isSwitch = true, isAwaited = true)
             UnlockOp.SERVER_ENTERS -> serverEnters()
             UnlockOp.SERVER_MINTS -> serverMints()
@@ -843,8 +858,9 @@ private class Unlocks(immediate: Boolean) : StateWalk.World<UnlockOp>, LockPatte
             return "a switch begins its exit after a lock that came before its grant was taken"
         }
         if (main.queue.isNotEmpty() || background.queue.isNotEmpty() || match != null || results.isNotEmpty()) return null
-        // During an authorized switch the device is open while the user who is left is still selected.
-        if (isOpen && !isFree && selected !in opened && switchTo !in opened) {
+        // During an authorized switch the device is open while the user who is left is still selected, but only
+        // by its exit.
+        if (isOpen && !isFree && selected !in opened && (switchTo !in opened || !AuthorizedSwitchExit.isActive())) {
             return if (switchTo != NOBODY && selected != switchTo) "a lock leaves the user open whom a switch leaves"
             else "the device is open for a user whom nobody opened"
         }
@@ -889,7 +905,7 @@ fun main(args: Array<String>) {
         listOf(
             UnlockOp.OWN_CREDENTIAL, UnlockOp.SWITCH_CREDENTIAL, UnlockOp.REDEEM, UnlockOp.PUBLISH, UnlockOp.SWITCH_FINGER,
             UnlockOp.SWITCH_STARTS, UnlockOp.USER_CHANGES, UnlockOp.SERVER_LOCKS, UnlockOp.SERVER_LOCKS,
-            UnlockOp.SWITCH_GIVEN_UP, UnlockOp.QUESTION_FAILS, UnlockOp.WRONG_CREDENTIAL,
+            UnlockOp.SWITCH_GIVEN_UP, UnlockOp.QUESTION_FAILS, UnlockOp.WRONG_CREDENTIAL, UnlockOp.PRESSED_AGAIN,
         )
     // A check that takes long, with a lock between its start, its mint, its switch and the calls of its redeem.
     val slow =

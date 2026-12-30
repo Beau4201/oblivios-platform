@@ -1802,7 +1802,8 @@ Checks on the host `[measured 2026-12-30]`:
 
 Open:
 
-- The walk still leaves a user open after a switch that was given up, also without these patches (`REB-190`, `REB-191`).
+- The walk left a user open after a switch that was given up, also without these patches (`REB-190`, `REB-191`): repaired in
+  `0235`, next section.
 - No run on a device shows that an ordinary duress unlock and return carry out no lock that would drop their own grants.
 - A switch whose user cannot start after a lock cleared its mint is not given up at once: the device is locked already,
   and the switch ends at its time limit.
@@ -1810,6 +1811,32 @@ Open:
 - A report that fails is not retried: a grant from before the lock stays until its 30 s are over. SystemUI still refuses
   the unlock of the crossed check.
 - The lock method is a Binder call on the main thread; not measured.
+
+## A duress report and the check after it, 2026-12-30 (`frameworks-base/0235`)
+
+Written on `2026121600`; not landed, not built, not run on a device or an emulator.
+
+`0235` (`REB-190`, `REB-191`): a new credential check no longer forgets which credential had opened another user. The unlock
+of a duress credential that is still on its way to the main thread therefore stays cut off. A check forgets it once it opens
+somebody: it takes a grant, finds none to take, or there is no decoy. Before `0235` that report opened the user whose lock
+screen took the credential when the next check matched nothing or had not matched yet, also with OK pressed a second time
+before the report arrived.
+
+Checks on the host `[measured 2026-12-30]`:
+
+- `test/run.sh`: its stubs were older than `REB-127`, so none of its five tests compiled (`REB-192`); repaired. `ExitAnswers`
+  fails 4 checks without `0235` and has none failing with it.
+- `test/run-unlock-order.sh`, now with OK pressed a second time (`PRESSED_AGAIN`): without `0235` it leaves the owner open;
+  with it one order stays in 1,000,000, `SECURE_LOCK_DEVICE` between the report and its delivery, which the walk models
+  without the lock that the service carries out first.
+- `AuthorizedSwitchExitTest` and `SysuiTestCase` are changed and not compiled.
+
+Open:
+
+- A report of the duress check that is told to `AuthenticationRepository` only after a later check has opened somebody can
+  still count the owner as present.
+- A second check ends the exit of the first: OK pressed twice on a duress PIN leaves the device locked (`REB-193`). Whether
+  the pad takes a second press there is not read.
 
 ## Verification trail
 

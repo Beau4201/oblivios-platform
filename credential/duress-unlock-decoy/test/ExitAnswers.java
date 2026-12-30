@@ -42,6 +42,9 @@ public final class ExitAnswers {
         if (only == null || only.equals("REB-106")) {
             unlockAfterALock();
         }
+        if (only == null || only.equals("REB-190") || only.equals("REB-191")) {
+            reportDuringTheNextCheck();
+        }
         System.out.println("ExitAnswers: " + sChecks + " checks, " + sFailures + " problems");
         System.exit(sFailures == 0 && sChecks > 0 ? 0 : 1);
     }
@@ -106,15 +109,58 @@ public final class ExitAnswers {
         AuthorizedSwitchExit.endForLock();
         check(cutOff(), "a duress credential opens its lock screen's user after a lock");
         newCheck();
+        check(redeem(context, grants), "an ordinary check has no answer");
         check(!cutOff(), "the next credential is cut off");
 
         // The switch came first and took the grant.
+        newCheck();
         grants.minted = true;
         check(redeemForSwitch(grants), "a switch does not get its grant");
         check(redeem(context, grants), "a check whose grant the switch took has no answer");
         AuthorizedSwitchExit.endForLock();
         check(cutOff(), "a duress credential whose switch came first opens after a lock");
         newCheck();
+    }
+
+    /**
+     * REB-190, REB-191: the unlock of a duress credential can still be on its way when the next check
+     * begins, matches nothing or gets no answer. Only a credential that opens somebody says more.
+     */
+    private static void reportDuringTheNextCheck() throws Exception {
+        final Users users = new Users();
+        final Context context = new Context(users);
+        final Grants grants = new Grants();
+        newCheck();
+        grants.minted = true;
+        check(redeem(context, grants), "a duress credential has no answer");
+        AuthorizedSwitchExit.endForLock();
+
+        newCheck();
+        check(cutOff(), "the next check lets the unlock of a duress credential through");
+        check(AuthorizedSwitchExit.credentialOpenedAnotherUser(OWNER), "the owner counts as present at the next check");
+        users.failures = 1;
+        check(!redeem(context, grants), "a check with an unreadable user list has an answer");
+        check(cutOff(), "a check without an answer lets the unlock of a duress credential through");
+
+        newCheck();
+        grants.refuses = true;
+        check(!redeem(context, grants), "a refused credential unlocks");
+        check(cutOff(), "a refused credential lets the unlock of a duress credential through");
+        grants.refuses = false;
+
+        newCheck();
+        check(redeem(context, grants), "an ordinary check has no answer");
+        check(!cutOff(), "an ordinary credential is cut off after a duress one");
+        check(!AuthorizedSwitchExit.credentialOpenedAnotherUser(OWNER), "the owner stays absent for an own credential");
+
+        newCheck();
+        grants.minted = true;
+        check(redeem(context, grants), "a duress credential has no answer");
+        AuthorizedSwitchExit.endForLock();
+        users.noDecoy = true;
+        newCheck();
+        check(redeem(context, grants), "a check without a decoy has no answer");
+        check(!cutOff(), "a credential is cut off without a decoy");
     }
 
     private static boolean cutOff() throws Exception {
@@ -152,6 +198,7 @@ public final class ExitAnswers {
 
     private static final class Users extends UserManager {
         int failures;
+        boolean noDecoy;
 
         @Override
         public List<UserInfo> getUsers() {
@@ -159,15 +206,22 @@ public final class ExitAnswers {
                 failures--;
                 throw new IllegalStateException("user list not readable");
             }
+            if (noDecoy) {
+                return List.of(new UserInfo(OWNER, ""));
+            }
             return List.of(new UserInfo(OWNER, ""), new UserInfo(DECOY, USER_TYPE_FULL_OBLIVIOS_DECOY));
         }
     }
 
     private static final class Grants extends LockPatternUtils {
         boolean minted;
+        boolean refuses;
 
         @Override
         public int consumeDecoySwitchAuthorizationForBouncerSkip(int userId, long checkStartedAtMillis) {
+            if (refuses) {
+                return SWITCH_REFUSED;
+            }
             final boolean taken = minted && userId == DECOY;
             minted &= !taken;
             return taken ? SWITCH_GRANTED : SWITCH_NOT_AUTHORIZED;
