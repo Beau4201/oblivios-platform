@@ -1,6 +1,7 @@
 #!/bin/bash
-# Runs the methods of PackageMetrics that write an install or uninstall to the security log or to statsd, cut out of its
-# source, for every kind of user and installer (PackageFailuresTest.java). The classes around them are stubs, written below.
+# Runs the methods of PackageMetrics that write an install or uninstall to the security log or to statsd, and the report
+# of SessionMetrics, cut out of their source, for every kind of user and installer (PackageFailuresTest.java). The
+# classes around them are stubs, written below; PrivateSpaceStats is the real one.
 # Usage: run-package-failures.sh <frameworks/base with the patches>
 set -euo pipefail
 T=$(cd "$(dirname "$0")" && pwd)
@@ -22,10 +23,24 @@ final class PackageInstallerSession {
     echo '}'
 } > "$OUT/PackageInstallerSession.java"
 
+# What reportStats asks before it reads its times; the atom with its 70 fields is one line here.
+{
+    echo 'package com.android.server.pm;
+record SessionMetrics(int mUserId, int mInstallerUid) {'
+    awk '/^    private void reportStats\(\) \{/ { on = 1 } on && /final long sessionIdleDurationMillis/ { exit } on { print }' \
+        "$1/services/core/java/com/android/server/pm/SessionMetrics.java"
+    echo '        FrameworkStatsLog.sNames.add("app");
+    }
+}'
+} > "$OUT/SessionMetrics.java"
+grep -q 'void reportStats' "$OUT/SessionMetrics.java"
+
 {
     echo 'package com.android.server.pm;
 import java.util.*;
 @interface Nullable {}
+@interface NonNull {}
+@interface UserIdInt {}
 record UserInfo(int id, boolean isPrivateProfile) {}
 final class UserHandle { static final int USER_ALL = -1; static int getUserId(int uid) { return uid / 100000; }
     static int getUid(int user, int app) { return user * 100000 + app; } }
@@ -36,6 +51,7 @@ final class BackgroundThread { static final ArrayDeque<Runnable> sPosted = new A
     return new BackgroundThread(); } void post(Runnable r) { sPosted.add(r); } }
 record Pkg(String getPackageName, long getLongVersionCode) { String getPath() { return "/"; } }
 record PackageLite(String getPackageName, long getVersionCode) {}
+final class Computer {}
 final class Pair<A, B> { final A first; final B second; Pair(A a, B b) { first = a; second = b; } }
 final class SigningDetails { boolean isPqcSigned() { return false; } }
 final class LocalServices { static UserManagerInternal sUsers; static <T> T getService(Class<T> c) { return c.cast(sUsers); } }
@@ -43,14 +59,16 @@ final class SecurityLog { static final int TAG_PACKAGE_UNINSTALL_FAILED = 1, TAG
         TAG_PACKAGE_UNINSTALLED = 3, TAG_PACKAGE_INSTALLED = 4, TAG_PACKAGE_UPDATED = 5; static int sWritten;
     static boolean isLoggingEnabled() { return true; } static void writeEvent(int tag, Object... o) { sWritten++; } }
 final class FrameworkStatsLog { static final int PACKAGE_UNINSTALLATION_REPORTED = 1,
-        PACKAGE_INSTALLATION_SESSION_REPORTED = 2, PACKAGE_INSTALLER_V2_REPORTED = 3; static int sWritten; static int[] sUsers;
+        PACKAGE_INSTALLATION_SESSION_REPORTED = 2, PACKAGE_INSTALLER_V2_REPORTED = 3, COMPONENT_STATE_CHANGED_REPORTED = 4;
+    static int sWritten, sStates; static int[] sUsers;
     /** The package name of each atom of an install. */
     static final List<String> sNames = new ArrayList<>();
     static void write(int atom, int uid, int[] users, Object... o) { sWritten++; sUsers = users; }
     static void write(int atom, int session, String name, Object... o) { sNames.add(name); }
-    static void write(int atom, boolean incremental, String name, Object... o) { sNames.add(name); } }
+    static void write(int atom, boolean incremental, String name, Object... o) { sNames.add(name); }
+    static void write(int atom, int uid, int was, int is, boolean launcher, boolean app, int caller) { sStates++; } }
 final class PackageManager { static final int DELETE_SUCCEEDED = 1, DELETE_ALL_USERS = 2, DELETE_FAILED_OWNER_BLOCKED = -4; }
-final class Slog { static void w(String tag, String message) {} }
+final class Slog { static void w(String tag, String message) {} static void d(String tag, String message) {} }
 final class ArrayUtils { static boolean contains(int[] all, int one) { return Arrays.stream(all).anyMatch(i -> i == one); } }
 final class PackageRemovedInfo { boolean mIsUpdate, mIsRemovedPackageSystemUpdate, mRemovedForAllUsers; int mUid = 10001;
     int[] mRemovedUsers, mOrigUsers; String mRemovedPackage = "app"; long mRemovedPackageVersionCode; }
@@ -72,17 +90,21 @@ record InstallRequest(int getInstallerPackageUid, int[] getNewUsers) { boolean i
     boolean isInstallMove() { return false; } int getAppImportance() { return 0; } }
 final class PackageMetrics {
     private final InstallRequest mInstallRequest;
+    private static final String TAG = "";
     private final long mInstallStartTimestampMillis = 0;
     PackageMetrics(InstallRequest r) { mInstallRequest = r; }
     private Pair<int[], long[]> getInstallStepDurations() { return new Pair<>(null, null); }
-    private long getApksSize(java.io.File f) { return 0; }'
-    awk '/^    (public |private )?(static )?(void|boolean|int|int\[\]) (isPrivateProfileUser|mayFailInPrivateSpace|withoutPrivateProfileUsers|getUid|onInstallFailed|onUninstallFailed|onUninstallSucceeded|report(Uni|I)nstallation(Failure)?ToSecurityLog|reportInstallationStats)\(/ { on = 1 }
+    private long getApksSize(java.io.File f) { return 0; }
+    record ComponentStateMetrics(int mUid, int mCallingUid) {
+        static final int mComponentOldState = 0, mComponentNewState = 1; static final boolean mIsForWholeApp = true;
+        boolean isLauncherActivity(Computer c, int userId) { return false; } }'
+    awk '/^    (public |private )?(static )?(void|boolean|int|int\[\]) (isPrivateProfileUser|mayFailInPrivateSpace|mayTellOfPrivateSpace(Uid)?|withoutPrivateProfileUsers|getUid|onInstallFailed|onUninstallFailed|onUninstallSucceeded|report(Uni|I)nstallation(Failure)?ToSecurityLog|reportInstallationStats|reportComponentStateChanged)\(/ { on = 1 }
         on { print } /^    }/ { on = 0 }' "$SRC" |
         sed -e 's/android\.app\.admin\.flags\.Flags\.packageFailureSecurityLoggingEnabled()/true/' \
             -e 's/android\.security\.Flags\.apkPqcHybridSigning()/false/' -e 's/new File(pkg\.getPath())/new java.io.File(pkg.getPath())/' -e 's/AndroidPackage pkg/Pkg pkg/'
     echo '}'
 } > "$OUT/PackageMetrics.java"
-[ "$(grep -cE '^    (public |private )?(static )?[a-z\[]+\]? [A-Za-z]+\(' "$OUT/PackageMetrics.java")" -ge 11 ]
+[ "$(grep -cE '^    (public |private )?(static )?[a-z\[]+\]? [A-Za-z]+\(' "$OUT/PackageMetrics.java")" -ge 13 ]
 
 grep -q 'void logDataLoaderInstallationSession' "$OUT/PackageInstallerSession.java"
 
@@ -123,6 +145,7 @@ grep -q 'int appSlot : appSlots' "$OUT/DeletePackageHelper.java"
 grep -q 'final int userFlags' "$OUT/DeletePackageHelper.java"
 
 javac --release 17 -nowarn -d "$OUT" "$OUT/PackageMetrics.java" "$OUT/PackageInstallerSession.java" \
+    "$OUT/SessionMetrics.java" "$1/services/core/java/com/android/server/pm/PrivateSpaceStats.java" \
     "$OUT/DeletePackageHelper.java" "$T/PackageFailuresTest.java"
 java -ea -cp "$OUT" com.android.server.pm.PackageFailuresTest
 # The stubs above stand for the two calls; here the source is held to them: all five reports of deletePackageX are

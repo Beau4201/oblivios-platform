@@ -1247,8 +1247,8 @@ Open:
 
 Statistics, failure events and `uiderrors.txt` lines for all users are left out while a Private Space is or was there
 since the start (owner, 2026-12-30). REB-206, REB-207, REB-195, REB-213 to REB-217. `0149` keeps that answer from the
-registration of a space. `test/PackageFailuresTest.java` and `test/run-package-failures.sh` in this repository are the
-versions from before `0149`; the changed ones and `statistics_doors.py` are not in it yet.
+registration of a space. Tests: `test/run-package-failures.sh` and `test/run-doors.sh`, whose list
+`test/statistics-doors.tsv` holds the decision for every writer of `pm/` and `apphibernation/`.
 
 Open: the statsd atoms by uid (REB-220), the native key events of keystore. Type check: no new error. Not read by a
 second reader, not run on a device.

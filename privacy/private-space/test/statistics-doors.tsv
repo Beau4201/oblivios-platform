@@ -1,0 +1,65 @@
+# Every writer of something kept in pm/ and apphibernation/ of services.core (REB-206, REB-207; ADR-481). Read by
+# statistics_doors.py, whose docstring explains the columns.
+# file:method	writes	decision	needles	why
+apphibernation/AppHibernationService.java:onPullAtom	2	gate	!PackageMetrics.mayTellOfPrivateSpace(userId)	a row for each user; the other atom is a count of packages hibernated for everybody
+apphibernation/AppHibernationService.java:setHibernatingForUser	1	gate	if (PackageMetrics.mayTellOfPrivateSpace(userIdSnapshot)) {	package and user
+pm/AppLockPackageHelper.java:buildDailySnapshotEvent	1	gate	@onPullAtom || PackageMetrics.mayTellOfPrivateSpace(userId)	a row for each user
+pm/AppLockPackageHelper.java:logEnabledStateChanged	1	gate	if (PackageMetrics.mayTellOfPrivateSpaceUid(packageUid)) {	uid of a locked app
+pm/AppsFilterImpl.java:logCacheRebuilt	1	gate	if (PackageMetrics.mayTellOfPrivateSpace(UserHandle.USER_ALL)) {	the number of users
+pm/AppsFilterImpl.java:logCacheUpdated	1	gate	|| PackageMetrics.mayTellOfPrivateSpace(UserHandle.USER_ALL)) {	the number of users and an app id
+pm/BroadcastHelper.java:sendPostInstallBroadcasts	1	gate	&& !PackageMetrics.mayTellOfPrivateSpace(UserHandle.USER_ALL)) {	a package name without its user
+pm/CrossProfileAppsServiceImpl.java:getTargetUserProfiles	1	gate	if (!PackageMetrics.mayTellOfPrivateSpace(mInjector.getCallingUserId())) {	the package that asks
+pm/CrossProfileAppsServiceImpl.java:logStartActivityByIntent	1	gate	@startActivityAsUserByIntent if (!PackageMetrics.mayTellOfPrivateSpace(callerUserId) && !PackageMetrics.mayTellOfPrivateSpace(userId)) {	the package that asks
+pm/CrossProfileAppsServiceImpl.java:maybeLogSetInteractAcrossProfilesAppOp	1	gate	|| PackageMetrics.mayTellOfPrivateSpace(UserHandle.USER_ALL)) {	a package name without its user
+pm/CrossProfileAppsServiceImpl.java:startActivityAsUser	1	gate	if (!PackageMetrics.mayTellOfPrivateSpace(mInjector.getCallingUserId()) && !PackageMetrics.mayTellOfPrivateSpace(userId)) {	the package that asks
+pm/DeletePackageHelper.java:deletePackageVersionedInternal	1	nodata	-	a fixed number
+pm/DeletePackageHelper.java:deletePackageX	1	logclear	-	package and user of an uninstall
+pm/DexOptHelper.java:onDexoptDone	1	gate	&& !PackageMetrics.mayTellOfPrivateSpace(UserHandle.USER_ALL)) {	a package name without its user
+pm/InitAppsHelper.java:initNonSystemApps	1	nodata	-	a time of the start
+pm/InitAppsHelper.java:logNonSystemAppScanningTime	1	nodata	-	a mean time for all packages
+pm/InitAppsHelper.java:logSystemAppsScanningTime	1	nodata	-	a mean time for the system packages
+pm/InstallPackageHelper.java:handlePackagePostInstall	1	nodata	-	a setting of the device
+pm/InstallPackageHelper.java:validatePermissionsAndGroups	3	logclear	-	package name of a refused install
+pm/Installer.java:clearAppData	2	logclear	-	package and user whose data is cleared
+pm/MovePackageHelper.java:logAppMovedStorage	2	gate	if (PackageMetrics.mayTellOfPrivateSpace(UserHandle.USER_ALL)) {	a package name without its user
+pm/PackageInstallerService.java:uninstall	1	open	-	the package name of a device or profile owner, which a Private Space has only if one was set in it
+pm/PackageInstallerSession.java:handleInstall	1	open	-	as PackageInstallerService.uninstall
+pm/PackageInstallerSession.java:logDataLoaderInstallationSession	1	gate	PackageMetrics.isPrivateProfileUser(userManagerInternal, userId) ++ UserHandle.getUserId(mInstallerUid))) {	uid and package of an install (PS-REV-52, REB-205)
+pm/PackageInstallerSession.java:validateApkInstallLocked	2	nodata	-	a fixed number
+pm/PackageManagerService.java:PackageManagerService	5	nodata	-	times of the start
+pm/PackageManagerService.java:addCrossProfileIntentFilter	1	logclear	-	uid of a refused caller
+pm/PackageManagerService.java:clearApplicationUserData	1	logclear	-	uid of a refused caller
+pm/PackageManagerService.java:deleteApplicationCacheFilesAsUser	1	logclear	-	uid of a refused caller
+pm/PackageManagerService.java:ensureSystemPackageName	1	logclear	-	uid of a refused caller
+pm/PackageManagerService.java:isPackageDeviceAdminOnAnyUser	1	nodata	-	a fixed number
+pm/PackageManagerService.java:setInstallerPackageName	1	logclear	-	uid of a refused caller
+pm/PackageManagerServiceUtils.java:dumpCriticalInfo	2	nodata	-	reads the file, writes nothing
+pm/PackageManagerServiceUtils.java:logCriticalInfo	2	gate	@logCriticalInfo if (PackageMetrics.mayTellOfPrivateSpace(UserHandle.USER_ALL)) {	uiderrors.txt; the event before the gate is cleared from the log
+pm/PackageMetrics.java:logInvalidationMetrics	1	nodata	-	counts of cache invalidations
+pm/PackageMetrics.java:onUninstallSucceeded	1	gate	isPrivateProfileUser(userManagerInternal, userId) ++ || mayTellOfPrivateSpaceUid(callingUid)) { ++ withoutPrivateProfileUsers(userManagerInternal, info.mRemovedUsers)	users, uid and caller of an uninstall (REB-206)
+pm/PackageMetrics.java:onVerificationFailed	1	gate	UserHandle.getUserId(verifyingSession.getInstallerPackageUid())) ++ targetUser.getIdentifier())	installer of a refused install (PS-REV-52)
+pm/PackageMetrics.java:reportComponentStateChanged	1	gate	@reportComponentStateChanged if (mayTellOfPrivateSpaceUid(componentStateMetrics.mUid) || mayTellOfPrivateSpaceUid(componentStateMetrics.mCallingUid)) {	uid and caller
+pm/PackageMetrics.java:reportInstallationFailureToSecurityLog	1	gate	if (mayFailInPrivateSpace(umi, userId) ++ UserHandle.getUserId(mInstallRequest.getInstallerPackageUid()))) {	package and user (REB-165)
+pm/PackageMetrics.java:reportInstallationStats	1	gate	if (isPrivateProfileUser(userManagerInternal, mInstallRequest.getUserId()) ++ UserHandle.getUserId(installerPackageUid))) { ++ withoutPrivateProfileUsers(userManagerInternal, rawNewUsers) ++ || mayFailInPrivateSpace(userManagerInternal, mInstallRequest.getUserId())) {	users, uid, package and installer (REB-205)
+pm/PackageMetrics.java:reportInstallationToSecurityLog	2	gate	isPrivateProfileUser(userManagerInternal, userId) ++ UserHandle.getUserId(mInstallRequest.getInstallerPackageUid()))) {	package and user (PS-REV-52)
+pm/PackageMetrics.java:reportUninstallationFailureToSecurityLog	1	gate	if (mayFailInPrivateSpace(LocalServices.getService(UserManagerInternal.class), userId)) {	package and user (REB-154, REB-206)
+pm/PackageMetrics.java:reportUninstallationToSecurityLog	1	gate	@onUninstallSucceeded || mayTellOfPrivateSpaceUid(callingUid)) {	package and user, called behind the gate of onUninstallSucceeded alone
+pm/PreferredActivityHelper.java:addPersistentPreferredActivity	1	logclear	-	uid of a refused caller
+pm/ProcessLoggingHandler.java:logSecurityLogEvent	1	gate	if (PackageMetrics.mayTellOfPrivateSpaceUid(uid)) {	process and uid (REB-195)
+pm/RegisteredAppStoreController.java:logRegisteredAppStoreStateChanged	1	gate	if (PackageMetrics.mayTellOfPrivateSpace(userId)) {	uid of an app store
+pm/SaferIntentUtils.java:reportUnsafeIntentEvent	1	gate	if (!PackageMetrics.mayTellOfPrivateSpace(UserHandle.USER_ALL)) {	a package name without its user
+pm/SessionMetrics.java:reportStats	1	gate	if (PackageMetrics.mayTellOfPrivateSpace(mUserId) || PackageMetrics.mayTellOfPrivateSpaceUid(mInstallerUid)) {	user, installer and app (REB-207)
+pm/Settings.java:writeLPr	2	nodata	-	a time and a fixed name
+pm/Settings.java:writePackageRestrictions	2	logclear	-	the user whose file is written
+pm/ShortcutService.java:verifyShortcutInfoPackage	1	nodata	-	a fixed number
+pm/SnapshotStatistics.java:logSnapshotStatistics	1	nodata	-	times and counts of snapshots
+pm/SnapshotStatistics.java:rebuild	1	nodata	-	times and counts of snapshots
+pm/UserJourneyLogger.java:writeUserLifecycleEventOccurred	1	gate	@logUserLifecycleEventOccurred if (isPrivateSpace(targetUserId)) {	user (PS-07)
+pm/UserJourneyLogger.java:writeUserLifecycleJourneyReported	1	gate	@logUserLifecycleJourneyReported || isPrivateSpace(targetUserId)) {	user (PS-07)
+pm/UserManagerService.java:dispatchUserAdded	1	logclear	-	a count that a user was made
+pm/UserManagerService.java:logQuietModeEnabled	1	gate	if (userData.info.isPrivateProfile()) {	type of the user and the package that asks
+pm/UserManagerService.java:onPullAtom	2	gate	PrivateSpaceStats.withoutPrivate(users, UserInfo::isPrivateProfile)	a row for each user (PS-19)
+pm/UserVisibilityMediator.java:dispatchVisibilityChanged	1	logclear	-	user that starts or stops
+pm/dex/OdsignStatsLogger.java:writeStats	3	nodata	-	results of the start
+pm/permission/LegacyPermissionManagerService.java:verifyCallerCanCheckAccess	1	logclear	-	uid of a refused caller
+pm/permission/OneTimePermissionUserManager.java:logOneTimeSessionEvent	1	gate	if (PackageMetrics.mayTellOfPrivateSpaceUid(listener.mUid)) {	uid and permissions

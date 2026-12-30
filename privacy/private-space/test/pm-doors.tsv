@@ -2,15 +2,17 @@
 # FrameworkStatsLog\.write\(|SecurityLog\.writeEvent\(|isPrivateProfileUser\( so that each writer of a log or an atom, and
 # each method that asks for a space, is an entry.
 isPrivateProfileUser	nodata	-	the test for a space itself
-mayFailInPrivateSpace	gate	umi == null ++ info == null || info.isPrivateProfile() ++ Arrays.stream(umi.getUserInfos()).anyMatch(UserInfo::isPrivateProfile)	a user that is not known counts as a space, and a failure for all users counts a space that is being made or removed (REB-134, REB-154, REB-165)
+mayFailInPrivateSpace	gate	return PrivateSpaceStats.isSeen();	a user that is not known counts as a space, and a failure for all users counts a space that is being made or removed (REB-134, REB-154, REB-165, REB-206)
 onInstallFailed	gate	!mayFailInPrivateSpace(umi, finalUserId) ++ UserHandle.getUserId(mInstallRequest.getInstallerPackageUid())	asks about the user and the installer when the failure happens, before the background thread writes (REB-165)
 onUninstallFailed	gate	&& !mayFailInPrivateSpace(	asks when the failure happens (REB-165)
 withoutPrivateProfileUsers	gate	if (!isPrivateProfileUser(umi, u)) {	leaves the spaces out of a list of users
 reportInstallationStats	gate	withoutPrivateProfileUsers(userManagerInternal, rawNewUsers) ++ isPrivateProfileUser(userManagerInternal, mInstallRequest.getUserId())	no atom for an install in a space
-onUninstallSucceeded	gate	if (isPrivateProfileUser(userManagerInternal, userId)) { ++ withoutPrivateProfileUsers(userManagerInternal, info.mRemovedUsers)	no atom and no log for a removal in a space; it holds the gate of reportUninstallationToSecurityLog
+onUninstallSucceeded	gate	if (isPrivateProfileUser(userManagerInternal, userId) ++ || mayTellOfPrivateSpaceUid(callingUid)) { ++ withoutPrivateProfileUsers(userManagerInternal, info.mRemovedUsers)	no atom and no log for a removal in a space; it holds the gate of reportUninstallationToSecurityLog
 onVerificationFailed	gate	isPrivateProfileUser(userManagerInternal,	no atom for a refused install in a space
 reportInstallationToSecurityLog	gate	isPrivateProfileUser(userManagerInternal, userId)	no name of a package of a space
 reportUninstallationToSecurityLog	caller	-	called by onUninstallSucceeded only, after its gate
 reportUninstallationFailureToSecurityLog,reportInstallationFailureToSecurityLog	gate	mayFailInPrivateSpace(	no name of a package that may be of a space
-reportComponentStateChanged	gate	if (isPrivateProfileUser(userManagerInternal, userId)) {	no atom for a component of a space; the private overload that writes is called after this gate only
+reportComponentStateChanged	gate	if (isPrivateProfileUser(userManagerInternal, userId)) { ++ mayTellOfPrivateSpaceUid(componentStateMetrics.mCallingUid)	no atom for a component of a space; the private overload that writes is called after this gate only
+mayTellOfPrivateSpace	gate	mayFailInPrivateSpace(	the gate of the writers outside this file (REB-213)
+mayTellOfPrivateSpaceUid	gate	mayTellOfPrivateSpace(UserHandle.getUserId(uid))	the same for a writer that names a uid (REB-213)
 logInvalidationMetrics	nodata	-	counts per kind of cache, no package and no user

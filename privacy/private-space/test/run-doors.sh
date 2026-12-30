@@ -16,4 +16,5 @@ doors services/accessibility/java/com/android/server/accessibility/AbstractAcces
     a11y-doors.tsv 'mClient\b|getClientSafely\(\)'
 doors $services/inputmethod/InputMethodManagerService.java imms-doors.tsv \
     '\.startInput\(|bindInput\(|createImeSession\(|equestClientSession|setEnabledSession|tartStylusHandwriting\('
+echo "== statistics-doors.tsv"; python3 "$here/statistics_doors.py" "$tree" || failed=1
 exit $failed
