@@ -10,6 +10,7 @@ import android.os.Looper;
 
 import com.android.bluetooth.a2dp.A2dpService;
 import com.android.bluetooth.flags.Flags;
+import com.android.bluetooth.hearingaid.HearingAidService;
 import com.android.bluetooth.hfp.HeadsetService;
 import com.android.bluetooth.storage.BluetoothStorageManager;
 
@@ -43,7 +44,7 @@ public final class DeviceManagerWalk {
     enum Op {
         A2DP_CONNECTS, HFP_CONNECTS, A2DP_GOES, HFP_GOES, SPEAKER_CONNECTS, SPEAKER_GOES,
         OUT_OF_EARS, IN_EAR, APP_DIES, APP_STARTS, SELECT_PODS, SELECT_PODS_FOR_MUSIC, SELECT_SPEAKER, SELECT_NONE,
-        SELECT_HEARING_AID, PODS_REFUSE, PODS_REFUSE_A2DP, SPEAKER_REFUSES, HANDLER, TIME, SETTLE,
+        SELECT_HEARING_AID, SELECT_SPEAKER_FOR_MUSIC, SELECT_SPEAKER_FOR_MUSIC_CROSSES, PODS_REFUSE, PODS_REFUSE_A2DP, SPEAKER_REFUSES, HANDLER, TIME, SETTLE,
         HANDLER_CROSSES, IN_EAR_CROSSES, OUT_OF_EARS_CROSSES, A2DP_CONNECTS_CROSSES, HFP_CONNECTS_CROSSES,
         PODS_REFUSE_CROSSES, SELECT_PODS_CROSSES, SELECT_SPEAKER_CROSSES, SELECT_NONE_CROSSES,
         /** What crosses next comes one call later. */
@@ -92,6 +93,8 @@ public final class DeviceManagerWalk {
         private int selection;
         private BluetoothDevice selected;
         private int selections;
+        /** The selection that activated last: it decides what was chosen. */
+        private int last;
 
         // What is true.
         /** The app has said that they are out of the ears, and nothing has ended that since. */
@@ -118,6 +121,8 @@ public final class DeviceManagerWalk {
             adapter.mActiveDeviceManager = manager;
             manager.start();
             android.util.Log.sBetween = this::call;
+            HearingAidService.sAsked = this::call;
+            HearingAidService.sAccepts = () -> false;
             handler = Handler.sLast;
             lock = field("mLock");
             routeLock = field("mAirPodsRouteChangeLock");
@@ -148,7 +153,7 @@ public final class DeviceManagerWalk {
             if (done) {
                 // One that stops the others for a device that then refuses is not done.
                 if (!Looper.sOnHandler && selection != 0 && Objects.equals(d, selected)) {
-                    p.by = selection;
+                    p.by = last = selection;
                 }
                 if (!Objects.equals(p.active, d)) {
                     p.active = d;
@@ -303,7 +308,10 @@ public final class DeviceManagerWalk {
             return a2dp.handled.contains(PODS) || hfp.handled.contains(PODS);
         }
 
-        /** Two selections can cross. One counts when it was the last on the music or on the calls. */
+        /**
+         * Two selections can cross. The one that activated last decides; an earlier one that still has the music or the
+         * calls only lets the AirPods go (REB-166).
+         */
         private boolean select(BluetoothDevice d, int profiles) {
             final int outer = selection;
             final int endsBefore = ends;
@@ -313,7 +321,7 @@ public final class DeviceManagerWalk {
             manager.setActiveDevice(d, profiles);
             selection = outer;
             selected = selectedOuter;
-            if (a2dp.by == own || hfp.by == own) {
+            if (last == own) {
                 // Without a connection that the class knows it is no choice (AIR-AUD-23). One that crossed this one can
                 // have chosen them already.
                 chosen = d == PODS && (chosen || (known() && endsBefore == ends));
@@ -321,6 +329,9 @@ public final class DeviceManagerWalk {
                     out = stuck = a2dp.owed = hfp.owed = false;
                     free |= chosen;
                 }
+            } else if (d == PODS && (a2dp.by == own || hfp.by == own)) {
+                out = stuck = a2dp.owed = hfp.owed = false;
+                free |= known() && endsBefore == ends;
             }
             if (outer == 0) {
                 crossing.clear();
@@ -411,6 +422,10 @@ public final class DeviceManagerWalk {
                     return select(null, BluetoothAdapter.ACTIVE_DEVICE_ALL);
                 case SELECT_HEARING_AID:
                     return select(HEARING_AID, BluetoothAdapter.ACTIVE_DEVICE_ALL);
+                case SELECT_SPEAKER_FOR_MUSIC:
+                    return select(SPEAKER, BluetoothAdapter.ACTIVE_DEVICE_AUDIO);
+                case SELECT_SPEAKER_FOR_MUSIC_CROSSES:
+                    return cross(Op.SELECT_SPEAKER_FOR_MUSIC);
                 case PODS_REFUSE:
                     podsRefuse = !podsRefuse;
                     return true;
@@ -506,14 +521,83 @@ public final class DeviceManagerWalk {
 
     private DeviceManagerWalk() {}
 
+    /** A phone with a speaker that plays and AirPods that are held since they connected. */
+    private static Phone held() {
+        final Phone p = new Phone();
+        for (Op op : new Op[] {Op.SPEAKER_CONNECTS, Op.A2DP_CONNECTS, Op.HFP_CONNECTS, Op.SETTLE}) {
+            p.step(op);
+        }
+        expect("the AirPods are held at their connection", p.gated() && p.a2dp.active == SPEAKER);
+        return p;
+    }
+
+    private static int sFailed;
+
+    private static void expect(String what, boolean holds) {
+        if (!holds) {
+            sFailed++;
+            System.out.println("FAIL (helpers " + Flags.sHelpers + "): " + what);
+        }
+    }
+
+    /** Orders that a finding names, each at the one place where it goes wrong (REB-166, REB-167). */
+    private static void orders() {
+        // A choice for the music comes before an earlier one of the AirPods for both is over.
+        Phone p = held();
+        final Phone q = p;
+        HearingAidService.sAsked = () -> {
+            HearingAidService.sAsked = () -> {};
+            q.select(SPEAKER, BluetoothAdapter.ACTIVE_DEVICE_AUDIO);
+        };
+        p.select(PODS, BluetoothAdapter.ACTIVE_DEVICE_ALL);
+        p.drain();
+        expect("an earlier choice ends a later one",
+                p.manager.isAirPodsManuallySelected(SPEAKER.getAddress())
+                        && !p.manager.isAirPodsManuallySelected(PODS.getAddress()));
+        expect("AirPods that have the calls stay held", !p.gated());
+
+        // The calls follow a choice of the AirPods on the handler, after a later choice for the music.
+        p = held();
+        // The handler sees the calls move while the AirPods are still held, so that only what follows the choice is left.
+        for (int i = 0; i < 8; i++) {
+            p.crossing.add(Op.HANDLER);
+        }
+        p.select(PODS, BluetoothAdapter.ACTIVE_DEVICE_PHONE_CALL);
+        p.select(SPEAKER, BluetoothAdapter.ACTIVE_DEVICE_AUDIO);
+        p.drain();
+        expect("what follows an earlier choice takes the music of a later one", p.a2dp.active == SPEAKER);
+
+        // The AirPods are selected while a hearing aid, which accepts, is being activated.
+        p = held();
+        final Phone r = p;
+        final boolean[] waits = new boolean[1];
+        HearingAidService.sAccepts = () -> {
+            HearingAidService.sAccepts = () -> false;
+            if (Thread.holdsLock(r.lock) || Thread.holdsLock(r.routeLock)) {
+                waits[0] = true;
+            } else {
+                r.select(PODS, BluetoothAdapter.ACTIVE_DEVICE_ALL);
+            }
+            return true;
+        };
+        p.select(HEARING_AID, BluetoothAdapter.ACTIVE_DEVICE_ALL);
+        if (waits[0]) {
+            p.select(PODS, BluetoothAdapter.ACTIVE_DEVICE_ALL);
+        }
+        p.drain();
+        expect("a later choice of the AirPods is ended by an earlier one of a hearing aid",
+                p.manager.isAirPodsManuallySelected(PODS.getAddress()) && !p.gated());
+    }
+
     public static void main(String[] args) {
         final int walks = args.length == 0 ? 100_000 : Integer.parseInt(args[0]);
         int problems = 0;
         // The two forms of the profile calls of a selection.
         for (boolean helpers : new boolean[] {false, true}) {
             Flags.sHelpers = helpers;
+            orders();
             problems += StateWalk.run(Phone::new, Arrays.asList(Op.values()), walks, 30, Map.of());
         }
-        System.exit(problems == 0 ? 0 : 1);
+        System.exit(problems == 0 && sFailed == 0 ? 0 : 1);
     }
 }

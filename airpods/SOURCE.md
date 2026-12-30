@@ -322,6 +322,27 @@ Open:
 - `AdapterService.setAirPodsAudioRoute` can install its watch just after a selection has ended the route. The death of the app then
   ends the choice of the owner. Older than these patches.
 
+### What exported patches `0026` and `0027` do (`REB-166`, `REB-167`, 2026-12-30)
+
+- `0026`: an LE Audio device or a hearing aid is activated and marked as selected under the lock of the route changes, as the
+  classic profiles are. Lock order, read in the built tree of the old base: that lock is taken before the locks of the LE
+  Audio and hearing aid services; the one caller found that holds a lock of its own (`TbsGeneric`, a call that is being
+  placed) took the same service locks before this patch, and nothing under the new lock takes it `[verified-in-source]`.
+- `0027`: of selections that cross, only the one that activated last ends the choice of another device and makes its own.
+  `0023` let each selection that still had one classic profile do both. An earlier one that still has a profile only drops the
+  hold of its own device, and nothing follows it onto the other profile.
+
+`[measured 2026-12-30]` on the host: `test/run-device-manager.sh` runs three fixed orders, one per case, and 100,000 random
+orders in both forms of `adm_use_set_active_device_helpers`; none breaks a promise, and `tools/review/fails-before.py` shows
+that the fixed order of each patch fails without it. The 30 tests of `AirPodsRouteTrackerTest` pass with JUnit, outside the
+module. Not built, not run on a device.
+
+Open:
+
+- Upstream's handler moves one classic profile after the other also when a later selection has taken it, for any two devices.
+  No patch of this package changes that.
+- The hearing aid order is run with `adm_use_set_active_device_helpers` off; with it on, the window is not reached by the test.
+
 ### What patches 0009 and 0010 do (ADR-127)
 
 `BluetoothDevice#setAirPodsMusicDuck(boolean duck, int percent)` (`@SystemApi`), backed by

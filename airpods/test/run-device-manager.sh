@@ -119,11 +119,13 @@ stub $P.hfp HeadsetService "public final class HeadsetService { private static f
     public android.bluetooth.BluetoothSinkAudioPolicy getHfpCallAudioPolicy($D d) { return null; }
     public boolean isInbandRingingEnabled() { return true; }
     public boolean handleAudioDeviceAdded($D d) { return false; } public void handleAudioDeviceRemoved($D d) {} }"
-# The one hearing aid is allowed and refuses; LE Audio is not on this phone.
+# The one hearing aid is allowed and refuses, unless a scenario lets it accept; LE Audio is not on this phone.
 stub $P.hearingaid HearingAidService "public final class HearingAidService { public long getHiSyncId($D d) { return 7; }
-    public java.util.List<$D> getConnectedPeerDevices(long id) { return null; } public java.util.List<$D> getActiveDevices() { return null; }
-    public int getConnectionPolicy($D d) { return d.getAddress().endsWith(\"03\") ? 100 : 0; }
-    public boolean setActiveDevice($D d) { return false; } public boolean setConnectionPolicy($D d, int p) { return true; }
+    public static Runnable sAsked = () -> {};
+    public static java.util.function.BooleanSupplier sAccepts = () -> false;
+    public java.util.List<$D> getConnectedPeerDevices(long id) { return java.util.List.of(); } public java.util.List<$D> getActiveDevices() { return null; }
+    public int getConnectionPolicy($D d) { sAsked.run(); return d.getAddress().endsWith(\"03\") ? 100 : 0; }
+    public boolean setActiveDevice($D d) { return sAccepts.getAsBoolean(); } public boolean setConnectionPolicy($D d, int p) { return true; }
     public boolean removeActiveDevice(boolean s) { return true; } public $D getActiveDevice() { return null; }
     public boolean handleAudioDeviceAdded() { return false; } public boolean handleAudioDeviceRemoved() { return false; } }"
 stub $P.le_audio LeAudioService "public final class LeAudioService { public java.util.List<$D> getActiveDevices() { return null; }
