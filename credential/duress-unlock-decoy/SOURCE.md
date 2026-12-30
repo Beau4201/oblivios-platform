@@ -1829,6 +1829,8 @@ Checks on the host `[measured 2026-12-30]`:
 - `test/run-unlock-order.sh`, now with OK pressed a second time (`PRESSED_AGAIN`): without `0235` it leaves the owner open;
   with it one order stays in 1,000,000, `SECURE_LOCK_DEVICE` between the report and its delivery, which the walk models
   without the lock that the service carries out first.
+- All five tests of `test/run.sh` pass with `0235`.
+- `typecheck-duress-frameworks.sh` on the changed production files: `typecheck: OK`, and `FAILED` on a planted error.
 - `AuthorizedSwitchExitTest` and `SysuiTestCase` are changed and not compiled.
 
 Open:
