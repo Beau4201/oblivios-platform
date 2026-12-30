@@ -1943,3 +1943,14 @@ Left as they are:
 The per-plan landing narratives (second plan, third plan, the swipe, the quiesce and cache fixes, the
 closure tasks and their `atest` blockers) are in `HISTORY.md`. They describe the series as it stood
 before the squashes and use its patch numbers.
+
+## `0244` to `0247`: an exit a lock can refuse, and no freezer records on user builds
+
+- `0244` (REB-208): the exit is begun in the step that asks whether a lock came, also at the return with the early
+  match. Test `test/LockCrossing.java` through `test/run.sh`.
+- `0245` to `0247` (REB-210, REB-211, REB-218): the freeze atom, the zram writeback records and the compaction records
+  are written on debuggable builds only. Test `test/freezer_sinks.py <frameworks/base>`. `test/switch_traces.py` still
+  lists the older set of freezer writers.
+
+Type check: no new error. Not read by a second reader, not run on a device. `dumpsys activity` still lists recent
+compactions and frozen processes (REB-219, open).

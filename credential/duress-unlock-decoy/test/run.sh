@@ -1,6 +1,6 @@
 #!/bin/bash
-# Five tests on the real classes that decide an authorized switch: what its exit answers in SystemUI
-# (ExitAnswers.java), the names of its hold and its look (HoldNames.java), the order in which receivers are
+# Six tests on the real classes that decide an authorized switch: what its exit answers in SystemUI
+# (ExitAnswers.java), a lock at each of its steps (LockCrossing.java), the names of its hold and its look (HoldNames.java), the order in which receivers are
 # told of a lock (TellOrder.java), late reports of a SystemUI that has died (DeadReports.java), then random
 # orders of switches, locks and reports (SwitchOrderWalk.java). The Android classes around them are stubs,
 # written below.
@@ -122,7 +122,24 @@ javac --release 17 -Xlint:all -Werror -d "$OUT" "${STUBS[@]}" \
     "$FB/services/core/java/com/android/server/policy/keyguard/OrderedCalls.java" \
     "$UI/keyguard/AuthorizedSwitchExit.java" \
     "$T/../../../test-support/StateWalk.java" \
-    "$T/ExitAnswers.java" "$T/HoldNames.java" "$T/TellOrder.java" "$T/DeadReports.java" "$T/SwitchOrderWalk.java"
-for test in ${TESTS:-ExitAnswers HoldNames TellOrder DeadReports SwitchOrderWalk}; do
-    java -ea -cp "$OUT" "org.oblivios.test.$test" "${@:2}"
+    "$T/ExitAnswers.java" "$T/LockCrossing.java" "$T/HoldNames.java" "$T/TellOrder.java" "$T/DeadReports.java" \
+    "$T/SwitchOrderWalk.java"
+# A copy of the exit that a lock can cross before each use of its state (LockCrossing.java).
+mkdir "$OUT/crossed"
+sed -e 's/\bsState\./crossed(sState)./' -e '$d' "$UI/keyguard/AuthorizedSwitchExit.java" \
+    > "$OUT/crossed/AuthorizedSwitchExit.java"
+echo '    public static Runnable sCrossing;
+    private static <T> T crossed(T state) {
+        final Runnable r = sCrossing;
+        if (r != null) { r.run(); }
+        return state; } }' >> "$OUT/crossed/AuthorizedSwitchExit.java"
+javac --release 17 -d "$OUT/crossed" -cp "$OUT" "$OUT/crossed/AuthorizedSwitchExit.java"
+# Only a test begins an exit without a condition (REB-208).
+if grep -rnE '\bAuthorizedSwitchExit\.(Companion\.)?begin\(|import .*AuthorizedSwitchExit\.(begin|\*)' \
+    "$FB/packages/SystemUI/src"; then
+    echo 'PROBLEM: SystemUI begins an exit that no lock can refuse (REB-208)'
+    exit 1
+fi
+for test in ${TESTS:-ExitAnswers LockCrossing HoldNames TellOrder DeadReports SwitchOrderWalk}; do
+    java -ea -cp "$([ "$test" != LockCrossing ] || echo "$OUT/crossed:")$OUT" "org.oblivios.test.$test" "${@:2}"
 done
