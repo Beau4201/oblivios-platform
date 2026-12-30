@@ -119,7 +119,7 @@ MUTANTS = [
     (APP + "Utils.java", "an account app is told of an open space", "!user.isPrivateProfile() && ", ""),
     (APP + "Utils.java", "an account app is told of a slot", " && !user.isAppSlotProfile()", ""),
     (APP + "Utils.java", "an account app is told of the decoy",
-     "\n                        && !UserManager.USER_TYPE_FULL_OBLIVIOS_DECOY.equals(user.userType)", ""),
+     "\n                        && !DecoyWorld.holds(user, um::getUserInfo)", ""),
     (APP + "applications/appinfo/AppButtonsPreferenceController.java", "the uninstall button counts all",
      "HiddenUsers.getShownUsers(mUserManager)", "mUserManager.getUsers()"),
     (APP + "applications/appinfo/AppInfoDashboardFragment.java", "the old menu of an archived app counts all",

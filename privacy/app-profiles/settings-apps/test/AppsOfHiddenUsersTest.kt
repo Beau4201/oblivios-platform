@@ -123,7 +123,10 @@ class Phone(val own: Int, val locked: Boolean, there: List<App>, private val use
             WORK -> UserManager.USER_TYPE_PROFILE_MANAGED
             SLOT -> UserManager.USER_TYPE_PROFILE_APP_SLOT
             else -> UserManager.USER_TYPE_FULL_SECONDARY
-        })
+        }).also {
+        // A profile has the id of its parent, which DecoyWorld reads (ADR-571).
+        if (user !in FULL_USERS) it.profileGroupId = parent(user)
+    }
 
     /** The answer of ComputerEngine to Settings of [own], with the rules of AP-AUD-53 and AP-AUD-57. */
     fun query(name: String, user: Int, flags: Long, list: Boolean = false): ApplicationInfo? {

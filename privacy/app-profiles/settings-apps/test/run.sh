@@ -45,7 +45,8 @@ for f in "$APP"/{Utils.java,applications/{AppCounter.java,appinfo/AppInfoDashboa
     "$APP"/notification/app/NotificationSettings.java \
     "$APP"/spa/app/appinfo/{PackageInfoPresenter.kt,AppInfoSettingsMoreOptions.kt} \
     "$LIB"/src/com/android/settingslib/{RestrictedLockUtilsInternal.java,applications/{ApplicationsState.java,HiddenUsers.java}} \
-    "$LIB"/SpaPrivileged/src/com/android/settingslib/spaprivileged/model/app/AppListRepository.kt; do
+    "$LIB"/SpaPrivileged/src/com/android/settingslib/spaprivileged/model/app/AppListRepository.kt \
+    "$LIB"/../../core/java/android/content/pm/DecoyWorld.java; do
     [ -e "$f" ] || continue
     to=$OUT/src/${f##*/}
     # The Java of the host has no Inet4Address.ANY.

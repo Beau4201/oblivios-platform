@@ -1847,6 +1847,12 @@ Written on `2026121600`; not landed, not built, not run on a device or an emulat
 Patches: `frameworks-base/0236`, `frameworks-opt-telephony/0003`, `packages-services-mms/0005`,
 `packages-services-telephony/0005`, `packages-apps-settings/0079`.
 
+They land together: without one of the three telephony and MMS patches a profile of the decoy reaches what the
+owner has, and `0079` does not compile without `0236` (`needs` lines of `round-areas.tsv`).
+
+`privacy/app-profiles/settings-apps/test` compiles `Utils.java`, so it takes `DecoyWorld.java` too, and its made-up
+phone gives a profile the id of its parent, as a phone does.
+
 `REB-189`: the decoy was refused every profile but an app slot, while another user may have a Private Space, and the shell
 could read the difference. The decoy now has the profiles of any full user, and its profiles are read as the decoy
 (`DecoyWorld.holds`, the two `DecoyUsers` copies, the USSD hook):
