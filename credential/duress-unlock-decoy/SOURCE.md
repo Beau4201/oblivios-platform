@@ -1787,11 +1787,13 @@ Written on `2026121600`; not landed, not built, not run on a device or an emulat
 | `0232` | `REB-184` | A mint carries the start of its credential check; a check that began before a lock gets no grant |
 | `0233` | `REB-185` | The end of a check that a lock crossed reports the lock outside the redeem lock |
 | `0234` | `REB-182` | A lock during the calls of a redeem keeps the target from being reported present |
+| `0237` | `REB-196` | A route that stops waiting closes its early hint: a late one authorizes nothing, or gives the switch up; a check that fails or throws drops what its hint authorized |
 
 A switch that a lock crosses runs on behind the lock screen. `test/run-switch-grants.sh <frameworks/base> [lock | start]`
 runs the grant methods of `UserController` cut from the source. `test/run-decoy-route.sh <frameworks/base>` walks the route
-of `DecoyProfileHelper` itself with those locks and a late hint thread; it fails without `0232` and holds `REB-196` as open:
-a hint that runs after its route gave up still authorizes a switch.
+of `DecoyProfileHelper` and the return of `ReturnToRealUserHelper` with those locks and a hint thread that is late or
+stands inside its authorization. Without `0232` a check from before a lock opens the keyguard; without `0237` a failed
+check leaves a grant. Ten planted errors in the guards of `0237` each broke a walk `[measured 2026-12-30]`.
 
 Checks on the host `[measured 2026-12-30]`:
 

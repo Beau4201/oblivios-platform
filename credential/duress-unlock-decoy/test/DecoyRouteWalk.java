@@ -1,27 +1,33 @@
 package com.android.server.am;
 
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 import org.oblivios.test.StateWalk;
 
 /**
- * The route of a duress PIN and of the duress finger to the decoy, on the real methods of DecoyProfileHelper, with a
- * lock of the device at each point where one can cross it, and the hint thread running at each point where it can.
+ * The route of a duress PIN and of the duress finger to the decoy, and of the owner's PIN back, on the real methods of
+ * DecoyProfileHelper and ReturnToRealUserHelper, with a lock of the device at each point where one can cross it, and
+ * the hint thread running or stalling at each point where it can.
  *
- * <p>Not covered: the time between the touch of the finger and the start of its check, the return route, a second
- * check while one is under way, the switch itself and the wait for the decoy's storage.
+ * <p>Not covered: the time between the touch of the finger and the start of its check, the return that reads the decoy
+ * session's credential first, a second check while one is under way, the switch itself and the wait for the decoy's
+ * storage.
  */
 public final class DecoyRouteWalk implements StateWalk.World<DecoyRouteWalk.Op> {
     enum Op {
-        TYPED, TYPED_NO_CALLBACK, FINGER, LOCK, TICK, REDEEM, HINT_RUNS,
+        TYPED, TYPED_NO_CALLBACK, FINGER, RETURN, LOCK, TICK, REDEEM, HINT_RUNS,
         // armed for the next check
         LOCK_BEFORE_FIRST_STAGE, LOCK_AFTER_FIRST_STAGE, LOCK_AT_UNLOCK_WAIT, LOCK_BEFORE_MINT,
-        HINT_AFTER_FIRST_STAGE, HINT_AT_UNLOCK_WAIT, HINT_SLOW, SECOND_STAGE_FAILS
+        HINT_AFTER_FIRST_STAGE, HINT_AT_UNLOCK_WAIT, HINT_SLOW, SECOND_STAGE_FAILS, SECOND_STAGE_THROWS,
+        // the hint thread stops inside its mint, and goes on at a later HINT_RUNS
+        HINT_STALLS_BEFORE_MINT, HINT_STALLS_AFTER_MINT
     }
 
     static DecoyRouteWalk world;
@@ -31,39 +37,54 @@ public final class DecoyRouteWalk implements StateWalk.World<DecoyRouteWalk.Op> 
     private long lockSeq;
     private long lockAt;
     private long checkSeq;
-    private long checkAt;
     /** The check that the running code belongs to; a task of the hint thread belongs to the check that posted it. */
-    private long runningSeq;
-    private long runningAt;
+    private final ThreadLocal<long[]> running = new ThreadLocal<>(); // its seq and its time
     private long mintSeq = -1;
     private long mintAt = -1;
+    private int mintTarget = 10;
     private boolean redeemed = true;
     private boolean failedCheck;
+    private boolean throwingCheck;
     private long mintCheckOfFailedRoute = -1;
+    private final java.util.Set<Long> endedChecks = new java.util.HashSet<>();
+    /** When the hint thread authorized a switch for a check that was over, as a place in the order of events. */
+    private long lateMint;
+    /** The newest check start that the route itself counted as locked: it says nothing of checks after it. */
+    private long droppedAt;
     private final ArrayDeque<Runnable> hintThread = new ArrayDeque<>();
     private final java.util.EnumSet<Op> armed = java.util.EnumSet.noneOf(Op.class);
+    private final Thread walker = Thread.currentThread();
+    /** The hint thread that stands inside its mint, if one does, and what lets it go on. */
+    private Thread stalled;
+    private Semaphore resume;
+    private boolean ended;
+    private final Semaphore atRest = new Semaphore(0);
+    private final Throwable[] thrown = new Throwable[1];
     private String broken;
 
     private final UserControllerCut uc = new UserControllerCut();
     private final LockSettingsServiceCut lss = new LockSettingsServiceCut();
     private final RouteCut route = new RouteCut();
+    private final ReturnCut back = new ReturnCut();
 
     DecoyRouteWalk() {
+        if (world != null) {
+            world.end(); // a walk can end with its hint thread standing
+        }
         world = this;
         lss.mHandler = new Handler(null);
         route.lockSettingsService = lss;
+        back.lockSettingsService = lss;
     }
 
     @Override
     public boolean step(Op op) throws Exception {
         world = this;
         switch (op) {
-            case TYPED -> check(true, new ICheckCredentialProgressCallback.Stub() {
-                @Override
-                public void onCredentialVerified() {}
-            });
-            case TYPED_NO_CALLBACK -> check(true, null);
-            case FINGER -> check(false, null);
+            case TYPED -> check(op, callback());
+            case TYPED_NO_CALLBACK -> check(op, null);
+            case FINGER -> check(op, null);
+            case RETURN -> check(op, callback());
             case LOCK -> lock();
             case TICK -> now++;
             case REDEEM -> redeem();
@@ -79,28 +100,48 @@ public final class DecoyRouteWalk implements StateWalk.World<DecoyRouteWalk.Op> 
 
     @Override
     public String broken() {
+        // A hint thread that stands inside its mint has not had the chance to take it back yet.
+        if (broken == null && stalled == null && lateMint > lockSeq) {
+            return "a hint authorizes a switch after its route ended";
+        }
         return broken;
     }
 
-    /** One check of the decoy credential, as its caller in LockSettingsService runs it. */
-    private void check(boolean typed, ICheckCredentialProgressCallback callback) throws Exception {
-        checkSeq = runningSeq = ++seq;
-        checkAt = runningAt = now;
+    private static ICheckCredentialProgressCallback callback() {
+        return new ICheckCredentialProgressCallback.Stub() {
+            @Override
+            public void onCredentialVerified() {}
+        };
+    }
+
+    /** One check of a credential, as its caller in LockSettingsService runs it. */
+    private void check(Op op, ICheckCredentialProgressCallback callback) throws Exception {
+        checkSeq = ++seq;
+        running.set(new long[] {checkSeq, now});
         failedCheck = armed.remove(Op.SECOND_STAGE_FAILS);
+        throwingCheck = armed.remove(Op.SECOND_STAGE_THROWS);
         final Object began = call(lss, "beginCheck");
         try {
-            final boolean routed = typed
-                    ? call(route, "routeToDecoy", new LockscreenCredential(), callback, true) != null
-                    : (boolean) call(route, "routeToDecoyWithCredential", new LockscreenCredential());
-            if (failedCheck && routed) {
-                broken = "a check that failed routes to the decoy";
+            final boolean routed = switch (op) {
+                case FINGER -> (boolean) call(route, "routeToDecoyWithCredential", new LockscreenCredential());
+                case RETURN -> call(back, "maybeRouteToRealUser", new LockscreenCredential(), 10, callback) != null;
+                default -> call(route, "routeToDecoy", new LockscreenCredential(), callback, true) != null;
+            };
+            if ((failedCheck || throwingCheck) && routed) {
+                broken = "a check that failed routes";
+            }
+        } catch (InvocationTargetException e) {
+            // the caller gets the error of the check, and no switch
+            if (!(throwingCheck && e.getCause() instanceof CheckError)) {
+                throw e;
             }
         } finally {
             if (began != null) {
                 call(lss, "endCheck", began);
             }
         }
-        if (failedCheck) {
+        endedChecks.add(checkSeq);
+        if (failedCheck || throwingCheck) {
             mintCheckOfFailedRoute = checkSeq;
         }
         armed.clear();
@@ -108,15 +149,17 @@ public final class DecoyRouteWalk implements StateWalk.World<DecoyRouteWalk.Op> 
 
     /** SystemUI takes what it can of the switch. */
     private void redeem() throws Exception {
-        final String got = (uc.consumeDecoySwitchAuthorization(10) ? "F" : "")
-                + ((int) call(uc, "consumeDecoySwitchAuthorizationForBouncerSkip", 10, Long.MAX_VALUE) == 1 ? "B" : "")
-                + (uc.consumeDecoySwitchAuthorizationForActiveDismiss(10) ? "D" : "");
+        final String got = (uc.consumeDecoySwitchAuthorization(mintTarget) ? "F" : "")
+                + ((int) call(uc, "consumeDecoySwitchAuthorizationForBouncerSkip", mintTarget, Long.MAX_VALUE) == 1
+                        ? "B" : "")
+                + (uc.consumeDecoySwitchAuthorizationForActiveDismiss(mintTarget) ? "D" : "");
         if (mintSeq >= 0) {
             if (!got.isEmpty() && mintSeq < lockSeq) {
                 broken = "a check from before a lock opens the keyguard";
             } else if (!got.isEmpty() && mintSeq == mintCheckOfFailedRoute) {
-                broken = "a route that failed leaves a grant";
-            } else if (!redeemed && mintAt > lockAt && mintSeq != mintCheckOfFailedRoute && !got.equals("FBD")) {
+                broken = mintTarget == 10 ? "a route that failed leaves a grant" : "a return that failed leaves a grant";
+            } else if (!redeemed && mintAt > Math.max(lockAt, droppedAt) && mintSeq != mintCheckOfFailedRoute
+                    && !got.equals("FBD")) {
                 broken = "a check that began after the last lock does not open";
             }
         }
@@ -142,44 +185,67 @@ public final class DecoyRouteWalk implements StateWalk.World<DecoyRouteWalk.Op> 
         }
     }
 
-    /** The hint thread runs its posted task, on a thread of its own: it has no check of its own there. */
+    /**
+     * The hint thread goes on, on a thread of its own: it has no check of its own there. It comes back here when its
+     * task ends or stands inside its mint. While one stands, the thread does nothing else.
+     */
     private boolean runHint() {
-        final Runnable task = hintThread.poll();
-        if (task == null) {
-            return false;
+        if (stalled != null) {
+            resume.release();
+        } else {
+            final Runnable task = hintThread.poll();
+            if (task == null) {
+                return false;
+            }
+            final Thread thread = new Thread(() -> {
+                try {
+                    task.run();
+                } catch (Throwable e) {
+                    thrown[0] = e;
+                } finally {
+                    if (stalled == Thread.currentThread()) {
+                        stalled = null;
+                    }
+                    atRest.release();
+                }
+            });
+            thread.start();
         }
-        final Thread thread = new Thread(task);
-        final Throwable[] thrown = new Throwable[1];
-        thread.setUncaughtExceptionHandler((t, e) -> thrown[0] = e);
-        thread.start();
-        try {
-            thread.join();
-        } catch (InterruptedException e) {
-            throw new AssertionError(e);
-        }
+        atRest.acquireUninterruptibly();
         if (thrown[0] != null) {
             throw new AssertionError(thrown[0]);
         }
         return true;
     }
 
+    private void stall(Op op) {
+        if (Thread.currentThread() != walker && armed.remove(op)) {
+            stalled = Thread.currentThread();
+            resume = new Semaphore(0);
+            atRest.release();
+            resume.acquireUninterruptibly();
+            if (ended) {
+                throw new CheckError(); // the walk is over: the thread goes no further
+            }
+        }
+    }
+
+    private void end() {
+        ended = true;
+        if (stalled != null) {
+            resume.release();
+            atRest.acquireUninterruptibly();
+        }
+    }
+
     void post(Handler handler, Runnable task) {
         if (handler.queue == null) {
             return; // the switch itself, on the lock settings handler
         }
-        final long ofSeq = runningSeq;
-        final long ofAt = runningAt;
+        final long[] of = running.get();
         handler.queue.add(() -> {
-            final long backSeq = runningSeq;
-            final long backAt = runningAt;
-            runningSeq = ofSeq;
-            runningAt = ofAt;
-            try {
-                task.run();
-            } finally {
-                runningSeq = backSeq;
-                runningAt = backAt;
-            }
+            running.set(of);
+            task.run();
         });
     }
 
@@ -193,6 +259,9 @@ public final class DecoyRouteWalk implements StateWalk.World<DecoyRouteWalk.Op> 
             callback.onCredentialVerified();
         }
         cross(Op.LOCK_AFTER_FIRST_STAGE, Op.HINT_AFTER_FIRST_STAGE);
+        if (throwingCheck) {
+            throw new CheckError();
+        }
         return new VerifyCredentialResponse(!failedCheck);
     }
 
@@ -200,22 +269,44 @@ public final class DecoyRouteWalk implements StateWalk.World<DecoyRouteWalk.Op> 
         cross(Op.LOCK_AT_UNLOCK_WAIT, Op.HINT_AT_UNLOCK_WAIT);
     }
 
+    /** The route waits for the hint thread: it gets there, stands in its mint, or is too late. */
     void hintAwait() {
         if (!armed.contains(Op.HINT_SLOW)) {
             runHint();
         }
     }
 
-    int mint(int target, Object[] args) {
+    int mint(String method, int user, int target, Object[] args) {
         cross(Op.LOCK_BEFORE_MINT, null);
-        mintSeq = runningSeq;
-        mintAt = runningAt;
+        final long[] of = running.get();
+        // It would take the place of the switch that the route has made since, and lock the device.
+        if (Thread.currentThread() != walker && endedChecks.contains(of[0])) {
+            broken = "a hint that starts after its route ended still authorizes";
+        }
+        stall(Op.HINT_STALLS_BEFORE_MINT);
+        mintSeq = of[0];
+        mintAt = of[1];
+        mintTarget = target;
         redeemed = false;
+        final int id;
         try {
             final Object[] all = new Object[1 + args.length];
-            all[0] = target;
+            all[0] = user;
             System.arraycopy(args, 0, all, 1, args.length);
-            return (int) call(uc, "authorizeDecoySwitchKeyguardSkip", all);
+            id = (int) call(uc, method, all);
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
+        // A newer authorization takes the place of a late one.
+        lateMint = Thread.currentThread() != walker && endedChecks.contains(of[0]) ? ++seq : 0;
+        stall(Op.HINT_STALLS_AFTER_MINT);
+        return id;
+    }
+
+    void drop(long checkStartedAtMillis) {
+        droppedAt = Math.max(droppedAt, checkStartedAtMillis);
+        try {
+            call(uc, "dropDecoySwitchAuthorizations", checkStartedAtMillis);
         } catch (Exception e) {
             throw new AssertionError(e);
         }
@@ -238,9 +329,7 @@ public final class DecoyRouteWalk implements StateWalk.World<DecoyRouteWalk.Op> 
 
     public static void main(String[] args) {
         final int walks = args.length > 0 ? Integer.parseInt(args[0]) : 20000;
-        // Open: a hint thread that is more than the wait of awaitMinted late mints after the route gave up.
-        final Map<String, String> known = Map.of("a route that failed leaves a grant", "REB-196");
-        System.exit(StateWalk.run(DecoyRouteWalk::new, List.of(Op.values()), walks, 16, known) == 0 ? 0 : 1);
+        System.exit(StateWalk.run(DecoyRouteWalk::new, List.of(Op.values()), walks, 16, Map.of()) == 0 ? 0 : 1);
     }
 }
 
@@ -314,17 +403,34 @@ final class ActivityManager {
 
 final class ActivityManagerInternal {
     int authorizeDecoySwitchKeyguardSkip(int target) {
-        return DecoyRouteWalk.world.mint(target, new Object[0]);
+        return DecoyRouteWalk.world.mint("authorizeDecoySwitchKeyguardSkip", target, target, new Object[0]);
     }
 
     int authorizeDecoySwitchKeyguardSkip(int target, long checkStartedAtMillis) {
-        return DecoyRouteWalk.world.mint(target, new Object[] {checkStartedAtMillis});
+        return DecoyRouteWalk.world.mint("authorizeDecoySwitchKeyguardSkip", target, target,
+                new Object[] {checkStartedAtMillis});
+    }
+
+    int authorizeRealUserSwitchKeyguardSkip(int caller) {
+        return DecoyRouteWalk.world.mint("authorizeRealUserSwitchKeyguardSkip", caller, 0, new Object[0]);
+    }
+
+    int authorizeRealUserSwitchKeyguardSkip(int caller, long checkStartedAtMillis) {
+        return DecoyRouteWalk.world.mint("authorizeRealUserSwitchKeyguardSkip", caller, 0,
+                new Object[] {checkStartedAtMillis});
     }
 
     void giveUpAuthorizedSwitch(int switchId) {
         DecoyRouteWalk.world.giveUp(switchId);
     }
+
+    void dropDecoySwitchAuthorizations(long lockedAtMillis) {
+        DecoyRouteWalk.world.drop(lockedAtMillis);
+    }
 }
+
+/** The error of a check that fails halfway. */
+final class CheckError extends RuntimeException {}
 
 final class LocalServices {
     static <T> T getService(Class<T> type) {
@@ -371,6 +477,8 @@ final class CountDownLatch {
 }
 
 final class Slog {
+    static void d(String tag, String message) {}
+
     static void w(String tag, String message) {}
 
     static void w(String tag, String message, Throwable cause) {}
@@ -437,10 +545,27 @@ class LockSettingsStubs {
             ICheckCredentialProgressCallback callback, int flags) {
         try {
             return DecoyRouteWalk.world.verify(callback);
+        } catch (CheckError e) {
+            throw e;
         } catch (Exception e) {
             throw new AssertionError(e);
         }
     }
+
+    VerifyCredentialResponse verifyPrimaryCredentialNoRouting(LockscreenCredential credential, int userId,
+            ICheckCredentialProgressCallback callback) {
+        return doVerifyCredentialInner(credential, userId, callback, 0);
+    }
+}
+
+/** What ReturnToRealUserHelper offers its cut methods. */
+class ReturnStubs {
+    static final String TAG = "return";
+    LockSettingsServiceCut lockSettingsService;
+    final Object lockSettingsStorage = null;
+    final Context context = new Context();
+
+    void performRealUserSwitch(int switchId) {}
 }
 
 /** What DecoyProfileHelper offers its cut methods. */
