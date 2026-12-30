@@ -16,7 +16,7 @@ privacy/private-space/patches/build-release/0001-switch-off-universal-clipboard.
 privacy/tripwire/patches/build-release/0002-switch-off-the-list-of-deleted-files.patch
 # tree device/generic/goldfish 692bbdadf73710f1d0822040b36afe89ae28580d
 branding/boot/patches/device-generic-goldfish/0001-install-boot-animation-in-emulator.patch
-# tree frameworks/base a279c1d04e0a0d8841e0d0ec434981cfca2d1a8b
+# tree frameworks/base 9262549290fc60b65cdec4570973c3af2635eb89
 credential/duress-unlock-dummy/patches/frameworks-base/0001-hardware-dummy-cost-credential-check.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0001-decoy-user-type-and-routing.patch
 airpods/patches/frameworks-base/0001-multi-toggle-labels-inside-buttons.patch
@@ -639,6 +639,15 @@ credential/duress-unlock-decoy/patches/frameworks-base/0208-prepare-no-user-afte
 credential/duress-unlock-decoy/patches/frameworks-base/0209-log-no-line-of-a-decoy.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0210-log-no-failed-reset-of-the-counter.patch
 privacy/private-space/patches/frameworks-base/0144-tell-no-package-of-a-removed-user.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0211-show-the-decoy-as-secondary-in-the-user-dump.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0212-tell-no-type-of-the-decoy-outside-the-system.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0213-log-no-step-of-an-unlock.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0214-name-no-unlock-source-in-the-scene-log.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0215-log-no-queued-silent-switch.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0216-log-no-failed-freeze-of-the-owner.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0217-give-no-routing-status-command.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0218-start-plain-quiet-threads-for-a-switch.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0219-name-the-stage-window-by-its-type.patch
 # tree frameworks/libs/systemui 4d87dc78c7eef6b2b0cae3dcfbb4a1a0e27421db
 privacy/app-profiles/patches/frameworks-libs-systemui/0001-profile-badge-in-icon-loader.patch
 privacy/app-profiles/patches/frameworks-libs-systemui/0002-harden-badge-provider-bounds-and-cache.patch
