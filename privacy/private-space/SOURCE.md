@@ -1274,3 +1274,14 @@ build server has no ObliviOS branch of the project: `rebase-branches.sh` makes i
 Read at the first image, on `stallion`: `cmd stats print-uid-map` says `statsd is off on this build`, `dumpsys stats
 --metadata` gives nothing, a perfetto trace with the statsd source ends, `pidof statsd` stays the same, Settings >
 Battery and Safety Center work.
+
+## `packages-modules-StatsD/0002` to `0004`: a `user` build keeps nothing (REB-229 to REB-231)
+
+- `0002` (REB-229): no removed package is noted in the uid map.
+- `0003` (REB-230): the event queue is read empty and no atom is processed, so no isolated uid map and no train info.
+  Start also deletes `/data/misc/train-info`; no experiment id is answered.
+- `0004` (REB-231): a report is empty, a query is answered with a failure, and a shutdown, the end of statsd and a
+  restart of `system_server` write nothing.
+- `test/run-statsd-user-build.sh <packages/modules/StatsD> [finding]` compiles nine methods of `StatsService` against
+  stubs and runs them as a `user` and as a `userdebug` build: 10 problems before the three patches, none after. The
+  rest of statsd is not compiled, and nothing runs on a device.

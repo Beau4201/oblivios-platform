@@ -483,3 +483,9 @@ ADR-107/ADR-108/ADR-109 in `docs/governance/decision-log.md` in `sovereignos-doc
 A request of a headset (accept, call a number or an address) selects its device after the locks of `TbsGeneric` are
 left, because `ActiveDeviceManager` calls back into call control under its own locks. Test:
 `test/run-call-control-lock.sh <packages/modules/Bluetooth>` (6 problems before, 0 in 40 checks after). `TbsGattTest` is changed and not run. Not compiled with the module, not run on a device.
+
+## `0030`: a refused accept selects no device (REB-228)
+
+The selection after the locks follows the judgment of the request: an accept or an originate that is refused selects
+nothing, and a call that ends during the selection does not undo it. `test/run-call-control-lock.sh`: 4 problems
+before, 0 in 45 checks after. Not compiled with the module, not run on a device; the audible order is not measured.

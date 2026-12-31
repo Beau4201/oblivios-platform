@@ -1961,6 +1961,17 @@ Type check: no new error. Not read by a second reader, not run on a device.
 - `0249`: `isProcessFrozen` and `getUidFrozenState` answer a shell "not frozen" on a user build.
 - Test `test/freezer_sinks.py <frameworks/base>`: 25 places on the code without the two patches, none with them.
 
-Type check: no new error. Not read by a second reader, not run on a device. Open: a `meminfo` of a frozen process still
+Type check: no new error. Not read by a second reader, not run on a device. Open then: a `meminfo` of a frozen process still
 holds the summary only, a registered frozen-state listener is told of a later change, an exit record keeps a freezer
 reason (REB-221), and whether a shell reads `cgroup.freeze` from the kernel is not read `[assumption]`.
+
+## `0250`: no app is told of a freeze on a user build (REB-226)
+
+- On a user build `registerUidFrozenStateChangedCallback` registers nothing for an app or a shell, and
+  `getUidFrozenState` and `isProcessFrozen` answer them "not frozen". System uids are answered as before: alarms,
+  connectivity and Bluetooth need the state. CTS tests of the frozen state fail on such a build.
+- Test `test/run-freeze-told.sh <frameworks/base>` (7 problems before, none after); `test/freezer_sinks.py` asks the
+  same gate of the three calls.
+
+Type check: no new error. Not read by a second reader, not run on a device. Open: a shell still sees from the form of a
+`meminfo`, `gfxinfo`, `dbinfo` or binder cache dump which processes are frozen (REB-232).

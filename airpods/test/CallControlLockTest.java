@@ -16,7 +16,8 @@ import java.util.UUID;
 /**
  * A request of a headset (accept, call a number, call an address) selects its device while the
  * thread holds no lock of the call control service: ActiveDeviceManager calls back into it under
- * its own locks (REB-212). Each request comes in at once and after a wait for its authorization.
+ * its own locks (REB-212). The device is selected only for a request that was accepted (REB-228).
+ * Each request comes in at once and after a wait for its authorization.
  */
 public class CallControlLockTest {
     private static final List<String> sEvents = new ArrayList<>();
@@ -76,13 +77,17 @@ public class CallControlLockTest {
         final TbsGeneric tbs = new TbsGeneric(adapter, gatt);
         final Bearer bearer = new Bearer();
         tbs.addBearer("t", bearer, "uci", List.of("tel", "sip"), 0, "p", 4);
+        final UUID call = UUID.randomUUID();
         if (state >= 0) {
-            tbs.callAdded(bearer.mCcid, new BluetoothLeCall(UUID.randomUUID(), state));
+            tbs.callAdded(bearer.mCcid, new BluetoothLeCall(call, state));
         }
         drain();
         final StringBuilder locks = new StringBuilder();
         adapter.onSelect = () -> {
             sEvents.add("select");
+            // The call ends while the device is being selected: a selected device has to be one
+            // whose request was accepted (REB-228).
+            if (name.endsWith("ends at the selection")) tbs.callRemoved(bearer.mCcid, call, 0);
             try {
                 locks.append(heldLocks(tbs, gatt));
             } catch (Exception e) {
@@ -112,8 +117,10 @@ public class CallControlLockTest {
     public static void main(String[] args) throws Exception {
         final int none = -1;
         for (boolean waits : new boolean[] {false, true}) {
-            request("accept", BluetoothLeCall.STATE_INCOMING, waits, "select accept",
+            request("accept", BluetoothLeCall.STATE_INCOMING, waits, "accept select",
                     new byte[] {0, 1});
+            request("accept of a call that ends at the selection", BluetoothLeCall.STATE_INCOMING,
+                    waits, "accept select", new byte[] {0, 1});
             request("accept of an active call", BluetoothLeCall.STATE_ACTIVE, waits, "",
                     new byte[] {0, 1});
             request("accept of an unknown call", BluetoothLeCall.STATE_INCOMING, waits, "",

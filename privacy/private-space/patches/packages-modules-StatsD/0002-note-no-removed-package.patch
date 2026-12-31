@@ -1,0 +1,34 @@
+From d9f450aadd6353663abeedabe75d268b456435d4 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 31 Dec 2026 03:54:17 +0100
+Subject: [PATCH] security: note no removed package on user builds (REB-229)
+
+informOnePackageRemoved had no gate, so a user build of statsd kept the name and uid of each removed package, a Private Space's among them, in the uid map.
+
+Consumers: StatsCompanionService calls informOnePackageRemoved in system_server and gets the same ok status. RemoveConfigs is skipped with it: no configuration can be added on a user build.
+Same pattern: informOnePackage and informAllUidData are gated already.
+States: a removal in any user, or of a whole Private Space, is noted on an eng or userdebug build only.
+Tests: run-statsd-user-build.sh of the package, outside this repository; not compiled in a tree.
+---
+ statsd/src/StatsService.cpp | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/statsd/src/StatsService.cpp b/statsd/src/StatsService.cpp
+index 172904e..90fa1f1 100644
+--- a/statsd/src/StatsService.cpp
++++ b/statsd/src/StatsService.cpp
+@@ -1151,6 +1151,11 @@ Status StatsService::informOnePackageRemoved(const string& app, int32_t uid) {
+     ENFORCE_UID(AID_SYSTEM);
+ 
+     VLOG("StatsService::informOnePackageRemoved was called");
++
++    if (!mEngBuild) {
++        return Status::ok();  // ObliviOS (ADR-573): a removal would be noted by name and uid (REB-229)
++    }
++
+     mUidMap->removeApp(getElapsedRealtimeNs(), app, uid);
+     mConfigManager->RemoveConfigs(uid);
+     return Status::ok();
+-- 
+2.47.3
+

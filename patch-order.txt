@@ -16,7 +16,7 @@ privacy/private-space/patches/build-release/0001-switch-off-universal-clipboard.
 privacy/tripwire/patches/build-release/0002-switch-off-the-list-of-deleted-files.patch
 # tree device/generic/goldfish 692bbdadf73710f1d0822040b36afe89ae28580d
 branding/boot/patches/device-generic-goldfish/0001-install-boot-animation-in-emulator.patch
-# tree frameworks/base c7b11bd940ac27427c7e2f6886f52c057e82815b
+# tree frameworks/base e689771069edf21eff42535e32fe45a6ca9eaa30
 credential/duress-unlock-dummy/patches/frameworks-base/0001-hardware-dummy-cost-credential-check.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0001-decoy-user-type-and-routing.patch
 airpods/patches/frameworks-base/0001-multi-toggle-labels-inside-buttons.patch
@@ -690,6 +690,7 @@ privacy/private-space/patches/frameworks-base/0155-pull-no-statistic-per-space.p
 privacy/private-space/patches/frameworks-base/0156-write-no-cross-profile-event-of-a-space.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0248-write-no-freeze-state-in-dumps.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0249-tell-a-shell-of-no-freeze.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0250-tell-no-app-of-a-freeze.patch
 # tree frameworks/libs/systemui 4d87dc78c7eef6b2b0cae3dcfbb4a1a0e27421db
 privacy/app-profiles/patches/frameworks-libs-systemui/0001-profile-badge-in-icon-loader.patch
 privacy/app-profiles/patches/frameworks-libs-systemui/0002-harden-badge-provider-bounds-and-cache.patch
@@ -916,7 +917,7 @@ keyboard/autofill-chips/patches/packages-inputmethods-latinime/0003-chips-take-s
 credential/duress-unlock-decoy/patches/packages-modules-appsearch/0001-indexer-jobs-not-persisted.patch
 credential/duress-unlock-decoy/patches/packages-modules-appsearch/0002-persist-no-index-job-of-a-decoy.patch
 credential/duress-unlock-decoy/patches/packages-modules-appsearch/0003-persist-no-index-job-of-a-removed-user.patch
-# tree packages/modules/Bluetooth 085d7381d1bf4e3c4f664a086f43e3e3fc6c4223
+# tree packages/modules/Bluetooth f9248932502ea4bed286e97a0fb00fc7d21d4ad4
 airpods/patches/packages-modules-bluetooth/0001-scope-device-id-to-registered-peers.patch
 airpods/patches/packages-modules-bluetooth/0002-set-airpods-metadata-api.patch
 airpods/patches/packages-modules-bluetooth/0003-set-airpods-audio-route-api.patch
@@ -962,6 +963,7 @@ airpods/patches/packages-modules-bluetooth/0026-mark-another-choice-in-one-step.
 airpods/patches/packages-modules-bluetooth/0027-end-only-after-the-last-choice.patch
 airpods/patches/packages-modules-bluetooth/0028-say-what-the-route-lock-holds.patch
 airpods/patches/packages-modules-bluetooth/0029-select-no-device-under-call-locks.patch
+airpods/patches/packages-modules-bluetooth/0030-select-no-device-for-a-refused-accept.patch
 # tree packages/modules/Connectivity ffec3c7ca969a2b6f8be4dc11bfb37e861370547
 privacy/linkability/patches/packages-modules-connectivity/0001-refuse-loopback-between-apps-of-one-user.patch
 privacy/exit/patches/packages-modules-connectivity/0001-allow-oem-network-preference-on-phones.patch
@@ -1012,8 +1014,11 @@ privacy/private-space/patches/packages-modules-permission/0019-answer-in-the-rol
 privacy/private-space/patches/packages-modules-permission/0020-no-context-of-a-user-seen-before.patch
 privacy/private-space/patches/packages-modules-permission/0021-store-no-notice-of-a-removed-user.patch
 privacy/private-space/patches/packages-modules-permission/0022-show-no-removed-user.patch
-# tree packages/modules/StatsD cc8f0acbbb31c339fed2b8b169f0fb064598698b
+# tree packages/modules/StatsD abc13ad5a68c36dbd1a3815985ca2583dd21c01a
 privacy/private-space/patches/packages-modules-StatsD/0001-hand-out-no-statsd-data-on-user-builds.patch
+privacy/private-space/patches/packages-modules-StatsD/0002-note-no-removed-package.patch
+privacy/private-space/patches/packages-modules-StatsD/0003-keep-no-atom.patch
+privacy/private-space/patches/packages-modules-StatsD/0004-serve-and-write-no-statistics.patch
 # tree packages/modules/Uwb 058c60075cbd73a5cce8fcb1abf546fa84db399f
 privacy/compartments-profiles/patches/packages-modules-uwb/0001-refuse-uwb-ranging-for-persona.patch
 privacy/compartments-profiles/patches/packages-modules-uwb/0002-walk-attribution-chain.patch

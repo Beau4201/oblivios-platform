@@ -1,0 +1,77 @@
+From 3459e96476cfeb658bf10084058471d1b57103a4 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Thu, 31 Dec 2026 03:55:06 +0100
+Subject: [PATCH] security: serve and write no statistics on user builds
+ (REB-231)
+
+The reading calls were open, and statsd could answer them before Startup deleted the files of an earlier image; a shutdown, its own end and a restart of system_server still wrote to disk.
+
+Consumers: getDataChecked is called by getData and getDataFd, which now give an empty report. querySql answers its callback with a failure, as the processor does for a query it refuses; StatsManagerService forwards it. informDeviceShutdown is called by StatsCompanionService, Terminate by the signal handler of main, statsCompanionServiceDiedImpl by the death recipient: none reads a result.
+Same pattern: setDataFetchOperation, setActiveConfigsChangedOperation and setRestrictedMetricsChangedOperation stay open. Without a configuration they register a receiver and give empty lists. cmd_write_data_to_disk is behind the gated shell command.
+Emitters: the one site the list shows, in StatsService.h, is the declaration of a shell command and no emitter.
+Failures: querySql on a user build answers closed through sendFailure and keeps nothing.
+States: first start after an image that stored reports, normal running, shutdown, SIGTERM and a restart of system_server. eng and userdebug builds are unchanged.
+Tests: run-statsd-user-build.sh of the package, outside this repository; not compiled in a tree.
+---
+ statsd/src/StatsService.cpp | 17 +++++++++++++++--
+ 1 file changed, 15 insertions(+), 2 deletions(-)
+
+diff --git a/statsd/src/StatsService.cpp b/statsd/src/StatsService.cpp
+index 820d8cb..92e3312 100644
+--- a/statsd/src/StatsService.cpp
++++ b/statsd/src/StatsService.cpp
+@@ -1213,6 +1213,9 @@ Status StatsService::informDeviceShutdown() {
+     ENFORCE_UID(AID_SYSTEM);
+     VLOG("StatsService::informDeviceShutdown");
+     onStatsdInitCompletedHandlerTermination();
++    if (!mEngBuild) {
++        return Status::ok();  // ObliviOS (ADR-573): nothing is written at a shutdown (REB-231)
++    }
+     int64_t elapsedRealtimeNs = getElapsedRealtimeNs();
+     int64_t wallClockNs = getWallClockNs();
+     mProcessor->WriteDataToDisk(DEVICE_SHUTDOWN, FAST, elapsedRealtimeNs, wallClockNs);
+@@ -1351,7 +1354,8 @@ void StatsService::Terminate() {
+     ATRACE_CALL();
+     ALOGI("StatsService::Terminating");
+     onStatsdInitCompletedHandlerTermination();
+-    if (mProcessor != nullptr) {
++    // ObliviOS (ADR-573): a user build writes nothing when statsd is ended (REB-231).
++    if (mEngBuild && mProcessor != nullptr) {
+         int64_t elapsedRealtimeNs = getElapsedRealtimeNs();
+         int64_t wallClockNs = getWallClockNs();
+         mProcessor->WriteDataToDisk(TERMINATION_SIGNAL_RECEIVED, FAST, elapsedRealtimeNs,
+@@ -1414,6 +1418,9 @@ Status StatsService::getDataFd(int64_t key, const int32_t callingUid,
+ 
+ void StatsService::getDataChecked(int64_t key, const int32_t callingUid, vector<uint8_t>* output) {
+     VLOG("StatsService::getData with Uid %i", callingUid);
++    if (!mEngBuild) {
++        return;  // ObliviOS (ADR-573): no report, also before Startup deletes the old ones (REB-231)
++    }
+     ConfigKey configKey(callingUid, key);
+ 
+     // The dump latency does not matter here since we do not include the current bucket, we do
+@@ -1674,7 +1681,8 @@ void StatsService::statsCompanionServiceDiedImpl() {
+     ALOGW("statscompanion service died");
+     StatsdStats::getInstance().noteSystemServerRestart(getWallClockSec());
+     onStatsdInitCompletedHandlerTermination();
+-    if (mProcessor != nullptr) {
++    // ObliviOS (ADR-573): a user build has no configuration to reset and writes nothing (REB-231).
++    if (mEngBuild && mProcessor != nullptr) {
+         ALOGW("Reset statsd upon system server restarts.");
+         int64_t systemServerRestartNs = getElapsedRealtimeNs();
+         int64_t wallClockNs = getWallClockNs();
+@@ -1746,6 +1754,11 @@ Status StatsService::querySql(const string& sqlQuery, const int32_t minSqlClient
+                 configKey, configPackage, nullopt, callingUid, InvalidQueryReason(NULL_CALLBACK));
+         return Status::ok();
+     }
++    if (!mEngBuild) {
++        // ObliviOS (ADR-573): a failure and not an exception, which system_server would not catch (REB-231).
++        callback->sendFailure("statsd is off on this build");
++        return Status::ok();
++    }
+     mProcessor->querySql(sqlQuery, minSqlClientVersion, policyConfig, callback, configKey,
+                          configPackage, callingUid);
+     return Status::ok();
+-- 
+2.47.3
+

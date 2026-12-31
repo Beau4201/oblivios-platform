@@ -68,8 +68,9 @@ def statement(text, code, at):
 OUTPUT = re.compile(r"\b(?:(?:pw|ipw|proto|os|info|sb)\.(?:print\w*|write|append)|Slogf?\.[a-z]\w*|Log\.[a-z]\w*"
                     r"|(?:Perfetto)?Trace\.[a-z]\w*|EventLog(?:Tags)?\.write\w*|\w*StatsLog\.write\w*"
                     r"|mCompactStatsManager\.dump)\s*\(")
-# The Binder calls that answer the state to a shell.
-ASKED = ["public boolean isProcessFrozen(int pid)", "public @NonNull int[] getUidFrozenState("]
+# The Binder calls that answer or register for the state: each asks mayTellFreeze (run-freeze-told.sh runs them).
+ASKED = ["public boolean isProcessFrozen(int pid)", "public @NonNull int[] getUidFrozenState(",
+         "public void registerUidFrozenStateChangedCallback("]
 STATE = re.compile(r"[Ff]rozen|FROZEN|UNFREEZE_REASON|PendingCompact|mLastCompact|PendingFreeze|FreezeUnfreezeTime"
                    r"|mCompactStatsManager\.dump")
 # A method that a user build leaves before it writes.
@@ -120,8 +121,8 @@ def dumps(root):
         at = text.find(head)
         if at < 0:
             sys.exit(f"{name}: no {head}: correct ASKED")
-        if "SHELL_UID" not in text[at:text.find("\n    }\n", at)]:
-            yield name, at, text, f"a shell is answered by {head}"
+        if "mayTellFreeze()" not in text[at:text.find("\n    }\n", at)]:
+            yield name, at, text, f"an app or a shell is answered by {head}"
 
 
 def sinks(root):
