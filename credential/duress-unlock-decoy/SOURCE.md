@@ -1963,7 +1963,7 @@ Type check: no new error. Not read by a second reader, not run on a device.
 
 Type check: no new error. Not read by a second reader, not run on a device. Open then: a `meminfo` of a frozen process still
 holds the summary only, a registered frozen-state listener is told of a later change, an exit record keeps a freezer
-reason (REB-221), and whether a shell reads `cgroup.freeze` from the kernel is not read `[assumption]`.
+reason (REB-221), and a shell reads `cgroup.freeze` from the kernel (REB-177).
 
 ## `0250`: no app is told of a freeze on a user build (REB-226)
 
@@ -1973,5 +1973,6 @@ reason (REB-221), and whether a shell reads `cgroup.freeze` from the kernel is n
 - Test `test/run-freeze-told.sh <frameworks/base>` (7 problems before, none after); `test/freezer_sinks.py` asks the
   same gate of the three calls.
 
-Type check: no new error. Not read by a second reader, not run on a device. Open: a shell still sees from the form of a
-`meminfo`, `gfxinfo`, `dbinfo` or binder cache dump which processes are frozen (REB-232).
+Type check: no new error. Not read by a second reader, not run on a device. This hides the state from apps. A shell
+reads it from the cgroup files (REB-177), and the form of some dumps tells it too; that is not changed (REB-232, owner,
+2026-12-31).
