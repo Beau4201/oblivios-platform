@@ -122,7 +122,7 @@ index 983e0a9..060b492 100644
      jmethodID mid_transform_;
      jmethodID mid_file_lookup_;
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index 6f60ad8..c4501d0 100644
+index 6d4aa79..8203355 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
 @@ -367,6 +367,7 @@ import com.android.providers.media.util.SQLiteQueryBuilder;
@@ -131,9 +131,9 @@ index 6f60ad8..c4501d0 100644
  import com.android.providers.media.util.UserCache;
 +import com.android.providers.media.util.UserSeparation;
  
+ import com.google.common.base.Ascii;
  import com.google.common.hash.HashCode;
- import com.google.common.hash.Hashing;
-@@ -5625,6 +5626,7 @@ public class MediaProvider extends ContentProvider {
+@@ -5694,6 +5695,7 @@ public class MediaProvider extends ContentProvider {
          }
  
          assertPrivatePathNotInValues(values);
@@ -141,7 +141,7 @@ index 6f60ad8..c4501d0 100644
  
          // Drop columns that aren't relevant for special tables
          switch (match) {
-@@ -6940,6 +6942,7 @@ public class MediaProvider extends ContentProvider {
+@@ -7009,6 +7011,7 @@ public class MediaProvider extends ContentProvider {
  
          appendAccessCheckQuery(qb, forWrite, uri, match, extras, volumeName,
                  includedDefaultDirectoriesOptional);
@@ -149,7 +149,7 @@ index 6f60ad8..c4501d0 100644
  
          switch (match) {
              case IMAGES_MEDIA_ID:
-@@ -7431,6 +7434,83 @@ public class MediaProvider extends ContentProvider {
+@@ -7500,6 +7503,83 @@ public class MediaProvider extends ContentProvider {
                  || containsWord(having, OWNER_PACKAGE_NAME);
      }
  

@@ -1,22 +1,22 @@
 # Landing order of the patches on the new upstream revision, and the tree each project gets.
-# Written by oblivios-foundation/tools/build-vm/rebase-scratch.py verify (tag 2026121600); read by
+# Written by oblivios-foundation/tools/build-vm/rebase-scratch.py verify (tag 2026122600); read by
 # rebase-branches.sh.
-# tree art 7d0a069c5527c10a94b932d036188c0408c4876a
+# tree art b71f0ef06b3f196c54cef00efc20ab7ae9f17169
 privacy/private-space/patches/art/0001-forget-dex-use-of-removed-users.patch
 privacy/private-space/patches/art/0002-forget-removed-users-after-a-boot.patch
-# tree branding 27254aeb692814a9cc534ddaabffdf52c84824c7
+# tree branding dbe917ffa833c7fd212f38b5392a8fce9a19ee66
 branding/boot/patches/branding/0001-do-not-install-upstream-boot-zip.patch
-# tree build/make 49276ab5f1612277bf9bea6d34a1e0e570f14384
+# tree build/make 189c28d9feeaa3d1bcb9f108ebb6a151189f7e5b
 branding/boot/patches/build-make/0001-do-not-ship-upstream-boot-zip.patch
 passwords/patches/build-make/0001-ship-passwords-app-everywhere.patch
-# tree build/release 237497cb6cd8f62188d2ba154c31a35b7c26e682
+# tree build/release ede6eab06e47538aa01925751585757b504f803f
 credential/duress-unlock-decoy/patches/build-release/0001-squash-credential-capture-history.patch
 privacy/tripwire/patches/build-release/0001-switch-off-the-people-provider.patch
 privacy/private-space/patches/build-release/0001-switch-off-universal-clipboard.patch
 privacy/tripwire/patches/build-release/0002-switch-off-the-list-of-deleted-files.patch
 # tree device/generic/goldfish 692bbdadf73710f1d0822040b36afe89ae28580d
 branding/boot/patches/device-generic-goldfish/0001-install-boot-animation-in-emulator.patch
-# tree frameworks/base e689771069edf21eff42535e32fe45a6ca9eaa30
+# tree frameworks/base b197b7f8364e161b328cebf17d36092b7a4a7f30
 credential/duress-unlock-dummy/patches/frameworks-base/0001-hardware-dummy-cost-credential-check.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0001-decoy-user-type-and-routing.patch
 airpods/patches/frameworks-base/0001-multi-toggle-labels-inside-buttons.patch
@@ -694,7 +694,7 @@ credential/duress-unlock-decoy/patches/frameworks-base/0250-tell-no-app-of-a-fre
 # tree frameworks/libs/systemui 4d87dc78c7eef6b2b0cae3dcfbb4a1a0e27421db
 privacy/app-profiles/patches/frameworks-libs-systemui/0001-profile-badge-in-icon-loader.patch
 privacy/app-profiles/patches/frameworks-libs-systemui/0002-harden-badge-provider-bounds-and-cache.patch
-# tree frameworks/native 29b1f0ebf14a6e33aa5df2f712a3a58fd8905710
+# tree frameworks/native 2312928ffe1740a782162ce87017a277d480d243
 privacy/identity-surface/patches/frameworks-native/0001-no-bias-of-uncalibrated-sensors.patch
 privacy/identity-surface/patches/frameworks-native/0002-refuse-uncalibrated-direct-channels.patch
 privacy/compartments-profiles/patches/frameworks-native/0003-sensor-mode-per-profile.patch
@@ -710,7 +710,7 @@ privacy/compartments-profiles/patches/frameworks-native/0011-name-line-limit-con
 privacy/compartments-profiles/patches/frameworks-native/0013-read-mode-table-before-lock.patch
 privacy/compartments-profiles/patches/frameworks-native/0014-read-no-mode-file-while-sending.patch
 privacy/compartments-profiles/patches/frameworks-native/0015-name-what-enable-sends.patch
-# tree frameworks/opt/telephony 430a8d359ab84c283c85c8f2c3be2b5791a15403
+# tree frameworks/opt/telephony b5d23363d33244ad199fdc6d1b4877fb071b865b
 credential/duress-unlock-decoy/patches/frameworks-opt-telephony/0001-keep-owner-messages-and-sim-from-decoy.patch
 credential/duress-unlock-decoy/patches/frameworks-opt-telephony/0002-unreadable-user-is-decoy-for-messages.patch
 privacy/app-profiles/patches/frameworks-opt-telephony/0001-keep-owner-messages-from-a-slot.patch
@@ -754,7 +754,7 @@ privacy/app-profiles/patches/packages-apps-launcher3/0007-profiles-in-app-drawer
 privacy/private-space/patches/packages-apps-Launcher3/0015-withhold-in-the-new-taskbar-containers.patch
 # tree packages/apps/Multiuser 0db62ef45afa141919aed33cab9a0a5cb5949e7f
 credential/duress-unlock-decoy/patches/packages-apps-multiuser/0001-hide-real-user-from-multiuser-widget.patch
-# tree packages/apps/Settings 618378f7f432b93a87818c3e8359081659940cf8
+# tree packages/apps/Settings 261d8a08795bfe33cfabcf762f0e2db099541fd5
 credential/duress-unlock-decoy/patches/packages-apps-settings/0001-hide-real-user-in-settings.patch
 airpods/patches/packages-apps-settings/0001-multi-toggle-labels-opt-in.patch
 credential/duress-unlock-decoy/patches/packages-apps-settings/0002-duress-setup-flow-and-screens.patch
@@ -905,7 +905,7 @@ credential/duress-unlock-decoy/patches/packages-apps-settings/0077-take-a-countr
 credential/duress-unlock-decoy/patches/packages-apps-settings/0078-refuse-equal-second-factor-and-decoy-pins.patch
 credential/duress-unlock-decoy/patches/packages-apps-settings/0079-treat-decoy-profiles-as-decoy.patch
 credential/duress-unlock-decoy/patches/packages-apps-settings/0080-count-the-decoys-own-profiles.patch
-# tree packages/apps/Updater 709c0e44fe99d282f18b7faf8a6a6cc0dc9add05
+# tree packages/apps/Updater f4364d9d22eb894213731be71056caa27ab2f040
 release/ota-server-url/patches/packages-apps-updater/0001-point-updater-at-private-ota-server.patch
 # tree packages/inputmethods/LatinIME ae176704678dc51f2f7bb7f0f87d22d32c405e78
 keyboard/restyle/patches/packages-inputmethods-latinime/0001-rounded-caps-restyle.patch
@@ -917,7 +917,7 @@ keyboard/autofill-chips/patches/packages-inputmethods-latinime/0003-chips-take-s
 credential/duress-unlock-decoy/patches/packages-modules-appsearch/0001-indexer-jobs-not-persisted.patch
 credential/duress-unlock-decoy/patches/packages-modules-appsearch/0002-persist-no-index-job-of-a-decoy.patch
 credential/duress-unlock-decoy/patches/packages-modules-appsearch/0003-persist-no-index-job-of-a-removed-user.patch
-# tree packages/modules/Bluetooth f9248932502ea4bed286e97a0fb00fc7d21d4ad4
+# tree packages/modules/Bluetooth 1b68b6b89eccf66da17a1d54fcce442b2c3a4724
 airpods/patches/packages-modules-bluetooth/0001-scope-device-id-to-registered-peers.patch
 airpods/patches/packages-modules-bluetooth/0002-set-airpods-metadata-api.patch
 airpods/patches/packages-modules-bluetooth/0003-set-airpods-audio-route-api.patch
@@ -987,7 +987,7 @@ privacy/exit/patches/packages-modules-DnsResolver/0004-read-mask-list-at-install
 privacy/exit/patches/packages-modules-DnsResolver/0005-mask-odd-labels.patch
 privacy/exit/patches/packages-modules-DnsResolver/0006-mask-dotted-labels.patch
 privacy/private-space/patches/packages-modules-DnsResolver/0004-end-the-request-of-a-refused-answer.patch
-# tree packages/modules/Permission 80d50ea39120d857019db6c159bb7ceb82aff9f3
+# tree packages/modules/Permission db4ad747d9489b68206028be30db7e99d277795e
 privacy/app-profiles/patches/packages-modules-permission/0001-permission-controller-clone-checks.patch
 privacy/app-profiles/patches/packages-modules-permission/0002-keep-photo-picker-on-slot-user.patch
 privacy/app-profiles/patches/packages-modules-permission/0003-no-photo-picker-start-in-a-bare-slot.patch
@@ -1023,7 +1023,7 @@ privacy/private-space/patches/packages-modules-StatsD/0004-serve-and-write-no-st
 privacy/compartments-profiles/patches/packages-modules-uwb/0001-refuse-uwb-ranging-for-persona.patch
 privacy/compartments-profiles/patches/packages-modules-uwb/0002-walk-attribution-chain.patch
 privacy/compartments-profiles/patches/packages-modules-uwb/0003-correct-persona-format-comment.patch
-# tree packages/modules/Wifi 30b66af36b02e6e2d8a299898d359f04206a33fa
+# tree packages/modules/Wifi b8b2758381d2ac9247c5a41148784548ba780494
 privacy/identity-surface/patches/packages-modules-wifi/0001-no-link-local-ipv6-from-mac.patch
 privacy/compartments-profiles/patches/packages-modules-wifi/0001-no-real-access-points-for-persona.patch
 privacy/compartments-profiles/patches/packages-modules-wifi/0002-persona-salt-without-string-format.patch
@@ -1089,7 +1089,7 @@ privacy/tripwire/patches/packages-providers-contactsprovider/0020-start-no-sync-
 privacy/tripwire/patches/packages-providers-contactsprovider/0021-ask-the-country-of-the-phone-for-the-profile.patch
 privacy/app-profiles/patches/packages-providers-contactsprovider/0002-answer-contacts-query-of-a-slot.patch
 privacy/app-profiles/patches/packages-providers-contactsprovider/0003-ask-the-scopes-of-the-profile.patch
-# tree packages/providers/MediaProvider d295140851878ca287dd332ffc4da56d221a5f2a
+# tree packages/providers/MediaProvider 61a445a8017c3987410584e7a4d73c32d293d6b1
 privacy/linkability/patches/packages-providers-mediaprovider/0001-hashed-media-store-version.patch
 privacy/app-profiles/patches/packages-providers-mediaprovider/0001-recognize-media-bind-mount.patch
 privacy/app-profiles/patches/packages-providers-mediaprovider/0002-slot-and-user-share-no-file.patch
@@ -1183,7 +1183,7 @@ credential/duress-unlock-decoy/patches/packages-services-telecomm/0002-decoy-cal
 credential/duress-unlock-decoy/patches/packages-services-telecomm/0003-log-unreadable-user-on-debug-only.patch
 credential/duress-unlock-decoy/patches/packages-services-telecomm/0004-name-telecom-decoy-hooks.patch
 credential/duress-unlock-decoy/patches/packages-services-telecomm/0005-build-type-where-no-debuggable-field.patch
-# tree packages/services/Telephony 2ede69b68157dc7011ec9f586f3c090dc8fa9494
+# tree packages/services/Telephony 0054dba29534ef303bede875e40f00149854f67d
 privacy/compartments-profiles/patches/packages-services-Telephony/0001-persona-gets-cells-of-its-place.patch
 privacy/compartments-profiles/patches/packages-services-Telephony/0002-persona-salt-without-string-format.patch
 privacy/compartments-profiles/patches/packages-services-Telephony/0003-keep-last-persona-table-on-read-error.patch
@@ -1199,7 +1199,7 @@ credential/duress-unlock-decoy/patches/packages-services-telephony/0004-name-uss
 privacy/compartments-profiles/patches/packages-services-Telephony/0011-keep-no-failed-data-read.patch
 privacy/compartments-profiles/patches/packages-services-Telephony/0012-correct-persona-format-comment.patch
 credential/duress-unlock-decoy/patches/packages-services-telephony/0005-treat-decoy-profiles-as-decoy.patch
-# tree system/core c6608e53b0a03d86d116444b4317c4e125ca8229
+# tree system/core 3aa0e2c058c5b8e7acfc780e2e7636cf9139c928
 credential/duress-unlock-dummy/patches/system-core/0001-create-duress-dummy-at-boot.patch
 privacy/private-space/patches/system-core/0001-tell-no-app-another-users-secure-id.patch
 # tree system/logging 6876a625af8e4a336777d404e3418c54262cdb30
@@ -1207,7 +1207,7 @@ privacy/private-space/patches/system-logging/0001-clear-lines-of-chosen-uids.pat
 privacy/private-space/patches/system-logging/0002-clear-lines-through-binder.patch
 privacy/private-space/patches/system-logging/0003-clear-own-lines-in-place.patch
 privacy/private-space/patches/system-logging/0004-share-the-lock-during-a-clear.patch
-# tree system/sepolicy 94b7233e4f8a52c6cfd96a891f271e6985e8541d
+# tree system/sepolicy 6fe278aec6c5198199ce6561e435a02f27698d37
 credential/duress-unlock-dummy/patches/system-sepolicy/0001-private-selinux-type-for-dummy-storage.patch
 datamap/patches/system-sepolicy/0001-service-type-and-app-domain.patch
 datamap/patches/system-sepolicy/0002-hide-service-from-system-and-traceur.patch
@@ -1235,7 +1235,7 @@ privacy/app-profiles/patches/system-vold/0001-bind-mount-per-slot-media.patch
 privacy/private-space/patches/system-vold/0001-retry-busy-files-after-50-ms.patch
 privacy/app-profiles/patches/system-vold/0002-clear-peer-mounts-on-parent-unmount.patch
 privacy/app-profiles/patches/system-vold/0003-forget-bind-path-on-failed-bind.patch
-# tree vendor/adevtool 4f57c15f011adc80a1f01f3f8e9b0818c45f293c
+# tree vendor/adevtool 059596c06ff5378eeea7f85d39d2a221c36be30a
 airpods/patches/vendor-adevtool/0001-ship-airpods-app-on-pixel.patch
 memory/zram-size/patches/vendor-adevtool/0001-zram-100-percent-of-ram.patch
 memory/cached-process-cap/patches/vendor-adevtool/0001-drop-pixel-overlay-cap.patch

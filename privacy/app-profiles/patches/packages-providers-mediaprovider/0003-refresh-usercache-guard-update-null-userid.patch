@@ -5,16 +5,16 @@ Subject: [PATCH] app-profiles: refresh UserCache on profile changes, guard
  updateInternal, fix NULL _user_id (AP-09, AP-24)
 
 ---
- .../providers/media/MediaProvider.java        |  5 +++
+ .../providers/media/MediaProvider.java        |  6 +++
  .../providers/media/util/UserCache.java       | 45 +++++++++++++++++--
  .../providers/media/util/UserSeparation.java  |  3 +-
- 3 files changed, 49 insertions(+), 4 deletions(-)
+ 3 files changed, 50 insertions(+), 4 deletions(-)
 
 diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
-index 5a2985d..4e025a8 100644
+index 38b143d..770aafd 100644
 --- a/src/com/android/providers/media/MediaProvider.java
 +++ b/src/com/android/providers/media/MediaProvider.java
-@@ -10382,6 +10382,8 @@ public class MediaProvider extends ContentProvider {
+@@ -10726,6 +10726,8 @@ public class MediaProvider extends ContentProvider {
                  throw new IllegalArgumentException("Changing ownership from " + beforePath + " to "
                          + probePath + " not allowed");
              } else {
@@ -23,16 +23,17 @@ index 5a2985d..4e025a8 100644
                  // Now that we've confirmed an actual movement is taking place,
                  // ensure we have a unique destination
                  initialValues.remove(MediaColumns.DATA);
-@@ -10405,6 +10407,8 @@ public class MediaProvider extends ContentProvider {
+@@ -10748,6 +10750,9 @@ public class MediaProvider extends ContentProvider {
+                     }
                  }
  
- 
++
 +                assertPathUserNotSeparated(beforePath);
 +                assertPathUserNotSeparated(afterPath);
                  checkIfPathAlreadyExists(helper, beforeVolume, afterPath);
  
-                 Logging.logIfLoggable(TAG, "Moving " + beforePath + " to " + afterPath,
-@@ -10432,6 +10436,7 @@ public class MediaProvider extends ContentProvider {
+                 if (new File(beforePath).isDirectory() && !isMovingDirectoryAllowed(beforePath)) {
+@@ -10780,6 +10785,7 @@ public class MediaProvider extends ContentProvider {
          }
  
          assertPrivatePathNotInValues(initialValues);

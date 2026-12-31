@@ -1976,3 +1976,16 @@ reason (REB-221), and a shell reads `cgroup.freeze` from the kernel (REB-177).
 Type check: no new error. Not read by a second reader, not run on a device. This hides the state from apps. A shell
 reads it from the cgroup files (REB-177), and the form of some dumps tells it too; that is not changed (REB-232, owner,
 2026-12-31).
+
+## Move to `2026122600` (2026-12-31, ADR-574)
+
+`0098`, `0102`, `0125`, `0147`, `0179`, `0205` and `0213` conflicted with upstream and are resolved by hand. The
+sections above name the tag they were written on.
+
+- Both lock branches of `DeviceUnlockedInteractor` lock through upstream's `markLocked()`, which also schedules the
+  new `KeyguardGc`.
+- `KeyguardStateCallbackInteractor` takes upstream's lock around its callbacks. A new callback gets the last report
+  that was sent, with its user and lock request, and gets none before the first one. Before the move it got a report
+  computed at registration.
+
+Not compiled, not run.

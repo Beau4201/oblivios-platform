@@ -15,7 +15,7 @@ Squash of former patches:
  3 files changed, 70 insertions(+), 26 deletions(-)
 
 diff --git a/core/res/res/values/config_ext.xml b/core/res/res/values/config_ext.xml
-index bd323af7a..f4455547f 100644
+index 667212d65..5c86d693d 100644
 --- a/core/res/res/values/config_ext.xml
 +++ b/core/res/res/values/config_ext.xml
 @@ -55,7 +55,7 @@
@@ -26,7 +26,7 @@ index bd323af7a..f4455547f 100644
 +    <bool name="setting_default_allow_clipboard_read">false</bool>
      <java-symbol type="bool" name="setting_default_allow_clipboard_read" />
  
- </resources>
+     <!-- Use the Qualcomm RIL tunnel for carrier modem settings and Wi-Fi call NR SA control. -->
 diff --git a/services/core/java/com/android/server/clipboard/ClipboardAccess.java b/services/core/java/com/android/server/clipboard/ClipboardAccess.java
 index e98788442..d2967eb63 100644
 --- a/services/core/java/com/android/server/clipboard/ClipboardAccess.java
