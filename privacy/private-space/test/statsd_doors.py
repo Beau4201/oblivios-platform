@@ -10,17 +10,19 @@ import sys
 # Entries that have to look at mEngBuild.
 GATED = (
     "dump handleShellCommand Startup informAllUidData informOnePackage getMetadata addConfiguration "
-    "addConfigurationFd addSubscription"
+    "addConfigurationFd addSubscription informOnePackageRemoved readLogs informDeviceShutdown Terminate "
+    "statsCompanionServiceDiedImpl getDataChecked querySql getRegisteredExperimentIds"
 ).split()
 
 OPEN = {
     "no data goes out": (
         "systemRunning statsCompanionReady bootCompleted informAnomalyAlarmFired informPollAlarmFired "
-        "informAlarmForSubscriberTriggeringFired informDeviceShutdown Terminate sayHiToStatsCompanion "
-        "allPullersFromBootRegistered updateProperties informOnePackageRemoved setLoggingControlEnabled"
+        "informAlarmForSubscriberTriggeringFired sayHiToStatsCompanion "
+        "allPullersFromBootRegistered updateProperties setLoggingControlEnabled"
     ),
+    "behind getDataChecked, which gives an empty report": "getData getDataFd",
     "needs a configuration or a subscription, and none can be added": (
-        "getData getDataFd getDataChecked querySql setDataFetchOperation removeDataFetchOperation "
+        "setDataFetchOperation removeDataFetchOperation "
         "setActiveConfigsChangedOperation removeActiveConfigsChangedOperation removeConfiguration "
         "setBroadcastSubscriber unsetBroadcastSubscriber setRestrictedMetricsChangedOperation "
         "removeRestrictedMetricsChangedOperation removeSubscription flushSubscription"
@@ -29,7 +31,6 @@ OPEN = {
         "registerPullAtomCallback registerNativePullAtomCallback unregisterPullAtomCallback "
         "unregisterNativePullAtomCallback"
     ),
-    "experiment ids, no uid and no package": "getRegisteredExperimentIds",
     "behind a gated entry": "addConfigurationChecked dumpStatsdStats dumpIncidentSection",
     "a test drives it, no production caller": "OnLogEvent",
 }

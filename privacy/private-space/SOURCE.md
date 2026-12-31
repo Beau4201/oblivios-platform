@@ -1284,4 +1284,5 @@ Battery and Safety Center work.
   restart of `system_server` write nothing.
 - `test/run-statsd-user-build.sh <packages/modules/StatsD> [finding]` compiles nine methods of `StatsService` against
   stubs and runs them as a `user` and as a `userdebug` build: 10 problems before the three patches, none after. The
-  rest of statsd is not compiled, and nothing runs on a device.
+  rest of statsd is not compiled, and nothing runs on a device. `test/statsd_doors.py` asks the gate of these methods
+  too: 8 problems with `0001` alone, none with `0004`.
