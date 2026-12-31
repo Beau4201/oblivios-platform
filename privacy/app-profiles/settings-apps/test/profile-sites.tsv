@@ -15,12 +15,9 @@ rule	takes the shown users or profiles from HiddenUsers
  Settings:privatespace/PrivateSpacePages.java	getShownProfiles
  Settings:users/AutoSyncDataPreferenceController.java	getShownProfiles
  Settings:users/AutoSyncPersonalDataPreferenceController.java	getShownProfiles
- Settings:wifi/WifiConfigController2.java	getShownUsers
- Settings:wifi/WifiEntryPreference.java	getShownUsers
  Settings:wifi/WifiUtils.java	getShownUsers
- Settings:wifi/details2/WifiDetailPreferenceController2.java	getShownUsers
-rule	counts the shown users; the other calls look for one type of profile, or for the parent of a user
- Settings:Utils.java	getAliveUsers getProfileIdsWithDisabled getProfiles*2 getShownUsers getUserProfiles*5 getUsers getUsersForUiDisplay
+rule	counts the shown users; the other calls look for one type of profile, for the parent of a user, or whether a user that the request names is a profile
+ Settings:Utils.java	getAliveUsers getProfileIdsWithDisabled*2 getProfiles*2 getShownUsers getUserProfiles*5 getUsers getUsersForUiDisplay
 rule	the title counts the shown profiles (AP-AUD-65), the list passes over a profile that hides, the index takes the work profile
  Settings:accounts/AccountPreferenceController.java	getProfiles*2 getShownProfiles
 rule	the menu for all users counts the shown users (AP-AUD-52, AP-AUD-58)
@@ -69,7 +66,7 @@ rule	asks for the lock of a shown user only; another one gives the general text 
  Settings:deviceinfo/StorageWizardMigrateConfirm.java	getUsers getUsersForUiDisplay
  Settings:deviceinfo/StorageWizardMoveConfirm.java	getUsers getUsersForUiDisplay
 rule	full users only
- Settings:users/AddUserFromSignInPreferenceController.java	getAliveUsers*2
+ Settings:users/RestrictionUtils.java	getAliveUsers
  Settings:users/UserSettings.java	getUsers getUsersForUiDisplay
 own	the maintainer of the Private Space looks for its own space
  Settings:privatespace/PrivateSpaceMaintainer.java	getProfiles
@@ -124,6 +121,8 @@ device	sizes of the storage: a row for full users only, and the size of a profil
  Settings:deviceinfo/storage/StorageAsyncLoader.java	getUsersForUiDisplay
  Settings:deviceinfo/storage/UserIconLoader.java	getUsersForUiDisplay
  SettingsLib:deviceinfo/StorageMeasurement.java	getUsersForUiDisplay
+device	answers only whether a supervised user has the restriction on adding users, and names nobody
+ SettingsLib:enterprise/ActionDisabledByAdminControllerFactory.java	getUserHandles
 unreachable	only on a phone with a device owner, which has no Private Space
  Settings:applications/AppLister.java	getProfiles
  Settings:enterprise/EnterpriseSetDefaultAppsListPreferenceController.java	getUserProfiles
@@ -137,7 +136,7 @@ unreachable	the bug report handler is off in the image
  Settings:bugreporthandler/BugReportHandlerPicker.java	getUserProfiles
  Settings:bugreporthandler/BugReportHandlerUtil.java	getProfiles
 unreachable	the service for assistants is off (config_device_state_app_functions_enabled), the other one needs READ_SYSTEM_PREFERENCES
- Settings:users/UserDetailsSettingsScreenApi.kt	aliveUsers getProfileIdsWithDisabled
+ Settings:users/UserDetailsSettingsScreenApi.kt	getProfileIdsWithDisabled getUsersForUiDisplay
 unreachable	no page shows it
  SettingsLib:location/RecentLocationApps.java	getPackagesForOps getUserProfiles
  SettingsLib:net/SummaryForAllUidLoader.java	querySummary

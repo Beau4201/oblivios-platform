@@ -148,7 +148,7 @@ them and found `AP-AUD-81` in `0037` and `AP-AUD-82` in `0038`; `0039` and `0040
   The result of the load still had that group (`AP-AUD-81`); `0039` repairs it.
 
 `settings-apps/test/profile-sites.tsv` holds every file that asks for profiles, for all users or for what all users did, each with a
-decision and its reason: 115 files. `profile_sites.py` compares it with the source, so a new place in a later AOSP fails until somebody
+decision and its reason: 113 files. `profile_sites.py` compares it with the source, so a new place in a later AOSP fails until somebody
 has decided it. It finds a place by the name of the call and knows no other way to a user: a new kind of question needs a line in `CALLS`.
 
 `0038` (`AP-AUD-77`) closes a page of Settings that was on the screen while the Private Space was open, at the lock or when the page
