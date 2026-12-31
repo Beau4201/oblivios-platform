@@ -4,6 +4,7 @@
 An authorized switch freezes or thaws every process of the owner at once, and a compaction, a writeback of its memory
 and a prefetch follow. So each writer in the classes of the freezer (log, event, atom, trace) stands in a block that a
 user build never enters, or ALLOWED names it with the reason. A writer that is added later is neither, and is listed.
+The same holds for what a dump, a report or a trace of the activity manager writes of that state (REB-219).
 
 Usage: freezer_sinks.py <frameworks/base with the patches>
 switch_traces.py calls sinks() and gives its lines their finding.
@@ -63,6 +64,66 @@ def statement(text, code, at):
     return text[at:]
 
 
+# A dump, a report or a trace of the activity manager that writes what is or was frozen or compacted (REB-219).
+OUTPUT = re.compile(r"\b(?:(?:pw|ipw|proto|os|info|sb)\.(?:print\w*|write|append)|Slogf?\.[a-z]\w*|Log\.[a-z]\w*"
+                    r"|(?:Perfetto)?Trace\.[a-z]\w*|EventLog(?:Tags)?\.write\w*|\w*StatsLog\.write\w*"
+                    r"|mCompactStatsManager\.dump)\s*\(")
+# The Binder calls that answer the state to a shell.
+ASKED = ["public boolean isProcessFrozen(int pid)", "public @NonNull int[] getUidFrozenState("]
+STATE = re.compile(r"[Ff]rozen|FROZEN|UNFREEZE_REASON|PendingCompact|mLastCompact|PendingFreeze|FreezeUnfreezeTime"
+                   r"|mCompactStatsManager\.dump")
+# A method that a user build leaves before it writes.
+LEFT = re.compile(r"\bif \((?:[^\n&]*\|\| )?!Build\.IS_DEBUGGABLE(?: \|\|[^\n&]*)?\) \{\s*return\b")
+ALLOWED_DUMPS = {
+    '"Package is frozen;"': "a package that is frozen for an install, no process",
+    "for the process lifetime or": "the help text of the shell",
+    "isfrozen <PROCESS>": "the help text of the shell",
+    "Print the frozen status": "the help text of the shell",
+    'frozen ? "true" : "false"': "am isfrozen, checked below",
+}
+
+
+def dumps(root):
+    """(path, place, text of the file, statement) of each place that writes the state on a user build."""
+    for needed in ["ProcessStateDataSource.java", "ActivityManagerShellCommand.java", "ProcessErrorStateRecord.java",
+                   "ProcessCachedOptimizerRecord.java"]:
+        if not (root / AM / needed).is_file():
+            sys.exit(f"not a whole tree: no {needed}")
+    found = 0
+    for path in sorted((root / AM).glob("*.java")):
+        text = path.read_text()
+        code = blank(text)
+        for sink in OUTPUT.finditer(code):
+            made = text[sink.start():code.find(";", sink.start())]
+            if not STATE.search(made):
+                continue
+            found += 1
+            method = max(code.rfind("\n    }\n", 0, sink.start()), 0)
+            if (any(NEVER_ON_USER.search(b) for b in blocks(code, sink.start()))
+                    or LEFT.search(code[method:sink.start()]) or "Build.IS_DEBUGGABLE &&" in made
+                    or any(a in made for a in ALLOWED_DUMPS)):
+                continue
+            yield str(path.relative_to(root)), sink.start(), text, " ".join(made.split())[:110]
+    if found < 20:
+        sys.exit(f"only {found} places found: correct STATE")
+    # `am isfrozen` answers from the kernel: the answer for a quiesced user is that of a running process.
+    name = AM + "ActivityManagerShellCommand.java"
+    text = (root / name).read_text()
+    at = text.find("Process.isProcessFrozen(")
+    if at < 0:
+        sys.exit(f"{name}: no isfrozen: correct the check")
+    if "isQuiesced(" not in text[at:text.find(";", at)]:
+        yield name, at, text, "am isfrozen answers for a quiesced user"
+    name = AM + "ActivityManagerService.java"
+    text = (root / name).read_text()
+    for head in ASKED:
+        at = text.find(head)
+        if at < 0:
+            sys.exit(f"{name}: no {head}: correct ASKED")
+        if "SHELL_UID" not in text[at:text.find("\n    }\n", at)]:
+            yield name, at, text, f"a shell is answered by {head}"
+
+
 def sinks(root):
     """(path, place, text of the file, statement) of each writer that a user build reaches and nobody decided."""
     used, count = set(), 0
@@ -98,7 +159,8 @@ def sinks(root):
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit(__doc__)
+    root = Path(sys.argv[1])
     listed = [f"{name.split('/')[-1]}:{text.count(chr(10), 0, at) + 1}: {what}"
-              for name, at, text, what in sinks(Path(sys.argv[1]))]
+              for name, at, text, what in [*sinks(root), *dumps(root)]]
     print("\n".join([*listed, f"{len(listed)} writers of the freezer reach a user build"]))
     sys.exit(1 if listed else 0)

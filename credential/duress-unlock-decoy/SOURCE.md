@@ -1952,5 +1952,15 @@ before the squashes and use its patch numbers.
   are written on debuggable builds only. Test `test/freezer_sinks.py <frameworks/base>`. `test/switch_traces.py` still
   lists the older set of freezer writers.
 
-Type check: no new error. Not read by a second reader, not run on a device. `dumpsys activity` still lists recent
-compactions and frozen processes (REB-219, open).
+Type check: no new error. Not read by a second reader, not run on a device.
+
+## `0248` and `0249`: no freeze state for a shell on user builds (REB-219)
+
+- `0248`: the dumps of the activity manager, the error and dropbox report, the freezer snapshot of perfetto and
+  `am isfrozen` for the quiesced user write no freeze or compaction state on a user build.
+- `0249`: `isProcessFrozen` and `getUidFrozenState` answer a shell "not frozen" on a user build.
+- Test `test/freezer_sinks.py <frameworks/base>`: 25 places on the code without the two patches, none with them.
+
+Type check: no new error. Not read by a second reader, not run on a device. Open: a `meminfo` of a frozen process still
+holds the summary only, a registered frozen-state listener is told of a later change, an exit record keeps a freezer
+reason (REB-221), and whether a shell reads `cgroup.freeze` from the kernel is not read `[assumption]`.
