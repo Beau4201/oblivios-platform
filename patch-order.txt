@@ -16,7 +16,7 @@ privacy/private-space/patches/build-release/0001-switch-off-universal-clipboard.
 privacy/tripwire/patches/build-release/0002-switch-off-the-list-of-deleted-files.patch
 # tree device/generic/goldfish 692bbdadf73710f1d0822040b36afe89ae28580d
 branding/boot/patches/device-generic-goldfish/0001-install-boot-animation-in-emulator.patch
-# tree frameworks/base 991d2ee8f2ec6168d984fa1c5b07e2a9c91c84d1
+# tree frameworks/base c7b11bd940ac27427c7e2f6886f52c057e82815b
 credential/duress-unlock-dummy/patches/frameworks-base/0001-hardware-dummy-cost-credential-check.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0001-decoy-user-type-and-routing.patch
 airpods/patches/frameworks-base/0001-multi-toggle-labels-inside-buttons.patch
@@ -663,6 +663,33 @@ credential/duress-unlock-decoy/patches/frameworks-base/0231-take-every-grant-at-
 credential/duress-unlock-decoy/patches/frameworks-base/0232-authorize-no-switch-across-a-lock.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0233-tell-a-lock-outside-the-redeem-lock.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0234-report-nobody-present-after-a-lock.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0235-keep-a-duress-unlock-cut-off.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0236-treat-decoy-profiles-as-decoy.patch
+privacy/private-space/patches/frameworks-base/0145-ask-about-a-space-at-a-package-failure.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0237-end-a-late-duress-hint.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0238-mint-the-hint-while-its-route-waits.patch
+privacy/private-space/patches/frameworks-base/0146-name-no-package-in-a-failed-install-statistic.patch
+privacy/private-space/patches/frameworks-base/0147-ask-every-space-for-a-failed-uninstall-for-all.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0239-begin-no-exit-after-a-seen-lock.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0240-date-the-lock-before-the-next-check.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0241-name-no-frozen-process-on-user-builds.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0242-trace-no-freeze-on-user-builds.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0243-ask-the-shells-room-under-the-creation-lock.patch
+privacy/private-space/patches/frameworks-base/0148-report-a-split-delete-as-a-delete-for-all.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0244-refuse-an-exit-in-one-step-with-a-lock.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0245-write-freeze-atom-on-debug-only.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0246-write-writeback-traces-on-debug-only.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0247-write-compaction-events-on-debug-only.patch
+privacy/private-space/patches/frameworks-base/0149-keep-the-space-answer-after-removal.patch
+privacy/private-space/patches/frameworks-base/0150-write-no-space-install-session.patch
+privacy/private-space/patches/frameworks-base/0151-gate-package-statistics-of-a-space.patch
+privacy/private-space/patches/frameworks-base/0152-log-no-process-start-of-a-space.patch
+privacy/private-space/patches/frameworks-base/0153-keep-space-packages-out-of-uiderrors.patch
+privacy/private-space/patches/frameworks-base/0154-write-no-hibernation-of-a-space.patch
+privacy/private-space/patches/frameworks-base/0155-pull-no-statistic-per-space.patch
+privacy/private-space/patches/frameworks-base/0156-write-no-cross-profile-event-of-a-space.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0248-write-no-freeze-state-in-dumps.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0249-tell-a-shell-of-no-freeze.patch
 # tree frameworks/libs/systemui 4d87dc78c7eef6b2b0cae3dcfbb4a1a0e27421db
 privacy/app-profiles/patches/frameworks-libs-systemui/0001-profile-badge-in-icon-loader.patch
 privacy/app-profiles/patches/frameworks-libs-systemui/0002-harden-badge-provider-bounds-and-cache.patch
@@ -682,7 +709,7 @@ privacy/compartments-profiles/patches/frameworks-native/0011-name-line-limit-con
 privacy/compartments-profiles/patches/frameworks-native/0013-read-mode-table-before-lock.patch
 privacy/compartments-profiles/patches/frameworks-native/0014-read-no-mode-file-while-sending.patch
 privacy/compartments-profiles/patches/frameworks-native/0015-name-what-enable-sends.patch
-# tree frameworks/opt/telephony d81dab020eef5a735ee1e8ecdfc8021175d70758
+# tree frameworks/opt/telephony 430a8d359ab84c283c85c8f2c3be2b5791a15403
 credential/duress-unlock-decoy/patches/frameworks-opt-telephony/0001-keep-owner-messages-and-sim-from-decoy.patch
 credential/duress-unlock-decoy/patches/frameworks-opt-telephony/0002-unreadable-user-is-decoy-for-messages.patch
 privacy/app-profiles/patches/frameworks-opt-telephony/0001-keep-owner-messages-from-a-slot.patch
@@ -690,6 +717,7 @@ privacy/app-profiles/patches/frameworks-opt-telephony/0002-no-token-text-while-s
 privacy/app-profiles/patches/frameworks-opt-telephony/0003-keep-sms-tokens-apart-per-user.patch
 privacy/app-profiles/patches/frameworks-opt-telephony/0004-send-no-time-out-to-an-sms-off-slot.patch
 privacy/app-profiles/patches/frameworks-opt-telephony/0005-drop-requests-nobody-can-answer.patch
+credential/duress-unlock-decoy/patches/frameworks-opt-telephony/0003-treat-decoy-profiles-as-decoy.patch
 # tree packages/apps/DeskClock 70d101229f441b016c362ff98844dd6779bed988
 credential/duress-unlock-decoy/patches/packages-apps-deskclock/0001-let-system-write-clock-alarms.patch
 credential/duress-unlock-decoy/patches/packages-apps-deskclock/0002-clock-provider-stays-unexported.patch
@@ -725,7 +753,7 @@ privacy/app-profiles/patches/packages-apps-launcher3/0007-profiles-in-app-drawer
 privacy/private-space/patches/packages-apps-Launcher3/0015-withhold-in-the-new-taskbar-containers.patch
 # tree packages/apps/Multiuser 0db62ef45afa141919aed33cab9a0a5cb5949e7f
 credential/duress-unlock-decoy/patches/packages-apps-multiuser/0001-hide-real-user-from-multiuser-widget.patch
-# tree packages/apps/Settings 64b7c16cd89ad0c3437ffb78772a3f72e624cadd
+# tree packages/apps/Settings 618378f7f432b93a87818c3e8359081659940cf8
 credential/duress-unlock-decoy/patches/packages-apps-settings/0001-hide-real-user-in-settings.patch
 airpods/patches/packages-apps-settings/0001-multi-toggle-labels-opt-in.patch
 credential/duress-unlock-decoy/patches/packages-apps-settings/0002-duress-setup-flow-and-screens.patch
@@ -874,6 +902,8 @@ privacy/app-profiles/patches/packages-apps-settings/0042-add-page-that-opens-set
 privacy/app-profiles/patches/packages-apps-settings/0043-let-owner-turn-sms-on-for-a-profile.patch
 credential/duress-unlock-decoy/patches/packages-apps-settings/0077-take-a-country-with-content-for-decoy.patch
 credential/duress-unlock-decoy/patches/packages-apps-settings/0078-refuse-equal-second-factor-and-decoy-pins.patch
+credential/duress-unlock-decoy/patches/packages-apps-settings/0079-treat-decoy-profiles-as-decoy.patch
+credential/duress-unlock-decoy/patches/packages-apps-settings/0080-count-the-decoys-own-profiles.patch
 # tree packages/apps/Updater 709c0e44fe99d282f18b7faf8a6a6cc0dc9add05
 release/ota-server-url/patches/packages-apps-updater/0001-point-updater-at-private-ota-server.patch
 # tree packages/inputmethods/LatinIME ae176704678dc51f2f7bb7f0f87d22d32c405e78
@@ -886,7 +916,7 @@ keyboard/autofill-chips/patches/packages-inputmethods-latinime/0003-chips-take-s
 credential/duress-unlock-decoy/patches/packages-modules-appsearch/0001-indexer-jobs-not-persisted.patch
 credential/duress-unlock-decoy/patches/packages-modules-appsearch/0002-persist-no-index-job-of-a-decoy.patch
 credential/duress-unlock-decoy/patches/packages-modules-appsearch/0003-persist-no-index-job-of-a-removed-user.patch
-# tree packages/modules/Bluetooth 031becec318d33f1e6dd0ea3dfcc3148d9161309
+# tree packages/modules/Bluetooth 085d7381d1bf4e3c4f664a086f43e3e3fc6c4223
 airpods/patches/packages-modules-bluetooth/0001-scope-device-id-to-registered-peers.patch
 airpods/patches/packages-modules-bluetooth/0002-set-airpods-metadata-api.patch
 airpods/patches/packages-modules-bluetooth/0003-set-airpods-audio-route-api.patch
@@ -928,6 +958,10 @@ airpods/patches/packages-modules-bluetooth/0022-let-a-choice-stand-when-another-
 airpods/patches/packages-modules-bluetooth/0023-give-each-selection-its-own-mark.patch
 airpods/patches/packages-modules-bluetooth/0024-keep-the-gate-closed-during-a-selection.patch
 airpods/patches/packages-modules-bluetooth/0025-test-what-ends-a-selection.patch
+airpods/patches/packages-modules-bluetooth/0026-mark-another-choice-in-one-step.patch
+airpods/patches/packages-modules-bluetooth/0027-end-only-after-the-last-choice.patch
+airpods/patches/packages-modules-bluetooth/0028-say-what-the-route-lock-holds.patch
+airpods/patches/packages-modules-bluetooth/0029-select-no-device-under-call-locks.patch
 # tree packages/modules/Connectivity ffec3c7ca969a2b6f8be4dc11bfb37e861370547
 privacy/linkability/patches/packages-modules-connectivity/0001-refuse-loopback-between-apps-of-one-user.patch
 privacy/exit/patches/packages-modules-connectivity/0001-allow-oem-network-preference-on-phones.patch
@@ -1132,18 +1166,19 @@ privacy/tripwire/patches/packages-providers-telephonyprovider/0006-tell-the-syst
 privacy/tripwire/patches/packages-providers-telephonyprovider/0007-put-the-door-before-the-messages.patch
 privacy/tripwire/patches/packages-providers-telephonyprovider/0008-serve-the-app-for-messages-without-read-sms.patch
 privacy/tripwire/patches/packages-providers-telephonyprovider/0009-leave-what-waits-for-the-owner-alone.patch
-# tree packages/services/Mms ba4238123168c8f0794d9ff0b2465b5ed0beebf7
+# tree packages/services/Mms 725509b835eea22683403c6ecb9a713ef5c7e1d9
 credential/duress-unlock-decoy/patches/packages-services-mms/0001-keep-decoy-out-of-owner-mms.patch
 credential/duress-unlock-decoy/patches/packages-services-mms/0002-mms-download-tells-no-owner-app.patch
 credential/duress-unlock-decoy/patches/packages-services-mms/0003-keep-decoy-mms-out-of-owner-outbox.patch
 credential/duress-unlock-decoy/patches/packages-services-mms/0004-ask-no-upgrade-for-a-decoy-mms.patch
+credential/duress-unlock-decoy/patches/packages-services-mms/0005-treat-decoy-profiles-as-decoy.patch
 # tree packages/services/Telecomm 220ffe8bb31ae68a8739c503e0225c5f1a0aba10
 credential/duress-unlock-decoy/patches/packages-services-telecomm/0001-registrar-skips-identical-rewrite.patch
 credential/duress-unlock-decoy/patches/packages-services-telecomm/0002-decoy-calls-stay-in-own-log.patch
 credential/duress-unlock-decoy/patches/packages-services-telecomm/0003-log-unreadable-user-on-debug-only.patch
 credential/duress-unlock-decoy/patches/packages-services-telecomm/0004-name-telecom-decoy-hooks.patch
 credential/duress-unlock-decoy/patches/packages-services-telecomm/0005-build-type-where-no-debuggable-field.patch
-# tree packages/services/Telephony 31efdc650b1104af99dbcf8f7c6f776601857191
+# tree packages/services/Telephony 2ede69b68157dc7011ec9f586f3c090dc8fa9494
 privacy/compartments-profiles/patches/packages-services-Telephony/0001-persona-gets-cells-of-its-place.patch
 privacy/compartments-profiles/patches/packages-services-Telephony/0002-persona-salt-without-string-format.patch
 privacy/compartments-profiles/patches/packages-services-Telephony/0003-keep-last-persona-table-on-read-error.patch
@@ -1158,6 +1193,7 @@ credential/duress-unlock-decoy/patches/packages-services-telephony/0001-no-ussd-
 credential/duress-unlock-decoy/patches/packages-services-telephony/0004-name-ussd-decoy-hook.patch
 privacy/compartments-profiles/patches/packages-services-Telephony/0011-keep-no-failed-data-read.patch
 privacy/compartments-profiles/patches/packages-services-Telephony/0012-correct-persona-format-comment.patch
+credential/duress-unlock-decoy/patches/packages-services-telephony/0005-treat-decoy-profiles-as-decoy.patch
 # tree system/core c6608e53b0a03d86d116444b4317c4e125ca8229
 credential/duress-unlock-dummy/patches/system-core/0001-create-duress-dummy-at-boot.patch
 privacy/private-space/patches/system-core/0001-tell-no-app-another-users-secure-id.patch
