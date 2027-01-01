@@ -1,0 +1,31 @@
+From a7dd3be9d554048e2d7c3b0607ef1cec327558db Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 1 Jan 2027 18:34:55 +0100
+Subject: [PATCH] fix(private-space): hide the cleanup delay by annotation
+
+GrapheneOS 2026122600 refuses the javadoc hide tag in an API surface, so the API check of ART failed.
+
+Consumers: the value and the name of the constant are unchanged; the manager and its test read it.
+Same pattern: no other hide tag is added in art; the API check of frameworks/base named none of the tags left there.
+---
+ .../java/com/android/server/art/DexUseManagerLocal.java        | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java b/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java
+index b4f70af..5bb6c7d 100644
+--- a/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java
++++ b/libartservice/service/java/com/android/server/art/DexUseManagerLocal.java
+@@ -123,9 +123,8 @@ public class DexUseManagerLocal {
+     /**
+      * ObliviOS (ADR-462): the wait between the removal of a user, or a boot, and the cleanup of
+      * the records.
+-     *
+-     * @hide
+      */
++    @Hide
+     @VisibleForTesting public static final long USER_REMOVAL_CLEANUP_DELAY_MS = 30_000;
+ 
+     /**
+-- 
+2.47.3
+

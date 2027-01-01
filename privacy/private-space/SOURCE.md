@@ -1299,3 +1299,6 @@ new dialog asks about the apps of its own user and an app waits for its answer, 
 (`RequestAccessViewModel` takes `Process.myUserHandle()`). `javac` of the whole `PermissionController-lib` on the build
 tree ends 0 with the changed file. Not landed and not run on a device. `test/NamesOfTheLockedSpaceTest.kt` imports the new
 package and does not compile against a tree of an older tag; it was not run.
+
+`art` `0003` hides `USER_REMOVAL_CLEANUP_DELAY_MS` of `DexUseManagerLocal` with `@Hide`, as upstream does for the other
+constants of that file; the API check of ART refused the javadoc tag. Not compiled, not landed.
