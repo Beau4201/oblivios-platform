@@ -16,7 +16,7 @@ privacy/private-space/patches/build-release/0001-switch-off-universal-clipboard.
 privacy/tripwire/patches/build-release/0002-switch-off-the-list-of-deleted-files.patch
 # tree device/generic/goldfish 692bbdadf73710f1d0822040b36afe89ae28580d
 branding/boot/patches/device-generic-goldfish/0001-install-boot-animation-in-emulator.patch
-# tree frameworks/base b197b7f8364e161b328cebf17d36092b7a4a7f30
+# tree frameworks/base 51bfc8ebe3333bfa197c61b61689f8bb540e3325
 credential/duress-unlock-dummy/patches/frameworks-base/0001-hardware-dummy-cost-credential-check.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0001-decoy-user-type-and-routing.patch
 airpods/patches/frameworks-base/0001-multi-toggle-labels-inside-buttons.patch
@@ -691,6 +691,14 @@ privacy/private-space/patches/frameworks-base/0156-write-no-cross-profile-event-
 credential/duress-unlock-decoy/patches/frameworks-base/0248-write-no-freeze-state-in-dumps.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0249-tell-a-shell-of-no-freeze.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0250-tell-no-app-of-a-freeze.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0251-hide-added-apis-with-the-annotation.patch
+privacy/app-profiles/patches/frameworks-base/0101-hide-added-apis-with-the-annotation.patch
+privacy/private-space/patches/frameworks-base/0157-hide-added-apis-with-the-annotation.patch
+physical/grab-detection/patches/frameworks-base/0003-hide-added-settings-with-the-annotation.patch
+privacy/tripwire/patches/frameworks-base/0070-hide-provider-door-with-the-annotation.patch
+privacy/compartments-profiles/patches/frameworks-base/0074-hide-added-method-with-the-annotation.patch
+privacy/private-space/patches/frameworks-base/0158-pass-pcc-flag-to-app-op-entry-check.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0252-read-window-owner-through-getuid.patch
 # tree frameworks/libs/systemui 4d87dc78c7eef6b2b0cae3dcfbb4a1a0e27421db
 privacy/app-profiles/patches/frameworks-libs-systemui/0001-profile-badge-in-icon-loader.patch
 privacy/app-profiles/patches/frameworks-libs-systemui/0002-harden-badge-provider-bounds-and-cache.patch
@@ -754,7 +762,7 @@ privacy/app-profiles/patches/packages-apps-launcher3/0007-profiles-in-app-drawer
 privacy/private-space/patches/packages-apps-Launcher3/0015-withhold-in-the-new-taskbar-containers.patch
 # tree packages/apps/Multiuser 0db62ef45afa141919aed33cab9a0a5cb5949e7f
 credential/duress-unlock-decoy/patches/packages-apps-multiuser/0001-hide-real-user-from-multiuser-widget.patch
-# tree packages/apps/Settings 261d8a08795bfe33cfabcf762f0e2db099541fd5
+# tree packages/apps/Settings ffa12cf13b2383e55362763bee0348ebece59336
 credential/duress-unlock-decoy/patches/packages-apps-settings/0001-hide-real-user-in-settings.patch
 airpods/patches/packages-apps-settings/0001-multi-toggle-labels-opt-in.patch
 credential/duress-unlock-decoy/patches/packages-apps-settings/0002-duress-setup-flow-and-screens.patch
@@ -905,6 +913,7 @@ credential/duress-unlock-decoy/patches/packages-apps-settings/0077-take-a-countr
 credential/duress-unlock-decoy/patches/packages-apps-settings/0078-refuse-equal-second-factor-and-decoy-pins.patch
 credential/duress-unlock-decoy/patches/packages-apps-settings/0079-treat-decoy-profiles-as-decoy.patch
 credential/duress-unlock-decoy/patches/packages-apps-settings/0080-count-the-decoys-own-profiles.patch
+credential/duress-unlock-decoy/patches/packages-apps-settings/0081-keep-credential-through-custom-instance.patch
 # tree packages/apps/Updater f4364d9d22eb894213731be71056caa27ab2f040
 release/ota-server-url/patches/packages-apps-updater/0001-point-updater-at-private-ota-server.patch
 # tree packages/inputmethods/LatinIME ae176704678dc51f2f7bb7f0f87d22d32c405e78
@@ -917,7 +926,7 @@ keyboard/autofill-chips/patches/packages-inputmethods-latinime/0003-chips-take-s
 credential/duress-unlock-decoy/patches/packages-modules-appsearch/0001-indexer-jobs-not-persisted.patch
 credential/duress-unlock-decoy/patches/packages-modules-appsearch/0002-persist-no-index-job-of-a-decoy.patch
 credential/duress-unlock-decoy/patches/packages-modules-appsearch/0003-persist-no-index-job-of-a-removed-user.patch
-# tree packages/modules/Bluetooth 1b68b6b89eccf66da17a1d54fcce442b2c3a4724
+# tree packages/modules/Bluetooth 41d7ef89865fb68b3e40c296972ca5e946ad5154
 airpods/patches/packages-modules-bluetooth/0001-scope-device-id-to-registered-peers.patch
 airpods/patches/packages-modules-bluetooth/0002-set-airpods-metadata-api.patch
 airpods/patches/packages-modules-bluetooth/0003-set-airpods-audio-route-api.patch
@@ -964,6 +973,7 @@ airpods/patches/packages-modules-bluetooth/0027-end-only-after-the-last-choice.p
 airpods/patches/packages-modules-bluetooth/0028-say-what-the-route-lock-holds.patch
 airpods/patches/packages-modules-bluetooth/0029-select-no-device-under-call-locks.patch
 airpods/patches/packages-modules-bluetooth/0030-select-no-device-for-a-refused-accept.patch
+airpods/patches/packages-modules-bluetooth/0031-write-alias-to-the-stack-again.patch
 # tree packages/modules/Connectivity ffec3c7ca969a2b6f8be4dc11bfb37e861370547
 privacy/linkability/patches/packages-modules-connectivity/0001-refuse-loopback-between-apps-of-one-user.patch
 privacy/exit/patches/packages-modules-connectivity/0001-allow-oem-network-preference-on-phones.patch
@@ -987,7 +997,7 @@ privacy/exit/patches/packages-modules-DnsResolver/0004-read-mask-list-at-install
 privacy/exit/patches/packages-modules-DnsResolver/0005-mask-odd-labels.patch
 privacy/exit/patches/packages-modules-DnsResolver/0006-mask-dotted-labels.patch
 privacy/private-space/patches/packages-modules-DnsResolver/0004-end-the-request-of-a-refused-answer.patch
-# tree packages/modules/Permission db4ad747d9489b68206028be30db7e99d277795e
+# tree packages/modules/Permission 0508bf5a34008a056d2bbf56a4bea8a5ea8a709b
 privacy/app-profiles/patches/packages-modules-permission/0001-permission-controller-clone-checks.patch
 privacy/app-profiles/patches/packages-modules-permission/0002-keep-photo-picker-on-slot-user.patch
 privacy/app-profiles/patches/packages-modules-permission/0003-no-photo-picker-start-in-a-bare-slot.patch
@@ -1014,6 +1024,7 @@ privacy/private-space/patches/packages-modules-permission/0019-answer-in-the-rol
 privacy/private-space/patches/packages-modules-permission/0020-no-context-of-a-user-seen-before.patch
 privacy/private-space/patches/packages-modules-permission/0021-store-no-notice-of-a-removed-user.patch
 privacy/private-space/patches/packages-modules-permission/0022-show-no-removed-user.patch
+privacy/private-space/patches/packages-modules-permission/0023-mark-unused-context-of-log.patch
 # tree packages/modules/StatsD abc13ad5a68c36dbd1a3815985ca2583dd21c01a
 privacy/private-space/patches/packages-modules-StatsD/0001-hand-out-no-statsd-data-on-user-builds.patch
 privacy/private-space/patches/packages-modules-StatsD/0002-note-no-removed-package.patch

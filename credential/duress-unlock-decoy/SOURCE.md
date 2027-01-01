@@ -1982,6 +1982,12 @@ reads it from the cgroup files (REB-177), and the form of some dumps tells it to
 `0098`, `0102`, `0125`, `0147`, `0179`, `0205` and `0213` conflicted with upstream and are resolved by hand. The
 sections above name the tag they were written on.
 
+The first compile of the moved patches (`lynx`, 2027-01-01) failed on upstream changes that no conflict showed.
+`frameworks-base` `0251` uses `@Hide` where upstream's API check refuses the javadoc tag; `0252` reads the uid of a
+window with `getUid`, as `mOwnerUid` is gone; `packages-apps-settings` `0081` keeps the credential over a configuration
+change through the custom pair, as the activity is a `FragmentActivity` now. The fixes of that compile, here and in the
+packages that name `2027-01-01`, are on the server branches `oblivios-2026122600`; not compiled yet.
+
 - Both lock branches of `DeviceUnlockedInteractor` lock through upstream's `markLocked()`, which also schedules the
   new `KeyguardGc`.
 - `KeyguardStateCallbackInteractor` takes upstream's lock around its callbacks. A new callback gets the last report

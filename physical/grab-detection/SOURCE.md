@@ -98,3 +98,7 @@ The blob id of each of the 12 touched files (9 in `frameworks/base`, 3 in `packa
 - Fixture `tests/utils/.../BouncerMessageInteractorKosmos.kt` lacked `globalSettings`; `0008` adds it from `Kosmos.fakeGlobalSettings` (same import as `BouncerRepositoryKosmos.kt`). Read against the constructor in the live source and the blob id equals the worktree's; the SystemUI tests were not compiled, so the fix is unproven by a build.
 - Depends on the flag `revamped_bouncer_messages` being on in the release configuration of the build; with the legacy bouncer messages the grab text does not show.
 - The review dispositions and the rulings taken during execution are in the plan's execution record (not committed), summarised in the session report.
+
+## Move to `2026122600`: the API check (2027-01-01)
+
+`frameworks-base` `0003` uses `@Hide` for the added settings, as upstream's API check refuses the javadoc tag.

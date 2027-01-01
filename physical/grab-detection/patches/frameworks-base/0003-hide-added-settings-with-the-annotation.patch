@@ -1,0 +1,96 @@
+From 9a0d502d63673f0c3955d67836c7529670ca65f8 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 1 Jan 2027 07:31:42 +0100
+Subject: [PATCH] fix(grab): hide the added settings with @Hide
+
+Upstream 2026122600 hides an API with @Hide and refuses the javadoc tag in the API check.
+
+Consumers: the API check only; no runtime change.
+Same pattern: this build flagged no other @hide line of this package.
+---
+ core/java/android/provider/Settings.java | 20 ++++++++++----------
+ 1 file changed, 10 insertions(+), 10 deletions(-)
+
+diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
+index f3581a4..85ba025 100644
+--- a/core/java/android/provider/Settings.java
++++ b/core/java/android/provider/Settings.java
+@@ -14472,65 +14472,65 @@ public final class Settings {
+ 
+         /**
+          * 0 off, 1 shadow (log only), 2 active
+-         * @hide
+          */
++        @Hide
+         public static final String GRAB_DETECTION_MODE = "grab_detection_mode";
+ 
+         /**
+          * Deviation of the acceleration from gravity that counts as a pull, in 0.1 m/s^2
+-         * @hide
+          */
++        @Hide
+         public static final String GRAB_PEAK_DMS2 = "grab_peak_dms2";
+ 
+         /**
+          * The screen must have been touched at most this long before the pull
+-         * @hide
+          */
++        @Hide
+         public static final String GRAB_TOUCH_WINDOW_MS = "grab_touch_window_ms";
+ 
+         /**
+          * The touch must end within this long before or after the pull
+-         * @hide
+          */
++        @Hide
+         public static final String GRAB_TOUCH_LOSS_MS = "grab_touch_loss_ms";
+ 
+         /**
+          * Time after the pull that is not measured
+-         * @hide
+          */
++        @Hide
+         public static final String GRAB_SETTLE_MS = "grab_settle_ms";
+ 
+         /**
+          * Length of the window in which the movement after the pull is measured
+-         * @hide
+          */
++        @Hide
+         public static final String GRAB_SUSTAIN_MS = "grab_sustain_ms";
+ 
+         /**
+          * Mean deviation in that window that counts as continued movement, in 0.1 m/s^2
+-         * @hide
+          */
++        @Hide
+         public static final String GRAB_SUSTAIN_ENERGY_DMS2 = "grab_sustain_energy_dms2";
+ 
+         /**
+          * Deviation of the acceleration from gravity that locks the phone at once, with or without
+          * touch and whatever the phone does afterwards, in 0.1 m/s^2; 0 turns it off
+-         * @hide
+          */
++        @Hide
+         public static final String GRAB_IMPACT_PEAK_DMS2 = "grab_impact_peak_dms2";
+ 
+         /**
+          * How strict the impact route is: 0 locks on every hard impact, 1 (default) does not lock
+          * on an impact after a short free fall (a set-down) and does after none or a long one, 2 is
+          * 1 with twice the impact peak
+-         * @hide
+          */
++        @Hide
+         public static final String GRAB_IMPACT_LEVEL = "grab_impact_level";
+ 
+         /**
+          * 1 from a grab lock until the next unlock; read by the message above the PIN entry
+-         * @hide
+          */
++        @Hide
+         public static final String GRAB_DETECTION_TRIGGERED = "grab_detection_triggered";
+ 
+         @Hide
+-- 
+2.47.3
+

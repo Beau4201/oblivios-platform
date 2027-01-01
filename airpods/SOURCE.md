@@ -489,3 +489,9 @@ left, because `ActiveDeviceManager` calls back into call control under its own l
 The selection after the locks follows the judgment of the request: an accept or an originate that is refused selects
 nothing, and a call that ends during the selection does not undo it. `test/run-call-control-lock.sh`: 4 problems
 before, 0 in 45 checks after. Not compiled with the module, not run on a device; the audible order is not measured.
+
+## Move to `2026122600`: the alias (2027-01-01)
+
+Upstream moved the device properties to Kotlin, and `setAlias` there keeps and announces the name but no longer
+writes it to the native stack. `packages-modules-bluetooth` `0031` writes it in `setAirPodsAlias`, as
+`setRemoteAlias` of `AdapterServiceBinder` does. Not run on a device.

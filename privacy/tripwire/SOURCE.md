@@ -748,3 +748,7 @@ so a late failure does not replace a newer answer and time decides nothing. Ever
 that is loaded asynchronously. On the host (`media-bait/test/real.py`, 2026-12-28): `storage` 19 of 19, `storagewalk1` and
 the new `storageanswers` 1200 walks each without a problem, `mutate.py storage` 17 of 17 killed; on the code before it the
 two findings fail. Whether the asynchronous lists are on on a device is not read. Not built, not run on a device.
+
+## Move to `2026122600`: the API check (2027-01-01)
+
+`frameworks-base` `0070` uses `@Hide` for the provider door, as upstream's API check refuses the javadoc tag.

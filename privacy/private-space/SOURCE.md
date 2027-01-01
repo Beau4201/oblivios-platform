@@ -1286,3 +1286,10 @@ Battery and Safety Center work.
   stubs and runs them as a `user` and as a `userdebug` build: 10 problems before the three patches, none after. The
   rest of statsd is not compiled, and nothing runs on a device. `test/statsd_doors.py` asks the gate of these methods
   too: 8 problems with `0001` alone, none with `0004`.
+
+## Move to `2026122600`: build fixes (2027-01-01)
+
+The first compile of the moved patches (`lynx`) failed on upstream changes that no conflict showed.
+`frameworks-base` `0157` uses `@Hide` where upstream's API check refuses the javadoc tag; `0158` passes the PCC flag
+that `getNonDefaultPackageModes` takes now; `packages-modules-permission` `0023` marks the unused parameter of
+`DumpableLog.initialize`, which the build treats as an error. Not run on a device.

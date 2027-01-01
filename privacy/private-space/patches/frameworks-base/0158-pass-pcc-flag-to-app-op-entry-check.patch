@@ -1,0 +1,60 @@
+From d8aef10427396cf892378df7cb3635b5e5891cc3 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 1 Jan 2027 07:31:42 +0100
+Subject: [PATCH] fix(private-space): pass the PCC flag to the app-op entry
+ check
+
+Upstream 2026122600 added isPccUid to getNonDefaultPackageModes. The check takes the uid now, as
+the call beside it does.
+
+Consumers: hasAppOpsEntry is called by onPackageAdded and initializePackageUidStateLocked; both
+pass the uid.
+Same pattern: the other call of getNonDefaultPackageModes in the file is upstream's.
+---
+ .../java/com/android/server/appop/AppOpsService.java | 12 +++++++-----
+ 1 file changed, 7 insertions(+), 5 deletions(-)
+
+diff --git a/services/core/java/com/android/server/appop/AppOpsService.java b/services/core/java/com/android/server/appop/AppOpsService.java
+index 4e2dd81..1f4a61b 100644
+--- a/services/core/java/com/android/server/appop/AppOpsService.java
++++ b/services/core/java/com/android/server/appop/AppOpsService.java
+@@ -1139,7 +1139,7 @@ public class AppOpsService extends IAppOpsService.Stub {
+                          getPackageManagerLocal().withUnfilteredSnapshot()) {
+                 PackageState packageState = snapshot.getPackageStates().get(pkgName);
+                 if (packageState != null
+-                        && !hasAppOpsEntry(packageState, UserHandle.getUserId(uid))) {
++                        && !hasAppOpsEntry(packageState, uid)) {
+                     return;
+                 }
+             }
+@@ -1351,10 +1351,12 @@ public class AppOpsService extends IAppOpsService.Stub {
+     // ObliviOS (ADR-462): a user that does not have the app gets no entry, so that the access
+     // file of a user names no app that only a Private Space or a slot has. A stored mode of the
+     // package in that user still counts. An op that is noted later makes the entry itself.
+-    private boolean hasAppOpsEntry(@NonNull PackageState packageState, @UserIdInt int userId) {
++    private boolean hasAppOpsEntry(@NonNull PackageState packageState, int uid) {
++        int userId = UserHandle.getUserId(uid);
+         return packageState.getUserStateOrDefault(userId).isInstalled()
+                 || mAppOpsCheckingService.getNonDefaultPackageModes(
+-                        packageState.getPackageName(), userId).size() > 0;
++                        packageState.getPackageName(), userId,
++                        isPccUidAndPccOnlyFlagEnabled(uid)).size() > 0;
+     }
+ 
+     /*
+@@ -1362,10 +1364,10 @@ public class AppOpsService extends IAppOpsService.Stub {
+      */
+     private void initializePackageUidStateLocked(int userId, @NonNull PackageState packageState,
+             @Nullable SparseBooleanArray knownUids) {
+-        if (!hasAppOpsEntry(packageState, userId)) {
++        int uid = UserHandle.getUid(userId, packageState.getAppId());
++        if (!hasAppOpsEntry(packageState, uid)) {
+             return;
+         }
+-        int uid = UserHandle.getUid(userId, packageState.getAppId());
+         if (knownUids != null) {
+             knownUids.put(uid, true);
+         }
+-- 
+2.47.3
+

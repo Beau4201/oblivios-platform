@@ -1,0 +1,89 @@
+From 326991cf8570a4a2ea588f9dc62fb4a64863bba8 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 1 Jan 2027 07:31:42 +0100
+Subject: [PATCH] fix(private-space): hide the added APIs with @Hide
+
+Upstream 2026122600 hides an API with @Hide and refuses the javadoc tag in the API check.
+
+Consumers: the API check only; no runtime change.
+Same pattern: this build flagged no other @hide line of this package.
+---
+ core/java/android/provider/Settings.java                   | 4 ++--
+ core/java/android/view/View.java                           | 7 +++----
+ .../android/view/accessibility/AccessibilityManager.java   | 3 +--
+ 3 files changed, 6 insertions(+), 8 deletions(-)
+
+diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
+index fb2b858..f3581a4 100644
+--- a/core/java/android/provider/Settings.java
++++ b/core/java/android/provider/Settings.java
+@@ -7486,8 +7486,8 @@ public final class Settings {
+         /**
+          * ObliviOS (ADR-462): per user, stored for the Private Space; 1 keeps the default cross-profile
+          * routes of calls and SMS between the space and its parent, 0 (default) removes them.
+-         * @hide
+          */
++        @Hide
+         @Protected(readWrite = KnownSystemPackage.SETTINGS)
+         public static final String PRIVATE_SPACE_ALLOW_CROSS_PROFILE_CALLS_SMS =
+                 "private_space_allow_cross_profile_calls_sms";
+@@ -7495,8 +7495,8 @@ public final class Settings {
+         /**
+          * ObliviOS (ADR-462): per user, stored for the Private Space; 1 lets the accessibility
+          * services of other users see its windows and SystemUI surfaces, 0 (default) hides them.
+-         * @hide
+          */
++        @Hide
+         @Protected(read = KnownSystemPackage.SYSTEM_UI, readWrite = KnownSystemPackage.SETTINGS)
+         public static final String PRIVATE_SPACE_ALLOW_MAIN_ACCESSIBILITY =
+                 "private_space_allow_main_accessibility";
+diff --git a/core/java/android/view/View.java b/core/java/android/view/View.java
+index 3fcbe67..4b4381d 100644
+--- a/core/java/android/view/View.java
++++ b/core/java/android/view/View.java
+@@ -16520,7 +16520,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+      */
+     private boolean mWithheldFromAccessibility;
+ 
+-    /** @hide */
++    @Hide
+     public void setWithheldFromAccessibility(boolean withheld) {
+         if (mWithheldFromAccessibility == withheld) {
+             return;
+@@ -16534,16 +16534,15 @@ public class View implements Drawable.Callback, KeyEvent.Callback,
+         }
+     }
+ 
+-    /** @hide */
++    @Hide
+     public boolean isWithheldFromAccessibility() {
+         return mWithheldFromAccessibility;
+     }
+ 
+     /**
+      * Whether this view or one of its ancestors is withheld from accessibility.
+-     *
+-     * @hide
+      */
++    @Hide
+     public boolean isWithheldFromAccessibilityTree() {
+         View current = this;
+         do {
+diff --git a/core/java/android/view/accessibility/AccessibilityManager.java b/core/java/android/view/accessibility/AccessibilityManager.java
+index 5c1b920..5da94d4 100644
+--- a/core/java/android/view/accessibility/AccessibilityManager.java
++++ b/core/java/android/view/accessibility/AccessibilityManager.java
+@@ -1230,9 +1230,8 @@ public final class AccessibilityManager {
+      * A caller that may not know the profile gets {@code false}, as for an unused id. Answers
+      * {@code true} when the service cannot be asked. A change of the space's switch is announced
+      * to {@link AccessibilityServicesStateChangeListener}.
+-     *
+-     * @hide
+      */
++    @Hide
+     public boolean isProfileWithheldFromAccessibility(@UserIdInt int userId) {
+         final IAccessibilityManager service;
+         synchronized (mLock) {
+-- 
+2.47.3
+

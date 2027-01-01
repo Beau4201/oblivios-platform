@@ -178,3 +178,7 @@ Conflict surface on a new upstream release: `PermissionMonitor` (the lambda of `
 ## Regenerated without Guardian (2026-11-16, ADR-240)
 
 `vendor-adevtool/0001` was regenerated when Guardian left the product: the block that shipped Guardian and every mention of it left `device-common.mk`, so the context of the patch changed. The change is textual. The `index` lines of the changed hunks were removed, because the blob hashes of the new chain exist only after it is landed. The twelve `vendor-adevtool` patches that touch that file apply in landed order with `git am` on an offline skeleton of the file, and the final file equals the old final file minus the Guardian block (checked 2026-11-16). The hashes and landing commits recorded above describe the earlier landing. Not done: landing on a build-server tree, which needs the new blob hashes and the pin update of `adevtool-version-check.mk`.
+
+## Move to `2026122600`: the API check (2027-01-01)
+
+`frameworks-base` `0074` uses `@Hide` for the added method, as upstream's API check refuses the javadoc tag.
