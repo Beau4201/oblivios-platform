@@ -1,0 +1,30 @@
+From 0fdb02e1d95b51eb408599c034280c9d855a94c0 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Fri, 1 Jan 2027 18:00:53 +0100
+Subject: [PATCH] fix(private-space): import the request dialog from its new
+ package
+
+Upstream 2026122600 moved RequestAccessActivity to appinteraction.ui, so the permission app did not compile.
+
+Consumers: none, only the import line changes; the exception in seesSpace names the same dialog.
+Same pattern: no other file of PermissionController/src imports appfunctions.ui (grep of the build tree).
+---
+ .../src/com/android/permissioncontroller/PrivateSpacePages.java | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/PrivateSpacePages.java b/PermissionController/src/com/android/permissioncontroller/PrivateSpacePages.java
+index d26fba6..049db6d 100644
+--- a/PermissionController/src/com/android/permissioncontroller/PrivateSpacePages.java
++++ b/PermissionController/src/com/android/permissioncontroller/PrivateSpacePages.java
+@@ -17,7 +17,7 @@ import androidx.annotation.NonNull;
+ import androidx.annotation.Nullable;
+ import androidx.annotation.RequiresApi;
+ 
+-import com.android.permissioncontroller.appfunctions.ui.RequestAccessActivity;
++import com.android.permissioncontroller.appinteraction.ui.RequestAccessActivity;
+ import com.android.permissioncontroller.ecm.EnhancedConfirmationDialogActivity;
+ import com.android.permissioncontroller.permission.ui.GrantPermissionsActivity;
+ import com.android.permissioncontroller.permission.ui.ManagePermissionsActivity;
+-- 
+2.47.3
+

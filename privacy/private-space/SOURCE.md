@@ -1293,3 +1293,9 @@ The first compile of the moved patches (`lynx`) failed on upstream changes that 
 `frameworks-base` `0157` uses `@Hide` where upstream's API check refuses the javadoc tag; `0158` passes the PCC flag
 that `getNonDefaultPackageModes` takes now; `packages-modules-permission` `0023` marks the unused parameter of
 `DumpableLog.initialize`, which the build treats as an error. Not run on a device.
+
+`packages-modules-permission` `0024` imports `RequestAccessActivity` from `appinteraction.ui`, where that tag has it. The
+new dialog asks about the apps of its own user and an app waits for its answer, so it stays open at a lock as before
+(`RequestAccessViewModel` takes `Process.myUserHandle()`). `javac` of the whole `PermissionController-lib` on the build
+tree ends 0 with the changed file. Not landed and not run on a device. `test/NamesOfTheLockedSpaceTest.kt` imports the new
+package and does not compile against a tree of an older tag; it was not run.

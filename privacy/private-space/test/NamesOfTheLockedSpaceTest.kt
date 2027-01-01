@@ -19,7 +19,7 @@ import android.os.UserManager
 import androidx.arch.core.internal.SafeIterableMap
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MediatorLiveData
-import com.android.permissioncontroller.appfunctions.ui.RequestAccessActivity
+import com.android.permissioncontroller.appinteraction.ui.RequestAccessActivity
 import com.android.permissioncontroller.permission.data.AllPackageInfosLiveData
 import com.android.permissioncontroller.permission.data.AutoRevokedPackagesLiveData
 import com.android.permissioncontroller.permission.data.HibernatedPackagesLiveData
