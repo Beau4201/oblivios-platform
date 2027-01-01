@@ -1301,5 +1301,5 @@ tree ends 0 with the changed file. Landed as `c8a568893`, not run on a device. `
 package and does not compile against a tree of an older tag; it was not run.
 
 `art` `0003` hides `USER_REMOVAL_CLEANUP_DELAY_MS` of `DexUseManagerLocal` with `@Hide`, as upstream does for the other
-constants of that file; the API check of ART refused the javadoc tag. Landed as `836195d863`, not compiled before the
-landing; the image build compiles it.
+constants of that file; the API check of ART refused the javadoc tag. Landed as `836195d863`; the `lynx` image
+build `2027010101` of the same day passed with it. Not run on a device.
