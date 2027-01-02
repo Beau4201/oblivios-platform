@@ -2011,6 +2011,11 @@ transition.
 Type check: no new error. Not read by a second reader, not run on a device. That the launcher removes its bar by itself
 is an assumption.
 
+## `0255`: no line at a held-back finger token (DUR-092)
+
+Upstream writes a line when it holds back the token of a finger match until the second factor PIN. Only the ordinary
+finger comes there, so the log told it apart from the duress finger. The line is gone (ADR-578). Not run on a device.
+
 ## Folded patches
 
 Folded by the conversion to git branches on 2026122600 (ADR-575); `-`: a later patch took all of it back, so neither
