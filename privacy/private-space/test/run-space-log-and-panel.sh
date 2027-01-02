@@ -30,7 +30,7 @@ libs=("$I/external/robolectric/Robolectric_all/linux_glibc_common/combined/Robol
     "$I/external/hamcrest/hamcrest-core/hamcrest/linux_glibc_common/javac/hamcrest.jar"
     "$I/external/hamcrest/hamcrest-library/hamcrest-library/linux_glibc_common/javac/hamcrest-library.jar"
     "$I/external/objenesis/objenesis/android_common/javac/objenesis.jar"
-    "$BB/byte-buddy/1.14.18/byte-buddy-1.14.18.jar" "$BB/byte-buddy-agent/1.14.18/byte-buddy-agent-1.14.18.jar"
+    "$BB/byte-buddy/1.17.7/byte-buddy-1.17.7.jar" "$BB/byte-buddy-agent/1.17.7/byte-buddy-agent-1.17.7.jar"
     "$I/external/truth/truth/android_common/javac/truth.jar"
     "$P/flag-helpers/junit/flag-util/android_common/javac/flag-util.jar"
     "$P/flag-helpers/junit/flag-junit/android_common/javac/flag-junit.jar"

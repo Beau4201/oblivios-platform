@@ -11,7 +11,7 @@ M2=$TREE/prebuilts/tools/common/m2/repository/net/bytebuddy
 ANDROID=$I/external/robolectric/robolectric-host-android_all/linux_glibc_common/combined/robolectric-host-android_all.jar
 ROBOLECTRIC=$I/external/robolectric/Robolectric_all/linux_glibc_common/combined/Robolectric_all.jar
 MOCKITO=$TREE/prebuilts/tools/common/m2/repository/org/mockito/mockito-core/5.14.2/mockito-core-5.14.2.jar:$I/external/objenesis/objenesis/android_common/javac/objenesis.jar
-BUDDY=$M2/byte-buddy/1.14.18/byte-buddy-1.14.18.jar:$M2/byte-buddy-agent/1.14.18/byte-buddy-agent-1.14.18.jar
+BUDDY=$M2/byte-buddy/1.17.7/byte-buddy-1.17.7.jar:$M2/byte-buddy-agent/1.17.7/byte-buddy-agent-1.17.7.jar
 for f in "$SRC" "$ANDROID" "$ROBOLECTRIC"; do
     [ -e "$f" ] || { echo "not there: $f"; exit 2; }
 done

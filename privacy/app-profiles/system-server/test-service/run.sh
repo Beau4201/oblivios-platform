@@ -12,7 +12,7 @@ ANDROID=$I/external/robolectric/robolectric-host-android_all/linux_glibc_common/
 ROBOLECTRIC=$I/external/robolectric/Robolectric_all/linux_glibc_common/combined/Robolectric_all.jar
 SERVICES=$I/frameworks/base/services/core/services.core.unboosted/android_common/combined/services.core.unboosted.jar
 MOCKITO=$TREE/prebuilts/tools/common/m2/repository/org/mockito/mockito-core/5.14.2/mockito-core-5.14.2.jar:$I/external/objenesis/objenesis/android_common/javac/objenesis.jar
-BUDDY=$M2/byte-buddy/1.14.18/byte-buddy-1.14.18.jar:$M2/byte-buddy-agent/1.14.18/byte-buddy-agent-1.14.18.jar
+BUDDY=$M2/byte-buddy/1.17.7/byte-buddy-1.17.7.jar:$M2/byte-buddy-agent/1.17.7/byte-buddy-agent-1.17.7.jar
 for f in "$ANDROID" "$ROBOLECTRIC" "$SERVICES"; do
     [ -e "$f" ] || { echo "no build output at $f"; exit 2; }
 done

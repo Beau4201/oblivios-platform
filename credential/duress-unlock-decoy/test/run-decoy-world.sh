@@ -4,6 +4,8 @@
 # the two DecoyUsers classes and DecoyWorld, where the tree has it, are compiled whole.
 # Usage: run-decoy-world.sh <frameworks/base> <frameworks/opt/telephony> <packages/services/Mms>
 #        <packages/services/Telephony> <packages/apps/Settings>, each with the patches
+# A checkout on an older head than oblivios-<tag> ends with exit 1 and no message: read its files with
+# git show oblivios-<tag>:<path> into a directory of its own.
 # The last part asks the screens that tell the decoy session by the list of users that they may show.
 set -euo pipefail
 BASE=$1 OPT=$2 MMS=$3 PHONE=$4 SETTINGS=$5
