@@ -1996,6 +1996,21 @@ packages that name `2027-01-01`, are on the server branches `oblivios-2026122600
 
 Not compiled, not run.
 
+## `0253` and `0254`: a frozen launcher holds the transitions of a switch (DUR-192, DUR-194)
+
+A duress switch froze the owner's launcher while its window was the navigation bar: no transition of the switch ended.
+A home start for the incoming user before its tasks were in front waited for a cold launcher inside the switch
+transition.
+
+- `0253`: the process that owns the navigation bar is frozen once the bar is gone, checked every 100 ms, at the latest
+  after 10 s. A late freeze that fails is not recorded as a failed quiesce.
+- `0254`: no home start for the incoming user of an authorized switch until `switchUser` has put its tasks in front.
+  A start refused meanwhile counts as a home in front, so a switch with nothing to restore still starts or defers it.
+- Test `test/run-frozen-launcher.sh <frameworks/base>`: fails without either patch, `OK` with both.
+
+Type check: no new error. Not read by a second reader, not run on a device. That the launcher removes its bar by itself
+is an assumption.
+
 ## Folded patches
 
 Folded by the conversion to git branches on 2026122600 (ADR-575); `-`: a later patch took all of it back, so neither

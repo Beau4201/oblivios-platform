@@ -17,7 +17,7 @@ privacy/private-space/patches/build-release/0001-switch-off-universal-clipboard.
 privacy/tripwire/patches/build-release/0002-switch-off-the-list-of-deleted-files.patch
 # tree device/generic/goldfish 692bbdadf73710f1d0822040b36afe89ae28580d
 branding/boot/patches/device-generic-goldfish/0001-install-boot-animation-in-emulator.patch
-# tree frameworks/base 0197e2cd600172c458e1688d04a4e301e592f959
+# tree frameworks/base 09baace1c845a7e869f435a8e962a7891aff24e2
 credential/duress-unlock-dummy/patches/frameworks-base/0001-hardware-dummy-cost-credential-check.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0001-decoy-user-type-and-routing.patch
 airpods/patches/frameworks-base/0001-multi-toggle-labels-inside-buttons.patch
@@ -562,6 +562,8 @@ privacy/private-space/patches/frameworks-base/0158-pass-pcc-flag-to-app-op-entry
 privacy/app-profiles/patches/frameworks-base/0102-fabricated-overlay-for-a-slot-user.patch
 privacy/app-profiles/patches/frameworks-base/0103-let-contacts-read-scopes-of-a-slot-app.patch
 privacy/app-profiles/patches/frameworks-base/0104-let-media-read-scopes-of-a-slot-app.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0253-freeze-the-bar-owner-once-its-bar-is-gone.patch
+credential/duress-unlock-decoy/patches/frameworks-base/0254-start-no-home-before-the-user-change.patch
 # tree frameworks/libs/systemui 4d87dc78c7eef6b2b0cae3dcfbb4a1a0e27421db
 privacy/app-profiles/patches/frameworks-libs-systemui/0001-profile-badge-in-icon-loader.patch
 # tree frameworks/native 2312928ffe1740a782162ce87017a277d480d243
