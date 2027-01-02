@@ -33,6 +33,12 @@ patches of the other trees are unchanged.
 | `frameworks-base/0003` SettingsProvider: an ordinary app reads only the settings it needs, and the settings the framework reads in-process | `0003`, `0005`, `0006`, `0010` |
 | `frameworks-base/0004` Vibrator: a rounded calibration of the motor, for every app uid, with a valid frequency profile | `0004`, `0008`, `0009` |
 
+`frameworks-base/0005-coarse-resonance-in-empty-profile.patch` (`LNK-009`, 2027-01-02) is not a former patch: on a motor whose
+HAL gives no acceleration curve the profile is empty, and `0004` returned an empty profile unchanged, with the measured
+resonant frequency in it. It now keeps only the frequency rounded to 10 Hz. Written on `frameworks/base` `eb05e6bcc9cc`; its host
+test fails without it (`docs/quality/proofs.tsv` of `oblivios-foundation`); `typecheck: OK` without a planted-error control for
+this file. Not landed, no mutation run, not read, not in `patch-order.txt`.
+
 Each exported commit message lists its former patches. Checked on 2026-11-15: the ten old and the
 four new files give the same tree (`373227c915df9281997f6586d6820587611a5925`) on `frameworks/base`
 `4b9958bd^` (the parent of the first landed commit of the series on the build server branch

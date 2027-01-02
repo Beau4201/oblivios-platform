@@ -210,6 +210,14 @@ Developed on a branch from `datamap-atlas-run` (`f409646`), 2026-10-13, changed 
 - Checks (2026-10-13, after the review): `ipmap/tests/run-checks.sh` passes and `ipmap/tests/run-mutations.py` kills 28 of 28; service host checks pass and 118 of 118 mutations are killed; app host checks pass and 177 of 177 mutations are killed; `check-static.sh` and `check-resources.py` pass; the AIDL copies equal the files of the patches; the service (24 files) and the app (57 files) type-check on the build server; `tools/build/test-check-required-packages.sh` of the foundation repository passes with the content check of the gate (magic, version, the 13 sections filling the file, the country, ASN, city and anchor parts present). Patch 0010 is made again from the disposable tree and the host checks run through `materialize-core.sh`, the way a contributor does.
 - Not checked: any behaviour on a device; the cost of a lookup in `system_server` and the memory of the mapped file (`MAP-032`); the places and the hollow marker as drawn (`MAP-033`); the history choice (`MAP-034`); the size of a reply with real names (`MAP-035`); the view layer has no host check beyond `check-static.sh`; `DataMapService` is type-checked and reviewed, not run on the host (the choice file, the retry of the rewrite and the byte bound are in it); `Android.bp` parses (`bpfmt`) but the module is not built; the audit of the steered networks needs the real inputs.
 
+## Registration after the metrics service (`MAP-042`, 2027-01-02)
+
+`frameworks-base/0011-register-after-the-metrics-service.patch`: `DataMapService` registers at
+`PHASE_DEVICE_SPECIFIC_SERVICES_READY` (520) and no longer in the phase in which `IpConnectivityMetrics` publishes
+`connmetrics` (500), because the services of one phase run in parallel. Written on `frameworks/base` `eb05e6bcc9cc`; its host test
+fails without it (`docs/quality/proofs.tsv` of `oblivios-foundation`); `typecheck: OK` without a planted-error control for this
+file. Not landed, no mutation run, not read, not in `patch-order.txt`. The app still does not say that the collector is not registered.
+
 ## Export of the services (ADR-189, `Proposed`)
 
 2026-10-22, on `main` as `a9688bc`; landed in `vendor/freeholdos/datamap` of the build server (tree clean before) as `d7155d2` on 2026-10-23: five files (`ic_export.xml`, `ExportTsv.java`, `strings.xml`, `MainActivity.java`, `SettingsPage.java`), copied with `rsync -c` and compared again with 0 differences. The Settings row "Export the services your apps contact" opens a dialog, then the document picker (`ACTION_CREATE_DOCUMENT`), then writes one tab-separated file of the snapshot (`model/ExportTsv.java`: package, service key, company, category, counts, first and last seen, via DNS). The app gets no permission and no component; the SELinux domain is an untrusted-app domain that may use the picker.

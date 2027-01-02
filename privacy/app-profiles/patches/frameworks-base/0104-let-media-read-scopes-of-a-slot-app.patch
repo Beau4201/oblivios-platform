@@ -1,0 +1,49 @@
+From 5df055bb990f948f9f76f36273d816c322122ef4 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 2 Jan 2027 02:24:23 +0100
+Subject: [PATCH] fix: let media read the scopes of a slot app (PRF-045)
+
+The media provider of the owner serves the apps of the profile slots, but was refused the Storage
+Scopes of an app in a slot. It may now read them for a profile of its own user (ADR-371), without
+a write and without a read of another user.
+
+Consumers: init in GosPackageStatePermissions.java runs once at boot; the permission answers the reads of LocalCallingIdentity and StorageScopesHooks in MediaProvider, which took null for no scopes. initOverlayForPackage and registerFabricatedOverlay in OverlayManagerServiceImpl.java call the init of OverlayManagerSettings, which only shares the name; mResonantFrequencyHz of the vibrator commit LNK-009 is set by the new constructor to the coarse value.
+Same pattern: the contacts provider has the same read (PRF-036); crossUserPermission in GosPackageStatePermission.java is the setter.
+---
+ .../com/android/server/pm/GosPackageStatePermissions.java   | 2 ++
+ .../android/server/pm/GosPackageStatePermissionsTest.java   | 6 ++++++
+ 2 files changed, 8 insertions(+)
+
+diff --git a/services/core/java/com/android/server/pm/GosPackageStatePermissions.java b/services/core/java/com/android/server/pm/GosPackageStatePermissions.java
+index ed544b7..ec8f5cb 100644
+--- a/services/core/java/com/android/server/pm/GosPackageStatePermissions.java
++++ b/services/core/java/com/android/server/pm/GosPackageStatePermissions.java
+@@ -102,6 +102,8 @@ class GosPackageStatePermissions {
+         builder()
+                 .readFlag(STORAGE_SCOPES_ENABLED)
+                 .readField(FIELD_STORAGE_SCOPES)
++                // ObliviOS (ADR-371): the provider of the profile parent serves the app slots
++                .crossUserPermission(ALLOW_CROSS_USER_PROFILE_READS)
+                 .apply(ksp.mediaProvider, computer);
+         builder()
+                 .readFlag(CONTACT_SCOPES_ENABLED)
+diff --git a/services/tests/servicestests/src/com/android/server/pm/GosPackageStatePermissionsTest.java b/services/tests/servicestests/src/com/android/server/pm/GosPackageStatePermissionsTest.java
+index f3e6f2b..95475d2 100644
+--- a/services/tests/servicestests/src/com/android/server/pm/GosPackageStatePermissionsTest.java
++++ b/services/tests/servicestests/src/com/android/server/pm/GosPackageStatePermissionsTest.java
+@@ -83,6 +83,12 @@ public class GosPackageStatePermissionsTest {
+                 GosPackageStateFlag.CONTACT_SCOPES_ENABLED);
+     }
+ 
++    @Test
++    public void mediaProviderReadsTheStorageScopesOfASlotApp() {
++        assertReadsOnlyOwnProfiles(mKnown.mediaProvider, FIELD_STORAGE_SCOPES,
++                GosPackageStateFlag.STORAGE_SCOPES_ENABLED);
++    }
++
+     private void assertReadsOnlyOwnProfiles(String provider, int field, int flag) {
+         final int uid = UserHandle.getUid(OWNER, mAppIds.get(provider));
+         final GosPackageStatePermission slot =
+-- 
+2.47.3
+

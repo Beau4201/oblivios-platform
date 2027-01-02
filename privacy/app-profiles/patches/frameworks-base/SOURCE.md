@@ -1,7 +1,7 @@
 # App Profiles — `frameworks/base` patches
 
-**Tree state (2026-12-28):** every patch file of this folder is on the emulator tree and on the build tree of the phones; those
-up to `0085` are in `lynx` image `2026122701`, `0086` to `0100` (landed 2026-12-28) are in no image. A "not landed" below states the day it was written. What a tree or an image holds is read with
+**Tree state (2027-01-02):** the patch files up to `0101` are on the emulator tree, on the build tree of the phones and in
+`lynx` image `2027010101`; `0102` to `0104` are in no tree and no image. A "not landed" below states the day it was written. What a tree or an image holds is read with
 `tools/docs/image-contents.py` of `oblivios-foundation`.
 
 Base repository: `frameworks/base` (branch `oblivios-2026110200`)
@@ -25,3 +25,18 @@ ADR: ADR-371 (`2026-11-30-app-profiles-design.md`)
 ## Move to `2026122600`: the API check (2027-01-01)
 
 `0101` uses `@Hide` for the added APIs, as upstream's API check refuses the javadoc tag.
+
+## Fixes of the test round on `lynx` `2027010101` (2027-01-02)
+
+Written on `frameworks/base` `eb05e6bcc9cc`; not landed, in no image, read by nobody but the author.
+
+| Patch | Row | Summary |
+| --- | --- | --- |
+| `0102-fabricated-overlay-for-a-slot-user.patch` | `PRF-044` | `OverlayManagerServiceImpl` also counts the users that the service was started for. A slot has no overlay package, so it was missing from `OverlayManagerSettings.getUsers()`; the theme transaction failed for it and took the colours of the owner's apps along. Left: a theme change between the creation of a slot and `ACTION_USER_ADDED` can fail once, as in stock Android. |
+| `0103-let-contacts-read-scopes-of-a-slot-app.patch` | `PRF-036` | The contacts provider of user 0 may read the package state of an app in a profile (`ALLOW_CROSS_USER_PROFILE_READS`, the read that ADR-371 allows), so Contact Scopes of a slot app no longer end in a `SecurityException`. |
+| `0104-let-media-read-scopes-of-a-slot-app.patch` | `PRF-045` | The same for the media provider and Storage Scopes, which fail the same way; found in source, not measured on a device. |
+
+Checks: each test fails without its fix (`docs/quality/proofs.tsv` of `oblivios-foundation`, run by
+`test-support/framework-tests/run.sh`); `check-defects.py` OK; `typecheck-duress-frameworks.sh` ends `typecheck: OK`. Not done: a
+planted-error control of that type-check for these files, a mutation run, the reader of the round and
+the entry in `patch-order.txt`, which the landing writes.

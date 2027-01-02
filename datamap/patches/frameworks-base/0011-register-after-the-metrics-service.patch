@@ -1,0 +1,110 @@
+From 6b6d366320301586f7178c935ff472840792a881 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 2 Jan 2027 02:23:48 +0100
+Subject: [PATCH] fix: register the data map after the metrics service is there
+ (MAP-042)
+
+The services of one boot phase run in parallel, so in the phase in which the metrics service
+publishes its binder the collector could find none and was never registered. It registers one
+phase later.
+
+Consumers: onBootPhase in DataMapService.java is called by SystemServiceManager only; the other calls of refreshRegistration() are unchanged.
+Same pattern: TripwireService, CompartmentsPolicyService, AppProfilesService and ContextualModeManagerService take nothing that a service of their own phase publishes.
+Doors: onStart, onUserUnlocked, onUserStopping and onUserStopped of Lifecycle do not register the collector at boot; unchanged.
+---
+ .../server/datamap/DataMapService.java        |  4 +-
+ .../datamap/DataMapServiceLifecycleTest.java  | 67 +++++++++++++++++++
+ 2 files changed, 70 insertions(+), 1 deletion(-)
+ create mode 100644 services/tests/servicestests/src/com/android/server/datamap/DataMapServiceLifecycleTest.java
+
+diff --git a/services/core/java/com/android/server/datamap/DataMapService.java b/services/core/java/com/android/server/datamap/DataMapService.java
+index 976ef22..e4cba54 100644
+--- a/services/core/java/com/android/server/datamap/DataMapService.java
++++ b/services/core/java/com/android/server/datamap/DataMapService.java
+@@ -163,7 +163,9 @@ public final class DataMapService extends IDataMapService.Stub implements DataMa
+ 
+         @Override
+         public void onBootPhase(int phase) {
+-            if (phase == PHASE_SYSTEM_SERVICES_READY) {
++            // ObliviOS (ADR-157): one phase after the metrics service publishes its binder. The
++            // services of one phase run in parallel, so within that phase it may not be there yet.
++            if (phase == PHASE_DEVICE_SPECIFIC_SERVICES_READY) {
+                 mService.systemReady();
+             }
+         }
+diff --git a/services/tests/servicestests/src/com/android/server/datamap/DataMapServiceLifecycleTest.java b/services/tests/servicestests/src/com/android/server/datamap/DataMapServiceLifecycleTest.java
+new file mode 100644
+index 0000000..c82e78c
+--- /dev/null
++++ b/services/tests/servicestests/src/com/android/server/datamap/DataMapServiceLifecycleTest.java
+@@ -0,0 +1,67 @@
++package com.android.server.datamap;
++
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.ArgumentMatchers.anyInt;
++import static org.mockito.ArgumentMatchers.eq;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.timeout;
++import static org.mockito.Mockito.verify;
++import static org.mockito.Mockito.when;
++
++import android.app.ActivityManagerInternal;
++import android.content.Context;
++import android.net.IIpConnectivityMetrics;
++import android.net.INetdEventCallback;
++import android.net.metrics.IpConnectivityLog;
++import android.os.Binder;
++import android.os.ServiceManager;
++
++import androidx.test.core.app.ApplicationProvider;
++import androidx.test.ext.junit.runners.AndroidJUnit4;
++
++import com.android.server.LocalServices;
++import com.android.server.SystemService;
++
++import org.junit.After;
++import org.junit.Before;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++
++/** Host test: it publishes a binder under the name of the metrics service. */
++@RunWith(AndroidJUnit4.class)
++public class DataMapServiceLifecycleTest {
++    private static final long WAIT_MS = 10_000L;
++
++    @Before
++    public void setUp() {
++        LocalServices.removeServiceForTest(ActivityManagerInternal.class);
++        LocalServices.addService(ActivityManagerInternal.class,
++                mock(ActivityManagerInternal.class));
++    }
++
++    @After
++    public void tearDown() {
++        LocalServices.removeServiceForTest(ActivityManagerInternal.class);
++    }
++
++    // The services of one boot phase run in parallel: the metrics service may publish its binder
++    // after this service was told of the same phase.
++    @Test
++    public void registersWhenTheMetricsServiceIsTheLastOfItsPhase() throws Exception {
++        final Context context = ApplicationProvider.getApplicationContext();
++        final DataMapService.Lifecycle lifecycle = new DataMapService.Lifecycle(context);
++        lifecycle.onStart();
++        final IIpConnectivityMetrics metrics = mock(IIpConnectivityMetrics.class);
++        final Binder binder = new Binder();
++        binder.attachInterface(metrics, "android.net.IIpConnectivityMetrics");
++        when(metrics.asBinder()).thenReturn(binder);
++        when(metrics.addNetdEventCallback(anyInt(), any())).thenReturn(true);
++
++        lifecycle.onBootPhase(SystemService.PHASE_SYSTEM_SERVICES_READY);
++        ServiceManager.addService(IpConnectivityLog.SERVICE_NAME, binder);
++        lifecycle.onBootPhase(SystemService.PHASE_DEVICE_SPECIFIC_SERVICES_READY);
++
++        verify(metrics, timeout(WAIT_MS).description("the collector is not registered"))
++                .addNetdEventCallback(eq(INetdEventCallback.CALLBACK_CALLER_DATA_MAP), any());
++    }
++}
+-- 
+2.47.3
+

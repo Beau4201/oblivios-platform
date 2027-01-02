@@ -1,0 +1,146 @@
+From 55de4a80a0c76133b47f84e428a23d3df60e141e Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 2 Jan 2027 02:24:14 +0100
+Subject: [PATCH] fix: let contacts read the scopes of a slot app (PRF-036)
+
+The contacts provider of the owner serves the apps of the profile slots, but it was refused the
+Contact Scopes of an app in a slot and so treated that app as one without scopes. It may now read
+them for a profile of its own user (ADR-371). It gets no write and no read of another user.
+
+Consumers: init in GosPackageStatePermissions.java runs once at boot; the permission answers the reads of ContactsProvider (getCallerGosPackageState, notifyChangeCallbacks), ScopedContactsProvider.checkAccess, ContactScopesUiHelper and TripwirePeople, which took null for no scopes. The init in OverlayManagerServiceImpl.java is another method of that name.
+Same pattern: crossUserPermission in GosPackageStatePermission.java is the setter and is unchanged; the media provider lacks the same read and is fixed as PRF-045.
+Failures: a refused read still answers null.
+---
+ .../server/pm/GosPackageStatePermissions.java |   2 +
+ .../pm/GosPackageStatePermissionsTest.java    | 106 ++++++++++++++++++
+ 2 files changed, 108 insertions(+)
+ create mode 100644 services/tests/servicestests/src/com/android/server/pm/GosPackageStatePermissionsTest.java
+
+diff --git a/services/core/java/com/android/server/pm/GosPackageStatePermissions.java b/services/core/java/com/android/server/pm/GosPackageStatePermissions.java
+index 66a2b81..ed544b7 100644
+--- a/services/core/java/com/android/server/pm/GosPackageStatePermissions.java
++++ b/services/core/java/com/android/server/pm/GosPackageStatePermissions.java
+@@ -106,6 +106,8 @@ class GosPackageStatePermissions {
+         builder()
+                 .readFlag(CONTACT_SCOPES_ENABLED)
+                 .readField(FIELD_CONTACT_SCOPES)
++                // ObliviOS (ADR-371): the provider of the profile parent serves the app slots
++                .crossUserPermission(ALLOW_CROSS_USER_PROFILE_READS)
+                 .apply(ksp.contactsProvider, computer);
+         builder()
+                 .readFlags(STORAGE_SCOPES_ENABLED, CONTACT_SCOPES_ENABLED)
+diff --git a/services/tests/servicestests/src/com/android/server/pm/GosPackageStatePermissionsTest.java b/services/tests/servicestests/src/com/android/server/pm/GosPackageStatePermissionsTest.java
+new file mode 100644
+index 0000000..f3e6f2b
+--- /dev/null
++++ b/services/tests/servicestests/src/com/android/server/pm/GosPackageStatePermissionsTest.java
+@@ -0,0 +1,106 @@
++package com.android.server.pm;
++
++import static com.android.server.pm.GosPackageStatePermission.FIELD_CONTACT_SCOPES;
++import static com.android.server.pm.GosPackageStatePermission.FIELD_STORAGE_SCOPES;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertNotNull;
++import static org.junit.Assert.assertNull;
++import static org.junit.Assert.assertTrue;
++import static org.mockito.ArgumentMatchers.anyInt;
++import static org.mockito.ArgumentMatchers.anyString;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.spy;
++import static org.mockito.Mockito.when;
++
++import android.content.Context;
++import android.content.pm.GosPackageState;
++import android.content.pm.GosPackageStateFlag;
++import android.ext.KnownSystemPackages;
++import android.os.UserHandle;
++
++import androidx.test.core.app.ApplicationProvider;
++import androidx.test.ext.junit.runners.AndroidJUnit4;
++
++import com.android.server.LocalServices;
++import com.android.server.pm.pkg.PackageStateInternal;
++
++import org.junit.After;
++import org.junit.Before;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++
++import java.util.HashMap;
++import java.util.Map;
++
++/** Host test: it fills the grants of a package manager that is made up here. */
++@RunWith(AndroidJUnit4.class)
++public class GosPackageStatePermissionsTest {
++    private static final int OWNER = 0;
++    private static final int SLOT = 10;
++    private static final int OTHER_USER = 12;
++    private static final int APP_ID = 10_200;
++    private static final int PID = 4321;
++
++    private final Map<String, Integer> mAppIds = new HashMap<>();
++    private KnownSystemPackages mKnown;
++
++    @Before
++    public void setUp() {
++        final Context context = ApplicationProvider.getApplicationContext();
++        mKnown = KnownSystemPackages.get(context);
++        final Computer computer = mock(Computer.class);
++        when(computer.getPackageStateInternal(anyString())).thenAnswer(call -> {
++            final String name = call.getArgument(0);
++            final int appId = mAppIds.computeIfAbsent(name, n -> 10_100 + mAppIds.size());
++            final PackageStateInternal state = mock(PackageStateInternal.class);
++            when(state.isSystem()).thenReturn(true);
++            when(state.getAppId()).thenReturn(appId);
++            return state;
++        });
++        final UserManagerInternal users = mock(UserManagerInternal.class);
++        when(users.getProfileParentId(anyInt())).thenAnswer(call -> {
++            final int userId = call.getArgument(0);
++            return userId == SLOT ? OWNER : userId;
++        });
++        LocalServices.removeServiceForTest(UserManagerInternal.class);
++        LocalServices.addService(UserManagerInternal.class, users);
++        final PackageManagerService pm = mock(PackageManagerService.class);
++        when(pm.snapshotComputer()).thenReturn(computer);
++        when(pm.getContext()).thenReturn(spy(context));
++        GosPackageStatePermissions.init(pm);
++    }
++
++    @After
++    public void tearDown() {
++        LocalServices.removeServiceForTest(UserManagerInternal.class);
++    }
++
++    @Test
++    public void contactsProviderReadsTheContactScopesOfASlotApp() {
++        assertReadsOnlyOwnProfiles(mKnown.contactsProvider, FIELD_CONTACT_SCOPES,
++                GosPackageStateFlag.CONTACT_SCOPES_ENABLED);
++    }
++
++    private void assertReadsOnlyOwnProfiles(String provider, int field, int flag) {
++        final int uid = UserHandle.getUid(OWNER, mAppIds.get(provider));
++        final GosPackageStatePermission slot =
++                GosPackageStatePermissions.get(uid, PID, APP_ID, SLOT, false /* forWrite */);
++        assertNotNull("no read of a slot app", slot);
++        assertTrue(slot.canReadField(field));
++        assertFalse(slot.canReadField(
++                field == FIELD_CONTACT_SCOPES ? FIELD_STORAGE_SCOPES : FIELD_CONTACT_SCOPES));
++        final GosPackageState all = new GosPackageState(-1L, 0L, new byte[] {1}, new byte[] {2});
++        assertEquals(1L << flag, slot.filterRead(all).flagStorage1);
++
++        assertNotNull(GosPackageStatePermissions.get(uid, PID, APP_ID, OWNER, false));
++        assertNull("write to a slot app",
++                GosPackageStatePermissions.get(uid, PID, APP_ID, SLOT, true /* forWrite */));
++        assertNull("read of another user",
++                GosPackageStatePermissions.get(uid, PID, APP_ID, OTHER_USER, false));
++        // The instance of the slot itself has no way up to its parent.
++        assertNull("read of the parent", GosPackageStatePermissions.get(
++                UserHandle.getUid(SLOT, mAppIds.get(provider)), PID, APP_ID, OWNER, false));
++    }
++}
+-- 
+2.47.3
+

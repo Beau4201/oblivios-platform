@@ -1,0 +1,115 @@
+From 7739d56793d6ae77c6b155db755c9797852262d5 Mon Sep 17 00:00:00 2001
+From: beau4201 <beau.ten.berge@gmail.com>
+Date: Sat, 2 Jan 2027 02:24:03 +0100
+Subject: [PATCH] fix: register a fabricated overlay for a user without
+ overlays (PRF-044)
+
+A fabricated overlay was registered only for the users that already had one. A profile slot has
+no overlay package, so the theme request for it failed and took the colours of the owner's apps
+with it. The service now also counts the users it was started for.
+
+Consumers: registerFabricatedOverlay is called by OverlayManagerService for a transaction and adds the targets of each user as before; updateOverlaysForUser is called by initIfNeeded, onStartUser and the user receiver, onUserRemoved by the user receiver, all under the lock of the service.
+Same pattern: the other loops over getUsers() in this class remove or update rows that exist, so a user without rows needs nothing there.
+Kept: mKnownUsers is filled again from the users at each boot, is not stored, loses a user in onUserRemoved, and is read and written under the lock of the service.
+---
+ .../server/om/OverlayManagerServiceImpl.java  | 14 ++++++++
+ .../om/OverlayManagerServiceImplTests.java    | 36 +++++++++++++++++++
+ 2 files changed, 50 insertions(+)
+
+diff --git a/services/core/java/com/android/server/om/OverlayManagerServiceImpl.java b/services/core/java/com/android/server/om/OverlayManagerServiceImpl.java
+index 9e5b2a3..f4319cf 100644
+--- a/services/core/java/com/android/server/om/OverlayManagerServiceImpl.java
++++ b/services/core/java/com/android/server/om/OverlayManagerServiceImpl.java
+@@ -90,6 +90,12 @@ final class OverlayManagerServiceImpl {
+     private final OverlayConfig mOverlayConfig;
+     private final String[] mDefaultOverlays;
+ 
++    /**
++     * ObliviOS (ADR-371): the users given to {@link #updateOverlaysForUser}. An app slot has no
++     * overlay package, so the settings do not name it before its first fabricated overlay.
++     */
++    private final ArraySet<Integer> mKnownUsers = new ArraySet<>();
++
+     /**
+      * Helper method to merge the overlay manager's (as read from overlays.xml)
+      * and package manager's (as parsed from AndroidManifest.xml files) views
+@@ -164,6 +170,7 @@ final class OverlayManagerServiceImpl {
+         if (DEBUG) {
+             Slog.d(TAG, "updateOverlaysForUser newUserId=" + newUserId);
+         }
++        mKnownUsers.add(newUserId);
+ 
+         // Remove the settings of all overlays that are no longer installed for this user.
+         final ArraySet<UserPackage> updatedTargets = new ArraySet<>();
+@@ -285,6 +292,7 @@ final class OverlayManagerServiceImpl {
+             Slog.d(TAG, "onUserRemoved userId=" + userId);
+         }
+         mSettings.removeUser(userId);
++        mKnownUsers.remove(userId);
+     }
+ 
+     @NonNull
+@@ -611,7 +619,13 @@ final class OverlayManagerServiceImpl {
+         }
+ 
+         final Set<UserPackage> updatedTargets = new ArraySet<>();
++        // ObliviOS (ADR-371): also for a user without an overlay. SystemUI enables the theme for
++        // every profile in one transaction, which fails as a whole when one profile misses it.
++        final Set<Integer> userIds = new ArraySet<>(mKnownUsers);
+         for (int userId : mSettings.getUsers()) {
++            userIds.add(userId);
++        }
++        for (int userId : userIds) {
+             updatedTargets.addAll(registerFabricatedOverlay(info, userId));
+         }
+         return updatedTargets;
+diff --git a/services/tests/servicestests/src/com/android/server/om/OverlayManagerServiceImplTests.java b/services/tests/servicestests/src/com/android/server/om/OverlayManagerServiceImplTests.java
+index c1ae4ff..4faea63 100644
+--- a/services/tests/servicestests/src/com/android/server/om/OverlayManagerServiceImplTests.java
++++ b/services/tests/servicestests/src/com/android/server/om/OverlayManagerServiceImplTests.java
+@@ -391,6 +391,42 @@ public class OverlayManagerServiceImplTests extends OverlayManagerServiceImplTes
+         assertEquals(expected, impl.registerFabricatedOverlay(overlay));
+     }
+ 
++    @Test
++    public void testRegisterFabricatedOverlay_userWithoutAnyOverlay() throws Exception {
++        installAndAssert(target(TARGET), USER,
++                Set.of(UserPackage.of(USER, TARGET)));
++        installAndAssert(target(TARGET), USER2,
++                Set.of(UserPackage.of(USER2, TARGET)));
++        installAndAssert(overlay(OVERLAY, TARGET), USER,
++                Set.of(UserPackage.of(USER, OVERLAY), UserPackage.of(USER, TARGET)));
++
++        final var impl = getImpl();
++        impl.updateOverlaysForUser(USER);
++        impl.updateOverlaysForUser(USER2);
++
++        assertEquals("registered for every user",
++                Set.of(UserPackage.of(USER, TARGET), UserPackage.of(USER2, TARGET)),
++                impl.registerFabricatedOverlay(fabricatedOverlay("First")));
++        assertEquals(Set.of(UserPackage.of(USER2, TARGET)),
++                impl.setEnabled(new OverlayIdentifier(TARGET, "First"), true /* enable */, USER2,
++                        Collections.emptyList()));
++
++        impl.onUserRemoved(USER2);
++        assertEquals("not registered for a removed user",
++                Set.of(UserPackage.of(USER, TARGET)),
++                impl.registerFabricatedOverlay(fabricatedOverlay("Second")));
++    }
++
++    private static FabricatedOverlayInternal fabricatedOverlay(String name) {
++        final var overlay = new FabricatedOverlayInternal();
++        overlay.packageName = TARGET;
++        overlay.overlayName = name;
++        overlay.targetPackageName = TARGET;
++        overlay.targetOverlayable = "";
++        overlay.entries = Collections.emptyList();
++        return overlay;
++    }
++
+     private void testSetEnabledAtVariousConditions(final List<OverlayConstraint> constraints)
+             throws Exception {
+         final OverlayManagerServiceImpl impl = getImpl();
+-- 
+2.47.3
+
