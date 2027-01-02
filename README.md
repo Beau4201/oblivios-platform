@@ -123,23 +123,24 @@ Every package is a set of patches plus the files that belong to them, and the pa
 
 ```mermaid
 flowchart LR
-    A["Author in a disposable<br/>local repository"] --> B["Land on the build branch<br/>with git am"]
-    B --> C["Export again with<br/>git format-patch"]
+    A["Commit on the patch branch<br/>of the project"] --> B["Export the patch files"]
+    B --> C["Land on the build branch<br/>with git am"]
     C --> D["Commit here with<br/>a SOURCE.md record"]
 ```
 
-A patch file is never edited by hand: a fix is a new landed commit, exported again, so the hash and the provenance chain stay
-intact. No patch is added without a decision record that names it.
+A patch file is never edited by hand: it is written from the patch branch of its project, and a fix is a new commit there,
+exported again. No patch is added without a decision record that names it.
 
 ```text
 <area>/<package>/
 ├── README.md            what the package is, where it stands
 ├── SOURCE.md            base revision, one row per patch, how it was verified and what was not
-└── patches/<project>/   NNNN-*.patch for one upstream project, in apply order
+└── patches/<project>/   NNNN-*.patch for one upstream project
 ```
 
 Nothing in this repository builds on its own. The patches apply to a GrapheneOS tree at the revisions pinned in
-`oblivios-manifest`, with `git am` in the order the package's `SOURCE.md` gives. The builds of the project were made on private
+`oblivios-manifest`, with `git am`, per upstream project in the order of [`patch-order.txt`](patch-order.txt), which also
+gives the tree that the project has afterwards. The builds of the project were made on private
 hosts that are not part of this repository.
 
 ## Verify

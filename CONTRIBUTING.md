@@ -21,7 +21,8 @@ Each directory with a `README.md` and a `SOURCE.md` is one package:
 
 - `patches/<project>/NNNN-*.patch` are `git format-patch` files for one
   upstream project, named after its AOSP path with `/` replaced by `-`
-  (`frameworks-base`, `packages-apps-settings`). Apply them in order with
+  (`frameworks-base`, `packages-apps-settings`). Apply the patches of all
+  packages for one project together, in the order of `patch-order.txt`, with
   `git am` on the base named in the package's `SOURCE.md`.
 - `SOURCE.md` is the provenance record: the base revision, what each patch does
   and why, how it was verified, and what is not verified.
@@ -32,15 +33,17 @@ Each directory with a `README.md` and a `SOURCE.md` is one package:
 
 - **A decision first.** No patch is added without a decision record that names
   it (`docs/governance/decision-log.md` in `oblivios-docs`).
-- **Local first.** Author the change in a disposable local git repository that
-  holds only the touched upstream files, commit it there, land it on the build
-  branch with `git am`, then export the patch again with `git format-patch`
-  from the landed history. Do not edit upstream files in place on a build tree,
-  and do not trust a patch exported from the disposable repository: `git am`
-  produces a different commit hash.
-- **Patch files are never edited by hand.** Editing changes the patch hash and
-  breaks the provenance chain. Fix a patch by landing a new commit and
-  exporting again.
+- **Branches are the source.** The patch layer is one git branch per patched
+  upstream project and tag, in a local source tree. A change is a commit there
+  with the trailer `Patch-File: <package>/<NNNN-short-summary>`, and a repair of
+  a change is `git commit --fixup=<commit>` with its own trailer. The patch
+  files and `patch-order.txt` are written from the branches by
+  `tools/build-vm/export-patches.py` of `oblivios-foundation`. The new commits
+  land on the build branch with `git format-patch` and `git am`; upstream files
+  are never edited in place on a build tree.
+- **Patch files are never edited by hand.** The next export would drop the
+  edit. Fix a patch by committing on its branch and exporting again. A patch
+  file that a repair was folded into is listed in `retired-patches.tsv`.
 - **Keep the diff against upstream small and explain it.** Say in `SOURCE.md`
   why each patch diverges, so a rebase onto a new GrapheneOS release stays
   tractable. Do not weaken a mitigation that GrapheneOS already has.
