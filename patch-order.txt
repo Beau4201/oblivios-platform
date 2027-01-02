@@ -1,9 +1,10 @@
 # Landing order of the patches on the new upstream revision, and the tree each project gets.
 # Written by oblivios-foundation/tools/build-vm/rebase-scratch.py verify (tag 2026122600); read by
 # rebase-branches.sh.
-# tree art b71f0ef06b3f196c54cef00efc20ab7ae9f17169
+# tree art 9eaf7b09db71ffccea5903ab8946467b56926cae
 privacy/private-space/patches/art/0001-forget-dex-use-of-removed-users.patch
 privacy/private-space/patches/art/0002-forget-removed-users-after-a-boot.patch
+privacy/private-space/patches/art/0003-hide-cleanup-delay-by-annotation.patch
 # tree branding dbe917ffa833c7fd212f38b5392a8fce9a19ee66
 branding/boot/patches/branding/0001-do-not-install-upstream-boot-zip.patch
 # tree build/make 189c28d9feeaa3d1bcb9f108ebb6a151189f7e5b
@@ -16,7 +17,7 @@ privacy/private-space/patches/build-release/0001-switch-off-universal-clipboard.
 privacy/tripwire/patches/build-release/0002-switch-off-the-list-of-deleted-files.patch
 # tree device/generic/goldfish 692bbdadf73710f1d0822040b36afe89ae28580d
 branding/boot/patches/device-generic-goldfish/0001-install-boot-animation-in-emulator.patch
-# tree frameworks/base 51bfc8ebe3333bfa197c61b61689f8bb540e3325
+# tree frameworks/base 0197e2cd600172c458e1688d04a4e301e592f959
 credential/duress-unlock-dummy/patches/frameworks-base/0001-hardware-dummy-cost-credential-check.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0001-decoy-user-type-and-routing.patch
 airpods/patches/frameworks-base/0001-multi-toggle-labels-inside-buttons.patch
@@ -699,6 +700,11 @@ privacy/tripwire/patches/frameworks-base/0070-hide-provider-door-with-the-annota
 privacy/compartments-profiles/patches/frameworks-base/0074-hide-added-method-with-the-annotation.patch
 privacy/private-space/patches/frameworks-base/0158-pass-pcc-flag-to-app-op-entry-check.patch
 credential/duress-unlock-decoy/patches/frameworks-base/0252-read-window-owner-through-getuid.patch
+datamap/patches/frameworks-base/0011-register-after-the-metrics-service.patch
+privacy/app-profiles/patches/frameworks-base/0102-fabricated-overlay-for-a-slot-user.patch
+privacy/app-profiles/patches/frameworks-base/0103-let-contacts-read-scopes-of-a-slot-app.patch
+privacy/app-profiles/patches/frameworks-base/0104-let-media-read-scopes-of-a-slot-app.patch
+privacy/linkability/patches/frameworks-base/0005-coarse-resonance-in-empty-profile.patch
 # tree frameworks/libs/systemui 4d87dc78c7eef6b2b0cae3dcfbb4a1a0e27421db
 privacy/app-profiles/patches/frameworks-libs-systemui/0001-profile-badge-in-icon-loader.patch
 privacy/app-profiles/patches/frameworks-libs-systemui/0002-harden-badge-provider-bounds-and-cache.patch
@@ -997,7 +1003,7 @@ privacy/exit/patches/packages-modules-DnsResolver/0004-read-mask-list-at-install
 privacy/exit/patches/packages-modules-DnsResolver/0005-mask-odd-labels.patch
 privacy/exit/patches/packages-modules-DnsResolver/0006-mask-dotted-labels.patch
 privacy/private-space/patches/packages-modules-DnsResolver/0004-end-the-request-of-a-refused-answer.patch
-# tree packages/modules/Permission 0508bf5a34008a056d2bbf56a4bea8a5ea8a709b
+# tree packages/modules/Permission 18cf99b4987e1bb3aea5c3b545a6400b3688afe2
 privacy/app-profiles/patches/packages-modules-permission/0001-permission-controller-clone-checks.patch
 privacy/app-profiles/patches/packages-modules-permission/0002-keep-photo-picker-on-slot-user.patch
 privacy/app-profiles/patches/packages-modules-permission/0003-no-photo-picker-start-in-a-bare-slot.patch
@@ -1025,6 +1031,7 @@ privacy/private-space/patches/packages-modules-permission/0020-no-context-of-a-u
 privacy/private-space/patches/packages-modules-permission/0021-store-no-notice-of-a-removed-user.patch
 privacy/private-space/patches/packages-modules-permission/0022-show-no-removed-user.patch
 privacy/private-space/patches/packages-modules-permission/0023-mark-unused-context-of-log.patch
+privacy/private-space/patches/packages-modules-permission/0024-follow-moved-request-dialog.patch
 # tree packages/modules/StatsD abc13ad5a68c36dbd1a3815985ca2583dd21c01a
 privacy/private-space/patches/packages-modules-StatsD/0001-hand-out-no-statsd-data-on-user-builds.patch
 privacy/private-space/patches/packages-modules-StatsD/0002-note-no-removed-package.patch
