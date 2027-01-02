@@ -19,7 +19,7 @@ UPSTREAM PROJECTS MODIFIED BY THE PATCHES
 
 Licences were read from the upstream sources at the revisions pinned in
 oblivios-manifest (manifest/upstream-2026122600.xml, tag 2026122600, the baseline
-the patches apply to), for every file that a patch modifies (692 files in 35
+the patches apply to), for every file that a patch modifies (696 files in 35
 projects). The licence files at the root of each project and the top of each
 modified file were read on 2026-12-31; the answers are in oblivios-docs,
 sbom/evidence/upstream-licences.json. "Header" means the licence header at the top
@@ -32,7 +32,7 @@ of the modified upstream files.
 | build/make                       | Apache-2.0               | no licence file in the project root; header on 2 of 3 modified files |
 | build/release                    | Not established          | no licence file in the project root; header on 0 of 2 modified files |
 | device/generic/goldfish          | Apache-2.0               | no licence file in the project root; header on 2 of 2 modified files |
-| frameworks/base                  | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 329 of 354 modified files |
+| frameworks/base                  | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 329 of 358 modified files |
 | frameworks/libs/systemui         | Apache-2.0               | no licence file in the project root; header on 2 of 2 modified files |
 | frameworks/native                | Apache-2.0               | MODULE_LICENSE_APACHE2 and NOTICE in the project root; header on 3 of 3 modified files |
 | frameworks/opt/telephony         | Apache-2.0               | no licence file in the project root; header on 5 of 5 modified files |
@@ -72,7 +72,7 @@ binary images, and the licence of the project applies to them. The two modified
 files of build/release are flag value files without a header in a project without a
 licence file, so no licence is established for them.
 
-The patches create 484 files in these projects; the rule under "LICENCE" applies to
+The patches create 486 files in these projects; the rule under "LICENCE" applies to
 them.
 
 THIRD-PARTY MATERIAL
