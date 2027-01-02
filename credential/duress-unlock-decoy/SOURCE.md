@@ -2016,6 +2016,15 @@ is an assumption.
 Upstream writes a line when it holds back the token of a finger match until the second factor PIN. Only the ordinary
 finger comes there, so the log told it apart from the duress finger. The line is gone (ADR-578). Not run on a device.
 
+## `0256`: the duress finger is felt (DUR-195)
+
+The duress finger is answered with a success for no user (`USER_NULL`), which the keyguard drops, so on `lynx`
+`2027010101` it alone played no haptic. `KeyguardUpdateMonitor` reports that case to its callbacks apart, unlocks and
+trusts nothing, and `DeviceEntryHapticsInteractor` plays the haptic of an accepted finger, behind the same filter.
+`test/run-routed-finger-haptic.sh <frameworks/base>` fails without the keyguard part and passes with it; the haptics
+flow is type-checked and not run. Not landed, not run on a device. The button that turns into a padlock (DUR-196) is
+not part of it.
+
 ## Folded patches
 
 Folded by the conversion to git branches on 2026122600 (ADR-575); `-`: a later patch took all of it back, so neither
