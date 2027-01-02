@@ -12,8 +12,8 @@ SRC=$(cd "$1" && pwd); TEST=$2
 T=$HOME/aosp/platform-primary; I=$T/out-emulator/soong/.intermediates; M2=$T/prebuilts/tools/common/m2/repository
 ANDROID=$I/external/robolectric/robolectric-host-android_all/linux_glibc_common/combined/robolectric-host-android_all.jar
 ROBO=$I/external/robolectric/Robolectric_all/linux_glibc_common/combined/Robolectric_all.jar
-AGENT=$M2/net/bytebuddy/byte-buddy-agent/1.14.18/byte-buddy-agent-1.14.18.jar
-LIBS=$M2/org/mockito/mockito-core/5.14.2/mockito-core-5.14.2.jar:$M2/net/bytebuddy/byte-buddy/1.14.18/byte-buddy-1.14.18.jar:$AGENT
+AGENT=$M2/net/bytebuddy/byte-buddy-agent/1.17.7/byte-buddy-agent-1.17.7.jar
+LIBS=$M2/org/mockito/mockito-core/5.14.2/mockito-core-5.14.2.jar:$M2/net/bytebuddy/byte-buddy/1.17.7/byte-buddy-1.17.7.jar:$AGENT
 LIBS+=:$I/external/objenesis/objenesis/android_common/javac/objenesis.jar:$I/external/truth/truth/android_common/javac/truth.jar
 LIBS+=:$I/external/junit-params/junit-params/android_common/javac/junit-params.jar:$I/external/testng/testng/linux_glibc_common/javac/testng.jar
 for a in core ext.junit monitor; do LIBS+=:$I/prebuilts/misc/common/androidx-test/androidx.test.$a-nodeps/android_common/aar/classes.jar; done
